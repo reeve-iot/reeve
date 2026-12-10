@@ -100,7 +100,7 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
 
     private static string Cut(string text) => PoolCallLimits.CutMessage(text);
 
-    private IReadOnlyList<TriggerTypeDescriptor> DescribedTriggers(PooledPartsOwner owner, IReadOnlyList<TriggerTypeDescriptor> descriptors, List<string> refusedParts)
+    private List<TriggerTypeDescriptor> DescribedTriggers(PooledPartsOwner owner, IReadOnlyList<TriggerTypeDescriptor> descriptors, List<string> refusedParts)
     {
         var accepted = new List<TriggerTypeDescriptor>();
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -140,7 +140,7 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
         return accepted;
     }
 
-    private IReadOnlyList<string> DescribedAlertSubscribers(PooledPartsOwner owner, IReadOnlyList<AlertSubscriberDescriptor> descriptors, List<string> refusedParts)
+    private List<string> DescribedAlertSubscribers(PooledPartsOwner owner, IReadOnlyList<AlertSubscriberDescriptor> descriptors, List<string> refusedParts)
     {
         var accepted = new List<string>();
         foreach (var descriptor in descriptors)

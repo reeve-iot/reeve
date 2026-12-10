@@ -64,7 +64,7 @@ internal sealed class PoolDeviceReadAccess(HostCallIdentity identity, HostCalls 
     private PoolStateFeeds Feeds() =>
         feeds() ?? throw new ObjectDisposedException(nameof(IDeviceReadAccess));
 
-    private static IReadOnlyCollection<DeviceSummary> ReadSummaries(JsonElement devices, string target) =>
+    private static List<DeviceSummary> ReadSummaries(JsonElement devices, string target) =>
         Read<IReadOnlyCollection<DeviceSummary>>(devices, target).Select(WithClrValues).ToList();
 
     private static T Read<T>(JsonElement element, string target) => PoolAnswers.Read<T>(element, target);

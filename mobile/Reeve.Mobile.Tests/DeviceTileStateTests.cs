@@ -8,7 +8,7 @@ using Reeve.Mobile.Core.Devices;
 
 namespace Reeve.Mobile.Tests;
 
-public sealed class DeviceTileStateTests
+public sealed partial class DeviceTileStateTests
 {
     private static readonly Guid DeviceId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
     private static readonly Guid RoomId = Guid.Parse("99999999-8888-7777-6666-555555555555");
@@ -765,8 +765,8 @@ public sealed class DeviceTileStateTests
             Light(true, 40) with { Availability = "offline" },
         };
         string[] banned = ["as of", "entity", "node", "endpoint", "cluster", "capability", "source", "matter", "degree", "fps"];
-        var guid = new Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
-        var iso = new Regex(@"\d{4}-\d{2}-\d{2}T");
+        var guid = GuidText();
+        var iso = IsoTimestamp();
 
         foreach (var tile in devices.Select(d => Tile(d)))
         {
@@ -1010,4 +1010,10 @@ public sealed class DeviceTileStateTests
         DeviceReachability.IsUnreachable(DeviceSummaryPatch.Apply(silenced, frame)).Should().BeTrue("a frame that does not say keeps the verdict");
         DeviceReachability.IsUnreachable(DeviceSummaryPatch.Apply(silenced, frame with { Silent = false })).Should().BeFalse();
     }
+
+    [GeneratedRegex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
+    private static partial Regex GuidText();
+
+    [GeneratedRegex(@"\d{4}-\d{2}-\d{2}T")]
+    private static partial Regex IsoTimestamp();
 }

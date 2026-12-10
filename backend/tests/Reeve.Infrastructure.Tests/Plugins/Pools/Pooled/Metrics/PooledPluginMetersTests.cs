@@ -520,9 +520,9 @@ public sealed class PooledPluginMetersTests
 
     private static MetricTag Tag(string key, object? value) => new(key, JsonSerializer.SerializeToElement(value));
 
-    private static MetricTag ArrayTag(string key) => new(key, JsonDocument.Parse("[1]").RootElement.Clone());
+    private static MetricTag ArrayTag(string key) => new(key, JsonElement.Parse("[1]"));
 
-    private static MetricTag ObjectTag(string key) => new(key, JsonDocument.Parse("{\"a\":1}").RootElement.Clone());
+    private static MetricTag ObjectTag(string key) => new(key, JsonElement.Parse("{\"a\":1}"));
 
     private static MetricInstrument Counter(int id, int meterId, string name = "reeve_mirror_total") =>
         new(id, meterId, name, MetricInstrumentKind.Counter, true, null, null, [], null);

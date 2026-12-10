@@ -660,7 +660,7 @@ internal sealed class MeterFlush
         return assembly.Seal(builder.TakeDropped());
     }
 
-    public void Answered(PendingReport report)
+    public static void Answered(PendingReport report)
     {
         foreach (var instrument in report.Instruments)
         {

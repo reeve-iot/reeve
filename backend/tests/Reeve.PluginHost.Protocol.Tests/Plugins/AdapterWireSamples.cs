@@ -19,7 +19,7 @@ internal static class AdapterWireSamples
             where T : notnull =>
             entries.Add($"{typeof(T).Name}/{label}", (value, info));
 
-        var state = JsonDocument.Parse("{\"externalId\":\"dev-1\",\"telemetry\":{\"temperature\":21.5,\"label\":\"" + Marker + "\",\"nested\":{\"a\":[1,null]}}}").RootElement.Clone();
+        var state = JsonElement.Parse("{\"externalId\":\"dev-1\",\"telemetry\":{\"temperature\":21.5,\"label\":\"" + Marker + "\",\"nested\":{\"a\":[1,null]}}}");
 
         Add("populated", new AdapterMessageRequest(InstanceId, state), json.AdapterMessageRequest);
         Add("scalar", new AdapterMessageRequest(InstanceId, JsonSerializer.SerializeToElement(1)), json.AdapterMessageRequest);

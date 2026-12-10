@@ -80,7 +80,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    private HttpMessageHandler BuildChain(IReadOnlyDictionary<string, PluginTrustedCertificate>? pins)
+    private SafeRedirectHandler BuildChain(IReadOnlyDictionary<string, PluginTrustedCertificate>? pins)
     {
         var proxy = new WebProxy(new UriBuilder("socks5", settings.ProxyHost, settings.ProxyPort).Uri)
         {

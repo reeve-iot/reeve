@@ -85,7 +85,7 @@ public sealed class PooledSignalSinkTests
 
         inner.Raised.Select(signal => signal.Candidate).Take(PooledSignalSink.MaxQueued)
             .Should().Equal(Enumerable.Range(0, PooledSignalSink.MaxQueued).Select(number => $"secret-candidate-{number}"));
-        inner.Raised.Last().Candidate.Should().Be("c1000");
+        inner.Raised[^1].Candidate.Should().Be("c1000");
         var warnings = logger.Entries.Where(entry => entry.Level == LogLevel.Warning).ToList();
         warnings.Should().ContainSingle();
         warnings[0].Message.Should().NotContain("secret-candidate");
@@ -174,7 +174,7 @@ public sealed class PooledSignalSinkTests
         sink.Activate();
         await inner.WaitForAsync(PooledSignalSink.MaxQueued + 1);
 
-        inner.Raised.Last().Kind.Should().Be(CameraSignalKind.End);
+        inner.Raised[^1].Kind.Should().Be(CameraSignalKind.End);
         await sink.DisposeAsync();
     }
 

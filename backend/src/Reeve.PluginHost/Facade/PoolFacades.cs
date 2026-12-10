@@ -12,7 +12,7 @@ namespace Reeve.PluginHost.Facade;
 internal sealed partial class PoolFacades
 {
     private readonly object gate = new();
-    private readonly IReadOnlySet<string> granted;
+    private readonly HashSet<string> granted;
     private readonly Dictionary<Type, Registration> registrations = [];
     private readonly List<object> created = [];
     private readonly ILogger logger;

@@ -23,7 +23,7 @@ public sealed class FeedHostEndpointsTests
     private static string StateOf(int number) => $$"""{"n":{{number}}}""";
 
     private static int NumberOf(StateDeliveryRequest request) =>
-        JsonDocument.Parse(request.Snapshot.StateJson!).RootElement.GetProperty("n").GetInt32();
+        JsonElement.Parse(request.Snapshot.StateJson!).GetProperty("n").GetInt32();
 
     private static async Task<string> CodeOfAsync(Func<Task> action) => (await Assert.ThrowsAsync<PoolCallException>(action)).Code;
 

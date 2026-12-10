@@ -460,7 +460,7 @@ public sealed class PluginRollStage(
         }
     }
 
-    private static string FixHint(RollLag lag, string fromVersion) => lag.Hint switch
+    private static string FixHint(RollLag lag, string? fromVersion) => lag.Hint switch
     {
         RollFixHint.HaltedBuildRefused =>
             "The pool refused the release's build, and Retry does not change that: it acknowledges the refusal, and "

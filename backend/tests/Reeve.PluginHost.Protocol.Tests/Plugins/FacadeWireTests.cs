@@ -26,7 +26,7 @@ public sealed class FacadeWireTests
 
         read.Should().NotBeNull();
         JsonSerializer.Serialize(read, info).Should().Be(json);
-        AssertEveryMemberIsWritten(value, JsonDocument.Parse(json).RootElement, name);
+        AssertEveryMemberIsWritten(value, JsonElement.Parse(json), name);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class FacadeWireTests
             JsonSerializer.Serialize(request, PoolPluginJson.Default.CacheSetRequest),
             PoolPluginJson.Default.CacheSetRequest)!;
 
-    private static JsonElement Element(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Element(string json) => JsonElement.Parse(json);
 
     internal static Dictionary<string, (object Value, JsonTypeInfo Info)> Entries()
     {

@@ -41,7 +41,7 @@ public sealed class PluginDirectoriesInUseTests : IDisposable
 
     private PooledScopes UnusedScopes() => ScopeRig.IdleScopes(replicas);
 
-    private bool Holds(PluginDirectoriesInUse inUse, string versionDirectory) =>
+    private static bool Holds(PluginDirectoriesInUse inUse, string versionDirectory) =>
         PluginVersionPruner.IsInUse(Path.GetFullPath(versionDirectory), inUse.Snapshot());
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class PluginDirectoriesInUseTests : IDisposable
 
         Holds(inUse, held).Should().BeTrue();
 
-        await rig.CloseAsync(scope);
+        await ScopeRig.CloseAsync(scope);
 
         Holds(inUse, held).Should().BeFalse();
     }

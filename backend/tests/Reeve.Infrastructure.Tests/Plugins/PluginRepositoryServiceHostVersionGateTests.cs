@@ -151,7 +151,7 @@ public sealed class PluginRepositoryServiceHostVersionGateTests : IDisposable
 
     private PluginRepositoryService CreateService(CompatibilityEnforcementMode mode)
     {
-        SemVer.TryParse(HostVersion, out var host);
+        var host = SemVer.TryParse(HostVersion, out var parsedHost) ? parsedHost : default;
 
         var pluginsOptions = Options.Create(new PluginsOptions { CustomPluginsDirectory = pluginsRoot });
         var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions

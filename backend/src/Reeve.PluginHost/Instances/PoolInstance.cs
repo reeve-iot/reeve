@@ -133,7 +133,7 @@ internal sealed partial class PoolInstance(
 
     private bool Has(string contract) => Capabilities.Contracts.Contains(contract);
 
-    private IReadOnlyList<T>? ReadMember<T>(string contract, string member, List<MenuFailure> failures, Func<T, bool> isComplete, Func<List<T>> read)
+    private List<T>? ReadMember<T>(string contract, string member, List<MenuFailure> failures, Func<T, bool> isComplete, Func<List<T>> read)
     {
         if (!Has(contract))
         {

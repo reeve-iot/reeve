@@ -183,7 +183,7 @@ public sealed class DeviceModelFindingStoreTests
         observedMap!.Should().BeEmpty();
         (await db.DeviceModelFindings.AsNoTracking().SingleAsync(finding => finding.DeviceId == device.Id && finding.ClearedAtUtc == null))
             .Code.Should().Be("device.capability.missing");
-        logger.ReceivedWithAnyArgs().LogWarning(default!);
+        logger.ReceivedWithAnyArgs().LogWarning("");
     }
 
     [Fact]

@@ -252,7 +252,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
         }
     }
 
-    private IPluginConnectionLease? Take(LeaseAcquireResponse response, string resourceId, long sentAt)
+    private PoolLease? Take(LeaseAcquireResponse response, string resourceId, long sentAt)
     {
         if (response.LeaseId is not { } leaseId)
         {
@@ -321,11 +321,7 @@ internal sealed partial class PoolConnectionOwnership(Guid instanceId, HostCalls
     {
         lock (gate)
         {
-            if (disposed)
-            {
-                throw new ObjectDisposedException(nameof(PoolConnectionOwnership));
-            }
-
+            ObjectDisposedException.ThrowIf(disposed, this);
             acquiring++;
         }
     }

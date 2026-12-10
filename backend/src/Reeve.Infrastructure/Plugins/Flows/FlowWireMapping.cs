@@ -127,7 +127,7 @@ internal static class FlowWireMapping
         return carried;
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, JsonElement>> Prior(
+    private static Dictionary<string, IReadOnlyDictionary<string, JsonElement>> Prior(
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> steps) =>
         steps.ToDictionary(step => step.Key, step => Answers(step.Value), StringComparer.Ordinal);
 

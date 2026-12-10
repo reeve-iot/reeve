@@ -271,7 +271,7 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
             () => plugin.TryGetCapability<ICameraWebRtcSource>()!.OpenWebRtcSessionAsync("plain", new CameraWebRtcSessionOptions(), new RecordingSignalSink(), CancellationToken.None).AsTask(),
             () => plugin.TryGetCapability<IAdapterTelemetryIngestor>()!.IngestDiscoveredDeviceAsync(new DiscoveredDeviceMessage("dev-1", "Acme"), CancellationToken.None),
             () => plugin.TryGetCapability<IAdapterDataFrameIngestor>()!.IngestAdapterDataFrameAsync("vendor.frame", "{}", CancellationToken.None),
-            () => plugin.TryGetCapability<IAdapterObservationConsumer>()!.ObserveAsync(new AdapterObservation(Workload, Guid.NewGuid(), 1, "vendor.frame", "{}", null, DateTimeOffset.UnixEpoch), CancellationToken.None).AsTask(),
+            () => plugin.TryGetCapability<IAdapterObservationConsumer>()!.ObserveAsync(new AdapterObservation(Workload, Guid.NewGuid(), 1, "vendor.frame", "{}", "msg-1", DateTimeOffset.UnixEpoch), CancellationToken.None).AsTask(),
             () => plugin.TryGetCapability<IAdapterObservationConsumer>()!.OnObservationGapAsync(new AdapterObservationGap(Workload, ObservationGapReason.OwnerIncomplete), CancellationToken.None).AsTask(),
             () => plugin.TryGetCapability<IAdapterObservationCheckpointSource>()!.CreateCheckpointAsync(Workload, CancellationToken.None).AsTask(),
             () => plugin.TryGetCapability<IAdapterObservationCheckpointSource>()!.RestoreCheckpointAsync(Workload, "{}", CancellationToken.None).AsTask(),

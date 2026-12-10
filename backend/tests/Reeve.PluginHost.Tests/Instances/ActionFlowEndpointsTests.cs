@@ -51,7 +51,7 @@ public sealed class ActionFlowEndpointsTests
                     asked.Add(request.InstanceId);
                 }
 
-                return Task.FromResult(new SceneListResponse(JsonDocument.Parse("[]").RootElement.Clone()));
+                return Task.FromResult(new SceneListResponse(JsonElement.Parse("[]")));
             }));
         var (instance, granted) = await CreatedAsync(rig, ["scenes"]);
         var denied = Guid.NewGuid();

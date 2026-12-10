@@ -38,7 +38,7 @@ public sealed class NativeCatalogueInstallRecordTests : IDisposable
             Directory.Delete(_installRoot, recursive: true);
     }
 
-    private string Install(string directory, string version)
+    private static string Install(string directory, string version)
     {
         var source = PoolFixtureAssemblies.PathOf("PluginForPool");
         Directory.CreateDirectory(directory);

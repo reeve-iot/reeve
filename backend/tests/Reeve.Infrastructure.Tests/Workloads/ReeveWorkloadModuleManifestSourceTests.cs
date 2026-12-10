@@ -222,7 +222,7 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_release_row_is_parsed_once_while_its_content_is_unchanged()
+    public async Task A_release_row_is_parsedOnce_while_its_content_is_unchanged()
     {
         var repositoryId = SeedRelease("2.0.0", ManifestJson("2.0.0", marker: true));
 
@@ -236,7 +236,7 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_release_row_whose_content_changed_is_parsed_again()
+    public async Task A_release_row_whose_content_changed_is_parsedAgain()
     {
         var repositoryId = SeedRelease("2.0.0", ManifestJson("2.0.0", marker: false));
         var source = Source();
@@ -251,7 +251,7 @@ public sealed class ReeveWorkloadModuleManifestSourceTests : IDisposable
     [Theory]
     [InlineData("""{"deployment":{"schemaVersion":1,"workloads":[{"id":""}]}}""")]
     [InlineData("{not json")]
-    public async Task A_release_row_that_fails_to_parse_is_parsed_again_every_pass_and_reads_as_unreadable(string manifestJson)
+    public async Task A_release_row_that_fails_to_parse_is_parsedAgain_every_pass_and_reads_as_unreadable(string manifestJson)
     {
         var repositoryId = SeedRelease("2.0.0", manifestJson);
 

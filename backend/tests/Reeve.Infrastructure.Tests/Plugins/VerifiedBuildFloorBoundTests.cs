@@ -77,7 +77,7 @@ public sealed class VerifiedBuildFloorBoundTests : IDisposable
         verified.Signature.Status.Should().Be(SignatureStatus.Unsigned);
     }
 
-    private InstalledPluginFiles Loader() => new(
+    private static InstalledPluginFiles Loader() => new(
         NullLogger<InstalledPluginFiles>.Instance, Substitute.For<IServiceScopeFactory>(),
         Options.Create(new PluginsOptions()),
         hostRuntime: Reeve.Application.Versioning.HostRuntimeVersion.Current,
@@ -85,7 +85,7 @@ public sealed class VerifiedBuildFloorBoundTests : IDisposable
 
     private bool Load(string manifest, string floor, out string? reason)
     {
-        Reeve.PluginPackaging.SemVer.TryParse(floor, out var parsed);
+        var parsed = Reeve.PluginPackaging.SemVer.TryParse(floor, out var floorVersion) ? floorVersion : default;
         var signature = Reeve.PluginPackaging.PluginBuildsReader.Read(manifest).Builds[0].Signature;
         var info = new InstalledPluginFiles.DllSigningInfo(
             Guid.NewGuid(), SignatureStatus.Verified, signature, null, [key.Candidate()])

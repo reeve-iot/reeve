@@ -64,7 +64,7 @@ public sealed class PoolSessionLivenessTests
         var input = new FailingReadStream(streams.AInput);
         var session = new PoolSession(input, streams.AOutput, new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
         var run = session.RunAsync(CancellationToken.None);
-        var call = session.CallAsync("park", JsonDocument.Parse("null").RootElement);
+        var call = session.CallAsync("park", JsonElement.Parse("null"));
 
         input.Fail();
 

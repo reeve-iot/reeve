@@ -212,7 +212,7 @@ public static class PluginEntryResolver
         if (!root.TryGetProperty("builds", out _))
             return new(String(root, "sha256"), String(root, "signature"), Unconstrained)
             {
-                SdkFloor = PluginBuildsReader.Read(manifestJson).Builds.FirstOrDefault()?.SdkFloor,
+                SdkFloor = PluginBuildsReader.Read(manifestJson).Builds is [{ } firstBuild, ..] ? firstBuild.SdkFloor : null,
             };
 
         var reading = PluginBuildsReader.Read(manifestJson);

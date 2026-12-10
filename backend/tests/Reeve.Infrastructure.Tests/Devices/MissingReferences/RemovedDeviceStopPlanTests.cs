@@ -81,7 +81,7 @@ public sealed class RemovedDeviceStopPlanTests
         Guid[] triggers = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
         var misses = deadTriggers.Select(index => new MissingReference(automationId, $"trigger:{triggers[index]}", MissingReferenceKind.Device, OvenPlug));
 
-        RemovedDeviceStopPlan.Blocking(matchMode, triggers, misses).Any().Should().Be(stops);
+        (RemovedDeviceStopPlan.Blocking(matchMode, triggers, misses).Count > 0).Should().Be(stops);
     }
 
     [Fact]

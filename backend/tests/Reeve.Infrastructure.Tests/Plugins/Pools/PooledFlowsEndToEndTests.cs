@@ -161,8 +161,8 @@ public sealed class PooledFlowsEndToEndTests : PooledManagerTestBase, IAsyncLife
             scope.Host,
             PriorOf(("start", ("host", "example"))),
             ("name", "lamp"),
-            ("port", JsonDocument.Parse("8080").RootElement),
-            ("options", JsonDocument.Parse("{\"a\":1}").RootElement));
+            ("port", JsonElement.Parse("8080")),
+            ("options", JsonElement.Parse("{\"a\":1}")));
         var finish = await ConfigSubmitAsync("finish", scope.Host);
 
         start.Lookup.Should().Be(FlowLookup.Found);

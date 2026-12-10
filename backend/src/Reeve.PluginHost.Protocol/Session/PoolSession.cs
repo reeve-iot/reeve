@@ -16,7 +16,7 @@ public sealed partial class PoolSession : IAsyncDisposable
 
     private const string HandlerFailedMessage = "The handler failed.";
 
-    private static readonly JsonElement NullElement = JsonDocument.Parse("null").RootElement.Clone();
+    private static readonly JsonElement NullElement = JsonElement.Parse("null");
     private static readonly IReadOnlyDictionary<string, string> NoMeta = new Dictionary<string, string>();
 
     private readonly Stream input;
