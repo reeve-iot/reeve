@@ -24,26 +24,26 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledScopeEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string LazyDependencyTypeId = "lazy-dependency";
     private const string SourceId = "fixture-1";
-    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+    private protected static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
-    private readonly List<string> files = [];
-    private readonly List<string> stagedDirectories = [];
+    private protected readonly List<string> files = [];
+    private protected readonly List<string> stagedDirectories = [];
     private readonly List<PooledScope> opened = [];
-    private PoolHostContainer container = null!;
-    private PluginInstanceManager manager = null!;
+    private protected PoolHostContainer container = null!;
+    private protected PluginInstanceManager manager = null!;
 
-    private IPooledScopes Scopes => container.Services.GetRequiredService<IPooledScopes>();
+    private protected IPooledScopes Scopes => container.Services.GetRequiredService<IPooledScopes>();
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -99,27 +99,6 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
-    public async Task A_scope_for_an_assembly_that_cannot_be_loaded_fails_as_the_instance_path_does_and_leaves_nothing_bound()
-    {
-        await container.ReplicaAsync();
-        var notAssembly = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
-        await File.WriteAllTextAsync(notAssembly, "not an assembly", TestContext.Current.CancellationToken);
-        files.Add(notAssembly);
-        var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
-
-        var unloadable = () => OpenAsync(assemblyPath: notAssembly, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
-        var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
-
-        (await unloadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-        (await unreadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-        container.Grants.Count.Should().Be(0, "a refused open leaves no egress grant, so no binding stays");
-        var good = await OpenAsync(withEgressGate: true);
-        container.Grants.Count.Should().Be(1);
-        await good.DisposeAsync().AsTask().WaitAsync(HangGuard);
-        container.Grants.Count.Should().Be(0);
-    }
-
-    [Fact]
     public async Task A_type_whose_registration_needs_a_missing_assembly_is_refused_before_a_scope_opens_naming_the_registration_and_the_assembly()
     {
         var failure = await OpenRefusedLazyPluginAsync(dependency: null);
@@ -165,6 +144,91 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         var refused = (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
         container.Grants.Count.Should().Be(0, "a refused open binds nothing, so no scope was opened for it");
         return refused;
+    }
+
+    [Fact]
+    public async Task A_scope_and_an_instance_of_one_type_run_side_by_side()
+    {
+        var replica = await container.ReplicaAsync();
+        var probe = NewProbe();
+        SetConfig(("probe", probe.Path));
+        var scope = await OpenAsync();
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        await probe.WaitForLineAsync($"started {replica.ProcessId}");
+        await EchoAsync("while-scope-open");
+        await scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        await EchoAsync("after-scope-closed");
+        var another = await OpenAsync();
+        (await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().BeOfType<CallResult.Stopped>();
+
+        await probe.WaitForLineAsync("stopped");
+        await host.Events.Received(1).DeviceStateChangedAsync(SourceId, "\"while-scope-open\"", Arg.Any<CancellationToken>());
+        await host.Events.Received(1).DeviceStateChangedAsync(SourceId, "\"after-scope-closed\"", Arg.Any<CancellationToken>());
+        another.Ended.IsCancellationRequested.Should().BeFalse();
+        container.Bindings.Find(another.BindingId, replica.ReplicaId).Should().NotBeNull();
+        container.Bindings.FindInstance(_instanceId, replica.ReplicaId).Should().BeNull();
+    }
+
+    private protected static PluginEgressGate NewGate(Guid subjectId) =>
+        new(
+            new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
+            FixtureTypeId, subjectId, null, NullLogger.Instance, new OpenEgressAlerts(), null, 4096);
+
+    private protected ProbeFile NewProbe()
+    {
+        var probe = new ProbeFile();
+        probes.Add(probe);
+        return probe;
+    }
+
+    private protected async Task<PooledScope> OpenAsync(
+        string? assemblyPath = null, bool withEgressGate = false, string typeId = FixtureTypeId, string? describedAssemblyPath = null)
+    {
+        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(describedAssemblyPath ?? assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), typeId));
+        var subjectId = Guid.NewGuid();
+        var scopeHost = PoolHostFakes.Create();
+        if (withEgressGate)
+        {
+            scopeHost.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
+        }
+
+        var scope = await Scopes.OpenAsync(
+            PooledFactories.ScopeRequest(
+                typeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), subjectId, scopeHost.Host, declaration: declared),
+            CancellationToken.None).WaitAsync(HangGuard);
+        opened.Add(scope);
+        return scope;
+    }
+
+    private Task EchoAsync(string value)
+    {
+        var plugin = manager.GetInputPlugin(_instanceId) ?? throw new InvalidOperationException("The instance is not running.");
+        return plugin.SendDeviceCommandAsync(SourceId, "echo", $"\"{value}\"", CancellationToken.None).WaitAsync(HangGuard);
+    }
+}
+
+public sealed class PooledScopeEndToEndTestsOverPipes() : PooledScopeEndToEndTests(PoolTransport.Pipes)
+{
+    [Fact]
+    public async Task A_scope_for_an_assembly_that_cannot_be_loaded_fails_as_the_instance_path_does_and_leaves_nothing_bound()
+    {
+        await container.ReplicaAsync();
+        var notAssembly = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
+        await File.WriteAllTextAsync(notAssembly, "not an assembly", TestContext.Current.CancellationToken);
+        files.Add(notAssembly);
+        var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
+
+        var unloadable = () => OpenAsync(assemblyPath: notAssembly, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
+        var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
+
+        (await unloadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        (await unreadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        container.Grants.Count.Should().Be(0, "a refused open leaves no egress grant, so no binding stays");
+        var good = await OpenAsync(withEgressGate: true);
+        container.Grants.Count.Should().Be(1);
+        await good.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        container.Grants.Count.Should().Be(0);
     }
 
     [Fact]
@@ -240,70 +304,50 @@ public sealed class PooledScopeEndToEndTests : PooledManagerTestBase, IAsyncLife
         container.Bindings.Find(after.BindingId, second.ReplicaId).Should().BeNull();
     }
 
-    [Fact]
-    public async Task A_scope_and_an_instance_of_one_type_run_side_by_side()
-    {
-        var replica = await container.ReplicaAsync();
-        var probe = NewProbe();
-        SetConfig(("probe", probe.Path));
-        var scope = await OpenAsync();
-
-        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        await probe.WaitForLineAsync($"started {replica.ProcessId}");
-        await EchoAsync("while-scope-open");
-        await scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
-        await EchoAsync("after-scope-closed");
-        var another = await OpenAsync();
-        (await manager.StopInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard)).Should().BeOfType<CallResult.Stopped>();
-
-        await probe.WaitForLineAsync("stopped");
-        await host.Events.Received(1).DeviceStateChangedAsync(SourceId, "\"while-scope-open\"", Arg.Any<CancellationToken>());
-        await host.Events.Received(1).DeviceStateChangedAsync(SourceId, "\"after-scope-closed\"", Arg.Any<CancellationToken>());
-        another.Ended.IsCancellationRequested.Should().BeFalse();
-        container.Bindings.Find(another.BindingId, replica.ReplicaId).Should().NotBeNull();
-        container.Bindings.FindInstance(_instanceId, replica.ReplicaId).Should().BeNull();
-    }
-
     private static void Kill(PoolReplica replica)
     {
         using var child = Process.GetProcessById(replica.ProcessId);
         child.Kill();
     }
+}
 
-    private static PluginEgressGate NewGate(Guid subjectId) =>
-        new(
-            new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
-            FixtureTypeId, subjectId, null, NullLogger.Instance, new OpenEgressAlerts(), null, 4096);
-
-    private ProbeFile NewProbe()
+public sealed class PooledScopeEndToEndTestsOverWebSocket() : PooledScopeEndToEndTests(PoolTransport.WebSocket)
+{
+    [Fact]
+    public async Task A_scope_and_an_instance_are_served_by_the_connecting_process()
     {
-        var probe = new ProbeFile();
-        probes.Add(probe);
-        return probe;
+        var replica = await container.ReplicaAsync();
+        var probe = NewProbe();
+        SetConfig(("probe", probe.Path));
+
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}");
+        var scope = await OpenAsync();
+
+        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.ProcessId.Should().Be(container.ConnectedProcess.ProcessId);
+        scope.ReplicaId.Should().Be(replica.ReplicaId);
     }
 
-    private async Task<PooledScope> OpenAsync(
-        string? assemblyPath = null, bool withEgressGate = false, string typeId = FixtureTypeId, string? describedAssemblyPath = null)
+    [Fact]
+    public async Task A_scope_for_an_assembly_that_cannot_be_loaded_in_a_directory_of_its_own_fails_as_the_instance_path_does_and_leaves_nothing_bound()
     {
-        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(describedAssemblyPath ?? assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), typeId));
-        var subjectId = Guid.NewGuid();
-        var scopeHost = PoolHostFakes.Create();
-        if (withEgressGate)
-        {
-            scopeHost.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
-        }
+        await container.ReplicaAsync();
+        var notAssembly = Path.Combine(Directory.CreateTempSubdirectory("scope-not-assembly-").FullName, "NotAssembly.dll");
+        stagedDirectories.Add(Path.GetDirectoryName(notAssembly)!);
+        await File.WriteAllTextAsync(notAssembly, "not an assembly", TestContext.Current.CancellationToken);
+        var missing = Path.Combine(Directory.CreateTempSubdirectory("scope-missing-").FullName, "Missing.dll");
+        stagedDirectories.Add(Path.GetDirectoryName(missing)!);
 
-        var scope = await Scopes.OpenAsync(
-            PooledFactories.ScopeRequest(
-                typeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), subjectId, scopeHost.Host, declaration: declared),
-            CancellationToken.None).WaitAsync(HangGuard);
-        opened.Add(scope);
-        return scope;
-    }
+        var unloadable = () => OpenAsync(assemblyPath: notAssembly, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
+        var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
 
-    private Task EchoAsync(string value)
-    {
-        var plugin = manager.GetInputPlugin(_instanceId) ?? throw new InvalidOperationException("The instance is not running.");
-        return plugin.SendDeviceCommandAsync(SourceId, "echo", $"\"{value}\"", CancellationToken.None).WaitAsync(HangGuard);
+        (await unloadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        (await unreadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        container.Grants.Count.Should().Be(0, "a refused open leaves no egress grant, so no binding stays");
+        var good = await OpenAsync(withEgressGate: true);
+        container.Grants.Count.Should().Be(1);
+        await good.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        container.Grants.Count.Should().Be(0);
     }
 }
