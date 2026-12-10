@@ -140,9 +140,8 @@ async function deleteTvUtilityDashboard(request: APIRequestContext): Promise<voi
   await deleteDashboards(request)
   const listed = await request.get('/api/utility/meters')
   if (!listed.ok()) throw new Error(`list meters: ${listed.status()}`)
-  for (const { id, name } of (await listed.json()) as { id: string; name: string }[]) {
-    if (name === TV_METER) await request.delete(`/api/utility/meters/${id}`)
-  }
+  const meters = (await listed.json()) as { id: string; name: string }[]
+  await Promise.all(meters.filter(({ name }) => name === TV_METER).map(({ id }) => request.delete(`/api/utility/meters/${id}`)))
 }
 
 const VISUAL_TARIFF = 'Visual simple tariff'
@@ -150,9 +149,8 @@ const VISUAL_TARIFF = 'Visual simple tariff'
 async function deleteVisualTariffs(request: APIRequestContext): Promise<void> {
   const listed = await request.get('/api/utility/tariffs')
   if (!listed.ok()) throw new Error(`list tariffs: ${listed.status()}`)
-  for (const { id, name } of (await listed.json()) as { id: string; name: string }[]) {
-    if (name === VISUAL_TARIFF) await request.delete(`/api/utility/tariffs/${id}`)
-  }
+  const tariffs = (await listed.json()) as { id: string; name: string }[]
+  await Promise.all(tariffs.filter(({ name }) => name === VISUAL_TARIFF).map(({ id }) => request.delete(`/api/utility/tariffs/${id}`)))
 }
 
 async function openSimpleTariff(page: Page): Promise<void> {
@@ -187,10 +185,13 @@ async function generateRoomsDashboard(page: Page): Promise<void> {
 async function deleteDashboards(request: APIRequestContext): Promise<void> {
   const listed = await request.get('/api/dashboards/personal')
   if (!listed.ok()) throw new Error(`list dashboards: ${listed.status()}`)
-  for (const { id } of (await listed.json()) as { id: string }[]) {
-    const removed = await request.delete(`/api/dashboards/personal/${id}`)
-    if (!removed.ok()) throw new Error(`delete dashboard: ${removed.status()}`)
-  }
+  const dashboards = (await listed.json()) as { id: string }[]
+  await Promise.all(
+    dashboards.map(async ({ id }) => {
+      const removed = await request.delete(`/api/dashboards/personal/${id}`)
+      if (!removed.ok()) throw new Error(`delete dashboard: ${removed.status()}`)
+    }),
+  )
 }
 
 const CHANNEL_KEYS = [0, 1, 2].map((index) => `outlet.channels[${index}].isOn`)

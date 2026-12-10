@@ -49,9 +49,9 @@ public sealed class DeviceModelGate(
         foreach (var sourceId in sources) await LockSourceAsync(sourceId, cancellationToken).ConfigureAwait(false);
         var owners = sources.Count == 0
             ? []
-            : await (from device in db.LogicalDevices.AsNoTracking()
-                from source in device.Sources.Where(item => sources.Contains(item.Id))
-                select device.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+            : await db.LogicalDevices.AsNoTracking()
+                .Where(device => device.Sources.Any(item => sources.Contains(item.Id)))
+                .Select(device => device.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var deviceId in owners.Concat(deviceIds).Distinct().Order())
             await LockDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
     }
@@ -126,9 +126,9 @@ public sealed class DeviceModelGate(
         foreach (var id in replaced.Select(item => item.Source.SourceId).Append(sourceId).Distinct().Order())
             await LockSourceAsync(id, cancellationToken).ConfigureAwait(false);
 
-        var owner = await (from device in db.LogicalDevices.AsNoTracking()
-            from source in device.Sources.Where(item => item.Id == sourceId)
-            select new { device.Id, device.DeviceType, SourceCount = device.Sources.Count() })
+        var owner = await db.LogicalDevices.AsNoTracking()
+            .Where(device => device.Sources.Any(item => item.Id == sourceId))
+            .Select(device => new { device.Id, device.DeviceType, SourceCount = device.Sources.Count })
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         var deviceId = owner?.Id ?? Guid.Empty;
         if (deviceId == Guid.Empty) throw new InvalidOperationException($"Device source {sourceId} no longer exists.");
@@ -144,7 +144,7 @@ public sealed class DeviceModelGate(
             from source in device.Sources.Where(item => item.Id == sourceId)
             join state in db.DeviceCurrentStates.AsNoTracking() on source.Id equals state.DeviceSourceId into states
             from state in states.DefaultIfEmpty()
-            select new GateSnapshot(device.Id, device.DeviceType, source.Id, device.Sources.Count(),
+            select new GateSnapshot(device.Id, device.DeviceType, source.Id, device.Sources.Count,
                 state == null ? null : state.CapabilityDescriptorJson))
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Device source {sourceId} no longer exists.");
@@ -346,9 +346,9 @@ public sealed class DeviceModelGate(
         var replaced = await rekey.ResolveAsync(collapse, cancellationToken).ConfigureAwait(false);
         foreach (var id in replaced.Select(item => item.Source.SourceId).Append(sourceId).Distinct().Order())
             await LockSourceAsync(id, cancellationToken).ConfigureAwait(false);
-        var ownerId = await (from device in db.LogicalDevices.AsNoTracking()
-            from source in device.Sources.Where(item => item.Id == sourceId)
-            select (Guid?)device.Id).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var ownerId = await db.LogicalDevices.AsNoTracking()
+            .Where(device => device.Sources.Any(item => item.Id == sourceId))
+            .Select(device => (Guid?)device.Id).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (ownerId is not { } owner) return null;
         foreach (var id in replaced.Select(item => item.Source.DeviceId).Append(owner).Distinct().Order())
             await LockDeviceAsync(id, cancellationToken).ConfigureAwait(false);

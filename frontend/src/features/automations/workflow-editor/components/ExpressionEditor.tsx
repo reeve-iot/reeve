@@ -109,11 +109,11 @@ function resolveSuggestions(
 
   const dotted = buffer.slice(open + 2)
   const segments = dotted.split('.')
-  const partial = segments[segments.length - 1]
+  const partial = segments.at(-1)!
   let level: readonly ExpressionAutocompleteNode[] = schema
   for (let i = 0; i < segments.length - 1; i++) {
     const exact = level.find((n) => n.name === segments[i])
-    if (!exact || !exact.children) return { open: false, prefix: dotted, matches: [] }
+    if (!exact?.children) return { open: false, prefix: dotted, matches: [] }
     level = exact.children
   }
   const matches = level.filter((n) =>
@@ -371,5 +371,6 @@ function formatValue(v: unknown): string {
   if (v === null || v === undefined) return 'null'
   if (typeof v === 'string') return `"${v}"`
   if (typeof v === 'object') return JSON.stringify(v)
-  return String(v)
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') return String(v)
+  return 'null'
 }

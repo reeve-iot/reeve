@@ -42,8 +42,14 @@ describe("resolveMdnsInterface", () => {
     }
   });
 
-  it("accepts an interface NAME verbatim", () => {
-    const r = resolveMdnsInterface("eth0", HOST);
+  it.each([
+    ["an interface NAME verbatim", "eth0"],
+    ["an IPv4 address the host holds to its owning NIC", "192.168.1.10"],
+    ["an IPv6 address the host holds to its owning NIC", "fd00::5"],
+    ["a zone-suffixed link-local address via its zone id", "fe80::1%eth0"],
+    ["a zone-suffixed address whose zone is not a known name via the bare address", "fe80::1%2"],
+  ])("resolves %s", (_description, value) => {
+    const r = resolveMdnsInterface(value, HOST);
     expect(r.ok).toBe(true);
     expect(r.netInterface).toBe("eth0");
   });
@@ -52,32 +58,8 @@ describe("resolveMdnsInterface", () => {
     expect(resolveMdnsInterface("  eth0  ", HOST).netInterface).toBe("eth0");
   });
 
-  it("resolves an IPv4 address the host holds to its owning NIC", () => {
-    const r = resolveMdnsInterface("192.168.1.10", HOST);
-    expect(r.ok).toBe(true);
-    expect(r.netInterface).toBe("eth0");
-  });
-
-  it("resolves an IPv6 address the host holds to its owning NIC", () => {
-    const r = resolveMdnsInterface("fd00::5", HOST);
-    expect(r.ok).toBe(true);
-    expect(r.netInterface).toBe("eth0");
-  });
-
   it("resolves an IPv6 address case-insensitively", () => {
     expect(resolveMdnsInterface("FD00::5", HOST).netInterface).toBe("eth0");
-  });
-
-  it("resolves a zone-suffixed link-local address via its zone id", () => {
-    const r = resolveMdnsInterface("fe80::1%eth0", HOST);
-    expect(r.ok).toBe(true);
-    expect(r.netInterface).toBe("eth0");
-  });
-
-  it("resolves a zone-suffixed address whose zone is not a known name via the bare address", () => {
-    const r = resolveMdnsInterface("fe80::1%2", HOST);
-    expect(r.ok).toBe(true);
-    expect(r.netInterface).toBe("eth0");
   });
 
   it("prefers the loopback NIC when the loopback address is named", () => {

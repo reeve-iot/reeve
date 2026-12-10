@@ -147,7 +147,7 @@ describe('navConfig — the Basic nav', () => {
     )
     expect(advanced.map((g) => g.label)).toEqual([...ADVANCED_GROUP_LABELS])
 
-    expect(navigationGroups.flatMap((g) => g.items).length).toBe(ADVANCED_TARGETS.length + 2)
+    expect(navigationGroups.flatMap((g) => g.items)).toHaveLength(ADVANCED_TARGETS.length + 2)
   })
 })
 

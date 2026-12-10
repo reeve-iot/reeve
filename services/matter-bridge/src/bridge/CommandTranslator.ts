@@ -10,7 +10,6 @@ import type {
 import { ACCEPTED_STATUS_SET } from "../protocol/accepted.js";
 import {
   type CommandSink,
-  CommandTimeoutError,
   DEFAULT_COMMAND_TIMEOUT_MS,
 } from "./CommandSink.js";
 import { RepeatSuppressor } from "./repeatLog.js";
@@ -203,4 +202,4 @@ export class CommandTranslator {
   }
 }
 
-export { CommandTimeoutError };
+export { CommandTimeoutError } from "./CommandSink.js";

@@ -12,7 +12,7 @@ export class RepeatSuppressor {
   }
 
   clearPrefix(prefix: string): void {
-    for (const key of [...this.#counts.keys()]) {
+    for (const key of this.#counts.keys()) {
       if (key.startsWith(prefix)) {
         this.#counts.delete(key);
       }

@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { linearWorkflowDefinition } from '../support/workflow-build'
 import { createdWorkflow, json, newApiContext } from '../support/api'
-import { ADMIN_PASSWORD } from '../support/env'
 import { loginAsAdmin } from '../support/functional-fixtures'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 const SKIP_REASON = 'E2E_ADMIN_PASSWORD not set'
 
@@ -102,7 +102,7 @@ async function expectStateStatusStaysAt(
 }
 
 test.describe('Wait blocks (strict suspend / resume / cancel)', () => {
-  test.skip(!ADMIN_PASSWORD, SKIP_REASON)
+  skipWithoutAdminPassword(SKIP_REASON)
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)

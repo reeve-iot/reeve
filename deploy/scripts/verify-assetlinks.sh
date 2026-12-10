@@ -101,6 +101,7 @@ fp_to_colon_hex() {
   [[ -n "${hex}" ]] || return 2
   case "${hex}" in
     *[!0-9a-f]*) return 1 ;;
+    *) ;;
   esac
   [[ "${#hex}" -eq 64 ]] || return 1
   printf '%s' "${hex}" | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//'
@@ -245,6 +246,7 @@ report_declared_host() {
     [[ -n "${host}" ]] || continue
     case "${host}" in
       '!unresolved:'*) unresolved=$((unresolved + 1)); continue ;;
+      *) ;;
     esac
     row_count=$((row_count + 1))
     declared_list="${declared_list}${declared_list:+, }${host}"
@@ -290,6 +292,10 @@ check_declared_host() {
     return 1
   fi
   report_declared_host "$(printf '%s\n' "${xmltree}" | applinks_hosts)" "${tested}" "${tool##*/}"
+}
+
+st_verdict() {
+  sed -n 's/^  \([A-Z]*\).*/\1/p' "$1"
 }
 
 selftest() {
@@ -359,11 +365,11 @@ Signer #1 certificate MD5 digest: 0dcb65e0c4057793a0f975fe60ef40b1"
 
   cross_check_fingerprint "${rel_colon}" "${st_body}" '' >"${st_log}" 2>&1
   st_check "a MATCHING certificate reports OK" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "OK"
+    "$(st_verdict "${st_log}")" "OK"
 
   cross_check_fingerprint "${dbg_colon}" "${st_body}" '' >"${st_log}" 2>&1
   st_check "a NON-matching certificate reports FAIL" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "FAIL"
+    "$(st_verdict "${st_log}")" "FAIL"
   st_check "the mismatch message names the APK's certificate" \
     "$(grep -Fc "${dbg_colon}" "${st_log}")" "1"
   st_check "the mismatch message names what the statement trusts" \
@@ -371,7 +377,7 @@ Signer #1 certificate MD5 digest: 0dcb65e0c4057793a0f975fe60ef40b1"
 
   cross_check_fingerprint '' "${st_body}" 'diagnostic-marker' >"${st_log}" 2>&1
   st_check "an UNREADABLE certificate reports FAIL, not WARN" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "FAIL"
+    "$(st_verdict "${st_log}")" "FAIL"
   st_check "that failure carries the tool diagnostic" \
     "$(grep -Fc 'diagnostic-marker' "${st_log}")" "1"
   st_check "those three verdicts moved the FAILURE counter by exactly 2 (so the exit code follows)" \
@@ -392,6 +398,7 @@ Signer #1 certificate MD5 digest: 0dcb65e0c4057793a0f975fe60ef40b1"
     case "${st_zip_tool}" in
       */zip) ( cd "${st_zipdir}" && "${st_zip_tool}" -q -r fixture.zip META-INF ) ;;
       */jar) ( cd "${st_zipdir}" && "${st_zip_tool}" cf fixture.zip META-INF ) ;;
+      *) ;;
     esac
     unzip -p "${st_zipdir}/fixture.zip" 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' \
       >"${st_zipdir}/sig.bin" 2>/dev/null
@@ -401,8 +408,8 @@ Signer #1 certificate MD5 digest: 0dcb65e0c4057793a0f975fe60ef40b1"
   fi
   rm -rf "${st_zipdir}"
 
-  local TAB
-  TAB="$(printf '\t')"
+  local tab xt_host='reeve.example.org'
+  tab="$(printf '\t')"
 
   local xt_custom_scheme_only='          E: activity (line=66)
             A: http://schemas.android.com/apk/res/android:name(0x01010003)="dev.reeve_iot.mobile.MainActivity" (Raw: "dev.reeve_iot.mobile.MainActivity")
@@ -448,11 +455,11 @@ ${xt_applinks_ok}"
   st_check "the custom-scheme-only build yields NO App Links host (auth-callback is NOT one)" \
     "$(printf '%s\n' "${xt_custom_scheme_only}" | applinks_hosts)" ""
   st_check "a correct https App Links filter yields its host, autoVerify flagged" \
-    "$(printf '%s\n' "${xt_applinks_ok}" | applinks_hosts)" "reeve.example.org${TAB}-${TAB}-${TAB}1"
+    "$(printf '%s\n' "${xt_applinks_ok}" | applinks_hosts)" "reeve.example.org${tab}-${tab}-${tab}1"
   st_check "a mismatching App Links filter yields the OTHER host" \
-    "$(printf '%s\n' "${xt_applinks_mismatch}" | applinks_hosts)" "apps.example.com${TAB}-${TAB}-${TAB}1"
+    "$(printf '%s\n' "${xt_applinks_mismatch}" | applinks_hosts)" "apps.example.com${tab}-${tab}-${tab}1"
   st_check "a custom-scheme filter alongside a real one contributes NOTHING to the host set" \
-    "$(printf '%s\n' "${xt_both}" | applinks_hosts)" "reeve.example.org${TAB}-${TAB}-${TAB}1"
+    "$(printf '%s\n' "${xt_both}" | applinks_hosts)" "reeve.example.org${tab}-${tab}-${tab}1"
 
   st_check "an https VIEW filter WITHOUT category.BROWSABLE is not an App Links filter" \
     "$(printf '%s\n' "${xt_applinks_ok//android.intent.category.BROWSABLE/android.intent.category.APP_BROWSER}" | applinks_hosts)" ""
@@ -464,25 +471,25 @@ ${xt_applinks_ok}"
                     A: http://schemas.android.com/apk/res/android:host(0x01010028)=\"www.reeve.example.org\" (Raw: \"www.reeve.example.org\")"
   st_check "several hosts in one App Links filter all come back, one row each" \
     "$(printf '%s\n' "${xt_multi}" | applinks_hosts | tr '\n' ' ' | sed 's/ *$//')" \
-    "reeve.example.org${TAB}-${TAB}-${TAB}1 www.reeve.example.org${TAB}-${TAB}-${TAB}1"
+    "reeve.example.org${tab}-${tab}-${tab}1 www.reeve.example.org${tab}-${tab}-${tab}1"
 
   local xt_prefix="${xt_applinks_ok}
                   E: data (line=96)
                     A: http://schemas.android.com/apk/res/android:pathPrefix(0x0101002c)=\"/app\" (Raw: \"/app\")"
   st_check "android:pathPrefix is carried through, not silently dropped" \
-    "$(printf '%s\n' "${xt_prefix}" | applinks_hosts)" "reeve.example.org${TAB}/app${TAB}-${TAB}1"
+    "$(printf '%s\n' "${xt_prefix}" | applinks_hosts)" "reeve.example.org${tab}/app${tab}-${tab}1"
 
   st_check "a filter without autoVerify is reported with the flag clear" \
     "$(printf '%s\n' "${xt_applinks_ok//android:autoVerify(0x010104ee)=true/android:label(0x01010001)=@0x7f0f0001}" | applinks_hosts)" \
-    "reeve.example.org${TAB}-${TAB}-${TAB}0"
+    "reeve.example.org${tab}-${tab}-${tab}0"
 
   st_check "v1 aapt's short android: attribute spelling parses identically to aapt2's URI form" \
     "$(printf '%s\n' "${xt_applinks_ok//http:\/\/schemas.android.com\/apk\/res\/android:/android:}" | applinks_hosts)" \
-    "reeve.example.org${TAB}-${TAB}-${TAB}1"
+    "reeve.example.org${tab}-${tab}-${tab}1"
 
   st_check "an unresolved @resource host is surfaced, not dropped" \
     "$(printf '%s\n' "${xt_applinks_ok//\"reeve.example.org\" (Raw: \"reeve.example.org\")/@0x7f0a0001}" | applinks_hosts)" \
-    "!unresolved:@0x7f0a0001${TAB}-${TAB}-${TAB}1"
+    "!unresolved:@0x7f0a0001${tab}-${tab}-${tab}1"
 
   st_check "an uppercase android:scheme=\"HTTPS\" is NOT an App Links filter (Android matches case-sensitively)" \
     "$(printf '%s\n' "${xt_applinks_ok//\"https\" (Raw: \"https\")/\"HTTPS\" (Raw: \"HTTPS\")}" | applinks_hosts)" ""
@@ -498,13 +505,13 @@ ${xt_applinks_ok}"
                   E: data (line=104)
                     A: http://schemas.android.com/apk/res/android:scheme(0x01010027)=\"dev.reeve-iot.mobile\" (Raw: \"dev.reeve-iot.mobile\")"
   st_check "an App Links filter FOLLOWED by a sibling filter is still emitted (flushed at the sibling, not only at EOF)" \
-    "$(printf '%s\n' "${xt_applinks_then_custom}" | applinks_hosts)" "reeve.example.org${TAB}-${TAB}-${TAB}1"
+    "$(printf '%s\n' "${xt_applinks_then_custom}" | applinks_hosts)" "reeve.example.org${tab}-${tab}-${tab}1"
 
   local xt_host_outside="              E: meta-data (line=110)
                 A: http://schemas.android.com/apk/res/android:host(0x01010028)=\"stray.example.com\" (Raw: \"stray.example.com\")
 ${xt_applinks_ok}"
   st_check "an android:host outside every intent-filter is ignored" \
-    "$(printf '%s\n' "${xt_host_outside}" | applinks_hosts)" "reeve.example.org${TAB}-${TAB}-${TAB}1"
+    "$(printf '%s\n' "${xt_host_outside}" | applinks_hosts)" "reeve.example.org${tab}-${tab}-${tab}1"
 
   local xt_all_loose='              E: meta-data (line=110)
                 A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.intent.action.VIEW" (Raw: "android.intent.action.VIEW")
@@ -516,52 +523,52 @@ ${xt_applinks_ok}"
 
   st_check "a plain =\"value\" attribute with no (Raw: ...) suffix is read the same way" \
     "$(printf '%s\n' "${xt_applinks_ok// (Raw: \"reeve.example.org\")/}" | applinks_hosts)" \
-    "reeve.example.org${TAB}-${TAB}-${TAB}1"
+    "reeve.example.org${tab}-${tab}-${tab}1"
 
-  st_check "host_matches: an exact host matches"        "$(host_matches 'reeve.example.org' 'reeve.example.org'; printf '%s' $?)" "0"
-  st_check "host_matches: a different host does not"    "$(host_matches 'apps.example.com' 'reeve.example.org'; printf '%s' $?)" "1"
+  st_check "host_matches: an exact host matches"        "$(host_matches "${xt_host}" "${xt_host}"; printf '%s' $?)" "0"
+  st_check "host_matches: a different host does not"    "$(host_matches 'apps.example.com' "${xt_host}"; printf '%s' $?)" "1"
   st_check "host_matches: an UPPERCASE host under test is lowercased (Android lowercases the URI)" \
-    "$(host_matches 'reeve.example.org' 'REEVE.Example.ORG'; printf '%s' $?)" "0"
+    "$(host_matches "${xt_host}" 'REEVE.Example.ORG'; printf '%s' $?)" "0"
   st_check "host_matches: a MIXED-CASE declared host does NOT match (Android compares the manifest verbatim)" \
-    "$(host_matches 'Reeve.Example.ORG' 'reeve.example.org'; printf '%s' $?)" "1"
+    "$(host_matches 'Reeve.Example.ORG' "${xt_host}"; printf '%s' $?)" "1"
   st_check "host_matches: an empty host under test matches nothing, not even *" \
     "$(host_matches '*' ''; printf '%s' $?)" "1"
   st_check "host_matches: an empty declared host matches nothing" \
-    "$(host_matches '' 'reeve.example.org'; printf '%s' $?)" "1"
+    "$(host_matches '' "${xt_host}"; printf '%s' $?)" "1"
   st_check "host_matches: *.example.org covers the apex example.org"      "$(host_matches '*.example.org' 'example.org'; printf '%s' $?)" "0"
-  st_check "host_matches: *.example.org covers a subdomain"             "$(host_matches '*.example.org' 'reeve.example.org'; printf '%s' $?)" "0"
+  st_check "host_matches: *.example.org covers a subdomain"             "$(host_matches '*.example.org' "${xt_host}"; printf '%s' $?)" "0"
   st_check "host_matches: *.example.org does NOT cover example.org.evil.tld (no substring matching)" \
     "$(host_matches '*.example.org' 'example.org.evil.tld'; printf '%s' $?)" "1"
-  st_check "host_matches: a bare * covers anything" "$(host_matches '*' 'reeve.example.org'; printf '%s' $?)" "0"
+  st_check "host_matches: a bare * covers anything" "$(host_matches '*' "${xt_host}"; printf '%s' $?)" "0"
   st_check "host_matches: an exact host is NOT a suffix match (example.org vs evil-example.org)" \
     "$(host_matches 'example.org' 'evil-example.org'; printf '%s' $?)" "1"
   st_check "host_matches: an exact host is NOT a prefix match (reeve.example.org vs reeve.example.org.evil.tld)" \
-    "$(host_matches 'reeve.example.org' 'reeve.example.org.evil.tld'; printf '%s' $?)" "1"
+    "$(host_matches "${xt_host}" 'reeve.example.org.evil.tld'; printf '%s' $?)" "1"
 
   local st_dh_pass st_dh_fail
   st_log="$(mktemp)"
   st_dh_pass="${pass}"
   st_dh_fail="${fail}"
 
-  report_declared_host "$(printf '%s\n' "${xt_custom_scheme_only}" | applinks_hosts)" 'reeve.example.org' 'aapt2' >"${st_log}" 2>&1
+  report_declared_host "$(printf '%s\n' "${xt_custom_scheme_only}" | applinks_hosts)" "${xt_host}" 'aapt2' >"${st_log}" 2>&1
   st_check "a custom-scheme-only build reports WARN — not FAIL and not OK" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "WARN"
+    "$(st_verdict "${st_log}")" "WARN"
   st_check "that WARN says the build declares no App Links host" \
     "$(grep -c 'declares NO https App Links intent-filter' "${st_log}")" "1"
   st_check "that WARN never presents auth-callback as a declared host" \
     "$(grep -Fc 'auth-callback' "${st_log}")" "0"
 
-  report_declared_host "$(printf '%s\n' "${xt_applinks_ok}" | applinks_hosts)" 'reeve.example.org' 'aapt2' >"${st_log}" 2>&1
+  report_declared_host "$(printf '%s\n' "${xt_applinks_ok}" | applinks_hosts)" "${xt_host}" 'aapt2' >"${st_log}" 2>&1
   st_check "a matching App Links host reports OK, with no trailing caveats" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}" | tr '\n' ' ' | sed 's/ *$//')" "OK"
+    "$(st_verdict "${st_log}" | tr '\n' ' ' | sed 's/ *$//')" "OK"
   st_check "the OK message names the host(s) the APK declares" \
     "$(grep -Fc 'App Links host(s) [reeve.example.org]' "${st_log}")" "1"
   st_check "the OK message names the host under test" \
     "$(grep -Fc 'the host under test (reeve.example.org)' "${st_log}")" "1"
 
-  report_declared_host "$(printf '%s\n' "${xt_applinks_mismatch}" | applinks_hosts)" 'reeve.example.org' 'aapt2' >"${st_log}" 2>&1
+  report_declared_host "$(printf '%s\n' "${xt_applinks_mismatch}" | applinks_hosts)" "${xt_host}" 'aapt2' >"${st_log}" 2>&1
   st_check "a genuine host mismatch reports FAIL" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "FAIL"
+    "$(st_verdict "${st_log}")" "FAIL"
   st_check "the mismatch names the host the APK declares" \
     "$(grep -Fc 'App Links host(s) [apps.example.com]' "${st_log}")" "1"
   st_check "the mismatch names the host under test as the thing compared against" \
@@ -573,32 +580,32 @@ ${xt_applinks_ok}"
     "$((pass - st_dh_pass)):$((fail - st_dh_fail))" "1:1"
 
   report_declared_host "$(printf '%s\n' "${xt_applinks_ok//\"reeve.example.org\" (Raw: \"reeve.example.org\")/@0x7f0a0001}" | applinks_hosts)" \
-    'reeve.example.org' 'aapt2' >"${st_log}" 2>&1
+    "${xt_host}" 'aapt2' >"${st_log}" 2>&1
   st_check "an UNRESOLVED App Links host reports WARN, not a manufactured mismatch FAIL" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "WARN"
+    "$(st_verdict "${st_log}")" "WARN"
   st_check "that WARN says the declared host is UNKNOWN rather than naming a resource id as a host" \
     "$(grep -c 'the declared host is UNKNOWN' "${st_log}")" "1"
   st_check "an unresolved host is never presented as a declared App Links host" \
     "$(grep -Fc 'declares App Links host(s)' "${st_log}")" "0"
 
   local st_dh_fail2="${fail}"
-  check_declared_host '/opt/sdk/build-tools/36.0.0/aapt2' '' 'reeve.example.org' >"${st_log}" 2>&1
+  check_declared_host '/opt/sdk/build-tools/36.0.0/aapt2' '' "${xt_host}" >"${st_log}" 2>&1
   st_check "an EMPTY tool capture reports FAIL, never 'this build declares no host'" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "FAIL"
+    "$(st_verdict "${st_log}")" "FAIL"
   st_check "that empty-capture FAIL does NOT reuse the no-App-Links-filter wording" \
     "$(grep -c 'declares NO https App Links intent-filter' "${st_log}")" "0"
   st_check "the empty-capture FAIL moved the failure counter (so the exit code follows)" \
     "$((fail - st_dh_fail2))" "1"
 
-  check_declared_host '' '' 'reeve.example.org' >"${st_log}" 2>&1
+  check_declared_host '' '' "${xt_host}" >"${st_log}" 2>&1
   st_check "no aapt2/aapt at all reports WARN and says the check did NOT run" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "WARN"
+    "$(st_verdict "${st_log}")" "WARN"
   st_check "that WARN states the check did not run, rather than implying a verdict" \
     "$(grep -c 'did NOT run' "${st_log}")" "1"
 
-  check_declared_host '/opt/sdk/build-tools/36.0.0/aapt2' "${xt_applinks_ok}" 'reeve.example.org' >"${st_log}" 2>&1
+  check_declared_host '/opt/sdk/build-tools/36.0.0/aapt2' "${xt_applinks_ok}" "${xt_host}" >"${st_log}" 2>&1
   st_check "a non-empty tree is dispatched through to the host comparison" \
-    "$(sed -n 's/^  \([A-Z]*\).*/\1/p' "${st_log}")" "OK"
+    "$(st_verdict "${st_log}")" "OK"
 
   pass="${st_dh_pass}"
   fail="${st_dh_fail}"

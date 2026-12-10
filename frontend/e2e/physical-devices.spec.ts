@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { json, newApiContext, newVirtualDevicesContext, waitFor } from './support/api'
 import {
   createVirtualLight,
@@ -10,6 +10,7 @@ import {
 } from './support/virtual-devices'
 import { gotoPhysicalDeviceInventory, loginThroughUi, switchToAdvancedView } from './support/ui'
 import { resetDatabase } from './support/seed'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 interface PhysicalDeviceSummary {
   deviceSourceId: string
@@ -50,7 +51,7 @@ function cardFor(page: Page, text: string) {
 }
 
 test.describe('Physical devices — the per-source surface', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the physical devices e2e walk.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run the physical devices e2e walk.')
 
   test('a merged device is two cards, and each one is only itself', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(300_000)

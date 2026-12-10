@@ -1299,8 +1299,7 @@ public sealed class WorkflowEngineTests
         var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory(), factory], []);
         var options = Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions());
         var suspensions = new WorkflowSuspensionService(
-            _scopeFactory, TestDomainMetrics.Create(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkflowSuspensionService>.Instance);
+            _scopeFactory, TestDomainMetrics.Create());
         var engine = TestWorkflowEngine.Create(
             _scopeFactory, registry, _loggerFactory, TestDomainMetrics.Create(), _notifier, options,
             suspensionService: suspensions);

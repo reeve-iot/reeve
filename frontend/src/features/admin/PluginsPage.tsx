@@ -204,7 +204,7 @@ export function PluginsPage() {
         anchor.download = filename
         document.body.appendChild(anchor)
         anchor.click()
-        document.body.removeChild(anchor)
+        anchor.remove()
       } finally {
         setTimeout(() => URL.revokeObjectURL(url), 0)
       }
@@ -258,7 +258,7 @@ export function PluginsPage() {
         setActiveTab('instances')
       }
     }
-    navigate(location.pathname + location.search, { replace: true })
+    void navigate(location.pathname + location.search, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- findPluginType/navigate are stable; re-run when state or loaded types change
   }, [location.state, types, pluginInstallOn])
 

@@ -188,7 +188,7 @@ export class FanMapper implements DeviceMapper {
 
     if (hasCapability(descriptor, KEY_FAN_MODE)) {
       const mode = fanModeToMatter(readText(canonicalState, KEY_FAN_MODE));
-      if (mode !== undefined && !(isOn === false)) {
+      if (mode !== undefined && isOn !== false) {
         b.cluster("fanControl", "fanMode", mode);
       }
     }

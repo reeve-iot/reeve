@@ -52,6 +52,7 @@ import { WORKFLOW_TABS } from '../layout/pageTabsConfig'
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { SCRIPTING_OFF_BADGE, scriptHolderNotice } from './scriptingSwitch'
 import { OPEN_EDITOR_PARAM } from '../alerts/findingLinks'
+import type { WorkflowSaveBody } from './workflowRequest'
 import { Timestamp } from '../../lib/Timestamp'
 
 type ViewMode =
@@ -133,12 +134,12 @@ export function WorkflowsPage() {
     mutationFn: ({ id, isEnabled }: { id: string; isEnabled: boolean }) =>
       apiClient.workflows.setEnabled(id, { isEnabled }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
     },
   })
 
   function openCreatedWorkflow(workflowId: string) {
-    queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
     setViewMode({ kind: 'edit', workflowId })
     setIsCreateDialogOpen(false)
     setNewWorkflowName('')
@@ -147,21 +148,7 @@ export function WorkflowsPage() {
   }
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, definition, inputs, outputs, name, description, folderId, concurrency, executionTimeoutSeconds, retryPolicyJson, checkpointPolicyJson, changeMessage, autoPublish }: {
-      id: string,
-      definition: string,
-      inputs: string,
-      outputs: string,
-      name: string,
-      description: string | null,
-      folderId: string | null,
-      concurrency: import('./workflow-editor/ConcurrencySection').ConcurrencySectionValue,
-      executionTimeoutSeconds: number | null,
-      retryPolicyJson: string | null,
-      checkpointPolicyJson: string | null,
-      changeMessage: string | null,
-      autoPublish: boolean,
-    }) =>
+    mutationFn: ({ id, definition, inputs, outputs, name, description, folderId, concurrency, executionTimeoutSeconds, retryPolicyJson, checkpointPolicyJson, changeMessage, autoPublish }: WorkflowSaveBody & { id: string }) =>
       apiClient.workflows.update(id, {
         name,
         description,
@@ -180,8 +167,8 @@ export function WorkflowsPage() {
         overflowBehavior: concurrency.overflowBehavior,
       }),
     onSuccess: (data, variables) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflow(variables.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(variables.id) })
       if (data.cascade && data.cascade.disabledAutomations.length > 0) {
         setCascadeResult(data.cascade)
         return
@@ -201,7 +188,7 @@ export function WorkflowsPage() {
   const deleteMutation = useMutation({
     mutationFn: apiClient.workflows.delete,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
     }
   })
 
@@ -284,23 +271,7 @@ export function WorkflowsPage() {
             key={viewMode.workflowId}
             workflow={workflowQuery.data}
             blockTypes={blockTypesQuery.data}
-            onSave={(definition, inputs, outputs, name, description, folderId, concurrency, executionTimeoutSeconds, retryPolicyJson, checkpointPolicyJson, changeMessage, autoPublish) =>
-              updateMutation.mutateAsync({
-                id: viewMode.workflowId,
-                definition,
-                inputs,
-                outputs,
-                name,
-                description,
-                folderId,
-                concurrency,
-                executionTimeoutSeconds,
-                retryPolicyJson,
-                checkpointPolicyJson,
-                changeMessage,
-                autoPublish,
-              })
-            }
+            onSave={(body) => updateMutation.mutateAsync({ id: viewMode.workflowId, ...body })}
             onClose={() => {
               setViewMode({ kind: 'list' })
               if (searchParams.has(OPEN_EDITOR_PARAM)) setSearchParams({}, { replace: true })

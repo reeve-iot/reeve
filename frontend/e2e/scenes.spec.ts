@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { createScene, json, newApiContext, newVirtualDevicesContext, waitFor } from './support/api'
 import { createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './support/virtual-devices'
 import { loginThroughUi } from './support/ui'
 import { resetDatabase } from './support/seed'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Scenes', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run scene E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run scene E2E tests.')
 
   test('Capture current device state to scene', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)

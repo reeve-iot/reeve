@@ -13,7 +13,7 @@ export interface PluginUpdateProgressAffordanceProps {
   onTerminalSuccess?: () => void
 }
 
-const FAILURE_PHASES = ['RolledBack', 'RollbackFailed']
+const FAILURE_PHASES = new Set(['RolledBack', 'RollbackFailed'])
 
 interface SessionFailure {
   intentId: string
@@ -46,7 +46,7 @@ export function PluginUpdateProgressAffordance({
       const term = data.intents.find((i) => i.id === prevActive)
       if (term?.phase === 'Completed') {
         onTerminalSuccess?.()
-      } else if (term && FAILURE_PHASES.includes(term.phase)) {
+      } else if (term && FAILURE_PHASES.has(term.phase)) {
         setSessionFailure({ intentId: term.id, toVersion: term.toVersion, phase: term.phase })
       }
     }

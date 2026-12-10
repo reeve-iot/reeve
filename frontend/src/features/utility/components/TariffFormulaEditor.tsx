@@ -43,7 +43,7 @@ export function TariffFormulaEditor({ plan }: TariffFormulaEditorProps) {
       apiClient.utility.tariffs.upsertFormula(plan.id, data),
     onSuccess: () => {
       setSaveError(null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
     },
     onError: (e) => setSaveError(e instanceof Error ? e.message : String(e)),
   })

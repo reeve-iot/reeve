@@ -74,9 +74,10 @@ const figure = (label: string, sub: string, name: string) =>
 const missing = (label: string) => `<figure><figcaption>${label}</figcaption><p class="none">Not captured</p></figure>`
 
 function section(row: Row): string {
+  const sizeNote = row.sizes ? ` · ${row.sizes}` : ''
   const note =
     row.verdict === 'changed'
-      ? `${(row.changedShare * 100).toFixed(2)} % of pixels differ${row.sizes ? ` · ${row.sizes}` : ''}`
+      ? `${(row.changedShare * 100).toFixed(2)} % of pixels differ${sizeNote}`
       : row.verdict === 'unchanged' ? 'identical' : row.verdict === 'added' ? 'only in after' : 'only in before'
   const cells = [
     row.verdict === 'added' ? missing('Before') : figure('Before', 'before', row.name),

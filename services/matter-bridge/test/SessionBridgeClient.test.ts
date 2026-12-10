@@ -165,7 +165,7 @@ describe("SessionBridgeClient — outbound DATA via the captured transport", () 
     await wrapped.connect(new AbortController().signal);
 
     expect(client.publishData(envelope)).toBe(true);
-    await vi.waitFor(() => expect(inner.sent.length).toBe(1));
+    await vi.waitFor(() => expect(inner.sent).toHaveLength(1));
     const roundTripped = SessionProtocol.parseBytes(inner.sent[0]!).envelope!;
     expect(roundTripped.dataKind).toBe(MatterBridgeDataKinds.CanonicalCommand);
 

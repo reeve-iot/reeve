@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { json, newApiContext } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface RepositoryDto {
   id: string
@@ -15,7 +16,7 @@ interface RepositoryDto {
 }
 
 test.describe('Admin · Blueprint Repositories', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run admin blueprint repositories e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run admin blueprint repositories e2e tests.')
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)
@@ -147,7 +148,7 @@ test.describe('Admin · Blueprint Repositories', () => {
 })
 
 test.describe('Admin · Widget Repositories', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run admin widget repositories e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run admin widget repositories e2e tests.')
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)

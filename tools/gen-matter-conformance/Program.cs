@@ -14,7 +14,7 @@ JsonObject fixture = BuildFixture();
 
 var options = new JsonSerializerOptions { WriteIndented = true };
 string json = fixture.ToJsonString(options) + "\n";
-File.WriteAllText(outputPath, json);
+await File.WriteAllTextAsync(outputPath, json);
 
 int distinctKeyCount = fixture["distinctKeyCount"]!.GetValue<int>();
 int typeCount = ((JsonArray)fixture["deviceTypes"]!).Count;

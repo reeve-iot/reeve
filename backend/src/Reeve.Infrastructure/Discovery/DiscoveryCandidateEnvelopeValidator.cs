@@ -4,7 +4,7 @@ using Reeve.Discovery.Contracts;
 
 namespace Reeve.Infrastructure.Discovery;
 
-public sealed class DiscoveryCandidateEnvelopeValidator
+public static class DiscoveryCandidateEnvelopeValidator
 {
     private static readonly HashSet<string> KnownTypes = new(StringComparer.OrdinalIgnoreCase)
     {

@@ -1,12 +1,13 @@
 import { expect, request as playwrightRequest, test } from '@playwright/test'
-import { ADMIN_PASSWORD, API_BASE_URL, RUN_ID } from './support/env'
+import { API_BASE_URL, RUN_ID } from './support/env'
 import { createRole, createUser, getDevice, getDevices, login, newApiContext, newVirtualDevicesContext } from './support/api'
 import { createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './support/virtual-devices'
 import { loginThroughUi, gotoLogicalDeviceDetail, gotoPhysicalDeviceInventory } from './support/ui'
 import { resetDatabase } from './support/seed'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Device Management', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run device E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run device E2E tests.')
 
   test('@smoke: List devices and filter by room', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)

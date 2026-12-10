@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { createRole, createUser, expectStatus, json, newApiContext, newVirtualDevicesContext } from './support/api'
 import {
   createVirtualDevice,
@@ -10,6 +10,7 @@ import {
   waitForDeviceBySourceId,
 } from './support/virtual-devices'
 import { loginThroughUi, signOut, START_GREETING, switchToAdvancedView } from './support/ui'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 const CURRENT_DRAW_LABEL = 'Current draw'
 const USED_TODAY_LABEL = 'Used today'
@@ -25,7 +26,7 @@ async function createBasicResident(api: APIRequestContext, suffix: string) {
 }
 
 test.describe('Basic navigation (Start and Energy)', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the Basic navigation E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run the Basic navigation E2E tests.')
 
   test('Start and Energy are reachable in Basic, absent in Advanced', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(240_000)

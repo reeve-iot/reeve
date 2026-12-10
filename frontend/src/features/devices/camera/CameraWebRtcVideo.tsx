@@ -152,16 +152,17 @@ export function CameraWebRtcVideo({
       let baseline: number | null = null
       const read = () => connection.getStats?.().then(framesDecodedFrom) ?? Promise.resolve(0)
       void read().then((frames) => { baseline = frames }).catch(() => undefined)
+      const onFrames = (frames: number) => {
+        if (reported || played || baseline === null || frames <= baseline) return
+        clearDecodeCheck()
+        if (!video?.paused) {
+          startedPlaying.current()
+          return
+        }
+        void Promise.resolve(video.play()).then(() => startedPlaying.current()).catch(() => undefined)
+      }
       decodeCheck = setInterval(() => {
-        void read().then((frames) => {
-          if (reported || played || baseline === null || frames <= baseline) return
-          clearDecodeCheck()
-          if (!video?.paused) {
-            startedPlaying.current()
-            return
-          }
-          void Promise.resolve(video.play()).then(() => startedPlaying.current()).catch(() => undefined)
-        }).catch(() => undefined)
+        void read().then(onFrames).catch(() => undefined)
       }, DECODE_CHECK_MS)
     }
 

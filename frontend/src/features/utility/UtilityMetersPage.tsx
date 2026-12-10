@@ -62,7 +62,7 @@ export default function UtilityMetersPage() {
   const createMutation = useMutation({
     mutationFn: (data: CreateUtilityMeterRequest) => apiClient.utility.meters.create(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
       closeDialog()
     },
   })
@@ -71,7 +71,7 @@ export default function UtilityMetersPage() {
     mutationFn: ({ id, data }: { id: string; data: CreateUtilityMeterRequest }) =>
       apiClient.utility.meters.update(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
       closeDialog()
     },
   })
@@ -79,7 +79,7 @@ export default function UtilityMetersPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.meters.delete(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.meters })
     },
   })
 

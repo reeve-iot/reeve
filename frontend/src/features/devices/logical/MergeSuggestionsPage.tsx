@@ -99,8 +99,8 @@ export function MergeSuggestionsPage() {
         return next
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.mergeSuggestions })
-      queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mergeSuggestions })
+      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
     },
     onError: (error: Error, variables) =>
       setMergeErrors((previous) => ({ ...previous, [variables.suggestionId]: error.message })),

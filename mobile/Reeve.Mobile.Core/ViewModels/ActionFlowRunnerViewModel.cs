@@ -180,9 +180,13 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
     public async Task LeaveAsync()
     {
         var source = Interlocked.Exchange(ref lifetime, null);
-        source?.Cancel();
-        source?.Dispose();
-        awaitedAnswer?.TrySetCanceled();
+        if (source is not null)
+        {
+            await source.CancelAsync();
+            source.Dispose();
+        }
+
+        awaitedAnswer?.TrySetCanceled(CancellationToken.None);
         ResultLines.Clear();
         await AbortOpenFlowAsync();
     }
@@ -386,7 +390,7 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
 
         try
         {
-            await api.AbortAsync(flowId);
+            await api.AbortAsync(flowId, CancellationToken.None);
         }
         catch (Exception exception) when (exception is ApiException or HttpRequestException or TaskCanceledException)
         {

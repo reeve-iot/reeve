@@ -27,7 +27,6 @@ public sealed class ModuleSwapCoordinator : IModuleSwapCoordinator, IDisposable
     private readonly ReplicaReportStore _reports;
     private readonly IPluginRollCensus _census;
     private readonly CancellationTokenSource _stopping = new();
-    private readonly TimeProvider _time;
     private PeriodicTimer? _pruneTimer;
     private int _consecutiveCensusFaults;
 
@@ -54,8 +53,8 @@ public sealed class ModuleSwapCoordinator : IModuleSwapCoordinator, IDisposable
         _scopes = scopes;
         _logger = logger;
         _census = census;
-        _time = timeProvider ?? TimeProvider.System;
-        _reports = new ReplicaReportStore(_time);
+        var time = timeProvider ?? TimeProvider.System;
+        _reports = new ReplicaReportStore(time);
 
         _subscription = _bus.Subscribe<ModuleSwapAck>(
             ClusterChannels.ModuleSwapAck,
@@ -67,7 +66,7 @@ public sealed class ModuleSwapCoordinator : IModuleSwapCoordinator, IDisposable
         if (coordinationMode.IsClustered && rollOptions is not null)
         {
             var liveness = rollOptions.Value.ReplicaLiveness;
-            _pruneTimer = new PeriodicTimer(liveness, _time);
+            _pruneTimer = new PeriodicTimer(liveness, time);
             _ = PruneReportsAsync(_pruneTimer, liveness, _stopping.Token);
         }
     }

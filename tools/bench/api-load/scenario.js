@@ -17,7 +17,7 @@ const required = (name) => {
 
 const PERF_SWITCH = required('PERF_SWITCH_ID');
 const PERF_SWITCH_COMMAND_KEY = 'switch.channels[0].isOn';
-const FIXED_DEVICES = required('FIXED_DEVICE_IDS').split(',').map((id) => id.trim()).filter((id) => id);
+const FIXED_DEVICES = required('FIXED_DEVICE_IDS').split(',').map((id) => id.trim()).filter(Boolean);
 if (FIXED_DEVICES.length !== 5) {
   throw new Error('FIXED_DEVICE_IDS must hold five comma-separated device ids');
 }
@@ -30,7 +30,7 @@ const CHART_SERIES = {
   metricName: __ENV.CHART_METRIC || 'sensor.temperature',
 };
 const PHASE_MINUTES = Number(__ENV.PHASE_MINUTES || 10);
-if (!(PHASE_MINUTES > 0)) {
+if (Number.isNaN(PHASE_MINUTES) || PHASE_MINUTES <= 0) {
   throw new Error('PHASE_MINUTES must be a positive number');
 }
 

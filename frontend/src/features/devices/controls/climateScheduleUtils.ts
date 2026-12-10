@@ -5,7 +5,7 @@ export interface ScheduleSlot {
 }
 
 export function parseScheduleString(s: string): ScheduleSlot[] {
-  if (!s || !s.trim()) return []
+  if (!s?.trim()) return []
   return s.trim().split(' ').map((part) => {
     const [time, tempRaw] = part.split('/')
     const [hourStr, minuteStr] = time.split(':')

@@ -118,7 +118,7 @@ public sealed class PluginRepository
         (null, null) => PluginSigningKeyState.NotConfigured,
         (null, not null) => PluginSigningKeyState.Proposed,
         (not null, null) => PluginSigningKeyState.Pinned,
-        var (pinned, proposed) => string.Equals(pinned, proposed, StringComparison.Ordinal)
+        _ => string.Equals(PublicKeyMlDsa65, ProposedPublicKeyMlDsa65, StringComparison.Ordinal)
             ? PluginSigningKeyState.Pinned
             : PluginSigningKeyState.RotationProposed,
     };

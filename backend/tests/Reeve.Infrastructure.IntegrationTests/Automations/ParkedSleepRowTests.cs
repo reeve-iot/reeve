@@ -60,7 +60,7 @@ public sealed class ParkedSleepRowTests : IDisposable
         var (metrics, probe) = TestDomainMetrics.CreateProbed();
         probes.Add(probe);
         return (new WorkflowSuspensionService(
-            scopeFactory, metrics, new NullLogger<WorkflowSuspensionService>()), probe, scopeFactory, seedDb);
+            scopeFactory, metrics), probe, scopeFactory, seedDb);
     }
 
     private static async Task TakeAsync(IServiceScopeFactory scopeFactory, Guid suspensionId)

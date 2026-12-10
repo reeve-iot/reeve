@@ -22,7 +22,7 @@ function capProse(text: string): string {
 }
 
 function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return s.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
 }
 
 function renderVerbatimPatch(patch: string, pointers: DangerousPointerAnnotation[]): ReactNode {

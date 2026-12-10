@@ -43,7 +43,7 @@ import { DrawerSettings } from './DrawerSettings'
 import { NotSetSelect } from './NotSetSelect'
 import { OFF_LABEL, ON_LABEL } from '../basic/deviceStateWords'
 
-const WHITE_MODE_TOKENS = ['color_temp', 'white']
+const WHITE_MODE_TOKENS = new Set(['color_temp', 'white'])
 
 const HUE_SATURATION_TOKEN = 'hs'
 
@@ -143,7 +143,7 @@ export function LightDeviceControl({
   const showHueSaturation =
     showColor && canColor && (advertisedColorModes?.includes(HUE_SATURATION_TOKEN) ?? false)
 
-  const isWhiteMode = colorMode !== null && WHITE_MODE_TOKENS.includes(colorMode)
+  const isWhiteMode = colorMode !== null && WHITE_MODE_TOKENS.has(colorMode)
   const colorSectionInactive = colorMode !== null && isWhiteMode
   const colorTempSectionInactive = colorMode !== null && !isWhiteMode
 
@@ -332,7 +332,7 @@ export function LightDeviceControl({
                   {device.friendlyName}
                 </Typography>
                 <Typography variant="caption" color={isOn ? 'warningText' : 'textSecondary'} data-testid="device-state-text">
-                  {isOn ? `${ON_LABEL}${showBrightness && brightness !== null ? ` · ${formatNumber(brightnessPercent, brightnessUnit)}` : ''}` : OFF_LABEL}
+                  {isOn ? `${ON_LABEL}${showBrightness && brightness !== null ? ' · ' + formatNumber(brightnessPercent, brightnessUnit) : ''}` : OFF_LABEL}
                 </Typography>
               </>
             )}

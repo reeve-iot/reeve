@@ -20,7 +20,7 @@ export function DiscoveredDevicesPage() {
       <DiscoveredDevicesSection
         hideIntro
         onConfigureWithPlugin={(pluginTypeId, prefillConfig) => {
-          navigate('/app/admin/plugins', {
+          void navigate('/app/admin/plugins', {
             state: { configurePluginTypeId: pluginTypeId, prefillConfig: prefillConfig ?? null },
           })
         }}

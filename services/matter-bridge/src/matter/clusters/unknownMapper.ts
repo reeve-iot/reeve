@@ -6,7 +6,6 @@ import type {
   MatterBridgeExposeDevice,
 } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -50,16 +49,11 @@ export class UnknownMapper implements DeviceMapper {
   }
 
   stateToAttributes(
-    member: MemberRef,
-    canonicalState: CanonicalStateFrame,
+    _member: MemberRef,
+    _canonicalState: CanonicalStateFrame,
     _descriptor: CapabilityAvailabilityDescriptor,
   ): StateProjection {
-    void member;
-    void canonicalState;
     return new StateBuilder().build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

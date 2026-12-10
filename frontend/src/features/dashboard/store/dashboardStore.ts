@@ -29,7 +29,7 @@ export const useDashboardStore = create<DashboardStore>((set, get) => ({
   enterEditMode: (dashboardId, definition) => set({
     editingDashboardId: dashboardId,
     isEditMode: true,
-    draftDefinition: JSON.parse(JSON.stringify(definition)),
+    draftDefinition: structuredClone(definition),
     isDirty: false
   }),
 

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import Accordion from '@mui/material/Accordion'
 import AccordionDetails from '@mui/material/AccordionDetails'
 import AccordionSummary from '@mui/material/AccordionSummary'
@@ -30,10 +30,12 @@ export function DiagnosticsSection({ children }: { children: ReactNode }) {
     [expanded],
   )
 
+  const state = useMemo(() => ({ expanded, toggle }), [expanded, toggle])
+
   if (!visible) return null
 
   return (
-    <DiagnosticsContext.Provider value={{ expanded, toggle }}>
+    <DiagnosticsContext.Provider value={state}>
       <Paper elevation={1} component="section" aria-label="Diagnostics" sx={{ p: 3 }}>
         {children}
       </Paper>

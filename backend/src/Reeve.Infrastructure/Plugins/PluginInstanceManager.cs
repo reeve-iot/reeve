@@ -262,11 +262,9 @@ public sealed partial class PluginInstanceManager(
             var exit = await StartInstanceAttemptAsync(instanceId, lane, op).ConfigureAwait(false);
             if (exit.Result is CallResult.Ok)
                 recoveryBackoff.Reset(instanceId);
-            else if (exit.Result is CallResult.Failed)
-            {
-                if (exit.Failure?.SourceException is not { } failure || !Pools.Pooled.PooledCallFailures.MetNoPool(failure))
-                    recoveryBackoff.RecordFailure(instanceId, op.ReadRevision, pluginsOptions.Value.InstanceSweepInterval, systemClock.UtcNow);
-            }
+            else if (exit.Result is CallResult.Failed
+                && (exit.Failure?.SourceException is not { } failure || !Pools.Pooled.PooledCallFailures.MetNoPool(failure)))
+                recoveryBackoff.RecordFailure(instanceId, op.ReadRevision, pluginsOptions.Value.InstanceSweepInterval, systemClock.UtcNow);
             return exit;
         }
         finally

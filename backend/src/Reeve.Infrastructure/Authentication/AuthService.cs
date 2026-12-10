@@ -710,12 +710,9 @@ public sealed class AuthService(
 
         var existingLink = await dbContext.ExternalIdentityLinks
             .Where(entity => entity.Issuer == provider.Issuer && entity.Subject == oidcUser.Subject)
-            .Include(entity => entity.User)
-                .ThenInclude(entity => entity.LocalCredential)
-            .Include(entity => entity.User)
-                .ThenInclude(entity => entity.UserRoles)
-                .ThenInclude(entity => entity.Role)
-                .ThenInclude(entity => entity.RolePermissions)
+            .Include(entity => entity.User.LocalCredential)
+            .Include(entity => entity.User.UserRoles)
+                .ThenInclude(entity => entity.Role.RolePermissions)
                 .ThenInclude(entity => entity.Permission)
             .SingleOrDefaultAsync(cancellationToken);
         var user = existingLink?.User;
@@ -939,8 +936,7 @@ public sealed class AuthService(
         var resolvedUser = await dbContext.Users
             .Include(entity => entity.LocalCredential)
             .Include(entity => entity.UserRoles)
-                .ThenInclude(entity => entity.Role)
-                .ThenInclude(entity => entity.RolePermissions)
+                .ThenInclude(entity => entity.Role.RolePermissions)
                 .ThenInclude(entity => entity.Permission)
             .SingleAsync(entity => entity.Id == user.Id, cancellationToken);
 
@@ -954,8 +950,7 @@ public sealed class AuthService(
         return dbContext.Users
             .Include(entity => entity.LocalCredential)
             .Include(entity => entity.UserRoles)
-                .ThenInclude(entity => entity.Role)
-                .ThenInclude(entity => entity.RolePermissions)
+                .ThenInclude(entity => entity.Role.RolePermissions)
                 .ThenInclude(entity => entity.Permission)
             .SingleOrDefaultAsync(predicate, cancellationToken);
     }
@@ -1044,8 +1039,7 @@ public sealed class AuthService(
         await dbContext.Entry(user)
             .Collection(u => u.UserRoles)
             .Query()
-            .Include(ur => ur.Role)
-                .ThenInclude(r => r.RolePermissions)
+            .Include(ur => ur.Role.RolePermissions)
                 .ThenInclude(rp => rp.Permission)
             .LoadAsync(cancellationToken);
     }

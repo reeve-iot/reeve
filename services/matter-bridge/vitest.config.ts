@@ -7,5 +7,9 @@ export default defineConfig({
     environment: "node",
     testTimeout: 30_000,
     hookTimeout: 60_000,
+    coverage: {
+      include: ["src/**"],
+      reporter: ["text", ["lcov", { projectRoot: "../.." }]],
+    },
   },
 });

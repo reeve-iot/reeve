@@ -29,21 +29,25 @@ public sealed class BabyMonitorEvaluatorOwnedUnit(BabyMonitorEvaluator evaluator
         Task? loop; lock (_gate) { _stop?.Cancel(); loop = _loop; }
         try
         {
-            if (loop is not null) await loop.WaitAsync(cancellationToken);
+            if (loop is not null) await WaitForLoopAsync(loop, cancellationToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            if (loop is not null)
-            {
-                try { await loop; }
-                catch (OperationCanceledException) { }
-            }
-        }
-        catch (OperationCanceledException) { }
         finally
         {
             lock (_gate) { _stop?.Dispose(); _stop = null; _loop = null; }
         }
+    }
+    private static async Task WaitForLoopAsync(Task loop, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await loop.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            try { await loop; }
+            catch (OperationCanceledException) { }
+        }
+        catch (OperationCanceledException) { }
     }
     private async Task RunAsync(CancellationToken ct)
     {

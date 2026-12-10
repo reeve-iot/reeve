@@ -37,7 +37,7 @@ export function OidcCallbackPage() {
         returnTo: providerStepUp.returnTo,
         resumeContext: providerStepUp.resumeContext,
       })
-      navigate(providerStepUp.returnTo, { replace: true })
+      void navigate(providerStepUp.returnTo, { replace: true })
     },
   })
 
@@ -75,7 +75,7 @@ export function OidcCallbackPage() {
 
     if (session) {
       setAuthenticated(session.user)
-      navigate(POST_AUTH_LANDING_PATH, { replace: true })
+      void navigate(POST_AUTH_LANDING_PATH, { replace: true })
     }
   }, [nativeRedirect, session, navigate, setAuthenticated])
 
@@ -138,7 +138,7 @@ export function OidcCallbackPage() {
         availableMethods={twoFactor.availableMethods ?? []}
         onCancel={() => {
           clearBindingVerifier()
-          navigate('/login', { replace: true })
+          void navigate('/login', { replace: true })
         }}
       />
     )
@@ -170,7 +170,7 @@ export function OidcCallbackPage() {
                 size="small"
                 onClick={() => {
                   clearBindingVerifier()
-                  navigate('/login', { replace: true })
+                  void navigate('/login', { replace: true })
                 }}
               >
                 Back to sign-in

@@ -14,6 +14,7 @@ import {
   seedDeploymentBearingRelease,
   type DeploymentManifestSeed,
 } from './support/functional-fixtures'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 function digest(fill: string): string {
   return `sha256:${fill.repeat(64).slice(0, 64)}`
@@ -114,7 +115,7 @@ const PREFLIGHT_ATTACHMENT_MISSING = preflight([
 ])
 
 test.describe.serial('workload network attachment — the install wizard in a browser', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the network-attachment wizard e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run the network-attachment wizard e2e tests.')
 
   test.afterAll(async () => {
     if (!ADMIN_PASSWORD) return

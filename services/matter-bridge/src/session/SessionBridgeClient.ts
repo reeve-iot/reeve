@@ -136,37 +136,27 @@ export class SessionBridgeClient implements SessionPublisher {
   }
 
   #captureTransportFactory(gatewayUrl: string, token: string): WorkloadClientTransportFactory {
-    const self = this;
     return {
-      create(): WorkloadClientTransport {
-        const inner = self.#buildInnerTransport(gatewayUrl, token);
-        return self.#wrapTransport(inner);
-      },
+      create: (): WorkloadClientTransport => this.#wrapTransport(this.#buildInnerTransport(gatewayUrl, token)),
     };
   }
 
   #wrapTransport(inner: WorkloadClientTransport): WorkloadClientTransport {
-    const self = this;
-    return {
-      async connect(signal: AbortSignal): Promise<void> {
+    const wrapper: WorkloadClientTransport = {
+      connect: async (signal: AbortSignal): Promise<void> => {
         await inner.connect(signal);
-        self.#transport = this;
+        this.#transport = wrapper;
       },
-      send(utf8Frame: Uint8Array, signal: AbortSignal): Promise<void> {
-        return inner.send(utf8Frame, signal);
-      },
-      receive(signal: AbortSignal): Promise<Uint8Array | null> {
-        return inner.receive(signal);
-      },
-      close(code: number, reason: string): Promise<void> {
-        return inner.close(code, reason);
-      },
-      async dispose(): Promise<void> {
-        if (self.#transport === this) {
-          self.#transport = undefined;
+      send: (utf8Frame: Uint8Array, signal: AbortSignal): Promise<void> => inner.send(utf8Frame, signal),
+      receive: (signal: AbortSignal): Promise<Uint8Array | null> => inner.receive(signal),
+      close: (code: number, reason: string): Promise<void> => inner.close(code, reason),
+      dispose: async (): Promise<void> => {
+        if (this.#transport === wrapper) {
+          this.#transport = undefined;
         }
         await inner.dispose();
       },
     };
+    return wrapper;
   }
 }

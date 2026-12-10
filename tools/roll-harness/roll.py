@@ -33,6 +33,11 @@ WASM = os.path.join(REPO, "backend", "tests", "Fixtures", "wasm")
 SWITCH_KEY = "switch.channels[1].isOn"
 SWITCH_PLUGIN = "roll.switch-endpoint"
 SWITCH_SOURCE = "endpoint-switch-1"
+PEER_REPOSITORIES = ("roll/p1", "roll/p2", "roll/p3")
+PEER_SERVICE_WASM = "peer-service.wasm"
+WORKLOAD_TEMPLATE = "workload.json"
+DEVICES_PATH = "/api/devices"
+UNUSED_WORKDIR = "/nonexistent"
 COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.roll.yml"]
 REPLICAS = ["backend", "backend2", "backend3"]
 REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
@@ -86,7 +91,7 @@ def check_redis_script_runs(script: str, failures: list[str]) -> None:
             path = os.path.join(work, name)
             with open(path, "w") as handle:
                 handle.write(body)
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
         result = subprocess.run(["sh", "-c", script, "redis-cli", *caller], capture_output=True, text=True,
                                 env={"PATH": f"{work}:/usr/bin:/bin"})
         if result.returncode != 0 or not os.path.exists(record):
@@ -307,18 +312,18 @@ class Run:
         s.call_ok(r, "PUT", f"{orchestrator}/selection", {"provider": "manual", "mirrors": []})
         s.call_ok(r, "PUT", f"{orchestrator}/reconciliation-paused", {"paused": False})
         types = {"roll/switch": ("switch.json", "switch-endpoint.wasm", {}, ["1.0.0"]),
-                 "roll/p1": ("workload.json", "peer-service.wasm", {"__PLUGIN_TYPE_ID__": "roll.echo-1"}, ["1.0.0", "2.0.0"]),
-                 "roll/p2": ("workload.json", "peer-service.wasm", {"__PLUGIN_TYPE_ID__": "roll.echo-2"}, ["1.0.0", "2.0.0"]),
-                 "roll/p3": ("workload.json", "peer-service.wasm", {"__PLUGIN_TYPE_ID__": "roll.echo-3"}, ["1.0.0"])}
+                 PEER_REPOSITORIES[0]: (WORKLOAD_TEMPLATE, PEER_SERVICE_WASM, {"__PLUGIN_TYPE_ID__": "roll.echo-1"}, ["1.0.0", "2.0.0"]),
+                 PEER_REPOSITORIES[1]: (WORKLOAD_TEMPLATE, PEER_SERVICE_WASM, {"__PLUGIN_TYPE_ID__": "roll.echo-2"}, ["1.0.0", "2.0.0"]),
+                 PEER_REPOSITORIES[2]: (WORKLOAD_TEMPLATE, PEER_SERVICE_WASM, {"__PLUGIN_TYPE_ID__": "roll.echo-3"}, ["1.0.0"])}
         for repo, (template, module, fields, versions) in types.items():
             for version in versions:
                 push_plugin(self.workdir, repo, version, template, module, fields)
             self.add_repository(r, repo)
-        self.plugin_ids = {"roll/p1": "roll.echo-1", "roll/p2": "roll.echo-2", "roll/p3": "roll.echo-3"}
+        self.plugin_ids = dict(zip(PEER_REPOSITORIES, ("roll.echo-1", "roll.echo-2", "roll.echo-3")))
         status, body = self.install(r, "roll/switch", "1.0.0", "Roll switch")
         if status not in (200, 201):
             raise Fault(f"switch install: {status} {body}")
-        for repo in ("roll/p1", "roll/p2", "roll/p3"):
+        for repo in PEER_REPOSITORIES:
             status, body = self.install(r, repo, "1.0.0", repo, deploy=True)
             if status not in (200, 201):
                 raise Fault(f"{repo} 1.0.0 install: {status} {body}")
@@ -334,7 +339,7 @@ class Run:
             raise Fault(f"switch instance: {status} {body}")
         until("the switch endpoint", lambda: s.call(r, "POST", f"/api/plugins/{SWITCH_PLUGIN}/switch", "OFF")[0] == 204, 180)
         self.device_id = until("the switch device", lambda: next(
-            (d["id"] for d in s.call(r, "GET", "/api/devices")[1] or [] if d.get("sourceId") == SWITCH_SOURCE), None), 180)
+            (d["id"] for d in s.call(r, "GET", DEVICES_PATH)[1] or [] if d.get("sourceId") == SWITCH_SOURCE), None), 180)
         status, body = s.call(r, "POST", "/api/workflows", {
             "Name": "roll-count", "DefinitionJson": json.dumps({"nodes": [{"id": "__workflow_input__", "blockTypeId": "WorkflowInput",
                                                                          "position": {"x": 0, "y": 0}, "configuration": {}}], "edges": []})})
@@ -390,11 +395,11 @@ class Run:
         return True, "sessions and three kinds of write cross builds"
 
     def executions(self) -> int:
-        status, body = self.stack.call("backend", "GET", f"/api/automations/{self.automation_id}/executions?take=1")
+        _, body = self.stack.call("backend", "GET", f"/api/automations/{self.automation_id}/executions?take=1")
         return int((body or {}).get("totalCount", (body or {}).get("total", 0)))
 
     def switch_state(self, replica: str) -> bool | None:
-        devices = self.stack.call(replica, "GET", "/api/devices")[1] or []
+        devices = self.stack.call(replica, "GET", DEVICES_PATH)[1] or []
         for device in devices:
             if device.get("sourceId") == SWITCH_SOURCE:
                 value = (device.get("canonicalState") or {}).get(SWITCH_KEY) or {}
@@ -406,7 +411,7 @@ class Run:
         states = {r: self.switch_state(r) for r in REPLICAS}
         if all(state is wanted for state in states.values()):
             return None
-        raw = next((d for d in self.stack.call("backend", "GET", "/api/devices")[1] or [] if d.get("sourceId") == SWITCH_SOURCE), None)
+        raw = next((d for d in self.stack.call("backend", "GET", DEVICES_PATH)[1] or [] if d.get("sourceId") == SWITCH_SOURCE), None)
         return f"{states}; backend's entry: {json.dumps({k: (raw or {}).get(k) for k in ('deviceType', 'availability', 'capturedAtUtc', 'lastSeenAtUtc', 'canonicalState', 'unmappedProperties', 'availabilityDescriptor')})[:700]}"
 
     def check2(self) -> tuple[bool, str]:
@@ -465,7 +470,7 @@ class Run:
         return True, "capabilities additive; every owned kind has an owner holding its capability" + suffix
 
     def check4(self, mixed: bool, leg: str, replica_pair: tuple[str, str]) -> tuple[bool, str]:
-        repo = "roll/p1" if leg == "forward" else "roll/p2"
+        repo = PEER_REPOSITORIES[0] if leg == "forward" else PEER_REPOSITORIES[1]
         if mixed:
             for replica in replica_pair:
                 status, body = self.install(replica, repo, "2.0.0", repo, deploy=True)
@@ -484,7 +489,7 @@ class Run:
             return (True, f"update accepted (intent {intent}); the walk did not finish in 180 s") if intent else (False, "accepted, never installed")
 
     def check5(self) -> tuple[bool, str]:
-        repo = "roll/p3"
+        repo = PEER_REPOSITORIES[2]
         self.sentinel += 1
         value = f"roll-sentinel-{self.sentinel}-{secrets.token_hex(6)}"
         status, workloads = self.stack.call("backend", "GET", "/api/workloads")
@@ -516,7 +521,7 @@ class Run:
             return False, f"recorded reason '{reason[:80]}' does not start with [window]"
         if failures != "0" or joined != "0":
             return False, f"consecutive failures {failures}, member rows {joined}"
-        status, body = s.call("backend", "GET", "/api/system/status")
+        _, body = s.call("backend", "GET", "/api/system/status")
         replicas = [r for box in (body or {}).get("boxes", []) if box.get("id") == "cluster"
                     for r in (box.get("detail") or {}).get("replicas", [])]
         if not any(r.get("bootState") == "Refused" and r.get("refusalReason") for r in replicas if r.get("replicaId") == outsider):
@@ -605,7 +610,7 @@ def main(argv: list[str]) -> int:
         return self_test()
     if not args.project or not args.pair_file:
         parser.error("--project and --pair-file are required")
-    pair = dict(line.split("=", 1) for line in open(args.pair_file).read().splitlines() if "=" in line)
+    pair = {key: value for key, value in (line.split("=", 1) for line in open(args.pair_file).read().splitlines() if "=" in line)}
     if pair.get("mode") == "none":
         print(f"roll harness: {pair.get('reason')}; no stack started")
         return 0
@@ -614,7 +619,7 @@ def main(argv: list[str]) -> int:
     workdir = tempfile.mkdtemp(prefix="roll-")
     candidate = f"reeve-roll-candidate:{args.project}"
     old_image = old_image_reference(os.environ["BACKEND_IMAGE"], pair)
-    stack = Stack(args.project, workdir, {r: old_image for r in REPLICAS})
+    stack = Stack(args.project, workdir, dict.fromkeys(REPLICAS, old_image))
     run = Run(stack, pair, workdir)
     run.out = args.out
     code = 2
@@ -660,7 +665,7 @@ def main(argv: list[str]) -> int:
 
 def self_test() -> int:
     failures = []
-    run = Run(Stack("t", "/nonexistent", {}), {"mode": "forward-only", "candidate_stamp": "1.0.0+roll.1", "old_version": "0.9.0"}, "/nonexistent")
+    run = Run(Stack("t", UNUSED_WORKDIR, {}), {"mode": "forward-only", "candidate_stamp": "1.0.0+roll.1", "old_version": "0.9.0"}, UNUSED_WORKDIR)
     run.record("s", 1, (True, "x"))
     if run.matrix_complete():
         failures.append("an incomplete matrix was reported complete")
@@ -671,7 +676,7 @@ def self_test() -> int:
     layer = tar_layer("a.wasm", b"\0asm")
     if tarfile.open(fileobj=io.BytesIO(layer)).getnames() != ["a.wasm"]:
         failures.append("the plugin layer does not hold the module")
-    for plugin, fields in (("switch.json", {}), ("workload.json", {"__PLUGIN_TYPE_ID__": "x"})):
+    for plugin, fields in (("switch.json", {}), (WORKLOAD_TEMPLATE, {"__PLUGIN_TYPE_ID__": "x"})):
         text = open(os.path.join(HERE, "plugins", plugin)).read()
         for key, value in dict(fields, __VERSION__="1.0.0", __SHA256__="0" * 64).items():
             text = text.replace(key, value)
@@ -680,7 +685,7 @@ def self_test() -> int:
         json.loads(text)
     if old_image_reference("r/b", {"old_tag": "v1.1.0", "old_version": "1.1.0"}) != "r/b:1.1.0":
         failures.append("the old image reference is not the version without the v")
-    probe = Stack("t", "/nonexistent", {r: "i" for r in REPLICAS})
+    probe = Stack("t", UNUSED_WORKDIR, dict.fromkeys(REPLICAS, "i"))
     probe.secret_env = {"ROLL_SECRET_REDIS_PASSWORD": "sentinel-redis-password"}
     formed: list[list[str]] = []
     real_run = subprocess.run
@@ -714,14 +719,14 @@ def self_test() -> int:
     scripts = [command[command.index("-c") + 1] for command in formed if "-c" in command]
     if scripts:
         check_redis_script_runs(scripts[0], failures)
-    refusing = Stack("t", "/nonexistent", {})
+    refusing = Stack("t", UNUSED_WORKDIR, {})
     refusing.call = lambda *args, **kwargs: (400, {"title": "refused"})
     try:
         refusing.call_ok("backend", "PUT", "/x", {})
         failures.append("a 400 answer was taken as success")
     except Fault:
         pass
-    accepting = Stack("t", "/nonexistent", {})
+    accepting = Stack("t", UNUSED_WORKDIR, {})
     accepting.call = lambda *args, **kwargs: (200, {"ok": True})
     try:
         if accepting.call_ok("backend", "PUT", "/x", {}) != {"ok": True}:

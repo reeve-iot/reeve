@@ -23,6 +23,11 @@ import xml.etree.ElementTree as ET
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROPS = "backend/Directory.Build.props"
+TAG_1_0_0 = "v1.0.0"
+TAG_1_1_0 = "v1.1.0"
+TAG_1_2_0_RC_1 = "v1.2.0-rc.1"
+TAG_1_1_1 = "v1.1.1"
+TAG_1_2_0 = "v1.2.0"
 RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 STAMP = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 PLAIN_CORE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
@@ -245,15 +250,15 @@ def self_test() -> int:
 
         sh("init", "-q", "-b", "main")
         a0 = commit("1.0.0")
-        sh("tag", "v1.0.0")
+        sh("tag", TAG_1_0_0)
         commit("1.1.0")
-        sh("tag", "v1.1.0")
-        sh("tag", "v1.2.0-rc.1")
+        sh("tag", TAG_1_1_0)
+        sh("tag", TAG_1_2_0_RC_1)
         sh("tag", "not-a-release")
         sh("tag", "v1.1.0-rc.1")
         sh("checkout", "-q", "-b", "side", a0)
         commit("1.1.1")
-        sh("tag", "v1.1.1")
+        sh("tag", TAG_1_1_1)
         sh("checkout", "-q", "main")
         b = commit("1.1.0", note="b")
 
@@ -288,37 +293,37 @@ def self_test() -> int:
             sh("reset", "-q", "--hard", b)
 
         expect("HEAD after v1.1.0 gives v1.1.0 forward-only", {"ROLL_RUN_ID": "7"}, "main", 0,
-               {"old_tag": "v1.1.0", "mode": "forward-only", "roll_from_arg": "1.1.0", "candidate_stamp": "1.1.0+roll.7"})
-        expect("HEAD equal to v1.1.0 is refused", {}, "v1.1.0", 1)
-        expect("tag v1.1.0 gives v1.0.0", {"ROLL_TAG": "v1.1.0"}, "v1.1.0", 0,
-               {"old_tag": "v1.0.0", "mode": "forward-only", "candidate_stamp": "1.1.0", "roll_from_arg": "1.0.0"})
-        expect("tag v1.2.0-rc.1 gives the newest release below its core", {"ROLL_TAG": "v1.2.0-rc.1"}, "v1.2.0-rc.1", 0,
-               {"old_tag": "v1.1.1", "candidate_stamp": "1.2.0-rc.1"})
-        expect("a side-branch tag is never chosen at an equal core", {}, "main", 0, {"old_tag": "v1.1.0"}, props=("1.1.1", ""))
+               {"old_tag": TAG_1_1_0, "mode": "forward-only", "roll_from_arg": "1.1.0", "candidate_stamp": "1.1.0+roll.7"})
+        expect("HEAD equal to v1.1.0 is refused", {}, TAG_1_1_0, 1)
+        expect("tag v1.1.0 gives v1.0.0", {"ROLL_TAG": TAG_1_1_0}, TAG_1_1_0, 0,
+               {"old_tag": TAG_1_0_0, "mode": "forward-only", "candidate_stamp": "1.1.0", "roll_from_arg": "1.0.0"})
+        expect("tag v1.2.0-rc.1 gives the newest release below its core", {"ROLL_TAG": TAG_1_2_0_RC_1}, TAG_1_2_0_RC_1, 0,
+               {"old_tag": TAG_1_1_1, "candidate_stamp": "1.2.0-rc.1"})
+        expect("a side-branch tag is never chosen at an equal core", {}, "main", 0, {"old_tag": TAG_1_1_0}, props=("1.1.1", ""))
         expect("RollFrom 1.0.0 gives v1.0.0 round-trip", {}, "main", 0,
-               {"old_tag": "v1.0.0", "mode": "round-trip", "roll_from_arg": "1.0.0"}, props=("1.1.0", "1.0.0"))
+               {"old_tag": TAG_1_0_0, "mode": "round-trip", "roll_from_arg": "1.0.0"}, props=("1.1.0", "1.0.0"))
         expect("RollFrom naming a missing tag is refused", {}, "main", 1, props=("1.1.0", "0.9.0"))
         expect("RollFrom above the candidate core is refused", {}, "main", 1, props=("1.1.0", "1.2.0"))
-        expect("override on a tag run is refused", {"ROLL_TAG": "v1.2.0-rc.1", "ROLL_OLD_REF": "v1.0.0"}, "v1.2.0-rc.1", 1)
-        expect("override on a non-tag run picks the named release", {"ROLL_OLD_REF": "v1.0.0"}, "main", 0, {"old_tag": "v1.0.0"})
-        expect("override naming the side-branch tag is refused", {"ROLL_OLD_REF": "v1.1.1"}, "main", 1)
-        expect("an old core above the candidate is refused", {"ROLL_OLD_REF": "v1.1.1"}, "main", 1, props=("1.0.5", ""))
-        expect("override below the roll-from is refused", {"ROLL_OLD_REF": "v1.0.0"}, "main", 1, props=("1.1.0", "1.1.0"))
+        expect("override on a tag run is refused", {"ROLL_TAG": TAG_1_2_0_RC_1, "ROLL_OLD_REF": TAG_1_0_0}, TAG_1_2_0_RC_1, 1)
+        expect("override on a non-tag run picks the named release", {"ROLL_OLD_REF": TAG_1_0_0}, "main", 0, {"old_tag": TAG_1_0_0})
+        expect("override naming the side-branch tag is refused", {"ROLL_OLD_REF": TAG_1_1_1}, "main", 1)
+        expect("an old core above the candidate is refused", {"ROLL_OLD_REF": TAG_1_1_1}, "main", 1, props=("1.0.5", ""))
+        expect("override below the roll-from is refused", {"ROLL_OLD_REF": TAG_1_0_0}, "main", 1, props=("1.1.0", "1.1.0"))
         expect("bad props version exits 64", {}, "main", 64, props=("eight", ""))
         expect("bad props roll-from exits 64", {}, "main", 64, props=("1.1.0", "01.0.0"))
         expect("a full-stop window admits nothing to roll from and is not an error", {"ROLL_RUN_ID": "9"}, "main", 0,
                {"mode": "none", "reason": "full-stop window: no released build in [1.2.0, 1.2.0] to roll from"}, props=("1.2.0", "1.2.0"))
-        expect("the release tag of the full-stop window itself is the same state", {"ROLL_TAG": "v1.2.0"}, "main", 0,
-               {"mode": "none"}, props=("1.2.0", "1.2.0"), tags=(("v1.2.0", "HEAD"),))
+        expect("the release tag of the full-stop window itself is the same state", {"ROLL_TAG": TAG_1_2_0}, "main", 0,
+               {"mode": "none"}, props=("1.2.0", "1.2.0"), tags=((TAG_1_2_0, "HEAD"),))
         expect("RollFrom naming a released build gives round-trip from it", {}, "main", 0,
-               {"old_tag": "v1.2.0", "mode": "round-trip", "roll_from_arg": "1.2.0"}, props=("1.3.0", "1.2.0"), tags=(("v1.2.0", "b"),))
-        expect("a proof run names the old release and its own roll-from", {"ROLL_OLD_REF": "v1.1.0", "ROLL_FROM_OVERRIDE": "1.1.0"}, "main", 0,
-               {"old_tag": "v1.1.0", "mode": "forward-only", "roll_from_arg": "1.1.0"}, props=("1.2.0", "1.2.0"))
-        expect("a proof roll-from above the old release is refused", {"ROLL_OLD_REF": "v1.1.0", "ROLL_FROM_OVERRIDE": "1.2.0"}, "main", 1, props=("1.2.0", "1.2.0"))
+               {"old_tag": TAG_1_2_0, "mode": "round-trip", "roll_from_arg": "1.2.0"}, props=("1.3.0", "1.2.0"), tags=((TAG_1_2_0, "b"),))
+        expect("a proof run names the old release and its own roll-from", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1.0"}, "main", 0,
+               {"old_tag": TAG_1_1_0, "mode": "forward-only", "roll_from_arg": "1.1.0"}, props=("1.2.0", "1.2.0"))
+        expect("a proof roll-from above the old release is refused", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.2.0"}, "main", 1, props=("1.2.0", "1.2.0"))
         expect("a proof roll-from without an old ref is refused", {"ROLL_FROM_OVERRIDE": "1.1.0"}, "main", 1, props=("1.2.0", "1.2.0"))
-        expect("a proof roll-from on a tag run is refused", {"ROLL_TAG": "v1.2.0-rc.1", "ROLL_OLD_REF": "v1.1.0", "ROLL_FROM_OVERRIDE": "1.1.0"}, "v1.2.0-rc.1", 1)
-        expect("a malformed proof roll-from exits 64", {"ROLL_OLD_REF": "v1.1.0", "ROLL_FROM_OVERRIDE": "1.1"}, "main", 64)
-        expect("no release below is refused", {"ROLL_TAG": "v1.0.0"}, "v1.0.0", 1)
+        expect("a proof roll-from on a tag run is refused", {"ROLL_TAG": TAG_1_2_0_RC_1, "ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1.0"}, TAG_1_2_0_RC_1, 1)
+        expect("a malformed proof roll-from exits 64", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1"}, "main", 64)
+        expect("no release below is refused", {"ROLL_TAG": TAG_1_0_0}, TAG_1_0_0, 1)
 
     for failure in failures:
         print(f"roll-pair self-test FAIL: {failure}", file=sys.stderr)

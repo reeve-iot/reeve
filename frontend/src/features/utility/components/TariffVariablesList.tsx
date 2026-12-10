@@ -45,7 +45,7 @@ export function TariffVariablesList({ plan }: TariffVariablesListProps) {
     mutationFn: (variableId: string) => apiClient.utility.tariffs.deleteVariable(plan.id, variableId),
     onSuccess: () => {
       setActionError(null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
     },
     onError: (e) => setActionError(e instanceof Error ? e.message : String(e)),
   })

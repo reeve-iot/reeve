@@ -17,7 +17,7 @@ try
         "reader" => await ReaderRole.RunAsync(parsed, stopping.Token),
         _ => throw new ArgumentException($"Unknown --role '{parsed.Role}'; expected writer or reader."),
     };
-    Console.Out.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+    await Console.Out.WriteLineAsync(JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
     return 0;
 }
 catch (ArgumentException ex)

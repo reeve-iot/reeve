@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { createRole, createScene, createUser, getDevice, json, newApiContext, newVirtualDevicesContext } from './support/api'
 import { createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './support/virtual-devices'
 import { loginThroughUi, signOut, switchToAdvancedView } from './support/ui'
 import { resetDatabase } from './support/seed'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Dashboards', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run dashboard E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run dashboard E2E tests.')
 
   test('@smoke: Add device widget to dashboard and toggle device', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(240_000)

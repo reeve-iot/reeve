@@ -86,8 +86,8 @@ function multiFragmentStream(fragmentCount: number): { stream: Uint8Array; sampl
 
 describe("fMP4 fixtures", () => {
   it("puts the avc1 child boxes exactly 78 bytes into the box body", () => {
-    expect(SAMPLE_ENTRY_BODY.length).toBe(8);
-    expect(VISUAL_SAMPLE_ENTRY_BODY.length).toBe(70);
+    expect(SAMPLE_ENTRY_BODY).toHaveLength(8);
+    expect(VISUAL_SAMPLE_ENTRY_BODY).toHaveLength(70);
   });
 });
 
@@ -329,7 +329,7 @@ describe("Fmp4Demuxer — fragments", () => {
       );
     const probe = assemble(0);
     const moof = assemble(probe.length + 8);
-    expect(moof.length).toBe(probe.length);
+    expect(moof).toHaveLength(probe.length);
 
     const emitted = pushAll(new Fmp4Demuxer(), concat(initSegment(), moof, box("mdat", payload)), 37);
 

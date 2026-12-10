@@ -43,7 +43,7 @@ function formatValue(value: number | null, metric: StatMetric, unit?: string | n
 }
 
 function buildRowLabel(row: StatisticsRowResult): string {
-  const metricLabel = `${row.displayName ?? row.metricName}${row.unit ? ` (${row.unit})` : ''}`
+  const metricLabel = `${row.displayName ?? row.metricName}${row.unit ? ' (' + row.unit + ')' : ''}`
   return row.deviceFriendlyName ? `${row.deviceFriendlyName} / ${metricLabel}` : metricLabel
 }
 

@@ -158,7 +158,7 @@ function UninstallAnswer({ answer, pluginTypeId, canViewRuns }: {
           <Typography variant="body2">
             {answer.reason
               ? `Whether a live run still uses them is unknown: ${answer.reason}.`
-              : `${answer.runs.length === 1 ? 'One live run still uses' : `${answer.runs.length} live runs still use`} them and keeps running.`}{' '}
+              : `${answer.runs.length === 1 ? 'One live run still uses' : answer.runs.length + ' live runs still use'} them and keeps running.`}{' '}
             New starts of workflows that use them are refused until the restart.
           </Typography>
           {answer.runs.length > 0 && (

@@ -122,6 +122,6 @@ describe('WorkloadStatusPanel — provider events', () => {
 
     await screen.findByText(/Event0/)
     const rows = screen.getAllByTestId('workload-event')
-    expect(rows.length).toBe(20)
+    expect(rows).toHaveLength(20)
   })
 })

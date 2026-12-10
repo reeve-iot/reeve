@@ -84,7 +84,7 @@ function unitGroupKey(unit: string | null | undefined): string {
 
 export function seriesDrawn(series: PlotSeries): PlotPoint[] {
   const drawn = [...seriesLine(series)]
-  const end = drawn[drawn.length - 1]
+  const end = drawn.at(-1)
   if (series.heldUntilMs != null && end && Date.parse(end.bucket) < series.heldUntilMs) {
     drawn.push({ bucket: new Date(series.heldUntilMs).toISOString(), value: end.value })
   }
@@ -194,7 +194,8 @@ export function niceAxis(min: number, max: number, decimals?: number, bounds?: A
   if (bottomCap !== undefined) low = Math.max(low, bottomCap)
   const eps = 1e-9
   let step = 0
-  for (let exp = Math.floor(Math.log10((high - low) / MAX_AXIS_INTERVALS)) - 1; step === 0; exp++) {
+  let exp = Math.floor(Math.log10((high - low) / MAX_AXIS_INTERVALS)) - 1
+  while (step === 0) {
     for (const mantissa of STEP_MANTISSAS) {
       const candidate = mantissa * 10 ** exp
       if (decimals !== undefined) {
@@ -206,6 +207,7 @@ export function niceAxis(min: number, max: number, decimals?: number, bounds?: A
         break
       }
     }
+    exp++
   }
   let first = Math.floor(low / step + eps)
   let last = Math.ceil(high / step - eps)
@@ -213,15 +215,15 @@ export function niceAxis(min: number, max: number, decimals?: number, bounds?: A
   if (max <= 0 && last > 0) last = 0
   if (last === first) last = first + 1
   const ticks = Array.from({ length: last - first + 1 }, (_, i) => round12((first + i) * step))
-  if (topCap !== undefined && ticks[ticks.length - 1] > topCap) {
-    while (ticks.length > 1 && ticks[ticks.length - 1] >= topCap) ticks.pop()
+  if (topCap !== undefined && ticks.at(-1)! > topCap) {
+    while (ticks.length > 1 && ticks.at(-1)! >= topCap) ticks.pop()
     ticks.push(topCap)
   }
   if (bottomCap !== undefined && ticks[0] < bottomCap) {
     while (ticks.length > 1 && ticks[0] <= bottomCap) ticks.shift()
     ticks.unshift(bottomCap)
   }
-  return { domain: [Math.min(ticks[0], min), Math.max(ticks[ticks.length - 1], max)], ticks }
+  return { domain: [Math.min(ticks[0], min), Math.max(ticks.at(-1)!, max)], ticks }
 }
 
 const MINUTE_MS = 60_000
@@ -275,7 +277,7 @@ export function timeAxisTicks(
     for (let wall = Math.ceil((fromMs + offsetAtFrom) / stepMs) * stepMs; ; wall += stepMs) {
       const t = instantOf(wall, stepMs)
       if (t > toMs) break
-      if (t >= fromMs && t > (ticks[ticks.length - 1] ?? -Infinity)) ticks.push(t)
+      if (t >= fromMs && t > (ticks.at(-1) ?? -Infinity)) ticks.push(t)
     }
     return ticks
   }
@@ -283,7 +285,7 @@ export function timeAxisTicks(
     const ticks = alignedTicks(stepMs)
     if (ticks.length <= maxTicks) return { ticks: ticks.length >= 2 ? ticks : [fromMs, toMs], stepMs }
   }
-  const stepMs = TIME_STEPS_MS[TIME_STEPS_MS.length - 1]
+  const stepMs = TIME_STEPS_MS.at(-1)!
   return { ticks: alignedTicks(stepMs).slice(-maxTicks), stepMs }
 }
 

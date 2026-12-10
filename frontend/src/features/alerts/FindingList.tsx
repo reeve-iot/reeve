@@ -30,7 +30,7 @@ export type OpenEditor = { objectType: FindingObjectType; objectId: string }
 
 function FindingOwner({ finding, open }: { finding: DeviceModelFinding; open: OpenEditor | null }) {
   if (!finding.objectName) return <span>{FINDING_OBJECT_LABELS[finding.objectType]} (removed)</span>
-  if (open && open.objectType === finding.objectType && open.objectId === finding.objectId) return <strong>{finding.objectName}</strong>
+  if (open?.objectType === finding.objectType && open.objectId === finding.objectId) return <strong>{finding.objectName}</strong>
   return (
     <Link component={RouterLink} to={findingEditorRoute(finding)} underline="always"
       sx={{ fontWeight: 600, position: 'relative', overflowWrap: 'anywhere', '&::after': TOUCH_AREA }}>

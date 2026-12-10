@@ -7,7 +7,6 @@ import type {
   DeviceType,
   MatterBridgeExposeDevice,
 } from "../protocol/index.js";
-import type { CommandSink } from "../bridge/CommandSink.js";
 import type { AppliedAttribute } from "../bridge/CommandTranslator.js";
 import type { MemberRef } from "./identifiers.js";
 
@@ -41,6 +40,7 @@ export interface MapperConfig {
 }
 
 export const DEFAULT_MAPPER_CONFIG: MapperConfig = { composeLcdFallback: false };
+export const DEFAULT_MAPPER_CONTEXT: MapperContext = { config: DEFAULT_MAPPER_CONFIG };
 
 export interface MapperContext {
   readonly config: MapperConfig;
@@ -58,7 +58,7 @@ export interface DeviceMapper {
     descriptor: CapabilityAvailabilityDescriptor,
   ): StateProjection;
 
-  wireCommands(ctx: CommandWiringContext): void;
+  wireCommands?(ctx: CommandWiringContext): void;
 }
 
 export class DeviceMapperRegistry {
@@ -85,7 +85,7 @@ export class DeviceMapperRegistry {
   }
 }
 
-export type { CommandSink };
+export type { CommandSink } from "../bridge/CommandSink.js";
 
 export {
   REEVE_RAW_BEHAVIOR_KEY,

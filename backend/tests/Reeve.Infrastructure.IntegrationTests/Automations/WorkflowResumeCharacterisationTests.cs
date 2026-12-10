@@ -92,7 +92,7 @@ public sealed class WorkflowResumeCharacterisationTests
         Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.WorkflowOptions());
 
     private WorkflowSuspensionService Suspensions() => new(
-        scopeFactory, TestDomainMetrics.Create(), NullLogger<WorkflowSuspensionService>.Instance);
+        scopeFactory, TestDomainMetrics.Create());
 
     private static void Declare(IWorkflowBlockFactory factory, string[] inputs, string[] outputs)
     {

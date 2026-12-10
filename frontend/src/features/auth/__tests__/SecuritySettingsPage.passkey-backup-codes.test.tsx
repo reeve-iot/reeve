@@ -93,7 +93,7 @@ describe('SecuritySettingsPage — passkey enrolment backup codes', () => {
     await enrollPasskey({ ...CREDENTIAL, backupCodes: MINTED_CODES })
 
     expect(createCredential).toHaveBeenCalledTimes(1)
-    expect(startRegistration).not.toBe(undefined)
+    expect(startRegistration).toBeDefined()
   })
 
   const SETTLE = { timeout: 8000 }

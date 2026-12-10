@@ -307,8 +307,15 @@ public sealed partial class AuthController(
                 return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Missing PKCE cookie (session expired)"));
             }
 
-            Response.Cookies.Delete(OidcStateKey, new CookieOptions { Path = ApiAuthOidcPath });
-            Response.Cookies.Delete(OidcPkceKey, new CookieOptions { Path = ApiAuthOidcPath });
+            var expiredOptions = new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
+                Path = ApiAuthOidcPath,
+            };
+            Response.Cookies.Delete(OidcStateKey, expiredOptions);
+            Response.Cookies.Delete(OidcPkceKey, expiredOptions);
 
             var callbackResponse = await authService.HandleOidcCallbackAsync(query, signedPkce, cancellationToken);
 

@@ -103,7 +103,7 @@ export function TypedDeviceDiagnostics({
     (capability) => capability.controllable,
   )
 
-  function submitMetadata(event: React.FormEvent<HTMLFormElement>) {
+  function submitMetadata(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const capabilityFriendlyNames = Object.fromEntries(
       Object.entries(metadataForm.capabilityFriendlyNames).map(([key, value]) => [

@@ -1,9 +1,10 @@
 import { expect, test, type CDPSession, type Page } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { newApiContext, createUser, createRole } from '../support/api'
 import { loginThroughUi, POST_LOGIN_LANDING_URL, signOut } from '../support/ui'
 import { satisfyStepUpDialog } from '../support/step-up'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 type AuthenticatorId = string
 
@@ -70,7 +71,7 @@ test.use({ baseURL: 'http://localhost:5173' })
 test.describe.configure({ timeout: 180_000 })
 
 test.describe('WebAuthn FIDO2 flows', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run WebAuthn E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run WebAuthn E2E tests.')
 
   let testUserName: string
   let testUserPassword: string
@@ -158,8 +159,8 @@ test.describe('WebAuthn FIDO2 flows', () => {
       await page.waitForURL(POST_LOGIN_LANDING_URL, { timeout: 15_000 })
       await expect(page).toHaveURL(POST_LOGIN_LANDING_URL)
 
-      expect(await page.getByText(/choose how to verify your identity/i).count()).toBe(0)
-      expect(await page.getByRole('radio', { name: /authenticate with security key/i }).count()).toBe(0)
+      await expect(page.getByText(/choose how to verify your identity/i)).toHaveCount(0)
+      await expect(page.getByRole('radio', { name: /authenticate with security key/i })).toHaveCount(0)
     } finally {
       if (authenticatorId) {
         await disableVirtualAuthenticator(cdp, authenticatorId)
@@ -186,8 +187,8 @@ test.describe('WebAuthn FIDO2 flows', () => {
     await page.waitForURL(POST_LOGIN_LANDING_URL, { timeout: 15_000 })
     await expect(page).toHaveURL(POST_LOGIN_LANDING_URL)
 
-    expect(await page.getByText(/choose how to verify your identity/i).count()).toBe(0)
-    expect(await page.getByRole('radio', { name: /authenticate with security key/i }).count()).toBe(0)
+    await expect(page.getByText(/choose how to verify your identity/i)).toHaveCount(0)
+    await expect(page.getByRole('radio', { name: /authenticate with security key/i })).toHaveCount(0)
 
     await page.goto('/app/settings/security', { waitUntil: 'domcontentloaded' })
     await page.getByRole('tab', { name: /security keys/i }).click()

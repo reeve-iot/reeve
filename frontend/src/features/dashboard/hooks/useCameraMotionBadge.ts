@@ -38,7 +38,7 @@ export function useCameraMotionBadge(cameras: CameraEntry[]): Map<string, boolea
       setLit(cameraId, false)
     }
 
-    for (const [cameraId, stretch] of [...stretches.current]) {
+    for (const [cameraId, stretch] of stretches.current) {
       if (current.get(cameraId) !== stretch.deviceId) clear(cameraId)
     }
 
@@ -61,7 +61,7 @@ export function useCameraMotionBadge(cameras: CameraEntry[]): Map<string, boolea
         stopped.current.set(cameraId, [...ids.filter((id) => id !== stretchId), stretchId].slice(-STOPPED_IDS_KEPT))
       }
       const stretch = stretches.current.get(cameraId)
-      if (!stretch || stretch.id !== stretchId) return
+      if (stretch?.id !== stretchId) return
       clearTimeout(stretch.timer)
       const remaining = MIN_LIT_MS - (Date.now() - stretch.litAt)
       if (remaining <= 0) {

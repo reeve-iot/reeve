@@ -169,7 +169,7 @@ internal sealed partial class CameraWebRtcRelay(
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                await transport.SendAsync(CameraSignalCodec.FormatKeepAlive(), cancellationToken)
+                await transport.SendAsync(CameraSignalCodec.KeepAlive, cancellationToken)
                     .ConfigureAwait(false);
                 continue;
             }

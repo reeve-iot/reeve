@@ -480,13 +480,11 @@ public sealed class WebAuthnService : IWebAuthnService
             .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken)
             ?? throw new InvalidCredentialsException();
 
-        if (user.LocalCredential is { } credential)
+        if (user.LocalCredential is { } credential
+            && (string.IsNullOrWhiteSpace(currentPassword)
+                || !passwordHasher.VerifyPassword(currentPassword, credential.PasswordHash)))
         {
-            if (string.IsNullOrWhiteSpace(currentPassword)
-                || !passwordHasher.VerifyPassword(currentPassword, credential.PasswordHash))
-            {
-                throw new InvalidCredentialsException();
-            }
+            throw new InvalidCredentialsException();
         }
 
         var row = await dbContext.UserWebAuthnCredentials

@@ -23,18 +23,15 @@ public sealed class WorkflowSuspensionService : IWorkflowSuspensionService
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly DomainMetrics _metrics;
-    private readonly ILogger<WorkflowSuspensionService> _logger;
 
     private readonly ExpressionDependencyWalker _keyWalker = ExpressionDependencyWalker.For(ReeveExpressionNamespaces.All);
 
     public WorkflowSuspensionService(
         IServiceScopeFactory scopeFactory,
-        DomainMetrics metrics,
-        ILogger<WorkflowSuspensionService> logger)
+        DomainMetrics metrics)
     {
         _scopeFactory = scopeFactory;
         _metrics = metrics;
-        _logger = logger;
     }
 
     public async Task<WorkflowSuspension> SuspendAsync(SuspendRequest request, CancellationToken cancellationToken = default)

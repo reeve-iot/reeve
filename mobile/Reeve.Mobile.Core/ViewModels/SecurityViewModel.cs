@@ -1259,7 +1259,7 @@ public sealed partial class SecurityViewModel : ObservableObject
             (<= 0, _) => StatusTotpOnlySummary,
             (_, true) => StatusBothFactorsSummary,
             (1, false) => StatusPasskeyOnlySummary,
-            var (count, _) => string.Format(CultureInfo.CurrentCulture, StatusManyPasskeysSummaryFormat, count),
+            _ => string.Format(CultureInfo.CurrentCulture, StatusManyPasskeysSummaryFormat, status.ActivePasskeys),
         };
 
         var codes = status.RemainingBackupCodes switch

@@ -15,13 +15,12 @@ import type {
   MatterBridgeExposeDevice,
 } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   MapperContext,
   StateProjection,
 } from "../DeviceMapper.js";
-import { DEFAULT_MAPPER_CONFIG } from "../DeviceMapper.js";
+import { DEFAULT_MAPPER_CONTEXT } from "../DeviceMapper.js";
 import { getEndpointRuntime } from "../EndpointRuntime.js";
 import { channelRef, singleRef, type MemberRef } from "../identifiers.js";
 import { CanonicalStateFrame, hasCapability, readNumber, readText, readToggle, StateBuilder } from "./mapperShared.js";
@@ -119,7 +118,7 @@ class ReeveValveOnOffServer extends OnOffServer.with(OnOff.Feature.Lighting) {
 export class ValveMapper implements DeviceMapper {
   readonly deviceType = "Valve" as const;
 
-  matterEndpoints(device: MatterBridgeExposeDevice, ctx: MapperContext = { config: DEFAULT_MAPPER_CONFIG }): readonly EndpointPlan[] {
+  matterEndpoints(device: MatterBridgeExposeDevice, ctx: MapperContext = DEFAULT_MAPPER_CONTEXT): readonly EndpointPlan[] {
     const d = device.availabilityDescriptor;
     const hasBattery = hasCapability(d, "valve.batteryLow");
 
@@ -206,9 +205,6 @@ export class ValveMapper implements DeviceMapper {
     }
 
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 
