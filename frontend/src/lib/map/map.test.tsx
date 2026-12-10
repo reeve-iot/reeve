@@ -57,7 +57,7 @@ function MapProbe({ handle }: { handle: Handle }) {
 
 function TestMap({ handle, children }: { handle: Handle; children?: ReactNode }) {
   return (
-    <MapContainer center={CENTER} zoom={13} renderer={L.svg()} fadeAnimation={false}>
+    <MapContainer center={CENTER} zoom={13} renderer={L.svg()}>
       <MapProbe handle={handle} />
       {children}
     </MapContainer>
