@@ -52,8 +52,9 @@ internal sealed partial class PoolEgressGrant
             return false;
         }
 
-        var matched = username.SequenceEqual(usernameBytes) & CryptographicOperations.FixedTimeEquals(password, passwordBytes);
-        return matched && Volatile.Read(ref closing) == 0;
+        var usernameMatched = username.SequenceEqual(usernameBytes);
+        var passwordMatched = CryptographicOperations.FixedTimeEquals(password, passwordBytes);
+        return usernameMatched && passwordMatched && Volatile.Read(ref closing) == 0;
     }
 
     public bool TryEnter()

@@ -313,7 +313,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
             using var budget = new CancellationTokenSource();
             var expiry = Task.Delay(deleteBudget, timeProvider, budget.Token);
             await Task.WhenAny(Task.WhenAll(open), expiry).ConfigureAwait(false);
-            budget.Cancel();
+            await budget.CancelAsync().ConfigureAwait(false);
         }
 
         await GuardedAsync(() => store.SetRunningAsync([])).ConfigureAwait(false);
@@ -453,7 +453,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         var running = work(budget.Token);
         var expiry = Task.Delay(NetworkTailBudget, timeProvider, budget.Token);
         await Task.WhenAny(running, expiry).ConfigureAwait(false);
-        budget.Cancel();
+        await budget.CancelAsync().ConfigureAwait(false);
     }
 
     public async Task EnsureOwnerAsync(Guid? userId)
@@ -463,7 +463,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
             return;
         }
 
-        await ownerGate.WaitAsync().ConfigureAwait(false);
+        await ownerGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             var owner = await GuardedAsync(store.GetOwnerAsync).ConfigureAwait(false);
@@ -481,7 +481,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
                 }
 
                 await WithdrawEverythingAsync(stopPlayer: false).ConfigureAwait(false);
-                await gate.WaitAsync().ConfigureAwait(false);
+                await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                 try
                 {
                     heard.Clear();
@@ -514,7 +514,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         Batch batch;
         bool viewsChanged;
 
-        await gate.WaitAsync().ConfigureAwait(false);
+        await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             if (!sessions.TryGetValue(profileId, out var before))
@@ -1051,7 +1051,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     private async Task LoadHeardAsync()
     {
         var entries = await GuardedAsync(store.GetHeardAsync).ConfigureAwait(false);
-        await gate.WaitAsync().ConfigureAwait(false);
+        await gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
             foreach (var entry in entries ?? [])
@@ -1154,7 +1154,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
             {
                 Log("background work failed", ex);
             }
-        });
+        }, CancellationToken.None);
         lock (pendingLock)
         {
             pending.Add(task);

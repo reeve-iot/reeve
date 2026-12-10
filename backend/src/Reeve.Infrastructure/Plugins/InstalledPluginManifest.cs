@@ -124,7 +124,7 @@ public sealed partial record InstalledPluginManifest(
                 if (!DllAssetNameRegex.IsMatch(dllAssetName))
                     return null;
             }
-            else if (loaderKind == PluginLoaderKind.Wasm)
+            else
             {
                 if (string.IsNullOrWhiteSpace(moduleAssetName))
                     return null;

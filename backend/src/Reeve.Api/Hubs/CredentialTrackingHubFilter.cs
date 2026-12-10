@@ -27,13 +27,13 @@ public sealed class CredentialTrackingHubFilter(CredentialConnectionRegistry reg
 
     public static bool TryTrack(CredentialConnectionRegistry registry, string connectionId, ClaimsPrincipal? principal, Action abort, DateTimeOffset now)
     {
-        if (!Guid.TryParse(principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        if (principal is null || !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
         {
             return false;
         }
 
-        var pat = principal?.FindFirstValue(PatScopeClaims.TokenIdClaim);
-        var session = principal?.FindFirstValue(SessionIdClaim);
+        var pat = principal.FindFirstValue(PatScopeClaims.TokenIdClaim);
+        var session = principal.FindFirstValue(SessionIdClaim);
         if (Guid.TryParse(pat, out _))
         {
             registry.Add(connectionId, new HubCredential(userId, HubCredentialKind.PersonalAccessToken, pat), abort, now);

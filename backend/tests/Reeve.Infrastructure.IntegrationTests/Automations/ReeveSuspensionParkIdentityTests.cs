@@ -43,7 +43,7 @@ public sealed class ReeveSuspensionParkIdentityTests
 
         var store = new ReeveWorkflowSuspensionStore(
             new WorkflowSuspensionService(
-                scopeFactory, TestDomainMetrics.Create(), NullLogger<WorkflowSuspensionService>.Instance),
+                scopeFactory, TestDomainMetrics.Create()),
             new EfWorkflowSuspensionStore(
                 scopeFactory, Reeve.Infrastructure.Automations.ReeveExpressionNamespaces.All));
         return new Wired(db, store, new EfWorkflowSuspensionResumeStore(scopeFactory, Reeve.Infrastructure.Automations.ReeveExpressionNamespaces.All), userId);

@@ -136,7 +136,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
         CancellationToken cancellationToken = default)
         => await RaiseIssueCoreAsync(code, severity, message, fixHint, repairFlowId, metadata, null, null, cancellationToken);
 
-    public Task RaiseIssueAsync(PluginAbstractionsIssueReport report, CancellationToken cancellationToken = default)
+    public Task RaiseIssueAsync(PluginAbstractionsIssueReport report, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(report);
         var docsUrl = NormaliseDocsUrl(report.DocsUrl);

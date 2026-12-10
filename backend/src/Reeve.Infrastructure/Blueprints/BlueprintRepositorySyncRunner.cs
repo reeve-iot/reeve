@@ -44,18 +44,21 @@ public sealed partial class BlueprintRepositorySyncRunner(
             }
             catch (Exception ex)
             {
+                bool recorded;
                 try
                 {
-                    if (await syncService.RecordSyncFailureAsync(repo.Id, ex, cancellationToken))
-                        logger.LogError(ex, "Error syncing blueprint repository {RepoId} ({Name}).", repo.Id, repo.Name);
-                    else
-                        LogRepoRemovedDuringSync(logger, repo.Id, repo.Name);
+                    recorded = await syncService.RecordSyncFailureAsync(repo.Id, ex, cancellationToken);
                 }
                 catch (Exception saveEx)
                 {
-                    logger.LogError(ex, "Error syncing blueprint repository {RepoId} ({Name}).", repo.Id, repo.Name);
                     logger.LogError(saveEx, "Error saving sync error state for repository {RepoId}.", repo.Id);
+                    recorded = true;
                 }
+
+                if (recorded)
+                    logger.LogError(ex, "Error syncing blueprint repository {RepoId} ({Name}).", repo.Id, repo.Name);
+                else
+                    LogRepoRemovedDuringSync(logger, repo.Id, repo.Name);
             }
         }
     }

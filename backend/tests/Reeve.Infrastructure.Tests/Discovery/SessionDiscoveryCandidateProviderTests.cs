@@ -10,7 +10,7 @@ namespace Reeve.Infrastructure.Tests.Discovery;
 public sealed class SessionDiscoveryCandidateProviderTests
 {
     private static SessionDiscoveryCandidateProvider Build() =>
-        new(new DiscoveryCandidateEnvelopeValidator(), NullLogger<SessionDiscoveryCandidateProvider>.Instance);
+        new(NullLogger<SessionDiscoveryCandidateProvider>.Instance);
 
     private static DiscoveryCandidateEnvelope BleEnvelope(string identifier, IReadOnlyDictionary<string, object?>? metadata = null) =>
         new("ble", identifier, metadata ?? new Dictionary<string, object?>(), DateTimeOffset.UtcNow);
@@ -59,7 +59,7 @@ public sealed class SessionDiscoveryCandidateProviderTests
     public async Task A_full_queue_refuses_a_new_candidate_keeps_the_waiting_ones_and_warns_at_the_next_scan()
     {
         var logger = new CapturingLogger();
-        var provider = new SessionDiscoveryCandidateProvider(new DiscoveryCandidateEnvelopeValidator(), logger);
+        var provider = new SessionDiscoveryCandidateProvider(logger);
         for (var i = 0; i < 1000; i++)
         {
             provider.TryEnqueue(BleEnvelope($"dev-{i}")).Should().BeTrue();

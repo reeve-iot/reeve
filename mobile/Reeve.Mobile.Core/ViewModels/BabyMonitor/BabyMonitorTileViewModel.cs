@@ -223,7 +223,7 @@ public sealed partial class BabyMonitorTileViewModel : ObservableObject
             }
 
             Task SendBatch(IReadOnlyList<DeviceCommandValue> values)
-                => devices.SendCanonicalCommandAsync(id, new DeviceCommand(descriptor.DeviceType, values));
+                => devices.SendCanonicalCommandAsync(id, new DeviceCommand(descriptor.DeviceType, values), CancellationToken.None);
 
             var built = DeviceControlRowBuilder.Build(detail, true, value => SendBatch([value]));
             var groups = CameraCapabilityGroups.Build(built.Controls.Concat(built.Readings), true, SendBatch, timeProvider, dispatcher.Post);

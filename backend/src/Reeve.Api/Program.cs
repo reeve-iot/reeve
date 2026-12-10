@@ -939,4 +939,9 @@ static Microsoft.AspNetCore.Mvc.ProblemDetails CreateProblemDetails(HttpContext 
     return problem;
 }
 
-public partial class Program;
+public partial class Program
+{
+    protected Program()
+    {
+    }
+}

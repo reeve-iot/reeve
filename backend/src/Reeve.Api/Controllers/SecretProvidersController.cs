@@ -26,6 +26,7 @@ public sealed class SecretProvidersController(
     private const string SecretProviderRequestFailedMessage = "Secret provider request failed.";
 
     [HttpGet("~/api/secrets/policy")]
+    [ProducesResponseType<SecretProviderPolicyDto>(StatusCodes.Status200OK)]
     public IActionResult Policy(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

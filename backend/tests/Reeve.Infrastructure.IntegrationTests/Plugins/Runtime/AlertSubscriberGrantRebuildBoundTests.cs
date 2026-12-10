@@ -114,7 +114,6 @@ public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManage
             dataProtectionProvider: new EphemeralDataProtectionProvider(),
             cacheFactory: () => new MemoryCache(new MemoryCacheOptions()),
             subFacadeWiring: wiring,
-            loggerFactory: NullLoggerFactory.Instance,
             replicaIdentity: new ReplicaIdentity(envReplicaId: "replica-A", configuredReplicaId: null),
             knownSecretRegistry: new Reeve.Infrastructure.Observability.KnownSecretRegistry());
     }

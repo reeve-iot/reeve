@@ -19,13 +19,10 @@ public static class DhcpMatcher
             return false;
         }
 
-        if (criteria.TryGetValue(CriteriaVendorClassId, out var vci))
+        if (criteria.TryGetValue(CriteriaVendorClassId, out var vci) &&
+            (!candidate.Metadata.TryGetValue("vendorClassIdentifier", out var actualVci) || !string.Equals(actualVci?.ToString(), vci, StringComparison.OrdinalIgnoreCase)))
         {
-            if (!candidate.Metadata.TryGetValue("vendorClassIdentifier", out var actualVci) ||
-                !string.Equals(actualVci?.ToString(), vci, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (criteria.TryGetValue(CriteriaHostnamePattern, out var hostnamePattern))

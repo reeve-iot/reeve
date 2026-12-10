@@ -110,11 +110,9 @@ public sealed class PersonalAccessTokenService(
 
     private IQueryable<PersonalAccessToken> WithOwnerPermissions() => dbContext.PersonalAccessTokens
         .AsNoTracking()
-        .Include(t => t.User)
-            .ThenInclude(u => u.UserRoles)
-                .ThenInclude(ur => ur.Role)
-                    .ThenInclude(r => r.RolePermissions)
-                        .ThenInclude(rp => rp.Permission)
+        .Include(t => t.User.UserRoles)
+            .ThenInclude(ur => ur.Role.RolePermissions)
+                .ThenInclude(rp => rp.Permission)
         .AsSingleQuery();
 
     private PatResolveResult Resolve(PersonalAccessToken? token, string schemeName)

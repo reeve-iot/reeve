@@ -22,15 +22,15 @@ public sealed class OnboardingController(
     [ProducesResponseType<OnboardingStatusResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<OnboardingStatusResponse>> GetStatus(CancellationToken cancellationToken)
+    public async Task<ActionResult<OnboardingStatusResponse>> GetStatus(
+        [FromHeader(Name = "Accept-Language")] string? acceptLanguage,
+        [FromHeader(Name = "Accept-Timezone")] string? acceptTimezone,
+        CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InteractiveAuthenticationRequiredMessage));
         }
-
-        var acceptLanguage = Request.Headers.AcceptLanguage.FirstOrDefault();
-        var acceptTimezone = Request.Headers.TryGetValue("Accept-Timezone", out var tz) ? tz.FirstOrDefault() : null;
 
         var status = await onboardingService.GetStatusAsync(userId, acceptLanguage, acceptTimezone, cancellationToken);
         if (status.ShouldShow && !await HoldsAsync(PermissionCodes.HomeManage))

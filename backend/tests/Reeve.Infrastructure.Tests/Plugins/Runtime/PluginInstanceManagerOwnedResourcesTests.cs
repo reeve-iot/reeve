@@ -144,7 +144,7 @@ public sealed class PluginInstanceManagerOwnedResourcesTests : PluginInstanceMan
         var realFactory = new PluginHostServicesFactory(
             new OwnedGrantStore(), provider.GetRequiredService<IServiceScopeFactory>(),
             new EphemeralDataProtectionProvider(), () => new MemoryCache(new MemoryCacheOptions()), wiring,
-            NullLoggerFactory.Instance, new ReplicaIdentity(envReplicaId: "owned-resource-test", configuredReplicaId: null),
+            new ReplicaIdentity(envReplicaId: "owned-resource-test", configuredReplicaId: null),
             new Reeve.Infrastructure.Observability.KnownSecretRegistry());
         _hostServices.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
             .Returns(call => realFactory.CreateAsync(call.Arg<PluginHostServicesContext>(), call.Arg<CancellationToken>()));

@@ -27,7 +27,7 @@ public sealed class OnboardingControllerTests
             .Returns(new OnboardingStatusResponse(true, "Etc/UTC", "en-US", "USD", false));
         var controller = CreateController(onboarding, managesHome ? [PermissionCodes.HomeManage] : []);
 
-        var result = await controller.GetStatus(CancellationToken.None);
+        var result = await controller.GetStatus(null, null, CancellationToken.None);
 
         var body = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<OnboardingStatusResponse>().Subject;
         body.ShouldShow.Should().Be(expectedShouldShow);

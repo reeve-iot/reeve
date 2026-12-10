@@ -23,7 +23,7 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
             from source in device.Sources.Where(item => item.PluginInstanceId == pluginInstanceId && ids.Contains(item.ExternalId))
             join state in db.DeviceCurrentStates.AsNoTracking() on source.Id equals state.DeviceSourceId into states
             from state in states.DefaultIfEmpty()
-            select new { DeviceId = device.Id, SourceCount = device.Sources.Count(), SourceId = source.Id, source.ExternalId,
+            select new { DeviceId = device.Id, SourceCount = device.Sources.Count, SourceId = source.Id, source.ExternalId,
                 Json = state == null ? null : state.CapabilityDescriptorJson })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return rows.Select(row => new CollapseResolvedSource(new CollapseOldSource(row.ExternalId, row.SourceId, row.DeviceId,

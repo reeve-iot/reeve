@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.PluginHost.Feeds;
 
-internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, HostCalls calls, ILogger logger)
+internal sealed class PoolFeedTable<TSnapshot>(Guid instanceId, FeedKind kind, HostCalls calls, ILogger logger) : IDisposable
 {
     private readonly object gate = new();
     private readonly Dictionary<Guid, Entry> entries = [];

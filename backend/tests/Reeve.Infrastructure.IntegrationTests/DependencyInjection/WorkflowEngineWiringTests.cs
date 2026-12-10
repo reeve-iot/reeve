@@ -236,9 +236,7 @@ public sealed class WorkflowEngineWiringTests
         var scopeFactory = Substitute.For<IServiceScopeFactory>();
         scopeFactory.CreateScope().Returns<IServiceScope>(_ => throw new PastTheCapException());
         var store = new Reeve.Infrastructure.Automations.WorkflowSuspensionService(
-            scopeFactory, TestDomainMetrics.Create(),
-            new Microsoft.Extensions.Logging.Abstractions.NullLogger<
-                Reeve.Infrastructure.Automations.WorkflowSuspensionService>());
+            scopeFactory, TestDomainMetrics.Create());
 
         var overTheCap = async () => await store.SuspendAsync(APayloadOf(cap + 1));
         var atTheCap = async () => await store.SuspendAsync(APayloadOf(cap));
