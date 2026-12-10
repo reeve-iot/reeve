@@ -1190,23 +1190,10 @@ public sealed partial class PluginManagementService(
     {
         var freed = new List<(string Digest, Guid RepositoryId, string PluginTypeId)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        void Add(string? digest, Guid repositoryId, string pluginTypeId)
-        {
-            if (string.IsNullOrWhiteSpace(digest))
-            {
-                return;
-            }
-
-            var key = PluginArtifactStore.TryNormalizeDigest(digest, out var normalized) ? normalized : digest;
-            if (seen.Add(key))
-            {
-                freed.Add((digest, repositoryId, pluginTypeId));
-            }
-        }
 
         foreach (var installation in installations)
         {
-            Add(installation.ArtifactSha256, installation.RepositoryId, installation.PluginTypeId);
+            AddFreedArtifact(freed, seen, installation.ArtifactSha256, installation.RepositoryId, installation.PluginTypeId);
         }
 
         foreach (var repository in installations.GroupBy(i => i.RepositoryId))
@@ -1216,7 +1203,7 @@ public sealed partial class PluginManagementService(
             var namedByOthers = await PluginArtifactRetention.DigestsOfOtherReleasesAsync(dbContext, thisTypeRows, ct);
             foreach (var release in releases)
             {
-                Add(release.Digest, repository.Key, repository.First().PluginTypeId);
+                AddFreedArtifact(freed, seen, release.Digest, repository.Key, repository.First().PluginTypeId);
             }
 
             freed.RemoveAll(f => f.RepositoryId == repository.Key
@@ -1224,6 +1211,25 @@ public sealed partial class PluginManagementService(
         }
 
         return freed;
+    }
+
+    private static void AddFreedArtifact(
+        List<(string Digest, Guid RepositoryId, string PluginTypeId)> freed,
+        HashSet<string> seen,
+        string? digest,
+        Guid repositoryId,
+        string pluginTypeId)
+    {
+        if (string.IsNullOrWhiteSpace(digest))
+        {
+            return;
+        }
+
+        var key = PluginArtifactStore.TryNormalizeDigest(digest, out var normalized) ? normalized : digest;
+        if (seen.Add(key))
+        {
+            freed.Add((digest, repositoryId, pluginTypeId));
+        }
     }
 
     internal async Task DeleteFreedArtifactObjectsAsync(

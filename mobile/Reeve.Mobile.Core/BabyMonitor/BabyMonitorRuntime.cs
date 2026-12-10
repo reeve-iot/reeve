@@ -32,6 +32,8 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     private readonly long origin;
     private readonly DateTimeOffset localAtOrigin;
     private readonly CancellationTokenSource lifetime = new();
+    private readonly CancellationToken lifetimeToken;
+    private int disposed;
     private readonly Lazy<Task<string>> installationId;
 
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -80,6 +82,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         TimeProvider timeProvider,
         MonitorTimings timings)
     {
+        lifetimeToken = lifetime.Token;
         this.api = api;
         this.updates = updates;
         this.sessionService = sessionService;
@@ -161,6 +164,9 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) == 1)
+            return;
+
         updates.BabyMonitorMessageReceived -= OnHubMessage;
         updates.Resynchronised -= OnResynchronised;
         sessionService.SessionChanged -= OnSessionChanged;
@@ -171,6 +177,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         }
 
         lifetime.Cancel();
+        lifetime.Dispose();
     }
 
     public async Task<IReadOnlyList<Guid>> StartAsync(
@@ -449,7 +456,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
 
     private async Task WithinNetworkTailAsync(Func<CancellationToken, Task> work)
     {
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
         var running = work(budget.Token);
         var expiry = Task.Delay(NetworkTailBudget, timeProvider, budget.Token);
         await Task.WhenAny(running, expiry).ConfigureAwait(false);
@@ -757,9 +764,9 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         MonitorInput answer;
         try
         {
-            answer = Stamped(await CallAsync(effect, lifetime.Token).ConfigureAwait(false));
+            answer = Stamped(await CallAsync(effect, lifetimeToken).ConfigureAwait(false));
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        catch (OperationCanceledException) when (lifetimeToken.IsCancellationRequested)
         {
             return;
         }
@@ -811,7 +818,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         {
             try
             {
-                await api.EndSessionAsync(end.ProfileId, end.SessionId, lifetime.Token).ConfigureAwait(false);
+                await api.EndSessionAsync(end.ProfileId, end.SessionId, lifetimeToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -843,7 +850,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     {
         try
         {
-            var read = await provider.GetAsync(lifetime.Token).WaitAsync(ApiBudget, timeProvider, lifetime.Token).ConfigureAwait(false);
+            var read = await provider.GetAsync(lifetimeToken).WaitAsync(ApiBudget, timeProvider, lifetimeToken).ConfigureAwait(false);
             if (read is { Length: > 0 } stored)
             {
                 return stored;
@@ -968,7 +975,7 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
         {
             try
             {
-                await updates.StartAsync(lifetime.Token).ConfigureAwait(false);
+                await updates.StartAsync(lifetimeToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

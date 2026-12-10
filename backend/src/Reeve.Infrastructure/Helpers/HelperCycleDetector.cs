@@ -5,14 +5,32 @@ public static class HelperCycleDetector
     public static IReadOnlyList<IReadOnlyList<string>> FindCycles(
         IReadOnlyDictionary<string, IReadOnlyCollection<string>> graph)
     {
-        var index = 0;
-        var indexes = new Dictionary<string, int>(StringComparer.Ordinal);
-        var lowLinks = new Dictionary<string, int>(StringComparer.Ordinal);
-        var stack = new Stack<string>();
-        var onStack = new HashSet<string>(StringComparer.Ordinal);
-        var cycles = new List<IReadOnlyList<string>>();
+        var walk = new StronglyConnectedWalk(graph);
+        foreach (var node in graph.Keys)
+        {
+            walk.VisitIfNew(node);
+        }
 
-        void Visit(string node)
+        return walk.Cycles;
+    }
+
+    private sealed class StronglyConnectedWalk(IReadOnlyDictionary<string, IReadOnlyCollection<string>> graph)
+    {
+        private readonly Dictionary<string, int> indexes = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> lowLinks = new(StringComparer.Ordinal);
+        private readonly Stack<string> stack = new();
+        private readonly HashSet<string> onStack = new(StringComparer.Ordinal);
+        private int index;
+
+        public List<IReadOnlyList<string>> Cycles { get; } = [];
+
+        public void VisitIfNew(string node)
+        {
+            if (!indexes.ContainsKey(node))
+                Visit(node);
+        }
+
+        private void Visit(string node)
         {
             indexes[node] = index;
             lowLinks[node] = index++;
@@ -45,16 +63,8 @@ public static class HelperCycleDetector
             } while (!string.Equals(member, node, StringComparison.Ordinal));
 
             if (component.Count > 1 || graph[node].Contains(node, StringComparer.Ordinal))
-                cycles.Add(component.OrderBy(value => value, StringComparer.Ordinal).ToArray());
+                Cycles.Add(component.OrderBy(value => value, StringComparer.Ordinal).ToArray());
         }
-
-        foreach (var node in graph.Keys)
-        {
-            if (!indexes.ContainsKey(node))
-                Visit(node);
-        }
-
-        return cycles;
     }
 
     public static bool TryFindCycle(
