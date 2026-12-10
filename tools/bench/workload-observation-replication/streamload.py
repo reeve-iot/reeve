@@ -88,7 +88,7 @@ def reader(n_instances, size, seconds, poll_ms, q):
 
 def info(r, section):
     raw = r.send([('INFO', section)])[0].decode()
-    return {key: value for key, value in (l.split(':', 1) for l in raw.split('\r\n') if ':' in l)}
+    return dict(l.split(':', 1) for l in raw.split('\r\n') if ':' in l)
 
 def admin_resp():
     if PORT == 6379 and os.environ.get('OBS_BENCH_FLUSH_OK') != '1':

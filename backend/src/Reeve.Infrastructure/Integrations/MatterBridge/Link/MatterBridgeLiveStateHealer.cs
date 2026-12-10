@@ -41,7 +41,7 @@ internal sealed class MatterBridgeLiveStateHealer(
         healGate.Release();
     }
 
-    internal async Task HealAsync(CancellationToken ct, bool force)
+    internal async Task HealAsync(bool force, CancellationToken ct)
     {
         if (!linkActive() || ct.IsCancellationRequested) return;
         if (!await TryEnterAsync(force, ct).ConfigureAwait(false)) return;

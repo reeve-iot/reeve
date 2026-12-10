@@ -35,7 +35,7 @@ public static partial class PoolGatewayEndpoint
         }
 
         var poolId = context.Request.RouteValues["poolId"]?.ToString();
-        if (!PluginPool.HasShape(poolId) || !PoolIds.ConnectsFromOutside(poolId!))
+        if (!PluginPool.HasShape(poolId) || !PoolIds.ConnectsFromOutside(poolId))
         {
             await RejectAsync(context, StatusCodes.Status404NotFound, "Unknown pool.");
             return;
@@ -60,7 +60,7 @@ public static partial class PoolGatewayEndpoint
         {
             if (verdict == HandshakeVerdict.FirstRefusal)
             {
-                LogRateLimited(logger, poolId!, source ?? "unknown");
+                LogRateLimited(logger, poolId, source ?? "unknown");
             }
 
             await RejectAsync(context, StatusCodes.Status429TooManyRequests, "Too many handshake attempts.");
@@ -70,24 +70,24 @@ public static partial class PoolGatewayEndpoint
         var rawToken = WorkloadGatewayEndpoint.ExtractBearerFromHeaderOnly(context);
         if (rawToken is null)
         {
-            LogCredentialMissing(logger, poolId!);
+            LogCredentialMissing(logger, poolId);
             await RejectAsync(context, StatusCodes.Status401Unauthorized, "Missing pool gateway credential.");
             return;
         }
 
         var sessions = context.RequestServices.GetRequiredService<IExternalPoolSessions>();
-        var closeStamp = sessions.CloseStamp(poolId!);
+        var closeStamp = sessions.CloseStamp(poolId);
         var owner = await FindOwnerAsync(context, rawToken);
         if (owner is null)
         {
-            LogCredentialInvalid(logger, poolId!);
+            LogCredentialInvalid(logger, poolId);
             await RejectAsync(context, StatusCodes.Status401Unauthorized, "Invalid pool gateway credential.");
             return;
         }
 
         if (!string.Equals(owner, poolId, StringComparison.Ordinal))
         {
-            LogCredentialOfAnotherPool(logger, poolId!, owner);
+            LogCredentialOfAnotherPool(logger, poolId, owner);
             await RejectAsync(context, StatusCodes.Status401Unauthorized, "Invalid pool gateway credential.");
             return;
         }
@@ -96,7 +96,7 @@ public static partial class PoolGatewayEndpoint
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
         try
         {
-            await sessions.AcceptAsync(poolId!, closeStamp, stream, context.RequestAborted, () => limiter.ReleaseAsync(source, CancellationToken.None));
+            await sessions.AcceptAsync(poolId, closeStamp, stream, context.RequestAborted, () => limiter.ReleaseAsync(source, CancellationToken.None));
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {

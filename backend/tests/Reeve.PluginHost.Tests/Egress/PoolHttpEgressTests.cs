@@ -435,7 +435,10 @@ public sealed partial class PoolHttpEgressTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw failure;
     }
 
-    private static string RedactedSegment(string message) => Regex.Match(message, "<redacted:([0-9a-f]{8})>").Groups[1].Value;
+    private static string RedactedSegment(string message) => RedactedPattern().Match(message).Groups[1].Value;
+
+    [GeneratedRegex("<redacted:([0-9a-f]{8})>")]
+    private static partial Regex RedactedPattern();
 
     [Fact]
     public async Task A_cancelled_call_logs_nothing()

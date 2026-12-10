@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster.Mutex;
@@ -69,7 +70,7 @@ internal sealed partial class PluginArtifactRePuller(
             Path.Combine(staging.Directory, InstalledPluginManifest.FileName), release.ManifestJson, cancellationToken);
         await PluginArtifactDigestMarker.WriteAsync(staging.Directory, release.Sha256, cancellationToken);
         staging.Promote(targetDir);
-        PluginInstalledArtifacts.TrySetRestrictivePosixPermissions(targetDir);
+        PluginInstalledArtifacts.TrySetRestrictivePosixPermissions(targetDir, logger);
 
         await TryRepopulateStoredArtifactAsync(release, targetPath, ociLayerBlob, cancellationToken);
         return targetDir;
@@ -215,14 +216,14 @@ internal sealed partial class PluginArtifactRePuller(
         }
         else
         {
-            VerifyStoredArtifactVerdictOrThrow(stagedPath, isWasm, installation.SignatureStatus, options.RequireSignatureWasm);
+            VerifyStoredArtifactVerdictOrThrow(stagedPath, isWasm, installation.SignatureStatus, options.RequireSignatureWasm, logger);
         }
 
         await File.WriteAllTextAsync(
             Path.Combine(staging.Directory, InstalledPluginManifest.FileName), installation.ArtifactManifestJson, cancellationToken);
         await PluginArtifactDigestMarker.WriteAsync(staging.Directory, installation.ArtifactSha256, cancellationToken);
         staging.Promote(targetDir);
-        PluginInstalledArtifacts.TrySetRestrictivePosixPermissions(targetDir);
+        PluginInstalledArtifacts.TrySetRestrictivePosixPermissions(targetDir, logger);
         return targetDir;
     }
 
@@ -250,12 +251,12 @@ internal sealed partial class PluginArtifactRePuller(
     }
 
     internal static void VerifyStoredArtifactVerdictOrThrow(
-        string targetPath, bool isWasm, SignatureStatus recordedStatus, bool requireSignatureWasm)
+        string targetPath, bool isWasm, SignatureStatus recordedStatus, bool requireSignatureWasm, ILogger? logger = null)
     {
         if (!isWasm || !requireSignatureWasm || recordedStatus == SignatureStatus.Verified)
             return;
 
-        PluginInstalledArtifacts.TryDelete(targetPath);
+        PluginInstalledArtifacts.TryDelete(targetPath, logger ?? NullLogger.Instance);
         throw new PluginInstallFailedException(
             recordedStatus == SignatureStatus.VerificationFailed
                 ? PluginRepositoryService.SignatureRequiredCode
@@ -301,7 +302,7 @@ internal sealed partial class PluginArtifactRePuller(
 
         if (sigResult.Status != SignatureStatus.Verified)
         {
-            PluginInstalledArtifacts.TryDelete(targetPath);
+            PluginInstalledArtifacts.TryDelete(targetPath, NullLogger.Instance);
             var reason = sigResult.Reason ?? PluginRepositoryService.SignatureRequiredCode;
             throw new PluginInstallFailedException(
                 PluginSignatureVerifier.JudgesArtifact(sigResult.Reason) ? PluginRepositoryService.SignatureRequiredCode : $"signature_{sigResult.Reason}",

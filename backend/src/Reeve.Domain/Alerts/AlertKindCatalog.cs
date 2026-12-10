@@ -51,6 +51,7 @@ public static class AlertKindCatalog
     private const string DevicesBox = "devices";
     private const string ClusterBox = "cluster";
     private const string AutomationsBox = "automations";
+    private const string PluginsBox = "plugins";
     private const string RemovedDevicesDocs = "docs/operations/troubleshooting.md#removed-devices";
 
     private static AlertKindDefinition Kind(string code, string displayName, string[] parameters, IssueSeverity? severity, AlertLifecycle lifecycle,
@@ -68,10 +69,10 @@ public static class AlertKindCatalog
     {
         AlertKindDefinition[] kinds =
         [
-            Kind("plugin.issue", "Plugin issue", [PluginInstanceIdParameter, "code", "subject"], null, AlertLifecycle.Condition, "{message}", "/app/admin/plugins/{pluginInstanceId}/diagnostics", "docs/reference/repairs.md", PermissionCodes.IntegrationsManage, optionalParameters: ["subject"], box: "plugins"),
-            Kind("plugin.secret_unreadable", "Plugin secret unreadable", [PluginInstanceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "'{instance}' cannot start: a secret reference does not resolve.", "/app/admin/integrations/secrets", "docs/architecture/security/secrets-and-audit.md", PermissionCodes.IntegrationsManage, PermissionCodes.SecretsBind, box: "plugins"),
-            Kind("plugin.load_fault", "Plugin failed to start", [PluginInstanceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "'{instance}' failed to start on {replicas}: {reason}.", "/app/admin/plugins/{pluginInstanceId}/diagnostics", null, PermissionCodes.IntegrationsManage, box: "plugins"),
-            Kind("plugin.pool_not_connected", "Plugin pool not connected", ["poolId"], IssueSeverity.Error, AlertLifecycle.Condition, "The pool '{pool}' is not connected: {since}. Plugin instances waiting for it: {waiting}.", "/app/admin/plugin-pools", null, PermissionCodes.IntegrationsManage, box: "plugins"),
+            Kind("plugin.issue", "Plugin issue", [PluginInstanceIdParameter, "code", "subject"], null, AlertLifecycle.Condition, "{message}", "/app/admin/plugins/{pluginInstanceId}/diagnostics", "docs/reference/repairs.md", PermissionCodes.IntegrationsManage, optionalParameters: ["subject"], box: PluginsBox),
+            Kind("plugin.secret_unreadable", "Plugin secret unreadable", [PluginInstanceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "'{instance}' cannot start: a secret reference does not resolve.", "/app/admin/integrations/secrets", "docs/architecture/security/secrets-and-audit.md", PermissionCodes.IntegrationsManage, PermissionCodes.SecretsBind, box: PluginsBox),
+            Kind("plugin.load_fault", "Plugin failed to start", [PluginInstanceIdParameter], IssueSeverity.Error, AlertLifecycle.Condition, "'{instance}' failed to start on {replicas}: {reason}.", "/app/admin/plugins/{pluginInstanceId}/diagnostics", null, PermissionCodes.IntegrationsManage, box: PluginsBox),
+            Kind("plugin.pool_not_connected", "Plugin pool not connected", ["poolId"], IssueSeverity.Error, AlertLifecycle.Condition, "The pool '{pool}' is not connected: {since}. Plugin instances waiting for it: {waiting}.", "/app/admin/plugin-pools", null, PermissionCodes.IntegrationsManage, box: PluginsBox),
             Kind("plugin.roll_incomplete", "Plugin update incomplete", [PluginInstanceIdParameter, "workload"], null, AlertLifecycle.Condition, "{rollMessage}", "/app/system/plugins", "docs/operations/upgrading.md", PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove, box: "roll"),
             Kind("workload.diagnostic", "Workload diagnostic", [PluginInstanceIdParameter, "code"], null, AlertLifecycle.Condition, "{message}", "/app/admin/plugins/{pluginInstanceId}/deployment", null, PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove, box: "workloads"),
             Kind("workload.rollback_failed", "Workload rollback failed", [PluginInstanceIdParameter, "code"], null, AlertLifecycle.Condition, "{message}", "/app/admin/plugins/{pluginInstanceId}/deployment", null, PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove, box: "roll"),

@@ -5,7 +5,7 @@ namespace Reeve.PluginHost;
 
 internal sealed class PoolExitBound(TimeProvider timeProvider, Action<int> exit, TextWriter error) : IDisposable
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private ITimer? timer;
     private bool armed;
     private bool disposed;

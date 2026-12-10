@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Reeve.PluginHost.Tests;
 
-public sealed class PoolConnectSettingsTests
+public sealed partial class PoolConnectSettingsTests
 {
     private const string PoolIdVariable = "REEVE_POOL_ID";
     private const string UrlVariable = "REEVE_POOL_URL";
@@ -22,7 +22,7 @@ public sealed class PoolConnectSettingsTests
     [InlineData("Garage")]
     [InlineData("")]
     public void The_shape_an_operator_is_shown_decides_what_is_a_pool_id_as_the_rule_does(string id) =>
-        Regex.IsMatch(id, PoolHostArguments.PoolIdShape).Should().Be(PoolHostArguments.IsPoolId(id));
+        PoolIdPattern().IsMatch(id).Should().Be(PoolHostArguments.IsPoolId(id));
 
     [Fact]
     public void A_complete_environment_with_a_token_is_read()
@@ -263,4 +263,7 @@ public sealed class PoolConnectSettingsTests
         read.Should().Be(settings is not null);
         return (settings, error);
     }
+
+    [GeneratedRegex(PoolHostArguments.PoolIdShape)]
+    private static partial Regex PoolIdPattern();
 }

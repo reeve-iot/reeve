@@ -42,7 +42,10 @@ internal static partial class PluginInstalledArtifacts
         if (PluginOrphanArtifactBootReporter.RootsOverlap(root, bundledRoot))
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Information))
-                LogUninstallSweepRootsOverlap(logger, root, bundledRoot, LogValue.Safe(pluginTypeId));
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogUninstallSweepRootsOverlap(logger, root, bundledRoot, loggedPluginTypeId);
+            }
 
             return -1;
         }
@@ -55,7 +58,10 @@ internal static partial class PluginInstalledArtifacts
         if (tooNew is not null)
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Information))
-                LogUninstallSweepArtifactTooNew(logger, tooNew.DirectoryPath, LogValue.Safe(pluginTypeId), artifactAgeCutoffUtc);
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogUninstallSweepArtifactTooNew(logger, tooNew.DirectoryPath, loggedPluginTypeId, artifactAgeCutoffUtc);
+            }
 
             return -1;
         }
@@ -76,12 +82,18 @@ internal static partial class PluginInstalledArtifacts
         {
             Directory.Delete(directoryPath, recursive: true);
             if (logger is not null && logger.IsEnabled(LogLevel.Information))
-                LogPluginUninstallDeletedDiskArtifact(logger, directoryPath, LogValue.Safe(pluginTypeId));
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogPluginUninstallDeletedDiskArtifact(logger, directoryPath, loggedPluginTypeId);
+            }
         }
         catch (Exception ex)
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Warning))
-                LogPluginUninstallDeleteDiskArtifactFailed(logger, ex, directoryPath, LogValue.Safe(pluginTypeId));
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogPluginUninstallDeleteDiskArtifactFailed(logger, ex, directoryPath, loggedPluginTypeId);
+            }
 
             throw;
         }
@@ -154,29 +166,60 @@ internal static partial class PluginInstalledArtifacts
         return roots;
     }
 
-    internal static void TrySetRestrictivePosixPermissions(string directory)
+    internal static void TrySetRestrictivePosixPermissions(string directory, ILogger logger)
     {
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
         {
-            try
+            return;
+        }
+
+        try
+        {
+            var parent = Directory.GetParent(directory)?.FullName;
+            if (parent != null && Directory.Exists(parent))
             {
-                var parent = Directory.GetParent(directory)?.FullName;
-                if (parent != null && Directory.Exists(parent))
-                {
-                    File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                }
-                File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
-            catch
-            {
-            }
+            File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        catch (Exception ex)
+        {
+            LogRestrictivePermissionsFailed(logger, ex, directory);
         }
     }
 
-    internal static void TryDelete(string path)
+    internal static void TryDelete(string path, ILogger logger)
     {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex)
+        {
+            LogCleanupDeleteFailed(logger, ex, path);
+        }
     }
+
+    internal static void TryClose(Stream stream, ILogger logger)
+    {
+        try
+        {
+            stream.Close();
+        }
+        catch (Exception ex)
+        {
+            LogCleanupCloseFailed(logger, ex);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin install: the permissions of '{Directory}' could not be restricted to the owner; the plugin directory may be more open than intended.")]
+    private static partial void LogRestrictivePermissionsFailed(ILogger logger, Exception exception, string directory);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin install cleanup: the file '{Path}' could not be deleted.")]
+    private static partial void LogCleanupDeleteFailed(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin install cleanup: the download stream could not be closed.")]
+    private static partial void LogCleanupCloseFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.")]
     private static partial void LogPluginUninstallDeletedDiskArtifact(ILogger logger, string dir, string pluginTypeId);

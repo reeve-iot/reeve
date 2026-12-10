@@ -153,7 +153,7 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
                 throw new InvalidOperationException($"The pool '{replica.PoolId}' already has a published replica.");
             }
 
-            publication = new PoolPublication(this, replica, abandoned, sessionEnded, timeProvider.GetUtcNow());
+            publication = new PoolPublication(this, replica, abandoned, timeProvider.GetUtcNow(), sessionEnded);
             state.Current = publication;
             state.EverPublished = true;
             waiters = state.Waiter;
@@ -275,7 +275,7 @@ internal sealed class PoolPublication : IDisposable
     private readonly PoolReplicaDirectory directory;
     private Action<string>? abandoned;
 
-    internal PoolPublication(PoolReplicaDirectory directory, PoolReplica replica, Action<string> abandoned, CancellationToken sessionEnded, DateTimeOffset publishedAt)
+    internal PoolPublication(PoolReplicaDirectory directory, PoolReplica replica, Action<string> abandoned, DateTimeOffset publishedAt, CancellationToken sessionEnded)
     {
         PublishedAt = publishedAt;
         this.directory = directory;

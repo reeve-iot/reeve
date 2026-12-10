@@ -81,7 +81,7 @@ public sealed class ReeveStatusSection(
         {
             if (fault.AwayPoolId is null)
                 faults.Add(new FaultedPluginStatus(fault.InstanceId, fault.PluginTypeId, fault.Message));
-            else if (poolAbsence.Of(fault.PluginTypeId, fault) is { } absence && poolAbsence.ConnectsFromOutside(absence.PoolId))
+            else if (poolAbsence.Of(fault.PluginTypeId, fault) is { } absence && PoolAbsenceRule.ConnectsFromOutside(absence.PoolId))
                 awayPools[absence.PoolId] = (absence.Presence, awayPools.GetValueOrDefault(absence.PoolId).Waiting + 1);
         }
 

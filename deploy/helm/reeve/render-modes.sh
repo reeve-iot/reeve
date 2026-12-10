@@ -47,6 +47,8 @@ K_REPLICA_ID_NAME='name: REPLICA_ID'
 K_FIELD_PATH_NAME='fieldPath: metadata.name'
 K_STRATEGY_RECREATE='type: Recreate'
 K_RE_REL_BACKEND='^rel-reeve-backend$'
+K_POOL_ID_EDGE='pools[0].id=edge'
+K_POOL_TOKEN_PLACEHOLDER='pools[0].token=placeholder'
 K_RE_REL_CLUSTER_ASK='^rel-reeve-cluster-ask$'
 
 pass=0 fail=0
@@ -552,7 +554,7 @@ if want rm; then
   rb_existing="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.passwordSource.existingSecret.name=redis-creds \
     --set redis.builtin.passwordSource.existingSecret.key=auth-token 2>&1)"
   rb_existing_sts="$(doc "$rb_existing" StatefulSet "$K_RE_REDIS")"
-  rb_existing_be="$(doc "$rb_existing" Deployment 'rel-reeve-backend$')"
+  rb_existing_be="$(doc "$rb_existing" Deployment "$K_RE_REL_BACKEND")"
   if grep -A4 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_sts" | grep -q 'secretName: redis-creds' \
     && grep -A6 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_sts" | grep -q 'key: auth-token' \
     && grep -A4 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_be" | grep -q 'secretName: redis-creds' \
@@ -3001,7 +3003,7 @@ grep -q 'WorkloadProviders' <<<"$mg_wl_cm" && grep -q 'WorkloadOrchestrator' <<<
 if want pool; then
 echo "== (pool) extra plugin pools: a Deployment and a token Secret each, the proxy port, the ingress path, the policies =="
 po_all="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true --set ingress.enabled=true 2>&1)"
-po_backend="$(doc "$po_all" Deployment 'rel-reeve-backend$')"
+po_backend="$(doc "$po_all" Deployment "$K_RE_REL_BACKEND")"
 po_deps="$(doc "$po_all" Deployment '-pool-')"
 poenv() { grep -A1 "name: $1\$" <<<"$2" | grep -qE "value: \"?$3\"?\$"; }
 
@@ -3087,7 +3089,7 @@ if poenv Plugins__Pools__EgressProxy__ListenAddress "$po_backend" '0\.0\.0\.0' \
 else
   bad "(pool-10) with pools the backend must set the egress proxy's address, port and advertised host"
 fi
-po_svc="$(doc "$po_all" Service 'rel-reeve-backend$')"
+po_svc="$(doc "$po_all" Service "$K_RE_REL_BACKEND")"
 if grep -qx '    - port: 1080' <<<"$po_svc" && grep -qx '      targetPort: 1080' <<<"$po_svc" \
   && [[ "$(grep -c 'targetPort:' <<<"$po_svc")" -eq 2 ]]; then
   ok "(pool-11) the backend Service carries the proxy port with the same number as its target port"
@@ -3095,8 +3097,8 @@ else
   bad "(pool-11) the backend Service must carry the proxy port, targeting the same number"
 fi
 po_port="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true --set backend.poolEgressProxy.port=3128 2>&1)"
-if poenv Plugins__Pools__EgressProxy__Port "$(doc "$po_port" Deployment 'rel-reeve-backend$')" 3128 \
-  && grep -qx '    - port: 3128' <<<"$(doc "$po_port" Service 'rel-reeve-backend$')" \
+if poenv Plugins__Pools__EgressProxy__Port "$(doc "$po_port" Deployment "$K_RE_REL_BACKEND")" 3128 \
+  && grep -qx '    - port: 3128' <<<"$(doc "$po_port" Service "$K_RE_REL_BACKEND")" \
   && grep -qx '          port: 3128' <<<"$(doc "$po_port" NetworkPolicy 'rel-reeve-pool$')"; then
   ok "(pool-12) backend.poolEgressProxy.port moves the backend variable, the Service port and the policy"
 else
@@ -3168,18 +3170,18 @@ poolrefuses() {
   fi
 }
 poolrefuses "(pool-17) an id that is not a pool id is refused" "must be a quoted string of 1 to 63 characters" \
-  --set 'pools[0].id=Not_A_Pool' --set 'pools[0].token=placeholder'
+  --set 'pools[0].id=Not_A_Pool' --set "$K_POOL_TOKEN_PLACEHOLDER"
 poolrefuses "(pool-17) the id default is refused" "that id is the backend's own pool" \
-  --set 'pools[0].id=default' --set 'pools[0].token=placeholder'
+  --set 'pools[0].id=default' --set "$K_POOL_TOKEN_PLACEHOLDER"
 poolrefuses "(pool-17) a duplicate id is refused" "is listed twice" \
-  --set 'pools[0].id=edge' --set 'pools[0].token=placeholder' --set 'pools[1].id=edge' --set 'pools[1].token=placeholder'
+  --set "$K_POOL_ID_EDGE" --set "$K_POOL_TOKEN_PLACEHOLDER" --set 'pools[1].id=edge' --set 'pools[1].token=placeholder'
 poolrefuses "(pool-17) token and existingSecret together are refused" "exactly one of token and existingSecret" \
-  --set 'pools[0].id=edge' --set 'pools[0].token=placeholder' \
+  --set "$K_POOL_ID_EDGE" --set "$K_POOL_TOKEN_PLACEHOLDER" \
   --set 'pools[0].existingSecret.name=pool-edge' --set 'pools[0].existingSecret.key=token'
 poolrefuses "(pool-17) neither token nor existingSecret is refused" "exactly one of token and existingSecret" \
-  --set 'pools[0].id=edge'
+  --set "$K_POOL_ID_EDGE"
 poolrefuses "(pool-17) an existingSecret without a key is refused" "existingSecret must be a map" \
-  --set 'pools[0].id=edge' --set 'pools[0].existingSecret.name=pool-edge'
+  --set "$K_POOL_ID_EDGE" --set 'pools[0].existingSecret.name=pool-edge'
 poolrefuses "(pool-17) pools with several replicas are refused" "clustered backend" \
   "${POOL_SETS[@]}" --set replicaCount=2
 poolrefuses "(pool-17) pools that are not a list are refused" "pools must be a list" \
@@ -3187,13 +3189,13 @@ poolrefuses "(pool-17) pools that are not a list are refused" "pools must be a l
 poolrefuses "(pool-17) an entry that is not a map is refused" "must be a map" \
   --set 'pools[0]=edge'
 poolrefuses "(pool-17) a token that is not a string is refused" "token must be a string" \
-  --set 'pools[0].id=edge' --set 'pools[0].token=12345'
+  --set "$K_POOL_ID_EDGE" --set 'pools[0].token=12345'
 poolrefuses "(pool-17) an id that ends with a hyphen is refused" "must begin and end with a letter or digit" \
-  --set 'pools[0].id=edge-' --set 'pools[0].token=placeholder'
+  --set 'pools[0].id=edge-' --set "$K_POOL_TOKEN_PLACEHOLDER"
 poolrefuses "(pool-17) an id that begins with a hyphen is refused" "must begin and end with a letter or digit" \
-  --set 'pools[0].id=-edge' --set 'pools[0].token=placeholder'
+  --set 'pools[0].id=-edge' --set "$K_POOL_TOKEN_PLACEHOLDER"
 poolrefuses "(pool-17) an id that makes a name over 63 characters is refused" "more than 63 characters" \
-  --set 'pools[0].id=a123456789a123456789a123456789a123456789a123456789a1234567' --set 'pools[0].token=placeholder'
+  --set 'pools[0].id=a123456789a123456789a123456789a123456789a123456789a1234567' --set "$K_POOL_TOKEN_PLACEHOLDER"
 poolrefuses "(pool-17) pools with coordination.clustered are refused" "clustered backend" \
   "${POOL_SETS[@]}" --set coordination.clustered=true
 poolrefuses "(pool-17) the proxy on the backend's HTTP port is refused" "must not be 8080" \

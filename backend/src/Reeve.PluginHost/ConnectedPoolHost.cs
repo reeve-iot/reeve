@@ -93,7 +93,14 @@ internal sealed partial class ConnectedPoolHost
         }
 
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
-        var run = await runner.RunOnceAsync(stream, stream, settings.PoolId, ReplicaId, cancellationToken, backendBuild => LogAccepted(logger, settings.PoolId, ReplicaId, PoolBuild.Printable(backendBuild))).ConfigureAwait(false);
+        var run = await runner.RunOnceAsync(stream, stream, settings.PoolId, ReplicaId, cancellationToken, backendBuild =>
+        {
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var printable = PoolBuild.Printable(backendBuild);
+                LogAccepted(logger, settings.PoolId, ReplicaId, printable);
+            }
+        }).ConfigureAwait(false);
         if (run.SessionAccepted)
         {
             if (run.ExitCode == PoolHostExitCodes.Ok && !cancellationToken.IsCancellationRequested)

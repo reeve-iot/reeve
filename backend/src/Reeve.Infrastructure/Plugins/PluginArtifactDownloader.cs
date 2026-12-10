@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging;
 using Reeve.Application.Plugins.Providers;
 using Reeve.Application.Plugins;
 using Reeve.Domain.Entities;
@@ -11,7 +12,8 @@ internal sealed class PluginArtifactDownloader(
     Providers.GitLabPluginProvider gitLabProvider,
     Reeve.Application.Repositories.IOciArtifactClient ociClient,
     IPluginArtifactStore artifactStore,
-    PluginsOptions options)
+    PluginsOptions options,
+    ILogger logger)
 {
     internal const string Sha256Prefix = "sha256:";
 
@@ -158,16 +160,16 @@ internal sealed class PluginArtifactDownloader(
         }
         catch
         {
-            try { file.Close(); } catch { }
-            PluginInstalledArtifacts.TryDelete(targetPath);
+            PluginInstalledArtifacts.TryClose(file, logger);
+            PluginInstalledArtifacts.TryDelete(targetPath, logger);
             throw;
         }
 
         var actual = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
         if (!string.Equals(actual, expectedSha256Lower, StringComparison.Ordinal))
         {
-            try { file.Close(); } catch { }
-            PluginInstalledArtifacts.TryDelete(targetPath);
+            PluginInstalledArtifacts.TryClose(file, logger);
+            PluginInstalledArtifacts.TryDelete(targetPath, logger);
             throw new PluginInstallFailedException("sha256_mismatch", $"DLL sha256 mismatch: expected {expectedSha256Lower}, actual {actual}.");
         }
     }

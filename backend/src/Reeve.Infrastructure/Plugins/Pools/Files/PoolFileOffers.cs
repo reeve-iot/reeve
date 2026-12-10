@@ -26,9 +26,10 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
         }
 
         var list = await lists.OfAsync(assemblyPath, cancellationToken).ConfigureAwait(false);
-        if (replicas.TryGetValue(replica.ReplicaId, out var offers) && offers.TryAdd(pluginTypeId, list))
+        if (replicas.TryGetValue(replica.ReplicaId, out var offers) && offers.TryAdd(pluginTypeId, list) && logger.IsEnabled(LogLevel.Information))
         {
-            LogOffered(logger, replica.PoolId, pluginTypeId, list.Files.Count, list.Files.Sum(file => file.Size), list.Digest);
+            var bytes = list.Files.Sum(file => file.Size);
+            LogOffered(logger, replica.PoolId, pluginTypeId, list.Files.Count, bytes, list.Digest);
         }
 
         return new PoolFileOffer(list.EntryPath, list.Digest);
@@ -52,7 +53,7 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
 
     private sealed class ReplicaOffers(PoolFileOffers owner, PoolReplicaId replicaId) : IDisposable
     {
-        private readonly object gate = new();
+        private readonly Lock gate = new();
         private readonly Dictionary<string, PluginFileList> kept = new(StringComparer.OrdinalIgnoreCase);
 
         public int Count

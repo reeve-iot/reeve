@@ -92,7 +92,7 @@ internal sealed class PoolRig : IAsyncDisposable
         return rig;
     }
 
-    public LoadedLocations RecordLoadedLocations() => new();
+    public static LoadedLocations RecordLoadedLocations() => new();
 
     public void OfferFixtureBuild(string pluginTypeId, string digest) => Files.OfferFixtureBuild(pluginTypeId, digest);
 
@@ -233,7 +233,7 @@ internal sealed class PoolRig : IAsyncDisposable
     public static ScopeGrant ScopeGrantOf(string assemblySha256, string pluginTypeId = "pool-fixture", string? assemblyPath = null) =>
         new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null, 10_000, null);
 
-    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, Guid? subjectId = null, IReadOnlyList<string>? facades = null, CancellationToken cancellationToken = default, string? filesDigest = null) =>
+    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, Guid? subjectId = null, IReadOnlyList<string>? facades = null, string? filesDigest = null, CancellationToken cancellationToken = default) =>
         CallAsync(
             ScopeTargets.Open,
             new OpenScopeRequest(bindingId, subjectId ?? Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath) with { Facades = facades ?? [], FilesDigest = filesDigest }),

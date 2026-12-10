@@ -161,7 +161,7 @@ public sealed class PluginPoolService(
         return views;
     }
 
-    private static IReadOnlyList<PluginPoolTypeView> TypesOf(Dictionary<string, List<PluginPoolTypeView>> types, string poolId) =>
+    private static List<PluginPoolTypeView> TypesOf(Dictionary<string, List<PluginPoolTypeView>> types, string poolId) =>
         types.TryGetValue(poolId, out var held) ? held : [];
 
     private async Task<Dictionary<string, List<PluginPoolTypeView>>> TypesByPoolAsync(

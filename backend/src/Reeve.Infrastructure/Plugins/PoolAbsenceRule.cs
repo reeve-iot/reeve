@@ -12,7 +12,7 @@ public sealed class PoolAbsenceRule(
     TimeProvider time,
     HostStartMoment hostStart)
 {
-    public bool ConnectsFromOutside(string poolId) => PoolIds.ConnectsFromOutside(poolId);
+    public static bool ConnectsFromOutside(string poolId) => PoolIds.ConnectsFromOutside(poolId);
 
     public PoolAbsence? Of(string pluginTypeId, StandingPluginFault? standing)
     {

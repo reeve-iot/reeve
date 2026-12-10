@@ -54,9 +54,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
     internal const string ComponentImageRefusal = "image.component is not accepted; pin the image with image.ref and image.digest.";
 
     private readonly InstalledSignatureRevalidation signatureRevalidation;
-    private readonly PluginArtifactDownloader downloader;
     private readonly PluginInstallLocks locks;
-    private readonly PluginInstallWorkloadGates workloadGates;
     private readonly PluginUpdateSnapshots snapshots;
     private readonly PluginWorkloadUpdateStager stager;
     private readonly PluginReleaseInstaller installer;
@@ -135,11 +133,11 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         InstallGate = pluginInstallGate;
         signatureRevalidation = new InstalledSignatureRevalidation(
             db, trustedKeysSource, logger, hostRuntime, options);
-        downloader = new PluginArtifactDownloader(
-            gitHubProvider, gitLabProvider, ociClient, artifactStore, options);
+        var downloader = new PluginArtifactDownloader(
+            gitHubProvider, gitLabProvider, ociClient, artifactStore, options, logger);
         locks = new PluginInstallLocks(
             db, lockProvider, logger, options);
-        workloadGates = new PluginInstallWorkloadGates(
+        var workloadGates = new PluginInstallWorkloadGates(
             db, consentStore, auditWriter, workloadInstanceRepository, logger, networkAttachmentEvaluator, networkAttachmentEnumeration, providerRegistry, hostBuilds, rollFleet, workloadOrchestratorSettings);
         snapshots = new PluginUpdateSnapshots(
             db, trustedKeysSource, logger, options);
