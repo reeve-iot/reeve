@@ -67,9 +67,11 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
         db.SaveChanges();
     }
 
-    protected void SetConfig(params (string Key, string Value)[] config)
+    protected void SetConfig(params (string Key, string Value)[] config) => SetConfig(_instanceId, config);
+
+    protected void SetConfig(Guid instanceId, params (string Key, string Value)[] config)
     {
-        var key = _instanceId.ToString("N");
+        var key = instanceId.ToString("N");
         using var db = NewDb();
         db.IntegrationSettings.RemoveRange(db.IntegrationSettings.Where(setting => setting.IntegrationKey == key));
         db.IntegrationSettings.Add(new IntegrationSetting(
