@@ -25,7 +25,6 @@ internal interface IPooledScopes
 }
 
 internal sealed partial class PooledScopes(
-    TimeProvider timeProvider,
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
     IPoolFileOffers offers,
@@ -193,21 +192,12 @@ internal sealed partial class PooledScopes(
     private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken)
     {
         var poolId = assignments.PoolOf(pluginTypeId);
-        if (!PoolIds.ConnectsFromOutside(poolId))
+        if (PoolIds.ConnectsFromOutside(poolId))
         {
-            return await replicas.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);
+            return replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotRunningForOpen(poolId);
         }
 
-        using var budget = new CancellationTokenSource(PooledPlugin.PoolComesUp, timeProvider);
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
-        try
-        {
-            return await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw PooledCallFailures.PoolNotRunningForOpen(poolId);
-        }
+        return await replicas.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' did not release the plugin type {PluginTypeId}: {Code}: {Message}")]

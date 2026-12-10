@@ -39,10 +39,13 @@ public sealed class ReeveStatusSectionTests
     private readonly IPoolPresence poolPresence = Substitute.For<IPoolPresence>();
     private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
     private readonly FixedPoolAssignments assignments = new();
+    private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider time = new(DateTimeOffset.Parse("2026-11-05T21:33:00Z"));
+    private readonly HostStartMoment hostStart;
     private readonly Dictionary<string, IPluginFactory> factories = new(StringComparer.Ordinal);
 
     public ReeveStatusSectionTests()
     {
+        hostStart = Reeve.Infrastructure.Tests.Plugins.StartedHosts.StartedNow(time);
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns("reeve-0");
         process = new ReplicaProcessIdentity(replica);
@@ -52,7 +55,7 @@ public sealed class ReeveStatusSectionTests
     }
 
     private ReeveStatusSection Section() => new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
-        new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, TimeProvider.System));
+        new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart));
 
     [Fact]
     public void The_section_carries_what_the_replica_holds_back()
@@ -318,11 +321,26 @@ public sealed class ReeveStatusSectionTests
     }
 
     [Fact]
-    public async Task The_report_carries_the_pools_that_are_not_connected()
+    public async Task The_report_holds_back_a_pool_that_has_not_connected_since_the_start_inside_the_first_dial_window()
     {
         PooledType("garage-type", "garage");
         PoolAbsent("garage", Start, everPublished: false);
         plugins.StandingFaults().Returns([Away("garage-type", "garage")]);
+        time.Advance(PooledPlugin.FirstDialWindow - TimeSpan.FromSeconds(1));
+
+        var report = await Report();
+
+        report.PoolsNotConnected.Should().BeEmpty();
+        report.FaultedPlugins.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_report_carries_the_pools_that_are_not_connected_once_the_first_dial_window_has_passed()
+    {
+        PooledType("garage-type", "garage");
+        PoolAbsent("garage", Start, everPublished: false);
+        plugins.StandingFaults().Returns([Away("garage-type", "garage")]);
+        time.Advance(PooledPlugin.FirstDialWindow);
 
         var report = await Report();
 

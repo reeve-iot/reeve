@@ -1,0 +1,79 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Tests.Plugins;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Automations;
+
+public sealed class TriggerPoolAbsenceTests
+{
+    private static readonly TimeSpan WaitBound = TimeSpan.FromSeconds(30);
+
+    private static async Task CycleAsync(TriggerStartHarness h)
+    {
+        await h.Runner.RunCycleAsync(CancellationToken.None).WaitAsync(WaitBound);
+    }
+
+    private static void FailAway(TriggerStartHarness h, bool first)
+    {
+        var plugin = first ? h.Plugin(0) : h.AddPlugin();
+        plugin.Fail(PooledCallFailures.PoolNotRunning("ghost"));
+    }
+
+    [Fact]
+    public async Task A_trigger_whose_outside_pool_is_away_logs_one_Information_line_for_the_stretch_and_no_Error()
+    {
+        var logger = new RecordingLogger<TriggerSyncRunner>();
+        await using var h = await TriggerStartHarness.CreateAsync(1, logger);
+
+        FailAway(h, first: true);
+        await CycleAsync(h);
+        FailAway(h, first: false);
+        await CycleAsync(h);
+        FailAway(h, first: false);
+        await CycleAsync(h);
+
+        h.FactoryCreateCalls.Should().Be(3);
+        logger.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.Contains("ghost", StringComparison.Ordinal)).Should().Be(1);
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        logger.Logged.Where(entry => entry.Level >= LogLevel.Information).Should().OnlyContain(entry => entry.Exception == null);
+        h.Runner.ArmFailures[h.TriggerIds[0]].Reason.Should().Be(TriggerArmFailureReason.Faulted);
+    }
+
+    [Fact]
+    public async Task A_trigger_that_waited_for_its_pool_arms_when_the_pool_has_published_and_logs_again_for_a_later_absence()
+    {
+        var logger = new RecordingLogger<TriggerSyncRunner>();
+        await using var h = await TriggerStartHarness.CreateAsync(1, logger);
+        FailAway(h, first: true);
+        await CycleAsync(h);
+
+        var armed = h.AddPlugin();
+        armed.Finish();
+        await CycleAsync(h);
+
+        h.Runner.ArmFailures.Should().BeEmpty();
+        armed.StartCalls.Should().Be(1);
+
+        armed.IsLost = true;
+        FailAway(h, first: false);
+        await CycleAsync(h);
+
+        logger.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.Contains("ghost", StringComparison.Ordinal)).Should().Be(2);
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_start_failure_of_a_trigger_that_is_not_waiting_for_a_pool_is_still_an_Error()
+    {
+        var logger = new RecordingLogger<TriggerSyncRunner>();
+        await using var h = await TriggerStartHarness.CreateAsync(1, logger);
+
+        h.Plugin(0).Fail(new InvalidOperationException("broken"));
+        await CycleAsync(h);
+
+        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error);
+    }
+}

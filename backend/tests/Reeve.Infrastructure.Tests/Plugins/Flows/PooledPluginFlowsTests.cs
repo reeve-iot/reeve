@@ -407,38 +407,34 @@ public sealed class PooledPluginFlowsTests
     }
 
     [Fact]
-    public async Task A_flow_of_a_type_in_a_pool_that_is_not_connected_answers_its_loss_answer_at_the_bound()
+    public async Task A_flow_of_a_type_in_a_pool_that_is_not_connected_answers_its_loss_answer_at_once()
     {
         await using var rig = await FlowRig.StartAsync();
         rig.Scope.AddPool(SecondPool);
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        var timersBefore = rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
-        var submit = rig.ConfigSubmitAsync(ConfigContext(), bound: TimeSpan.FromSeconds(60));
-        await rig.Scope.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
-        submit.IsCompleted.Should().BeFalse("the bound has not ended");
-        rig.Scope.Time.Advance(PooledPlugin.PoolComesUp);
+        var answer = await rig.ConfigSubmitAsync(ConfigContext(), bound: TimeSpan.FromSeconds(60)).WaitAsync(HangGuard);
 
-        var answer = await submit.WaitAsync(HangGuard);
-
+        rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>();
         rig.Scope.Opened.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_flow_without_a_loss_answer_fails_at_the_bound_naming_the_pool()
+    public async Task A_flow_without_a_loss_answer_fails_at_once_naming_the_pool()
     {
         await using var rig = await FlowRig.StartAsync();
         rig.Scope.AddPool(SecondPool);
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        var timersBefore = rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         var start = rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
-        await rig.Scope.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
-        start.IsCompleted.Should().BeFalse("the bound has not ended");
-        rig.Scope.Time.Advance(PooledPlugin.PoolComesUp);
 
         var failure = await start.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded, "the flow answers a loss as it answers its deadline");
         failure.Which.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
+        rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.Scope.Opened.Should().BeEmpty();
     }
 
@@ -1192,10 +1188,10 @@ public sealed class PooledPluginFlowsTests
     }
 
     [Fact]
-    public async Task A_submit_of_a_type_in_the_second_pool_answers_retry_at_its_deadline_while_only_default_is_published()
+    public async Task A_submit_of_a_type_in_the_default_pool_answers_retry_at_its_deadline_while_the_pool_is_not_published()
     {
         await using var rig = await FlowRig.StartAsync();
-        rig.Scope.Assignments.Assign(TypeId, "second");
+        await rig.Scope.LoseReplicaAsync();
         var bound = TimeSpan.FromSeconds(40);
         var deadline = PooledDeadlines.Over(bound);
         var before = rig.Scope.Time.CreatedCount(deadline);

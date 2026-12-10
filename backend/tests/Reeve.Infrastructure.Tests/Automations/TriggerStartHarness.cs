@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -44,7 +45,7 @@ internal sealed class TriggerStartHarness : IAsyncDisposable
     public List<AlertRecord> OpenAlerts() =>
         Alerts.Rows.Where(row => row.Kind == TriggerArmAlerts.Kind && row.State == AlertState.Open).ToList();
 
-    private TriggerStartHarness(ReeveDbContext db, List<Guid> triggerIds, Guid automationId)
+    private TriggerStartHarness(ReeveDbContext db, List<Guid> triggerIds, Guid automationId, ILogger<TriggerSyncRunner> runnerLogger)
     {
         _db = db;
         TriggerIds = triggerIds;
@@ -60,7 +61,7 @@ internal sealed class TriggerStartHarness : IAsyncDisposable
         _factory = new Factory(this);
         Runner = new TriggerSyncRunner(_scopes, new TriggerPluginRegistry([_factory], []),
             _engine, TestTriggerSync.Reloader(), new SafeModeState(false, null),
-            NullLogger<TriggerSyncRunner>.Instance, Dispatcher, TestWakeSource.Over(),
+            runnerLogger, Dispatcher, TestWakeSource.Over(),
             TestTriggerSync.Gate(_scopes), TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider, new ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopes), TestTriggerSync.Serving());
     }
@@ -77,7 +78,7 @@ internal sealed class TriggerStartHarness : IAsyncDisposable
 
     public Task WaitForStartTimerAsync() => TimeProvider.WaitForTimerAsync(WaitBound);
 
-    public static async Task<TriggerStartHarness> CreateAsync(int count)
+    public static async Task<TriggerStartHarness> CreateAsync(int count, ILogger<TriggerSyncRunner>? runnerLogger = null)
     {
         var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -90,7 +91,7 @@ internal sealed class TriggerStartHarness : IAsyncDisposable
         foreach (var id in ids)
             db.AutomationTriggers.Add(new AutomationTrigger(id, automation.Id, "Parked", "{}", true, now));
         await db.SaveChangesAsync();
-        var harness = new TriggerStartHarness(db, ids, automation.Id);
+        var harness = new TriggerStartHarness(db, ids, automation.Id, runnerLogger ?? NullLogger<TriggerSyncRunner>.Instance);
         foreach (var _ in ids) harness.AddPlugin();
         return harness;
     }

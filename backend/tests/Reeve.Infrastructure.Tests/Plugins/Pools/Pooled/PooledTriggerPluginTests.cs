@@ -503,15 +503,11 @@ public sealed class PooledTriggerPluginTests
         await first.PublishAsync();
         rig.Scopes.Assignments.Assign(SecondType, SecondPool);
         using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
-        var releaseOpen = rig.Scopes.ScopeWaits.HoldWaitsFor(SecondPool);
-        var plugin = rig.NewPlugin(Guid.NewGuid(), SecondType);
+        var seen = rig.Scopes.Replicas.TryGetLocal(SecondPool)!;
+        await first.LoseAsync();
+        var plugin = rig.NewPlugin(Guid.NewGuid(), SecondType, new StaleReplicas(rig.Scopes.Replicas, SecondPool, seen));
 
         var starting = StartAsync(plugin, rig);
-        await rig.Scopes.ScopeWaits.WaitedAsync(1);
-        await first.LoseAsync();
-        releaseOpen();
-        await rig.Scopes.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
-        rig.Scopes.Time.Advance(PooledPlugin.PoolComesUp);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => starting);
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);

@@ -9,7 +9,8 @@ public sealed class PoolAbsenceRule(
     PluginRegistry pluginRegistry,
     IPoolAssignments assignments,
     IPoolPresence poolPresence,
-    TimeProvider time)
+    TimeProvider time,
+    HostStartMoment hostStart)
 {
     public bool ConnectsFromOutside(string poolId) => PoolIds.ConnectsFromOutside(poolId);
 
@@ -23,8 +24,16 @@ public sealed class PoolAbsenceRule(
         var present = poolPresence.Of(poolId);
         if (present.Replica is not null)
             return null;
-        if (!present.EverPublished && PooledPlugin.StartWaitsFor(poolId) && time.GetUtcNow() - present.Since < PooledPlugin.PoolComesUp)
+        if (!present.EverPublished && StillComingUp(poolId, present))
             return null;
         return new PoolAbsence(poolId, present);
+    }
+
+    private bool StillComingUp(string poolId, PoolPresence present)
+    {
+        var now = time.GetUtcNow();
+        if (PooledPlugin.StartWaitsFor(poolId))
+            return now - present.Since < PooledPlugin.PoolComesUp;
+        return hostStart.At is not { } startedAt || now - startedAt < PooledPlugin.FirstDialWindow;
     }
 }

@@ -194,6 +194,12 @@ Upgrading:
   last session ended ("it has not connected since the backend started" for a pool that has not connected since then) and
   the number of waiting instances. Those instances raise no `plugin.load_fault` of their own; an instance with another
   fault keeps its own alert. The alert clears at the first pass after the pool connects.
+- While a pool that connects from outside is not connected, a type assigned to it stays quiet: the triggers of its
+  types are not armed and the trigger sync logs one Information line per trigger for the stretch and no Error, a
+  workflow block of such a type fails at once with the retryable `plugin-pool-lost`, and the opening of a type scope for
+  such a pool does not wait 20 seconds but fails at once. The starts of its instances record one occurrence for the
+  stretch and not one per sweep. After a backend start, a pool that has not connected since is not reported (the health
+  cause and `plugin.pool_not_connected`) until 50 seconds have passed since the backend started.
 - A start for a pool that connects from outside and is not connected logs one Information line per stretch, "Plugin
   instance … waits for the pool …, which is not connected.", whatever pass met the absent pool, and no Warning for it.
   `reeve_plugin_errors_total` is recorded only for a start logged at Error: for the default pool that is the first start

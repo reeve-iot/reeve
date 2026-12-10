@@ -899,7 +899,7 @@ public sealed partial class PluginInstanceManager(
         string reason, string? occurrenceReason = null, bool repeatsOnBoot = false, bool upgradeHostCures = false,
         string? awayPoolId = null, string? unsettledPoolId = null)
     {
-        RecordFault(instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason);
+        RecordFault(instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason, repeatedStretch: awayPoolId is not null);
         return new CallExit(
             new CallResult.Failed(reason, occurrenceVersion)
             {
@@ -908,10 +908,14 @@ public sealed partial class PluginInstanceManager(
             }, null);
     }
 
-    private void RecordFault(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion, string occurrenceReason)
+    private void RecordFault(
+        Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion, string occurrenceReason, bool repeatedStretch = false)
     {
         runtimeRecords.SetFinal(instanceId, pluginTypeId, recordVersion, InstanceStatus.Faulted);
-        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), occurrenceVersion, occurrenceReason);
+        if (repeatedStretch)
+            runtimeRecords.RecordOccurrenceUnlessRepeated(pluginTypeId, new FaultSubject.Instance(instanceId), occurrenceVersion, occurrenceReason);
+        else
+            runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), occurrenceVersion, occurrenceReason);
     }
 
     private CallExit FaultedByRefusal(

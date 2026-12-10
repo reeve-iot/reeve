@@ -295,23 +295,36 @@ backend started, and from the moment its session ends.
 
 - **Health.** An instance of a type assigned to the pool reads `Faulted` with the cause `Pool` and "The pool '<id>'
   that runs this plugin is not connected.", followed by "Its last session ended at <time>." or "It has not connected
-  since the backend started." The system status lists it with a link to the Pools tab.
+  since the backend started." The system status lists it with a link to the Pools tab. A pool that has not connected
+  since the backend started is not reported until the first-dial window has passed (below); a pool that connected and
+  was lost is reported at once.
 - **The alert.** `plugin.pool_not_connected` is raised for a pool that connects from outside while at least one of its
   instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the time its
   last session ended ("it has not connected since the backend started" otherwise) and the number of waiting instances.
   Those instances raise no `plugin.load_fault` of their own, and an instance with another fault keeps its own alert. A
   pool nothing waits for raises nothing, so a pool just created or an idle one that fell away is silent. The check runs
-  every 30 seconds and clears at the first pass after the pool connects. After a restart of the backend, a pool that
-  redials later than the first pass of the check raises the alert once and it clears at the next pass. After a type is
-  moved, an instance whose fault names the pool it left is in neither list until its next start attempt, which is up to
-  one recovery sweep (`Plugins:InstanceSweepInterval`, 60 seconds by default).
+  every 30 seconds and clears at the first pass after the pool connects. After a start of the backend, neither the alert
+  nor the health cause names a pool that has not connected since until the first-dial window has passed: 50 seconds from
+  the moment the backend has started, which is the longest redial interval of a pool (30 seconds) plus a dial and a
+  handshake of at most 10 seconds each. A pool that redials within it raises nothing, and one that connected and was
+  lost is named at once. After a type is moved, an instance whose fault names the pool it left is in neither list until
+  its next start attempt, which is up to one recovery sweep (`Plugins:InstanceSweepInterval`, 60 seconds by default).
 - **The start.** A start for a pool that is not connected does not wait: it fails at once with `pool_not_running` and
   the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected (pool_not_running).", and the
   instance starts when the pool connects or at the first sweep after. The backend logs one Information line per stretch,
   "Plugin instance <id> (<type>) waits for the pool <pool>, which is not connected.", where it logs an Error for the
   default pool. Whatever pass met the absent pool (the start pass after a boot, the restart after a lost session or the
-  sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug. The default pool's
-  start waits up to 20 seconds and keeps its text.
+  sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug; the instance's
+  fault list records one occurrence for the stretch and not one per sweep. The default pool's start waits up to 20
+  seconds and keeps its text.
+- **Triggers, blocks and alerts.** Nothing of a type waits for a pool that connects from outside, because such a pool
+  is away until its container runs again. The triggers of its types are not armed until it connects: the trigger sync
+  logs one Information line per trigger for the stretch and no Error, `automation.trigger_unarmed` keeps its own
+  bound (30 seconds and two passes), and the triggers arm when the pool connects
+  ([triggers](../reference/automation-and-workflows.md)). A workflow block of such a type fails at once with
+  `plugin-pool-lost`, retryable, and the workflow's retry rule applies. An alert for a subscriber of such a type waits
+  up to 30 seconds for the pool and is dropped, so the only notifier of a site does not belong in the pool whose
+  absence it must announce. A flow step answers `Retry` or fails at once.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 - **The default pool.** For the default pool, which the supervisor launches again within seconds, the box shows the
