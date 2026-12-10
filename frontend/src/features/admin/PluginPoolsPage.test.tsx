@@ -391,7 +391,7 @@ describe('PluginPoolsPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /delete pool/i })).not.toBeInTheDocument())
   })
 
-  it('keeps the data and disables every write with the notice while pluginInstall is off', async () => {
+  it('keeps the data and shows the notice while pluginInstall is off, with adding a pool disabled', async () => {
     listPools([defaultPool, connectedPool])
 
     await renderApp({
@@ -402,8 +402,64 @@ describe('PluginPoolsPage', () => {
     expect(await screen.findByTestId('pool-garage')).toBeInTheDocument()
     expect(screen.getByText('Switched off by the deployment', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^add pool$/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /delete garage pool/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /delete garage pool/i })).toBeEnabled()
+  })
+
+  it('disables adding a pool and moving a type, and offers a new token and a delete, while pluginInstall is off', async () => {
+    listPools([defaultPool, poolWithTypes])
+
+    await renderApp({
+      path: PATH,
+      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
+    })
+
+    expect(await screen.findByRole('button', { name: /^add pool$/i })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: /^move Zigbee2MQTT$/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /delete garage pool/i })).toBeEnabled()
+  })
+
+  it('rotates the token of a pool while pluginInstall is off', async () => {
+    let rotations = 0
+    listPools([defaultPool, connectedPool])
+    server.use(http.post('/api/plugins/pools/garage/token', () => {
+      rotations += 1
+      return HttpResponse.json({ token: NEW_TOKEN })
+    }))
+
+    await renderApp({
+      path: PATH,
+      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: /new token for garage pool/i }))
+    const confirm = await screen.findByRole('dialog', { name: /new token/i })
+    await userEvent.click(within(confirm).getByRole('button', { name: /create new token/i }))
+
+    const field = await screen.findByTestId('pool-token')
+    expect((field as HTMLInputElement).value === NEW_TOKEN).toBe(true)
+    expect(rotations).toBe(1)
+  })
+
+  it('deletes a pool while pluginInstall is off', async () => {
+    let pools = [defaultPool, connectedPool]
+    server.use(
+      http.get('/api/plugins/pools', () => HttpResponse.json(pools)),
+      http.delete('/api/plugins/pools/garage', () => {
+        pools = [defaultPool]
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    await renderApp({
+      path: PATH,
+      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
+    })
+    await userEvent.click(await screen.findByRole('button', { name: /delete garage pool/i }))
+    const dialog = await screen.findByRole('dialog', { name: /delete pool/i })
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+
+    await waitFor(() => expect(screen.queryByTestId('pool-garage')).not.toBeInTheDocument())
   })
 
   it('keeps the data and disables every write with the notice while the feature is managed', async () => {

@@ -154,7 +154,7 @@ public sealed partial class PluginPoolsController(
             PoolAssignmentRefusals.TypeNotOfferedCode or PoolAssignmentRefusals.TypeNotPooledCode
                 or PoolAssignmentRefusals.PoolNotConnectedCode
                 or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
-                or PoolAssignmentRefusals.AssignmentChangedCode
+                or PoolAssignmentRefusals.AssignmentChangedCode or PoolAssignmentRefusals.PoolInGraceCode
                 or PoolAssignmentRefusals.EgressProxyNotConfiguredCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };

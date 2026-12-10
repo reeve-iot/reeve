@@ -345,7 +345,7 @@ dialog that sent the request, which stays open.
 | Code | Status | Meaning | What to do |
 |---|---|---|---|
 | `pools_clustered` | 409 | The host is clustered | Extra pools need one backend |
-| `pool_id_invalid` | 400 | The id is not 1 to 63 characters of lowercase letters, digits and hyphens | Choose another id |
+| `pool_id_invalid` | 400 | The id is not 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a letter or digit | Choose another id |
 | `pool_reserved` | 400 | The id `default` belongs to the default pool | Choose another id |
 | `pool_name_invalid` | 400 | The name is blank, over 100 characters or holds a control or invisible formatting character | Choose another name |
 | `pool_exists` | 409 | A pool has this id | Choose another id, or use the pool that exists |
@@ -355,6 +355,7 @@ dialog that sent the request, which stays open.
 | `type_not_offered` | 409 | The type is installed at a version this host does not offer | The type's registration record and its instances say why |
 | `type_not_pooled` | 409 | The type is not a native type that runs in a pool | Nothing to move |
 | `pool_not_connected` | 409 | The target pool has no live session ("Start the pool and try again.") | Start the pool, see [a pool does not connect](#a-pool-does-not-connect) |
+| `pool_in_grace` | 409 | The pool the type is assigned to lost its session less than 30 seconds ago, and the backend frees its instances only after that | Try again after 30 seconds |
 | `egress_proxy_not_configured` | 409 | The type uses network egress, the pool connects from outside and the backend has no `Plugins:Pools:EgressProxy` | See below |
 | `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and, for an extra pool, "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |
 | `pool_not_answering` | 409 | The pool could not complete the verification (it ended, overran 30 seconds or could not fetch the build); nothing changed | Try again |

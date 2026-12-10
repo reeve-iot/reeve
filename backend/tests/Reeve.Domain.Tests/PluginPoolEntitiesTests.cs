@@ -31,6 +31,10 @@ public sealed class PluginPoolEntitiesTests
     [InlineData("edge_pool")]
     [InlineData("edge.pool")]
     [InlineData("edge\n")]
+    [InlineData("-")]
+    [InlineData("a-")]
+    [InlineData("-a")]
+    [InlineData("-edge-")]
     public void A_pool_id_of_another_shape_is_refused(string id)
     {
         var create = () => new PluginPool(id, "Edge", "hash", T0);

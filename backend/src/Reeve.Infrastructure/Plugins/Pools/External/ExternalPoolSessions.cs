@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.External;
 
 public interface IExternalPoolSessions
 {
+    bool IsInGrace(string poolId);
+
     long CloseStamp(string poolId);
 
     Task AcceptAsync(string poolId, long closeStamp, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null);
@@ -71,6 +73,14 @@ internal sealed partial class ExternalPoolSessions(
     private bool stopping;
 
     internal static TimeSpan Grace => TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds) * PoolLiveness.Multiple + PoolDeadlines.SessionEndExit;
+
+    public bool IsInGrace(string poolId)
+    {
+        lock (gate)
+        {
+            return slots.TryGetValue(poolId, out var slot) && slot.Phase == Phase.Grace;
+        }
+    }
 
     public long CloseStamp(string poolId)
     {

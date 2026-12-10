@@ -220,6 +220,27 @@ public sealed class ExternalPoolSessionsTests
     }
 
     [Fact]
+    public async Task A_pool_is_in_its_grace_from_the_end_of_its_session_until_it_is_lost()
+    {
+        await using var rig = new Rig();
+        var dial = await rig.ConnectAsync("garage");
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var lost = rig.WhenCancelled(replica.Lost);
+        rig.Sessions.IsInGrace("garage").Should().BeFalse("the session is live");
+        rig.Sessions.IsInGrace("other").Should().BeFalse("no session of that pool exists");
+
+        await dial.ClosePeerAsync();
+        await dial.Accept.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+
+        rig.Sessions.IsInGrace("garage").Should().BeTrue();
+        rig.Time.Advance(ExternalPoolSessions.Grace);
+        await lost.WaitAsync(HangGuard);
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue();
+        rig.Sessions.IsInGrace("garage").Should().BeFalse("the pool connected again");
+    }
+
+    [Fact]
     public async Task A_hello_during_the_grace_is_refused_and_one_after_lost_is_admitted()
     {
         await using var rig = new Rig();

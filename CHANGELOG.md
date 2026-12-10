@@ -84,7 +84,10 @@ Upgrading:
   pool and shows its token once, rotates and deletes it, lists the plugin types and instances of every pool and moves a
   type to another pool; a type's card shows a chip with its pool when it is not `default`, and the system status links
   an instance with the cause `Pool` to the tab for every pool. A pool runs exactly the backend's image and tag, and a
-  pool of another build is refused. [Plugin pools](docs/operations/plugin-pools.md) describes it.
+  pool of another build is refused. A pool's id is a DNS label: 1 to 63 lowercase letters, digits and hyphens, beginning
+  and ending with a letter or digit. Creating a pool and moving a type need the capability `PluginInstall`; rotating a
+  token and deleting a pool do not, so a deployment that switched it off can still revoke a leaked token.
+  [Plugin pools](docs/operations/plugin-pools.md) describes it.
 - **Running a pool.** `deploy/docker-compose.plugin-pool.yml` adds one pool to the Compose stack, on a network of its
   own (`plugin-pools`, internal) that the backend joins, with `REEVE_POOL_ID` in `.env` and the token in
   `secrets/plugin-pool-token`; the chart's `pools` list runs one Deployment per pool; the frontend's nginx proxies
@@ -100,11 +103,15 @@ Upgrading:
   start (exit code 78).
 - **Moving a type to a pool** (`PUT api/plugins/pools/{id}/types/{pluginTypeId}`) refuses before it changes anything
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
-  the installed version), `type_not_pooled`, `pool_not_connected`, `egress_proxy_not_configured`,
-  `verification_refused`, `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`.
+  the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
+  session less than 30 seconds ago), `egress_proxy_not_configured`, `verification_refused`, `pool_not_answering`,
+  `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default` of a type that is not
+  installed or not offered removes the type's row, when it has one, without looking the type up; it is the way to free
+  a pool of such a row.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
-  before its old copy stops (the build refused by this host, by its manifest or by the pool's verification, or
-  `egress_proxy_not_configured`) stays where it runs and the list of pools shows the reason of the last attempt, while
+  before its old copy stops (the build refused by this host, by its manifest or by the pool's verification,
+  `egress_proxy_not_configured`, or a target pool that is not connected, which the move retries until it connects)
+  stays where it runs and the list of pools shows the reason of the last attempt, while
   one whose start fails in the new pool stays stopped with the failure as its health until the cause is removed.
   `GET api/plugins/pools` answers each pool's types and instances, and a plugin type answers `poolId`.
 - **The pool's files.** A pool that connects from outside fetches the files of a plugin's build from the backend into

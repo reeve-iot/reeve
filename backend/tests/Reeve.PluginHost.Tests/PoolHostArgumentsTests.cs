@@ -66,6 +66,9 @@ public sealed class PoolHostArgumentsTests
     [InlineData("Default")]
     [InlineData("a b")]
     [InlineData("")]
+    [InlineData("-")]
+    [InlineData("a-")]
+    [InlineData("-a")]
     public void A_pool_id_outside_the_pattern_is_refused(string id)
     {
         var parsed = PoolHostArguments.TryParse(["--pool", id, "--replica", Replica, "--in", "7", "--out", "8"], out _, out var error);

@@ -500,6 +500,9 @@ public sealed class PluginPoolServiceTests : IDisposable
     [InlineData("has space")]
     [InlineData("")]
     [InlineData("has_underscore")]
+    [InlineData("-")]
+    [InlineData("a-")]
+    [InlineData("-a")]
     public async Task A_pool_id_of_the_wrong_shape_is_refused_as_unknown_before_the_database_is_asked(string poolId)
     {
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
@@ -599,6 +602,93 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_move_to_the_default_pool_removes_the_row_of_a_type_that_is_not_registered_and_makes_the_pool_deletable()
+    {
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment("acme-gone", "edge", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        await AssignAsync(PoolIds.Default, pluginTypeId: "Acme-Gone");
+
+        (await db.PluginPoolAssignments.CountAsync()).Should().Be(0);
+        var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
+        entry.EventType.Should().Be(PluginPoolService.AssignedAuditEvent);
+        entry.MetadataJson.Should().Contain("acme-gone").And.Contain("edge").And.Contain(PoolIds.Default);
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        await Sut().DeleteAsync(actor, "edge").WaitAsync(HangGuard);
+        (await db.PluginPools.CountAsync(pool => pool.Id == "edge")).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_move_to_the_default_pool_removes_the_row_of_a_type_this_host_does_not_offer()
+    {
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment("acme-absent", "edge", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        {
+            ["acme-absent"] = new("acme-absent", null, "2.0.0", null, null),
+        }.ToFrozenDictionary()));
+
+        await AssignAsync(PoolIds.Default, pluginTypeId: "acme-absent");
+
+        (await db.PluginPoolAssignments.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_move_to_the_default_pool_without_a_row_of_a_type_that_is_not_registered_stays_not_found()
+    {
+        var act = () => AssignAsync(PoolIds.Default, pluginTypeId: "acme-gone");
+
+        await act.Should().ThrowAsync<PluginTypeNotFoundException>();
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_move_to_an_extra_pool_keeps_the_refusal_for_a_type_that_is_not_registered_even_when_it_has_a_row()
+    {
+        PublishPool("edge");
+        db.PluginPools.Add(new PluginPool("far", "Far", "hash", Now));
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment("acme-gone", "far", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var act = () => AssignAsync("edge", pluginTypeId: "acme-gone");
+
+        await act.Should().ThrowAsync<PluginTypeNotFoundException>();
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("far");
+    }
+
+    [Fact]
+    public async Task A_move_of_a_type_whose_pool_lost_its_session_less_than_the_grace_ago_is_refused_and_writes_nothing()
+    {
+        PublishPool(PoolIds.Default);
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+        sessions.InGrace.Add("edge");
+
+        var act = () => AssignAsync(PoolIds.Default);
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.PoolInGraceCode);
+        refused.Message.Should().Be(
+            $"The pool 'edge' lost its session; its instances are freed {ExternalPoolSessions.Grace.TotalSeconds:0} seconds after that. Try again then.");
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_move_of_a_type_whose_pool_is_not_in_its_grace_is_not_refused_for_the_grace()
+    {
+        PublishPool(PoolIds.Default);
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+        sessions.InGrace.Add("far");
+
+        await AssignAsync(PoolIds.Default);
+
+        (await db.PluginPoolAssignments.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Creating_a_pool_on_a_clustered_host_is_refused_with_its_code_and_text()
     {
         coordination.IsClustered.Returns(true);
@@ -648,12 +738,17 @@ public sealed class PluginPoolServiceTests : IDisposable
     [InlineData("has space")]
     [InlineData("")]
     [InlineData("has_underscore")]
+    [InlineData("-")]
+    [InlineData("a-")]
+    [InlineData("-a")]
     public async Task Creating_a_pool_with_an_id_of_the_wrong_shape_is_refused_with_its_code_and_text(string poolId)
     {
         var refused = await RefusedAsync(() => Sut().CreateAsync(actor, poolId, "Garage"));
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolIdInvalidCode);
-        refused.Message.Should().Be("A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.");
+        refused.Message.Should().Be(
+            "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit.");
+        await AssertNoPoolRowAsync(poolId);
     }
 
     [Fact]
@@ -1021,15 +1116,53 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_switched_off_capability_refuses_the_three_changes_before_the_permission_is_asked_and_the_list_does_not_need_it()
+    public async Task A_switched_off_capability_refuses_a_create_before_the_permission_is_asked_and_the_list_does_not_need_it()
     {
         var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
 
         await ((Func<Task>)(() => off.CreateAsync(actor, "garage", "Garage"))).Should().ThrowAsync<CapabilitySwitchedOffException>();
-        await ((Func<Task>)(() => off.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<CapabilitySwitchedOffException>();
-        await ((Func<Task>)(() => off.DeleteAsync(actor, "edge"))).Should().ThrowAsync<CapabilitySwitchedOffException>();
         await authz.DidNotReceiveWithAnyArgs().EnsurePermissionAsync(default, default!, default);
         (await off.ListAsync(actor)).Should().HaveCount(2);
+        await AssertNothingWrittenAsync();
+        await AssertNoPoolRowAsync("garage");
+    }
+
+    [Fact]
+    public async Task A_switched_off_capability_still_lets_a_pool_token_be_rotated_with_the_permission_asked()
+    {
+        sessions.WatchedHash = "hash";
+        var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
+
+        var token = await off.RotateTokenAsync(actor, "edge").WaitAsync(HangGuard);
+
+        var stored = (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge")).TokenHash;
+        (stored == PoolTokens.Hash(token)).Should().BeTrue("the stored hash is the hash of the answered token");
+        sessions.Closes.Should().ContainSingle().Which.Reason.Should().Be(PluginPoolService.TokenRotatedCloseReason);
+        await authz.Received(1).EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_switched_off_capability_still_lets_a_pool_be_deleted_with_the_permission_asked()
+    {
+        var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
+
+        await off.DeleteAsync(actor, "edge").WaitAsync(HangGuard);
+
+        await AssertNoPoolRowAsync("edge");
+        sessions.Closes.Should().ContainSingle().Which.Reason.Should().Be(PluginPoolService.DeletedCloseReason);
+        await authz.Received(1).EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_switched_off_capability_still_refuses_a_rotation_without_the_permission()
+    {
+        authz.EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new UnauthorizedAccessException("no")));
+        var off = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
+
+        await ((Func<Task>)(() => off.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
+        await ((Func<Task>)(() => off.DeleteAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
+        sessions.Closes.Should().BeEmpty();
         await AssertNothingWrittenAsync();
     }
 
@@ -1046,6 +1179,10 @@ public sealed class PluginPoolServiceTests : IDisposable
         internal string? WatchedHash { get; set; }
 
         internal List<Close> Closes { get; } = [];
+
+        internal HashSet<string> InGrace { get; } = [];
+
+        public bool IsInGrace(string poolId) => InGrace.Contains(poolId);
 
         public long CloseStamp(string poolId) => 0;
 

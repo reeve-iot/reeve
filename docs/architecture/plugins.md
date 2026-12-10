@@ -494,14 +494,16 @@ reports per running instance. The third block lists what is cut while a type mov
 | Where | What was found | What it reports | What follows |
 |---|---|---|---|
 | The request | The feature `plugin-pools` is managed by the declaration | `feature_managed`, 409 | Nothing is written and nothing stops; the capability switch and the permission are not asked |
-| The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked |
+| The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked. Rotating a pool's token and deleting a pool do not check the capability |
 | The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
 | The request | The host is clustered, whatever the pool, `default` included | `pools_clustered`, 409 | Nothing is read, nothing is written and nothing stops |
+| The request | The pool is `default`, the type has a row of `plugin_pool_assignments`, and the type was uninstalled, has neither a state entry nor a registration, or is installed and not offered by this replica | The row is removed and the request is answered, 204; the type is not looked up | The audit `plugin.pool.assigned` names the pool the row named and `default`. Nothing is verified and nothing stops. It is the way out of a row left by an uninstall race, and it frees the row's pool for deletion; without a row the next two rows apply |
 | The request | The type was uninstalled, or has neither a state entry nor a registration | The type is not found, 404 | Nothing is written and nothing stops |
 | The request | The type is installed, and this replica does not hold it registered at the installed version | `type_not_offered`, 409; the text names the installed version and sends the operator to the type's registration record and its instances; the route does not read the cause | Nothing is written and nothing stops |
 | The request | The type is not a native type that runs in a pool | `type_not_pooled`, 409 | Nothing is written and nothing stops |
 | The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
+| The request | The pool the type is assigned to connects from outside and its session ended less than `ExternalPoolSessions.Grace` ago (30 s), the stretch in which the gateway answers `pool_already_connected` | `pool_in_grace`, 409; the text names the pool, says its instances are freed 30 seconds after its session ended and tells the operator to try again then | Nothing is written and nothing stops. The old process may still hold the instance until the backend frees it, and a start in the target pool before that would run the instance twice |
 | The request | The pool is not `default`, the host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
 | The request | The pool has no published replica | `pool_not_connected`, 409 | Nothing is written and nothing stops |
 | The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
@@ -512,21 +514,21 @@ reports per running instance. The third block lists what is cut while a type mov
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
 | The convergence, per running instance | The reload's judgement finds the same condition: the assigned pool connects from outside, the host has no egress proxy address and the type's effective grant holds `http.outbound` | The instance is kept running in its pool: the reload is refused before the old copy stops, with the text of the start's refusal (`egress_proxy_not_configured`), and the refusal does not repeat on boot | The refusal carries the version, so the install's classification reads it as one of the version's own faults and sets no restart badge. The text is the instance's move refusal in the pool list; the failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats until the assignment changes or the backend restarts with the section |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk logs a second one for the instance it left misplaced and repeats until the assigned pool accepts the type or the assignment changes |
-| The convergence, per running instance | The assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted`, with the cause `Pool` on a host that reads its own live report, no failure is counted and nothing backs off | The failed move logs a Warning that names the instance, the type, both pools and the result. The instance starts when the pool is published, and otherwise at the recovery sweep after the pool is back (every 60 s; an attempt for the default pool waits up to 20 s for it, one for a pool that connects from outside does not wait) |
+| The convergence, per running instance | The assigned pool is not running: its judgement meets no pool | The instance is kept running in its pool: the reload is refused before the old copy stops, with the reason that the pool is not connected (`pool_not_running`), and the refusal does not repeat on boot. An operator's own reload of the instance in that stretch is not refused: the old copy stops and the start meets no pool as below | The reason is the instance's move refusal in the pool list; the refusal is one occurrence for the stretch, no failure is counted and nothing backs off. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats (15 s, doubling to 5 min) until the pool is published, when the next walk moves the instance without an operator's action |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the failed move logs a Warning that names the instance, the type, both pools and the result |
 | While the type moves | A workflow block is executing in the old pool | The execution fails with the retryable `plugin-pool-lost` | The run reopens the block's scope once per call |
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
 | While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
 
 The assignment answers `pool_unknown` as 404 and `type_not_offered`, `type_not_pooled`, `egress_proxy_not_configured`,
-`pool_not_connected`, `pool_not_answering`, `verification_refused`, `assignment_changed`, `pools_clustered` and
-`feature_managed` as 409, each with the code as `errorCode` and the refusal's text as the detail. A type that is not
-found is answered 404, as the permissions of a type are. Files of the type that this host cannot read are answered 500
-with `errorCode` `plugin_files_unreadable` and the exception's text, which says what is wrong with the build's files; a
-text that names a file names it by its path within the build, never a directory of the host; the controller logs that
-answer at Error. A code the controller does not map is answered as a 500 by the handler.
+`pool_not_connected`, `pool_in_grace`, `pool_not_answering`, `verification_refused`, `assignment_changed`,
+`pools_clustered` and `feature_managed` as 409, each with the code as `errorCode` and the refusal's text as the detail.
+A type that is not found is answered 404, as the permissions of a type are. Files of the type that this host cannot read
+are answered 500 with `errorCode` `plugin_files_unreadable` and the exception's text, which says what is wrong with the
+build's files; a text that names a file names it by its path within the build, never a directory of the host; the
+controller logs that answer at Error. A code the controller does not map is answered as a 500 by the handler.
 
-The texts of the eight refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type, and
+The texts of the nine refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type, and
 every one but `type_not_offered` the pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
 
 ### A changed artifact on disk is flagged, never reloaded by itself
@@ -1863,10 +1865,10 @@ limitations][pool-egress-limits] for the consequences for egress.
 
 A pool is a pool process the backend talks to. The backend launches one, the default pool, whose id is `default` and
 which has no row. Every other pool connects from outside ([a pool that connects from
-outside](#a-pool-that-connects-from-outside)) and has a row in `integration.plugin_pools`: its id (1 to 63 characters
-of lowercase letters, digits and hyphens; `default` is reserved), its name, the hash of its token and its creation
-time. The entity `PluginPool` is where the backend's rule on the shape of an id lives; the pool process checks its own
-`--pool` argument at its own edge.
+outside](#a-pool-that-connects-from-outside)) and has a row in `integration.plugin_pools`: its id (a DNS label: 1 to 63
+characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit; `default` is
+reserved), its name, the hash of its token and its creation time. The entity `PluginPool` is where the backend's rule on
+the shape of an id lives; the pool process checks its own `--pool` argument at its own edge.
 
 The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id, folded to lower case,
 and the id of a pool that has a row, which a foreign key keeps (a pool with an assignment cannot be deleted). A type
@@ -1916,8 +1918,9 @@ no change-log entry. A move that overtook either of them wins: the uninstall ans
 nothing, and the removal with the last instance fails its save, so the instance stays `Deleting` and the operator
 repeats the deletion. Both need an uninstall inside the verification of a move, which is rare. An assignment whose type
 is uninstalled between the request's check and its save leaves a row for a type that is not installed, and nothing
-detects it; the pool cannot be deleted until the operator installs the type again, because the move and the uninstall of
-a type that is not installed answer not found. The type can then be moved to `default` or uninstalled.
+detects it; the pool cannot be deleted until the operator moves the type to `default`: that move removes the row of a
+type that is not installed or not offered without looking the type up, and answers as a successful move. The assignment
+to any other pool, and the uninstall, of a type that is not installed answer not found.
 
 A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
 generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the
@@ -1951,26 +1954,29 @@ a request for a pool that a pending one names joins that one, and none is schedu
 and has nothing pending. A stop supersedes it. On the lane the operation reloads the instance only when its plugin still
 runs in another pool than the one its type is assigned to, and answers "not applicable" otherwise. The reload is the
 reload of an operator: the judgement verifies the type in the assigned pool before anything stops, a verdict of that
-pool keeps the old copy running and records the refusal as every refusal of a verification is recorded, and any failure
-of the judgement that is not a refusal lets the reload go on. The old copy then stops, and the start binds in the
-assigned pool. A start that meets no pool records no failure and backs off nothing: the instance stays stopped and the
-pool's publication starts it, as the recovery sweep does if the publication went unobserved. The reload loads the
-installed target of the type, as every reload does, so a version that was installed and not yet reloaded becomes the
-running one with the move. A request for a move does not reset the instance's recovery back-off, while an operator's
-request resets it at once; a move's reload resets it when the old copy stops, so a move refused before the stop keeps
-it. A refusal of a move's reload, whether of the entry, of the type's selection, of the egress proxy address or of the
-assigned pool's verdict, records an occurrence only when its reason differs from the one the latest occurrence of the
-same instance and version already holds, so the walk, which repeats the request at its retry interval for as long as the
-refusal stands, leaves one occurrence and its first time. A reload that no move requested records every refusal. The
-walk keeps, in memory, the reason of the last move of each instance it could not make, together with the pool the move
-was for. A reload that refused its target (its entry, its type, its egress proxy address or the pool's verdict) keeps
-the refusal's reason. A reload that was refused because its lease was lost or its budget was spent, that failed to stop
-the instance, that stopped it or that was skipped in safe mode keeps "the move ended with" and a readable name of that
-result. A reload that did not apply, that found the instance gone or not started, that was cancelled or that was refused
-while the instance was stopping keeps nothing. Any other failure and an exception are kept as "the move failed", never
-with their text. The list of pools answers the reason as the move refusal of an instance that runs in another pool than
-its type's, while the type is still assigned to the pool the reason was kept for; the walk drops it when the instance is
-moved or no longer runs in another pool than its type's.
+pool keeps the old copy running and records the refusal as every refusal of a verification is recorded, and a judgement
+that meets no pool (the assigned pool is not connected) refuses a move's reload as well, so that the old copy keeps
+running until the pool is published and the walk's next pass moves it; an operator's reload does not refuse on that
+ground. Any other failure of the judgement that is not a refusal lets the reload go on. The old copy then stops, and the
+start binds in the assigned pool. A start that meets no pool records no failure and backs off nothing: the instance
+stays stopped and the pool's publication starts it, as the recovery sweep does if the publication went unobserved. The
+reload loads the installed target of the type, as every reload does, so a version that was installed and not yet
+reloaded becomes the running one with the move. A request for a move does not reset the instance's recovery back-off,
+while an operator's request resets it at once; a move's reload resets it when the old copy stops, so a move refused
+before the stop keeps it. A refusal of a move's reload, whether of the entry, of the type's selection, of the egress
+proxy address, of the assigned pool's verdict or of a pool that is not connected, records an occurrence only when its
+reason differs from the one the latest occurrence of the same instance and version already holds, so the walk, which
+repeats the request at its retry interval for as long as the refusal stands, leaves one occurrence and its first time. A
+reload that no move requested records every refusal. The walk keeps, in memory, the reason of the last move of each
+instance it could not make, together with the pool the move was for. A reload that refused its target (its entry, its
+type, its egress proxy address, the pool's verdict or a pool that is not connected) keeps the refusal's reason. A reload
+that was refused because its lease was lost or its budget was spent, that failed to stop the instance, that stopped it
+or that was skipped in safe mode keeps "the move ended with" and a readable name of that result. A reload that did not
+apply, that found the instance gone or not started, that was cancelled or that was refused while the instance was
+stopping keeps nothing. Any other failure and an exception are kept as "the move failed", never with their text. The
+list of pools answers the reason as the move refusal of an instance that runs in another pool than its type's, while the
+type is still assigned to the pool the reason was kept for; the walk drops it when the instance is moved or no longer
+runs in another pool than its type's.
 
 A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move
@@ -3712,9 +3718,10 @@ what tells its builds apart.
 ### What a pool request answers
 
 `IPluginPoolService` answers four requests besides the assignment, and `PluginPoolsController` reaches them at
-`api/plugins/pools` behind the policy `integrations.manage`. The three that change something check the capability
-`PluginInstall` and then the permission `IntegrationsManage`, as the assignment does; the list needs the permission
-only. The codes and texts of a refused request live in `PoolRequestRefusals`; the exception is
+`api/plugins/pools` behind the policy `integrations.manage`. Creating a pool checks the capability `PluginInstall` and
+then the permission `IntegrationsManage`, as the assignment does. Rotating a token and deleting a pool check the
+permission only, so a deployment that switched the capability off can still revoke a leaked token and remove a pool; the
+list needs the permission only. The codes and texts of a refused request live in `PoolRequestRefusals`; the exception is
 `PluginPoolRefusedException`. The two answers that hold a token are exempt from response compression.
 
 | Request and route | Answer | What it does | Refusals |

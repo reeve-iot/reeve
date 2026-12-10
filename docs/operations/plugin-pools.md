@@ -39,11 +39,13 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 ## Create the pool in the panel
 
 Open Plugins, then the Pools tab (`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`, and
-creating, rotating and deleting a pool and moving a type need the capability `PluginInstall`. It lists the default pool
+creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting a pool do not, so a
+deployment that switched it off can still revoke a leaked token. It lists the default pool
 and every extra pool with whether it is connected, since when, and the plugin types it holds with their instances.
 
-1. Choose Add pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens (`default` is reserved) and
-   the name is 1 to 100 characters. The id is what the pool presents when it connects.
+1. Choose Add pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
+   letter or digit (`default` is reserved) and the name is 1 to 100 characters. The id is what the pool presents when
+   it connects.
 2. The panel shows the pool's token once. Copy it before you close the dialog: nothing stores or lists it, and a
    lost token is replaced by [a new one](#the-token-and-its-rotation).
 3. Start the pool by one of the roads the dialog shows: two Compose roads and the Helm values.
@@ -225,13 +227,15 @@ operator's Reload runs. Two things follow. The dialog states the first; this pag
   does; the move's reload resets it when the old copy stops.
 
 An uninstall of a type, or the removal of the last instance of a type that does not stay installed, returns the type
-to `default`, so after installing it again the move is repeated.
+to `default`, so after installing it again the move is repeated. A row that an uninstall left behind, which keeps its
+pool from being deleted, is removed by moving the type to `default`; the type need not be installed for that.
 
 A type's card on the Available plugins tab shows a chip with its pool when that is not `default`, which leads to the
 tab.
 
 The request is refused before anything changes in these cases, each with a code and a text the dialog shows:
-`pool_not_connected` (start the pool and try again), `type_not_offered`, `type_not_pooled`, `pool_unknown`,
+`pool_not_connected` (start the pool and try again), `pool_in_grace` (the pool the type is assigned to lost its session
+less than 30 seconds ago: try again then), `type_not_offered`, `type_not_pooled`, `pool_unknown`,
 `egress_proxy_not_configured` (a type that uses network egress, below), `verification_refused`, `pool_not_answering`,
 `assignment_changed` (another request changed the type at the same moment: read the tab and try again),
 `feature_managed`, `pools_clustered`, and `plugin_files_unreadable` when the backend cannot list the type's files.
@@ -243,8 +247,9 @@ the reason of the last attempt when one failed. The backend repeats the reload a
 intervals up to 5 minutes, until the instance has moved or the assignment changes; an instance that is not running
 starts in the new pool at its next start. A refusal found before the old copy stops keeps the instance running where it
 is: the type's build is refused by this host (the entry, its manifest, its factory declaration or its start checks) or
-by the pool's verification, or a type with network egress meets `egress_proxy_not_configured`. The reason lives in the
-memory of the backend, so after a restart it is empty until the next attempt.
+by the pool's verification, a type with network egress meets `egress_proxy_not_configured`, or the target pool is not
+connected, in which case the reason says so and the move completes at the first repeat after the pool has connected. The
+reason lives in the memory of the backend, so after a restart it is empty until the next attempt.
 
 A start that fails in the new pool, after the old copy stopped, leaves the instance stopped: its health carries the
 failure's text, the list shows no running pool and no move refusal, and it stays down until the cause is removed.

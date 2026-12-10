@@ -91,7 +91,7 @@ public sealed class PluginPoolService(
         Guid actorUserId, string poolId,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
-        await EnsureMayChangeAsync(actorUserId, caller, "Rotating a pool token is refused.", cancellationToken);
+        await EnsureMayRevokeAsync(actorUserId, cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         var token = PoolTokens.Generate();
         row.ReplaceTokenHash(token.Hash);
@@ -105,7 +105,7 @@ public sealed class PluginPoolService(
         Guid actorUserId, string poolId,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
-        await EnsureMayChangeAsync(actorUserId, caller, "Deleting a pool is refused.", cancellationToken);
+        await EnsureMayRevokeAsync(actorUserId, cancellationToken);
         var row = await FindRowAsync(poolId, cancellationToken);
         var assigned = await AssignedTypesAsync(row.Id, cancellationToken);
         if (assigned.Count > 0)
@@ -229,6 +229,12 @@ public sealed class PluginPoolService(
         return byPool;
     }
 
+    private async Task EnsureMayRevokeAsync(Guid actorUserId, CancellationToken cancellationToken)
+    {
+        poolsConfig.EnsureWritable();
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+    }
+
     private async Task EnsureMayChangeAsync(Guid actorUserId, CapabilityCaller caller, string refusal, CancellationToken cancellationToken)
     {
         poolsConfig.EnsureWritable();
@@ -268,7 +274,21 @@ public sealed class PluginPoolService(
 
         ArgumentNullException.ThrowIfNull(poolId);
 
-        var factory = FindPooledFactory(pluginTypeId, poolId);
+        PooledPluginFactory factory;
+        try
+        {
+            factory = FindPooledFactory(pluginTypeId, poolId);
+        }
+        catch (Exception refused) when (poolId == PoolIds.Default && refused is PluginTypeNotFoundException or PoolAssignmentRefusedException { Code: PoolAssignmentRefusals.TypeNotOfferedCode })
+        {
+            if (!await RemoveRowOfAbsentTypeAsync(actorUserId, pluginTypeId, cancellationToken))
+            {
+                throw;
+            }
+
+            return;
+        }
+
         var typeId = factory.PluginTypeId;
         var folded = PluginTypeState.Fold(typeId);
 
@@ -287,6 +307,11 @@ public sealed class PluginPoolService(
         if (current == poolId)
         {
             return;
+        }
+
+        if (sessions.IsInGrace(current))
+        {
+            throw PoolAssignmentRefusals.PoolInGrace(current);
         }
 
         if (await factory.WouldRefuseForMissingProxyAddressAsync(poolId, cancellationToken))
@@ -314,6 +339,32 @@ public sealed class PluginPoolService(
             row.MoveTo(poolId, clock.UtcNow);
         }
 
+        await SaveAssignmentAsync(actorUserId, typeId, current, poolId, cancellationToken);
+    }
+
+    private async Task<bool> RemoveRowOfAbsentTypeAsync(Guid actorUserId, string pluginTypeId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(pluginTypeId))
+        {
+            return false;
+        }
+
+        var folded = PluginTypeState.Fold(pluginTypeId);
+        var row = await db.PluginPoolAssignments.SingleOrDefaultAsync(assignment => assignment.PluginTypeId == folded, cancellationToken);
+        if (row is null)
+        {
+            return false;
+        }
+
+        var current = row.PoolId;
+        db.PluginPoolAssignments.Remove(row);
+        await SaveAssignmentAsync(actorUserId, folded, current, PoolIds.Default, cancellationToken);
+        return true;
+    }
+
+    private async Task SaveAssignmentAsync(
+        Guid actorUserId, string typeId, string current, string poolId, CancellationToken cancellationToken)
+    {
         db.AuditEntries.Add(Auditing.AuditWriter.Entity(
             new ApplicationAuditEntry(
                 actorUserId, AssignedAuditEvent, nameof(PluginPoolAssignment), null,

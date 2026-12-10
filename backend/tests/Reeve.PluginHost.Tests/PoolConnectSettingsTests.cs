@@ -132,6 +132,9 @@ public sealed class PoolConnectSettingsTests
     [InlineData("under_score")]
     [InlineData("garage\n")]
     [InlineData("default")]
+    [InlineData("-")]
+    [InlineData("a-")]
+    [InlineData("-a")]
     public void A_pool_id_that_is_missing_has_no_shape_or_is_the_default_is_refused_by_the_name_of_its_variable(string? poolId)
     {
         var variables = Environment_(token: token);
