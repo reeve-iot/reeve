@@ -1,5 +1,4 @@
 using System.Diagnostics.Metrics;
-using System.Reflection;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -78,12 +77,7 @@ public sealed class DrainModeTests
 
         var manager = CreateMinimalManager(effectiveAuditWriter);
 
-        var method = typeof(PluginInstanceManager)
-            .GetMethod("TryCaptureDrainStateAsync", BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException("TryCaptureDrainStateAsync not found via reflection.");
-
-        var task = (Task<byte[]?>)method.Invoke(manager, [instanceId, PluginTypeId, null, drainable, CancellationToken.None])!;
-        return await task;
+        return await new PluginInstanceDrain(manager, instanceId, PluginTypeId).CaptureAsync(null, drainable, CancellationToken.None);
     }
 
     private static DomainMetrics CreateMetrics()
