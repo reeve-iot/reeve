@@ -43,7 +43,7 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
         string? signature,
         string? publicKey,
         bool requireSignature = false) =>
-        PluginRepositoryService.ResolveInstallSignature(
+        PluginArtifactVerification.ResolveInstallSignature(
             _dllPath,
             isWasm: true,
             manifestJson: Manifest,
@@ -112,7 +112,7 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
 
     private static (SignatureVerificationResult Result, bool Blocks) ResolveNative(
         string dllPath, string? signature, string? publicKey, bool requireSignature = true) =>
-        PluginRepositoryService.ResolveInstallSignature(
+        PluginArtifactVerification.ResolveInstallSignature(
             dllPath, isWasm: false, manifestJson: Manifest,
             manifestSignature: signature, manifestSignedBy: null,
             candidates: publicKey is null ? [] : [new SigningKeyCandidate(publicKey, null)],
@@ -181,13 +181,13 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
     {
         var badSignature = Sign(Encoding.UTF8.GetBytes("other"));
 
-        var nativeFlagOnly = PluginRepositoryService.ResolveInstallSignature(
+        var nativeFlagOnly = PluginArtifactVerification.ResolveInstallSignature(
             _dllPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: badSignature, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
             requireSignature: true, requireSignatureWasm: false);
 
-        var wasmFlag = PluginRepositoryService.ResolveInstallSignature(
+        var wasmFlag = PluginArtifactVerification.ResolveInstallSignature(
             _dllPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: badSignature, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
@@ -200,23 +200,23 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
     [Fact]
     public void Parking_prediction_expects_Verified_for_a_signed_release_on_a_keyed_repository()
     {
-        PluginRepositoryService.PredictSignatureStatus(Sign(DllBytes), hasCandidateKey: true)
+        PluginArtifactVerification.PredictSignatureStatus(Sign(DllBytes), hasCandidateKey: true)
             .Should().Be(SignatureStatus.Verified);
     }
 
     [Fact]
     public void Parking_prediction_expects_VerificationFailed_for_a_signature_of_the_retired_algorithm()
     {
-        PluginRepositoryService.PredictSignatureStatus(Convert.ToBase64String(new byte[64]), hasCandidateKey: true)
+        PluginArtifactVerification.PredictSignatureStatus(Convert.ToBase64String(new byte[64]), hasCandidateKey: true)
             .Should().Be(SignatureStatus.VerificationFailed);
     }
 
     [Fact]
     public void Parking_prediction_expects_Unsigned_without_a_signature_or_without_a_key()
     {
-        PluginRepositoryService.PredictSignatureStatus(null, hasCandidateKey: true)
+        PluginArtifactVerification.PredictSignatureStatus(null, hasCandidateKey: true)
             .Should().Be(SignatureStatus.Unsigned);
-        PluginRepositoryService.PredictSignatureStatus(Sign(DllBytes), hasCandidateKey: false)
+        PluginArtifactVerification.PredictSignatureStatus(Sign(DllBytes), hasCandidateKey: false)
             .Should().Be(SignatureStatus.Unsigned);
     }
 

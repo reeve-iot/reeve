@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Data.Common;
@@ -36,12 +35,8 @@ using CapabilityAvailabilityDescriptor = Reeve.Contracts.Devices.Canonical.Capab
 using DeclaredChannelNumbersHelper = Reeve.Contracts.Devices.Canonical.DeclaredChannelNumbersHelper;
 using CapabilityKind = Reeve.Contracts.Devices.Canonical.CapabilityKind;
 using CanonicalCapabilityStateValue = Reeve.Contracts.Devices.Canonical.CanonicalCapabilityStateValue;
-using ChannelDeclaration = Reeve.Contracts.Devices.Canonical.ChannelDeclaration;
-using CanonicalUnmappedProperty = Reeve.Contracts.Devices.Canonical.CanonicalUnmappedProperty;
-using UnmappedPropertyValueType = Reeve.Contracts.Devices.Canonical.UnmappedPropertyValueType;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
-using Reeve.PluginAuthoring.Building;
 using Reeve.Contracts.Devices.Canonical.Generated;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -69,8 +64,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private readonly Reeve.Application.Telemetry.DomainMetrics? metrics;
     private readonly DeviceReportRejectionAlerts reportRejections;
     private const string StateKey = "state";
-    private const string BatteryLowKey = "batteryLow";
-    private const string BatteryLevelKey = "batteryLevel";
     private const int MaxStateBatchSize = 50;
 
     private const int MaxDeviceStateJsonDepth = 24;
@@ -539,7 +532,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (device is DiscoveredCoordinatorDevice coord) firmwareVersion = coord.FirmwareVersion?.StateKey;
 
         var droppedOptionMetadata = new List<string>();
-        var descriptor = BuildCapabilityDescriptor(device, droppedOptionMetadata);
+        var descriptor = DiscoveredDeviceDescriptors.Build(device, droppedOptionMetadata);
         if (await RejectOrAcceptReportAsync(device.SourceId, descriptor, cancellationToken).ConfigureAwait(false)) return null;
 
         foreach (var drop in droppedOptionMetadata)
@@ -566,92 +559,136 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             DeferLogicalDevicePush,
             cancellationToken);
 
-        DeviceModelGateResult? redescribeResult = null;
-        if (registration != null)
+        if (registration == null)
         {
-            CacheLogicalSource(device.SourceId, registration, sourceTopic);
-
-            var deviceLock = GetDeviceLock(device.SourceId);
-            var correlatedDeviceId = registration.LogicalDeviceId;
-            await deviceLock.WaitAsync(cancellationToken);
-            try
-            {
-                var effectiveRegistration = registration;
-                DeviceModelGateResult? appliedResult = null;
-                if (descriptor is not null)
-                {
-                    var gate = scope.ServiceProvider.GetRequiredService<IDeviceModelGate>();
-                    var collapse = CollapseRequestOf(device, replacedSourceIds);
-                    appliedResult = collapse is not null
-                        ? await gate.ApplyCollapsingAsync(registration.DeviceSourceId, origin, descriptor, collapse, redescribeJobId, cancellationToken).ConfigureAwait(false)
-                        : redescribeJobId is { } jobId
-                        ? await gate.ApplyRedescribeAsync(registration.DeviceSourceId, descriptor, jobId, cancellationToken).ConfigureAwait(false)
-                        : await gate.ApplyAsync(registration.DeviceSourceId, origin, descriptor, cancellationToken).ConfigureAwait(false);
-                    if (redescribeJobId is not null) redescribeResult = appliedResult;
-                    if (appliedResult.Collapse is { } collapsed)
-                        await AfterCollapseAsync(runtimeService, collapsed, cancellationToken).ConfigureAwait(false);
-                    if (appliedResult.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
-                    {
-                        var replacedSources = string.Join(", ", deferred.ReplacedSourceIds);
-                        LogCollapseDeferred(logger, instanceId, device.SourceId, deferred.ReportingDeviceId, replacedSources);
-                    }
-                    if (appliedResult.Rehome is { } rehome)
-                    {
-                        effectiveRegistration = registration with { LogicalDeviceId = rehome.TargetDeviceId };
-                        correlatedDeviceId = rehome.TargetDeviceId;
-                        CacheLogicalSource(device.SourceId, effectiveRegistration, sourceTopic);
-                        await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
-                    }
-                }
-                else if (CollapseRequestOf(device, replacedSourceIds) is not null && _collapseWithoutDescriptorWarned.TryAdd(device.SourceId, 0))
-                {
-                    logger.LogWarning("Plugin instance {InstanceId}: {SourceId} ({DeviceType}) names replaced sources but has no capability descriptor, so no collapse runs.",
-                        instanceId, device.SourceId, device.GetType().Name);
-                }
-
-                var logicalDevice = await dbContext.LogicalDevices.SingleAsync(d => d.Id == effectiveRegistration.LogicalDeviceId, cancellationToken);
-                var sourceDeviceType = await dbContext.DeviceSources
-                    .Where(source => source.Id == effectiveRegistration.DeviceSourceId)
-                    .Select(source => source.DeviceType)
-                    .SingleAsync(cancellationToken);
-                ownershipIndex.Upsert(device.SourceId.Trim(), new OwnedDevice(instanceId, logicalDevice.Id, sourceDeviceType));
-
-                if (!await dbContext.PluginInstances.AnyAsync(instance => instance.Id == instanceId, cancellationToken))
-                {
-                    logger.LogWarning(
-                        "Plugin instance {InstanceId}: skipping capability descriptor persist for logical device {LogicalDeviceId} because the plugin instance no longer exists.",
-                        instanceId,
-                        logicalDevice.Id);
-                    return null;
-                }
-
-                await DeviceCapabilityRows.SyncAsync(dbContext, logicalDevice.Id, effectiveRegistration.DeviceSourceId, capabilities, cancellationToken);
-
-                if (descriptor is not null)
-                {
-                    await PublishCapabilityDescriptorAsync(dbContext, realtimeNotifier, effectiveRegistration, appliedResult!.Descriptor, now, cancellationToken);
-                }
-            }
-            finally
-            {
-                deviceLock.Release();
-            }
-
-            try
-            {
-                var correlation = scope.ServiceProvider.GetRequiredService<IOnboardingCorrelationService>();
-                await correlation.CorrelateDeviceAsync(
-                    instanceId, device.SourceId, correlatedDeviceId.ToString(), cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex,
-                    "Plugin instance {InstanceId}: onboarding correlation for device {SourceId} failed; device discovery is unaffected.",
-                    instanceId, device.SourceId);
-            }
+            return null;
         }
-        return redescribeResult;
+
+        CacheLogicalSource(device.SourceId, registration, sourceTopic);
+        var discovery = new Discovery(scope.ServiceProvider, dbContext, runtimeService, realtimeNotifier, device, origin,
+            redescribeJobId, replacedSourceIds, descriptor, capabilities, sourceTopic, now);
+        if (await PersistDiscoveryAsync(discovery, registration, cancellationToken) is not { } gated)
+        {
+            return null;
+        }
+
+        await CorrelateOnboardingAsync(scope.ServiceProvider, device.SourceId, gated.Registration.LogicalDeviceId, cancellationToken);
+        return redescribeJobId is null ? null : gated.Applied;
     }
+
+    private async Task<GatedRegistration?> PersistDiscoveryAsync(
+        Discovery discovery, PluginDeviceRuntimeResolution registration, CancellationToken cancellationToken)
+    {
+        var dbContext = discovery.DbContext;
+        var sourceId = discovery.Device.SourceId;
+        var deviceLock = GetDeviceLock(sourceId);
+        await deviceLock.WaitAsync(cancellationToken);
+        try
+        {
+            var gated = await ApplyDiscoveryGateAsync(discovery, registration, cancellationToken);
+            var effectiveRegistration = gated.Registration;
+
+            var logicalDevice = await dbContext.LogicalDevices.SingleAsync(d => d.Id == effectiveRegistration.LogicalDeviceId, cancellationToken);
+            var sourceDeviceType = await dbContext.DeviceSources
+                .Where(source => source.Id == effectiveRegistration.DeviceSourceId)
+                .Select(source => source.DeviceType)
+                .SingleAsync(cancellationToken);
+            ownershipIndex.Upsert(sourceId.Trim(), new OwnedDevice(instanceId, logicalDevice.Id, sourceDeviceType));
+
+            if (!await dbContext.PluginInstances.AnyAsync(instance => instance.Id == instanceId, cancellationToken))
+            {
+                logger.LogWarning(
+                    "Plugin instance {InstanceId}: skipping capability descriptor persist for logical device {LogicalDeviceId} because the plugin instance no longer exists.",
+                    instanceId,
+                    logicalDevice.Id);
+                return null;
+            }
+
+            await DeviceCapabilityRows.SyncAsync(dbContext, logicalDevice.Id, effectiveRegistration.DeviceSourceId, discovery.Capabilities, cancellationToken);
+
+            if (gated.Applied is { } applied)
+            {
+                await PublishCapabilityDescriptorAsync(dbContext, discovery.RealtimeNotifier, effectiveRegistration, applied.Descriptor, discovery.Now, cancellationToken);
+            }
+
+            return gated;
+        }
+        finally
+        {
+            deviceLock.Release();
+        }
+    }
+
+    private async Task<GatedRegistration> ApplyDiscoveryGateAsync(
+        Discovery discovery, PluginDeviceRuntimeResolution registration, CancellationToken cancellationToken)
+    {
+        var device = discovery.Device;
+        var collapse = CollapseRequestOf(device, discovery.ReplacedSourceIds);
+        if (discovery.Descriptor is not { } descriptor)
+        {
+            if (collapse is not null && _collapseWithoutDescriptorWarned.TryAdd(device.SourceId, 0))
+            {
+                logger.LogWarning("Plugin instance {InstanceId}: {SourceId} ({DeviceType}) names replaced sources but has no capability descriptor, so no collapse runs.",
+                    instanceId, device.SourceId, device.GetType().Name);
+            }
+            return new GatedRegistration(registration, Applied: null);
+        }
+
+        var gate = discovery.Services.GetRequiredService<IDeviceModelGate>();
+        var applied = collapse is not null
+            ? await gate.ApplyCollapsingAsync(registration.DeviceSourceId, discovery.Origin, descriptor, collapse, discovery.RedescribeJobId, cancellationToken).ConfigureAwait(false)
+            : discovery.RedescribeJobId is { } jobId
+            ? await gate.ApplyRedescribeAsync(registration.DeviceSourceId, descriptor, jobId, cancellationToken).ConfigureAwait(false)
+            : await gate.ApplyAsync(registration.DeviceSourceId, discovery.Origin, descriptor, cancellationToken).ConfigureAwait(false);
+        if (applied.Collapse is { } collapsed)
+            await AfterCollapseAsync(discovery.RuntimeService, collapsed, cancellationToken).ConfigureAwait(false);
+        if (applied.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
+        {
+            var replacedSources = string.Join(", ", deferred.ReplacedSourceIds);
+            LogCollapseDeferred(logger, instanceId, device.SourceId, deferred.ReportingDeviceId, replacedSources);
+        }
+        if (applied.Rehome is not { } rehome)
+        {
+            return new GatedRegistration(registration, applied);
+        }
+
+        var rehomed = registration with { LogicalDeviceId = rehome.TargetDeviceId };
+        CacheLogicalSource(device.SourceId, rehomed, discovery.SourceTopic);
+        await discovery.RuntimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
+        return new GatedRegistration(rehomed, applied);
+    }
+
+    private async Task CorrelateOnboardingAsync(IServiceProvider services, string sourceId, Guid deviceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var correlation = services.GetRequiredService<IOnboardingCorrelationService>();
+            await correlation.CorrelateDeviceAsync(
+                instanceId, sourceId, deviceId.ToString(), cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex,
+                "Plugin instance {InstanceId}: onboarding correlation for device {SourceId} failed; device discovery is unaffected.",
+                instanceId, sourceId);
+        }
+    }
+
+    private sealed record Discovery(
+        IServiceProvider Services,
+        ReeveDbContext DbContext,
+        IPluginDeviceRuntimeService RuntimeService,
+        IDeviceRealtimeNotifier RealtimeNotifier,
+        TypedDiscoveredDevice Device,
+        ModelChangeOrigin Origin,
+        Guid? RedescribeJobId,
+        IReadOnlyList<string>? ReplacedSourceIds,
+        CapabilityAvailabilityDescriptor? Descriptor,
+        List<DeviceCapabilityDefinition> Capabilities,
+        string SourceTopic,
+        DateTimeOffset Now);
+
+    private sealed record GatedRegistration(PluginDeviceRuntimeResolution Registration, DeviceModelGateResult? Applied);
 
     private async Task AfterCollapseAsync(IPluginDeviceRuntimeService runtimeService,
         DeviceModelCollapseResult collapsed, CancellationToken cancellationToken)
@@ -917,7 +954,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         await deviceLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (descriptor is not null && HasInvalidChannelDeclaration(descriptor, out var capabilityKey, out var reason))
+            if (descriptor is not null && ChannelDeclarationRules.HasInvalidDeclaration(descriptor, out var capabilityKey, out var reason))
             {
                 LogInvalidChannelDeclaration(sourceId, descriptor, capabilityKey, reason);
                 await reportRejections.RejectedAsync(sourceId, capabilityKey, reason, cancellationToken).ConfigureAwait(false);
@@ -933,89 +970,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
     }
 
-    internal static bool HasInvalidChannelDeclaration(
-        CapabilityAvailabilityDescriptor descriptor,
-        out string capabilityKey,
-        out string reason)
-    {
-        if (descriptor.Capabilities.Select(capability => capability.Key).Distinct(StringComparer.Ordinal).Count() != descriptor.Capabilities.Count)
-        {
-            capabilityKey = string.Empty;
-            reason = "duplicate capability keys";
-            return true;
-        }
-        var channelNumbers = new HashSet<int>();
-        foreach (var capability in descriptor.Capabilities.Where(capability => capability.Kind == CapabilityKind.Channel))
-        {
-            var channelIds = new HashSet<string>(StringComparer.Ordinal);
-            if (capability.Channels is { } channels)
-            {
-                if (channels.Count == 0)
-                {
-                    capabilityKey = capability.Key;
-                    reason = "channel list has no declarations";
-                    return true;
-                }
-
-                if (channels.GroupBy(channel => channel.Number).Any(group => group.Count() > 1))
-                {
-                    capabilityKey = capability.Key;
-                    reason = "multiple declarations use the same channel number";
-                    return true;
-                }
-                foreach (var channel in channels)
-                {
-                    if (!channelNumbers.Add(channel.Number))
-                    {
-                        capabilityKey = capability.Key;
-                        reason = "channel numbers must be unique within a device";
-                        return true;
-                    }
-                    if (channel.SourceId is not null && !channelIds.Add(channel.SourceId))
-                    {
-                        capabilityKey = capability.Key;
-                        reason = "channel identities must be unique";
-                        return true;
-                    }
-                }
-            }
-            else if (capability.ChannelLabels is null)
-            {
-                capabilityKey = capability.Key;
-                reason = "channel capability has no declarations";
-                return true;
-            }
-            else if (capability.ChannelLabels.Count == 0)
-            {
-                capabilityKey = capability.Key;
-                reason = "channel labels have no declarations";
-                return true;
-            }
-            else if (capability.ChannelLabels.GroupBy(label => label.Index).Any(group => group.Count() > 1))
-            {
-                capabilityKey = capability.Key;
-                reason = "multiple channel labels use the same index";
-                return true;
-            }
-            else
-            {
-                foreach (var label in capability.ChannelLabels)
-                {
-                    if (!channelNumbers.Add(label.Index))
-                    {
-                        capabilityKey = capability.Key;
-                        reason = "channel numbers must be unique within a device";
-                        return true;
-                    }
-                }
-            }
-        }
-
-        capabilityKey = string.Empty;
-        reason = string.Empty;
-        return false;
-    }
-
     public async Task DeviceRemovedAsync(string deviceSourceId, CancellationToken cancellationToken)
     {
         if (RefusedAfterDispose(nameof(DeviceRemovedAsync))) return;
@@ -1025,8 +979,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var runtimeService = scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>();
 
-        var deviceDeleted = false;
-        var modelRemovalRecorded = false;
         var deviceLock = GetDeviceLock(deviceSourceId);
         await deviceLock.WaitAsync(cancellationToken);
         try
@@ -1047,104 +999,13 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 return;
             }
 
-            LogicalDevice? logicalDevice = null;
-            DeviceSource? source = null;
-            var telemetryCacheSourceIds = new List<Guid>();
-            IReadOnlyList<string> keptForMeters = [];
+            var removal = new SourceRemoval();
+            await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext,
+                () => RemoveSourceAsync(scope.ServiceProvider, dbContext, resolution, deviceSourceId, removal, cancellationToken),
+                cancellationToken);
+            if (removal.ModelRemovalRecorded) scope.ServiceProvider.GetRequiredService<IDeviceModelJobSignal>().Pulse();
 
-            await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, async () =>
-            {
-                var gate = scope.ServiceProvider.GetRequiredService<IDeviceModelGate>();
-                await gate.LockForModelChangeAsync([resolution.DeviceSourceId], [], cancellationToken);
-                var ownerId = await dbContext.DeviceSources.AsNoTracking()
-                    .Where(item => item.Id == resolution.DeviceSourceId)
-                    .Select(item => EF.Property<Guid>(item, "LogicalDeviceId"))
-                    .FirstOrDefaultAsync(cancellationToken);
-                if (ownerId == Guid.Empty) return;
-                dbContext.ChangeTracker.Clear();
-                await dbContext.Database.ExecuteSqlAsync(
-                    $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {ownerId} FOR UPDATE", cancellationToken);
-                logicalDevice = await dbContext.LogicalDevices
-                    .Include(d => d.Sources)
-                    .ThenInclude(item => item.CurrentState)
-                    .SingleOrDefaultAsync(d => d.Id == ownerId, cancellationToken);
-                source = logicalDevice?.Sources.FirstOrDefault(s => s.PluginInstanceId == instanceId && s.ExternalId == deviceSourceId);
-                if (logicalDevice is null || source is null) return;
-
-                telemetryCacheSourceIds = logicalDevice.Sources.Count == 1
-                    ? logicalDevice.Sources.Select(s => s.Id).ToList()
-                    : [source.Id];
-
-                if (logicalDevice.Sources.Count == 1)
-                {
-                    keptForMeters = await LogicalDeviceRemoval.MetersReadingFromAsync(dbContext,
-                        dbContext.LogicalDevices.Where(item => item.Id == ownerId).Select(item => item.Id), cancellationToken);
-                    if (keptForMeters.Count > 0) return;
-                    var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
-                    dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(cancellationToken));
-                    dbContext.DeviceCapabilities.RemoveRange(await dbContext.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-                    await dbContext.DeviceCommandLogs.Where(c => c.LogicalDeviceId == logicalDevice.Id).ExecuteDeleteAsync(cancellationToken);
-                    dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-                    dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
-                    await LogicalDeviceRemoval.DeleteMergeSuggestionsAsync(dbContext, logicalDevice.Id, cancellationToken);
-
-                    await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, cancellationToken);
-                    deviceDeleted = true;
-                }
-                else
-                {
-                    await gate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, cancellationToken);
-                    modelRemovalRecorded = true;
-                    dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, DateTimeOffset.UtcNow));
-                }
-
-                await dbContext.SaveChangesAsync(cancellationToken);
-            }, cancellationToken);
-            if (modelRemovalRecorded) scope.ServiceProvider.GetRequiredService<IDeviceModelJobSignal>().Pulse();
-
-            if (logicalDevice is null)
-            {
-                ForgetLogicalSource(deviceSourceId);
-                ownershipIndex.Remove(instanceId, deviceSourceId);
-                return;
-            }
-
-            if (source is null)
-            {
-                logger.LogWarning(
-                    "Plugin instance {InstanceId}: refusing to remove source {SourceId} for logical device {LogicalDeviceId} because it's not owned by this plugin instance or not found.",
-                    instanceId,
-                    deviceSourceId,
-                    logicalDevice.Id);
-                return;
-            }
-
-            if (keptForMeters.Count > 0)
-            {
-                logger.LogWarning(
-                    "Plugin instance {InstanceId}: source {SourceId} was reported removed, but utility meters read from logical device {LogicalDeviceId}; the device is kept and marked offline.",
-                    instanceId, deviceSourceId, logicalDevice.Id);
-                await RecordAvailabilityLockedAsync(scope.ServiceProvider, deviceSourceId, online: false, cancellationToken);
-                await scope.ServiceProvider.GetRequiredService<IDeviceKeptForMetersAlerts>()
-                    .KeptAsync(logicalDevice.Id, logicalDevice.FriendlyName, keptForMeters, cancellationToken);
-                return;
-            }
-
-            if (deviceDeleted)
-            {
-                await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
-                scope.ServiceProvider.GetRequiredService<IDeviceHistorySweepSignal>().Request();
-
-                await scope.ServiceProvider.GetRequiredService<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()
-                    .SyncDevicesAsync([logicalDevice.Id], cancellationToken);
-            }
-
-            _offlineSince.TryRemove(CanonicalSourceKey(deviceSourceId), out _);
-            ForgetLogicalSource(deviceSourceId);
-            ownershipIndex.Remove(instanceId, deviceSourceId);
-            _lastKnownHealth.TryRemove(deviceSourceId, out _);
-
-            _streamPredecessors.Forget(telemetryCacheSourceIds);
+            await FinishSourceRemovalAsync(scope.ServiceProvider, dbContext, deviceSourceId, removal, cancellationToken);
         }
         finally
         {
@@ -1152,60 +1013,139 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
     }
 
+    private async Task RemoveSourceAsync(IServiceProvider services, ReeveDbContext dbContext,
+        PluginDeviceRuntimeResolution resolution, string deviceSourceId, SourceRemoval removal, CancellationToken cancellationToken)
+    {
+        var gate = services.GetRequiredService<IDeviceModelGate>();
+        await gate.LockForModelChangeAsync([resolution.DeviceSourceId], [], cancellationToken);
+        var ownerId = await dbContext.DeviceSources.AsNoTracking()
+            .Where(item => item.Id == resolution.DeviceSourceId)
+            .Select(item => EF.Property<Guid>(item, "LogicalDeviceId"))
+            .FirstOrDefaultAsync(cancellationToken);
+        if (ownerId == Guid.Empty) return;
+        dbContext.ChangeTracker.Clear();
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {ownerId} FOR UPDATE", cancellationToken);
+        var logicalDevice = await dbContext.LogicalDevices
+            .Include(d => d.Sources)
+            .ThenInclude(item => item.CurrentState)
+            .SingleOrDefaultAsync(d => d.Id == ownerId, cancellationToken);
+        removal.LogicalDevice = logicalDevice;
+        var source = logicalDevice?.Sources.FirstOrDefault(s => s.PluginInstanceId == instanceId && s.ExternalId == deviceSourceId);
+        removal.Source = source;
+        if (logicalDevice is null || source is null) return;
+
+        removal.TelemetryCacheSourceIds = logicalDevice.Sources.Count == 1
+            ? logicalDevice.Sources.Select(s => s.Id).ToList()
+            : [source.Id];
+
+        if (logicalDevice.Sources.Count == 1)
+        {
+            removal.KeptForMeters = await LogicalDeviceRemoval.MetersReadingFromAsync(dbContext,
+                dbContext.LogicalDevices.Where(item => item.Id == ownerId).Select(item => item.Id), cancellationToken);
+            if (removal.KeptForMeters.Count > 0) return;
+            await DeleteLastSourceDeviceAsync(dbContext, logicalDevice, cancellationToken);
+            removal.DeviceDeleted = true;
+        }
+        else
+        {
+            await gate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, cancellationToken);
+            removal.ModelRemovalRecorded = true;
+            dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, DateTimeOffset.UtcNow));
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private static async Task DeleteLastSourceDeviceAsync(ReeveDbContext dbContext, LogicalDevice logicalDevice, CancellationToken cancellationToken)
+    {
+        var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
+        dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(cancellationToken));
+        dbContext.DeviceCapabilities.RemoveRange(await dbContext.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
+        await dbContext.DeviceCommandLogs.Where(c => c.LogicalDeviceId == logicalDevice.Id).ExecuteDeleteAsync(cancellationToken);
+        dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
+        dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(cancellationToken));
+        await LogicalDeviceRemoval.DeleteMergeSuggestionsAsync(dbContext, logicalDevice.Id, cancellationToken);
+
+        await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, cancellationToken);
+    }
+
+    private async Task FinishSourceRemovalAsync(IServiceProvider services, ReeveDbContext dbContext, string deviceSourceId,
+        SourceRemoval removal, CancellationToken cancellationToken)
+    {
+        if (removal.LogicalDevice is not { } logicalDevice)
+        {
+            ForgetLogicalSource(deviceSourceId);
+            ownershipIndex.Remove(instanceId, deviceSourceId);
+            return;
+        }
+
+        if (removal.Source is null)
+        {
+            logger.LogWarning(
+                "Plugin instance {InstanceId}: refusing to remove source {SourceId} for logical device {LogicalDeviceId} because it's not owned by this plugin instance or not found.",
+                instanceId,
+                deviceSourceId,
+                logicalDevice.Id);
+            return;
+        }
+
+        if (removal.KeptForMeters.Count > 0)
+        {
+            logger.LogWarning(
+                "Plugin instance {InstanceId}: source {SourceId} was reported removed, but utility meters read from logical device {LogicalDeviceId}; the device is kept and marked offline.",
+                instanceId, deviceSourceId, logicalDevice.Id);
+            await RecordAvailabilityLockedAsync(services, deviceSourceId, online: false, cancellationToken);
+            await services.GetRequiredService<IDeviceKeptForMetersAlerts>()
+                .KeptAsync(logicalDevice.Id, logicalDevice.FriendlyName, removal.KeptForMeters, cancellationToken);
+            return;
+        }
+
+        if (removal.DeviceDeleted)
+        {
+            await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, cancellationToken);
+            services.GetRequiredService<IDeviceHistorySweepSignal>().Request();
+
+            await services.GetRequiredService<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>()
+                .SyncDevicesAsync([logicalDevice.Id], cancellationToken);
+        }
+
+        _offlineSince.TryRemove(CanonicalSourceKey(deviceSourceId), out _);
+        ForgetLogicalSource(deviceSourceId);
+        ownershipIndex.Remove(instanceId, deviceSourceId);
+        _lastKnownHealth.TryRemove(deviceSourceId, out _);
+
+        _streamPredecessors.Forget(removal.TelemetryCacheSourceIds);
+    }
+
+    private sealed class SourceRemoval
+    {
+        public LogicalDevice? LogicalDevice { get; set; }
+
+        public DeviceSource? Source { get; set; }
+
+        public List<Guid> TelemetryCacheSourceIds { get; set; } = [];
+
+        public IReadOnlyList<string> KeptForMeters { get; set; } = [];
+
+        public bool DeviceDeleted { get; set; }
+
+        public bool ModelRemovalRecorded { get; set; }
+    }
+
     private async Task ProcessUpdatesLoopAsync(CancellationToken cancellationToken)
     {
         var batcher = new StateUpdateBatcher<QueuedStateUpdate>(
             _stateUpdateChannel.Reader, MaxStateBatchSize, deviceIngest.BatchWindow, TimeProvider.System);
         var poisonFailures = new Dictionary<string, int>();
-        var failedPasses = 0;
-        var lastFailureLogTicks = 0L;
+        var failedPasses = new FailedPasses();
         while (!cancellationToken.IsCancellationRequested)
         {
             var updates = new List<QueuedStateUpdate>();
             var committed = new StrongBox<bool>();
             try
             {
-                try
-                {
-                    await WaitForStateWorkAsync(cancellationToken);
-                    await batcher.ReadAsync(updates, cancellationToken, waitForFirst: false);
-                    foreach (var item in updates) { ReleaseState(item); _latestStateSequences.TryRemove(new KeyValuePair<string, long>(item.Update.DeviceSourceId, item.Sequence)); }
-                    if (!_latestDroppedStates.IsEmpty)
-                    {
-                        var newestInBatch = updates.GroupBy(x => x.Update.DeviceSourceId)
-                            .ToDictionary(g => g.Key, g => g.Max(x => x.Sequence));
-                        foreach (var pair in _latestDroppedStates.ToArray())
-                        {
-                            if (newestInBatch.TryGetValue(pair.Key, out var sequence) && sequence >= pair.Value.Sequence)
-                            {
-                                _latestDroppedStates.TryRemove(pair.Key, out _);
-                                continue;
-                            }
-                            if (_latestDroppedStates.TryRemove(pair.Key, out var recovered))
-                            {
-                                Interlocked.Increment(ref _pendingStateUpdates);
-                                _latestStateSequences.TryRemove(new KeyValuePair<string, long>(recovered.Update.DeviceSourceId, recovered.Sequence));
-                                updates.Add(recovered with { StateOnly = true });
-                            }
-                        }
-                    }
-                    if (updates.Count == 0) continue;
-                    metrics?.RecordDeviceIngestBatch(pluginTypeId, updates.Count);
-                    await ProcessBatchAsync(updates.Select(x => x.StateOnly
-                        ? x.Update with { StateOnly = true }
-                        : x.Update).ToArray(), committed, cancellationToken);
-                    foreach (var item in updates) poisonFailures.Remove(item.Update.DeviceSourceId);
-                    if (failedPasses > 0)
-                    {
-                        LogStateProcessingRecovered(logger, instanceId, failedPasses);
-                        failedPasses = 0;
-                    }
-                }
-                finally
-                {
-                    foreach (var item in updates) ReleaseState(item);
-                    Interlocked.Add(ref _pendingStateUpdates, -updates.Count);
-                }
+                await ProcessNextStateBatchAsync(batcher, updates, committed, poisonFailures, failedPasses, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -1213,17 +1153,84 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             }
             catch (Exception ex)
             {
-                failedPasses++;
-                var now = Environment.TickCount64;
-                if (failedPasses == 1)
-                    logger.LogError(ex, "Plugin instance {InstanceId}: error in device state processing loop; retrying.", instanceId);
-                else if (now - lastFailureLogTicks >= FailureLogIntervalMs)
-                    logger.LogWarning("Plugin instance {InstanceId}: device state processing has failed {Passes} passes in a row; last error {Error}.", instanceId, failedPasses, ex.GetType().Name);
-                if (failedPasses == 1 || now - lastFailureLogTicks >= FailureLogIntervalMs) lastFailureLogTicks = now;
+                LogFailedPass(failedPasses, ex);
                 ReslotFailedBatch(updates, poisonFailures, ex, committed.Value, cancellationToken);
                 await Task.Delay(FailedPassRetryDelay, _timeProvider, cancellationToken);
             }
         }
+    }
+
+    private async Task ProcessNextStateBatchAsync(
+        StateUpdateBatcher<QueuedStateUpdate> batcher,
+        List<QueuedStateUpdate> updates,
+        StrongBox<bool> committed,
+        Dictionary<string, int> poisonFailures,
+        FailedPasses failedPasses,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await WaitForStateWorkAsync(cancellationToken);
+            await batcher.ReadAsync(updates, cancellationToken, waitForFirst: false);
+            foreach (var item in updates) { ReleaseState(item); _latestStateSequences.TryRemove(new KeyValuePair<string, long>(item.Update.DeviceSourceId, item.Sequence)); }
+            RecoverLatestDroppedStates(updates);
+            if (updates.Count == 0) return;
+            metrics?.RecordDeviceIngestBatch(pluginTypeId, updates.Count);
+            await ProcessBatchAsync(updates.Select(x => x.StateOnly
+                ? x.Update with { StateOnly = true }
+                : x.Update).ToArray(), committed, cancellationToken);
+            foreach (var item in updates) poisonFailures.Remove(item.Update.DeviceSourceId);
+            if (failedPasses.Count > 0)
+            {
+                LogStateProcessingRecovered(logger, instanceId, failedPasses.Count);
+                failedPasses.Count = 0;
+            }
+        }
+        finally
+        {
+            foreach (var item in updates) ReleaseState(item);
+            Interlocked.Add(ref _pendingStateUpdates, -updates.Count);
+        }
+    }
+
+    private void RecoverLatestDroppedStates(List<QueuedStateUpdate> updates)
+    {
+        if (_latestDroppedStates.IsEmpty) return;
+        var newestInBatch = updates.GroupBy(x => x.Update.DeviceSourceId)
+            .ToDictionary(g => g.Key, g => g.Max(x => x.Sequence));
+        foreach (var pair in _latestDroppedStates.ToArray())
+        {
+            if (newestInBatch.TryGetValue(pair.Key, out var sequence) && sequence >= pair.Value.Sequence)
+            {
+                _latestDroppedStates.TryRemove(pair.Key, out _);
+                continue;
+            }
+            if (_latestDroppedStates.TryRemove(pair.Key, out var recovered))
+            {
+                Interlocked.Increment(ref _pendingStateUpdates);
+                _latestStateSequences.TryRemove(new KeyValuePair<string, long>(recovered.Update.DeviceSourceId, recovered.Sequence));
+                updates.Add(recovered with { StateOnly = true });
+            }
+        }
+    }
+
+    private void LogFailedPass(FailedPasses failedPasses, Exception error)
+    {
+        failedPasses.Count++;
+        var now = Environment.TickCount64;
+        var logDue = now - failedPasses.LastLogTicks >= FailureLogIntervalMs;
+        if (failedPasses.Count == 1)
+            logger.LogError(error, "Plugin instance {InstanceId}: error in device state processing loop; retrying.", instanceId);
+        else if (logDue)
+            logger.LogWarning("Plugin instance {InstanceId}: device state processing has failed {Passes} passes in a row; last error {Error}.", instanceId, failedPasses.Count, error.GetType().Name);
+        if (failedPasses.Count == 1 || logDue) failedPasses.LastLogTicks = now;
+    }
+
+    private sealed class FailedPasses
+    {
+        public int Count { get; set; }
+
+        public long LastLogTicks { get; set; }
     }
 
     private void ReslotFailedBatch(
@@ -1522,6 +1529,8 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var readings = new List<TelemetryReading>();
         var deviceViews = new DeviceIngestBatch(_ingestViewCache);
 
+        var batch = new StateBatch(dbContext, runtimeService, realtimeNotifier, deviceViews, notifications, feedPublishes, readings);
+
         foreach (var deviceGroup in updates.GroupBy(u => u.DeviceSourceId))
         {
             var deviceSourceId = deviceGroup.Key;
@@ -1531,16 +1540,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             {
                 foreach (var update in deviceGroup)
                 {
-                    await ProcessSingleUpdateAsync(
-                        dbContext,
-                        runtimeService,
-                        realtimeNotifier,
-                        update,
-                        deviceViews,
-                        notifications,
-                        feedPublishes,
-                        readings,
-                        cancellationToken);
+                    await ProcessSingleUpdateAsync(batch, update, cancellationToken);
                 }
             }
             finally
@@ -1608,249 +1608,345 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
     }
 
-    private async Task ProcessSingleUpdateAsync(
-        ReeveDbContext dbContext,
-        IPluginDeviceRuntimeService runtimeService,
-        IDeviceRealtimeNotifier realtimeNotifier,
-        DeviceStateUpdate update,
-        DeviceIngestBatch deviceViews,
-        List<QueuedRealtimePush> notifications,
-        List<QueuedFeedPublish> feedPublishes,
-        List<TelemetryReading> readings,
-        CancellationToken cancellationToken)
+    private async Task ProcessSingleUpdateAsync(StateBatch batch, DeviceStateUpdate update, CancellationToken cancellationToken)
     {
         var deviceSourceId = update.DeviceSourceId;
-        var stateJson = update.StateJson;
         var now = update.CapturedAtUtc;
 
-        var logicalResolution = await ResolveOwnedSourceAsync(runtimeService, deviceSourceId, cancellationToken);
-        if (logicalResolution != null)
+        var logicalResolution = await ResolveOwnedSourceAsync(batch.RuntimeService, deviceSourceId, cancellationToken);
+        if (logicalResolution == null)
         {
-            var predatesOffline = PredatesOfflineReport(deviceSourceId, now);
-
-            var healthResult = predatesOffline
-                ? (HealthChanged: false, PersistedHealthDiffers: false)
-                : await RecordSourceHealthIfChangedAsync(
-                    runtimeService, deviceSourceId, logicalResolution, ContractSourceHealth.Online, now, cancellationToken,
-                    DeferLogicalDevicePush);
-            if (healthResult.PersistedHealthDiffers)
-            {
-                deviceViews.Evict(logicalResolution.LogicalDeviceId);
-            }
-
-            var device = await deviceViews.GetAsync(logicalResolution.LogicalDeviceId, cancellationToken);
-            if (device is null)
-            {
-                InvalidateLogicalSourceOwner(deviceSourceId);
-                await StopMotionRepeaterAsync(deviceSourceId);
-            }
-
-            if (device != null)
-            {
-                var rawRead = ReadRawState(stateJson, update.CanonicalState is not null, out var rawForDb, out var stateEl);
-                if (rawRead == RawStateRead.Refused)
-                {
-                    logger.LogWarning(
-                        "Plugin instance {InstanceId}: device {DeviceSourceId} reported an unparseable or too-deeply-nested (> {MaxDepth}) state payload; skipping this update.",
-                        instanceId, deviceSourceId, MaxDeviceStateJsonDepth);
-                    return;
-                }
-                if (rawRead == RawStateRead.VendorPayloadDiscarded)
-                {
-                    LogVendorPayloadDiscarded(logger, instanceId, deviceSourceId);
-                }
-
-                if (!TryPrepareStateText(rawForDb, update.CanonicalState, out var typedStateJson, out var refusal))
-                {
-                    logger.LogWarning(
-                        "Plugin instance {InstanceId}: device {DeviceSourceId} reported a state that cannot be stored ({Reason}); skipping this update.",
-                        instanceId, deviceSourceId, refusal);
-                    return;
-                }
-                var sourceObservedAtUtc = TelemetrySampleIdentity.StateOrderingInstant(
-                    update.CanonicalState?.LastUpdateUtc, now, telemetryIngest.SourceTimeWindow);
-
-                long affected;
-                string? replacedTypedStateJson = null;
-                CameraStateUpsertResult? replacedPtz = null;
-                try
-                {
-                    var upsertParameters = new object[]
-                    {
-                        new Npgsql.NpgsqlParameter("device_source_id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = logicalResolution.DeviceSourceId },
-                        new Npgsql.NpgsqlParameter("logical_device_id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = logicalResolution.LogicalDeviceId },
-                        new Npgsql.NpgsqlParameter("raw_payload_json", NpgsqlTypes.NpgsqlDbType.Jsonb) { Value = (object?)rawForDb ?? DBNull.Value },
-                        new Npgsql.NpgsqlParameter("typed_state_json", NpgsqlTypes.NpgsqlDbType.Jsonb) { Value = (object?)typedStateJson ?? DBNull.Value },
-                        new Npgsql.NpgsqlParameter("captured_at", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = now },
-                        new Npgsql.NpgsqlParameter("source_observed_at", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = (object?)sourceObservedAtUtc ?? DBNull.Value },
-                    };
-                    if (MotionGateDecision.IsCameraType(device.DeviceType) && update.CanonicalState is Reeve.Contracts.Devices.Canonical.CameraDevice)
-                    {
-                        var replaced = (await dbContext.Database.SqlQueryRaw<CameraStateUpsertResult>(CurrentStateUpsertCameraSql, upsertParameters)
-                            .ToListAsync(cancellationToken)).FirstOrDefault();
-                        affected = replaced?.StateVersion ?? 0;
-                        replacedPtz = replaced;
-                        replacedTypedStateJson = replaced?.OldTypedStateJson;
-                    }
-                    else
-                    {
-                        var replaced = (await dbContext.Database.SqlQueryRaw<StateUpsertResult>(CurrentStateUpsertSql, upsertParameters)
-                            .ToListAsync(cancellationToken)).FirstOrDefault();
-                        affected = replaced?.StateVersion ?? 0;
-                        replacedTypedStateJson = replaced?.OldTypedStateJson;
-                    }
-                }
-                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
-                {
-                    affected = -1;
-                }
-
-                if (affected < 0 || (affected == 0 && !await SourceBelongsToAsync(dbContext, logicalResolution, cancellationToken)))
-                {
-                    deviceViews.Evict(logicalResolution.LogicalDeviceId);
-                    InvalidateLogicalSourceOwner(deviceSourceId);
-                    await StopMotionRepeaterAsync(deviceSourceId);
-                    LogSourceLeftLogicalDevice(logger, instanceId, deviceSourceId, logicalResolution.LogicalDeviceId);
-                    return;
-                }
-
-                var isStaleReorder = affected == 0;
-                var stateVersion = affected;
-                if (isStaleReorder)
-                {
-                    LogStaleReorderRejected(logger, instanceId, deviceSourceId, sourceObservedAtUtc);
-                }
-
-                var activeDescriptor = device.ActiveDescriptor;
-                var canonicalStateMap = update.CanonicalState is { } canonicalForMap
-                    ? CanonicalDeviceStateMap.Build(CanonicalDeviceStateReader.From(canonicalForMap), activeDescriptor)
-                    : null;
-
-                var reportingDescriptor = device.ActiveSourceId == logicalResolution.DeviceSourceId
-                    ? activeDescriptor
-                    : device.DescriptorOf(logicalResolution.DeviceSourceId);
-
-                if (!isStaleReorder && replacedPtz is { } replacedRow && update.CanonicalState is Reeve.Contracts.Devices.Canonical.CameraDevice camera)
-                {
-                    var declaresPtzMoving = reportingDescriptor?.Capabilities.Any(c => c.Key == "camera.ptzMoving") == true;
-                    var reported = new CameraPtzMembers(camera.Pan, camera.Tilt, camera.Zoom, camera.PtzPreset, camera.PtzMoving);
-                    if (CameraPtzSignal.ShouldSignal(declaresPtzMoving, replacedRow.OldHadState, replacedRow.Replaced, reported))
-                    {
-                        await SignalPtzWindowAsync(logicalResolution.LogicalDeviceId, update.SourceObservedAtUtc ?? now, cancellationToken);
-                    }
-                }
-
-                if (!isStaleReorder && !predatesOffline)
-                {
-                    await ApplyCameraMotionStateAsync(update, device, logicalResolution, cancellationToken);
-                }
-
-                if (!isStaleReorder && canonicalStateMap is not null && replacedTypedStateJson is not null
-                    && device.ActiveSourceId == logicalResolution.DeviceSourceId)
-                {
-                    RecordStateEvents(dbContext, device.Id, replacedTypedStateJson, activeDescriptor, canonicalStateMap, update.SourceObservedAtUtc, now);
-                }
-
-                var reportingCanonicalStateMap = device.ActiveSourceId == logicalResolution.DeviceSourceId
-                    ? canonicalStateMap
-                    : update.CanonicalState is { } canonicalForSourceMap
-                        ? CanonicalDeviceStateMap.Build(CanonicalDeviceStateReader.From(canonicalForSourceMap), reportingDescriptor)
-                        : null;
-
-                if (!update.StateOnly && canonicalStateMap is not null && update.CanonicalState is { } canonicalForTelemetry)
-                {
-                    CollectCanonicalTelemetry(
-                        readings, device.Id, logicalResolution.DeviceSourceId,
-                        canonicalStateMap, activeDescriptor, canonicalForTelemetry.Type, update.SourceObservedAtUtc, now,
-                        canonicalForTelemetry.ReportedKeys);
-                }
-                else if (!update.StateOnly)
-                {
-                    var currentValues = ExtractScalarValues(stateEl);
-                    foreach (var metric in currentValues.Values)
-                    {
-                        if (metric.MetricName.Length > TelemetrySample.MaxMetricNameLength)
-                        {
-                            logger.LogWarning(
-                                "Plugin instance {InstanceId}: device {DeviceSourceId} reported a metric name of {Length} characters, longer than the {Max} the telemetry column holds; that sample was dropped and the rest of the batch kept. A metric name is the series key, so it cannot be shortened without merging two series into one.",
-                                instanceId, deviceSourceId, metric.MetricName.Length, TelemetrySample.MaxMetricNameLength);
-                            continue;
-                        }
-
-                        readings.Add(new TelemetryReading(
-                            new TelemetrySeriesKey(logicalResolution.DeviceSourceId, metric.MetricName),
-                            device.Id,
-                            metric switch
-                            {
-                                { NumericValue: not null } => TelemetryValueKind.Number,
-                                { BoolValue: not null } => TelemetryValueKind.Bool,
-                                _ => TelemetryValueKind.Text,
-                            },
-                            metric.ComparableValue,
-                            metric.NumericValue,
-                            metric.TextValue,
-                            metric.BoolValue,
-                            metric.Unit,
-                            now,
-                            update.SourceObservedAtUtc));
-                    }
-                }
-
-                if (!isStaleReorder)
-                {
-                    LogUndeclaredStateChannels(logger, logicalResolution.DeviceSourceId,
-                        update.CanonicalState, reportingDescriptor);
-                    var stateChanged = new DeviceStateChangedEvent(
-                        device.Id,
-                        stateEl,
-                        now,
-                        now,
-                        ComputeStatePushFreshness(device.Availability, now, update.CanonicalState?.LastUpdateUtc, DeviceFreshnessLabel.ResolveTtl(device.DeviceType, freshness, device.FreshnessTtlSecondsOverride), telemetryIngest.SourceTimeWindow),
-                        device.DeviceType,
-                        AvailabilityDescriptor: device.OutboundActiveDescriptor,
-                        CanonicalState: canonicalStateMap)
-                    {
-                        DeviceSourceId = logicalResolution.DeviceSourceId,
-                        Silent = false,
-                        SourceAvailabilityDescriptor = reportingDescriptor,
-                        SourceCanonicalState = reportingCanonicalStateMap,
-                        SourceState = stateEl,
-                    };
-                    notifications.Add(new QueuedRealtimePush(
-                        PushStateChanged(realtimeNotifier, stateChanged),
-                        RealtimeStatePushBytes(Encoding.UTF8.GetByteCount(stateJson), canonicalStateMap, reportingCanonicalStateMap)));
-
-                    if (device.ActiveSourceId == logicalResolution.DeviceSourceId)
-                    {
-                        var carriedCanonicalState = update.CanonicalState is { } canonicalForCarry
-                            ? Automations.Triggers.CanonicalCapabilityValueReader.BuildAll(
-                                CanonicalDeviceStateReader.From(canonicalForCarry), activeDescriptor)
-                            : null;
-
-                        var snapshot = new DeviceStateSnapshot(
-                            device.Id, device.ActiveExternalId, rawForDb ?? string.Empty, now,
-                            SourceTimestampUtc: update.CanonicalState?.LastUpdateUtc)
-                        {
-                            CanonicalState = carriedCanonicalState,
-                        };
-                        var stateWrite = Automations.Triggers.DeviceStateWriteBuilder.For(
-                            fromActiveSource: true, logicalResolution.DeviceSourceId,
-                            stateVersion, update.CanonicalState is not null, replacedTypedStateJson, activeDescriptor);
-                        var replacedTextBytes = stateWrite?.Replaced is null ? 0 : Encoding.UTF8.GetByteCount(replacedTypedStateJson!);
-                        feedPublishes.Add(PublishState(deviceStateFeed, snapshot, stateWrite, deviceIngest.QueueItemOverheadBytes + replacedTextBytes));
-
-                        if (update.CanonicalState is { } canonicalForSnapshot && canonicalStateMap is not null)
-                        {
-                            var typedSnapshot = BuildTypedSnapshot(
-                                device.Id, device.ActiveExternalId, device.DeviceType, device.Availability,
-                                CanonicalDeviceStateReader.From(canonicalForSnapshot), now, activeDescriptor);
-                            feedPublishes.Add(PublishTypedState(typedDeviceStateFeed, typedSnapshot, canonicalStateMap,
-                                new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(logicalResolution.DeviceSourceId, stateVersion), deviceIngest.QueueItemOverheadBytes));
-                        }
-                    }
-                }
-            }
+            return;
         }
+
+        var predatesOffline = PredatesOfflineReport(deviceSourceId, now);
+        var healthResult = predatesOffline
+            ? (HealthChanged: false, PersistedHealthDiffers: false)
+            : await RecordSourceHealthIfChangedAsync(
+                batch.RuntimeService, deviceSourceId, logicalResolution, ContractSourceHealth.Online, now, cancellationToken,
+                DeferLogicalDevicePush);
+        if (healthResult.PersistedHealthDiffers)
+        {
+            batch.DeviceViews.Evict(logicalResolution.LogicalDeviceId);
+        }
+
+        var device = await batch.DeviceViews.GetAsync(logicalResolution.LogicalDeviceId, cancellationToken);
+        if (device is null)
+        {
+            InvalidateLogicalSourceOwner(deviceSourceId);
+            await StopMotionRepeaterAsync(deviceSourceId);
+            return;
+        }
+
+        if (ReadStorableState(update) is not { } storable)
+        {
+            return;
+        }
+
+        var sourceObservedAtUtc = TelemetrySampleIdentity.StateOrderingInstant(
+            update.CanonicalState?.LastUpdateUtc, now, telemetryIngest.SourceTimeWindow);
+        var upsert = await UpsertCurrentStateAsync(
+            batch.DbContext, logicalResolution, device, update, storable, sourceObservedAtUtc, cancellationToken);
+
+        if (upsert.StateVersion < 0
+            || (upsert.StateVersion == 0 && !await SourceBelongsToAsync(batch.DbContext, logicalResolution, cancellationToken)))
+        {
+            batch.DeviceViews.Evict(logicalResolution.LogicalDeviceId);
+            InvalidateLogicalSourceOwner(deviceSourceId);
+            await StopMotionRepeaterAsync(deviceSourceId);
+            LogSourceLeftLogicalDevice(logger, instanceId, deviceSourceId, logicalResolution.LogicalDeviceId);
+            return;
+        }
+
+        var isStaleReorder = upsert.StateVersion == 0;
+        if (isStaleReorder)
+        {
+            LogStaleReorderRejected(logger, instanceId, deviceSourceId, sourceObservedAtUtc);
+        }
+
+        var applied = AppliedState.Of(update, logicalResolution, device, storable, upsert);
+        if (!isStaleReorder)
+        {
+            await ApplyFreshStateAsync(batch.DbContext, applied, upsert.ReplacedPtz, predatesOffline, cancellationToken);
+        }
+
+        applied = applied.WithReportingCanonicalStateMap();
+        CollectTelemetry(batch.Readings, applied);
+
+        if (!applied.IsStaleReorder)
+        {
+            QueueStatePublishes(batch, applied);
+        }
+    }
+
+    private StorableState? ReadStorableState(DeviceStateUpdate update)
+    {
+        var rawRead = ReadRawState(update.StateJson, update.CanonicalState is not null, out var rawForDb, out var stateElement);
+        if (rawRead == RawStateRead.Refused)
+        {
+            logger.LogWarning(
+                "Plugin instance {InstanceId}: device {DeviceSourceId} reported an unparseable or too-deeply-nested (> {MaxDepth}) state payload; skipping this update.",
+                instanceId, update.DeviceSourceId, MaxDeviceStateJsonDepth);
+            return null;
+        }
+        if (rawRead == RawStateRead.VendorPayloadDiscarded)
+        {
+            LogVendorPayloadDiscarded(logger, instanceId, update.DeviceSourceId);
+        }
+
+        if (!TryPrepareStateText(rawForDb, update.CanonicalState, out var typedStateJson, out var refusal))
+        {
+            logger.LogWarning(
+                "Plugin instance {InstanceId}: device {DeviceSourceId} reported a state that cannot be stored ({Reason}); skipping this update.",
+                instanceId, update.DeviceSourceId, refusal);
+            return null;
+        }
+
+        return new StorableState(rawForDb, stateElement, typedStateJson);
+    }
+
+    private static async Task<StateUpsert> UpsertCurrentStateAsync(
+        ReeveDbContext dbContext,
+        PluginDeviceRuntimeResolution resolution,
+        DeviceIngestView device,
+        DeviceStateUpdate update,
+        StorableState storable,
+        DateTimeOffset? sourceObservedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        var upsertParameters = new object[]
+        {
+            new Npgsql.NpgsqlParameter("device_source_id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = resolution.DeviceSourceId },
+            new Npgsql.NpgsqlParameter("logical_device_id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = resolution.LogicalDeviceId },
+            new Npgsql.NpgsqlParameter("raw_payload_json", NpgsqlTypes.NpgsqlDbType.Jsonb) { Value = (object?)storable.RawForDb ?? DBNull.Value },
+            new Npgsql.NpgsqlParameter("typed_state_json", NpgsqlTypes.NpgsqlDbType.Jsonb) { Value = (object?)storable.TypedStateJson ?? DBNull.Value },
+            new Npgsql.NpgsqlParameter("captured_at", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = update.CapturedAtUtc },
+            new Npgsql.NpgsqlParameter("source_observed_at", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = (object?)sourceObservedAtUtc ?? DBNull.Value },
+        };
+        try
+        {
+            if (MotionGateDecision.IsCameraType(device.DeviceType) && update.CanonicalState is Reeve.Contracts.Devices.Canonical.CameraDevice)
+            {
+                var replacedCamera = (await dbContext.Database.SqlQueryRaw<CameraStateUpsertResult>(CurrentStateUpsertCameraSql, upsertParameters)
+                    .ToListAsync(cancellationToken)).FirstOrDefault();
+                return new StateUpsert(replacedCamera?.StateVersion ?? 0, replacedCamera?.OldTypedStateJson, replacedCamera);
+            }
+
+            var replaced = (await dbContext.Database.SqlQueryRaw<StateUpsertResult>(CurrentStateUpsertSql, upsertParameters)
+                .ToListAsync(cancellationToken)).FirstOrDefault();
+            return new StateUpsert(replaced?.StateVersion ?? 0, replaced?.OldTypedStateJson, ReplacedPtz: null);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+        {
+            return new StateUpsert(StateVersion: -1, ReplacedTypedStateJson: null, ReplacedPtz: null);
+        }
+    }
+
+    private async Task ApplyFreshStateAsync(
+        ReeveDbContext dbContext, AppliedState applied, CameraStateUpsertResult? replacedPtz, bool predatesOffline,
+        CancellationToken cancellationToken)
+    {
+        var update = applied.Update;
+        if (replacedPtz is not null && update.CanonicalState is Reeve.Contracts.Devices.Canonical.CameraDevice camera)
+        {
+            await SignalPtzWindowIfMovedAsync(applied, replacedPtz, camera, cancellationToken);
+        }
+
+        if (!predatesOffline)
+        {
+            await ApplyCameraMotionStateAsync(update, applied.Device, applied.Resolution, cancellationToken);
+        }
+
+        if (applied.CanonicalStateMap is not null && applied.ReplacedTypedStateJson is not null && applied.FromActiveSource)
+        {
+            RecordStateEvents(dbContext, applied.Device.Id, applied.ReplacedTypedStateJson, applied.ActiveDescriptor,
+                applied.CanonicalStateMap, update.SourceObservedAtUtc, update.CapturedAtUtc);
+        }
+    }
+
+    private async Task SignalPtzWindowIfMovedAsync(
+        AppliedState applied, CameraStateUpsertResult replacedRow, Reeve.Contracts.Devices.Canonical.CameraDevice camera,
+        CancellationToken cancellationToken)
+    {
+        var declaresPtzMoving = applied.ReportingDescriptor?.Capabilities.Any(c => c.Key == "camera.ptzMoving") == true;
+        var reported = new CameraPtzMembers(camera.Pan, camera.Tilt, camera.Zoom, camera.PtzPreset, camera.PtzMoving);
+        if (CameraPtzSignal.ShouldSignal(declaresPtzMoving, replacedRow.OldHadState, replacedRow.Replaced, reported))
+        {
+            await SignalPtzWindowAsync(applied.Resolution.LogicalDeviceId,
+                applied.Update.SourceObservedAtUtc ?? applied.Update.CapturedAtUtc, cancellationToken);
+        }
+    }
+
+    private void CollectTelemetry(List<TelemetryReading> readings, AppliedState applied)
+    {
+        var update = applied.Update;
+        if (update.StateOnly)
+        {
+            return;
+        }
+
+        if (applied.CanonicalStateMap is not null && update.CanonicalState is { } canonicalForTelemetry)
+        {
+            CollectCanonicalTelemetry(
+                readings, applied.Device.Id, applied.Resolution.DeviceSourceId,
+                applied.CanonicalStateMap, applied.ActiveDescriptor, canonicalForTelemetry.Type, update.SourceObservedAtUtc,
+                update.CapturedAtUtc, canonicalForTelemetry.ReportedKeys);
+            return;
+        }
+
+        CollectRawTelemetry(readings, applied);
+    }
+
+    private void CollectRawTelemetry(List<TelemetryReading> readings, AppliedState applied)
+    {
+        var update = applied.Update;
+        foreach (var metric in ExtractScalarValues(applied.Storable.StateElement).Values)
+        {
+            if (metric.MetricName.Length > TelemetrySample.MaxMetricNameLength)
+            {
+                logger.LogWarning(
+                    "Plugin instance {InstanceId}: device {DeviceSourceId} reported a metric name of {Length} characters, longer than the {Max} the telemetry column holds; that sample was dropped and the rest of the batch kept. A metric name is the series key, so it cannot be shortened without merging two series into one.",
+                    instanceId, update.DeviceSourceId, metric.MetricName.Length, TelemetrySample.MaxMetricNameLength);
+                continue;
+            }
+
+            readings.Add(new TelemetryReading(
+                new TelemetrySeriesKey(applied.Resolution.DeviceSourceId, metric.MetricName),
+                applied.Device.Id,
+                metric switch
+                {
+                    { NumericValue: not null } => TelemetryValueKind.Number,
+                    { BoolValue: not null } => TelemetryValueKind.Bool,
+                    _ => TelemetryValueKind.Text,
+                },
+                metric.ComparableValue,
+                metric.NumericValue,
+                metric.TextValue,
+                metric.BoolValue,
+                metric.Unit,
+                update.CapturedAtUtc,
+                update.SourceObservedAtUtc));
+        }
+    }
+
+    private void QueueStatePublishes(StateBatch batch, AppliedState applied)
+    {
+        var update = applied.Update;
+        var device = applied.Device;
+        var now = update.CapturedAtUtc;
+        LogUndeclaredStateChannels(logger, applied.Resolution.DeviceSourceId,
+            update.CanonicalState, applied.ReportingDescriptor);
+        var stateChanged = new DeviceStateChangedEvent(
+            device.Id,
+            applied.Storable.StateElement,
+            now,
+            now,
+            ComputeStatePushFreshness(device.Availability, now, update.CanonicalState?.LastUpdateUtc, DeviceFreshnessLabel.ResolveTtl(device.DeviceType, freshness, device.FreshnessTtlSecondsOverride), telemetryIngest.SourceTimeWindow),
+            device.DeviceType,
+            AvailabilityDescriptor: device.OutboundActiveDescriptor,
+            CanonicalState: applied.CanonicalStateMap)
+        {
+            DeviceSourceId = applied.Resolution.DeviceSourceId,
+            Silent = false,
+            SourceAvailabilityDescriptor = applied.ReportingDescriptor,
+            SourceCanonicalState = applied.ReportingCanonicalStateMap,
+            SourceState = applied.Storable.StateElement,
+        };
+        batch.Notifications.Add(new QueuedRealtimePush(
+            PushStateChanged(batch.RealtimeNotifier, stateChanged),
+            RealtimeStatePushBytes(Encoding.UTF8.GetByteCount(update.StateJson), applied.CanonicalStateMap, applied.ReportingCanonicalStateMap)));
+
+        if (applied.FromActiveSource)
+        {
+            QueueActiveSourceFeedPublishes(batch.FeedPublishes, applied);
+        }
+    }
+
+    private void QueueActiveSourceFeedPublishes(List<QueuedFeedPublish> feedPublishes, AppliedState applied)
+    {
+        var update = applied.Update;
+        var device = applied.Device;
+        var now = update.CapturedAtUtc;
+        var activeDescriptor = applied.ActiveDescriptor;
+        var carriedCanonicalState = update.CanonicalState is { } canonicalForCarry
+            ? Automations.Triggers.CanonicalCapabilityValueReader.BuildAll(
+                CanonicalDeviceStateReader.From(canonicalForCarry), activeDescriptor)
+            : null;
+
+        var snapshot = new DeviceStateSnapshot(
+            device.Id, device.ActiveExternalId, applied.Storable.RawForDb ?? string.Empty, now,
+            SourceTimestampUtc: update.CanonicalState?.LastUpdateUtc)
+        {
+            CanonicalState = carriedCanonicalState,
+        };
+        var stateWrite = Automations.Triggers.DeviceStateWriteBuilder.For(
+            fromActiveSource: true, applied.Resolution.DeviceSourceId,
+            applied.StateVersion, update.CanonicalState is not null, applied.ReplacedTypedStateJson, activeDescriptor);
+        var replacedTextBytes = stateWrite?.Replaced is null ? 0 : Encoding.UTF8.GetByteCount(applied.ReplacedTypedStateJson!);
+        feedPublishes.Add(PublishState(deviceStateFeed, snapshot, stateWrite, deviceIngest.QueueItemOverheadBytes + replacedTextBytes));
+
+        if (update.CanonicalState is { } canonicalForSnapshot && applied.CanonicalStateMap is not null)
+        {
+            var typedSnapshot = TypedDeviceSnapshots.Build(
+                device.Id, device.ActiveExternalId, device.DeviceType, device.Availability,
+                CanonicalDeviceStateReader.From(canonicalForSnapshot), now, activeDescriptor);
+            feedPublishes.Add(PublishTypedState(typedDeviceStateFeed, typedSnapshot, applied.CanonicalStateMap,
+                new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(applied.Resolution.DeviceSourceId, applied.StateVersion), deviceIngest.QueueItemOverheadBytes));
+        }
+    }
+
+    private sealed record StateBatch(
+        ReeveDbContext DbContext,
+        IPluginDeviceRuntimeService RuntimeService,
+        IDeviceRealtimeNotifier RealtimeNotifier,
+        DeviceIngestBatch DeviceViews,
+        List<QueuedRealtimePush> Notifications,
+        List<QueuedFeedPublish> FeedPublishes,
+        List<TelemetryReading> Readings);
+
+    private sealed record StorableState(string? RawForDb, JsonElement? StateElement, string? TypedStateJson);
+
+    private sealed record StateUpsert(long StateVersion, string? ReplacedTypedStateJson, CameraStateUpsertResult? ReplacedPtz);
+
+    private sealed record AppliedState(
+        DeviceStateUpdate Update,
+        PluginDeviceRuntimeResolution Resolution,
+        DeviceIngestView Device,
+        StorableState Storable,
+        long StateVersion,
+        string? ReplacedTypedStateJson,
+        CapabilityAvailabilityDescriptor? ActiveDescriptor,
+        CapabilityAvailabilityDescriptor? ReportingDescriptor,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? CanonicalStateMap,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? ReportingCanonicalStateMap)
+    {
+        public bool IsStaleReorder => StateVersion == 0;
+
+        public bool FromActiveSource => Device.ActiveSourceId == Resolution.DeviceSourceId;
+
+        public static AppliedState Of(
+            DeviceStateUpdate update, PluginDeviceRuntimeResolution resolution, DeviceIngestView device,
+            StorableState storable, StateUpsert upsert)
+        {
+            var activeDescriptor = device.ActiveDescriptor;
+            var canonicalStateMap = StateMapOf(update.CanonicalState, activeDescriptor);
+            var reportingDescriptor = device.ActiveSourceId == resolution.DeviceSourceId
+                ? activeDescriptor
+                : device.DescriptorOf(resolution.DeviceSourceId);
+            return new AppliedState(update, resolution, device, storable, upsert.StateVersion, upsert.ReplacedTypedStateJson,
+                activeDescriptor, reportingDescriptor, canonicalStateMap, ReportingCanonicalStateMap: null);
+        }
+
+        public AppliedState WithReportingCanonicalStateMap() => this with
+        {
+            ReportingCanonicalStateMap = FromActiveSource
+                ? CanonicalStateMap
+                : StateMapOf(Update.CanonicalState, ReportingDescriptor),
+        };
+
+        private static IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? StateMapOf(
+            CanonicalDevice? state, CapabilityAvailabilityDescriptor? descriptor) =>
+            state is null ? null : CanonicalDeviceStateMap.Build(CanonicalDeviceStateReader.From(state), descriptor);
     }
 
     private void RecordStateEvents(
@@ -2027,7 +2123,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 var projection = CanonicalLiveStateProjection.From(logicalDevice);
                 if (projection is not null)
                 {
-                    var typedSnapshot = BuildTypedSnapshot(
+                    var typedSnapshot = TypedDeviceSnapshots.Build(
                         logicalDevice.Id, logicalDevice.SourceId, logicalDevice.DeviceType, logicalDevice.Availability, projection.CanonicalState, now,
                         DeviceProjection.DeserializeAvailabilityDescriptor(logicalDevice.CurrentState?.CapabilityDescriptorJson));
                     EnqueueFeedPublishes([PublishTypedState(
@@ -2037,280 +2133,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 }
             }
         }
-    }
-
-    internal static TypedDeviceSnapshot BuildTypedSnapshot(
-        Guid logicalDeviceId,
-        string activeExternalId,
-        string deviceType,
-        DeviceAvailability availability,
-        CanonicalDeviceState canonicalState,
-        DateTimeOffset now,
-        CapabilityAvailabilityDescriptor? descriptor = null)
-    {
-        var buffer = new ArrayBufferWriter<byte>(512);
-        var writtenKeys = new HashSet<string>(StringComparer.Ordinal);
-        using var writer = new Utf8JsonWriter(buffer);
-        writer.WriteStartObject();
-
-        void Add(string key, object? value)
-        {
-            if (value != null)
-            {
-                writer.WritePropertyName(key);
-                JsonSerializer.Serialize(writer, value, _snapshotSerializerOptions);
-                writtenKeys.Add(key);
-            }
-        }
-
-        switch (canonicalState.Device)
-        {
-            case Reeve.Contracts.Devices.Canonical.LightDevice light:
-                Add("on", light.IsOn);
-                Add("brightness", light.Brightness);
-                Add("colorTemp", light.ColorTemperature);
-                if (light.Color != null)
-                {
-                    Add("colorR", (int)light.Color.Red);
-                    Add("colorG", (int)light.Color.Green);
-                    Add("colorB", (int)light.Color.Blue);
-                }
-                break;
-            case Reeve.Contracts.Devices.Canonical.SwitchDevice sw:
-                foreach (var channel in sw.Channels)
-                {
-                    if (!IsDeclaredChannel(descriptor, "switch.channels", channel.Index)) continue;
-                    Add(ChannelStateKey(channel.Index), channel.IsOn);
-                }
-                if (sw.Backlight != null)
-                {
-                    Add(BacklightStateKey, sw.Backlight.Value);
-                }
-                break;
-            case Reeve.Contracts.Devices.Canonical.OutletDevice outlet:
-                foreach (var channel in outlet.Channels)
-                {
-                    if (!IsDeclaredChannel(descriptor, "outlet.channels", channel.Index)) continue;
-                    Add(ChannelStateKey(channel.Index), channel.IsOn);
-                }
-                var power = outlet.Power ?? outlet.Channels.Select(c => c.Power).FirstOrDefault(p => p != null);
-                if (power != null)
-                {
-                    Add("power", power.Power);
-                    Add("energy", power.Energy);
-                    Add("voltage", power.Voltage);
-                    Add("current", power.Current);
-                }
-                break;
-            case Reeve.Contracts.Devices.Canonical.SensorDevice sensor:
-                Add("temperature", sensor.Temperature);
-                Add("humidity", sensor.Humidity);
-                Add("illuminance", sensor.Illuminance);
-                Add("pressure", sensor.Pressure);
-                Add("motion", sensor.MotionDetected);
-                Add(BatteryLowKey, sensor.BatteryLow);
-                Add("battery", sensor.BatteryLevel);
-                Add("contactOpen", sensor.ContactOpen);
-                Add("co2", sensor.Co2);
-                Add("voc", sensor.Voc);
-                Add("pm1", sensor.Pm1);
-                Add("pm25", sensor.Pm25);
-                Add("pm10", sensor.Pm10);
-                Add("formaldehyde", sensor.Formaldehyde);
-                Add("airQualityIndex", sensor.AirQualityIndex);
-                Add("soilMoisture", sensor.SoilMoisture);
-                Add("noise", sensor.Noise);
-                Add("uvIndex", sensor.UvIndex);
-                Add("power", sensor.Power);
-                Add("energy", sensor.Energy);
-                Add("voltage", sensor.Voltage);
-                Add("current", sensor.Current);
-                Add("occupancyDetected", sensor.OccupancyDetected);
-                Add("presenceDetected", sensor.PresenceDetected);
-                Add("leakDetected", sensor.LeakDetected);
-                Add("vibrationDetected", sensor.VibrationDetected);
-                Add("tamperDetected", sensor.TamperDetected);
-                Add("gasDetected", sensor.GasDetected);
-                break;
-            case Reeve.Contracts.Devices.Canonical.ClimateDevice climate:
-                Add("currentTemperature", climate.CurrentTemperature);
-                Add("targetTemperature", climate.TargetTemperature);
-                Add("mode", climate.Mode);
-                Add("runningState", climate.RunningState);
-                Add(BatteryLowKey, climate.BatteryLow);
-                Add(BatteryLevelKey, climate.BatteryLevel);
-                break;
-            case Reeve.Contracts.Devices.Canonical.ValveDevice valve:
-                Add("isOpen", valve.IsOpen);
-                Add(StateKey, valve.State);
-                Add("position", valve.Position);
-                Add(BatteryLowKey, valve.BatteryLow);
-                break;
-            case Reeve.Contracts.Devices.Canonical.CoverDevice coverSnap:
-                Add("position", coverSnap.Position);
-                Add(StateKey, coverSnap.State);
-                Add("moving", coverSnap.Moving);
-                Add("tiltAngle", coverSnap.TiltAngle);
-                Add("tiltPercent", coverSnap.TiltPercent);
-                Add("deviceClass", coverSnap.DeviceClass);
-                Add(BatteryLowKey, coverSnap.BatteryLow);
-                break;
-            case Reeve.Contracts.Devices.Canonical.LockDevice lockSnap:
-                Add("lockState", lockSnap.LockState);
-                Add("doorState", lockSnap.DoorState);
-                Add("changedBy", lockSnap.ChangedBy);
-                Add(BatteryLevelKey, lockSnap.BatteryLevel);
-                Add(BatteryLowKey, lockSnap.BatteryLow);
-                break;
-            case Reeve.Contracts.Devices.Canonical.FanDevice fanSnap:
-                Add("on", fanSnap.IsOn);
-                Add("fanMode", fanSnap.FanMode);
-                Add("percent", fanSnap.Percent);
-                Add("presetMode", fanSnap.PresetMode);
-                Add("oscillating", fanSnap.Oscillating);
-                Add("direction", fanSnap.Direction);
-                Add(BatteryLowKey, fanSnap.BatteryLow);
-                break;
-            case Reeve.Contracts.Devices.Canonical.SmokeCoDetectorDevice detectorSnap:
-                Add("endOfLife", detectorSnap.EndOfLife);
-                Add("faultDetected", detectorSnap.FaultDetected);
-                Add("muted", detectorSnap.Muted);
-                Add("sensitivity", detectorSnap.Sensitivity);
-                Add("alarmState", detectorSnap.AlarmState);
-                break;
-            case Reeve.Contracts.Devices.Canonical.GasDetectorDevice gasSnap:
-                Add("gasDetected", gasSnap.GasDetected);
-                Add("gasConcentration", gasSnap.GasConcentration);
-                Add("testMode", gasSnap.TestMode);
-                Add(BatteryLowKey, gasSnap.BatteryLow);
-                Add("endOfLife", gasSnap.EndOfLife);
-                Add("faultDetected", gasSnap.FaultDetected);
-                Add("muted", gasSnap.Muted);
-                Add("sensitivity", gasSnap.Sensitivity);
-                Add("alarmState", gasSnap.AlarmState);
-                break;
-            case Reeve.Contracts.Devices.Canonical.SirenDevice sirenSnap:
-                Add("on", sirenSnap.IsOn);
-                Add("tone", sirenSnap.Tone);
-                Add("volume", sirenSnap.Volume);
-                Add("duration", sirenSnap.Duration);
-                Add("strobe", sirenSnap.Strobe);
-                break;
-            case Reeve.Contracts.Devices.Canonical.HumidifierDevice humidifierSnap:
-                Add("on", humidifierSnap.IsOn);
-                Add("currentHumidity", humidifierSnap.CurrentHumidity);
-                Add("targetHumidity", humidifierSnap.TargetHumidity);
-                Add("mode", humidifierSnap.Mode);
-                Add("deviceClass", humidifierSnap.DeviceClass);
-                Add(BatteryLowKey, humidifierSnap.BatteryLow);
-                break;
-            case Reeve.Contracts.Devices.Canonical.WaterHeaterDevice waterHeaterSnap:
-                Add("on", waterHeaterSnap.IsOn);
-                Add("currentTemperature", waterHeaterSnap.CurrentTemperature);
-                Add("targetTemperature", waterHeaterSnap.TargetTemperature);
-                Add("mode", waterHeaterSnap.Mode);
-                Add("awayMode", waterHeaterSnap.AwayMode);
-                break;
-            case Reeve.Contracts.Devices.Canonical.VacuumDevice vacuumSnap:
-                Add("activity", vacuumSnap.Activity);
-                Add("fanSpeed", vacuumSnap.FanSpeed);
-                Add(BatteryLevelKey, vacuumSnap.BatteryLevel);
-                break;
-            case Reeve.Contracts.Devices.Canonical.MediaPlayerDevice mediaSnap:
-                Add(StateKey, mediaSnap.State);
-                Add("volume", mediaSnap.Volume);
-                Add("muted", mediaSnap.IsMuted);
-                Add("source", mediaSnap.Source);
-                Add("soundMode", mediaSnap.SoundMode);
-                Add("mediaTitle", mediaSnap.MediaTitle);
-                Add("mediaArtist", mediaSnap.MediaArtist);
-                Add("position", mediaSnap.Position);
-                Add("duration", mediaSnap.Duration);
-                break;
-            case Reeve.Contracts.Devices.Canonical.AlarmControlPanelDevice alarmPanelSnap:
-                Add(StateKey, alarmPanelSnap.State);
-                Add(BatteryLowKey, alarmPanelSnap.BatteryLow);
-                break;
-            case Reeve.Contracts.Devices.Canonical.SceneControllerDevice sceneControllerSnap:
-                Add(BatteryLevelKey, sceneControllerSnap.BatteryLevel);
-                Add(BatteryLowKey, sceneControllerSnap.BatteryLow);
-                break;
-            case Reeve.Contracts.Devices.Canonical.CameraDevice cameraSnap:
-                Add("streamState", cameraSnap.StreamState);
-                Add("motion", cameraSnap.Motion);
-                Add("motionDetection", cameraSnap.MotionDetection);
-                Add("motionSensitivity", cameraSnap.MotionSensitivity);
-                Add("privacyShutter", cameraSnap.PrivacyShutter);
-                Add("livestreamPrivacy", cameraSnap.LivestreamPrivacy);
-                Add("recordingPrivacy", cameraSnap.RecordingPrivacy);
-                Add("recording", cameraSnap.Recording);
-                Add("snapshotRecording", cameraSnap.SnapshotRecording);
-                Add("nightVision", cameraSnap.NightVision);
-                Add("nightVisionIllumination", cameraSnap.NightVisionIllumination);
-                Add("hdrMode", cameraSnap.HdrMode);
-                Add("imageFlipHorizontal", cameraSnap.ImageFlipHorizontal);
-                Add("imageFlipVertical", cameraSnap.ImageFlipVertical);
-                Add("imageRotation", cameraSnap.ImageRotation);
-                Add("frameRate", cameraSnap.FrameRate);
-                Add("pan", cameraSnap.Pan);
-                Add("tilt", cameraSnap.Tilt);
-                Add("zoom", cameraSnap.Zoom);
-                Add("ptzPreset", cameraSnap.PtzPreset);
-                Add("ptzMoving", cameraSnap.PtzMoving);
-                Add("microphoneMuted", cameraSnap.MicrophoneMuted);
-                Add("microphoneVolume", cameraSnap.MicrophoneVolume);
-                Add("microphoneAgc", cameraSnap.MicrophoneAgc);
-                Add("speakerMuted", cameraSnap.SpeakerMuted);
-                Add("speakerVolume", cameraSnap.SpeakerVolume);
-                Add("twoWayTalk", cameraSnap.TwoWayTalk);
-                Add("statusLight", cameraSnap.StatusLight);
-                Add("statusLightBrightness", cameraSnap.StatusLightBrightness);
-                Add("chimeEnabled", cameraSnap.ChimeEnabled);
-                Add("chimeSound", cameraSnap.ChimeSound);
-                break;
-        }
-
-        if (canonicalState.Device.UnmappedProperties != null)
-        {
-            foreach (var prop in canonicalState.Device.UnmappedProperties)
-            {
-                if (writtenKeys.Contains(prop.Key))
-                {
-                    continue;
-                }
-
-                if (TryWriteUnmappedValue(writer, prop))
-                {
-                    writtenKeys.Add(prop.Key);
-                }
-            }
-        }
-
-        writer.WriteEndObject();
-        writer.Flush();
-
-        var root = JsonElement.Parse(buffer.WrittenSpan, new JsonDocumentOptions { MaxDepth = 65 });
-        var props = new Dictionary<string, JsonElement>(writtenKeys.Count);
-        foreach (var property in root.EnumerateObject())
-        {
-            props[property.Name] = property.Value;
-        }
-
-        return new TypedDeviceSnapshot(
-            logicalDeviceId,
-            activeExternalId,
-            deviceType,
-            availability == DeviceAvailability.Online,
-            props,
-            now);
-    }
-
-    private static bool IsDeclaredChannel(CapabilityAvailabilityDescriptor? descriptor, string key, int number)
-    {
-        var capability = descriptor?.Capabilities.FirstOrDefault(candidate =>
-            candidate.Kind == CapabilityKind.Channel && string.Equals(candidate.Key, key, StringComparison.Ordinal));
-        return capability is not null
-            && DeclaredChannelNumbersHelper.GetDeclaredNumbers(capability)?.Contains(number) == true;
     }
 
     private void LogUndeclaredStateChannels(
@@ -2353,73 +2175,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private static string SerializeChannelWarningDescriptor(CapabilityAvailabilityDescriptor? descriptor) =>
         descriptor is null ? string.Empty : JsonSerializer.Serialize(descriptor,
             Reeve.Contracts.Devices.Canonical.CapabilityDescriptorSerialization.Options);
-
-    private static string ChannelStateKey(int index) => index <= 0 ? StateKey : $"state_l{index + 1}";
-
-    private const string BacklightStateKey = "backlight_mode";
-
-    private static bool TryWriteUnmappedValue(Utf8JsonWriter writer, CanonicalUnmappedProperty prop)
-    {
-        var raw = prop.CurrentValue;
-        if (raw is null)
-        {
-            return false;
-        }
-
-        switch (prop.ValueType)
-        {
-            case UnmappedPropertyValueType.Boolean:
-                if (!bool.TryParse(raw, out var b))
-                {
-                    return false;
-                }
-                writer.WritePropertyName(prop.Key);
-                JsonSerializer.Serialize(writer, b);
-                return true;
-            case UnmappedPropertyValueType.Number:
-                if (!double.TryParse(raw, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var n)
-                    || !double.IsFinite(n))
-                {
-                    return false;
-                }
-                writer.WritePropertyName(prop.Key);
-                JsonSerializer.Serialize(writer, n);
-                return true;
-            case UnmappedPropertyValueType.Json:
-                JsonDocument? doc;
-                try
-                {
-                    doc = JsonDocument.Parse(raw);
-                }
-                catch (JsonException)
-                {
-                    doc = null;
-                }
-
-                writer.WritePropertyName(prop.Key);
-                if (doc is null)
-                {
-                    JsonSerializer.Serialize(writer, raw);
-                }
-                else
-                {
-                    using (doc)
-                    {
-                        doc.RootElement.WriteTo(writer);
-                    }
-                }
-                return true;
-            default:
-                writer.WritePropertyName(prop.Key);
-                JsonSerializer.Serialize(writer, raw);
-                return true;
-        }
-    }
-
-    private static readonly JsonSerializerOptions _snapshotSerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
 
     private async Task<PluginDeviceRuntimeResolution?> ResolveLogicalSourceAsync(
         IPluginDeviceRuntimeService runtimeService,
@@ -2811,339 +2566,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             _ => CanonicalDeviceType.Unknown.ToString()
         };
     }
-
-    internal static CapabilityAvailabilityDescriptor? BuildCapabilityDescriptor(TypedDiscoveredDevice device) =>
-        BuildCapabilityDescriptor(device, droppedOptionMetadata: null);
-
-    internal static CapabilityAvailabilityDescriptor? BuildCapabilityDescriptor(
-        TypedDiscoveredDevice device, ICollection<string>? droppedOptionMetadata)
-    {
-        switch (device)
-        {
-            case DiscoveredLightDevice light:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Light)
-                    .Toggle("light.isOn", light.State.IsControllable);
-                if (light.Brightness != null) b.Number("light.brightness", light.Brightness.IsControllable, light.Brightness.MinValue, light.Brightness.MaxValue, light.Brightness.Step);
-                if (light.ColorTemperature != null) b.Number("light.colorTemperature", light.ColorTemperature.IsControllable, light.ColorTemperature.MinValue, light.ColorTemperature.MaxValue, light.ColorTemperature.Step);
-                if (light.Color != null) b.Color("light.color", light.Color.IsControllable);
-                if (light.Effect != null) b.OpenEnum("light.effect", light.Effect.IsControllable, light.Effect.AllowedValues);
-                if (light.Transition != null) b.Number("light.transition", light.Transition.IsControllable, light.Transition.MinValue, light.Transition.MaxValue, light.Transition.Step);
-                if (light.ColorMode != null) b.OpenEnum("light.colorMode", light.ColorMode.IsControllable, light.ColorMode.AllowedValues);
-                if (light.EffectSpeed != null) b.Number("light.effectSpeed", light.EffectSpeed.IsControllable, light.EffectSpeed.MinValue, light.EffectSpeed.MaxValue, light.EffectSpeed.Step);
-                if (light.MusicMode != null) b.Toggle("light.musicMode", light.MusicMode.IsControllable);
-                if (light.MusicEffect != null) b.OpenEnum("light.musicEffect", light.MusicEffect.IsControllable, light.MusicEffect.AllowedValues);
-                return b.Build();
-            }
-            case DiscoveredSwitchDevice sw:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Switch);
-                if (sw.Channels.Count > 0) b.Channels("switch.channels", sw.Channels.Any(c => c.IsControllable), ChannelDeclarationsFor(sw.Channels));
-                if (sw.Backlight != null) b.Toggle("switch.backlight", sw.Backlight.IsControllable);
-                if (sw.PowerOnBehavior != null) b.Enum("switch.powerOnBehavior", sw.PowerOnBehavior.IsControllable, NarrowedTokens(CanonicalDeviceType.Switch, "switch.powerOnBehavior", sw.PowerOnBehavior));
-                if (sw.ChildLock != null) b.Enum("switch.childLock", sw.ChildLock.IsControllable, NarrowedTokens(CanonicalDeviceType.Switch, "switch.childLock", sw.ChildLock));
-                if (sw.IndicatorMode != null) b.OpenEnum("switch.indicatorMode", sw.IndicatorMode.IsControllable, sw.IndicatorMode.AllowedValues);
-                return b.Build();
-            }
-            case DiscoveredOutletDevice outlet:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Outlet);
-                if (outlet.Channels.Count > 0) b.Channels("outlet.channels", outlet.Channels.Any(c => c.IsControllable), ChannelDeclarationsFor(outlet.Channels));
-                if (outlet.PowerWatts != null) b.Number("outlet.power.power", outlet.PowerWatts.IsControllable, outlet.PowerWatts.MinValue, outlet.PowerWatts.MaxValue, outlet.PowerWatts.Step);
-                if (outlet.EnergyKWh != null) b.Number("outlet.power.energy", outlet.EnergyKWh.IsControllable, outlet.EnergyKWh.MinValue, outlet.EnergyKWh.MaxValue, outlet.EnergyKWh.Step);
-                if (outlet.VoltageVolts != null) b.Number("outlet.power.voltage", outlet.VoltageVolts.IsControllable, outlet.VoltageVolts.MinValue, outlet.VoltageVolts.MaxValue, outlet.VoltageVolts.Step);
-                if (outlet.CurrentAmperes != null) b.Number("outlet.power.current", outlet.CurrentAmperes.IsControllable, outlet.CurrentAmperes.MinValue, outlet.CurrentAmperes.MaxValue, outlet.CurrentAmperes.Step);
-                if (outlet.Backlight != null) b.Toggle("outlet.backlight", outlet.Backlight.IsControllable);
-                if (outlet.PowerOnBehavior != null) b.Enum("outlet.powerOnBehavior", outlet.PowerOnBehavior.IsControllable, NarrowedTokens(CanonicalDeviceType.Outlet, "outlet.powerOnBehavior", outlet.PowerOnBehavior));
-                if (outlet.ChildLock != null) b.Enum("outlet.childLock", outlet.ChildLock.IsControllable, NarrowedTokens(CanonicalDeviceType.Outlet, "outlet.childLock", outlet.ChildLock));
-                if (outlet.IndicatorMode != null) b.OpenEnum("outlet.indicatorMode", outlet.IndicatorMode.IsControllable, outlet.IndicatorMode.AllowedValues);
-                return b.Build();
-            }
-            case DiscoveredSensorDevice sensor:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Sensor);
-                if (sensor.Temperature != null) b.Number("sensor.temperature", sensor.Temperature.IsControllable, sensor.Temperature.MinValue, sensor.Temperature.MaxValue, sensor.Temperature.Step);
-                if (sensor.Humidity != null) b.Number("sensor.humidity", sensor.Humidity.IsControllable, sensor.Humidity.MinValue, sensor.Humidity.MaxValue, sensor.Humidity.Step);
-                if (sensor.Illuminance != null) b.Number("sensor.illuminance", sensor.Illuminance.IsControllable, sensor.Illuminance.MinValue, sensor.Illuminance.MaxValue, sensor.Illuminance.Step);
-                if (sensor.MotionDetected != null) b.Toggle("sensor.motionDetected", sensor.MotionDetected.IsControllable);
-                if (sensor.BatteryLow != null) b.Toggle("sensor.batteryLow", sensor.BatteryLow.IsControllable);
-                if (sensor.BatteryLevel != null) b.Number("sensor.batteryLevel", sensor.BatteryLevel.IsControllable, sensor.BatteryLevel.MinValue, sensor.BatteryLevel.MaxValue, sensor.BatteryLevel.Step);
-                if (sensor.ContactOpen != null) b.Toggle("sensor.contactOpen", sensor.ContactOpen.IsControllable);
-                if (sensor.Co2 != null) b.Number("sensor.co2", sensor.Co2.IsControllable, sensor.Co2.MinValue, sensor.Co2.MaxValue, sensor.Co2.Step);
-                if (sensor.Voc != null) b.Number("sensor.voc", sensor.Voc.IsControllable, sensor.Voc.MinValue, sensor.Voc.MaxValue, sensor.Voc.Step);
-                if (sensor.Pm1 != null) b.Number("sensor.pm1", sensor.Pm1.IsControllable, sensor.Pm1.MinValue, sensor.Pm1.MaxValue, sensor.Pm1.Step);
-                if (sensor.Pm25 != null) b.Number("sensor.pm25", sensor.Pm25.IsControllable, sensor.Pm25.MinValue, sensor.Pm25.MaxValue, sensor.Pm25.Step);
-                if (sensor.Pm10 != null) b.Number("sensor.pm10", sensor.Pm10.IsControllable, sensor.Pm10.MinValue, sensor.Pm10.MaxValue, sensor.Pm10.Step);
-                if (sensor.Formaldehyde != null) b.Number("sensor.formaldehyde", sensor.Formaldehyde.IsControllable, sensor.Formaldehyde.MinValue, sensor.Formaldehyde.MaxValue, sensor.Formaldehyde.Step);
-                if (sensor.AirQualityIndex != null) b.Number("sensor.airQualityIndex", sensor.AirQualityIndex.IsControllable, sensor.AirQualityIndex.MinValue, sensor.AirQualityIndex.MaxValue, sensor.AirQualityIndex.Step);
-                if (sensor.SoilMoisture != null) b.Number("sensor.soilMoisture", sensor.SoilMoisture.IsControllable, sensor.SoilMoisture.MinValue, sensor.SoilMoisture.MaxValue, sensor.SoilMoisture.Step);
-                if (sensor.Noise != null) b.Number("sensor.noise", sensor.Noise.IsControllable, sensor.Noise.MinValue, sensor.Noise.MaxValue, sensor.Noise.Step);
-                if (sensor.UvIndex != null) b.Number("sensor.uvIndex", sensor.UvIndex.IsControllable, sensor.UvIndex.MinValue, sensor.UvIndex.MaxValue, sensor.UvIndex.Step);
-                if (sensor.Power != null) b.Number("sensor.power", sensor.Power.IsControllable, sensor.Power.MinValue, sensor.Power.MaxValue, sensor.Power.Step);
-                if (sensor.Energy != null) b.Number("sensor.energy", sensor.Energy.IsControllable, sensor.Energy.MinValue, sensor.Energy.MaxValue, sensor.Energy.Step);
-                if (sensor.Voltage != null) b.Number("sensor.voltage", sensor.Voltage.IsControllable, sensor.Voltage.MinValue, sensor.Voltage.MaxValue, sensor.Voltage.Step);
-                if (sensor.Current != null) b.Number("sensor.current", sensor.Current.IsControllable, sensor.Current.MinValue, sensor.Current.MaxValue, sensor.Current.Step);
-                if (sensor.OccupancyDetected != null) b.Toggle("sensor.occupancyDetected", sensor.OccupancyDetected.IsControllable);
-                if (sensor.PresenceDetected != null) b.Toggle("sensor.presenceDetected", sensor.PresenceDetected.IsControllable);
-                if (sensor.LeakDetected != null) b.Toggle("sensor.leakDetected", sensor.LeakDetected.IsControllable);
-                if (sensor.VibrationDetected != null) b.Toggle("sensor.vibrationDetected", sensor.VibrationDetected.IsControllable);
-                if (sensor.TamperDetected != null) b.Toggle("sensor.tamperDetected", sensor.TamperDetected.IsControllable);
-                if (sensor.GasDetected != null) b.Toggle("sensor.gasDetected", sensor.GasDetected.IsControllable);
-                if (sensor.Pressure != null) b.Number("sensor.pressure", sensor.Pressure.IsControllable, sensor.Pressure.MinValue, sensor.Pressure.MaxValue, sensor.Pressure.Step);
-                if (sensor.LinkQuality != null) b.Number("sensor.linkQuality", sensor.LinkQuality.IsControllable, sensor.LinkQuality.MinValue, sensor.LinkQuality.MaxValue, sensor.LinkQuality.Step);
-                if (sensor.Flow != null) b.Number("sensor.flow", sensor.Flow.IsControllable, sensor.Flow.MinValue, sensor.Flow.MaxValue, sensor.Flow.Step);
-                if (sensor.CarbonMonoxide != null) b.Number("sensor.carbonMonoxide", sensor.CarbonMonoxide.IsControllable, sensor.CarbonMonoxide.MinValue, sensor.CarbonMonoxide.MaxValue, sensor.CarbonMonoxide.Step);
-                if (sensor.NitrogenDioxide != null) b.Number("sensor.nitrogenDioxide", sensor.NitrogenDioxide.IsControllable, sensor.NitrogenDioxide.MinValue, sensor.NitrogenDioxide.MaxValue, sensor.NitrogenDioxide.Step);
-                if (sensor.Ozone != null) b.Number("sensor.ozone", sensor.Ozone.IsControllable, sensor.Ozone.MinValue, sensor.Ozone.MaxValue, sensor.Ozone.Step);
-                if (sensor.Radon != null) b.Number("sensor.radon", sensor.Radon.IsControllable, sensor.Radon.MinValue, sensor.Radon.MaxValue, sensor.Radon.Step);
-                return b.Build();
-            }
-            case DiscoveredClimateDevice climate:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Climate);
-                if (climate.CurrentTemperature != null) b.Number("climate.currentTemperature", climate.CurrentTemperature.IsControllable, climate.CurrentTemperature.MinValue, climate.CurrentTemperature.MaxValue, climate.CurrentTemperature.Step);
-                if (climate.TargetTemperature != null) b.Number("climate.targetTemperature", climate.TargetTemperature.IsControllable, climate.TargetTemperature.MinValue, climate.TargetTemperature.MaxValue, climate.TargetTemperature.Step);
-                if (climate.Mode != null) b.Enum("climate.mode", climate.Mode.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.mode", climate.Mode));
-                if (climate.RunningState != null) b.Enum("climate.runningState", climate.RunningState.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.runningState", climate.RunningState));
-                if (climate.LocalTemperatureCalibration != null) b.Number("climate.localTemperatureCalibration", climate.LocalTemperatureCalibration.IsControllable, climate.LocalTemperatureCalibration.MinValue, climate.LocalTemperatureCalibration.MaxValue, climate.LocalTemperatureCalibration.Step);
-                if (climate.Preset != null) b.Enum("climate.preset", climate.Preset.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.preset", climate.Preset));
-                if (climate.Position != null) b.Number("climate.position", climate.Position.IsControllable, climate.Position.MinValue, climate.Position.MaxValue, climate.Position.Step);
-                if (climate.BatteryLow != null) b.Toggle("climate.batteryLow", climate.BatteryLow.IsControllable);
-                if (climate.BatteryLevel != null) b.Number("climate.batteryLevel", climate.BatteryLevel.IsControllable, climate.BatteryLevel.MinValue, climate.BatteryLevel.MaxValue, climate.BatteryLevel.Step);
-                if (climate.WorkdaysSchedule != null) b.Text("climate.workdaysSchedule", climate.WorkdaysSchedule.IsControllable);
-                if (climate.HolidaysSchedule != null) b.Text("climate.holidaysSchedule", climate.HolidaysSchedule.IsControllable);
-                if (climate.ChildLock != null) b.Enum("climate.childLock", climate.ChildLock.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.childLock", climate.ChildLock));
-                if (climate.AwayMode != null) b.Enum("climate.awayMode", climate.AwayMode.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.awayMode", climate.AwayMode));
-                if (climate.AutoLock != null) b.Enum("climate.autoLock", climate.AutoLock.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.autoLock", climate.AutoLock));
-                if (climate.WindowDetection != null) b.Enum("climate.windowDetection", climate.WindowDetection.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.windowDetection", climate.WindowDetection));
-                if (climate.EcoTemperature != null) b.Number("climate.ecoTemperature", climate.EcoTemperature.IsControllable, climate.EcoTemperature.MinValue, climate.EcoTemperature.MaxValue, climate.EcoTemperature.Step);
-                if (climate.ComfortTemperature != null) b.Number("climate.comfortTemperature", climate.ComfortTemperature.IsControllable, climate.ComfortTemperature.MinValue, climate.ComfortTemperature.MaxValue, climate.ComfortTemperature.Step);
-                if (climate.AwayPresetTemperature != null) b.Number("climate.awayPresetTemperature", climate.AwayPresetTemperature.IsControllable, climate.AwayPresetTemperature.MinValue, climate.AwayPresetTemperature.MaxValue, climate.AwayPresetTemperature.Step);
-                if (climate.BoostTime != null) b.Number("climate.boostTime", climate.BoostTime.IsControllable, climate.BoostTime.MinValue, climate.BoostTime.MaxValue, climate.BoostTime.Step);
-                if (climate.AwayPresetDays != null) b.Number("climate.awayPresetDays", climate.AwayPresetDays.IsControllable, climate.AwayPresetDays.MinValue, climate.AwayPresetDays.MaxValue, climate.AwayPresetDays.Step);
-                if (climate.Week != null) b.Enum("climate.week", climate.Week.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.week", climate.Week));
-                if (climate.HeatingSetpoint != null) b.Number("climate.heatingSetpoint", climate.HeatingSetpoint.IsControllable, climate.HeatingSetpoint.MinValue, climate.HeatingSetpoint.MaxValue, climate.HeatingSetpoint.Step);
-                if (climate.CoolingSetpoint != null) b.Number("climate.coolingSetpoint", climate.CoolingSetpoint.IsControllable, climate.CoolingSetpoint.MinValue, climate.CoolingSetpoint.MaxValue, climate.CoolingSetpoint.Step);
-                if (climate.CurrentHumidity != null) b.Number("climate.currentHumidity", climate.CurrentHumidity.IsControllable, climate.CurrentHumidity.MinValue, climate.CurrentHumidity.MaxValue, climate.CurrentHumidity.Step);
-                if (climate.TargetHumidity != null) b.Number("climate.targetHumidity", climate.TargetHumidity.IsControllable, climate.TargetHumidity.MinValue, climate.TargetHumidity.MaxValue, climate.TargetHumidity.Step);
-                if (climate.FanMode != null) b.Enum("climate.fanMode", climate.FanMode.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.fanMode", climate.FanMode));
-                if (climate.SwingMode != null) b.Enum("climate.swingMode", climate.SwingMode.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.swingMode", climate.SwingMode));
-                if (climate.SwingHorizontalMode != null) b.Enum("climate.swingHorizontalMode", climate.SwingHorizontalMode.IsControllable, NarrowedTokens(CanonicalDeviceType.Climate, "climate.swingHorizontalMode", climate.SwingHorizontalMode));
-                return b.Build();
-            }
-            case DiscoveredCoverDevice cover:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Cover)
-                    .Number("cover.position", cover.Position.IsControllable, cover.Position.MinValue, cover.Position.MaxValue, cover.Position.Step);
-                if (cover.StateControl != null) b.Enum("cover.state", cover.StateControl.IsControllable, NarrowedTokens(CanonicalDeviceType.Cover, "cover.state", cover.StateControl));
-                if (cover.Moving != null) b.Toggle("cover.moving", cover.Moving.IsControllable);
-                if (cover.TiltAngle != null) b.Number("cover.tiltAngle", cover.TiltAngle.IsControllable, cover.TiltAngle.MinValue, cover.TiltAngle.MaxValue, cover.TiltAngle.Step);
-                if (cover.BatteryLow != null) b.Toggle("cover.batteryLow", cover.BatteryLow.IsControllable);
-                if (cover.TiltPercent != null) b.Number("cover.tiltPercent", cover.TiltPercent.IsControllable, cover.TiltPercent.MinValue, cover.TiltPercent.MaxValue, cover.TiltPercent.Step);
-                if (cover.DeviceClass != null) b.Enum("cover.deviceClass", false , NarrowedTokens(CanonicalDeviceType.Cover, "cover.deviceClass", cover.DeviceClass));
-                return b.Build();
-            }
-            case DiscoveredLockDevice lockDev:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Lock)
-                    .Enum("lock.lockState", lockDev.LockState.IsControllable, NarrowedTokens(CanonicalDeviceType.Lock, "lock.lockState", lockDev.LockState));
-                if (lockDev.BatteryLevel != null) b.Number("lock.batteryLevel", lockDev.BatteryLevel.IsControllable, lockDev.BatteryLevel.MinValue, lockDev.BatteryLevel.MaxValue, lockDev.BatteryLevel.Step);
-                if (lockDev.BatteryLow != null) b.Toggle("lock.batteryLow", lockDev.BatteryLow.IsControllable);
-                if (lockDev.DoorState != null) b.Enum("lock.doorState", false , NarrowedTokens(CanonicalDeviceType.Lock, "lock.doorState", lockDev.DoorState));
-                if (lockDev.ChangedBy != null) b.Text("lock.changedBy", false );
-                return b.Build();
-            }
-            case DiscoveredFanDevice fan:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Fan)
-                    .Toggle("fan.isOn", fan.State.IsControllable);
-                if (fan.FanMode is { } fanMode)
-                    b.Enum("fan.fanMode", fanMode.IsControllable, NarrowedTokens(CanonicalDeviceType.Fan, "fan.fanMode", fanMode));
-                if (fan.Oscillating != null) b.Toggle("fan.oscillating", fan.Oscillating.IsControllable);
-                if (fan.BatteryLow != null) b.Toggle("fan.batteryLow", fan.BatteryLow.IsControllable);
-                if (fan.SpeedPercent != null) b.Number("fan.percent", fan.SpeedPercent.IsControllable, fan.SpeedPercent.MinValue, fan.SpeedPercent.MaxValue, fan.SpeedPercent.Step);
-                if (fan.PresetMode != null) b.OpenEnum("fan.presetMode", fan.PresetMode.IsControllable, fan.PresetMode.AllowedValues);
-                if (fan.Direction != null) b.Enum("fan.direction", fan.Direction.IsControllable, NarrowedTokens(CanonicalDeviceType.Fan, "fan.direction", fan.Direction));
-                return b.Build();
-            }
-            case DiscoveredSmokeCoDetectorDevice detector:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.SmokeCoDetector);
-                if (detector.Smoke != null) b.Toggle("smokecodetector.smokeDetected", detector.Smoke.IsControllable);
-                if (detector.CarbonMonoxide != null) b.Toggle("smokecodetector.coDetected", detector.CarbonMonoxide.IsControllable);
-                if (detector.CoPpm != null) b.Number("smokecodetector.coPpm", detector.CoPpm.IsControllable, detector.CoPpm.MinValue, detector.CoPpm.MaxValue, detector.CoPpm.Step);
-                if (detector.TestMode != null) b.Toggle("smokecodetector.testMode", detector.TestMode.IsControllable);
-                if (detector.BatteryLevel != null) b.Number("smokecodetector.batteryLevel", detector.BatteryLevel.IsControllable, detector.BatteryLevel.MinValue, detector.BatteryLevel.MaxValue, detector.BatteryLevel.Step);
-                if (detector.BatteryLow != null) b.Toggle("smokecodetector.batteryLow", detector.BatteryLow.IsControllable);
-                if (detector.EndOfLife != null) b.Toggle("smokecodetector.endOfLife", detector.EndOfLife.IsControllable);
-                if (detector.FaultDetected != null) b.Toggle("smokecodetector.faultDetected", detector.FaultDetected.IsControllable);
-                if (detector.Muted != null) b.Toggle("smokecodetector.muted", detector.Muted.IsControllable);
-                if (detector.Sensitivity != null) b.Enum("smokecodetector.sensitivity", detector.Sensitivity.IsControllable, NarrowedTokens(CanonicalDeviceType.SmokeCoDetector, "smokecodetector.sensitivity", detector.Sensitivity));
-                if (detector.AlarmState != null) b.Enum("smokecodetector.alarmState", detector.AlarmState.IsControllable, NarrowedTokens(CanonicalDeviceType.SmokeCoDetector, "smokecodetector.alarmState", detector.AlarmState));
-                return b.Build();
-            }
-            case DiscoveredGasDetectorDevice gas:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.GasDetector);
-                if (gas.GasDetected != null) b.Toggle("gasdetector.gasDetected", gas.GasDetected.IsControllable);
-                if (gas.GasConcentration != null) b.Number("gasdetector.gasConcentration", gas.GasConcentration.IsControllable, gas.GasConcentration.MinValue, gas.GasConcentration.MaxValue, gas.GasConcentration.Step);
-                if (gas.TestMode != null) b.Toggle("gasdetector.testMode", gas.TestMode.IsControllable);
-                if (gas.BatteryLevel != null) b.Number("gasdetector.batteryLevel", gas.BatteryLevel.IsControllable, gas.BatteryLevel.MinValue, gas.BatteryLevel.MaxValue, gas.BatteryLevel.Step);
-                if (gas.BatteryLow != null) b.Toggle("gasdetector.batteryLow", gas.BatteryLow.IsControllable);
-                if (gas.EndOfLife != null) b.Toggle("gasdetector.endOfLife", gas.EndOfLife.IsControllable);
-                if (gas.FaultDetected != null) b.Toggle("gasdetector.faultDetected", gas.FaultDetected.IsControllable);
-                if (gas.Muted != null) b.Toggle("gasdetector.muted", gas.Muted.IsControllable);
-                if (gas.Sensitivity != null) b.Enum("gasdetector.sensitivity", gas.Sensitivity.IsControllable, NarrowedTokens(CanonicalDeviceType.GasDetector, "gasdetector.sensitivity", gas.Sensitivity));
-                if (gas.AlarmState != null) b.Enum("gasdetector.alarmState", gas.AlarmState.IsControllable, NarrowedTokens(CanonicalDeviceType.GasDetector, "gasdetector.alarmState", gas.AlarmState));
-                return b.Build();
-            }
-            case DiscoveredValveDevice valve:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Valve)
-                    .Toggle("valve.isOpen", valve.IsOpen.IsControllable);
-                if (valve.State != null) b.Enum("valve.state", valve.State.IsControllable, NarrowedTokens(CanonicalDeviceType.Valve, "valve.state", valve.State));
-                if (valve.Position != null) b.Number("valve.position", valve.Position.IsControllable, valve.Position.MinValue, valve.Position.MaxValue, valve.Position.Step);
-                if (valve.BatteryLow != null) b.Toggle("valve.batteryLow", valve.BatteryLow.IsControllable);
-                return b.Build();
-            }
-            case DiscoveredSirenDevice siren:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Siren)
-                    .Toggle("siren.isOn", siren.IsOn.IsControllable);
-                if (siren.Tone != null) b.OpenEnum("siren.tone", siren.Tone.IsControllable, siren.Tone.AllowedValues);
-                if (siren.Volume != null) b.Number("siren.volume", siren.Volume.IsControllable, siren.Volume.MinValue, siren.Volume.MaxValue, siren.Volume.Step);
-                if (siren.Duration != null) b.Number("siren.duration", siren.Duration.IsControllable, siren.Duration.MinValue, siren.Duration.MaxValue, siren.Duration.Step);
-                if (siren.Strobe != null) b.Toggle("siren.strobe", siren.Strobe.IsControllable);
-                return b.Build();
-            }
-            case DiscoveredHumidifierDevice humidifier:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Humidifier)
-                    .Toggle("humidifier.isOn", humidifier.IsOn.IsControllable);
-                if (humidifier.CurrentHumidity != null) b.Number("humidifier.currentHumidity", humidifier.CurrentHumidity.IsControllable, humidifier.CurrentHumidity.MinValue, humidifier.CurrentHumidity.MaxValue, humidifier.CurrentHumidity.Step);
-                if (humidifier.TargetHumidity != null) b.Number("humidifier.targetHumidity", humidifier.TargetHumidity.IsControllable, humidifier.TargetHumidity.MinValue, humidifier.TargetHumidity.MaxValue, humidifier.TargetHumidity.Step);
-                if (humidifier.Mode != null) b.OpenEnum("humidifier.mode", humidifier.Mode.IsControllable, humidifier.Mode.AllowedValues);
-                if (humidifier.DeviceClass != null) b.Enum("humidifier.deviceClass", false, NarrowedTokens(CanonicalDeviceType.Humidifier, "humidifier.deviceClass", humidifier.DeviceClass));
-                if (humidifier.BatteryLow != null) b.Toggle("humidifier.batteryLow", humidifier.BatteryLow.IsControllable);
-                return b.Build();
-            }
-            case DiscoveredWaterHeaterDevice waterHeater:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.WaterHeater)
-                    .Toggle("waterheater.isOn", waterHeater.IsOn.IsControllable);
-                if (waterHeater.CurrentTemperature != null) b.Number("waterheater.currentTemperature", waterHeater.CurrentTemperature.IsControllable, waterHeater.CurrentTemperature.MinValue, waterHeater.CurrentTemperature.MaxValue, waterHeater.CurrentTemperature.Step);
-                if (waterHeater.TargetTemperature != null) b.Number("waterheater.targetTemperature", waterHeater.TargetTemperature.IsControllable, waterHeater.TargetTemperature.MinValue, waterHeater.TargetTemperature.MaxValue, waterHeater.TargetTemperature.Step);
-                if (waterHeater.Mode != null) b.OpenEnum("waterheater.mode", waterHeater.Mode.IsControllable, waterHeater.Mode.AllowedValues);
-                if (waterHeater.AwayMode != null) b.Toggle("waterheater.awayMode", waterHeater.AwayMode.IsControllable);
-                return b.Build();
-            }
-            case DiscoveredVacuumDevice vacuum:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Vacuum);
-                if (vacuum.Activity != null) b.Enum("vacuum.activity", false , NarrowedTokens(CanonicalDeviceType.Vacuum, "vacuum.activity", vacuum.Activity));
-                if (vacuum.Command != null) b.Enum("vacuum.command", vacuum.Command.IsControllable, NarrowedTokens(CanonicalDeviceType.Vacuum, "vacuum.command", vacuum.Command));
-                if (vacuum.FanSpeed != null) b.OpenEnum("vacuum.fanSpeed", vacuum.FanSpeed.IsControllable, vacuum.FanSpeed.AllowedValues, vacuum.FanSpeed.Options);
-                if (vacuum.BatteryLevel != null) b.Number("vacuum.batteryLevel", vacuum.BatteryLevel.IsControllable, vacuum.BatteryLevel.MinValue, vacuum.BatteryLevel.MaxValue, vacuum.BatteryLevel.Step);
-                if (vacuum.SelectedAreas != null) b.TokenSet("vacuum.selectedAreas", vacuum.SelectedAreas.IsControllable, vacuum.SelectedAreas.AllowedValues, vacuum.SelectedAreas.Options);
-                if (vacuum.CurrentArea != null) b.OpenEnum("vacuum.currentArea", false, vacuum.CurrentArea.AllowedValues, vacuum.CurrentArea.Options);
-                foreach (var drop in b.DroppedOptionMetadata) droppedOptionMetadata?.Add(drop);
-                return b.Build();
-            }
-            case DiscoveredMediaPlayerDevice media:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.MediaPlayer);
-                if (media.State != null) b.Enum("mediaplayer.state", media.State.IsControllable, NarrowedTokens(CanonicalDeviceType.MediaPlayer, "mediaplayer.state", media.State));
-                if (media.Volume != null) b.Number("mediaplayer.volume", media.Volume.IsControllable, media.Volume.MinValue, media.Volume.MaxValue, media.Volume.Step);
-                if (media.IsMuted != null) b.Toggle("mediaplayer.isMuted", media.IsMuted.IsControllable);
-                if (media.Source != null) b.OpenEnum("mediaplayer.source", media.Source.IsControllable, media.Source.AllowedValues);
-                if (media.SoundMode != null) b.OpenEnum("mediaplayer.soundMode", media.SoundMode.IsControllable, media.SoundMode.AllowedValues);
-                if (media.MediaTitle != null) b.Text("mediaplayer.mediaTitle", media.MediaTitle.IsControllable);
-                if (media.MediaArtist != null) b.Text("mediaplayer.mediaArtist", media.MediaArtist.IsControllable);
-                if (media.Command != null) b.Enum("mediaplayer.command", media.Command.IsControllable, NarrowedTokens(CanonicalDeviceType.MediaPlayer, "mediaplayer.command", media.Command));
-                if (media.Position != null) b.Number("mediaplayer.position", media.Position.IsControllable, media.Position.MinValue, media.Position.MaxValue, media.Position.Step);
-                if (media.Duration != null) b.Number("mediaplayer.duration", false, media.Duration.MinValue, media.Duration.MaxValue, media.Duration.Step);
-                return b.Build();
-            }
-            case DiscoveredAlarmControlPanelDevice alarmPanel:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.AlarmControlPanel)
-                    .Enum("alarmcontrolpanel.state", alarmPanel.State.IsControllable, NarrowedTokens(CanonicalDeviceType.AlarmControlPanel, "alarmcontrolpanel.state", alarmPanel.State));
-                if (alarmPanel.BatteryLow != null) b.Toggle("alarmcontrolpanel.batteryLow", alarmPanel.BatteryLow.IsControllable);
-                return b.Build();
-            }
-            case DiscoveredSceneControllerDevice sceneController:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.SceneController);
-                if (sceneController.BatteryLevel != null) b.Number("scenecontroller.batteryLevel", sceneController.BatteryLevel.IsControllable, sceneController.BatteryLevel.MinValue, sceneController.BatteryLevel.MaxValue, sceneController.BatteryLevel.Step);
-                if (sceneController.BatteryLow != null) b.Toggle("scenecontroller.batteryLow", sceneController.BatteryLow.IsControllable);
-                if (sceneController.Channels is { Count: > 0 }) b.Channels("scenecontroller.channels", false , ChannelDeclarationsFor(sceneController.Channels));
-                return b.Build();
-            }
-            case DiscoveredCameraDevice camera:
-            {
-                var b = CanonicalAvailability.For(CanonicalDeviceType.Camera);
-                if (camera.StreamState != null) b.Enum("camera.streamState", camera.StreamState.IsControllable, NarrowedTokens(CanonicalDeviceType.Camera, "camera.streamState", camera.StreamState));
-                if (camera.Motion != null) b.Toggle("camera.motion", camera.Motion.IsControllable);
-                if (camera.MotionDetection != null) b.Toggle("camera.motionDetection", camera.MotionDetection.IsControllable);
-                if (camera.MotionSensitivity != null) b.Number("camera.motionSensitivity", camera.MotionSensitivity.IsControllable, camera.MotionSensitivity.MinValue, camera.MotionSensitivity.MaxValue, camera.MotionSensitivity.Step);
-                if (camera.PrivacyShutter != null) b.Toggle("camera.privacyShutter", camera.PrivacyShutter.IsControllable);
-                if (camera.LivestreamPrivacy != null) b.Toggle("camera.livestreamPrivacy", camera.LivestreamPrivacy.IsControllable);
-                if (camera.RecordingPrivacy != null) b.Toggle("camera.recordingPrivacy", camera.RecordingPrivacy.IsControllable);
-                if (camera.Recording != null) b.Toggle("camera.recording", camera.Recording.IsControllable);
-                if (camera.SnapshotRecording != null) b.Toggle("camera.snapshotRecording", camera.SnapshotRecording.IsControllable);
-                if (camera.NightVision != null) b.Enum("camera.nightVision", camera.NightVision.IsControllable, NarrowedTokens(CanonicalDeviceType.Camera, "camera.nightVision", camera.NightVision));
-                if (camera.NightVisionIllumination != null) b.Enum("camera.nightVisionIllumination", camera.NightVisionIllumination.IsControllable, NarrowedTokens(CanonicalDeviceType.Camera, "camera.nightVisionIllumination", camera.NightVisionIllumination));
-                if (camera.HdrMode != null) b.Toggle("camera.hdrMode", camera.HdrMode.IsControllable);
-                if (camera.ImageFlipHorizontal != null) b.Toggle("camera.imageFlipHorizontal", camera.ImageFlipHorizontal.IsControllable);
-                if (camera.ImageFlipVertical != null) b.Toggle("camera.imageFlipVertical", camera.ImageFlipVertical.IsControllable);
-                if (camera.ImageRotation != null) b.Number("camera.imageRotation", camera.ImageRotation.IsControllable, camera.ImageRotation.MinValue, camera.ImageRotation.MaxValue, camera.ImageRotation.Step);
-                if (camera.FrameRate != null) b.Number("camera.frameRate", camera.FrameRate.IsControllable, camera.FrameRate.MinValue, camera.FrameRate.MaxValue, camera.FrameRate.Step);
-                if (camera.Pan != null) b.Number("camera.pan", camera.Pan.IsControllable, camera.Pan.MinValue, camera.Pan.MaxValue, camera.Pan.Step);
-                if (camera.Tilt != null) b.Number("camera.tilt", camera.Tilt.IsControllable, camera.Tilt.MinValue, camera.Tilt.MaxValue, camera.Tilt.Step);
-                if (camera.Zoom != null) b.Number("camera.zoom", camera.Zoom.IsControllable, camera.Zoom.MinValue, camera.Zoom.MaxValue, camera.Zoom.Step);
-                if (camera.PtzPreset != null) b.OpenEnum("camera.ptzPreset", camera.PtzPreset.IsControllable, camera.PtzPreset.AllowedValues);
-                if (camera.PtzMoving != null) b.Toggle("camera.ptzMoving", camera.PtzMoving.IsControllable);
-                if (camera.MicrophoneMuted != null) b.Toggle("camera.microphoneMuted", camera.MicrophoneMuted.IsControllable);
-                if (camera.MicrophoneVolume != null) b.Number("camera.microphoneVolume", camera.MicrophoneVolume.IsControllable, camera.MicrophoneVolume.MinValue, camera.MicrophoneVolume.MaxValue, camera.MicrophoneVolume.Step);
-                if (camera.MicrophoneAgc != null) b.Toggle("camera.microphoneAgc", camera.MicrophoneAgc.IsControllable);
-                if (camera.SpeakerMuted != null) b.Toggle("camera.speakerMuted", camera.SpeakerMuted.IsControllable);
-                if (camera.SpeakerVolume != null) b.Number("camera.speakerVolume", camera.SpeakerVolume.IsControllable, camera.SpeakerVolume.MinValue, camera.SpeakerVolume.MaxValue, camera.SpeakerVolume.Step);
-                if (camera.TwoWayTalk != null) b.Enum("camera.twoWayTalk", camera.TwoWayTalk.IsControllable, NarrowedTokens(CanonicalDeviceType.Camera, "camera.twoWayTalk", camera.TwoWayTalk));
-                if (camera.StatusLight != null) b.Toggle("camera.statusLight", camera.StatusLight.IsControllable);
-                if (camera.StatusLightBrightness != null) b.Enum("camera.statusLightBrightness", camera.StatusLightBrightness.IsControllable, NarrowedTokens(CanonicalDeviceType.Camera, "camera.statusLightBrightness", camera.StatusLightBrightness));
-                if (camera.ChimeEnabled != null) b.Toggle("camera.chimeEnabled", camera.ChimeEnabled.IsControllable);
-                if (camera.ChimeSound != null) b.OpenEnum("camera.chimeSound", camera.ChimeSound.IsControllable, camera.ChimeSound.AllowedValues);
-                return b.Build();
-            }
-
-            default:
-                return null;
-        }
-    }
-
-    private static IReadOnlyList<string> CanonicalTokens(CanonicalDeviceType deviceType, string key)
-    {
-        var entry = CanonicalCapabilityCatalog.All[deviceType].First(d => d.Key == key);
-        return entry.AllowedTokens
-            ?? throw new InvalidOperationException(
-                $"Catalog Enum capability '{key}' ({deviceType}) has no token set — the catalog is malformed.");
-    }
-
-    private static IReadOnlyList<string> NarrowedTokens(
-        CanonicalDeviceType deviceType, string key, DiscoveredEnumFeature feature)
-    {
-        var canonical = CanonicalTokens(deviceType, key);
-
-        var reported = new HashSet<string>(feature.AllowedValues, StringComparer.Ordinal);
-        var narrowed = canonical.Where(reported.Contains).ToArray();
-        return narrowed.Length > 0 ? narrowed : canonical;
-    }
-
-    private static IEnumerable<ChannelDeclaration> ChannelDeclarationsFor(IReadOnlyCollection<DiscoveredSwitchChannel> channels) =>
-        channels.Select(c => new ChannelDeclaration(c.Index, c.SourceId, c.Name, c.IsControllable));
-
-    private static IEnumerable<ChannelDeclaration> ChannelDeclarationsFor(IReadOnlyCollection<DiscoveredSceneControllerChannel> channels) =>
-        channels.Select(c => new ChannelDeclaration(c.Index, c.SourceId, c.Name, Controllable: false));
 
     private static readonly JsonSerializerOptions _metadataSerializerOptions = new(JsonSerializerDefaults.Web)
     {

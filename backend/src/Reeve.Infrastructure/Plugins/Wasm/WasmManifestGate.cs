@@ -21,7 +21,7 @@ internal static partial class WasmManifestGate
         if (manifest.LoaderKind != PluginLoaderKind.Wasm)
             return WasmGateResult.Decline("not_a_wasm_manifest", judgesArtifact: true);
 
-        if (PluginRepositoryService.IsReservedPluginTypeId(manifest.PluginTypeId))
+        if (PluginReleaseManifest.IsReservedPluginTypeId(manifest.PluginTypeId))
         {
             logger.LogError(
                 "WASM registration REFUSED for the install in '{Directory}': pluginTypeId '{PluginTypeId}' is a "

@@ -428,7 +428,7 @@ internal sealed partial class ExternalPoolSessions(
         string? reason;
         lock (gate)
         {
-            replica = slot.Phase == Phase.Live ? slot.Replica : null;
+            replica = slot.Phase == Phase.Live ? replicas.Find(new PoolReplicaId(slot.ReplicaId)) : null;
             reason = slot.CloseReason;
         }
 

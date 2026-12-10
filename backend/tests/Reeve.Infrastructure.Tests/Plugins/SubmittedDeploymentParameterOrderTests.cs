@@ -12,7 +12,7 @@ public sealed class SubmittedDeploymentParameterOrderTests
     {
         var submitted = new Dictionary<string, string?> { ["port"] = "5540", ["host"] = "a", ["token"] = null };
 
-        var canonical = PluginRepositoryService.CanonicalDeploymentParameters(submitted);
+        var canonical = WorkloadDeploymentParameters.CanonicalDeploymentParameters(submitted);
 
         canonical!.Keys.Should().Equal("host", "port", "token");
     }
@@ -20,9 +20,9 @@ public sealed class SubmittedDeploymentParameterOrderTests
     [Fact]
     public void The_same_parameters_submitted_in_another_order_are_handed_over_the_same_way()
     {
-        var first = PluginRepositoryService.CanonicalDeploymentParameters(
+        var first = WorkloadDeploymentParameters.CanonicalDeploymentParameters(
             new Dictionary<string, string?> { ["port"] = "5540", ["host"] = "a" });
-        var second = PluginRepositoryService.CanonicalDeploymentParameters(
+        var second = WorkloadDeploymentParameters.CanonicalDeploymentParameters(
             new Dictionary<string, string?> { ["host"] = "a", ["port"] = "5540" });
 
         second.Should().Equal(first);
@@ -32,7 +32,7 @@ public sealed class SubmittedDeploymentParameterOrderTests
     [InlineData(true)]
     [InlineData(false)]
     public void No_parameters_submitted_is_no_parameters_carried(bool empty)
-        => PluginRepositoryService
+        => WorkloadDeploymentParameters
             .CanonicalDeploymentParameters(empty ? new Dictionary<string, string?>() : null)
             .Should().BeNull();
 }

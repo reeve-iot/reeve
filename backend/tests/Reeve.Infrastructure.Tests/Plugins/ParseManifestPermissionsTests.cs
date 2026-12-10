@@ -19,8 +19,8 @@ public sealed class ParseManifestPermissionsTests
     }
     """;
 
-    private static PluginRepositoryService.ManifestDocument Parse(string extra = "") =>
-        PluginRepositoryService.ParseManifest(Manifest(extra));
+    private static ManifestDocument Parse(string extra = "") =>
+        PluginReleaseManifest.ParseManifest(Manifest(extra));
 
     [Theory]
     [InlineData("", "permissions")]
@@ -32,7 +32,7 @@ public sealed class ParseManifestPermissionsTests
     public void An_absent_axis_yields_an_empty_set(string extra, string axis) =>
         Axis(Parse(extra), axis).Should().BeEmpty();
 
-    private static IReadOnlyList<string> Axis(PluginRepositoryService.ManifestDocument m, string axis) => axis switch
+    private static IReadOnlyList<string> Axis(ManifestDocument m, string axis) => axis switch
     {
         "permissions" => m.Permissions.Codes,
         "required" => m.Permissions.RequiredCodes,

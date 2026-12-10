@@ -15,7 +15,7 @@ public sealed class PluginInstallGrantPersistenceTests
     {
         var requested = Requested(codes: new[] { PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound });
 
-        var (codes, _, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (codes, _, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requestedCodesAndTypes: requested,
             userGrantedCodes: null,
             userGrantedDeviceTypes: null);
@@ -28,7 +28,7 @@ public sealed class PluginInstallGrantPersistenceTests
     {
         var requested = Requested(codes: new[] { PluginPermissions.DevicesRead });
 
-        var (codes, _, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (codes, _, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requested, userGrantedCodes: Array.Empty<string>(), userGrantedDeviceTypes: null);
 
         codes.Should().BeEmpty();
@@ -39,7 +39,7 @@ public sealed class PluginInstallGrantPersistenceTests
     {
         var requested = Requested(codes: new[] { PluginPermissions.DevicesRead });
 
-        var (codes, _, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (codes, _, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requested,
             userGrantedCodes: new[] { PluginPermissions.DevicesRead, PluginPermissions.ScenesControl },
             userGrantedDeviceTypes: null);
@@ -54,7 +54,7 @@ public sealed class PluginInstallGrantPersistenceTests
             codes: new[] { PluginPermissions.DevicesRead, PluginPermissions.DevicesControl },
             required: new[] { PluginPermissions.DevicesControl });
 
-        var (codes, _, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (codes, _, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requested,
             userGrantedCodes: new[] { PluginPermissions.DevicesRead },
             userGrantedDeviceTypes: null);
@@ -70,7 +70,7 @@ public sealed class PluginInstallGrantPersistenceTests
             codes: new[] { PluginPermissions.DevicesRead },
             deviceTypes: new[] { "Climate", "Lock" });
 
-        var (_, types, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (_, types, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requested,
             userGrantedCodes: new[] { PluginPermissions.DevicesRead },
             userGrantedDeviceTypes: new[] { "climate", "MediaPlayer" });
@@ -83,7 +83,7 @@ public sealed class PluginInstallGrantPersistenceTests
     {
         var requested = Requested(codes: new[] { PluginPermissions.DevicesRead }, deviceTypes: Array.Empty<string>());
 
-        var (_, types, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (_, types, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requested, userGrantedCodes: null, userGrantedDeviceTypes: null);
 
         types.Should().BeEmpty();
@@ -94,7 +94,7 @@ public sealed class PluginInstallGrantPersistenceTests
     {
         var requested = Requested(codes: new[] { PluginPermissions.WorkloadsDeploy, PluginPermissions.HttpOutbound });
 
-        var (codes, _, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (codes, _, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requested,
             userGrantedCodes: new[] { PluginPermissions.WorkloadsDeploy },
             userGrantedDeviceTypes: null);
@@ -107,7 +107,7 @@ public sealed class PluginInstallGrantPersistenceTests
     {
         var requested = Requested(codes: new[] { PluginPermissions.HttpOutbound });
 
-        var (codes, _, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (codes, _, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requested,
             userGrantedCodes: new[] { PluginPermissions.HttpOutbound, PluginPermissions.WorkloadsDeploy },
             userGrantedDeviceTypes: null);
@@ -123,7 +123,7 @@ public sealed class PluginInstallGrantPersistenceTests
             codes: new[] { PluginPermissions.DevicesRead, PluginPermissions.UsersPush },
             deviceTypes: new[] { "Light" });
 
-        var (codes, types, _) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (codes, types, _) = PluginReleaseManifest.DeriveEffectiveGrant(
             requested, userGrantedCodes: null, userGrantedDeviceTypes: null);
 
         codes.Should().BeEquivalentTo(new[] { PluginPermissions.DevicesRead, PluginPermissions.UsersPush });

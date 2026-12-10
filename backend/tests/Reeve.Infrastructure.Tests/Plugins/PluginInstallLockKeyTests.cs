@@ -15,8 +15,8 @@ public sealed class PluginInstallLockKeyTests
     [InlineData("matter", " matter ")]
     public void Two_spellings_of_one_plugin_type_take_the_same_key(string first, string second)
     {
-        PluginRepositoryService.InstallLockKey(RepositoryId, first)
-            .Should().Be(PluginRepositoryService.InstallLockKey(RepositoryId, second),
+        PluginInstallLocks.InstallLockKey(RepositoryId, first)
+            .Should().Be(PluginInstallLocks.InstallLockKey(RepositoryId, second),
                 "DeploymentGrantPrecedence matches module ids trimmed and case-blind, so a lock that did not "
                 + "would leave two spellings of one plugin installing in parallel");
     }
@@ -29,8 +29,8 @@ public sealed class PluginInstallLockKeyTests
             Array.Empty<string>(), DateTimeOffset.UnixEpoch);
 
         DeploymentGrantPrecedence.IsFor(grant, RepositoryId, "reeve.example.matter").Should().BeTrue();
-        PluginRepositoryService.InstallLockKey(RepositoryId, grant.PluginTypeId)
-            .Should().Be(PluginRepositoryService.InstallLockKey(RepositoryId, "reeve.example.matter"));
+        PluginInstallLocks.InstallLockKey(RepositoryId, grant.PluginTypeId)
+            .Should().Be(PluginInstallLocks.InstallLockKey(RepositoryId, "reeve.example.matter"));
     }
 
     [Fact]
@@ -47,8 +47,8 @@ public sealed class PluginInstallLockKeyTests
                     RepositoryId, left, Array.Empty<string>(), Array.Empty<string>(),
                     Array.Empty<string>(), DateTimeOffset.UnixEpoch);
                 var sameModule = DeploymentGrantPrecedence.IsFor(grant, RepositoryId, right);
-                var sameKey = PluginRepositoryService.InstallLockKey(RepositoryId, left)
-                    == PluginRepositoryService.InstallLockKey(RepositoryId, right);
+                var sameKey = PluginInstallLocks.InstallLockKey(RepositoryId, left)
+                    == PluginInstallLocks.InstallLockKey(RepositoryId, right);
 
                 sameKey.Should().Be(sameModule,
                     $"'{left}' and '{right}' must be one module to the lock exactly when they are one module "
@@ -60,14 +60,14 @@ public sealed class PluginInstallLockKeyTests
     [Fact]
     public void Different_plugin_types_in_one_repository_take_different_keys()
     {
-        PluginRepositoryService.InstallLockKey(RepositoryId, "matter")
-            .Should().NotBe(PluginRepositoryService.InstallLockKey(RepositoryId, "zigbee2mqtt"));
+        PluginInstallLocks.InstallLockKey(RepositoryId, "matter")
+            .Should().NotBe(PluginInstallLocks.InstallLockKey(RepositoryId, "zigbee2mqtt"));
     }
 
     [Fact]
     public void An_unattended_auto_update_never_queues_for_the_lock()
     {
-        PluginRepositoryService.InstallLockWaitFor(isAutoUpdate: true, configuredSeconds: 120)
+        PluginInstallLocks.InstallLockWaitFor(isAutoUpdate: true, configuredSeconds: 120)
             .Should().Be(TimeSpan.Zero);
     }
 
@@ -77,14 +77,14 @@ public sealed class PluginInstallLockKeyTests
     [InlineData(-5, 0)]
     public void An_operator_install_waits_the_configured_budget(int configured, int expectedSeconds)
     {
-        PluginRepositoryService.InstallLockWaitFor(isAutoUpdate: false, configured)
+        PluginInstallLocks.InstallLockWaitFor(isAutoUpdate: false, configured)
             .Should().Be(TimeSpan.FromSeconds(expectedSeconds), "a negative budget must clamp, not run backwards");
     }
 
     [Fact]
     public void One_plugin_type_in_two_repositories_takes_different_keys()
     {
-        PluginRepositoryService.InstallLockKey(RepositoryId, "matter")
-            .Should().NotBe(PluginRepositoryService.InstallLockKey(Guid.NewGuid(), "matter"));
+        PluginInstallLocks.InstallLockKey(RepositoryId, "matter")
+            .Should().NotBe(PluginInstallLocks.InstallLockKey(Guid.NewGuid(), "matter"));
     }
 }

@@ -24,10 +24,10 @@ public sealed class PluginConfigHostTokenTests
         new("Notes", "Notes", PluginConfigFieldType.LargeText, false, false, null, null),
     ];
 
-    private static PluginRepositoryService.ManifestDocument ParseHosts(params string[] hosts)
+    private static ManifestDocument ParseHosts(params string[] hosts)
     {
         var hostsJson = string.Join(",", hosts.Select(h => System.Text.Json.JsonSerializer.Serialize(h)));
-        return PluginRepositoryService.ParseManifest($$"""
+        return PluginReleaseManifest.ParseManifest($$"""
         {
           "pluginTypeId": "acme.camera",
           "version": "1.0.0",
@@ -158,7 +158,7 @@ public sealed class PluginConfigHostTokenTests
             var egress = PluginEgressScope.FromGrant(PluginHostScope.FromTokens(installed.Permissions.Hosts));
             egress.Admits("192.168.1.20", 80).Should().BeTrue();
             egress.Admits("192.168.1.21", 80).Should().BeFalse();
-            var install = () => PluginRepositoryService.ParseManifest(manifestJson);
+            var install = () => PluginReleaseManifest.ParseManifest(manifestJson);
             install.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_manifest");
         }
         finally

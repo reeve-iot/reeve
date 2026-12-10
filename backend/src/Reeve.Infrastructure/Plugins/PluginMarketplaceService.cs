@@ -498,7 +498,7 @@ public sealed class PluginMarketplaceService(
         var parsedCandidate = candidateRelease is null ? null : TryParseManifest(candidateRelease.ManifestJson);
         var isDeploymentBearing = candidateRelease is null || parsedCandidate is null || parsedCandidate.HasDeployment;
 
-        var instance = await PluginRepositoryService.OldestInstanceAsync(db, sub.PluginTypeId, cancellationToken);
+        var instance = await PluginInstallLocks.OldestInstanceAsync(db, sub.PluginTypeId, cancellationToken);
         Reeve.Infrastructure.Workloads.Update.WorkloadUpdateReview? typeReview = null;
         if (isDeploymentBearing && workloadUpdateReview is not null)
         {
@@ -764,7 +764,7 @@ public sealed class PluginMarketplaceService(
         if (string.IsNullOrWhiteSpace(manifestSignature))
             return "Unsigned";
 
-        return PluginRepositoryService.PredictSignatureStatus(manifestSignature, hasCandidateKey)
+        return PluginArtifactVerification.PredictSignatureStatus(manifestSignature, hasCandidateKey)
             == SignatureStatus.Verified
                 ? "Signed"
                 : "Unverified";

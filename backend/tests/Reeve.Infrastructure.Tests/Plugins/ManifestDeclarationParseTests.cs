@@ -70,8 +70,8 @@ public sealed class ManifestDeclarationParseTests
     private static PluginDeclaration Declaration(PluginFactoryDescriptor? factory) =>
         new(PluginDeclarationSchema.Current, factory, new PluginPartsDescriptor([], [], []));
 
-    private static PluginRepositoryService.ManifestDocument Parse(JsonObject manifest) =>
-        PluginRepositoryService.ParseManifest(manifest.ToJsonString());
+    private static ManifestDocument Parse(JsonObject manifest) =>
+        PluginReleaseManifest.ParseManifest(manifest.ToJsonString());
 
     [Fact]
     public void A_manifest_without_a_declaration_parses_as_before()
@@ -86,7 +86,7 @@ public sealed class ManifestDeclarationParseTests
     [Fact]
     public void The_gate_refuses_a_native_manifest_without_a_declaration()
     {
-        var act = () => PluginRepositoryService.RefuseDeclarationProblem(Parse(Native(null)));
+        var act = () => PluginReleaseManifest.RefuseDeclarationProblem(Parse(Native(null)));
 
         var refusal = act.Should().Throw<Reeve.Application.Plugins.PluginInstallFailedException>().Which;
         refusal.Reason.Should().Be("declaration_missing");
@@ -98,7 +98,7 @@ public sealed class ManifestDeclarationParseTests
     {
         var field = new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, null, null);
 
-        var act = () => PluginRepositoryService.RefuseDeclarationProblem(Parse(Native(Declaration(Factory(schema: [field, field])))));
+        var act = () => PluginReleaseManifest.RefuseDeclarationProblem(Parse(Native(Declaration(Factory(schema: [field, field])))));
 
         act.Should().Throw<Reeve.Application.Plugins.PluginInstallFailedException>().Which.Reason.Should().Be("invalid_declaration");
     }
@@ -117,8 +117,8 @@ public sealed class ManifestDeclarationParseTests
             ["sha256"] = new string('a', 64),
         };
 
-        PluginRepositoryService.RefuseDeclarationProblem(Parse(Native(Declaration(Factory()))));
-        PluginRepositoryService.RefuseDeclarationProblem(Parse(wasm));
+        PluginReleaseManifest.RefuseDeclarationProblem(Parse(Native(Declaration(Factory()))));
+        PluginReleaseManifest.RefuseDeclarationProblem(Parse(wasm));
     }
 
     [Theory]

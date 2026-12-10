@@ -13,21 +13,21 @@ public sealed class PluginInstallGrantHostsTests
 
     [Fact] public void NullUserHostGrant_means_grant_full_requested_hosts()
     {
-        var (_, _, hosts) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (_, _, hosts) = PluginReleaseManifest.DeriveEffectiveGrant(
             Requested(new[] { PluginPermissions.HttpOutbound }, new[] { "api.spotify.com", "*.spotify.com" }), null, null, null);
         hosts.Should().BeEquivalentTo(new[] { "api.spotify.com", "*.spotify.com" });
     }
 
     [Fact] public void EmptyUserHostGrant_means_deny_all()
     {
-        var (_, _, hosts) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (_, _, hosts) = PluginReleaseManifest.DeriveEffectiveGrant(
             Requested(new[] { PluginPermissions.HttpOutbound }, new[] { "api.spotify.com" }), null, null, Array.Empty<string>());
         hosts.Should().BeEmpty();
     }
 
     [Fact] public void Granted_host_beyond_requested_is_dropped()
     {
-        var (_, _, hosts) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (_, _, hosts) = PluginReleaseManifest.DeriveEffectiveGrant(
             Requested(new[] { PluginPermissions.HttpOutbound }, new[] { "api.spotify.com" }), null, null,
             new[] { "api.spotify.com", "evil.example.com" });
         hosts.Should().BeEquivalentTo(new[] { "api.spotify.com" });
@@ -35,7 +35,7 @@ public sealed class PluginInstallGrantHostsTests
 
     [Fact] public void AnyHost_survives_clamp_only_when_requested()
     {
-        var (_, _, hosts) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (_, _, hosts) = PluginReleaseManifest.DeriveEffectiveGrant(
             Requested(new[] { PluginPermissions.HttpOutbound }, new[] { "*" }), null, null, new[] { "*" });
         hosts.Should().ContainSingle().Which.Should().Be("*");
     }
@@ -58,7 +58,7 @@ public sealed class PluginInstallGrantHostsTests
 
         var carryForwardHosts = priorGrant.GrantedHosts().ToList();
 
-        var (_, _, effectiveHosts) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (_, _, effectiveHosts) = PluginReleaseManifest.DeriveEffectiveGrant(
             newManifestPermissions,
             userGrantedCodes: priorGrant.GrantedCodes().ToList(),
             userGrantedDeviceTypes: priorGrant.GrantedDeviceTypes().ToList(),
@@ -79,7 +79,7 @@ public sealed class PluginInstallGrantHostsTests
             codes: new[] { PluginPermissions.HttpOutbound },
             hosts: new[] { "api.spotify.com", "accounts.spotify.com" });
 
-        var (_, _, effectiveHosts) = PluginRepositoryService.DeriveEffectiveGrant(
+        var (_, _, effectiveHosts) = PluginReleaseManifest.DeriveEffectiveGrant(
             newManifestPermissions,
             userGrantedCodes: new List<string>(),
             userGrantedDeviceTypes: new List<string>(),

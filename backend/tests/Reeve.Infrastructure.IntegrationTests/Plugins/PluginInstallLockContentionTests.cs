@@ -48,7 +48,7 @@ public sealed class PluginInstallLockContentionTests
             PluginTypeId, "plugin.wasm", sha, requestedCodes: new[] { PluginPermissions.Cache });
 
         await using var peer = ClusterLockProvider(DbName);
-        var held = await peer.TryAcquireAsync(PluginRepositoryService.InstallLockKey(repoId, PluginTypeId));
+        var held = await peer.TryAcquireAsync(PluginInstallLocks.InstallLockKey(repoId, PluginTypeId));
         held.Should().NotBeNull();
 
         var act = () => replica.RepositoryService.InstallAsync(
@@ -114,7 +114,7 @@ public sealed class PluginInstallLockContentionTests
         await using var verify = TestDbContextFactory.Create(DbName, ensureFresh: false);
         var grant = await verify.PluginGrants.AsNoTracking().SingleAsync(g => g.RepositoryId == repoId);
         grant.PluginTypeId.Should().Be(RewrittenTypeId, "the install writes the identity the release carries");
-        rewriting.Keys.Last().Should().Be(PluginRepositoryService.InstallLockKey(repoId, RewrittenTypeId),
+        rewriting.Keys.Last().Should().Be(PluginInstallLocks.InstallLockKey(repoId, RewrittenTypeId),
             "the lock finally held must be the one protecting the row the install actually writes — keeping the "
             + "stale key would let a concurrent install of the new identity take a different lock");
 

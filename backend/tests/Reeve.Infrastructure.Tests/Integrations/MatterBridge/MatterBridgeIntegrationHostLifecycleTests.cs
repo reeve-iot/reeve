@@ -147,13 +147,193 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         await ((IAsyncDisposable)services).Received(1).DisposeAsync();
     }
 
+    [Fact]
+    public async Task An_enabled_config_without_an_identity_warns_once_and_then_stays_stopped_quietly()
+    {
+        var factory = HostServicesFactory();
+        var hostLogger = new RecordingLogger();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(
+            gate,
+            EnabledScopeFactory(),
+            hostServicesFactory: factory,
+            logger: hostLogger,
+            generations: ServingGenerations(new MatterBridgeOptions(Enabled: true, InstanceId: "matter-bridge-test")));
+        await host.StartAsync(CancellationToken.None);
+
+        await gate.OnEnter!(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+
+        host.LinkRunning.Should().BeFalse();
+        await factory.DidNotReceive().CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
+        hostLogger.At(LogLevel.Warning).Should().ContainSingle()
+            .Which.Should().Contain("has no BridgeIdentityId");
+        hostLogger.At(LogLevel.Debug).Should().ContainSingle()
+            .Which.Should().Contain("remains stopped because its saved configuration has no BridgeIdentityId");
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_disabled_config_starts_nothing_and_says_so()
+    {
+        var factory = HostServicesFactory();
+        var hostLogger = new RecordingLogger();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(
+            gate,
+            EnabledScopeFactory(),
+            hostServicesFactory: factory,
+            logger: hostLogger,
+            generations: ServingGenerations(new MatterBridgeOptions(Enabled: false, InstanceId: "matter-bridge-test", BridgeIdentityId: Guid.NewGuid())));
+        await host.StartAsync(CancellationToken.None);
+
+        await gate.OnEnter!(CancellationToken.None);
+
+        host.LinkRunning.Should().BeFalse();
+        await factory.DidNotReceive().CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
+        hostLogger.At(LogLevel.Information).Should().ContainSingle()
+            .Which.Should().Contain("is not enabled in saved configuration");
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task The_same_start_failure_is_an_error_once_and_debug_on_every_repeat()
+    {
+        var factory = Substitute.For<IPluginHostServicesFactory>();
+        factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Substitute.For<IPluginHostServices>()));
+        var hostLogger = new RecordingLogger();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(
+            gate,
+            EnabledScopeFactory(),
+            hostServicesFactory: factory,
+            loggerFactory: new LoggerFactoryThatThrowsFor("RunningLink"),
+            logger: hostLogger);
+        await host.StartAsync(CancellationToken.None);
+
+        await gate.OnEnter!(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+
+        host.LinkRunning.Should().BeFalse();
+        hostLogger.Errors.Should().ContainSingle();
+        hostLogger.At(LogLevel.Debug).Should().HaveCount(2)
+            .And.AllSatisfy(message => message.Should().Contain("remains stopped after the same failure"));
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_start_failure_logged_again_after_a_stop_is_an_error_again()
+    {
+        var factory = Substitute.For<IPluginHostServicesFactory>();
+        factory.CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Substitute.For<IPluginHostServices>()));
+        var hostLogger = new RecordingLogger();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(
+            gate,
+            EnabledScopeFactory(),
+            hostServicesFactory: factory,
+            loggerFactory: new LoggerFactoryThatThrowsFor("RunningLink"),
+            logger: hostLogger);
+        await host.StartAsync(CancellationToken.None);
+
+        await gate.OnEnter!(CancellationToken.None);
+        await gate.OnExit!(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+
+        hostLogger.Errors.Should().HaveCount(2, "leaving the link forgets the last failure");
+        hostLogger.At(LogLevel.Information).Should().BeEmpty("no link ran, so none is reported stopped");
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_started_link_is_announced_and_its_exit_reports_the_stop()
+    {
+        var hostLogger = new RecordingLogger();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(gate, EnabledScopeFactory(), logger: hostLogger);
+        await host.StartAsync(CancellationToken.None);
+
+        await gate.OnEnter!(CancellationToken.None);
+        host.LinkRunning.Should().BeTrue();
+        await gate.OnEnter!(CancellationToken.None);
+        await gate.OnExit!(CancellationToken.None);
+        await gate.OnExit!(CancellationToken.None);
+
+        host.LinkRunning.Should().BeFalse();
+        hostLogger.At(LogLevel.Information).Should().Equal(
+            "Matter bridge integration started (instance 'matter-bridge-test', identity " + LifecycleIdentity + ").",
+            "Matter bridge integration stopped.");
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_reload_on_the_owner_replaces_the_running_link_with_a_new_one()
+    {
+        var factory = HostServicesFactory();
+        var hostLogger = new RecordingLogger();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(gate, EnabledScopeFactory(), hostServicesFactory: factory, logger: hostLogger);
+        await host.StartAsync(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+        var before = host.LinkForTest;
+
+        await host.ReloadAsync(CancellationToken.None);
+
+        host.LinkForTest.Should().NotBeNull().And.NotBeSameAs(before);
+        await factory.Received(2).CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
+        hostLogger.At(LogLevel.Information).Should().HaveCount(3)
+            .And.Subject.ElementAt(1).Should().Be("Matter bridge integration stopped.");
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_reload_on_a_replica_that_lost_the_link_only_stops_it()
+    {
+        var factory = HostServicesFactory();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(gate, EnabledScopeFactory(), hostServicesFactory: factory);
+        await host.StartAsync(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+        gate.Owner = false;
+
+        await host.ReloadAsync(CancellationToken.None);
+
+        host.LinkRunning.Should().BeFalse();
+        await factory.Received(1).CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_reload_after_the_host_stopped_brings_no_link_up()
+    {
+        var factory = HostServicesFactory();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(gate, EnabledScopeFactory(), hostServicesFactory: factory);
+        await host.StartAsync(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+        await host.StopAsync(CancellationToken.None);
+
+        await host.ReloadAsync(CancellationToken.None);
+
+        host.LinkRunning.Should().BeFalse();
+        await factory.Received(1).CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
+        await host.DisposeAsync();
+    }
+
+    private static readonly Guid LifecycleIdentity = Guid.NewGuid();
+
     private sealed class CapturingLinkGate : IMatterBridgeLinkGate
     {
         public Func<CancellationToken, Task>? OnEnter { get; private set; }
 
         public Func<CancellationToken, Task>? OnExit { get; private set; }
 
-        public bool IsOwner => true;
+        public bool Owner { get; set; } = true;
+
+        public bool IsOwner => Owner;
 
         public void EnsureOwner()
         {
@@ -180,7 +360,14 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
 
     private sealed class RecordingLogger : ILogger<MatterBridgeIntegrationHost>
     {
-        public List<string> Errors { get; } = [];
+        private readonly List<(LogLevel Level, string Message)> entries = [];
+
+        public IReadOnlyList<string> Errors => At(LogLevel.Error);
+
+        public IReadOnlyList<string> At(LogLevel level)
+        {
+            lock (entries) { return entries.Where(entry => entry.Level == level).Select(entry => entry.Message).ToList(); }
+        }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -189,17 +376,14 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (logLevel == LogLevel.Error)
-            {
-                lock (Errors) { Errors.Add(formatter(state, exception)); }
-            }
+            lock (entries) { entries.Add((logLevel, formatter(state, exception))); }
         }
     }
 
-    private static IClusterGenerations ServingGenerations()
+    private static IClusterGenerations ServingGenerations(MatterBridgeOptions? configured = null)
     {
         var store = new FakeGenerationStore();
-        var options = new MatterBridgeOptions(Enabled: true, InstanceId: "matter-bridge-test", BridgeIdentityId: Guid.NewGuid());
+        var options = configured ?? new MatterBridgeOptions(Enabled: true, InstanceId: "matter-bridge-test", BridgeIdentityId: LifecycleIdentity);
         store.Publish(MatterGenerationRig.States(MatterGenerationRig.BridgeState(options), MatterGenerationRig.DeviceStateOf()));
         return store;
     }

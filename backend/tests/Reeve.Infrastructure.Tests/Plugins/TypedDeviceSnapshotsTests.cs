@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
+public sealed class TypedDeviceSnapshotsTests
 {
     private static readonly DateTimeOffset At = new(2026, 9, 17, 10, 0, 0, TimeSpan.Zero);
 
@@ -19,7 +19,7 @@ public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
         var device = new SwitchDevice(Guid.NewGuid(), "sw-1", "Hall", Online: true, At,
             [new SwitchChannel(0, true), new SwitchChannel(1, false)], Backlight: true);
 
-        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+        var snapshot = TypedDeviceSnapshots.Build(
             logicalId, "sw-1", "Switch", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At,
             SwitchDescriptor(new ChannelDeclaration(0, "first", "First"), new ChannelDeclaration(1, "second", "Second")));
 
@@ -39,7 +39,7 @@ public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
         var device = new SwitchDevice(Guid.NewGuid(), "sw-2", "Hall", Online: true, At,
             [new SwitchChannel(0, true), new SwitchChannel(0, false)]);
 
-        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+        var snapshot = TypedDeviceSnapshots.Build(
             Guid.NewGuid(), "sw-2", "Switch", DeviceAvailability.Offline, CanonicalDeviceStateReader.From(device), At,
             SwitchDescriptor(new ChannelDeclaration(0, "first", "First")));
 
@@ -53,7 +53,7 @@ public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
         var device = new LightDevice(Guid.NewGuid(), "light-1", "Lamp", Online: true, At,
             IsOn: true, Brightness: 128, Color: new ColorValue(255, 10, 0));
 
-        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+        var snapshot = TypedDeviceSnapshots.Build(
             Guid.NewGuid(), "light-1", "Light", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At);
 
         snapshot.Properties.Keys.Should().BeEquivalentTo(["on", "brightness", "colorR", "colorG", "colorB"]);
@@ -76,7 +76,7 @@ public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
                 new CanonicalUnmappedProperty("voltage", UnmappedPropertyValueType.Number, "230"),
             ]);
 
-        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+        var snapshot = TypedDeviceSnapshots.Build(
             Guid.NewGuid(), "sw-4", "Switch", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At,
             SwitchDescriptor(new ChannelDeclaration(0, "first", "First")));
 
@@ -105,7 +105,7 @@ public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
                 new CanonicalUnmappedProperty("label", Text, "Kitchen °C"),
             ]);
 
-        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+        var snapshot = TypedDeviceSnapshots.Build(
             Guid.NewGuid(), "sw-3", "Switch", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At,
             SwitchDescriptor(new ChannelDeclaration(0, "first", "First")));
 
@@ -125,11 +125,40 @@ public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
         var device = new SwitchDevice(Guid.NewGuid(), "sw-5", "Hall", Online: true, At,
             [new SwitchChannel(0, true), new SwitchChannel(9, false)]);
 
-        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+        var snapshot = TypedDeviceSnapshots.Build(
             Guid.NewGuid(), "sw-5", "Switch", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At,
             SwitchDescriptor(new ChannelDeclaration(0, "first", "First")));
 
         snapshot.Properties.Keys.Should().ContainSingle().Which.Should().Be("state");
+    }
+
+    [Fact]
+    public void An_outlet_snapshot_carries_declared_channels_and_falls_back_to_the_first_channel_reading_power()
+    {
+        var device = new OutletDevice(Guid.NewGuid(), "outlet-1", "Plug", Online: true, At,
+            [new OutletChannel(0, true), new OutletChannel(1, false, new PowerSpec(12.5, 3, 230, null))]);
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Outlet,
+        [new CapabilityAvailability("outlet.channels", CapabilityKind.Channel, true, "Channels") { Channels = [new ChannelDeclaration(0, "first", "First")] }]);
+
+        var snapshot = TypedDeviceSnapshots.Build(
+            Guid.NewGuid(), "outlet-1", "Outlet", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At, descriptor);
+
+        snapshot.Properties.Keys.Should().BeEquivalentTo(["state", "power", "energy", "voltage"]);
+        snapshot.Properties["state"].ValueKind.Should().Be(JsonValueKind.True);
+        snapshot.Properties["power"].GetDouble().Should().Be(12.5);
+    }
+
+    [Fact]
+    public void An_outlet_snapshot_prefers_the_device_power_reading_over_a_channel_one()
+    {
+        var device = new OutletDevice(Guid.NewGuid(), "outlet-2", "Plug", Online: true, At,
+            [new OutletChannel(0, true, new PowerSpec(1, null, null, null))], new PowerSpec(40, null, null, 0.2));
+
+        var snapshot = TypedDeviceSnapshots.Build(
+            Guid.NewGuid(), "outlet-2", "Outlet", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At);
+
+        snapshot.Properties.Keys.Should().BeEquivalentTo(["power", "current"]);
+        snapshot.Properties["power"].GetDouble().Should().Be(40);
     }
 
     public static TheoryData<CanonicalDevice, string> ReportedStateOfEveryActuatorType => new()
@@ -155,7 +184,7 @@ public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
     [MemberData(nameof(ReportedStateOfEveryActuatorType))]
     public void An_actuator_snapshot_carries_every_member_its_device_reports(CanonicalDevice device, string expectedJson)
     {
-        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+        var snapshot = TypedDeviceSnapshots.Build(
             Guid.NewGuid(), device.SourceId, device.Type.ToString(), DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At);
 
         using var expected = JsonDocument.Parse(expectedJson);

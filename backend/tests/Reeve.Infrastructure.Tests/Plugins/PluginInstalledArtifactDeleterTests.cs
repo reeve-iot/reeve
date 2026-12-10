@@ -80,7 +80,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         {
             var options = new PluginsOptions { PluginsDirectory = root };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
 
             deleted.Should().Be(1, "exactly the one install directory declaring the evicted type is removed");
 
@@ -113,9 +113,9 @@ public sealed class PluginInstalledArtifactDeleterTests
                 CustomPluginsDirectory = root,
             };
 
-            var newerResult = PluginRepositoryService.TryDeleteInstalledArtifactsBefore(
+            var newerResult = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(
                 options, EvictedTypeId, firstStrikeUtc);
-            var olderResult = PluginRepositoryService.TryDeleteInstalledArtifactsBefore(
+            var olderResult = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(
                 options, SurvivingTypeId, firstStrikeUtc);
 
             newerResult.Should().Be(-1);
@@ -144,7 +144,7 @@ public sealed class PluginInstalledArtifactDeleterTests
             File.SetLastWriteTimeUtc(Path.Combine(directory, InstalledPluginManifest.FileName), installedUtc.UtcDateTime);
             var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = root };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsBefore(options, EvictedTypeId, uninstalledUtc);
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(options, EvictedTypeId, uninstalledUtc);
 
             deleted.Should().Be(1, "an artifact written before the uninstall is not a reinstall in flight");
             Directory.Exists(directory).Should().BeFalse();
@@ -170,7 +170,7 @@ public sealed class PluginInstalledArtifactDeleterTests
             File.SetLastWriteTimeUtc(manifest, cutoff.AddSeconds(1).UtcDateTime);
             var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = root };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsBefore(options, EvictedTypeId, cutoff);
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(options, EvictedTypeId, cutoff);
 
             deleted.Should().Be(-1, "an in-place manifest rewrite may identify a reinstall even if its directory is older");
             Directory.Exists(directory).Should().BeTrue();
@@ -193,7 +193,7 @@ public sealed class PluginInstalledArtifactDeleterTests
             var bundledDirectory = AddWasmInstall(bundledRoot, EvictedTypeId);
             var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = installRoot };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsBefore(
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsBefore(
                 options, EvictedTypeId, DateTimeOffset.UtcNow.AddMinutes(1));
 
             deleted.Should().Be(-1, "an overlapping root must refuse the whole eviction, not report a successful no-op");
@@ -213,7 +213,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         {
             var options = new PluginsOptions { PluginsDirectory = root };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsByType(
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(
                 options, "  " + EvictedTypeId.ToUpperInvariant() + "  ", onResult: null);
 
             deleted.Should().Be(1,
@@ -237,7 +237,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         {
             var options = new PluginsOptions { PluginsDirectory = root };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsByType(
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(
                 options, EvictedTypeId, onResult: null);
 
             deleted.Should().Be(1,
@@ -261,7 +261,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         {
             var options = new PluginsOptions { PluginsDirectory = root };
 
-            PluginRepositoryService.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
+            PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
 
             var registrar = Substitute.For<IWasmRegistrar>();
             registrar.RegisterOrReplaceAsync(Arg.Any<InstalledPluginManifest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
@@ -295,7 +295,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         {
             var options = new PluginsOptions { PluginsDirectory = root };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsByType(
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(
                 options, "acme.no-such-type", onResult: null);
 
             deleted.Should().Be(0);
@@ -320,7 +320,7 @@ public sealed class PluginInstalledArtifactDeleterTests
             AddWasmInstall(installRoot, EvictedTypeId);
             var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = installRoot };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
 
             deleted.Should().Be(1, "only the install root's copy is a record the uninstall owns");
             Directory.Exists(bundledDir).Should().BeTrue("an uninstall must never delete out of the image");
@@ -341,7 +341,7 @@ public sealed class PluginInstalledArtifactDeleterTests
         {
             var options = new PluginsOptions { PluginsDirectory = root, CustomPluginsDirectory = null };
 
-            var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
+            var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(options, EvictedTypeId, onResult: null);
 
             deleted.Should().Be(1, "a default single-directory deployment installs here, so uninstall must remove here");
             InstalledPluginManifest.ScanInstallRoot(Path.GetFullPath(root))

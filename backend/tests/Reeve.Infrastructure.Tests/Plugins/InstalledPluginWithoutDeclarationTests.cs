@@ -69,10 +69,10 @@ public sealed class InstalledPluginWithoutDeclarationTests : IDisposable
                 new WorkloadManifestParseMemo(),
                 NullLogger<ReeveWorkloadModuleManifestSource>.Instance)
             .GetAtVersionAsync(Repository.ToString("D"), Type, "1.0.0");
-        var previous = await PluginRepositoryService.LoadInstalledDeploymentAsync(
+        var previous = await WorkloadDeploymentConsent.LoadInstalledDeploymentAsync(
             installation, Substitute.For<IPluginReleaseManifests>(), NullLogger.Instance, CancellationToken.None);
-        var candidate = PluginRepositoryService.ParseManifest(Manifest("2.0.0", protocol: "2")).Deployment;
-        var baseline = await PluginRepositoryService.PreviousSnapshotAsync(
+        var candidate = PluginReleaseManifest.ParseManifest(Manifest("2.0.0", protocol: "2")).Deployment;
+        var baseline = await PluginUpdateSnapshots.PreviousSnapshotAsync(
             Path.Combine(root, Repository.ToString("D")), Type, "2.0.0", [installation], NullLogger.Instance, CancellationToken.None);
 
         read.Should().NotBeNull();
@@ -83,7 +83,7 @@ public sealed class InstalledPluginWithoutDeclarationTests : IDisposable
         workloads.Manifest.Should().NotBeNull();
         workloads.Manifest!.Workloads.Select(workload => workload.Id).Should().Equal("agent");
         previous.Should().NotBeNull();
-        PluginRepositoryService.EvaluateDeploymentFeasibilityRefusal(previous, candidate, "1.0.0", "2.0.0")
+        WorkloadDeploymentConsent.EvaluateDeploymentFeasibilityRefusal(previous, candidate, "1.0.0", "2.0.0")
             .Should().NotBeNullOrWhiteSpace("the feasibility gate of an update away from it still runs");
         baseline.Should().NotBeNull("the anomaly baseline of an update away from it is this version, not a fresh install");
         baseline!.Version.Should().Be("1.0.0");

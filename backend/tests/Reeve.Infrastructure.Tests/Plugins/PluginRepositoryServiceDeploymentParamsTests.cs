@@ -37,13 +37,13 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var prior = rows.ToDictionary(row => row.WorkloadId,
             row => (IReadOnlyDictionary<string, string?>)row.GetResolvedParameters(), StringComparer.Ordinal);
         return WorkloadSecretBindingPolicy.BuildCandidates(deployment.Workloads, prior, submitted,
-            ParameterCodec, PluginRepositoryService.AmbiguousExistingClaimKeys(deployment));
+            ParameterCodec, WorkloadDeploymentParameters.AmbiguousExistingClaimKeys(deployment));
     }
 
     [Fact]
     public void Prior_parameter_merge_is_scoped_by_workload_and_conflicts_do_not_become_keeps()
     {
-        var merged = PluginRepositoryService.PriorParametersByWorkload([
+        var merged = WorkloadDeploymentParameters.PriorParametersByWorkload([
             ("first", (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?> { ["API_KEY"] = "first-value" }),
             ("second", new Dictionary<string, string?> { ["API_KEY"] = "second-value" }),
             ("same-workload", new Dictionary<string, string?> { ["OTHER"] = "one" }),
@@ -66,7 +66,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["someOtherWorkloadParam"] = "nope",
         };
 
-        var filtered = PluginRepositoryService.FilterDeploymentParametersForWorkload(workload, all);
+        var filtered = WorkloadDeploymentParameters.FilterDeploymentParametersForWorkload(workload, all);
 
         filtered.Should().ContainKey("devicePath").WhoseValue.Should().Be("/dev/ttyUSB0");
         filtered.Should().ContainKey("nodeSelector").WhoseValue.Should().Be("kubernetes.io/hostname=node-a");
@@ -84,8 +84,8 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["existingClaim.state"] = "reeve-wl-zwave-zwave-js-state-abc12345",
         };
 
-        var forStoreful = PluginRepositoryService.FilterDeploymentParametersForWorkload(storeful, all);
-        var forStateless = PluginRepositoryService.FilterDeploymentParametersForWorkload(stateless, all);
+        var forStoreful = WorkloadDeploymentParameters.FilterDeploymentParametersForWorkload(storeful, all);
+        var forStateless = WorkloadDeploymentParameters.FilterDeploymentParametersForWorkload(stateless, all);
 
         forStoreful.Should().ContainKey("existingClaim.state",
             "the reserved restore-binding key is routed to the workload that declares that volume");
@@ -103,7 +103,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["existingClaim.cache"] = "reeve-wl-y",
         };
 
-        var filtered = PluginRepositoryService.FilterDeploymentParametersForWorkload(workload, all);
+        var filtered = WorkloadDeploymentParameters.FilterDeploymentParametersForWorkload(workload, all);
 
         filtered.Should().ContainKey("existingClaim.state");
         filtered.Should().NotContainKey("existingClaim.cache",
@@ -120,7 +120,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["acc[1]"] = "/dev/video1",
         };
 
-        var filtered = PluginRepositoryService.FilterDeploymentParametersForWorkload(workload, all);
+        var filtered = WorkloadDeploymentParameters.FilterDeploymentParametersForWorkload(workload, all);
 
         filtered.Should().ContainKey("acc[0]").WhoseValue.Should().Be("/dev/video0");
         filtered.Should().ContainKey("acc[1]").WhoseValue.Should().Be("/dev/video1");
@@ -132,7 +132,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var workload = WorkloadWith("multi-cam", privileges: PrivilegesWithDeviceSlot("acc", maxCount: 4));
         var all = new Dictionary<string, string?> { ["acc[9]"] = "/dev/video9" };
 
-        var filtered = PluginRepositoryService.FilterDeploymentParametersForWorkload(workload, all);
+        var filtered = WorkloadDeploymentParameters.FilterDeploymentParametersForWorkload(workload, all);
 
         filtered.Should().NotContainKey("acc[9]",
             "index 9 is outside the declared maxCount of 4, so it is unknown exactly like any undeclared name");
@@ -153,7 +153,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["acc[0]"] = "/dev/video0",
         };
 
-        var filtered = PluginRepositoryService.FilterDeploymentParametersForWorkload(workload, all);
+        var filtered = WorkloadDeploymentParameters.FilterDeploymentParametersForWorkload(workload, all);
 
         filtered.Should().ContainKey("nodeSelector");
         filtered.Should().ContainKey("existingClaim.state");
@@ -168,7 +168,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var c = WorkloadWith("zwave-log", volumes: new[] { Volume("logs") });
         var deployment = DeploymentWith(a, b, c);
 
-        var ambiguous = PluginRepositoryService.AmbiguousExistingClaimKeys(deployment);
+        var ambiguous = WorkloadDeploymentParameters.AmbiguousExistingClaimKeys(deployment);
 
         ambiguous.Should().Contain("existingClaim.state", "a volume id declared by >1 workload is ambiguous");
         ambiguous.Should().NotContain("existingClaim.logs", "a volume id unique to one workload is never ambiguous");
@@ -180,7 +180,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var a = WorkloadWith("zwave-js", volumes: new[] { Volume("state") });
         var b = WorkloadWith("zwave-ui", volumes: new[] { Volume("cache") });
 
-        PluginRepositoryService.AmbiguousExistingClaimKeys(DeploymentWith(a, b))
+        WorkloadDeploymentParameters.AmbiguousExistingClaimKeys(DeploymentWith(a, b))
             .Should().BeEmpty("disjoint volume ids across workloads are never ambiguous (the common case)");
     }
 
@@ -199,7 +199,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
 
         var all = new Dictionary<string, string?> { ["existingClaim.state"] = "reeve-wl-zwave-zwave-js-state-abc12345" };
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, await CandidateMapAsync(repo, pluginInstanceId, deployment, all), NullLogger.Instance, CancellationToken.None);
 
         lifecycle.Calls[aRow.Id].Should().NotContainKey("existingClaim.state",
@@ -227,7 +227,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["existingClaim.unique-a"] = "reeve-wl-unique",
         };
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, await CandidateMapAsync(repo, pluginInstanceId, deployment, all), NullLogger.Instance, CancellationToken.None);
 
         lifecycle.Calls[aRow.Id].Should().NotContainKey("existingClaim.state", "the shared id is refused");
@@ -249,7 +249,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["devicePath"] = "/dev/ttyUSB0",
         };
 
-        var filtered = PluginRepositoryService.FilterAmbiguousRestoreBindings(deployment, all);
+        var filtered = WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(deployment, all);
 
         filtered.Should().NotContainKey("existingClaim.state", "the ambiguous key is dropped before materialize");
         filtered.Should().ContainKey("existingClaim.unique-a").WhoseValue.Should().Be("reeve-wl-unique");
@@ -264,7 +264,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var all = new Dictionary<string, string?> { ["existingClaim.state"] = "reeve-wl-a", ["existingClaim.cache"] = "reeve-wl-b" };
 
         var deployment = DeploymentWith(a, b);
-        PluginRepositoryService.FilterAmbiguousRestoreBindings(deployment, all)
+        WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(deployment, all)
             .Should().BeEquivalentTo(all, "disjoint volume ids are never ambiguous — the map is unchanged");
     }
 
@@ -281,7 +281,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         h.Context.Seed(pluginInstanceId, "zwave", deployment);
         var lifecycle = h.Build();
 
-        var filtered = PluginRepositoryService.FilterAmbiguousRestoreBindings(deployment, rawInstallParams);
+        var filtered = WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(deployment, rawInstallParams);
         await lifecycle.MaterializeAsync(h.Install(pluginInstanceId) with
         {
             Parameters = filtered,
@@ -305,7 +305,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         h.Context.Seed(pluginInstanceId, "zwave", deployment);
         var lifecycle = h.Build();
 
-        var filtered = PluginRepositoryService.FilterAmbiguousRestoreBindings(deployment, rawInstallParams);
+        var filtered = WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(deployment, rawInstallParams);
         await lifecycle.MaterializeAsync(h.Install(pluginInstanceId) with
         {
             Parameters = filtered,
@@ -332,7 +332,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
 
         var all = new Dictionary<string, string?> { ["existingClaim.state"] = "reeve-wl-zwave-zwave-js-state-abc12345" };
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, await CandidateMapAsync(repo, pluginInstanceId, deployment, all), NullLogger.Instance, CancellationToken.None);
 
         var stamped = await repo.GetByIdAsync(aRow.Id);
@@ -360,7 +360,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["existingClaim.state"] = "reeve-wl-zwave-zwave-js-state-abc12345",
         };
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, await CandidateMapAsync(repo, pluginInstanceId, deployment, all), NullLogger.Instance, CancellationToken.None);
 
         lifecycle.Calls.Should().ContainKey(jsRow.Id);
@@ -394,7 +394,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["undeclaredParam"] = "whatever",
         };
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, await CandidateMapAsync(repo, pluginInstanceId, deployment, all), NullLogger.Instance, CancellationToken.None);
 
         lifecycle.Calls[row.Id].Should().NotContainKey("undeclaredParam",
@@ -418,7 +418,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var all = new Dictionary<string, string?> { ["devicePath"] = "/dev/ttyUSB0", ["theme"] = "dark" };
 
         var candidates = await CandidateMapAsync(repo, pluginInstanceId, deployment, all);
-        var act = () => PluginRepositoryService.ApplyDeploymentParametersAsync(
+        var act = () => WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, candidates, NullLogger.Instance, CancellationToken.None);
 
         await act.Should().NotThrowAsync(
@@ -439,7 +439,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var lifecycle = new RecordingLifecycle { LostRacesBeforeSuccess = 1 };
         var all = new Dictionary<string, string?> { ["devicePath"] = "/dev/ttyUSB0" };
 
-        var applied = await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        var applied = await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, await CandidateMapAsync(repo, pluginInstanceId, deployment, all), NullLogger.Instance, CancellationToken.None);
 
         lifecycle.Calls[row.Id].Should().ContainKey("devicePath", "the operator's values must land despite the lost race");
@@ -460,7 +460,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
 
         var candidates = await CandidateMapAsync(repo, pluginInstanceId, deployment, all);
         IReadOnlySet<string>? applied = null;
-        var act = async () => applied = await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        var act = async () => applied = await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, candidates, NullLogger.Instance, CancellationToken.None);
 
         await act.Should().NotThrowAsync("the already-committed install must not 500");
@@ -489,7 +489,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         };
 
         var candidates = await CandidateMapAsync(repo, pluginInstanceId, deployment, all);
-        var act = () => PluginRepositoryService.ApplyDeploymentParametersAsync(
+        var act = () => WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, candidates, NullLogger.Instance, CancellationToken.None);
 
         await act.Should().NotThrowAsync("the already-committed install must not 500");
@@ -528,7 +528,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         };
 
         var candidates = await CandidateMapAsync(repo, pluginInstanceId, deployment, all);
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, candidates, NullLogger.Instance, CancellationToken.None);
 
         repo.LastUpdated.Should().BeSameAs(restoreRow, "the stamp is persisted from the re-read row, whose version token is current");
@@ -555,7 +555,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         };
 
         var candidates = await CandidateMapAsync(repo, pluginInstanceId, deployment, all);
-        var act = () => PluginRepositoryService.ApplyDeploymentParametersAsync(
+        var act = () => WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, candidates, NullLogger.Instance, CancellationToken.None);
 
         await act.Should().NotThrowAsync("the already-committed install must not 500 even when the cosmetic write faults");
@@ -581,7 +581,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
 
         var all = new Dictionary<string, string?> { ["theme"] = "dark" };
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, await CandidateMapAsync(repo, pluginInstanceId, deployment, all), NullLogger.Instance, CancellationToken.None);
 
         var after = await repo.GetByIdAsync(row.Id);
@@ -610,7 +610,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         cts.Cancel();
 
         var candidates = await CandidateMapAsync(repo, pluginInstanceId, deployment, all);
-        var act = () => PluginRepositoryService.ApplyDeploymentParametersAsync(
+        var act = () => WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, candidates, NullLogger.Instance, cts.Token);
 
         await act.Should().NotThrowAsync(
@@ -638,7 +638,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         beforeRow.GetResolvedParameters().Should().NotContainKey("devicePath",
             "precondition: the required parameter is unresolved before the wizard supplies it");
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             h.Repository, lifecycle, pluginInstanceId, deployment,
             new Dictionary<string, string?> { ["devicePath"] = "/dev/ttyUSB0" },
             await CandidateMapAsync(h.Repository, pluginInstanceId, deployment,
@@ -659,7 +659,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var stored = new Dictionary<string, string?> { ["apiToken"] = "s3cr3t-real", ["host"] = "stored-host" };
         var incoming = new Dictionary<string, string?> { ["apiToken"] = "***", ["host"] = "new-host" };
 
-        var result = PluginRepositoryService.UnmaskRetainedSecretsForWorkload(workload, stored, incoming);
+        var result = WorkloadDeploymentParameters.UnmaskRetainedSecretsForWorkload(workload, stored, incoming);
 
         result["apiToken"].Should().Be("s3cr3t-real",
             "an untouched masked password retains the stored secret — the '***' literal is never persisted");
@@ -673,7 +673,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var stored = new Dictionary<string, string?> { ["apiToken"] = "old-secret" };
         var incoming = new Dictionary<string, string?> { ["apiToken"] = "brand-new-secret" };
 
-        PluginRepositoryService.UnmaskRetainedSecretsForWorkload(workload, stored, incoming)["apiToken"]
+        WorkloadDeploymentParameters.UnmaskRetainedSecretsForWorkload(workload, stored, incoming)["apiToken"]
             .Should().Be("brand-new-secret", "an operator-typed new secret (not the mask) overrides the stored one");
     }
 
@@ -684,7 +684,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var stored = new Dictionary<string, string?>();
         var incoming = new Dictionary<string, string?> { ["apiToken"] = "***" };
 
-        PluginRepositoryService.UnmaskRetainedSecretsForWorkload(workload, stored, incoming)
+        WorkloadDeploymentParameters.UnmaskRetainedSecretsForWorkload(workload, stored, incoming)
             .Should().NotContainKey("apiToken",
                 "with nothing stored the mask literal is dropped, never persisted as the secret");
     }
@@ -699,7 +699,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
             ["backboneSubnet"] = "192.0.2.0/24",
         };
 
-        PluginRepositoryService.UnmaskRetainedSecretsForWorkload(workload, new Dictionary<string, string?>(), incoming)
+        WorkloadDeploymentParameters.UnmaskRetainedSecretsForWorkload(workload, new Dictionary<string, string?>(), incoming)
             .Should().BeEquivalentTo(incoming, "a workload with no secrets is byte-unchanged (the Matter path)");
     }
 
@@ -710,7 +710,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var stored = new Dictionary<string, string?> { ["extraParam"] = "real-value", ["host"] = "stored-host" };
         var incoming = new Dictionary<string, string?> { ["extraParam"] = "***", ["host"] = "new-host" };
 
-        var result = PluginRepositoryService.UnmaskRetainedSecretsForWorkload(workload, stored, incoming);
+        var result = WorkloadDeploymentParameters.UnmaskRetainedSecretsForWorkload(workload, stored, incoming);
 
         result["extraParam"].Should().Be(
             "real-value",
@@ -733,7 +733,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
 
         var all = new Dictionary<string, string?> { ["apiToken"] = "***", ["host"] = "new-host" };
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, all, await CandidateMapAsync(repo, pluginInstanceId, deployment, all), NullLogger.Instance, CancellationToken.None);
 
         lifecycle.Calls[row.Id]["apiToken"].Should().Be("s3cr3t-real",
@@ -756,7 +756,7 @@ public sealed class PluginRepositoryServiceDeploymentParamsTests
         var candidates = await CandidateMapAsync(repo, pluginInstanceId, deployment, submitted);
         candidates["adapter"].Candidate.Should().ContainKey("host");
 
-        await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             repo, lifecycle, pluginInstanceId, deployment, submitted, candidates, NullLogger.Instance, CancellationToken.None);
 
         lifecycle.Calls[row.Id].Should().ContainKey("logLevel").WhoseValue.Should().Be("trace");

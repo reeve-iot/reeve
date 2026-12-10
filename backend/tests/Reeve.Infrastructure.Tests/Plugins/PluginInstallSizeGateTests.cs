@@ -241,7 +241,7 @@ public sealed class PluginInstallSizeGateTests : IDisposable
     {
         const long assetCap = 50L * 1024 * 1024;
 
-        var refusal = PluginRepositoryService.RefuseOversizedAsset(StoreCapBytes + 1, assetCap, StoreCapBytes, LayerDigest);
+        var refusal = PluginArtifactDownloader.RefuseOversizedAsset(StoreCapBytes + 1, assetCap, StoreCapBytes, LayerDigest);
 
         refusal.Should().BeOfType<PluginArtifactTooLargeException>();
         refusal!.Reason.Should().Be(PluginArtifactTooLargeException.ArtifactTooLargeReason);
@@ -253,7 +253,7 @@ public sealed class PluginInstallSizeGateTests : IDisposable
     {
         const long assetCap = 1024;
 
-        var refusal = PluginRepositoryService.RefuseOversizedAsset(assetCap + 1, assetCap, StoreCapBytes, LayerDigest);
+        var refusal = PluginArtifactDownloader.RefuseOversizedAsset(assetCap + 1, assetCap, StoreCapBytes, LayerDigest);
 
         refusal.Should().NotBeNull();
         refusal!.Reason.Should().Be("asset_too_large");
@@ -265,10 +265,10 @@ public sealed class PluginInstallSizeGateTests : IDisposable
     {
         const long cap = 4096;
 
-        PluginRepositoryService.RefuseOversizedAsset(cap + 1, cap, cap, LayerDigest)!
+        PluginArtifactDownloader.RefuseOversizedAsset(cap + 1, cap, cap, LayerDigest)!
             .Reason.Should().Be("asset_too_large");
-        PluginRepositoryService.RefuseOversizedAsset(cap, cap, cap, LayerDigest).Should().BeNull();
-        PluginRepositoryService.RefuseOversizedAsset(cap, cap, StoreCapBytes, LayerDigest).Should().BeNull();
+        PluginArtifactDownloader.RefuseOversizedAsset(cap, cap, cap, LayerDigest).Should().BeNull();
+        PluginArtifactDownloader.RefuseOversizedAsset(cap, cap, StoreCapBytes, LayerDigest).Should().BeNull();
     }
 
     [Fact]

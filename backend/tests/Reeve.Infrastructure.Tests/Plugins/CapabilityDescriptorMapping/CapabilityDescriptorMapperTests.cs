@@ -25,7 +25,7 @@ public sealed class CapabilityDescriptorMapperTests
             ColorTemperature: null,
             Color: Color(controllable: true));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light);
+        var descriptor = DiscoveredDeviceDescriptors.Build(light);
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(DeviceType.Light);
@@ -47,7 +47,7 @@ public sealed class CapabilityDescriptorMapperTests
             BatteryLow: null,
             BatteryLevel: Numeric(controllable: false));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(sensor);
+        var descriptor = DiscoveredDeviceDescriptors.Build(sensor);
 
         descriptor!.Capabilities.Select(c => c.Key).Should().BeEquivalentTo(
             new[] { "sensor.temperature", "sensor.batteryLevel" });
@@ -62,7 +62,7 @@ public sealed class CapabilityDescriptorMapperTests
             Brightness: Numeric(controllable: true, min: 0, max: 100, unit: "raw254"),
             ColorTemperature: Numeric(controllable: true, min: 2700, max: 6500, unit: "mired"));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light);
+        var descriptor = DiscoveredDeviceDescriptors.Build(light);
 
         var brightness = descriptor!.Capabilities.Single(c => c.Key == "light.brightness");
         brightness.Kind.Should().Be(CapabilityKind.Number);
@@ -83,7 +83,7 @@ public sealed class CapabilityDescriptorMapperTests
             CurrentAmperes: Numeric(controllable: false, unit: "A"),
             EnergyKWh: Numeric(controllable: false, unit: "kWh"));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(outlet);
+        var descriptor = DiscoveredDeviceDescriptors.Build(outlet);
 
         descriptor!.Capabilities.Single(c => c.Key == "outlet.power.energy").Unit.Should().Be(
             "watt_hour", "the descriptor declares the canonical unit; the value-unit cutover is a separate audit");
@@ -101,7 +101,7 @@ public sealed class CapabilityDescriptorMapperTests
             TargetTemperature: Numeric(controllable: true),
             Mode: Enum(controllable: true, "heat", "off"));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(climate);
+        var descriptor = DiscoveredDeviceDescriptors.Build(climate);
 
         descriptor!.Capabilities.Single(c => c.Key == "climate.currentTemperature").Controllable.Should().BeFalse();
         descriptor.Capabilities.Single(c => c.Key == "climate.targetTemperature").Controllable.Should().BeTrue();
@@ -116,7 +116,7 @@ public sealed class CapabilityDescriptorMapperTests
             CurrentTemperature: Numeric(controllable: false),
             BatteryLevel: Numeric(controllable: false));
 
-        var withBatteryDescriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(withBattery);
+        var withBatteryDescriptor = DiscoveredDeviceDescriptors.Build(withBattery);
         var batteryCap = withBatteryDescriptor!.Capabilities.Single(c => c.Key == "climate.batteryLevel");
         batteryCap.Kind.Should().Be(CapabilityKind.Number);
         batteryCap.Controllable.Should().BeFalse();
@@ -126,7 +126,7 @@ public sealed class CapabilityDescriptorMapperTests
             "trv-nobattery", "TRV", null,
             CurrentTemperature: Numeric(controllable: false));
 
-        var withoutBatteryDescriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(withoutBattery);
+        var withoutBatteryDescriptor = DiscoveredDeviceDescriptors.Build(withoutBattery);
         withoutBatteryDescriptor!.Capabilities.Should().NotContain(c => c.Key == "climate.batteryLevel",
             "BatteryLevel is null on the record so the capability must be absent");
     }
@@ -143,7 +143,7 @@ public sealed class CapabilityDescriptorMapperTests
             },
             Backlight: Toggle(controllable: true));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(sw);
+        var descriptor = DiscoveredDeviceDescriptors.Build(sw);
 
         descriptor!.Capabilities.Single(c => c.Key == "switch.channels").Controllable.Should().BeTrue(
             "the channel-list controllability is the OR of the channels'");
@@ -158,7 +158,7 @@ public sealed class CapabilityDescriptorMapperTests
             "sw-2", "Readonly gang", null,
             Channels: new[] { new DiscoveredSwitchChannel(0, "L1", "state_l1", IsControllable: false) });
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(sw);
+        var descriptor = DiscoveredDeviceDescriptors.Build(sw);
 
         descriptor!.Capabilities.Single(c => c.Key == "switch.channels").Controllable.Should().BeFalse();
     }
@@ -170,7 +170,7 @@ public sealed class CapabilityDescriptorMapperTests
             "lock-1", "Door", null,
             LockState: new DiscoveredEnumFeature("lock_state", "Lock", IsControllable: true, new[] { "LOCK", "UNLOCK" }));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(lockDev);
+        var descriptor = DiscoveredDeviceDescriptors.Build(lockDev);
 
         var lockState = descriptor!.Capabilities.Single(c => c.Key == "lock.lockState");
         lockState.Kind.Should().Be(CapabilityKind.Enum);
@@ -187,7 +187,7 @@ public sealed class CapabilityDescriptorMapperTests
             "trv-2", "TRV", null,
             Mode: Enum(controllable: true, "heat", "cool"));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(climate);
+        var descriptor = DiscoveredDeviceDescriptors.Build(climate);
 
         descriptor!.Capabilities.Single(c => c.Key == "climate.mode").AllowedTokens.Should().Equal(
             new[] { "heat", "cool" },
@@ -201,7 +201,7 @@ public sealed class CapabilityDescriptorMapperTests
             "trv-3", "TRV", null,
             Mode: Enum(controllable: true, "heat", "cool_x" ));
 
-        var act = () => InfrastructureDeviceEventSink.BuildCapabilityDescriptor(climate);
+        var act = () => DiscoveredDeviceDescriptors.Build(climate);
         var descriptor = act.Should().NotThrow(
             "a non-canonical token must not break the builder's subset check — the mapper widens instead").Subject;
 
@@ -217,7 +217,7 @@ public sealed class CapabilityDescriptorMapperTests
             "trv-4", "TRV", null,
             Mode: Enum(controllable: true, "HEAT", "COOL" ));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(climate);
+        var descriptor = DiscoveredDeviceDescriptors.Build(climate);
 
         descriptor!.Capabilities.Single(c => c.Key == "climate.mode").AllowedTokens.Should().BeEquivalentTo(
             CanonicalCapabilityCatalog.Climate.Single(d => d.Key == "climate.mode").AllowedTokens,
@@ -231,7 +231,7 @@ public sealed class CapabilityDescriptorMapperTests
             "coord-1", "Hub", null,
             FirmwareVersion: new DiscoveredTextFeature("fw", "Firmware", IsControllable: false));
 
-        InfrastructureDeviceEventSink.BuildCapabilityDescriptor(coord).Should().BeNull();
+        DiscoveredDeviceDescriptors.Build(coord).Should().BeNull();
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class CapabilityDescriptorMapperTests
     {
         var unknown = new DiscoveredUnknownDevice("u-1", "Mystery", null);
 
-        InfrastructureDeviceEventSink.BuildCapabilityDescriptor(unknown).Should().BeNull();
+        DiscoveredDeviceDescriptors.Build(unknown).Should().BeNull();
     }
 
     [Fact]
@@ -250,7 +250,7 @@ public sealed class CapabilityDescriptorMapperTests
             Smoke: Toggle(controllable: false),
             BatteryLevel: Numeric(controllable: false));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(smoke);
+        var descriptor = DiscoveredDeviceDescriptors.Build(smoke);
 
         descriptor!.DeviceType.Should().Be(DeviceType.SmokeCoDetector);
         var smokeCap = descriptor.Capabilities.Single(c => c.Key == "smokecodetector.smokeDetected");
@@ -267,7 +267,7 @@ public sealed class CapabilityDescriptorMapperTests
             State: Toggle(controllable: true),
             FanMode: Enum(controllable: true, "low", "high"));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(fan);
+        var descriptor = DiscoveredDeviceDescriptors.Build(fan);
 
         descriptor!.Capabilities.Single(c => c.Key == "fan.isOn").Kind.Should().Be(CapabilityKind.Toggle);
         descriptor.Capabilities.Single(c => c.Key == "fan.fanMode").AllowedTokens.Should().Equal(
@@ -283,7 +283,7 @@ public sealed class CapabilityDescriptorMapperTests
             State: Toggle(controllable: true),
             Effect: new DiscoveredEnumFeature("effect", "Effect", IsControllable: true, new[] { "rainbow", "pulse" }));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light);
+        var descriptor = DiscoveredDeviceDescriptors.Build(light);
 
         var effect = descriptor!.Capabilities.Single(c => c.Key == "light.effect");
         effect.Kind.Should().Be(CapabilityKind.OpenEnum, "light.effect is an OpenEnum capability");
@@ -301,7 +301,7 @@ public sealed class CapabilityDescriptorMapperTests
             State: Toggle(controllable: true),
             Brightness: Numeric(controllable: true));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light);
+        var descriptor = DiscoveredDeviceDescriptors.Build(light);
 
         descriptor!.Capabilities.Should().NotContain(c => c.Key == "light.effect",
             "a light with no effect feature declares no light.effect entry (presence is inclusion)");
@@ -315,7 +315,7 @@ public sealed class CapabilityDescriptorMapperTests
             EffectSpeed = Numeric(controllable: true, min: 0, max: 100, unit: "percent", step: 1),
         };
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light);
+        var descriptor = DiscoveredDeviceDescriptors.Build(light);
 
         var speed = descriptor!.Capabilities.Single(c => c.Key == "light.effectSpeed");
         speed.Kind.Should().Be(CapabilityKind.Number);
@@ -334,7 +334,7 @@ public sealed class CapabilityDescriptorMapperTests
             MusicEffect = Enum(controllable: true, "pulse", "sparkle"),
         };
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light);
+        var descriptor = DiscoveredDeviceDescriptors.Build(light);
 
         var mode = descriptor!.Capabilities.Single(c => c.Key == "light.musicMode");
         mode.Kind.Should().Be(CapabilityKind.Toggle);
@@ -349,7 +349,7 @@ public sealed class CapabilityDescriptorMapperTests
     {
         var light = new DiscoveredLightDevice("light-6", "Lamp", null, State: Toggle());
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light);
+        var descriptor = DiscoveredDeviceDescriptors.Build(light);
 
         descriptor!.Capabilities.Should().NotContain(c => c.Key == "light.musicMode" || c.Key == "light.musicEffect",
             "presence is inclusion");
@@ -360,7 +360,7 @@ public sealed class CapabilityDescriptorMapperTests
     {
         var light = new DiscoveredLightDevice("light-4", "Lamp", null, State: Toggle());
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light);
+        var descriptor = DiscoveredDeviceDescriptors.Build(light);
 
         descriptor!.Capabilities.Should().NotContain(c => c.Key == "light.effectSpeed",
             "presence is inclusion");
@@ -377,7 +377,7 @@ public sealed class CapabilityDescriptorMapperTests
                 new DiscoveredSwitchChannel(1, "Right", "state_r", IsControllable: true) { SourceId = "right" },
             });
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(sw);
+        var descriptor = DiscoveredDeviceDescriptors.Build(sw);
 
         var channels = descriptor!.Capabilities.Single(c => c.Key == "switch.channels");
         channels.Kind.Should().Be(CapabilityKind.Channel);
@@ -400,7 +400,7 @@ public sealed class CapabilityDescriptorMapperTests
                 new DiscoveredSceneControllerChannel(1, "Button 2", new[] { "single", "hold" }),
             });
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(scene);
+        var descriptor = DiscoveredDeviceDescriptors.Build(scene);
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(DeviceType.SceneController);
@@ -434,7 +434,7 @@ public sealed class CapabilityDescriptorMapperTests
             AvailableEventTypes: new[] { "sceneController.scene" },
             BatteryLow: Toggle(controllable: false));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(scene);
+        var descriptor = DiscoveredDeviceDescriptors.Build(scene);
 
         descriptor!.Capabilities.Select(c => c.Key).Should().BeEquivalentTo(
             new[] { "scenecontroller.batteryLow" },
@@ -448,7 +448,7 @@ public sealed class CapabilityDescriptorMapperTests
             "scene-3", "Basic remote", null,
             AvailableEventTypes: new[] { "sceneController.scene" });
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(scene);
+        var descriptor = DiscoveredDeviceDescriptors.Build(scene);
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(DeviceType.SceneController);
@@ -463,7 +463,7 @@ public sealed class CapabilityDescriptorMapperTests
             "sensor-range", "Probe", null,
             Temperature: new DiscoveredNumericFeature("temp", "Temp", IsControllable: false, MinValue: -10d, MaxValue: 40d, Step: 0.5d));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(sensor);
+        var descriptor = DiscoveredDeviceDescriptors.Build(sensor);
 
         var temperature = descriptor!.Capabilities.Single(c => c.Key == "sensor.temperature");
         temperature.Min.Should().Be(-10d);
@@ -479,7 +479,7 @@ public sealed class CapabilityDescriptorMapperTests
             "sensor-norange", "Probe", null,
             Temperature: Numeric(controllable: false ));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(sensor);
+        var descriptor = DiscoveredDeviceDescriptors.Build(sensor);
 
         var temperature = descriptor!.Capabilities.Single(c => c.Key == "sensor.temperature");
         temperature.Min.Should().BeNull("a feature with no range passes null; the catalog type-level range is the floor");
@@ -514,7 +514,7 @@ public sealed class CapabilityDescriptorMapperTests
             MinValue: 0d, MaxValue: 100d, Step: 0.5d);
         var sensor = BuildDiscoveredSensorWithSlot(slotName, feature);
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(sensor);
+        var descriptor = DiscoveredDeviceDescriptors.Build(sensor);
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(DeviceType.Sensor);
@@ -568,7 +568,7 @@ public sealed class CapabilityDescriptorMapperTests
         var feature = Toggle(controllable: false);
         var sensor = BuildDiscoveredSensorWithToggleSlot(slotName, feature);
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(sensor);
+        var descriptor = DiscoveredDeviceDescriptors.Build(sensor);
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(DeviceType.Sensor);
@@ -606,7 +606,7 @@ public sealed class CapabilityDescriptorMapperTests
         var feature = Toggle(controllable: false);
         var detector = BuildDiscoveredDetectorWithToggleSlot(slotName, feature, carbonMonoxideBase);
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(detector);
+        var descriptor = DiscoveredDeviceDescriptors.Build(detector);
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(DeviceType.SmokeCoDetector);
@@ -639,7 +639,7 @@ public sealed class CapabilityDescriptorMapperTests
                 CarbonMonoxide: baseToggle, AlarmState: Enum(controllable: false, "normal", "warning", "critical")),
         };
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(detector);
+        var descriptor = DiscoveredDeviceDescriptors.Build(detector);
 
         descriptor.Should().NotBeNull();
         descriptor!.Capabilities.Should().Contain(c => c.Key == expectedKey,
@@ -658,7 +658,7 @@ public sealed class CapabilityDescriptorMapperTests
             "sd-absent", "Absent smoke", null,
             Smoke: Toggle(controllable: false));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(smoke);
+        var descriptor = DiscoveredDeviceDescriptors.Build(smoke);
 
         var b3SmokeKeys = new[]
         {
@@ -679,7 +679,7 @@ public sealed class CapabilityDescriptorMapperTests
             Smoke: Toggle(controllable: false),
             Muted: Toggle(controllable: true ));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(smoke);
+        var descriptor = DiscoveredDeviceDescriptors.Build(smoke);
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(DeviceType.SmokeCoDetector);
@@ -696,7 +696,7 @@ public sealed class CapabilityDescriptorMapperTests
             Smoke: Toggle(controllable: false),
             CarbonMonoxide: Toggle(controllable: false));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(combined);
+        var descriptor = DiscoveredDeviceDescriptors.Build(combined);
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(DeviceType.SmokeCoDetector, "unified type regardless of which slots are set");
@@ -714,7 +714,7 @@ public sealed class CapabilityDescriptorMapperTests
             LockState: new DiscoveredEnumFeature("lock_state", "Lock State", IsControllable: true, new[] { "LOCK", "UNLOCK" }),
             DoorState: new DiscoveredEnumFeature("door_state", "Door State", IsControllable: false, new[] { "open", "closed" }));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(lockDev);
+        var descriptor = DiscoveredDeviceDescriptors.Build(lockDev);
 
         var doorState = descriptor!.Capabilities.Single(c => c.Key == "lock.doorState");
         doorState.Kind.Should().Be(CapabilityKind.Enum, "door state is a closed enum capability");
@@ -731,7 +731,7 @@ public sealed class CapabilityDescriptorMapperTests
             LockState: new DiscoveredEnumFeature("lock_state", "Lock State", IsControllable: true, new[] { "LOCK", "UNLOCK" }),
             ChangedBy: new DiscoveredTextFeature("action_user", "Changed By", IsControllable: false));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(lockDev);
+        var descriptor = DiscoveredDeviceDescriptors.Build(lockDev);
 
         var changedBy = descriptor!.Capabilities.Single(c => c.Key == "lock.changedBy");
         changedBy.Kind.Should().Be(CapabilityKind.Text, "changedBy is free-string Text, not Enum");
@@ -745,7 +745,7 @@ public sealed class CapabilityDescriptorMapperTests
             "lock-4", "Door", null,
             LockState: new DiscoveredEnumFeature("lock_state", "Lock State", IsControllable: true, new[] { "LOCK", "UNLOCK" }));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(lockDev);
+        var descriptor = DiscoveredDeviceDescriptors.Build(lockDev);
 
         descriptor!.Capabilities.Should().NotContain(c => c.Key == "lock.doorState",
             "doorState is absent when the device did not discover a door-position sensor");
