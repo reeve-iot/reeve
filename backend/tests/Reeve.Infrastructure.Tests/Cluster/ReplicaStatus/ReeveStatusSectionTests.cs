@@ -45,7 +45,7 @@ public sealed class ReeveStatusSectionTests
 
     public ReeveStatusSectionTests()
     {
-        hostStart = Reeve.Infrastructure.Tests.Plugins.StartedHosts.StartedNow(time);
+        hostStart = Reeve.Tests.Shared.StartedHosts.StartedNow(time);
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns("reeve-0");
         process = new ReplicaProcessIdentity(replica);

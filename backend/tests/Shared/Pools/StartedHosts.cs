@@ -2,7 +2,7 @@ using Microsoft.Extensions.Hosting;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 
-namespace Reeve.Infrastructure.Tests.Plugins;
+namespace Reeve.Tests.Shared;
 
 internal static class StartedHosts
 {

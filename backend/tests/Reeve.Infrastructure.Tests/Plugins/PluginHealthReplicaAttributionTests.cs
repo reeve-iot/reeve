@@ -137,7 +137,7 @@ public sealed class PluginHealthReplicaAttributionTests
             published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
             new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
         var view = new PluginHealthView(Substitute.For<IPluginFaultSnapshot>(), identity, clustered, roster, workloads, sessions, presence, TimeProvider.System,
-            new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), TimeProvider.System, Reeve.Infrastructure.Tests.Plugins.StartedHosts.StartedNow(TimeProvider.System)), NullLogger<PluginHealthView>.Instance);
+            new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), TimeProvider.System, Reeve.Tests.Shared.StartedHosts.StartedNow(TimeProvider.System)), NullLogger<PluginHealthView>.Instance);
 
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);

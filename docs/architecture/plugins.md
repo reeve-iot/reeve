@@ -1735,8 +1735,7 @@ A scope open for the default pool waits for its replica under the caller's token
 that connects from outside it waits for none: a pool is away until its container has been started again and has dialled,
 which a wait of seconds rarely covers, so with no live replica the open ends at once with a `PooledPluginCallException`
 of the code `pool_not_running` and the not-connected text that names the pool, and never with a cancellation, because a
-holder reads a cancellation as "was cancelled". The failure carries the pool (`UnsettledPoolId`), as every failure that
-met an absent pool of that kind. What each holder does with it: a workflow block fails with the retryable
+holder reads a cancellation as "was cancelled". What each holder does with it: a workflow block fails with the retryable
 `plugin-pool-lost` and keeps the text, so a later execution of the run opens again, and the workflow's retry rule
 applies; a flow answers its loss answer (`Retry` for a submit) where it has one and otherwise fails with the pool's
 not-connected text; a trigger arms again at the pool's publish, as after a lost session; an alert subscriber logs the
@@ -2038,9 +2037,9 @@ start logs the pool it bound in ("started in pool {PoolId}"). A start that met n
 wait for the pool or from a verification that found its replica already lost) records no failure in the recovery's
 backoff: the instance is due at every sweep while the pool is away, each sweep costs one start (which waits up to
 `PoolComesUp` for the default pool and fails at once for a pool that connects from outside, and for such a pool records
-no further occurrence while the reason is the one already recorded, so a stretch leaves one occurrence and not one per
-sweep), and the instance starts
-when the pool is published (`PoolPublishRecovery`) or at the first sweep after the pool is back, whichever comes first.
+an occurrence for the first start of a stretch only, so each stretch leaves one occurrence and not one per sweep), and
+the instance starts when the pool is published (`PoolPublishRecovery`) or at the first sweep after the pool is back,
+whichever comes first.
 The publication starts every enabled instance that is not running, is due by its recovery back-off, runs in a pool and
 whose type is assigned to the published pool, for every pool, the default pool included. It resets no back-off, so an
 instance that failed for a reason of its own starts when its back-off ends and not at the publication, and a plugin that
@@ -2912,8 +2911,9 @@ outside "The pool '{id}' that runs this plugin is not connected.") and never wai
 that fails because the pool ended while it ran fails the same way. The lane logs the first such failure of a trigger's
 stretch for a pool that connects from outside as one Information line, "Trigger {TriggerId} ({TriggerTypeId}) waits for
 the pool {PoolId}, which is not connected. It is armed when the pool connects.", and the repeats as Debug, with no Error
-and no exception object; its set of waiting triggers is cleared where the trigger arms. The arm failure and the alert
-`automation.trigger_unarmed` are unchanged. One waiter per pool asks the lane for a sync when a
+and no exception object; its set of waiting triggers is cleared where the trigger arms, where its start fails for another
+reason and where its start exceeds the start bound. The arm failure and the alert `automation.trigger_unarmed` keep their
+30 s and two-pass bound. One waiter per pool asks the lane for a sync when a
 replica of that pool is published, so the failed starts of one pool share its waiter and a start for another pool has
 its own; it outlives the arm that started it and ends when the host stops, so a relaunch re-arms the triggers without
 an alert.

@@ -325,8 +325,8 @@ backend started, and from the moment its session ends.
   sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug; the instance's
   fault list records one occurrence for the stretch and not one per sweep. The default pool's start waits up to 20
   seconds and keeps its text.
-- **Triggers, blocks and alerts.** Nothing of a type waits for a pool that connects from outside, because such a pool
-  is away until its container runs again. The triggers of its types are not armed until it connects: the trigger sync
+- **Triggers, blocks and alerts.** A trigger and a block of a type in a pool that connects from outside do not wait
+  for it, because such a pool is away until its container runs again. The triggers of its types are not armed until it connects: the trigger sync
   logs one Information line per trigger for the stretch and no Error, `automation.trigger_unarmed` keeps its own
   bound (30 seconds and two passes), and the triggers arm when the pool connects
   ([triggers](../reference/automation-and-workflows.md)). A workflow block of such a type fails at once with

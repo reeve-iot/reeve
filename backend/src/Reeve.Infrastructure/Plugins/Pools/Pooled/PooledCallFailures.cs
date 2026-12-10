@@ -49,7 +49,7 @@ internal static class PooledCallFailures
             $"The plugin type '{pluginTypeId}' uses network egress and runs in the pool '{poolId}', which connects from outside, but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
 
     public static PooledPluginCallException PoolNotRunningForOpen(string poolId) =>
-        new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId)) { UnsettledPoolId = UnsettledOf(poolId) };
+        new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId));
 
     public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string poolId, string reason) =>
         PooledPluginCallException.OfVerification(

@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 using ReeveWorkflow.Abstractions;
@@ -441,6 +442,7 @@ public sealed partial class TriggerSyncRunner(
                 _ = startCancellation.CancelAsync();
                 SetArmFailure(trigger, new TriggerArmFailure(
                     TriggerArmFailureReason.TimedOut, null, _timeProvider.GetUtcNow()));
+                _triggersWaitingForPool.TryRemove(trigger.Id, out _);
                 logger.LogWarning(
                     "Starting trigger {TriggerId} ({TriggerTypeId}) exceeded {Timeout} and was abandoned.",
                     trigger.Id, trigger.TriggerTypeId, TriggerStartTimeout);
@@ -886,8 +888,9 @@ public sealed partial class TriggerSyncRunner(
 
     private void LogStartFailure(TriggerSyncRow trigger, Exception exception)
     {
-        if (exception is not Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException { UnsettledPoolId: { } poolId })
+        if (exception is not PooledPluginCallException { UnsettledPoolId: { } poolId })
         {
+            _triggersWaitingForPool.TryRemove(trigger.Id, out _);
             logger.LogError(exception, "Failed to start trigger {TriggerId}.", trigger.Id);
             return;
         }

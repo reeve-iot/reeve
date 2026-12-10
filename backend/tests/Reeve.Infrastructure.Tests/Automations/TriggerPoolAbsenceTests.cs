@@ -66,6 +66,23 @@ public sealed class TriggerPoolAbsenceTests
     }
 
     [Fact]
+    public async Task A_stretch_that_ends_in_another_failure_logs_the_next_absence_again()
+    {
+        var logger = new RecordingLogger<TriggerSyncRunner>();
+        await using var h = await TriggerStartHarness.CreateAsync(1, logger);
+        FailAway(h, first: true);
+        await CycleAsync(h);
+
+        h.AddPlugin().Fail(new InvalidOperationException("broken"));
+        await CycleAsync(h);
+        FailAway(h, first: false);
+        await CycleAsync(h);
+
+        logger.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.Contains("ghost", StringComparison.Ordinal)).Should().Be(2);
+        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error);
+    }
+
+    [Fact]
     public async Task A_start_failure_of_a_trigger_that_is_not_waiting_for_a_pool_is_still_an_Error()
     {
         var logger = new RecordingLogger<TriggerSyncRunner>();
