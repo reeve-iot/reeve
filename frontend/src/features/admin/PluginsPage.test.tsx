@@ -282,6 +282,25 @@ describe('PluginsPage', () => {
     expect(screen.getByText('Zigbee integration via MQTT')).toBeInTheDocument()
   })
 
+  it('shows a chip with the pool of a type in another pool and none for the default pool or without a pool', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([
+      { ...pluginTypeFixture, poolId: 'garage' },
+      { ...secondPluginType, poolId: 'default' },
+      { ...configFlowPluginType, poolId: null },
+    ])
+    vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([])
+
+    await renderApp({ path: '/app/admin/plugins' })
+    await userEvent.click(await screen.findByRole('tab', { name: /available plugins/i }))
+
+    const chip = await screen.findByRole('link', { name: 'Pool: garage' })
+    expect(chip).toHaveAttribute('href', '/app/admin/plugin-pools')
+    expect(within(screen.getByRole('group', { name: 'Plugin type Zigbee2MQTT' })).getByRole('link', { name: 'Pool: garage' }))
+      .toBe(chip)
+    expect(screen.queryByText(/^Pool: default$/)).not.toBeInTheDocument()
+    expect(screen.getAllByText(/^Pool: /)).toHaveLength(1)
+  })
+
   it('shows no plugins discovered state in types tab', async () => {
     vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
     vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([])

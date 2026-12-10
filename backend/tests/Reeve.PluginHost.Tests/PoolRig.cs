@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using Reeve.PluginHost.Files;
+using Reeve.PluginPackaging.Declarations;
+using Microsoft.Extensions.Logging;
 using Reeve.PluginPackaging.Loading;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.Contracts.Devices.Canonical;
@@ -5,6 +9,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Tests.Files;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.PluginHost.Protocol.Session;
@@ -28,6 +33,8 @@ internal sealed class PoolRig : IAsyncDisposable
     private readonly List<string?> lanes = [];
     private readonly List<string> gates = [];
     private readonly HashSet<Guid> hungInstances = [];
+    private readonly FilesTestDirectory filesRoot = new();
+    private readonly PoolFileDirectory filesDirectory;
     private bool plugsHang;
     private Hold? heldDeviceEvents;
     private Hold? heldLogs;
@@ -37,9 +44,12 @@ internal sealed class PoolRig : IAsyncDisposable
         Pair = new SessionPair(sessionOptions);
         HostTime = new ObservedTimeProvider();
         Caller = new GatedPoolCaller(Pair.B, Pair.TimeB);
-        Host = new PoolInstanceHost(Caller, HostTime, Logs) { ContextCreated = contextCreated };
+        filesDirectory = PoolFileDirectory.Resolve("rig", filesRoot.Root);
+        filesDirectory.Prepare();
+        PluginFiles = new PoolPluginFiles(filesDirectory, Caller, HostTime, Logs.CreateLogger<PoolPluginFiles>());
+        Host = new PoolInstanceHost(Caller, PluginFiles, HostTime, Logs, connectsFromOutside: false) { ContextCreated = contextCreated };
         Host.Register(Pair.B);
-        Types = new PoolTypeHost(Caller, Host, HostTime, Logs) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired };
+        Types = new PoolTypeHost(Caller, PluginFiles, Host, HostTime, Logs, connectsFromOutside: false) { ContextCreated = typeContextCreated, ContextRetired = typeContextRetired };
         Types.Register(Pair.B);
         foreach (var endpoints in PoolEndpointSets.All)
         {
@@ -63,6 +73,10 @@ internal sealed class PoolRig : IAsyncDisposable
     public PoolInstanceHost Host { get; }
     public PoolTypeHost Types { get; }
     public TypeProbeEndpoints TypeProbe { get; } = new();
+    public ScriptedPluginFiles Files { get; } = new();
+    public PoolPluginFiles PluginFiles { get; }
+    public string PoolFilesPath => filesDirectory.Path;
+    public static string BuildEntry => "PluginForPool.dll";
     public Func<CameraSignalRequest, string?> SignalRefusal { get; set; } = _ => null;
 
     public static async Task<PoolRig> StartAsync(
@@ -77,6 +91,16 @@ internal sealed class PoolRig : IAsyncDisposable
         await rig.Pair.StartAsync();
         return rig;
     }
+
+    public LoadedLocations RecordLoadedLocations() => new();
+
+    public void OfferFixtureBuild(string pluginTypeId, string digest) => Files.OfferFixtureBuild(pluginTypeId, digest);
+
+    public static CreateInstanceRequest WithBuild(CreateInstanceRequest request, string digest) =>
+        request with { Grant = request.Grant with { AssemblyPath = BuildEntry, FilesDigest = digest } };
+
+    public Task<PluginTypeDescriptor> DescribeAsync(DescribeTypeRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync(LifecycleTargets.Describe, request, PoolPluginJson.Default.DescribeTypeRequest, PoolPluginJson.Default.PluginTypeDescriptor, null, cancellationToken);
 
     public ProbeFile NewProbe()
     {
@@ -101,7 +125,7 @@ internal sealed class PoolRig : IAsyncDisposable
             values["probe"] = probe.Path;
         }
 
-        return new CreateInstanceRequest(instanceId, Guid.NewGuid(), values, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", ReplicaId, [], true, [], 0, [], null, 10_000));
+        return new CreateInstanceRequest(instanceId, Guid.NewGuid(), values, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", ReplicaId, [], true, [], 0, [], null, 10_000, null));
     }
 
     public Task<CreateInstanceResponse> CreateAsync(CreateInstanceRequest request, CancellationToken cancellationToken = default) =>
@@ -207,12 +231,12 @@ internal sealed class PoolRig : IAsyncDisposable
             cancellationToken);
 
     public static ScopeGrant ScopeGrantOf(string assemblySha256, string pluginTypeId = "pool-fixture", string? assemblyPath = null) =>
-        new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null, 10_000);
+        new(pluginTypeId, assemblyPath ?? PoolFixtureAssemblies.PathOf("PluginForPool"), assemblySha256, ReplicaId, [], true, [], 0, [], null, 10_000, null);
 
-    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, Guid? subjectId = null, IReadOnlyList<string>? facades = null, CancellationToken cancellationToken = default) =>
+    public Task<PoolEmpty> OpenScopeAsync(Guid bindingId, string assemblySha256 = "sha-1", string pluginTypeId = "pool-fixture", string? assemblyPath = null, Guid? subjectId = null, IReadOnlyList<string>? facades = null, CancellationToken cancellationToken = default, string? filesDigest = null) =>
         CallAsync(
             ScopeTargets.Open,
-            new OpenScopeRequest(bindingId, subjectId ?? Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath) with { Facades = facades ?? [] }),
+            new OpenScopeRequest(bindingId, subjectId ?? Guid.NewGuid(), ScopeGrantOf(assemblySha256, pluginTypeId, assemblyPath) with { Facades = facades ?? [], FilesDigest = filesDigest }),
             PoolPluginJson.Default.OpenScopeRequest,
             PoolProtocolJson.Default.PoolEmpty,
             null,
@@ -366,6 +390,8 @@ internal sealed class PoolRig : IAsyncDisposable
         await Task.WhenAll(ending).WaitAsync(HangGuard);
         Caller.Dispose();
         await Pair.DisposeAsync();
+        await PluginFiles.DisposeAsync();
+        filesRoot.Dispose();
         foreach (var probe in probes)
         {
             probe.Dispose();
@@ -409,6 +435,7 @@ internal sealed class PoolRig : IAsyncDisposable
 
     private void RegisterBackend()
     {
+        Files.Register(Pair.A);
         Pair.A.Handle(BaselineTargets.Log, PoolPluginJson.Default.LogBatch, PoolProtocolJson.Default.PoolEmpty, async (request, _, _) =>
         {
             Record(request);
@@ -484,4 +511,17 @@ internal sealed class PoolRig : IAsyncDisposable
             return release.Task;
         }
     }
+}
+
+internal sealed class LoadedLocations : IDisposable
+{
+    private readonly ConcurrentBag<string> locations = [];
+
+    public LoadedLocations() => AppDomain.CurrentDomain.AssemblyLoad += Record;
+
+    public IReadOnlyCollection<string> Locations => locations;
+
+    public void Dispose() => AppDomain.CurrentDomain.AssemblyLoad -= Record;
+
+    private void Record(object? sender, AssemblyLoadEventArgs args) => locations.Add(args.LoadedAssembly.Location);
 }

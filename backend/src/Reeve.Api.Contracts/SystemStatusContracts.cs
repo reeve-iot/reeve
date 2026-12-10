@@ -112,7 +112,7 @@ public sealed record SystemClusterDetail(IReadOnlyList<SystemStatusReplica> Repl
 public sealed record SystemPluginFault(string ReplicaId, Guid InstanceId, string PluginTypeId, string Message);
 public sealed record SystemPluginSecretWait(string ReplicaId, Guid InstanceId, string Reason);
 /// <summary>An enabled instance whose fleet-wide health is Degraded, NotConfigured, Unhealthy or Faulted for a reason no load
-/// fault or secret wait names. Cause is Plugin, Workload or Session; ReplicaId is set only when the plugin's report decided.</summary>
+/// fault or secret wait names. Cause is Plugin, Workload, Session or Pool; ReplicaId is set only when the plugin's report decided.</summary>
 public sealed record SystemPluginHealthIssue(string? ReplicaId, Guid InstanceId, string HealthStatus, string? Message, string Cause);
 public sealed record SystemPluginsDetail(IReadOnlyList<SystemPluginFault> Faults, IReadOnlyList<SystemPluginSecretWait> WaitingForSecrets)
 {

@@ -3,12 +3,14 @@ using System.Collections.Concurrent;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginHost;
+using Reeve.PluginHost.Files;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Loading;
 using Reeve.PluginHost.Protocol.Messages;
@@ -28,10 +30,11 @@ internal sealed class PooledRig : IAsyncDisposable
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly CancellationTokenSource lost = new();
-    private readonly GatedPoolCaller backendCaller;
-    private readonly GatedPoolCaller poolCaller;
+    private readonly FixedReplicas fixedReplicas;
+    private readonly WiredPool main;
     private readonly List<ProbeFile> probes = [];
     private readonly List<string> gates = [];
+    private readonly List<ExtraPool> extras = [];
     private readonly HashSet<Guid> hungInstances = [];
     private bool copiesEndedBeforeTeardown;
     private bool plugsHang;
@@ -41,29 +44,8 @@ internal sealed class PooledRig : IAsyncDisposable
         Handles = new PooledHandles(Time, NullLogger<PooledHandles>.Instance);
         Bindings = new PooledBindings(cleanup is null ? [Handles] : [Handles, cleanup], NullLogger<PooledBindings>.Instance);
         Pair = new SessionPair(sessionOptions, Time);
-        poolCaller = new GatedPoolCaller(Pair.B, Pair.TimeB);
-        PoolCalls = new RecordingPoolCaller(poolCaller);
-        Host = new PoolInstanceHost(PoolCalls, HostTime, NullLoggerFactory.Instance);
-        Host.Register(Pair.B);
-        foreach (var endpoints in PoolEndpointSets.All)
-        {
-            endpoints.Register(Pair.B, Host);
-        }
-
-        new BaselineHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
-        new DeviceHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
-        new DataHostEndpoints(new HostEndpoints(Bindings, BackendLog), Bindings).Register(Pair.A, ReplicaId);
-        new WorkloadHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
-        new PeerHostEndpoints(new HostEndpoints(Bindings, BackendLog)).Register(Pair.A, ReplicaId);
-
-        Pair.A.Handle(FeedTargets.Subscribe, PoolFeedJson.Default.FeedSubscribeRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
-        {
-            FeedSubscribes.Enqueue(request);
-            return Task.FromResult(new PoolEmpty());
-        });
-        backendCaller = new GatedPoolCaller(Pair.A, Time);
-        Calls = new RecordingPoolCaller(backendCaller);
-        Replicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, Calls, lost.Token));
+        main = new WiredPool(Pair, HostTime, ReplicaId, Time, Bindings, BackendLog, FeedSubscribes.Enqueue);
+        fixedReplicas = new FixedReplicas(new PoolReplica(PoolIds.Default, ReplicaId, Environment.ProcessId, main.Calls, lost.Token));
         Descriptor = new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf("PluginForPool"), FixtureTypeId);
         Factory = FactoryOf(Descriptor);
         foreach (var endpoints in hostSets?.Invoke(this) ?? [])
@@ -78,7 +60,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public RecordingLogger<HostEndpoints> BackendLog { get; } = new();
 
-    public RecordingPoolCaller PoolCalls { get; }
+    public RecordingPoolCaller PoolCalls => main.PoolCalls;
 
     public ObservedTimeProvider Time { get; } = new();
 
@@ -90,20 +72,46 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
 
+    public PoolFileOffers Offers { get; } = new(
+        new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache()), NullLogger<PoolFileOffers>.Instance);
+
     public SessionPair Pair { get; }
 
-    public PoolInstanceHost Host { get; }
+    public PoolInstanceHost Host => main.Host;
 
-    public RecordingPoolCaller Calls { get; }
+    public RecordingPoolCaller Calls => main.Calls;
 
-    public IPoolReplicas Replicas { get; }
+    public IPoolReplicas Replicas => fixedReplicas;
+
+    public FixedPoolAssignments Assignments { get; } = new();
+
+    public RecordingTypeVerification Verifications { get; } = new();
+
+    public async Task<ExtraPool> AddPoolAsync(string poolId)
+    {
+        var extra = await PreparePoolAsync(poolId);
+        Publish(extra);
+        return extra;
+    }
+
+    public async Task<ExtraPool> PreparePoolAsync(string poolId)
+    {
+        var extra = new ExtraPool(poolId, this);
+        await extra.Pair.StartAsync();
+        extras.Add(extra);
+        return extra;
+    }
+
+    public void Publish(ExtraPool extra) => fixedReplicas.Add(extra.Replica);
+
+    public IPoolPublications Publications => fixedReplicas;
 
     public PluginTypeDescriptor Descriptor { get; }
 
     public PooledPluginFactory Factory { get; }
 
-    public PooledPluginFactory FactoryOf(PluginTypeDescriptor descriptor) =>
-        PooledFactories.Of(descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000);
+    public PooledPluginFactory FactoryOf(PluginTypeDescriptor descriptor, IPooledTypeVerification? verification = null) =>
+        PooledFactories.Of(descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000, assignments: Assignments, verification: verification ?? Verifications, offers: Offers);
 
     public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledBindingCleanup? cleanup = null, Func<PooledRig, IEnumerable<IPoolHostEndpoints>>? hostSets = null)
     {
@@ -125,14 +133,14 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         var descriptor = new PluginTypeDescriber().Describe(assemblyPath, "pool-fixture-bare");
-        var bare = PooledFactories.Of(descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000);
+        var bare = PooledFactories.Of(descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000, assignments: Assignments, verification: Verifications, offers: Offers);
         return NewInstance(bare, Guid.NewGuid());
     }
 
     public RigInstance NewInstance(PooledCallBudgets budgets, params (string Key, string Value)[] config)
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
-        var factory = PooledFactories.Of(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), budgets, Handles, 10_000);
+        var factory = PooledFactories.Of(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), budgets, Handles, 10_000, assignments: Assignments, verification: Verifications, offers: Offers);
         return NewInstance(factory, Guid.NewGuid(), config);
     }
 
@@ -172,39 +180,42 @@ internal sealed class PooledRig : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         PoolFixtureGates.ReleaseAll(gates);
-        var timers = HostTime.CreatedCount(PoolInstanceHost.ShutdownBudget);
-        var ending = Host.InstanceIds.Where(id => !hungInstances.Contains(id)).Select(Host.WhenCopyEnded).ToList();
-        var stopping = Host.StopAllAsync(new TeardownClock(PoolInstanceHost.ShutdownBudget, HostTime));
-        using var guard = new CancellationTokenSource();
-        var expired = Task.Delay(HangGuard, guard.Token);
-        while (!stopping.IsCompleted)
+        var failures = new List<Exception>();
+        var copiesEnded = true;
+        foreach (var pool in new[] { main }.Concat(extras.Select(extra => extra.Wired)))
         {
-            var timerCreated = plugsHang ? HostTime.WaitForTimerAsync(PoolInstanceHost.ShutdownBudget, timers + 1) : new TaskCompletionSource().Task;
-            var finished = await Task.WhenAny(stopping, timerCreated, expired);
-            if (finished == expired)
+            try
             {
-                throw new TimeoutException($"The pooled rig waited {HangGuard.TotalSeconds:0} s for the pool instance host to stop every instance and it had not.");
+                copiesEnded &= await pool.StopInstancesAsync(hungInstances, plugsHang);
             }
-
-            if (finished == timerCreated)
+            catch (Exception failure)
             {
-                timers++;
-                HostTime.Advance(TimeSpan.FromMinutes(1));
+                copiesEnded = false;
+                failures.Add(failure);
             }
         }
 
-        await guard.CancelAsync();
-        await stopping;
-        await Task.WhenAll(ending).GuardedAsync("every pool instance copy to end");
-        Volatile.Write(ref copiesEndedBeforeTeardown, ending.All(copy => copy.IsCompleted));
+        Volatile.Write(ref copiesEndedBeforeTeardown, copiesEnded);
         await Handles.DisposeAsync();
-        poolCaller.Dispose();
-        backendCaller.Dispose();
-        await Pair.DisposeAsync();
+        foreach (var pool in new[] { main }.Concat(extras.Select(extra => extra.Wired)))
+        {
+            await pool.DisposeAsync();
+        }
+
+        foreach (var extra in extras)
+        {
+            extra.Dispose();
+        }
+
         lost.Dispose();
         foreach (var probe in probes)
         {
             probe.Dispose();
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException("The pooled rig could not stop every pool cleanly.", failures);
         }
     }
 
@@ -226,8 +237,185 @@ internal sealed class PooledRig : IAsyncDisposable
             Bindings.Bind(new PooledBinding(PooledBindingKind.Instance, "fixture.plugin", InstanceId, replicaId ?? ReplicaId, Host));
     }
 
-    private sealed class FixedReplicas(PoolReplica replica) : IPoolReplicas
+    internal sealed class ExtraPool
     {
+        private readonly CancellationTokenSource lost = new();
+
+        private readonly string filesRoot = Path.Combine(Path.GetTempPath(), "pooled-rig-files-" + Guid.NewGuid().ToString("N"));
+
+        internal ExtraPool(string poolId, PooledRig rig)
+        {
+            Pair = new SessionPair(null, rig.Time);
+            var filesDirectory = PoolFileDirectory.Resolve(poolId, filesRoot);
+            filesDirectory.Prepare();
+            Wired = new WiredPool(Pair, new ObservedTimeProvider(), ReplicaId, rig.Time, rig.Bindings, rig.BackendLog, _ => { }, filesDirectory);
+            new PluginFilesHostEndpoints(rig.Offers, NullLogger<PluginFilesHostEndpoints>.Instance).Register(Pair.A, ReplicaId);
+            Replica = new PoolReplica(poolId, ReplicaId, Environment.ProcessId, Wired.Calls, lost.Token);
+        }
+
+        public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
+
+        public string FilesRoot => filesRoot;
+
+        public SessionPair Pair { get; }
+
+        public RecordingPoolCaller Calls => Wired.Calls;
+
+        public PoolReplica Replica { get; }
+
+        internal WiredPool Wired { get; }
+
+        internal Task LoseAsync() => lost.CancelAsync();
+
+        internal void Dispose()
+        {
+            lost.Dispose();
+            if (Directory.Exists(filesRoot))
+            {
+                Directory.Delete(filesRoot, recursive: true);
+            }
+        }
+    }
+
+    internal sealed class WiredPool
+    {
+        private readonly ObservedTimeProvider hostTime;
+        private readonly GatedPoolCaller poolCaller;
+        private readonly GatedPoolCaller backendCaller;
+        private readonly PoolPluginFiles files;
+
+        internal WiredPool(
+            SessionPair pair,
+            ObservedTimeProvider hostTime,
+            PoolReplicaId replicaId,
+            ObservedTimeProvider backendTime,
+            PooledBindings bindings,
+            RecordingLogger<HostEndpoints> backendLog,
+            Action<FeedSubscribeRequest> onFeedSubscribe,
+            PoolFileDirectory? filesDirectory = null)
+        {
+            Pair = pair;
+            this.hostTime = hostTime;
+            poolCaller = new GatedPoolCaller(pair.B, pair.TimeB);
+            PoolCalls = new RecordingPoolCaller(poolCaller);
+            files = new PoolPluginFiles(filesDirectory, PoolCalls, hostTime, NullLogger.Instance);
+            Host = new PoolInstanceHost(PoolCalls, files, hostTime, NullLoggerFactory.Instance, connectsFromOutside: false);
+            Host.Register(pair.B);
+            foreach (var endpoints in PoolEndpointSets.All)
+            {
+                endpoints.Register(pair.B, Host);
+            }
+
+            new BaselineHostEndpoints(new HostEndpoints(bindings, backendLog)).Register(pair.A, replicaId);
+            new DeviceHostEndpoints(new HostEndpoints(bindings, backendLog)).Register(pair.A, replicaId);
+            new DataHostEndpoints(new HostEndpoints(bindings, backendLog), bindings).Register(pair.A, replicaId);
+            new WorkloadHostEndpoints(new HostEndpoints(bindings, backendLog)).Register(pair.A, replicaId);
+            new PeerHostEndpoints(new HostEndpoints(bindings, backendLog)).Register(pair.A, replicaId);
+            pair.A.Handle(FeedTargets.Subscribe, PoolFeedJson.Default.FeedSubscribeRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
+            {
+                onFeedSubscribe(request);
+                return Task.FromResult(new PoolEmpty());
+            });
+            backendCaller = new GatedPoolCaller(pair.A, backendTime);
+            Calls = new RecordingPoolCaller(backendCaller);
+        }
+
+        public SessionPair Pair { get; }
+
+        public PoolInstanceHost Host { get; }
+
+        public RecordingPoolCaller PoolCalls { get; }
+
+        public RecordingPoolCaller Calls { get; }
+
+        internal async Task<bool> StopInstancesAsync(HashSet<Guid> hungInstances, bool plugsHang)
+        {
+            var timers = hostTime.CreatedCount(PoolInstanceHost.ShutdownBudget);
+            var ending = Host.InstanceIds.Where(id => !hungInstances.Contains(id)).Select(Host.WhenCopyEnded).ToList();
+            var stopping = Host.StopAllAsync(new TeardownClock(PoolInstanceHost.ShutdownBudget, hostTime));
+            using var guard = new CancellationTokenSource();
+            var expired = Task.Delay(HangGuard, guard.Token);
+            while (!stopping.IsCompleted)
+            {
+                var timerCreated = plugsHang ? hostTime.WaitForTimerAsync(PoolInstanceHost.ShutdownBudget, timers + 1) : new TaskCompletionSource().Task;
+                var finished = await Task.WhenAny(stopping, timerCreated, expired);
+                if (finished == expired)
+                {
+                    throw new TimeoutException($"The pooled rig waited {HangGuard.TotalSeconds:0} s for the pool instance host to stop every instance and it had not.");
+                }
+
+                if (finished == timerCreated)
+                {
+                    timers++;
+                    hostTime.Advance(TimeSpan.FromMinutes(1));
+                }
+            }
+
+            await guard.CancelAsync();
+            await stopping;
+            await Task.WhenAll(ending).GuardedAsync("every pool instance copy to end");
+            return ending.All(copy => copy.IsCompleted);
+        }
+
+        internal async Task DisposeAsync()
+        {
+            await files.DisposeAsync();
+            poolCaller.Dispose();
+            backendCaller.Dispose();
+            await Pair.DisposeAsync();
+        }
+    }
+
+    private sealed class FixedReplicas(PoolReplica replica) : IPoolReplicas, IPoolPublications
+    {
+        private readonly ConcurrentDictionary<string, PoolReplica> others = new(StringComparer.Ordinal);
+
+        private readonly Lock observersGate = new();
+        private readonly List<Action<PoolReplica>> observers = [];
+        private readonly Dictionary<string, TaskCompletionSource<PoolReplica>> waiting = [];
+
+        public void Add(PoolReplica other)
+        {
+            Action<PoolReplica>[] seeing;
+            TaskCompletionSource<PoolReplica>? waiters;
+            lock (observersGate)
+            {
+                others[other.PoolId] = other;
+                seeing = [.. observers];
+                waiters = waiting.GetValueOrDefault(other.PoolId);
+                waiting.Remove(other.PoolId);
+            }
+
+            waiters?.TrySetResult(other);
+
+            foreach (var observer in seeing)
+            {
+                observer(other);
+            }
+        }
+
+        private PoolReplica? Of(string poolId) =>
+            poolId == replica.PoolId ? replica : others.GetValueOrDefault(poolId) is { Lost.IsCancellationRequested: false } found ? found : null;
+
+        public IReadOnlyList<PoolReplica> Published => [replica, .. others.Values.Where(other => !other.Lost.IsCancellationRequested)];
+
+        public IDisposable Observe(Action<PoolReplica> published)
+        {
+            IReadOnlyList<PoolReplica> now;
+            lock (observersGate)
+            {
+                observers.Add(published);
+                now = Published;
+            }
+
+            foreach (var each in now)
+            {
+                published(each);
+            }
+
+            return new NoObservation();
+        }
+
         public List<(PoolReplicaId ReplicaId, string Reason)> Abandoned { get; } = [];
 
         public void Abandon(PoolReplicaId replicaId, string reason)
@@ -238,7 +426,7 @@ internal sealed class PooledRig : IAsyncDisposable
             }
         }
 
-        public PoolReplica? TryGetLocal(string poolId) => replica;
+        public PoolReplica? TryGetLocal(string poolId) => Of(poolId);
 
         public PoolReplica? Find(PoolReplicaId replicaId)
         {
@@ -250,9 +438,25 @@ internal sealed class PooledRig : IAsyncDisposable
                 }
             }
 
-            return replica.ReplicaId == replicaId && !replica.Lost.IsCancellationRequested ? replica : null;
+            return Published.FirstOrDefault(each => each.ReplicaId == replicaId && !each.Lost.IsCancellationRequested);
         }
 
-        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Task.FromResult(replica);
+        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
+        {
+            lock (observersGate)
+            {
+                if (Of(poolId) is { } found)
+                {
+                    return Task.FromResult(found);
+                }
+
+                if (!waiting.TryGetValue(poolId, out var waiter))
+                {
+                    waiting[poolId] = waiter = new TaskCompletionSource<PoolReplica>(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+
+                return waiter.Task.WaitAsync(cancellationToken);
+            }
+        }
     }
 }

@@ -122,7 +122,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
 
     public RecordingLoggerProvider Logs => Container.Logs;
 
-    public DefaultPoolSupervisor Supervisor => Container.Supervisor;
+    public PoolReplicaDirectory Directory => Container.PoolDirectory;
 
     public int Lookups => Volatile.Read(ref lookups);
 
@@ -142,7 +142,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
     }
 
     public Task<PoolReplica> ReplicaAsync() =>
-        Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).GuardedAsync($"a pool replica to be published on {Name}");
+        Directory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).GuardedAsync($"a pool replica to be published on {Name}");
 
     public async Task<LeaseInstance> StartInstanceAsync(Guid instanceId, ProbeFile probe, string resource = LeaseCluster.Resource, string? holdRelease = null)
     {

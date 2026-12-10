@@ -49,6 +49,7 @@ describe('isBasicHiddenRoute — against the real nav config', () => {
 
   it('classifies a route that only appears as a matchPaths entry', () => {
     expect(isBasicHiddenRoute('/app/admin/plugin-marketplace', navigationGroups)).toBe(true)
+    expect(isBasicHiddenRoute('/app/admin/plugin-pools', navigationGroups)).toBe(true)
   })
 })
 

@@ -97,7 +97,7 @@ internal sealed partial class PluginInstanceConvergence(
         try
         {
             var answer = await completion.ConfigureAwait(false);
-            if (answer.Result is CallResult.Failed)
+            if (answer.Result is CallResult.Failed { AwayPoolId: null })
             {
                 logger.LogWarning(
                     answer.Failure?.SourceException,

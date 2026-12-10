@@ -14,6 +14,7 @@ using Reeve.PluginPackaging.Declarations;
 using Reeve.Tests.Shared;
 using Xunit;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
@@ -371,6 +372,44 @@ public sealed class PooledPartsRegistrarTests : IDisposable
 
         registrar.CurrentOf(PooledPartsRig.FixtureTypeId).Should().BeNull();
     }
+
+    [Fact]
+    public async Task A_refusal_in_a_pool_the_type_is_not_assigned_to_leaves_its_blocks_trigger_types_and_alert_subscribers_registered()
+    {
+        var parts = new PluginPartsDescriptor([PooledPartsRig.FixtureBlock(EchoId)], [Trigger("pool-fixture.one")], [new AlertSubscriberDescriptor("Fixture.Alerts.One")]);
+        var owner = rig.Owner(parts: parts);
+        rig.Assignments.Assign(PooledPartsRig.FixtureTypeId, "assigned");
+        var registrar = rig.Registrar([owner]);
+        await registrar.RegisterBootAsync(CancellationToken.None);
+
+        registrar.Withdraw(Refusal(owner, PoolIds.Default));
+        await registrar.Withdrawn(PooledPartsRig.FixtureTypeId).GuardedAsync("the withdrawal, which is none");
+
+        rig.Blocks.Find(EchoId).Should().BeOfType<PooledWorkflowBlockFactory>();
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeOfType<PooledTriggerFactory>();
+        rig.AlertSubscribers.Replacements.Should().ContainSingle().Which.Types.Should().ContainSingle();
+        rig.Records.Read(PooledPartsRig.FixtureTypeId).Blocks.Should().Be(BlockSwapOutcome.Live(PooledPartsRig.Version));
+    }
+
+    [Fact]
+    public async Task A_refusal_in_the_assigned_pool_withdraws_the_blocks_trigger_types_and_alert_subscribers()
+    {
+        var parts = new PluginPartsDescriptor([PooledPartsRig.FixtureBlock(EchoId)], [Trigger("pool-fixture.one")], [new AlertSubscriberDescriptor("Fixture.Alerts.One")]);
+        var owner = rig.Owner(parts: parts);
+        rig.Assignments.Assign(PooledPartsRig.FixtureTypeId, "assigned");
+        var registrar = rig.Registrar([owner]);
+        await registrar.RegisterBootAsync(CancellationToken.None);
+
+        registrar.Withdraw(Refusal(owner, "assigned"));
+        await registrar.Withdrawn(PooledPartsRig.FixtureTypeId).GuardedAsync("the withdrawal");
+
+        rig.Blocks.Find(EchoId).Should().BeNull();
+        rig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
+        rig.AlertSubscribers.Replacements.Last().Types.Should().BeEmpty();
+    }
+
+    private static PooledTypeRefusal Refusal(PooledPartsOwner owner, string poolId) =>
+        new(poolId, owner.PluginTypeId, owner.Version, owner.AssemblyPath, PluginCallCodes.DeclarationMismatch, "The plugin does not match its manifest at factory.displayName.");
 
     private static TriggerTypeDescriptor Trigger(string triggerTypeId) => PooledTriggerFactoryTests.Descriptor(triggerTypeId);
 

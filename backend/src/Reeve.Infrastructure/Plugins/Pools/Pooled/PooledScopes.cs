@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Messages;
@@ -24,40 +25,92 @@ internal interface IPooledScopes
 }
 
 internal sealed partial class PooledScopes(
+    TimeProvider timeProvider,
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
+    IPoolFileOffers offers,
     IPoolReplicas replicas,
+    IPoolPublications publications,
+    IPoolAssignments assignments,
     PoolCalls calls,
     PooledBindings bindings,
     PoolEgressAccess egress,
     IOptions<PluginsOptions> pluginsOptions,
-    ILogger<PooledScopes> logger) : IPooledScopes
+    ILogger<PooledScopes> logger) : IPooledScopes, IMisplacedScopes
 {
-    [SingleNodeState("The scopes this process holds open in its own pool replica, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pool ended with it.")]
+    [SingleNodeState("The scopes this process holds open in the pool replicas it opened them on, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
     private readonly ConcurrentDictionary<Guid, (PooledBinding Binding, string AssemblyPath)> held = new();
+
+    [SingleNodeState("The scopes this process holds open, by binding, once the pool answered the open. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
+    private readonly ConcurrentDictionary<Guid, PooledScope> live = new();
 
     public IReadOnlyCollection<string> OpenAssemblyPaths() =>
         [.. held.Values.Where(entry => !entry.Binding.Ended.IsCancellationRequested).Select(entry => entry.AssemblyPath)];
 
     public async Task<PooledScope> OpenAsync(PooledScopeRequest request, CancellationToken cancellationToken)
     {
-        var replica = await ReplicaFor(cancellationToken).ConfigureAwait(false);
+        while (true)
+        {
+            var scope = await OpenOnceAsync(request, cancellationToken).ConfigureAwait(false);
+            if (!IsMisplaced(scope))
+            {
+                return scope;
+            }
+
+            await scope.DisposeAsync().ConfigureAwait(false);
+            await ReleaseInPoolAsync(scope.PoolId, request.PluginTypeId, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<int> EndMisplacedAsync(CancellationToken cancellationToken)
+    {
+        var misplaced = live.Values.Where(IsMisplaced).ToArray();
+        if (misplaced.Length == 0)
+        {
+            return 0;
+        }
+
+        await Task.WhenAll(misplaced.Select(scope => EndAsync(scope, cancellationToken))).ConfigureAwait(false);
+        await Task.WhenAll(misplaced
+            .Select(scope => (scope.PluginTypeId, scope.PoolId))
+            .Distinct()
+            .Select(entry => ReleaseInPoolAsync(entry.PoolId, entry.PluginTypeId, cancellationToken))).ConfigureAwait(false);
+        return misplaced.Length;
+    }
+
+    private static async Task EndAsync(PooledScope scope, CancellationToken cancellationToken)
+    {
+        await scope.DisposeAsync().ConfigureAwait(false);
+        await scope.Closed.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool IsMisplaced(PooledScope scope) =>
+        !string.Equals(assignments.PoolOf(scope.PluginTypeId), scope.PoolId, StringComparison.Ordinal);
+
+    private Task ReleaseInPoolAsync(string poolId, string pluginTypeId, CancellationToken cancellationToken) =>
+        replicas.TryGetLocal(poolId) is { } replica ? ReleaseInAsync(replica, pluginTypeId, cancellationToken) : Task.CompletedTask;
+
+    private async Task<PooledScope> OpenOnceAsync(PooledScopeRequest request, CancellationToken cancellationToken)
+    {
+        var replica = await ReplicaFor(request.PluginTypeId, cancellationToken).ConfigureAwait(false);
         var hash = await hashes.OfAsync(request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         await verification.EnsureAsync(
             replica, new PooledTypeSource(request.PluginTypeId, request.Version, request.AssemblyPath, hash, request.Declared), cancellationToken).ConfigureAwait(false);
+        var offer = await offers.ForAsync(replica, request.PluginTypeId, request.AssemblyPath, cancellationToken).ConfigureAwait(false);
         var bound = new PooledBinding(PooledBindingKind.Type, request.PluginTypeId, request.SubjectId, replica.ReplicaId, request.HostServices);
-        var settings = egress.Open(bound);
+        var settings = egress.Open(bound, replica.PoolId);
         ScopeGrant grant;
         try
         {
             grant = ScopeGrants.From(
                 request.PluginTypeId,
-                request.AssemblyPath,
+                offer.AssemblyPath,
                 hash,
                 request.HostServices,
                 PooledFacades.NamesHeldBy(request.HostServices, PooledBindingKind.Type),
                 settings,
-                pluginsOptions.Value.CacheMaxEntries);
+                pluginsOptions.Value.CacheMaxEntries,
+                offer.FilesDigest);
             bindings.Bind(bound);
             held[bound.BindingId] = (bound, request.AssemblyPath);
             _ = bound.Ended.Register(() => held.TryRemove(bound.BindingId, out _));
@@ -90,7 +143,7 @@ internal sealed partial class PooledScopes(
         catch (PoolCallException exception) when (exception.Code is not PoolCallCodes.DeadlineExceeded)
         {
             bindings.Unbind(bound);
-            throw PooledCallFailures.Map(exception);
+            throw PooledCallFailures.Map(exception, replica.PoolId);
         }
         catch (Exception exception)
         {
@@ -98,18 +151,24 @@ internal sealed partial class PooledScopes(
             _ = PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId);
             if (exception is PoolCallException unanswered)
             {
-                throw PooledCallFailures.Map(unanswered);
+                throw PooledCallFailures.Map(unanswered, replica.PoolId);
             }
 
             throw;
         }
 
-        return new PooledScope(bound, hash, calls, bindings, logger);
+        var opened = new PooledScope(bound, replica.PoolId, hash, calls, bindings, logger);
+        live[bound.BindingId] = opened;
+        _ = bound.Ended.Register(() => live.TryRemove(bound.BindingId, out _));
+        return opened;
     }
 
-    public async Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
+    public Task ReleaseTypeAsync(string pluginTypeId, CancellationToken cancellationToken) =>
+        Task.WhenAll(publications.Published.Select(replica => ReleaseInAsync(replica, pluginTypeId, cancellationToken)));
+
+    private async Task ReleaseInAsync(PoolReplica replica, string pluginTypeId, CancellationToken cancellationToken)
     {
-        if (replicas.TryGetLocal(PoolIds.Default) is not { } replica || !calls.IsPublished(replica.ReplicaId))
+        if (!calls.IsPublished(replica.ReplicaId))
         {
             return;
         }
@@ -127,13 +186,30 @@ internal sealed partial class PooledScopes(
         }
         catch (PoolCallException exception)
         {
-            LogReleaseFailed(logger, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
+            LogReleaseFailed(logger, replica.PoolId, pluginTypeId, exception.Code, PoolCallLimits.CutMessage(exception.Message));
         }
     }
 
-    private async Task<PoolReplica> ReplicaFor(CancellationToken cancellationToken) =>
-        await replicas.WaitForLocalAsync(PoolIds.Default, cancellationToken).ConfigureAwait(false);
+    private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken)
+    {
+        var poolId = assignments.PoolOf(pluginTypeId);
+        if (!PoolIds.ConnectsFromOutside(poolId))
+        {
+            return await replicas.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);
+        }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
-    private static partial void LogReleaseFailed(ILogger logger, string pluginTypeId, string code, string? message);
+        using var budget = new CancellationTokenSource(PooledPlugin.PoolComesUp, timeProvider);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        try
+        {
+            return await replicas.WaitForLocalAsync(poolId, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw PooledCallFailures.PoolNotRunningForOpen(poolId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
+    private static partial void LogReleaseFailed(ILogger logger, string poolId, string pluginTypeId, string code, string? message);
 }

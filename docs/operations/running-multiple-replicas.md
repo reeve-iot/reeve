@@ -731,6 +731,22 @@ Real use is a handful of connections, but a burst can reach the caps.
 
 Reeve ships no broker, and scaling the backend scales none. Every replica's MQTT integrations connect to the broker named in the plugin instance's settings, so a highly available MQTT setup is a clustered broker of your own.
 
+## Extra plugin pools
+
+An [extra plugin pool](plugin-pools.md) keeps one session with one backend, so a clustered host runs the default pool
+only. It refuses extra pools where a pool could be created or used:
+
+- The start refuses a host with `Coordination:Clustered` whose database already holds an extra pool (exit code 75, with
+  a message that names the ids), and one that sets `Plugins:Pools:EgressProxy`, since nothing would use the proxy's
+  address. Delete the pools on a host that is not clustered, remove the section, or unset `Coordination:Clustered`.
+- A `Managed:Pools` declaration of at least one pool is refused at start as an invalid managed section (exit code 78)
+  that names `Coordination:Clustered`. A restart cannot cure it, so it does not count toward safe mode.
+- Creating a pool and assigning a type to any pool, `default` included, answer `pools_clustered` (409), and the pool
+  gateway answers 409 to a pool that dials.
+
+The Compose overlay for a pool is not combined with `docker-compose.multi.yml`, and the chart refuses to render `pools`
+with `replicaCount` above 1 or `coordination.clustered` set.
+
 ## The Docker workload provider
 
 The Docker workload provider is bound to one backend replica's daemon, so it runs on a single backend only. A clustered host refuses to start while Docker is the stored provider or a live workload is managed on it (exit code 75, with a message naming the rule), and refuses a save that selects it. A workload row frozen by the operator's switch to Manual, or by the host's hold of one, counts as the operator's own runtime, which the engine never touches. A switch in progress still counts as Docker in use. Automatic provider selection never picks Docker in a cluster, because Docker's probe is per replica and would resolve differently on each. The provider stays registered for preview, orphan handling and an explicit test. Use Kubernetes or Manual for several replicas.

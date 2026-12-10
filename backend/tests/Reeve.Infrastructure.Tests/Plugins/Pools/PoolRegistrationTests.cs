@@ -14,6 +14,7 @@ using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Persistence;
@@ -70,6 +71,32 @@ public sealed class PoolRegistrationTests
         provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is LeaseHostEndpoints);
         provider.GetServices<IPooledBindingCleanup>().Should().ContainSingle(cleanup => cleanup is PooledLeases);
         provider.GetRequiredService<PooledBindings>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task The_file_offers_the_file_lists_and_the_assembly_hashes_are_built_from_the_real_registration_and_share_one_hash_cache()
+    {
+        var directory = Directory.CreateTempSubdirectory("pool-registration-files-").FullName;
+        try
+        {
+            await using var provider = BuildLeaseProvider();
+            var entry = Path.Combine(directory, "Acme.dll");
+            File.WriteAllText(entry, "first");
+            var written = File.GetLastWriteTimeUtc(entry);
+
+            provider.GetRequiredService<IPoolFileOffers>().Should().BeSameAs(provider.GetRequiredService<PoolFileOffers>());
+            provider.GetServices<IPoolHostEndpoints>().Should().ContainSingle(endpoints => endpoints is PluginFilesHostEndpoints);
+            var hashed = await provider.GetRequiredService<PluginAssemblyHashes>().OfAsync(entry, CancellationToken.None);
+            File.WriteAllText(entry, "other");
+            File.SetLastWriteTimeUtc(entry, written);
+            var listed = await provider.GetRequiredService<IPluginFileLists>().OfAsync(entry, CancellationToken.None);
+
+            listed.Files.Should().ContainSingle().Which.Sha256.Should().Be(hashed);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]
@@ -133,7 +160,8 @@ public sealed class PoolRegistrationTests
         await using var provider = services.BuildServiceProvider();
 
         _ = provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
-        _ = provider.GetRequiredService<PluginInstanceManager>();
+        var manager = provider.GetRequiredService<PluginInstanceManager>();
+        provider.GetRequiredService<IWaitingInstanceStarts>().Should().BeSameAs(manager);
         _ = provider.GetRequiredService<IPluginVersionPruner>();
         var directoriesInUse = provider.GetRequiredService<PluginDirectoriesInUse>();
         provider.GetRequiredService<IPluginAssemblyHashes>().Should().BeSameAs(provider.GetRequiredService<PluginAssemblyHashes>());
@@ -148,7 +176,10 @@ public sealed class PoolRegistrationTests
         directoriesInUse.Snapshot().Should().Contain(Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(Path.GetFullPath(WiredAssemblyPath))!));
         var describing = new DescribingPool(new PluginTypeDescriptor(WiredTypeId, declared.Factory! with { DisplayName = "Another plugin" }, declared.Parts));
         var source = new PooledTypeSource(WiredTypeId, "1.0.0", WiredAssemblyPath, "a1b2c3", declared);
-        await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(describing.Publish(), source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
+        var replica = describing.Publish();
+        using var publication = provider.GetRequiredService<PoolReplicaDirectory>().Publish(replica, _ => { }, CancellationToken.None);
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => verification.EnsureAsync(replica, source, CancellationToken.None)).WaitAsync(TimeSpan.FromSeconds(60));
+        refused.Code.Should().Be(PluginCallCodes.DeclarationMismatch);
         await registrar.Withdrawn(WiredTypeId).WaitAsync(TimeSpan.FromSeconds(60));
 
         var outcome = records.Read(WiredTypeId).Blocks!;

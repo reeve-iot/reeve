@@ -677,6 +677,51 @@ export const pluginPermissionsResponseSchema = z.object({
 })
 export type PluginPermissionsResponse = z.infer<typeof pluginPermissionsResponseSchema>
 
+export const pluginPoolCreateRequestSchema = z.object({
+  id: z.string().max(256).nullable().optional(),
+  name: z.string().max(200).nullable().optional(),
+})
+export type PluginPoolCreateRequest = z.infer<typeof pluginPoolCreateRequestSchema>
+
+export const pluginPoolInstanceResponseSchema = z.object({
+  instanceId: guidSchema,
+  name: z.string(),
+  enabled: z.boolean(),
+  runningPoolId: z.string().nullable(),
+  moveRefusal: z.string().nullable(),
+})
+export type PluginPoolInstanceResponse = z.infer<typeof pluginPoolInstanceResponseSchema>
+
+export const pluginPoolTypeResponseSchema = z.object({
+  pluginTypeId: z.string(),
+  displayName: z.string().nullable(),
+  instances: z.array(pluginPoolInstanceResponseSchema),
+})
+export type PluginPoolTypeResponse = z.infer<typeof pluginPoolTypeResponseSchema>
+
+export const pluginPoolResponseSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  connectsFromOutside: z.boolean(),
+  connected: z.boolean(),
+  since: z.iso.datetime({ offset: true }).nullable(),
+  replicaId: guidSchema.nullable(),
+  build: z.string().nullable(),
+  types: z.array(pluginPoolTypeResponseSchema).nullable().default([]),
+})
+export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
+
+export const pluginPoolCreatedResponseSchema = z.object({
+  pool: pluginPoolResponseSchema,
+  token: z.string(),
+})
+export type PluginPoolCreatedResponse = z.infer<typeof pluginPoolCreatedResponseSchema>
+
+export const pluginPoolTokenResponseSchema = z.object({
+  token: z.string(),
+})
+export type PluginPoolTokenResponse = z.infer<typeof pluginPoolTokenResponseSchema>
+
 export const pluginReloadPreviewResponseSchema = z.object({
   loadedSha: z.string().nullable(),
   pendingSha: z.string().nullable(),
@@ -787,6 +832,7 @@ export const pluginTypeResponseSchema = z.object({
   requestedDeviceTypes: z.array(z.string()).nullable().default([]),
   requestedHosts: z.array(z.string()).nullable().default([]),
   requiresConsent: z.boolean().default(true),
+  poolId: z.string().nullable().default(null),
 })
 export type PluginTypeResponse = z.infer<typeof pluginTypeResponseSchema>
 

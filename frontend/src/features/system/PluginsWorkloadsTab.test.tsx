@@ -169,6 +169,39 @@ describe('Plugins & workloads tab', () => {
     expect(within(unhealthy).getByRole('link', { name: 'Matter hub' })).toHaveAttribute('href', `/app/admin/plugins/${INSTANCE_A}/diagnostics`)
   })
 
+  it('sends a plugin whose pool is not running to the Pools tab', async () => {
+    serveRollAlerts([])
+    serveStatus([
+      wireBox('plugins', 'Attention', '0 instances healthy · 1 unhealthy', {
+        faults: [], waitingForSecrets: [],
+        unhealthy: [{ replicaId: null, instanceId: INSTANCE_A, healthStatus: 'Faulted', message: "The pool 'default' that runs this plugin is not running.", cause: 'Pool' }],
+      }),
+    ])
+
+    await open()
+
+    const unhealthy = await screen.findByRole('list', { name: 'Unhealthy plugin instances' })
+    expect(within(unhealthy).getByText("The pool 'default' that runs this plugin is not running.")).toBeInTheDocument()
+    expect(within(unhealthy).getByRole('link', { name: 'Matter hub' })).toHaveAttribute('href', '/app/admin/plugin-pools')
+  })
+
+  it('sends a plugin whose pool is not connected to the Pools tab', async () => {
+    const message = "The pool 'attic' that runs this plugin is not connected. It has not connected since the backend started."
+    serveRollAlerts([])
+    serveStatus([
+      wireBox('plugins', 'Attention', '0 instances healthy · 1 unhealthy', {
+        faults: [], waitingForSecrets: [],
+        unhealthy: [{ replicaId: null, instanceId: INSTANCE_A, healthStatus: 'Faulted', message, cause: 'Pool' }],
+      }),
+    ])
+
+    await open()
+
+    const unhealthy = await screen.findByRole('list', { name: 'Unhealthy plugin instances' })
+    expect(within(unhealthy).getByText(message)).toBeInTheDocument()
+    expect(within(unhealthy).getByRole('link', { name: 'Matter hub' })).toHaveAttribute('href', '/app/admin/plugin-pools')
+  })
+
   it('names why a workload needs attention and marks a volume whose claim is gone', async () => {
     serveRollAlerts([])
     serveStatus([

@@ -50,6 +50,7 @@
     <Project Path="backend/tests/Fixtures/PluginWithRemovedHostType.Stub/PluginWithRemovedHostType.Stub.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithTrigger/PluginWithTrigger.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithLazyDependency/PluginWithLazyDependency.csproj" />
+    <Project Path="backend/tests/Fixtures/PluginWithLazyDependencyUpdated/PluginWithLazyDependencyUpdated.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithConfigSchema/PluginWithConfigSchema.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithDiscoveryMatcher/PluginWithDiscoveryMatcher.csproj" />
     <Project Path="backend/tests/Fixtures/PluginWithEveryDeclaredPart/PluginWithEveryDeclaredPart.csproj" />

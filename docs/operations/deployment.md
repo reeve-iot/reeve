@@ -53,7 +53,7 @@ secret providers and GitOps annotations are all off.
 
 Leave the frontend's API base address empty so the single-page application calls the API on its own origin.
 
-The frontend container's nginx proxies `/api/` and `/hubs/` to `REEVE_BACKEND_UPSTREAM` (`host:port`,
+The frontend container's nginx proxies `/api/`, `/hubs/` and `/ws/pools/` to `REEVE_BACKEND_UPSTREAM` (`host:port`,
 `backend:8080` by default) and re-resolves that name every 5 seconds through the nameservers in the
 container's own `/etc/resolv.conf`, so a backend recreated on another address is reached again without
 restarting the frontend. The name is looked up through DNS only, never `/etc/hosts`: a backend known only
@@ -221,6 +221,16 @@ in [Secrets](secrets.md).
 | `media-plane` | MediaMTX and the go2rtc remux | `docker-compose.media-plane-secrets.yml`, `CAMERAS_MEDIA_PLANE_PASSWORD`, and the backend flag; see [the camera media plane](media-plane.md) |
 
 `--profile '*'` enables both.
+
+### An extra plugin pool
+
+`docker-compose.plugin-pool.yml` is an overlay, not a profile: it adds one pool that runs plugin types in a container of
+its own, on a network of its own that the backend joins, and sets the backend's egress proxy for it. It needs the line
+`REEVE_POOL_ID` in `.env` and the pool's token in `secrets/plugin-pool-token`, which you create yourself because
+`bootstrap-secrets.sh` does not. Run it with the base file and the overlay (`docker compose -f docker-compose.yml -f
+docker-compose.plugin-pool.yml up -d`); it is not combined with the multi-replica overlay. [Plugin
+pools](plugin-pools.md) describes the panel's dialog that makes the pool's id and token, what the overlay sets and why,
+and how to run a pool on another machine of the site.
 
 ### Stopping the stack
 
@@ -393,8 +403,8 @@ must reach the backend. Never open broker egress for a sidecar: its control plan
 WebSocket session, not a broker topic.
 
 The chart renders two Ingress objects, because ingress-nginx reads timeouts per Ingress: one for the
-application and `/api`, one for `/hubs` and `/ws/workloads`, which stay open for hours. A path without a
-`service` sends the backend-owned prefixes (`/api`, `/hubs`, `/ws/workloads`) to the backend and
+application and `/api`, one for `/hubs`, `/ws/workloads` and `/ws/pools`, which stay open for hours. A path without a
+`service` sends the backend-owned prefixes (`/api`, `/hubs`, `/ws/workloads`, `/ws/pools`) to the backend and
 everything else to the frontend. Your `ingress.annotations` win on both.
 
 - **No session affinity is needed, but WebSocket upgrades are.** Clients open the hub WebSocket without a

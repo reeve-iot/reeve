@@ -181,7 +181,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
             .RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Registered.Should().BeFalse();
-        outcome.Result.Should().Be(new CallResult.Failed("signature_rejected", Version) { RepeatsOnBoot = true });
+        outcome.Result.Should().Be(CallResult.Failed.Refusal("signature_rejected", Version, repeatsOnBoot: true));
         _registry.IsLoaded(FixtureTypeId).Should().BeFalse();
         SingleOccurrence(FixtureTypeId).LatestReason.Should().StartWith("signature_rejected: ");
     }
@@ -195,7 +195,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var outcome = await Registrar(catalogue: Pools.Pooled.NativeCatalogues.Over(new PluginsOptions { RequireSignature = true }, noDatabase))
             .RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
-        outcome.Result.Should().Be(new CallResult.Failed("signing_info_unavailable", null));
+        outcome.Result.Should().Be(CallResult.Failed.Refusal("signing_info_unavailable", null, repeatsOnBoot: false));
         _registry.IsLoaded(FixtureTypeId).Should().BeFalse();
     }
 
@@ -224,7 +224,7 @@ public sealed class NativeRegistrarOutcomeTests : IDisposable
         var outcome = await Registrar().RegisterFromDirectoryAsync(dir, Version, CancellationToken.None);
 
         outcome.Registered.Should().BeFalse();
-        outcome.Result.Should().Be(new CallResult.Failed("not_a_managed_assembly", Version) { RepeatsOnBoot = true });
+        outcome.Result.Should().Be(CallResult.Failed.Refusal("not_a_managed_assembly", Version, repeatsOnBoot: true));
         _registry.IsLoaded(FixtureTypeId).Should().BeFalse();
     }
 

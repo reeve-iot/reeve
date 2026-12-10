@@ -19,7 +19,17 @@ internal sealed class SupervisorRig : IAsyncDisposable
         var poolOptions = new DefaultPoolOptions { HostPath = "Reeve.PluginHost.dll" };
         configure?.Invoke(poolOptions);
         loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        Supervisor = new DefaultPoolSupervisor(Launcher, Options.Create(new PluginPoolsOptions { Default = poolOptions }), Time, loggerFactory, endpoints, Lifetime);
+        Replicas = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>(), TimeProvider.System);
+        Metrics = new PoolMetrics();
+        Supervisor = new DefaultPoolSupervisor(
+            Launcher,
+            Options.Create(new PluginPoolsOptions { Default = poolOptions }),
+            Time,
+            loggerFactory,
+            Lifetime,
+            Replicas,
+            new PoolSessionHost(Replicas, endpoints, Time, loggerFactory),
+            Metrics);
     }
 
     public TestHostApplicationLifetime Lifetime { get; } = new();
@@ -29,6 +39,10 @@ internal sealed class SupervisorRig : IAsyncDisposable
     public FakePoolLauncher Launcher { get; } = new();
 
     public RecordingLoggerProvider Logs { get; } = new();
+
+    public PoolReplicaDirectory Replicas { get; }
+
+    public PoolMetrics Metrics { get; }
 
     public DefaultPoolSupervisor Supervisor { get; }
 
@@ -55,7 +69,7 @@ internal sealed class SupervisorRig : IAsyncDisposable
     {
         var process = await Launcher.LaunchNumberAsync(launchNumber).WaitAsync(HangGuard);
         var pool = await ConnectAsync(process, register: register);
-        var replica = await Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var replica = await Replicas.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         return (process, pool, replica);
     }
 
@@ -80,6 +94,7 @@ internal sealed class SupervisorRig : IAsyncDisposable
         }
 
         Supervisor.Dispose();
+        Metrics.Dispose();
         loggerFactory.Dispose();
     }
 }

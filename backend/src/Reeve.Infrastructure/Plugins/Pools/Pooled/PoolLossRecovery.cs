@@ -1,54 +1,61 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed partial class PoolLossRecovery(
-    IPoolReplicas replicas,
+    IPoolPublications publications,
     PooledBindings bindings,
     IPluginInstanceManager manager,
+    IExternalPoolSessions sessions,
     ILogger<PoolLossRecovery> logger) : BackgroundService
 {
     public const int RestartParallelism = 4;
 
-    [SingleNodeState("The restarts of bound instances that this process has under way after the loss of its own pool replica. A peer replica recovers the loss of its own pool, and a restarted process has none under way.")]
-    private readonly ConcurrentDictionary<Task, byte> restarts = new();
+    [SingleNodeState("The recovery of each pool replica this process observed, waiting for the replica's loss or restarting its bound instances. A peer replica recovers the loss of the pool replicas it observed, and a restarted process has none under way.")]
+    private readonly ConcurrentDictionary<Task, byte> recoveries = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                var replica = await replicas.WaitForLocalAsync(PoolIds.Default, stoppingToken).ConfigureAwait(false);
-                await WaitForLossAsync(replica, stoppingToken).ConfigureAwait(false);
-                Track(RestartBoundInstancesAsync(replica, stoppingToken));
-            }
+            using var observation = publications.Observe(replica => Track(RecoverAsync(replica, stoppingToken)));
+            await Task.Delay(Timeout.Infinite, stoppingToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
         }
         finally
         {
-            await Task.WhenAll(restarts.Keys).ConfigureAwait(false);
+            await Task.WhenAll(recoveries.Keys).ConfigureAwait(false);
         }
     }
 
-    private static async Task WaitForLossAsync(PoolReplica replica, CancellationToken stoppingToken)
+    private async Task RecoverAsync(PoolReplica replica, CancellationToken stoppingToken)
     {
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = replica.Lost.Register(() => lost.TrySetResult());
-        await lost.Task.WaitAsync(stoppingToken).ConfigureAwait(false);
+        try
+        {
+            await lost.Task.WaitAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await RestartBoundInstancesAsync(replica, stoppingToken).ConfigureAwait(false);
     }
 
-    private void Track(Task restart)
+    private void Track(Task recovery)
     {
-        restarts[restart] = 0;
-        _ = restart.ContinueWith(
-            finished => restarts.TryRemove(finished, out _),
+        recoveries[recovery] = 0;
+        _ = recovery.ContinueWith(
+            finished => recoveries.TryRemove(finished, out _),
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -57,7 +64,15 @@ internal sealed partial class PoolLossRecovery(
     private async Task RestartBoundInstancesAsync(PoolReplica replica, CancellationToken stoppingToken)
     {
         var bound = bindings.UnbindReplica(replica.ReplicaId);
-        LogLost(logger, PoolIds.Default, bound.Count);
+        if (sessions.TryTakeCloseReason(replica.ReplicaId, out var closedFor))
+        {
+            LogClosed(logger, replica.PoolId, closedFor, bound.Count);
+        }
+        else
+        {
+            LogLost(logger, replica.PoolId, bound.Count);
+        }
+
         try
         {
             await Parallel.ForEachAsync(
@@ -78,6 +93,10 @@ internal sealed partial class PoolLossRecovery(
             if (result is CallResult.Ok)
             {
                 LogRestarted(logger, instanceId, result.GetType().Name);
+            }
+            else if (result is CallResult.Failed { AwayPoolId: not null })
+            {
+                LogRestartWaitsForPool(logger, instanceId, Describe(result));
             }
             else
             {
@@ -104,8 +123,14 @@ internal sealed partial class PoolLossRecovery(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Restarting plugin instance {InstanceId} after the pool was lost did not succeed: {Result}.")]
     private static partial void LogRestartNotOk(ILogger logger, Guid instanceId, string result);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Restarting plugin instance {InstanceId} after the pool was lost met no pool: {Result}.")]
+    private static partial void LogRestartWaitsForPool(ILogger logger, Guid instanceId, string result);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} was lost; restarting its {Count} plugin instances.")]
     private static partial void LogLost(ILogger logger, string poolId, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} was closed ({Reason}); restarting its {Count} plugin instances.")]
+    private static partial void LogClosed(ILogger logger, string poolId, string reason, int count);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Restarting plugin instance {InstanceId} after the pool was lost failed.")]
     private static partial void LogRestartFailed(ILogger logger, Exception exception, Guid instanceId);

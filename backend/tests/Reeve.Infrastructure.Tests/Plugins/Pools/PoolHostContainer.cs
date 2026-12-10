@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,12 +14,15 @@ using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Leases;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Tests;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
 
@@ -32,6 +36,10 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     private readonly ServiceProvider provider;
     private readonly List<PoolLossRecovery> recoveries = [];
+    private readonly List<ConnectedPoolProcess> externalProcesses = [];
+    private readonly List<string> externalTokens = [];
+    private readonly ConcurrentQueue<Exception> externalServeFaults = new();
+    private LoopbackPoolGateway? externalGateway;
     private bool started;
 
     private PoolHostContainer(ServiceProvider provider, CapturingPoolLauncher launcher, RecordingLoggerProvider logs, PoolHostContainerOptions options, CapturedCreates creates)
@@ -52,6 +60,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     public PoolHostContainerOptions Options { get; }
 
     public IServiceProvider Services => provider;
+
+    public PoolReplicaDirectory PoolDirectory => provider.GetRequiredService<PoolReplicaDirectory>();
 
     public DefaultPoolSupervisor Supervisor => provider.GetRequiredService<DefaultPoolSupervisor>();
 
@@ -110,7 +120,14 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
             pools.Default.RestartDelay = RestartDelay;
             pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
+            pools.EgressProxy = options.EgressProxy;
         });
+        if (options.EgressProxy is not null)
+        {
+            services.RemoveAll<IValidateOptions<PluginPoolsOptions>>();
+            services.AddSingleton<IValidateOptions<PluginPoolsOptions>, ValidatesWithoutEgressProxySection>();
+        }
+
         if (options.MutexOptions is { } mutex)
         {
             services.RemoveAll<IOptions<ClusterMutexOptions>>();
@@ -123,7 +140,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             services.RemoveAll<IPoolReplicas>();
             services.AddSingleton<IPoolReplicas>(provider =>
             {
-                creates.Replicas = provider.GetRequiredService<DefaultPoolSupervisor>();
+                creates.Replicas = provider.GetRequiredService<PoolReplicaDirectory>();
                 return creates;
             });
         }
@@ -145,13 +162,92 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         await Supervisor.StartAsync(CancellationToken.None).WaitAsync(Guard);
     }
 
-    public Task<PoolReplica> ReplicaAsync() =>
-        Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(Guard);
+    public async Task<ConnectedPoolProcess> StartExternalPoolAsync(string poolId, string? filesBase = null)
+    {
+        if (externalGateway is null)
+        {
+            var sessions = provider.GetRequiredService<ExternalPoolSessions>();
+            await sessions.StartAsync(CancellationToken.None);
+            externalGateway = await LoopbackPoolGateway.StartServingAsync(connection => ServeExternalAsync(sessions, connection));
+        }
 
-    public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolReplicas? replicas = null)
+        var token = PoolTokens.Generate().Raw;
+        externalTokens.Add(token);
+        var variables = new Dictionary<string, string>
+        {
+            [ConnectedPoolProcess.PoolIdVariable] = poolId,
+            [ConnectedPoolProcess.UrlVariable] = externalGateway.Address.ToString(),
+            [ConnectedPoolProcess.TokenVariable] = token,
+        };
+        if (filesBase is not null)
+        {
+            variables[ConnectedPoolProcess.FilesDirectoryVariable] = filesBase;
+        }
+
+        var process = ConnectedPoolProcess.Start(variables);
+        externalProcesses.Add(process);
+        return process;
+    }
+
+    public IExternalPoolSessions ExternalSessions => provider.GetRequiredService<ExternalPoolSessions>();
+
+    public bool HoldsNoExternalToken(string text) =>
+        !externalTokens.Any(token => text.Contains(token, StringComparison.Ordinal));
+
+    public Task<PoolReplica> ExternalReplicaAsync(string poolId) => PublishedReplicaAsync(poolId);
+
+    public Task<PoolReplica> ReplicaAsync() => PublishedReplicaAsync(PoolIds.Default);
+
+    private async Task<PoolReplica> PublishedReplicaAsync(string poolId)
+    {
+        try
+        {
+            return await PoolDirectory.WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(Guard);
+        }
+        catch (TimeoutException timeout)
+        {
+            throw new TimeoutException($"{timeout.Message}{Environment.NewLine}{EvidenceOrItsFailure(poolId)}", timeout);
+        }
+    }
+
+    private string EvidenceOrItsFailure(string poolId)
+    {
+        try
+        {
+            return EvidenceOfWait(poolId);
+        }
+        catch (Exception failure)
+        {
+            return $"The evidence of the wait could not be collected ({failure.GetType().Name}).";
+        }
+    }
+
+    private string EvidenceOfWait(string poolId)
+    {
+        var text = new System.Text.StringBuilder();
+        text.AppendLine($"No replica of pool '{poolId}' was published within {Guard.TotalSeconds:0} s.");
+        for (var index = 0; index < externalProcesses.Count; index++)
+        {
+            text.AppendLine($"External pool process #{index + 1}: {externalProcesses[index].ExitState}.");
+            text.AppendLine($"Its error output: {Printable(externalProcesses[index].ErrorText)}");
+        }
+
+        text.AppendLine("Backend log lines:");
+        foreach (var entry in Logs.Categorized)
+        {
+            text.AppendLine($"  {entry.Level} {entry.Category}: {Printable(entry.Message)}");
+        }
+
+        return text.ToString();
+    }
+
+    private string Printable(string text) =>
+        HoldsNoExternalToken(text) ? text : "[withheld: the text holds a token]";
+
+    public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolPublications? publications = null)
     {
         var recovery = new PoolLossRecovery(
-            replicas ?? Replicas, Bindings, manager, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
+            publications ?? PoolDirectory, Bindings, manager, ExternalSessions, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
         recoveries.Add(recovery);
         return recovery;
     }
@@ -184,13 +280,74 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             }
             finally
             {
-                foreach (var recovery in recoveries)
+                try
                 {
-                    recovery.Dispose();
+                    await StopExternalAsync();
                 }
+                finally
+                {
+                    foreach (var recovery in recoveries)
+                    {
+                        recovery.Dispose();
+                    }
 
-                await provider.DisposeAsync();
+                    await provider.DisposeAsync();
+                }
             }
+        }
+    }
+
+    private async Task ServeExternalAsync(ExternalPoolSessions sessions, LoopbackPoolConnection connection)
+    {
+        var poolId = connection.Path[PoolGatewayRoute.Prefix.Length..];
+        var closeStamp = sessions.CloseStamp(poolId);
+        var stream = await connection.AcceptAsync();
+        await using (stream)
+        {
+            try
+            {
+                await sessions.AcceptAsync(poolId, closeStamp, stream, connection.Aborted);
+            }
+            catch (OperationCanceledException) when (connection.Aborted.IsCancellationRequested)
+            {
+            }
+            catch (Exception exception)
+            {
+                externalServeFaults.Enqueue(exception);
+            }
+        }
+    }
+
+    private async Task StopExternalAsync()
+    {
+        var failures = new List<Exception>();
+        foreach (var process in externalProcesses)
+        {
+            await Attempt(() => process.DisposeAsync().AsTask(), failures);
+        }
+
+        if (externalGateway is not null)
+        {
+            await Attempt(() => provider.GetRequiredService<ExternalPoolSessions>().StopAsync(CancellationToken.None).WaitAsync(Guard), failures);
+            await Attempt(() => externalGateway.DisposeAsync().AsTask(), failures);
+        }
+
+        failures.AddRange(externalServeFaults);
+        if (failures.Count > 0)
+        {
+            throw new AggregateException("The external pool rig failed.", failures);
+        }
+    }
+
+    private static async Task Attempt(Func<Task> step, List<Exception> failures)
+    {
+        try
+        {
+            await step();
+        }
+        catch (Exception exception)
+        {
+            failures.Add(exception);
         }
     }
 
@@ -231,9 +388,25 @@ internal sealed record PoolHostContainerOptions
 
     public ClusterMutexOptions? MutexOptions { get; init; }
 
+    public PoolEgressProxyOptions? EgressProxy { get; init; }
+
     public bool CaptureCreates { get; init; }
 
     public string? PluginsDirectory { get; init; }
 
     public Action<IServiceCollection>? Replace { get; init; }
+}
+
+internal sealed class ValidatesWithoutEgressProxySection : IValidateOptions<PluginPoolsOptions>
+{
+    private readonly PluginPoolsOptionsValidator validator = new();
+
+    public ValidateOptionsResult Validate(string? name, PluginPoolsOptions options) =>
+        validator.Validate(name, new PluginPoolsOptions
+        {
+            Default = options.Default,
+            EgressProxy = options.EgressProxy is { Port: 0 } section
+                ? new PoolEgressProxyOptions { ListenAddress = section.ListenAddress, Port = 1, AdvertisedHost = section.AdvertisedHost }
+                : options.EgressProxy,
+        });
 }

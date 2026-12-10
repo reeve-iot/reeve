@@ -24,6 +24,7 @@ internal sealed partial class PooledPluginFlows(
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         PooledPluginFactory type, Guid subjectId, CancellationToken cancellationToken) =>
         RunAsync(
+            type,
             type.ScopeRequest(subjectId, DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
@@ -62,11 +63,13 @@ internal sealed partial class PooledPluginFlows(
         var request = new ConfigSubmitRequest(stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
+            type,
             type.ScopeRequest(subjectId, context.HostServices),
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ConfigSubmit, request, PoolPluginJson.Default.ConfigSubmitRequest, deadline, instanceKeyed: false, token),
-            cancellationToken);
+            cancellationToken,
+            onProxyAddressMissing: RefusedAnswer);
     }
 
     public Task ConfigEndedAsync(
@@ -75,6 +78,7 @@ internal sealed partial class PooledPluginFlows(
         ConfigFlowEndReason reason,
         CancellationToken cancellationToken) =>
         RunAsync(
+            type,
             type.ScopeRequest(Guid.NewGuid(), DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
@@ -89,6 +93,7 @@ internal sealed partial class PooledPluginFlows(
     public Task<FlowAnswer<ConfigFlowStep>> RepairStartAsync(
         Guid instanceId, PooledPluginFactory type, string repairFlowId, CancellationToken cancellationToken) =>
         RunAsync(
+            type,
             type.ScopeRequest(instanceId, DenyAllHostServices.Instance),
             PoolDeadlines.Call,
             null,
@@ -125,11 +130,13 @@ internal sealed partial class PooledPluginFlows(
         var request = new RepairSubmitRequest(context.RepairFlowId, stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
+            type,
             type.ScopeRequest(context.PluginInstanceId, context.HostServices),
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.RepairSubmit, request, PoolPluginJson.Default.RepairSubmitRequest, deadline, instanceKeyed: false, token),
-            cancellationToken);
+            cancellationToken,
+            onProxyAddressMissing: RefusedAnswer);
     }
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId)
@@ -194,11 +201,13 @@ internal sealed partial class PooledPluginFlows(
             context.PluginInstanceId, context.ActionId, stepId, FlowWireMapping.Answers(answers), FlowWireMapping.ToWire(context));
         var deadline = PooledDeadlines.Over(bound);
         return RunAsync(
+            type,
             type.ScopeRequest(context.PluginInstanceId, context.HostServices),
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ActionSubmit, request, PoolPluginJson.Default.ActionSubmitRequest, deadline, instanceKeyed: true, token),
-            cancellationToken);
+            cancellationToken,
+            onProxyAddressMissing: RefusedAnswer);
     }
 
     public async Task ActionEndedAsync(
@@ -226,6 +235,9 @@ internal sealed partial class PooledPluginFlows(
 
     private static FlowAnswer<ConfigFlowResult> RetryAnswer() =>
         FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(RestartedMessage));
+
+    private static FlowAnswer<ConfigFlowResult> RefusedAnswer(string text) =>
+        FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(text));
 
     private static FlowLookup? LookupOf(PooledPluginCallException exception, bool instanceKeyed) =>
         exception.Code switch
@@ -277,11 +289,13 @@ internal sealed partial class PooledPluginFlows(
     }
 
     private async Task<TResult> RunAsync<TResult>(
+        PooledPluginFactory type,
         PooledScopeRequest request,
         TimeSpan deadline,
         Func<TResult>? onLoss,
         Func<PooledScope, CancellationToken, Task<TResult>> call,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, TResult>? onProxyAddressMissing = null)
     {
         using var expiry = new CancellationTokenSource(deadline, timeProvider);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
@@ -292,11 +306,19 @@ internal sealed partial class PooledPluginFlows(
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && expiry.IsCancellationRequested)
         {
-            return onLoss is null ? throw PooledCallFailures.PoolNotRunning() : onLoss();
+            return onLoss is null ? throw PooledCallFailures.PoolNotRunning(type.AssignedPool) : onLoss();
+        }
+        catch (PooledPluginCallException exception) when (PooledCallFailures.MetNoPoolAtOpen(exception))
+        {
+            return onLoss is null ? throw PooledCallFailures.PoolNotRunning(type.AssignedPool) : onLoss();
         }
         catch (PooledPluginCallException exception) when (onLoss is not null && exception.Code == PoolCallCodes.SessionEnded)
         {
             return onLoss();
+        }
+        catch (PooledPluginCallException exception) when (onProxyAddressMissing is not null && exception.Code == PooledCallFailures.EgressProxyNotConfigured)
+        {
+            return onProxyAddressMissing(exception.Message);
         }
 
         var answered = false;
@@ -312,7 +334,7 @@ internal sealed partial class PooledPluginFlows(
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && expiry.IsCancellationRequested)
         {
-            throw new TimeoutException("The pool did not answer the flow call within its deadline.");
+            throw new TimeoutException($"The pool '{type.AssignedPool}' did not answer the flow call within its deadline.");
         }
         finally
         {

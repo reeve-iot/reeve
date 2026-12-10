@@ -16,3 +16,7 @@ internal sealed record RaisedAlertMetadata(
 internal sealed record RefusedAlertMetadata(
     [property: JsonPropertyName("replicas")] IReadOnlyList<string> Replicas,
     [property: JsonPropertyName("refusedAtUtc")] DateTimeOffset RefusedAtUtc);
+
+internal sealed record PoolAlertMetadata(
+    [property: JsonPropertyName("replicas")] IReadOnlyList<string> Replicas,
+    [property: JsonPropertyName("poolId")] string PoolId);

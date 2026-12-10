@@ -1,0 +1,40 @@
+using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+namespace Reeve.Infrastructure.Plugins.Pools;
+
+public static class PoolAssignmentRefusals
+{
+    public const string TypeNotOfferedCode = "type_not_offered";
+    public const string TypeNotPooledCode = "type_not_pooled";
+    public const string PoolUnknownCode = "pool_unknown";
+    public const string PoolNotConnectedCode = "pool_not_connected";
+    public const string PoolNotAnsweringCode = "pool_not_answering";
+    public const string VerificationRefusedCode = "verification_refused";
+    public const string AssignmentChangedCode = "assignment_changed";
+    public const string EgressProxyNotConfiguredCode = PooledCallFailures.EgressProxyNotConfigured;
+
+    public static PoolAssignmentRefusedException TypeNotOffered(string pluginTypeId, string installedVersion) =>
+        new(TypeNotOfferedCode, $"The plugin type '{pluginTypeId}' is installed at version {installedVersion}, but this host does not offer that release. The type's registration record and its instances say why.");
+
+    public static PoolAssignmentRefusedException TypeNotPooled(string pluginTypeId, string poolId) =>
+        new(TypeNotPooledCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': it is not a native type that runs in a pool.");
+
+    public static PoolAssignmentRefusedException PoolUnknown(string pluginTypeId, string poolId) =>
+        new(PoolUnknownCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': no such pool is registered.");
+
+    public static PoolAssignmentRefusedException PoolNotConnected(string pluginTypeId, string poolId) =>
+        new(PoolNotConnectedCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool is not connected. Start the pool and try again.");
+
+    public static PoolAssignmentRefusedException PoolNotAnswering(string pluginTypeId, string poolId, string problem) =>
+        new(PoolNotAnsweringCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool could not complete the verification. {problem} Nothing was changed; try again.");
+
+    public static PoolAssignmentRefusedException VerificationRefused(string pluginTypeId, string poolId, string problem) =>
+        new(VerificationRefusedCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': {problem}");
+
+    public static PoolAssignmentRefusedException AssignmentChanged(string pluginTypeId, string poolId) =>
+        new(AssignmentChangedCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': another request changed its assignment at the same moment. Nothing was changed by this request; read the assignment and try again.");
+
+    public static PoolAssignmentRefusedException EgressProxyNotConfigured(string pluginTypeId, string poolId) =>
+        new(EgressProxyNotConfiguredCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': it uses network egress, the pool connects from outside, and no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try again.");
+}

@@ -27,7 +27,7 @@ public sealed class ReeveStatusSectionSecretStoreTests : IDisposable
         var replica = Substitute.For<IReplicaIdentity>();
         replica.ReplicaId.Returns("reeve-0");
         var plugins = Substitute.For<IPluginFaultSnapshot>();
-        plugins.Faulted().Returns([]);
+        plugins.StandingFaults().Returns([]);
         plugins.WaitingForSecret().Returns([]);
         plugins.HealthAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<PluginInstanceHealthStatus>());
         var safeMode = Substitute.For<ISafeModeState>();
@@ -36,7 +36,8 @@ public sealed class ReeveStatusSectionSecretStoreTests : IDisposable
         return new ReeveStatusSection(
             new ReplicaProcessIdentity(replica), safeMode, plugins, new PluginStartupState(), Substitute.For<ISecretProviderRegistry>(),
             new SecretProviderHealthSnapshot(), new SecretDiagnosticsSnapshot(), new HeldUnitKinds(),
-            new Reeve.Infrastructure.Configuration.Managed.ManagedConfigurationReporter(TimeProvider.System), declarations);
+            new Reeve.Infrastructure.Configuration.Managed.ManagedConfigurationReporter(TimeProvider.System), declarations,
+            new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), TimeProvider.System));
     }
 
     private async Task BootHangingAsync()

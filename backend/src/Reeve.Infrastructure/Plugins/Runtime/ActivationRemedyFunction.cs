@@ -73,7 +73,9 @@ public static class ActivationRemedyFunction
         {
             if (call.Kind is CallKind.Start or CallKind.Reload
                 && call.Result is CallResult.Failed failed
-                && string.Equals(failed.Version, outcome.TargetVersion, StringComparison.Ordinal))
+                && (string.Equals(failed.Version, outcome.TargetVersion, StringComparison.Ordinal)
+                    || failed.AwayPoolId is not null
+                    || failed.UnsettledPoolId is not null))
             {
                 ownFaults++;
                 withoutOwnFaults.Add(call with { Result = new CallResult.Ok(outcome.TargetVersion) });

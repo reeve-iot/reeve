@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Reeve.PluginAbstractions" />
     <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="Cronos" />
   </ItemGroup>
 
 </Project>

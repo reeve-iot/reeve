@@ -75,7 +75,7 @@ groups:
           severity: warning
         annotations:
           summary: "Plugin pool restarting repeatedly"
-          description: "The pool {{ $labels.pool_id }} on {{ $labels.instance }} was launched again about {{ printf `%.0f` $value }} times in 15 minutes: it fails to start, or a plugin in it crashes or hangs it. The Error entry 'Pool default replica … ended', or 'Pool default could not be run.' when the launch throws, names the cause; a Warning 'Pool default did not start' precedes the `ended` entry when the process exits or the handshake is refused."
+          description: "The pool {{ $labels.pool_id }} on {{ $labels.instance }} counted about {{ printf `%.0f` $value }} restarts in 15 minutes. For the default pool, which the backend launches, each is a relaunch: it fails to start, or a plugin in it crashes or hangs it, and the Error entry 'Pool default replica … ended', or 'Pool default could not be run.' when the launch throws, names the cause; a Warning 'Pool default did not start' precedes the `ended` entry when the process exits or the handshake is refused. For an extra pool, which runs in a container of its own, each is a session that ended without the backend's request: read the pool's own log and the backend's Warning 'Pool … is not connected: its session ended'."
 
   - name: reeve-cluster
     rules:

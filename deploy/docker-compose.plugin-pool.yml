@@ -1,0 +1,74 @@
+# One extra plugin pool beside the backend. Create the pool in the panel (the Pools tab), then put the line
+# REEVE_POOL_ID the panel shows in the .env file beside this stack and the pool's token, alone, in the file
+# secrets/plugin-pool-token. A second pool is a copy of the plugin-pool service with its own id, token secret and
+# volume. Do not combine this overlay with docker-compose.multi.yml: a clustered backend refuses the overlay's egress
+# proxy section (Plugins__Pools__EgressProxy__*) and does not start (boot failure, exit 75).
+services:
+  backend:
+    # The backend joins the pools' network beside the stack's own, so it keeps the database and Redis.
+    networks:
+      default: {}
+      plugin-pools: {}
+    environment:
+      # The proxy plugins in the pool reach the network through. Its port is published on no host interface; only a
+      # binding's own password admits a dial, but every service on the stack's network can reach the port.
+      Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
+      Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
+      Plugins__Pools__EgressProxy__AdvertisedHost: backend
+
+  plugin-pool:
+    # The pool runs exactly the image the backend runs: the handshake refuses any other build.
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    # The image starts the backend by default; the pool is the plugin host program.
+    entrypoint: ["dotnet", "/app/Reeve.PluginHost.dll"]
+    # Reaps the child processes a plugin leaves behind.
+    init: true
+    # The pool ends with exit code 4 after it lost its session and with 0 when the backend asked it to stop. Only a
+    # restart connects it again, so every exit code restarts it; `docker compose stop` is the way to keep it down.
+    restart: unless-stopped
+    # Above the pool's own 15 s bound for ending the plugins it runs, so Docker does not kill it mid-shutdown.
+    stop_grace_period: 30s
+    secrets: [plugin_pool_token]
+    environment:
+      REEVE_POOL_ID: ${REEVE_POOL_ID:?set REEVE_POOL_ID in .env to the id of the pool created in the panel}
+      REEVE_POOL_URL: http://backend:8080
+      REEVE_POOL_TOKEN_FILE: /run/secrets/plugin_pool_token
+      # Where the pool keeps the plugin files it fetches from the backend.
+      REEVE_POOL_FILES_DIR: /var/lib/reeve
+    # The image's files cannot be changed by anything that runs in the pool.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    # Temporary files, kept in memory: the rest of the root is read-only.
+    tmpfs:
+      - /tmp
+    volumes:
+      # Mounted at the directory the image made for its user, so the new volume takes that owner. A volume mounted
+      # at a path the image lacks is created for root and the pool could not write it. Unlike the tmpfs, the volume
+      # allows mapped executables, which loading an assembly needs.
+      - plugin-pool-files:/var/lib/reeve
+    # The pool is on its own network only: it reaches the backend, but not the database or Redis, and nothing
+    # outside the stack except through the proxy.
+    networks:
+      plugin-pools: {}
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  plugin-pool-files:
+
+networks:
+  # internal: Docker gives the network no route out of the stack. A plugin that needs the network without the proxy
+  # cannot reach it until you remove internal or add a network to the plugin-pool service.
+  plugin-pools:
+    internal: true
+
+secrets:
+  # A file, not an environment variable: Compose refuses any other source for a secret in a read-only service.
+  plugin_pool_token:
+    file: ./secrets/plugin-pool-token

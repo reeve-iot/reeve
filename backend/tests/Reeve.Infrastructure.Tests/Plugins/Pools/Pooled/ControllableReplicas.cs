@@ -4,19 +4,27 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
-internal sealed class ControllableReplicas : IPoolReplicas, IDisposable
+internal sealed class ControllableReplicas : IPoolReplicas, IPoolPublications, IDisposable
 {
+    private sealed class Observation(ControllableReplicas owner, Action<PoolReplica> published) : IDisposable
+    {
+        internal Action<PoolReplica> Published { get; } = published;
+
+        public void Dispose() => owner.Remove(this);
+    }
+
     private readonly Lock gate = new();
-    private PoolReplica? current;
-    private TaskCompletionSource<PoolReplica> published = NewWaiter();
+    private readonly Dictionary<string, PoolReplica> current = [];
+    private readonly Dictionary<string, TaskCompletionSource<PoolReplica>> published = [];
     private readonly Dictionary<PoolReplicaId, CancellationTokenSource> sources = [];
-    private readonly Dictionary<PoolReplicaId, TaskCompletionSource> served = [];
+    private readonly Dictionary<PoolReplicaId, TaskCompletionSource> observed = [];
+    private readonly List<Observation> observers = [];
 
     public PoolReplica? TryGetLocal(string poolId)
     {
         lock (gate)
         {
-            return current;
+            return current.GetValueOrDefault(poolId);
         }
     }
 
@@ -24,7 +32,18 @@ internal sealed class ControllableReplicas : IPoolReplicas, IDisposable
     {
         lock (gate)
         {
-            return current is { } replica && replica.ReplicaId == replicaId ? replica : null;
+            return current.Values.FirstOrDefault(replica => replica.ReplicaId == replicaId);
+        }
+    }
+
+    public IReadOnlyList<PoolReplica> Published
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. current.Values];
+            }
         }
     }
 
@@ -38,40 +57,61 @@ internal sealed class ControllableReplicas : IPoolReplicas, IDisposable
         }
     }
 
-    public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
-    {
-        Task<PoolReplica> waiting;
-        lock (gate)
-        {
-            waiting = current is { } replica ? Task.FromResult(replica) : published.Task.WaitAsync(cancellationToken);
-        }
-
-        var served = await waiting;
-        lock (gate)
-        {
-            Served(served.ReplicaId).TrySetResult();
-        }
-
-        return served;
-    }
-
-    public Task ServedAsync(PoolReplica replica)
+    public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         lock (gate)
         {
-            return Served(replica.ReplicaId).Task;
+            return current.TryGetValue(poolId, out var replica) ? Task.FromResult(replica) : WaiterOf(poolId).Task.WaitAsync(cancellationToken);
         }
     }
 
-    public PoolReplica Publish(PoolReplicaId? replicaId = null)
+    public IDisposable Observe(Action<PoolReplica> callback)
+    {
+        var observation = new Observation(this, callback);
+        List<PoolReplica> now;
+        lock (gate)
+        {
+            observers.Add(observation);
+            now = [.. current.Values];
+        }
+
+        foreach (var replica in now)
+        {
+            Notify(observation, replica);
+        }
+
+        return observation;
+    }
+
+    public Task ObservedAsync(PoolReplica replica)
+    {
+        lock (gate)
+        {
+            return ObservedSignal(replica.ReplicaId).Task;
+        }
+    }
+
+    public PoolReplica Publish(PoolReplicaId? replicaId = null) => PublishIn(PoolIds.Default, replicaId);
+
+    public PoolReplica PublishIn(string poolId, PoolReplicaId? replicaId = null)
     {
         var lost = new CancellationTokenSource();
-        var replica = new PoolReplica(PoolIds.Default, replicaId ?? PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), lost.Token);
+        var replica = new PoolReplica(poolId, replicaId ?? PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), lost.Token);
+        Observation[] seeing;
+        TaskCompletionSource<PoolReplica>? waiters;
         lock (gate)
         {
             sources[replica.ReplicaId] = lost;
-            current = replica;
-            published.TrySetResult(replica);
+            current[poolId] = replica;
+            waiters = published.GetValueOrDefault(poolId);
+            published.Remove(poolId);
+            seeing = [.. observers];
+        }
+
+        waiters?.TrySetResult(replica);
+        foreach (var observation in seeing)
+        {
+            Notify(observation, replica);
         }
 
         return replica;
@@ -82,8 +122,7 @@ internal sealed class ControllableReplicas : IPoolReplicas, IDisposable
         CancellationTokenSource lost;
         lock (gate)
         {
-            current = null;
-            published = NewWaiter();
+            current.Remove(replica.PoolId);
             lost = sources[replica.ReplicaId];
         }
 
@@ -98,15 +137,40 @@ internal sealed class ControllableReplicas : IPoolReplicas, IDisposable
         }
     }
 
-    private TaskCompletionSource Served(PoolReplicaId replicaId)
+    private void Notify(Observation observation, PoolReplica replica)
     {
-        if (!served.TryGetValue(replicaId, out var signal))
+        observation.Published(replica);
+        lock (gate)
         {
-            served[replicaId] = signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ObservedSignal(replica.ReplicaId).TrySetResult();
+        }
+    }
+
+    private void Remove(Observation observation)
+    {
+        lock (gate)
+        {
+            observers.Remove(observation);
+        }
+    }
+
+    private TaskCompletionSource<PoolReplica> WaiterOf(string poolId)
+    {
+        if (!published.TryGetValue(poolId, out var waiter))
+        {
+            published[poolId] = waiter = new TaskCompletionSource<PoolReplica>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        return waiter;
+    }
+
+    private TaskCompletionSource ObservedSignal(PoolReplicaId replicaId)
+    {
+        if (!observed.TryGetValue(replicaId, out var signal))
+        {
+            observed[replicaId] = signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         return signal;
     }
-
-    private static TaskCompletionSource<PoolReplica> NewWaiter() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

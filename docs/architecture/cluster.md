@@ -242,10 +242,13 @@ starting replica catches up before it serves.
 | A wait that runs out | `202 write_unconfirmed` |
 | A commit a fenced replica refuses | `503 write_refused` |
 
-A write waits for the slowest serving replica. A crashed replica holds it at most `AckTimeout` (51 s). A stalled one fences
-after `ReconcileTimeout` plus `ApplyStallLimit` (45 s). The web application and the companion show a notice and re-read on
-both answers. Some components converge after the answer (plugin instance starts, trigger arms, the Matter exposure gate,
-the egress allowlist), and the dispatch checks refuse a stale component meanwhile.
+A write waits for the slowest serving replica. A crashed replica holds it at most `AckTimeout` (51 s). A stalled one
+fences after `ReconcileTimeout` plus `ApplyStallLimit` (45 s). The web application and the companion show a notice and
+re-read on both answers. Some components converge after the answer (plugin instance starts, the pool a plugin type runs
+in, trigger arms, the Matter exposure gate, the egress allowlist). The dispatch checks refuse a stale instance key
+and a moved grant meanwhile; none reads the pool of a type, so an instance keeps serving in the pool it runs in until
+its reload, and for as long as the assigned pool refuses the type
+([moving a type](plugins.md#moving-a-type)).
 
 ### Aggregate types with special rules
 
@@ -603,12 +606,13 @@ handlers do outside configuration must be idempotent. The web application and th
 after `Retry-After` and never retry `write_refused`. The Compose balancer counts only connect errors and timeouts, so it
 does not take a replica out of rotation for a `503`.
 
-**The frontend re-resolves the backend.** The frontend image proxies `/api/` and `/hubs/` to an upstream whose one server,
-`REEVE_BACKEND_UPSTREAM`, is re-resolved through every nameserver in the container's `/etc/resolv.conf` (`valid=5s`). A name
-in `proxy_pass` is otherwise resolved once at start, so a backend recreated on another address would answer 502 until the
-frontend restarts ([constraint](constraints.md#web-and-mobile-client-rules)). Unless the nameserver answers the short name,
-`REEVE_BACKEND_UPSTREAM` must be fully qualified. The chart sets it from `clusterDomain`. An operator's own `default.conf`
-is served untouched and resolves once at start.
+**The frontend re-resolves the backend.** The frontend image proxies `/api/`, `/hubs/` and `/ws/pools/` to an
+upstream whose one server, `REEVE_BACKEND_UPSTREAM`, is re-resolved through every nameserver in the container's
+`/etc/resolv.conf` (`valid=5s`). A name in `proxy_pass` is otherwise resolved once at start, so a backend recreated on
+another address would answer 502 until the frontend restarts
+([constraint](constraints.md#web-and-mobile-client-rules)). Unless the nameserver answers the short name,
+`REEVE_BACKEND_UPSTREAM` must be fully qualified. The chart sets it from `clusterDomain`. An operator's own
+`default.conf` is served untouched and resolves once at start.
 
 ## Plugin roll
 

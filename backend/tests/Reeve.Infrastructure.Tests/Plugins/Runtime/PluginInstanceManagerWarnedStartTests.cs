@@ -36,10 +36,15 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
         return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
     }
 
+    private const string InstalledEntry = "/plugins/acme.dll";
+
+    private static Reeve.Tests.Shared.ScriptedPooledTypes Selecting(Reeve.PluginAbstractions.IPluginFactory factory) =>
+        new((_, _) => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected(factory, null));
+
     private sealed class UnmetFloorPaths(Reeve.PluginPackaging.SemVer floor) : IPluginAssemblyPaths
     {
         public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
-            new PluginAssemblyPathSelection.Resolved("", null, false) { UnmetFloor = new UnmetSdkFloor(floor, Reeve.Application.Versioning.LoadedSdkVersion.Current) };
+            new PluginAssemblyPathSelection.Resolved(InstalledEntry, null, false) { UnmetFloor = new UnmetSdkFloor(floor, Reeve.Application.Versioning.LoadedSdkVersion.Current) };
 
         public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
     }
@@ -53,7 +58,7 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
     public async Task A_start_that_fails_after_a_compatibility_warning_is_reported_as_a_host_upgrade()
     {
         AssemblyPathsOverride = new UnmetFloorPaths(Floor);
-        var manager = NewManager(FailingToStart());
+        var manager = NewManager(pooledTypes: Selecting(FailingToStart()));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
@@ -79,7 +84,7 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
     public async Task A_warned_start_that_succeeds_needs_no_remedy()
     {
         AssemblyPathsOverride = new UnmetFloorPaths(Floor);
-        var manager = NewManager(new StubFactory());
+        var manager = NewManager(pooledTypes: Selecting(new StubFactory()));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
@@ -89,7 +94,7 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
 
     private sealed class SwitchablePaths : IPluginAssemblyPaths
     {
-        public PluginAssemblyPathSelection Selection { get; set; } = new PluginAssemblyPathSelection.Resolved("", null, false);
+        public PluginAssemblyPathSelection Selection { get; set; } = new PluginAssemblyPathSelection.Resolved(InstalledEntry, null, false);
 
         public PluginAssemblyPathSelection Resolve(string pluginTypeId) => Selection;
 
@@ -131,7 +136,7 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
     [InlineData(false)]
     public async Task A_start_whose_type_selection_is_refused_asks_for_the_upgrade_only_when_one_cures_it(bool upgradeCures)
     {
-        AssemblyPathsOverride = new SwitchablePaths { Selection = new PluginAssemblyPathSelection.Resolved("/plugins/acme.dll", "1.0.0", false) };
+        AssemblyPathsOverride = new SwitchablePaths { Selection = new PluginAssemblyPathSelection.Resolved(InstalledEntry, "1.0.0", false) };
         var manager = NewManager(new StubFactory(), pooledTypes: new RefusingTypes(upgradeCures));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
@@ -161,7 +166,7 @@ public sealed class PluginInstanceManagerWarnedStartTests : PluginInstanceManage
     {
         var paths = new SwitchablePaths();
         AssemblyPathsOverride = paths;
-        var manager = NewManager(new StubFactory());
+        var manager = NewManager(pooledTypes: Selecting(new StubFactory()));
         (await manager.StartInstanceWithResultAsync(_instanceId, default)).Should().BeOfType<CallResult.Ok>();
         paths.Selection = RefusedFor(upgradeCures ? Floor : null);
 

@@ -17,10 +17,10 @@ internal static class TestIdentity
         new(Guid.NewGuid(), bindingId ?? Guid.NewGuid(), PoolOwners.Type(pluginTypeId), false);
 
     public static PoolHostServices Services(CreateInstanceRequest request, IPoolCaller host, TimeProvider timeProvider, ILoggerFactory loggerFactory) =>
-        new(Of(request), request.Grant, host, timeProvider, loggerFactory);
+        new(Of(request), request.Grant, host, timeProvider, loggerFactory, connectsFromOutside: false);
 
     public static PoolFacades Facades(CreateInstanceRequest request, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null) =>
-        new(Of(request), request.Grant, calls, timeProvider, logger, pluginLogger);
+        new(Of(request), request.Grant, calls, timeProvider, logger, connectsFromOutside: false, pluginLogger: pluginLogger);
 
     public static IAsyncDisposable Disposing(this PoolFacades facades) => new FacadesDisposal(facades);
 
@@ -28,7 +28,7 @@ internal static class TestIdentity
         request with { Grant = change(request.Grant) };
 
     public static ScopeGrant GrantOf(IReadOnlyList<string> facades, PoolEgressSettings? egress = null, string pluginTypeId = "type", string assemblyPath = "path") =>
-        new(pluginTypeId, assemblyPath, "sha", "replica", [], true, [], 0, facades, egress, 10_000);
+        new(pluginTypeId, assemblyPath, "sha", "replica", [], true, [], 0, facades, egress, 10_000, null);
 
     private sealed class FacadesDisposal(PoolFacades facades) : IAsyncDisposable
     {

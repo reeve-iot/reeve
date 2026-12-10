@@ -184,7 +184,10 @@ internal sealed partial class PluginHostedService(
         {
             var failure = ex is TimeoutException && start.IsCompleted ? start.Exception?.GetBaseException() : ex;
             if (failure is not null)
-                logger.LogError(failure, "Failed to start plugin instance {InstanceId} during startup. Continuing.", instanceId);
+            {
+                var level = failure is Pools.Pooled.PooledPluginCallException { AwayPoolId: not null } ? LogLevel.Debug : LogLevel.Error;
+                logger.Log(level, failure, "Failed to start plugin instance {InstanceId} during startup. Continuing.", instanceId);
+            }
         }
     }
 

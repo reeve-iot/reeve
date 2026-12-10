@@ -223,6 +223,23 @@ public sealed class PooledWebRtcSourceTests
     }
 
     [Fact]
+    public async Task A_source_of_a_plugin_in_a_pool_that_connects_from_outside_names_that_pool()
+    {
+        await using var rig = await RigAsync();
+        await rig.AddPoolAsync("second");
+        rig.Assignments.Assign(PooledRig.FixtureTypeId, "second");
+        var started = await StartedAsync(rig);
+        rig.Bindings.Unbind(started.Instance.Plugin.Binding!);
+
+        var open = () => OpenAsync(started, "plain", new RecordingSignalSink());
+
+        var failure = (await open.Should().ThrowAsync<PooledPluginCallException>().GuardedAsync("the open to be refused")).Which;
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        failure.Message.Should().Be("The pool 'second' that runs this plugin is not connected.");
+        rig.Calls.CountOf(CameraTargets.Open).Should().Be(0);
+    }
+
+    [Fact]
     public async Task An_open_on_a_binding_unbound_meanwhile_is_pool_not_running_without_a_call()
     {
         await using var rig = await RigAsync();

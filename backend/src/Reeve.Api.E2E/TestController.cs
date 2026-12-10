@@ -245,6 +245,7 @@ public sealed class TestController : ControllerBase
                 new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Integrations.MatterBridge.Reconciling.MatterBridgeReconciler.Type),
                 new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Repositories.Reconciling.IndexesReconciler.Type),
                 new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginInstanceStateReconciler.Type),
+                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
             ],
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);

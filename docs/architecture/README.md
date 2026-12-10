@@ -62,7 +62,7 @@ plugins loaded into its process, sidecar workloads it deploys and supervises, an
 |---|---|---|
 | Clients | the web SPA, the Android companion, and any Matter controller paired with the bridge | presentation and local UI state; nothing another client could disagree about ([clients](clients.md)) |
 | Backend | one ASP.NET Core application, N interchangeable replicas | identity and access, the device model, automations, persistence, real time, the estate's lifecycle |
-| Estate | plugins in pool processes, children of the backend; sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
+| Estate | plugins in pool processes (the default pool a child of the backend, other pools in containers of their own); sidecar workloads on Kubernetes, Docker or run by hand; PostgreSQL with TimescaleDB, Redis, an MQTT broker | vendor protocols, hardware-bound radios and heavy native runtimes, all durable and ephemeral storage |
 
 The backend is layered, with one-way dependencies
 ([layering and dependencies](constraints.md#layering-and-dependencies)):
@@ -74,7 +74,7 @@ The backend is layered, with one-way dependencies
 | `Reeve.Infrastructure` | EF Core and the persistence model, authentication, the plugin host, the workflow engine host, the workload reconciler, broker and cache clients |
 | `Reeve.Api` | controllers, the real-time hubs, middleware, the composition root |
 | `Reeve.Api.Contracts` | the REST, realtime and mobile DTOs the SPA and the mobile core exchange with the backend; referenced by the host tiers and the mobile core, never by a plugin; not published |
-| `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable the backend supervises as a child process, and the private protocol the two speak over pipes |
+| `Reeve.PluginHost`, `Reeve.PluginHost.Protocol` | the pool executable, which the backend supervises as a child process or an operator runs in a container of its own, and the private protocol the two speak over pipes or, for a pool in a container, a WebSocket |
 | `Reeve.Egress` | the outbound-HTTP code (redirects including the GitLab project rule, recorded-path redaction, certificate pinning, listed-root trust, the record of a rejected certificate, the HTTP version cap, TLS options without session resumption) that the backend and the pool process both load |
 
 The plugin SDK (`Reeve.PluginAbstractions`, `Reeve.Contracts`, `Reeve.PluginAuthoring`, `Reeve.PluginPackaging`, the

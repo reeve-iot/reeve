@@ -21,7 +21,7 @@ internal sealed partial class PoolFacades
     private bool disposed;
     private bool published;
 
-    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, ILogger? pluginLogger = null, IOutputPluginLocator? outputPlugins = null)
+    public PoolFacades(HostCallIdentity identity, ScopeGrant grant, HostCalls calls, TimeProvider timeProvider, ILogger logger, bool connectsFromOutside, ILogger? pluginLogger = null, IOutputPluginLocator? outputPlugins = null)
     {
         RequireProxySettings(grant);
         granted = grant.Facades.ToHashSet(StringComparer.Ordinal);
@@ -44,7 +44,7 @@ internal sealed partial class PoolFacades
             AddUngranted(outputPlugins);
         }
 
-        PoolEgressFacades.Register(this, identity, grant, calls, timeProvider, pluginLogger ?? logger);
+        PoolEgressFacades.Register(this, identity, grant, calls, timeProvider, pluginLogger ?? logger, connectsFromOutside: connectsFromOutside);
         Add<IObjectStorageAccess>(HostFacades.Storage, () => new PoolObjectStorageAccess(new PoolObjectStorage(identity.SubjectId, calls, timeProvider)));
         if (identity.ForInstance)
         {

@@ -55,12 +55,19 @@ internal static class PluginWireSamples
         var fan = new FanDevice(InstanceId, "src", "Fan", true, At, true) { ReportedKeys = new HashSet<string> { "isOn" } };
         var command = new DeviceCommand(DeviceType.Light, [DeviceCommandValue.Toggle("isOn", true)]);
 
-        Add("populated", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo"), json.DescribeTypeRequest);
+        Add("populated", new DescribeTypeRequest("/plugins/demo.dll", "reeve.demo", null), json.DescribeTypeRequest);
+        Add("fetched", new DescribeTypeRequest("lib/net11.0/demo.dll", "reeve.demo", "digest"), json.DescribeTypeRequest);
+        Add("populated", new PluginFilesListRequest("reeve.demo", "digest"), json.PluginFilesListRequest);
+        Add("populated", new PluginFilesListResponse([new PluginFileEntry("lib/net11.0/demo.dll", 1024, "ab12")]), json.PluginFilesListResponse);
+        Add("empty", new PluginFilesListResponse([]), json.PluginFilesListResponse);
+        Add("populated", new PluginFileReadRequest("reeve.demo", "digest", "lib/net11.0/demo.dll", 256), json.PluginFileReadRequest);
+        Add("populated", new PluginFileChunk([1, 2, 3], true), json.PluginFileChunk);
         Add("populated", descriptor, json.PluginTypeDescriptor);
         Add("populated", PluginDeclarations.Of(descriptor), PluginDeclarationJsonContext.Default.PluginDeclaration);
         Add("blocks-only", new PluginTypeDescriptor("reeve.demo", null, new PluginPartsDescriptor([Block()], [], [])), json.PluginTypeDescriptor);
-        Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000), json.ScopeGrant);
-        Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000)), json.CreateInstanceRequest);
+        Add("populated", new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null), json.ScopeGrant);
+        Add("fetched", new ScopeGrant("reeve.demo", "lib/net11.0/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, "digest"), json.ScopeGrant);
+        Add("populated", new CreateInstanceRequest(InstanceId, Guid.NewGuid(), new Dictionary<string, string> { ["host"] = "x" }, new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), json.CreateInstanceRequest);
         var facts = new InstanceFacts("mdns", "matter", "Matter", ["alpha", "beta"], 5, "1.2.3");
         var menu = new InstanceMenu(
             [new PluginViewDescriptor("status", "Status")],
@@ -81,7 +88,7 @@ internal static class PluginWireSamples
         Add("populated", new ActionFlowEntry("pair", "Pair", "camera"), json.ActionFlowEntry);
         Add("populated", new MenuFailure(MenuFailure.Views, "TimeoutException"), json.MenuFailure);
         Add("populated", new InstanceRef(InstanceId), json.InstanceRef);
-        Add("populated", new OpenScopeRequest(InstanceId, Guid.NewGuid(), new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000)), json.OpenScopeRequest);
+        Add("populated", new OpenScopeRequest(InstanceId, Guid.NewGuid(), new ScopeGrant("reeve.demo", "/plugins/demo.dll", "ab12", "replica", ["network"], false, ["Light"], 2, ["devices"], null, 10_000, null)), json.OpenScopeRequest);
         Add("populated", new ScopeRef(InstanceId), json.ScopeRef);
         Add("populated", new TypeReleaseRequest("reeve.demo"), json.TypeReleaseRequest);
         Add("populated", new ResyncRequest(InstanceId, true), json.ResyncRequest);

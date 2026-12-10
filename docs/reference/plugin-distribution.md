@@ -5,11 +5,11 @@ what the operator is actually deciding when they do.
 
 ## What the operator is trusting
 
-Installing a native plugin means running someone else's code in a pool process, a child of the backend, with full trust.
-There is no sandbox, and the permission grants are **consent and audit, not containment** — see
-[nothing sandboxes a native plugin](plugins.md#nothing-sandboxes-a-native-plugin). Everything on this
-page therefore answers one question: *is this artifact the one the publisher I already decided to
-trust actually shipped?* It answers nothing about what the code does.
+Installing a native plugin means running someone else's code in a pool process, as that process's operating-system user,
+with full trust. There is no sandbox, and the permission grants are **consent and audit, not containment** — see
+[nothing sandboxes a native plugin](plugins.md#nothing-sandboxes-a-native-plugin). Everything on this page therefore
+answers one question: *is this artifact the one the publisher I already decided to trust actually shipped?* It answers
+nothing about what the code does.
 
 | Mechanism | What it proves |
 |---|---|
@@ -112,7 +112,8 @@ A manifest may carry a base64 ML-DSA-65 `signature` (FIPS 204, pure mode, empty 
   regular file below the build directory (`netN.0/` in a list, the layer's top for a flat release), in the format
   `sha256sum` prints (`<hex>  <relative path>`, `/`-separated, each line ending in `\n`), ordered by the path's bytes.
   `reeve-plugin.json` and `.artifact-sha256` at the top are left out, because the host writes them. A build holding
-  a symbolic link, or a path with a backslash or a line break, cannot be listed and fails verification.
+  a symbolic link, a path with a backslash or a line break, or two paths with the same UTF-8 bytes cannot be listed
+  and fails verification.
   Debug symbols are not part of a build: the host does not extract a `.pdb` file, so it hashes a layer that carries
   one without it, and a signature that covers the `.pdb` reads `VerificationFailed`. `reeve-plugindev pack` deletes
   the `.pdb` files a publish writes before it signs and writes the layer.
@@ -295,10 +296,11 @@ HTTP client that performs the download.
 The validated manifest is persisted next to the artifact, and the backend resolves the entry assembly from its
 `dllAssetName`, never from a filename glob.
 
-The backend builds a native type from the manifest's `declared` section and loads no assembly to do so. Before the
-first use of the type on a pool process, the pool describes the assembly beside the manifest and the backend compares
-the answer with the section: an assembly that exports no plugin of the manifest's type id is refused `type_not_found`,
-one that differs anywhere is refused `declaration_mismatch` naming the member path, and either refusal is audited as
+The backend builds a native type from the manifest's `declared` section and loads no assembly to do so. Before the first
+use of the type on a pool process, the pool describes the assembly beside the manifest (a pool that connects from
+outside describes its fetched copy of the build, which holds no manifest) and the backend compares the answer with the
+section: an assembly that exports no plugin of the manifest's type id is refused `type_not_found`, one that differs
+anywhere is refused `declaration_mismatch` naming the member path, and either refusal is audited as
 `plugin.load.rejected`. A hand-edited on-disk manifest is obeyed as far as it matches its assembly, which is inside the
 trust model; a swapped artifact is still caught by the assembly watcher's hash (within an hour when its length and
 timestamp are preserved) and, on a pool process that has not described it, by that comparison.

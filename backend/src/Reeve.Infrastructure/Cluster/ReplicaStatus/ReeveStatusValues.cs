@@ -40,6 +40,8 @@ public sealed record ReeveStatusValues
 
     public IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart { get; init; }
 
+    public IReadOnlyList<PoolNotConnectedStatus>? PoolsNotConnected { get; init; }
+
     public IReadOnlyDictionary<string, object?> ToSectionValues() =>
         JsonSerializer.SerializeToElement(this, Json).EnumerateObject()
             .ToDictionary(property => property.Name, property => (object?)property.Value.Clone(), StringComparer.Ordinal);
@@ -60,5 +62,5 @@ public sealed record ReeveStatusValues
         new(replicaId, buildVersion, ProcessStartedAtUtc, SafeMode, SafeModeReason, PluginFaultsKnown, FaultedPlugins,
             PluginsWaitingForSecret, SecretProvidersKnown, SecretProviders, UnresolvedSecretReferences,
             UnresolvedSecretReferencesScannedAtUtc, reportedAtUtc, HeldUnitKinds, ProcessId, PluginHealth, ManagedConfigurationErrors,
-            DeclaredSnapshots, ManagedConfigurationAwaitingRestart);
+            DeclaredSnapshots, ManagedConfigurationAwaitingRestart, PoolsNotConnected);
 }

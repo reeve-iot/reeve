@@ -101,6 +101,18 @@ Resolve the effective custom-plugin storage mode: ephemeral | perReplica, or emp
 {{- end }}
 
 {{/*
+Whether the backend runs as a cluster: the operator's coordination.clustered, else more than one replica. Prints
+"true" or nothing.
+*/}}
+{{- define "reeve.backend.clustered" -}}
+{{- $clustered := gt (int .Values.replicaCount) 1 -}}
+{{- if not (kindIs "invalid" .Values.coordination.clustered) -}}
+{{- $clustered = .Values.coordination.clustered -}}
+{{- end -}}
+{{- if $clustered -}}true{{- end -}}
+{{- end }}
+
+{{/*
 Validate the resolved plugin storage mode and the replica invariants. Invoked at the top of
 every backend workload template so the guard fires regardless of which workload renders.
 */}}
@@ -116,10 +128,7 @@ every backend workload template so the guard fires regardless of which workload 
 {{- if and (eq $mode "perReplica") (not $p.enabled) -}}
 {{- fail "persistence.plugins.mode=perReplica requires persistence.plugins.enabled=true — perReplica provisions a per-replica ReadWriteOnce PVC via the StatefulSet volumeClaimTemplates and has no volume to attach otherwise." -}}
 {{- end -}}
-{{- $clustered := gt (int .Values.replicaCount) 1 -}}
-{{- if not (kindIs "invalid" .Values.coordination.clustered) -}}
-{{- $clustered = .Values.coordination.clustered -}}
-{{- end -}}
+{{- $clustered := not (empty (include "reeve.backend.clustered" .)) -}}
 {{- if and (eq $mode "perReplica") (gt (int .Values.replicaCount) 1) (not $clustered) -}}
 {{- fail "perReplica with replicaCount > 1 requires coordination.clustered=true: the StatefulSet rolling upgrade can overlap unclustered backends. Scale to one replica or enable clustering before upgrading." -}}
 {{- end -}}
@@ -466,12 +475,18 @@ template:
           {{- end }}
           {{- end }}
           {{- end }}
-          {{- $clustered := gt (int .Values.replicaCount) 1 }}
-          {{- if not (kindIs "invalid" .Values.coordination.clustered) }}
-            {{- $clustered = .Values.coordination.clustered }}
-          {{- end }}
+          {{- $clustered := not (empty (include "reeve.backend.clustered" .)) }}
           - name: Coordination__Clustered
             value: {{ $clustered | quote }}
+          {{- if .Values.pools }}
+          {{- /* The proxy the pools of this chart reach the network through: the pool is told the port. */}}
+          - name: Plugins__Pools__EgressProxy__ListenAddress
+            value: "0.0.0.0"
+          - name: Plugins__Pools__EgressProxy__Port
+            value: {{ include "reeve.pools.egressPort" . | quote }}
+          - name: Plugins__Pools__EgressProxy__AdvertisedHost
+            value: {{ include "reeve.backend.serviceName" . | quote }}
+          {{- end }}
           {{- include "reeve.cluster.env" . | trim | nindent 10 }}
           {{- /* Start-up fails without a replica id, clustered or not, so the pod name is always exported. */}}
           - name: REPLICA_ID
@@ -2251,4 +2266,99 @@ paths: {}
 {{- fail (printf "managed.files key %q must end in .json; only *.json files are read." $name) }}
 {{- end }}
 {{- end }}
+{{- end }}
+
+{{/*
+The port of the proxy the backend offers extra plugin pools, a whole number of 1-65535. Read only when pools is set.
+*/}}
+{{- define "reeve.pools.egressPort" -}}
+{{- include "reeve.wholeNumber" (dict "key" "backend.poolEgressProxy.port" "value" .Values.backend.poolEgressProxy.port "min" 1 "max" 65535 "authority" "a port has") -}}
+{{- end }}
+
+{{/*
+The name of the Deployment of one extra plugin pool. Input: dict "root" $ "id" <pool id>.
+*/}}
+{{- define "reeve.pools.name" -}}
+{{ include "reeve.fullname" .root }}-pool-{{ .id }}
+{{- end }}
+
+{{/*
+The Secret that holds the token of one extra plugin pool. Input: dict "root" $ "pool" <pool entry>.
+The pool's Deployment hashes this manifest, so a new token restarts that pool alone.
+*/}}
+{{- define "reeve.pools.tokenSecret" -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "reeve.pools.name" (dict "root" .root "id" .pool.id) }}-token
+  labels:
+    {{- include "reeve.labels" .root | nindent 4 }}
+    app.kubernetes.io/component: plugin-pool
+    reeve-iot.dev/pool-id: {{ .pool.id | quote }}
+  {{- if .root.Values.argocd.enabled }}
+  annotations:
+    "argocd.argoproj.io/sync-wave": "-5"
+  {{- end }}
+type: Opaque
+stringData:
+  token: {{ .pool.token | quote }}
+{{- end }}
+
+{{/*
+Refuses what the chart cannot render safely for pools. No message holds a token, and a message names an id only when
+the id has the shape of a pool id.
+*/}}
+{{- define "reeve.pools.validate" -}}
+{{- if .Values.pools -}}
+{{- if not (kindIs "slice" .Values.pools) -}}
+{{- fail "pools must be a list of entries, each with an id and either token or existingSecret." -}}
+{{- end -}}
+{{- if include "reeve.backend.clustered" . -}}
+{{- fail "pools cannot be combined with a clustered backend (replicaCount above 1 or coordination.clustered=true): a clustered backend refuses every extra pool at boot. Run one replica, or remove pools." -}}
+{{- end -}}
+{{- $ids := dict -}}
+{{- range $i, $pool := .Values.pools -}}
+{{- if not (kindIs "map" $pool) -}}
+{{- fail (printf "pools[%d] must be a map with an id and either token or existingSecret." $i) -}}
+{{- end -}}
+{{- if not (and (kindIs "string" $pool.id) (regexMatch "^[a-z0-9-]{1,63}$" $pool.id)) -}}
+{{- fail (printf "pools[%d].id must be a quoted string of 1 to 63 characters of lowercase letters, digits and hyphens: the id of a pool created in the panel." $i) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" $pool.id) -}}
+{{- fail (printf "pools[%d].id must begin and end with a letter or digit: the chart makes the Kubernetes name of the pool from it. Use an id of the pool that begins and ends with a letter or digit, or run that pool without the chart." $i) -}}
+{{- end -}}
+{{- if gt (len (include "reeve.pools.name" (dict "root" $ "id" $pool.id))) 63 -}}
+{{- fail (printf "pools[%d].id makes a Kubernetes name of more than 63 characters with the release's name. Use a shorter id of the pool or a shorter fullnameOverride." $i) -}}
+{{- end -}}
+{{- if eq $pool.id "default" -}}
+{{- fail (printf "pools[%d].id must not be \"default\": that id is the backend's own pool, which the chart does not run. Use the id of a pool created in the panel." $i) -}}
+{{- end -}}
+{{- if hasKey $ids $pool.id -}}
+{{- fail (printf "pools[%d].id %q is listed twice. Every pool has one entry." $i $pool.id) -}}
+{{- end -}}
+{{- $_ := set $ids $pool.id true -}}
+{{- $hasToken := not (empty $pool.token) -}}
+{{- $hasExisting := not (empty $pool.existingSecret) -}}
+{{- if eq $hasToken $hasExisting -}}
+{{- fail (printf "pools entry %q must set exactly one of token and existingSecret, not both and not neither." $pool.id) -}}
+{{- end -}}
+{{- if $hasToken -}}
+{{- if not (kindIs "string" $pool.token) -}}
+{{- fail (printf "pools entry %q: token must be a string." $pool.id) -}}
+{{- end -}}
+{{- end -}}
+{{- if $hasExisting -}}
+{{- if not (and (kindIs "map" $pool.existingSecret) (kindIs "string" $pool.existingSecret.name) $pool.existingSecret.name (kindIs "string" $pool.existingSecret.key) $pool.existingSecret.key) -}}
+{{- fail (printf "pools entry %q: existingSecret must be a map with the name of the Secret and the key that holds the token." $pool.id) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $port := include "reeve.pools.egressPort" . | int -}}
+{{- if eq $port 8080 -}}
+{{- fail "backend.poolEgressProxy.port must not be 8080: that is the backend's own HTTP port, and the proxy could not listen on it. Choose another port, such as 1080." -}}
+{{- end -}}
+{{- if eq $port (int .Values.service.backend.port) -}}
+{{- fail (printf "backend.poolEgressProxy.port must not equal service.backend.port (%d): the backend Service would carry two ports with one number. Choose another port, such as 1080." $port) -}}
+{{- end -}}
+{{- end -}}
 {{- end }}

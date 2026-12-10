@@ -24,6 +24,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
     private readonly PluginRuntimeRecords records;
     private readonly ISafeModeState safeMode;
     private readonly PooledTriggerServices triggerServices;
+    private readonly IPoolAssignments assignments;
     private readonly Repairs.IAlertSubscriberSlots alertSlots;
     private readonly PluginTypeActivationGate activationGate;
     private readonly ILogger<PooledPartsRegistrar> logger;
@@ -44,6 +45,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         PluginRuntimeRecords records,
         ISafeModeState safeMode,
         PooledTriggerServices triggerServices,
+        IPoolAssignments assignments,
         Repairs.IAlertSubscriberSlots alertSlots,
         PluginTypeActivationGate activationGate,
         ILogger<PooledPartsRegistrar> logger,
@@ -58,6 +60,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         this.records = records;
         this.safeMode = safeMode;
         this.triggerServices = triggerServices;
+        this.assignments = assignments;
         this.alertSlots = alertSlots;
         this.activationGate = activationGate;
         this.logger = logger;
@@ -163,8 +166,15 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         }
     }
 
-    internal void Withdraw(PooledTypeRefusal refusal) =>
+    internal void Withdraw(PooledTypeRefusal refusal)
+    {
+        if (assignments.PoolOf(refusal.PluginTypeId) != refusal.PoolId)
+        {
+            return;
+        }
+
         _ = WithdrawAsync(refusal.PluginTypeId, refusal.Version, refusal.AssemblyPath, PoolCallLimits.CutMessage(refusal.Problem));
+    }
 
     public RegistryCommit CommitForgetting(string pluginTypeId, RegistryCommit commit)
     {

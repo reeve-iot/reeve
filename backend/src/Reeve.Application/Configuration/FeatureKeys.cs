@@ -12,4 +12,5 @@ public static class FeatureKeys
     public const string MediaPlane = "media-plane";
     public const string WorkloadProviders = "workload-providers";
     public const string WorkloadOrchestrator = "workload-orchestrator";
+    public const string PluginPools = "plugin-pools";
 }

@@ -23,4 +23,7 @@ public static class PoolRefusals
     public const string HandshakeClosed = "handshake_closed";
     public const string HelloAckExpected = "hello_ack_expected";
     public const string ReplicaUnexpected = "replica_unexpected";
+    public const string PoolAlreadyConnected = "pool_already_connected";
+    public const string PoolUnexpected = "pool_unexpected";
+    public const string BackendStopping = "backend_stopping";
 }

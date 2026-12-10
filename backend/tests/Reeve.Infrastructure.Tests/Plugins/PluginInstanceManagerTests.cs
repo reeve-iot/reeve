@@ -140,11 +140,11 @@ public sealed class PluginInstanceManagerTests
         InitField(manager, "runningPlugins",
             new ConcurrentDictionary<Guid, (Reeve.PluginAbstractions.IReevePlugin, InfrastructureDeviceEventSink, string, string, Reeve.PluginAbstractions.IPluginFactory, Reeve.PluginAbstractions.IPluginHostServices, long)>());
         InitField(manager, "faultedPlugins",
-            new ConcurrentDictionary<Guid, (string, string)>());
+            new ConcurrentDictionary<Guid, StandingFault>());
         InitField(manager, "abandonedCalls", new PluginAbandonedCalls());
         InitField(manager, "secretWaits", new SecretReferenceWaitTracker());
         InitField(manager, "recoveryBackoff", new PluginRecoveryBackoff());
-        InitField(manager, "faultsStandingDuringAttempt", new ConcurrentDictionary<Guid, (string, string)>());
+        InitField(manager, "faultsStandingDuringAttempt", new ConcurrentDictionary<Guid, StandingFault>());
         InitField(manager, "standingFaultsGate", new Lock());
         InitField(manager, "_timeProvider", TimeProvider.System);
         InitField(manager, "lastStartedAtUtc", new ConcurrentDictionary<Guid, DateTimeOffset>());
@@ -206,8 +206,8 @@ public sealed class PluginInstanceManagerTests
             .GetField("faultedPlugins", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("faultedPlugins field not found on PluginInstanceManager");
 
-        var dict = (ConcurrentDictionary<Guid, (string, string)>)field.GetValue(manager)!;
-        dict[instanceId] = (pluginTypeId, errorMessage);
+        var dict = (ConcurrentDictionary<Guid, StandingFault>)field.GetValue(manager)!;
+        dict[instanceId] = new StandingFault(pluginTypeId, errorMessage);
     }
 
     [Fact]

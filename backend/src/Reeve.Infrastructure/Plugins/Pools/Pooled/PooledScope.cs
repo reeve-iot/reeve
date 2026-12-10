@@ -13,11 +13,13 @@ internal sealed partial class PooledScope : IAsyncDisposable
     private readonly PoolCalls calls;
     private readonly PooledBindings bindings;
     private readonly ILogger logger;
+    private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int disposed;
 
-    internal PooledScope(PooledBinding binding, string assemblySha256, PoolCalls calls, PooledBindings bindings, ILogger logger)
+    internal PooledScope(PooledBinding binding, string poolId, string assemblySha256, PoolCalls calls, PooledBindings bindings, ILogger logger)
     {
         this.binding = binding;
+        PoolId = poolId;
         AssemblySha256 = assemblySha256;
         this.calls = calls;
         this.bindings = bindings;
@@ -30,9 +32,13 @@ internal sealed partial class PooledScope : IAsyncDisposable
 
     public PoolReplicaId ReplicaId => binding.ReplicaId;
 
+    internal string PoolId { get; }
+
     public CancellationToken Ended => binding.Ended;
 
     public string AssemblySha256 { get; }
+
+    internal Task Closed => closed.Task;
 
     public bool IsRunning => !Ended.IsCancellationRequested && calls.IsPublished(ReplicaId);
 
@@ -47,7 +53,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
     {
         if (!IsRunning)
         {
-            throw PooledCallFailures.PoolNotRunning();
+            throw PooledCallFailures.PoolNotRunning(PoolId);
         }
 
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Ended);
@@ -64,11 +70,11 @@ internal sealed partial class PooledScope : IAsyncDisposable
         }
         catch (PoolCallException exception)
         {
-            throw PooledCallFailures.Map(exception);
+            throw PooledCallFailures.Map(exception, PoolId);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && Ended.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunning();
+            throw PooledCallFailures.PoolNotRunning(PoolId);
         }
     }
 
@@ -89,6 +95,7 @@ internal sealed partial class PooledScope : IAsyncDisposable
         finally
         {
             bindings.Unbind(binding);
+            closed.TrySetResult();
         }
     }
 

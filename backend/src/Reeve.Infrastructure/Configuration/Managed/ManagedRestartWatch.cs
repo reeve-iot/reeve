@@ -38,7 +38,7 @@ internal sealed partial class ManagedRestartWatch(
 {
     private readonly Lock gate = new();
     private readonly IReadOnlyList<ManagedSectionAtBoot> atBoot = sections.ToArray();
-    private readonly HashSet<string> readLive = runtimes.Select(runtime => runtime.Feature).ToHashSet(StringComparer.Ordinal);
+    private readonly HashSet<string> readLive = runtimes.Where(runtime => runtime.ReadLive).Select(runtime => runtime.Feature).ToHashSet(StringComparer.Ordinal);
     private IDisposable? registration;
 
     public void Start()

@@ -8,6 +8,7 @@ internal sealed class RecordingLoggerFactory : ILoggerFactory
 
     private readonly object gate = new();
     private readonly List<Entry> entries = [];
+    private readonly List<string> categories = [];
     private readonly List<(Func<Entry, bool> Match, TaskCompletionSource Signal)> waiting = [];
 
     public IReadOnlyList<Entry> Entries
@@ -17,6 +18,17 @@ internal sealed class RecordingLoggerFactory : ILoggerFactory
             lock (gate)
             {
                 return entries.ToList();
+            }
+        }
+    }
+
+    public IReadOnlyList<string> CreatedCategories
+    {
+        get
+        {
+            lock (gate)
+            {
+                return categories.ToList();
             }
         }
     }
@@ -38,7 +50,15 @@ internal sealed class RecordingLoggerFactory : ILoggerFactory
         return signal.Task.WaitAsync(HangGuard);
     }
 
-    public ILogger CreateLogger(string categoryName) => new Recorder(this, categoryName);
+    public ILogger CreateLogger(string categoryName)
+    {
+        lock (gate)
+        {
+            categories.Add(categoryName);
+        }
+
+        return new Recorder(this, categoryName);
+    }
 
     public void AddProvider(ILoggerProvider provider)
     {

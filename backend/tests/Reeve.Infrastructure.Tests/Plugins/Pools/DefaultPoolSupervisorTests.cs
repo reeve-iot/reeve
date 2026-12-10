@@ -26,7 +26,7 @@ public sealed class DefaultPoolSupervisorTests
         replica.PoolId.Should().Be("default");
         replica.ReplicaId.Should().Be(process.Request.ReplicaId);
         replica.ProcessId.Should().Be(process.ProcessId);
-        rig.Supervisor.TryGetLocal("default").Should().BeSameAs(replica);
+        rig.Replicas.TryGetLocal("default").Should().BeSameAs(replica);
         ping.ProcessId.Should().Be(4242);
         process.Request.HostAssemblyPath.Should().Be(Path.GetFullPath("Reeve.PluginHost.dll"));
     }
@@ -36,8 +36,8 @@ public sealed class DefaultPoolSupervisorTests
     {
         await using var rig = new SupervisorRig();
         await rig.StartAsync();
-        var first = rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
-        var second = rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        var first = rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
+        var second = rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
 
         var (_, pool, replica) = await rig.PublishAsync(1);
 
@@ -51,8 +51,8 @@ public sealed class DefaultPoolSupervisorTests
         await using var rig = new SupervisorRig();
         await rig.StartAsync();
         using var cancellation = new CancellationTokenSource();
-        var cancelled = rig.Supervisor.WaitForLocalAsync("default", cancellation.Token);
-        var waiting = rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        var cancelled = rig.Replicas.WaitForLocalAsync("default", cancellation.Token);
+        var waiting = rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
 
         await cancellation.CancelAsync();
         await cancelled.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
@@ -73,7 +73,7 @@ public sealed class DefaultPoolSupervisorTests
 
         pool.Ack.Accepted.Should().BeFalse();
         pool.Ack.Refusal.Should().Be("replica_unexpected");
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class DefaultPoolSupervisorTests
         rig.Time.Advance(TimeSpan.FromSeconds(30));
         await process.Killed.WaitAsync(HangGuard);
 
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class DefaultPoolSupervisorTests
         var publishedAtLoss = (PoolReplica?)replica;
         await using var registration = replica.Lost.Register(() =>
         {
-            publishedAtLoss = rig.Supervisor.TryGetLocal("default");
+            publishedAtLoss = rig.Replicas.TryGetLocal("default");
             lost.TrySetResult();
         });
 
@@ -142,7 +142,7 @@ public sealed class DefaultPoolSupervisorTests
         var second = await rig.Launcher.LaunchNumberAsync(2).WaitAsync(HangGuard);
 
         publishedAtLoss.Should().BeNull();
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
         second.Request.ReplicaId.Should().NotBe(process.Request.ReplicaId);
     }
 
@@ -155,15 +155,15 @@ public sealed class DefaultPoolSupervisorTests
         var lost = new TaskCompletionSource();
         await using var registration = replica.Lost.Register(() => lost.TrySetResult());
 
-        var published = rig.Supervisor.Find(replica.ReplicaId);
-        var stranger = rig.Supervisor.Find(PoolReplicaId.New());
+        var published = rig.Replicas.Find(replica.ReplicaId);
+        var stranger = rig.Replicas.Find(PoolReplicaId.New());
         process.ClosePoolSide();
         await lost.Task.WaitAsync(HangGuard);
         await process.Killed.WaitAsync(HangGuard);
 
         published.Should().BeSameAs(replica);
         stranger.Should().BeNull();
-        rig.Supervisor.Find(replica.ReplicaId).Should().BeNull();
+        rig.Replicas.Find(replica.ReplicaId).Should().BeNull();
     }
 
     [Fact]
@@ -215,8 +215,8 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         var (process, _, replica) = await rig.PublishAsync(1);
 
-        rig.Supervisor.Abandon(replica.ReplicaId, "the lease check failed");
-        var foundAfterAbandon = rig.Supervisor.Find(replica.ReplicaId);
+        rig.Replicas.Abandon(replica.ReplicaId, "the lease check failed");
+        var foundAfterAbandon = rig.Replicas.Find(replica.ReplicaId);
         await process.Killed.WaitAsync(HangGuard);
         await LostAsync(replica);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
@@ -224,7 +224,7 @@ public sealed class DefaultPoolSupervisorTests
         var second = await rig.Launcher.LaunchNumberAsync(2).WaitAsync(HangGuard);
 
         foundAfterAbandon.Should().BeNull();
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
         second.Request.ReplicaId.Should().NotBe(process.Request.ReplicaId);
         rig.Logs.Entries.Should().ContainSingle(entry =>
             entry.Level == Microsoft.Extensions.Logging.LogLevel.Error
@@ -240,7 +240,7 @@ public sealed class DefaultPoolSupervisorTests
         process.IgnoresKill = true;
         var exitWait = TimeSpan.FromSeconds(5);
 
-        rig.Supervisor.Abandon(replica.ReplicaId, "the lease check failed");
+        rig.Replicas.Abandon(replica.ReplicaId, "the lease check failed");
         var call = replica.Caller.CallAsync(
             FakePool.ParkTarget,
             new PoolEmpty(),
@@ -278,12 +278,12 @@ public sealed class DefaultPoolSupervisorTests
             new PoolCallOptions(),
             CancellationToken.None);
         await pool.WaitForParkedAsync(1).WaitAsync(HangGuard);
-        var calls = new PoolCalls(() => rig.Supervisor);
+        var calls = new PoolCalls(() => rig.Replicas);
 
         process.ClosePoolSide();
         var failure = await call.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolCallException>();
-        var found = rig.Supervisor.Find(replica.ReplicaId);
-        var local = rig.Supervisor.TryGetLocal(PoolIds.Default);
+        var found = rig.Replicas.Find(replica.ReplicaId);
+        var local = rig.Replicas.TryGetLocal(PoolIds.Default);
         var published = calls.IsPublished(replica.ReplicaId);
         var lostYet = replica.Lost.IsCancellationRequested;
 
@@ -315,7 +315,7 @@ public sealed class DefaultPoolSupervisorTests
         process.ClosePoolSide();
         await call.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolCallException>();
 
-        rig.Supervisor.Abandon(replica.ReplicaId, "the lease check failed");
+        rig.Replicas.Abandon(replica.ReplicaId, "the lease check failed");
         var lostYet = replica.Lost.IsCancellationRequested;
 
         lostYet.Should().BeFalse();
@@ -331,8 +331,8 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         var (process, _, replica) = await rig.PublishAsync(1);
 
-        rig.Supervisor.Abandon(replica.ReplicaId, "the first reason");
-        rig.Supervisor.Abandon(replica.ReplicaId, "the second reason");
+        rig.Replicas.Abandon(replica.ReplicaId, "the first reason");
+        rig.Replicas.Abandon(replica.ReplicaId, "the second reason");
         await LostAsync(replica);
 
         process.KillCount.Should().Be(1);
@@ -346,8 +346,8 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         var process = await rig.Launcher.LaunchNumberAsync(1);
         PoolReplica? replica = null;
-        await rig.ConnectAsync(process, onShutdown: () => rig.Supervisor.Abandon(replica!.ReplicaId, "too late"));
-        replica = await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        await rig.ConnectAsync(process, onShutdown: () => rig.Replicas.Abandon(replica!.ReplicaId, "too late"));
+        replica = await rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
 
         await rig.StopAsync();
 
@@ -363,9 +363,9 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         var (process, _, replica) = await rig.PublishAsync(1);
 
-        rig.Supervisor.Abandon(PoolReplicaId.New(), "not this one");
+        rig.Replicas.Abandon(PoolReplicaId.New(), "not this one");
 
-        rig.Supervisor.Find(replica.ReplicaId).Should().BeSameAs(replica);
+        rig.Replicas.Find(replica.ReplicaId).Should().BeSameAs(replica);
         process.KillCount.Should().Be(0);
         replica.Lost.IsCancellationRequested.Should().BeFalse();
         rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("is abandoned"));
@@ -384,8 +384,8 @@ public sealed class DefaultPoolSupervisorTests
         await process.Killed.WaitAsync(HangGuard);
         await rig.Time.WaitForTimerAsync(exitWait, 1);
 
-        rig.Supervisor.Find(replica.ReplicaId).Should().BeNull();
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.Find(replica.ReplicaId).Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
         replica.Lost.IsCancellationRequested.Should().BeFalse();
         rig.Time.Advance(exitWait);
         await LostAsync(replica);
@@ -447,7 +447,7 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         var process = await rig.Launcher.LaunchNumberAsync(1);
         var pool = await SilentPool.ConnectAsync(process);
-        var replica = await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        var replica = await rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2));
 
         rig.Time.Advance(TimeSpan.FromSeconds(2));
@@ -465,18 +465,18 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         var process = await rig.Launcher.LaunchNumberAsync(1);
         _ = await SilentPool.ConnectAsync(process);
-        var replica = await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        var replica = await rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(6));
 
         rig.Time.Advance(TimeSpan.FromSeconds(5));
-        var stillPublished = rig.Supervisor.TryGetLocal("default");
+        var stillPublished = rig.Replicas.TryGetLocal("default");
         var lostBeforeSix = replica.Lost.IsCancellationRequested;
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         await LostAsync(replica);
 
         stillPublished.Should().BeSameAs(replica);
         lostBeforeSix.Should().BeFalse();
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
     }
 
     [Fact]
@@ -512,7 +512,7 @@ public sealed class DefaultPoolSupervisorTests
         await rig.Launcher.LaunchNumberAsync(4).WaitAsync(HangGuard);
         await process.Disposed.WaitAsync(HangGuard);
 
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
         process.KillCount.Should().Be(1);
     }
 
@@ -523,16 +523,31 @@ public sealed class DefaultPoolSupervisorTests
         var failures = 0;
         rig.Logs.ThrowWhen = message => message.Contains("is running as process", StringComparison.Ordinal) && Interlocked.Increment(ref failures) == 1;
         await rig.StartAsync();
-        var waiting = rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        var waiting = rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
         var process = await rig.Launcher.LaunchNumberAsync(1);
         await rig.ConnectAsync(process);
         var replica = await waiting.WaitAsync(HangGuard);
 
         await LostAsync(replica);
         await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         await rig.Launcher.LaunchNumberAsync(2).WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task The_default_pool_logs_its_publication_and_the_end_of_its_session_in_the_words_it_always_used()
+    {
+        await using var rig = new SupervisorRig();
+        await rig.StartAsync();
+        var (process, _, replica) = await rig.PublishAsync(1);
+
+        process.ClosePoolSide();
+        await LostAsync(replica);
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
+
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Information && entry.Message == $"Pool default replica {replica.ReplicaId.Value} is running as process {replica.ProcessId}.");
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning && entry.Message == "Pool default ended its session with PeerClosed.");
     }
 
     [Fact]
@@ -570,9 +585,9 @@ public sealed class DefaultPoolSupervisorTests
         await rig.ConnectAsync(process, onShutdown: () =>
         {
             lostAtRequest = replica!.Lost.IsCancellationRequested;
-            publishedAtRequest = rig.Supervisor.TryGetLocal("default");
+            publishedAtRequest = rig.Replicas.TryGetLocal("default");
         });
-        replica = await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        replica = await rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
 
         await rig.StopAsync();
 
@@ -600,7 +615,7 @@ public sealed class DefaultPoolSupervisorTests
         process.Killed.IsCompleted.Should().BeFalse();
         (await process.Exited).Should().Be(0);
         rig.Launcher.Requests.Should().HaveCount(1);
-        rig.Supervisor.TryGetLocal("default").Should().BeNull();
+        rig.Replicas.TryGetLocal("default").Should().BeNull();
     }
 
     [Fact]
@@ -610,7 +625,7 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         var process = await rig.Launcher.LaunchNumberAsync(1);
         var pool = await rig.ConnectAsync(process, answersShutdown: false);
-        await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None);
+        await rig.Replicas.WaitForLocalAsync("default", CancellationToken.None);
 
         var stopping = rig.StopAsync();
         await pool.ShutdownRequested.WaitAsync(HangGuard);
@@ -659,7 +674,7 @@ public sealed class DefaultPoolSupervisorTests
         var parkedAtShutdown = -1;
         FakePool? pool = null;
         pool = await rig.ConnectAsync(process, onShutdown: () => parkedAtShutdown = pool!.Parked);
-        var replica = await rig.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        var replica = await rig.Replicas.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
         var holding = Enumerable.Range(0, PoolCallLimits.MaxUrgentOutstanding)
             .Select(_ => replica.Caller.CallAsync(
                 FakePool.ParkTarget,
@@ -707,21 +722,9 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
         await rig.StopAsync();
 
-        await rig.Supervisor.WaitForLocalAsync("default", CancellationToken.None)
+        await rig.Replicas.WaitForLocalAsync("default", CancellationToken.None)
             .Invoking(task => task)
             .Should().ThrowAsync<OperationCanceledException>();
-    }
-
-    [Fact]
-    public async Task Asking_for_an_unknown_pool_is_refused()
-    {
-        await using var rig = new SupervisorRig();
-
-        Action tryGet = () => rig.Supervisor.TryGetLocal("other");
-        Action wait = () => _ = rig.Supervisor.WaitForLocalAsync("other", CancellationToken.None);
-
-        tryGet.Should().Throw<ArgumentException>();
-        wait.Should().Throw<ArgumentException>();
     }
 
     [Fact]

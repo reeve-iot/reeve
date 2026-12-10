@@ -15,10 +15,10 @@ manifest, permission, consent and install pipeline.
 
 | Loader | Runtime | Boundary | Use it for |
 |---|---|---|---|
-| `native` | A .NET assembly in a collectible assembly load context in the pool process, a child of the backend | None — full trust, as the backend's operating-system user | Arbitrary .NET libraries, native SDKs, raw sockets |
+| `native` | A .NET assembly in a collectible assembly load context in a pool process | None — full trust, as that process's operating-system user | Arbitrary .NET libraries, native SDKs, raw sockets |
 | `wasm` | A WebAssembly module in an embedded runtime in the backend | A real capability sandbox | Community and less-trusted code |
 
-Native plugins run with the full trust of the backend's operating-system user, so the permission model there is
+Native plugins run with the full trust of their pool process's operating-system user, so the permission model there is
 defence in depth. In the WASM lane an ungranted capability is a host import that returns a wire-level denial, with
 no in-process reflection to escape through.
 
@@ -275,16 +275,15 @@ and never wrongly allowed. A later failed build is retried by the applier and do
 The operator's `Host` and `PrivateHost` entries never widen a plugin's grant: a plugin reaches only the hosts
 its grant admits, and a new source is a manifest host and a new grant, not a row in the operator allowlist.
 
-Every call through the vended client is summarised into the plugin call log: method, host, path,
-status, duration. A plugin in the default pool has no entry in that log: its pool process writes one line per request to the
-binding's log (the instance's or the scope's), and each ends with "(reported by the plugin process)". Bodies,
-headers and the query are never captured, and neither is the path's text,
-which may hold a credential: the log, and the trace span's `url.full` of a call made in the backend (a WASM plugin's),
-carry the route template the plugin set for the request, or a per-process keyed fingerprint of the path. A denial lands
-on the egress dashboard, attributed to the plugin type and, for an instance, the instance (a type scope and the other
-subjects that are no plugin instance carry the plugin type only), and raises an `egress.denied` alert for that subject,
-host and port that the subject's next allowed call to them clears (for a pooled plugin, its next successful connect
-through the proxy). It raises no plugin issue.
+Every call through the vended client is summarised into the plugin call log: method, host, path, status, duration. A
+plugin in a pool has no entry in that log, whichever pool: its pool process writes one line per request to the binding's
+log (the instance's or the scope's), and each ends with "(reported by the plugin process)". Bodies, headers and the
+query are never captured, and neither is the path's text, which may hold a credential: the log, and the trace span's
+`url.full` of a call made in the backend (a WASM plugin's), carry the route template the plugin set for the request, or
+a per-process keyed fingerprint of the path. A denial lands on the egress dashboard, attributed to the plugin type and,
+for an instance, the instance (a type scope and the other subjects that are no plugin instance carry the plugin type
+only), and raises an `egress.denied` alert for that subject, host and port that the subject's next allowed call to them
+clears (for a pooled plugin, its next successful connect through the proxy). It raises no plugin issue.
 
 Every WASM module the host loads runs under the same limits, whether it is loaded to read its `describe` at
 install or boot, to run a workflow block, or for a plugin instance or trigger: its memory cannot grow past 512
@@ -429,11 +428,12 @@ Two answers travel on every `/api/plugins/instances` response, for two kinds of 
 
 | Field | Means | Read by |
 |---|---|---|
-| `healthStatus`, `healthMessage`, `healthReplicaId` | The fleet's verdict, the same from every replica at the same moment. `healthReplicaId` names the replica whose own plugin report decided it, null when a workload or the session did. | SPA plugin card (chip, tooltip, message); System status Plugins box (the same view, server side); System status Devices box (its session-lost fact) |
+| `healthStatus`, `healthMessage`, `healthReplicaId` | The fleet's verdict, the same from every replica at the same moment where the published sections are read. `healthReplicaId` names the replica whose own plugin report decided it, null when a workload, the session or the pool did. | SPA plugin card (chip, tooltip, message); System status Plugins box (the same view, server side); System status Devices box (its session-lost fact) |
 | `replicaHealthStatus`, `replicaHealthMessage` (with `replicaId`) | The serving replica's own live `GetHealth` report, to confirm an action taken on that replica. | SPA reload modal (success, failure); SPA starting poll (with the fleet verdict: either `Unknown` keeps it polling) |
 
-The mobile app reads neither. The fleet verdict is composed from shared inputs only, so two replicas compute it from
-the same rows:
+The mobile app reads neither. Workload state and the adapter session are shared, so two replicas compute them from the
+same rows. The plugin's report is shared only where the published sections are read, and the pool input is read only
+where they are not (the list ends with it):
 
 1. **The plugin's own report, from the published sections.** Each replica publishes the `GetHealth` report of every
    instance it runs, has faulted or holds for a secret in its `reeve` status section (`PluginHealth`, messages cut to
@@ -454,9 +454,23 @@ the same rows:
    parameters or adoption, suspended or terminating, or no replica reports the instance at all within two minutes
    of its last change (a plugin start and a status interval). A plugin's own Unknown explains nothing. An
    unreadable session adds nothing.
+4. **The pool of a pooled instance**, on a host that reads its own live report: a host with `Coordination:Clustered`
+   unset, and a clustered one whose roster read fails. When the instance's plugin type is pooled and the pool the type
+   is assigned to has no published replica on this replica, and the picked report is Faulted, Unhealthy or Unknown,
+   the verdict is Faulted with the text "The pool '<id>' that runs this plugin is not running.", the cause `Pool`
+   and no replica id. For a pool that connects from outside ([plugin pools](../operations/plugin-pools.md)) the text
+   reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>."
+   or " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
+   reports: the workload reasons and the plugin's own text are left out of the message. The session-lost fact still
+   passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A
+   clustered host whose roster is read never reads this input: it shows the plugin's own report. The default pool,
+   when it has not been published since the process started, counts as absent only after 20 seconds have passed since
+   the start; until then the report of the first three inputs stands. A pool that connects from outside and never
+   connected counts as absent at once, as does a pool that was published and lost.
 
-The status is the worst of the three, and the message puts the host's reasons before the plugin's own text
-(`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every replica.
+Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
+plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every
+replica.
 `RequiresRestart`, `HostUpgradeReason`, `ArtifactRejectedReason`, `WaitingForSecret` and `ReplicaId` stay per replica.
 One request reads the workload rows once for all instances and the session presence in one batch.
 
@@ -466,8 +480,13 @@ One request reads the workload rows once for all instances and the session prese
 | Degraded | The picked report is Degraded, or a workload is Degraded, VersionSkew or Unknown, or every workload is suspended. |
 | NotConfigured | The picked report says so, or a workload waits for its parameters or its adoption. |
 | Unhealthy | A workload is Failed, or the owed adapter session is not connected on any replica: its devices cannot be reached. |
-| Faulted | A replica could not load or start the plugin. |
-| Unknown | No replica reports the instance running yet (with an owed session absent, for two minutes at most), or it is disabled. |
+| Faulted | A replica could not load or start the plugin, or the pool its type is assigned to is not running (not connected, for a pool that connects from outside) and the host reads its own live report (cause `Pool`). |
+| Unknown | No replica reports the instance running yet (with an owed session absent, for two minutes at most), or it is disabled. On a host that reads its own live report an enabled instance with no report becomes Faulted when its pool is not running. |
+
+The cause (`Plugin`, `Workload`, `Session` or `Pool`) travels in the `unhealthy` list of the System status Plugins box
+(`cause` of each entry), which links an instance with the cause `Pool` to the Pools tab, for every pool, and leaves it
+out of the box's list of faults. The `/api/plugins/instances` response carries the status, the text and
+`healthReplicaId`, not the cause, so the plugin card shows the text only.
 
 The System status Plugins box needs attention for every enabled instance at NotConfigured or worse. During a rolling
 upgrade a replica on another build answers with its own report, and a section without `PluginHealth` is no report from that replica.
@@ -609,7 +628,7 @@ manifest's declaration. Under `Repositories:CompatibilityEnforcement = Enforce` 
 reload with `sdk_too_old` (a floor in another major, or none, is refused under `Warn` too); under `Warn` the reload of
 a floor above the SDK runs, as a start does. A
 manifest that is missing, one that declares no factory or one whose signature is refused refuses the reload with the
-reason the selection gives. The verification asks the default pool to describe the build and refuses a declaration that
+reason the selection gives. The verification asks the type's pool to describe the build and refuses a declaration that
 differs from it (`declaration_mismatch`), a build the pool cannot load (`assembly_not_loadable`) and the other refusals
 a start's verification gives; it creates nothing in the pool. A verification that cannot reach the pool (the pool is not
 running, a deadline passes) is not a verdict: the reload goes on and the start verifies again. A refused reload fails at

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/reeve-iot/reeve/main/schemas/managed.schema.json",
   "title": "Managed configuration file (v1)",
-  "description": "A JSON file in the directory named by Managed:Directory. Each member of `Managed` is a feature whose configuration comes from the deployment: while the section is present at start the feature is read-only in the panel and the API, and its content reloads while the process runs (except Capabilities, which is read once at start). Comments and trailing commas are accepted. A key may carry a secret in the three forms X, X_FILE and X_REF.",
+  "description": "A JSON file in the directory named by Managed:Directory. Each member of `Managed` is a feature whose configuration comes from the deployment: while the section is present at start the feature is read-only in the panel and the API, and its content reloads while the process runs (except Capabilities and Pools, which are read once at start). Comments and trailing commas are accepted. A key may carry a secret in the three forms X, X_FILE and X_REF.",
   "type": "object",
   "properties": {
     "$schema": { "type": "string" },
@@ -19,7 +19,8 @@
         "TrustedKeys": { "$ref": "#/$defs/trustedKeys" },
         "MediaPlane": { "$ref": "#/$defs/mediaPlane" },
         "WorkloadProviders": { "$ref": "#/$defs/workloadProviders" },
-        "WorkloadOrchestrator": { "$ref": "#/$defs/workloadOrchestrator" }
+        "WorkloadOrchestrator": { "$ref": "#/$defs/workloadOrchestrator" },
+        "Pools": { "$ref": "#/$defs/pools" }
       },
       "additionalProperties": false
     }
@@ -397,6 +398,40 @@
             },
             "additionalProperties": false
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "pools": {
+      "title": "Plugin pools",
+      "description": "The extra plugin pools and the plugin types each one runs. When this section is present it is the whole wanted state: at start the database is made to hold exactly these pools and assignments, a pool that is not declared is removed with its assignments, and the pool API refuses create, rotate, delete and assign with 409. The section is read once at start; a change applies at the next restart. A clustered host refuses any declared pool. A token is rpt_ followed by 43 URL-safe base64 characters and may be given as Token, Token_FILE or Token_REF.",
+      "type": "object",
+      "properties": {
+        "Pools": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/pool" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "pool": {
+      "type": "object",
+      "required": ["Id"],
+      "properties": {
+        "Id": {
+          "description": "1 to 63 characters of lowercase letters, digits and hyphens, unique among the pools and not default.",
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,63}$",
+          "not": { "const": "default" }
+        },
+        "Name": { "description": "The pool's display name, 1 to 100 characters. The id when absent.", "type": "string", "minLength": 1, "maxLength": 100 },
+        "Token": { "description": "The pool's token: rpt_ followed by 43 URL-safe base64 characters.", "type": "string", "pattern": "^rpt_[A-Za-z0-9_-]{43}$" },
+        "Token_FILE": { "description": "A file holding the token.", "type": "string" },
+        "Token_REF": { "description": "A secret reference to the token.", "type": "string" },
+        "Types": {
+          "description": "The plugin types the pool runs. A type is declared under one pool only, whatever its case.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 256 }
         }
       },
       "additionalProperties": false

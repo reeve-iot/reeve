@@ -143,7 +143,7 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var observed = new ObservedReplicas(container.Supervisor);
+        var observed = new ObservedReplicas(container.PoolDirectory);
         await container.NewLossRecovery(observingManager, observed).StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(Guard).GuardedAsync("the recovery to hold the first pool");
 

@@ -193,6 +193,7 @@ export const queryKeys = {
   widgetInstalledManifest: (installationId: string) => ['widgets', 'installed', installationId, 'manifest'] as const,
   pluginRepositories: ['plugin-repositories'] as const,
   pluginTrustedKeys: ['plugin-trusted-keys'] as const,
+  pluginPools: ['plugin-pools'] as const,
   pluginRepositoryReleases: (repositoryId: string) => ['plugin-repositories', repositoryId, 'releases'] as const,
   pluginMarketplaceSearch: (params: Record<string, unknown>) => ['plugin-marketplace', 'search', params] as const,
   pluginMarketplaceDetail: (repositoryId: string) => ['plugin-marketplace', 'detail', repositoryId] as const,

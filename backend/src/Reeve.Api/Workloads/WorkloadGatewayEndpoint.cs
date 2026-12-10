@@ -496,7 +496,7 @@ public static partial class WorkloadGatewayEndpoint
         }
     }
 
-    private static string? ExtractBearerFromHeaderOnly(HttpContext context)
+    internal static string? ExtractBearerFromHeaderOnly(HttpContext context)
     {
         var header = context.Request.Headers.Authorization.ToString();
         if (string.IsNullOrWhiteSpace(header))

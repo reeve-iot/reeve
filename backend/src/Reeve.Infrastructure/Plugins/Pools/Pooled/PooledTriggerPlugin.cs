@@ -34,10 +34,11 @@ internal sealed class PooledTriggerPlugin(
             throw new InvalidOperationException("The trigger was started already.");
         }
 
-        if (services.Replicas.TryGetLocal(PoolIds.Default) is null)
+        var poolId = PoolOf();
+        if (services.Replicas.TryGetLocal(poolId) is null)
         {
-            services.Arms.AwaitReplica();
-            throw PooledCallFailures.PoolNotRunning();
+            services.Arms.AwaitReplica(poolId);
+            throw PooledCallFailures.PoolNotRunning(poolId);
         }
 
         var triggerId = TriggerIdOf(config);
@@ -51,17 +52,22 @@ internal sealed class PooledTriggerPlugin(
         }
         catch (PooledPluginCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
-            services.Arms.AwaitReplica();
+            AwaitReplica();
             throw;
+        }
+        catch (PooledPluginCallException exception) when (PooledCallFailures.MetNoPoolAtOpen(exception))
+        {
+            AwaitReplica();
+            throw PooledCallFailures.PoolNotRunning(poolId);
         }
 
         scope = opened;
         var bound = services.Bindings.Find(opened.BindingId, opened.ReplicaId);
         if (bound is null)
         {
-            services.Arms.AwaitReplica();
+            AwaitReplica();
             ObserveDisposal();
-            throw PooledCallFailures.PoolNotRunning();
+            throw PooledCallFailures.PoolNotRunning(opened.PoolId);
         }
 
         lock (gate)
@@ -87,7 +93,7 @@ internal sealed class PooledTriggerPlugin(
             ObserveDisposal();
             if (exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded } || !opened.IsRunning)
             {
-                services.Arms.AwaitReplica();
+                AwaitReplica();
             }
 
             throw;
@@ -134,6 +140,10 @@ internal sealed class PooledTriggerPlugin(
             ? triggerId
             : throw new InvalidOperationException("The trigger configuration carries no trigger id.");
 
+    private string PoolOf() => services.Assignments.PoolOf(owner.PluginTypeId);
+
+    private void AwaitReplica() => services.Arms.AwaitReplica(PoolOf());
+
     private void OnEnded()
     {
         if (Volatile.Read(ref retired) != 0)
@@ -142,7 +152,7 @@ internal sealed class PooledTriggerPlugin(
         }
 
         Volatile.Write(ref lost, 1);
-        services.Arms.AwaitReplica();
+        AwaitReplica();
     }
 
     private void Retire()

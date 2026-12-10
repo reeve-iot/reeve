@@ -1,0 +1,195 @@
+using System.Collections;
+using System.Diagnostics;
+using System.Text;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+
+internal sealed class ConnectedPoolProcess : IAsyncDisposable
+{
+    public const string PoolIdVariable = "REEVE_POOL_ID";
+    public const string UrlVariable = "REEVE_POOL_URL";
+    public const string TokenVariable = "REEVE_POOL_TOKEN";
+    public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
+
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private readonly Process process;
+    private readonly string poolId;
+    private readonly string filesRoot;
+    private int disposed;
+    private readonly object gate = new();
+    private readonly StringBuilder error = new();
+    private readonly List<(string Fragment, int Count, TaskCompletionSource Seen)> waiters = [];
+    private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private ConnectedPoolProcess(Process process, string poolId, string? filesBase, string filesRoot)
+    {
+        this.process = process;
+        this.poolId = poolId;
+        this.filesRoot = filesRoot;
+        FilesBase = filesBase;
+    }
+
+    public string? FilesBase { get; }
+
+    public string FilesDirectory
+    {
+        get
+        {
+            var folders = Directory.GetDirectories(filesRoot);
+            return folders.Length == 1
+                ? Path.Combine(folders[0], poolId)
+                : throw new InvalidOperationException($"The pool has not prepared its files directory under '{filesRoot}' ({folders.Length} folders).");
+        }
+    }
+
+    public int ProcessId => process.Id;
+
+    public bool HasExited => process.HasExited;
+
+    public string ExitState =>
+        Volatile.Read(ref disposed) == 1 ? "disposed"
+        : process.HasExited ? $"exited with code {process.ExitCode}"
+        : "still running";
+
+    public async Task WaitForErrorAsync(string fragment, int count = 1)
+    {
+        TaskCompletionSource seen;
+        lock (gate)
+        {
+            if (Occurrences(error.ToString(), fragment) >= count)
+            {
+                return;
+            }
+
+            seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiters.Add((fragment, count, seen));
+        }
+
+        try
+        {
+            await seen.Task.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The pool process did not write '{fragment}' {count} time(s) to its error output within {HangGuard.TotalSeconds:0} s.");
+        }
+    }
+
+    public string ErrorText
+    {
+        get
+        {
+            lock (gate)
+            {
+                return error.ToString();
+            }
+        }
+    }
+
+    public static ConnectedPoolProcess Start(IReadOnlyDictionary<string, string> variables)
+    {
+        var startInfo = new ProcessStartInfo(DotnetPath())
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = AppContext.BaseDirectory,
+        };
+        startInfo.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"));
+        startInfo.Environment.Clear();
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            var name = (string)entry.Key;
+            if (name is "PATH" or "HOME" or "DOTNET_ROOT" || name.StartsWith("DOTNET_", StringComparison.Ordinal))
+            {
+                startInfo.Environment[name] = (string?)entry.Value ?? string.Empty;
+            }
+        }
+
+        foreach (var variable in variables)
+        {
+            startInfo.Environment[variable.Key] = variable.Value;
+        }
+
+        string? filesBase = null;
+        if (!variables.ContainsKey(FilesDirectoryVariable))
+        {
+            filesBase = Path.Combine(Path.GetTempPath(), "pool-files-" + Guid.NewGuid().ToString("N"));
+            startInfo.Environment[FilesDirectoryVariable] = filesBase;
+        }
+
+        var started = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+        var result = new ConnectedPoolProcess(started, variables.GetValueOrDefault(PoolIdVariable, ""), filesBase, Path.GetFullPath(startInfo.Environment[FilesDirectoryVariable]!));
+        started.ErrorDataReceived += (_, args) =>
+        {
+            if (args.Data is not null)
+            {
+                lock (result.gate)
+                {
+                    result.error.AppendLine(args.Data);
+                    var text = result.error.ToString();
+                    foreach (var waiter in result.waiters.Where(waiter => Occurrences(text, waiter.Fragment) >= waiter.Count).ToArray())
+                    {
+                        result.waiters.Remove(waiter);
+                        waiter.Seen.TrySetResult();
+                    }
+                }
+            }
+        };
+        started.OutputDataReceived += (_, _) => { };
+        started.Exited += (_, _) => result.exited.TrySetResult();
+        started.Start();
+        started.BeginErrorReadLine();
+        started.BeginOutputReadLine();
+        return result;
+    }
+
+    public async Task<int> ExitCodeAsync()
+    {
+        await exited.Task.WaitAsync(HangGuard);
+        process.WaitForExit();
+        return process.ExitCode;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) == 1)
+        {
+            return;
+        }
+
+        if (!process.HasExited)
+        {
+            process.Kill(entireProcessTree: true);
+            await exited.Task.WaitAsync(HangGuard);
+        }
+
+        process.Dispose();
+        if (FilesBase is not null && Directory.Exists(FilesBase))
+        {
+            Directory.Delete(FilesBase, recursive: true);
+        }
+    }
+
+    private static int Occurrences(string text, string fragment)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(fragment, StringComparison.Ordinal); index >= 0; index = text.IndexOf(fragment, index + fragment.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    private static string DotnetPath()
+    {
+        var current = Environment.ProcessPath;
+        return current is not null && string.Equals(Path.GetFileNameWithoutExtension(current), "dotnet", StringComparison.OrdinalIgnoreCase)
+            ? current
+            : "dotnet";
+    }
+}

@@ -167,13 +167,12 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{GrantedHost}:{target.Port}/"));
-        var first = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var first = await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
         await FetchAsync();
         container.Creates.Created.Count.Should().Be(1);
         var firstSettings = container.Creates.Created[0].Grant.Egress!;
-        container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
-            .Should().NotBeNull("the running instance's credentials authenticate");
+        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is not null).Should().BeTrue("the running instance's credentials authenticate");
         var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var forwarding = Substitute.For<IPluginInstanceManager>();
         forwarding.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -183,7 +182,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
                 restarted.TrySetResult(result);
                 return result;
             });
-        var observed = new ObservedReplicas(container.Supervisor);
+        var observed = new ObservedReplicas(container.PoolDirectory);
         var recovery = container.NewLossRecovery(forwarding, observed);
         await recovery.StartAsync(CancellationToken.None);
         await Guarded(observed.FirstServedAsync(HangGuard), "the loss recovery to take the replica");
@@ -194,7 +193,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         }
 
         RequireOk(await Guarded(restarted.Task, "the instance to be restarted on the relaunched pool"));
-        var second = await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var second = await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         await FetchAsync();
 
         second.ProcessId.Should().NotBe(first.ProcessId);
@@ -203,10 +202,8 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         var secondSettings = container.Creates.Created[^1].Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        container.Grants.Authenticate(Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password))
-            .Should().BeNull("the password of the lost pool is refused");
-        container.Grants.Authenticate(Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password))
-            .Should().NotBeNull();
+        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is null).Should().BeTrue("the password of the lost pool is refused");
+        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password)) is not null).Should().BeTrue("the credentials are accepted");
     }
 
     private static async Task AnswerOkAsync(Socket socket)
@@ -265,7 +262,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
 
     private async Task StartInstanceAsync()
     {
-        await container.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
         RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
     }
 

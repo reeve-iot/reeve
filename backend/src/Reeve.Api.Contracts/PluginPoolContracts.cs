@@ -1,0 +1,52 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Reeve.Contracts;
+
+/// <summary>A plugin pool as the operator sees it. <c>Connected</c> is whether a replica of the pool is attached now.
+/// <c>ReplicaId</c> is the id of the pool process attached and <c>Build</c> is the backend's build, which a connected
+/// pool shares by the exact match of the handshake; both are absent while no replica is attached. <c>Since</c> is the
+/// time the pool connected, or the time its last session ended, and is absent only for a pool that has not connected
+/// since the backend started. <c>Types</c> lists the plugin types assigned to the pool (every pooled type without an
+/// assignment for <c>default</c>), each with its instances.</summary>
+public sealed record PluginPoolResponse(
+    string Id,
+    string Name,
+    bool ConnectsFromOutside,
+    bool Connected,
+    DateTimeOffset? Since,
+    Guid? ReplicaId,
+    string? Build,
+    IReadOnlyList<PluginPoolTypeResponse>? Types = null);
+
+/// <summary>A plugin type a pool holds. <c>DisplayName</c> and <c>Instances</c> are empty for an assignment of a type
+/// this host does not offer as a pooled type.</summary>
+public sealed record PluginPoolTypeResponse(
+    string PluginTypeId,
+    string? DisplayName,
+    IReadOnlyList<PluginPoolInstanceResponse> Instances);
+
+/// <summary>An instance of a pooled type. <c>RunningPoolId</c> is the pool the running instance was started in and is
+/// absent when it does not run; <c>MoveRefusal</c> is why the instance still runs in another pool than its type's.</summary>
+public sealed record PluginPoolInstanceResponse(
+    Guid InstanceId,
+    string Name,
+    bool Enabled,
+    string? RunningPoolId,
+    string? MoveRefusal);
+
+/// <summary>Request body for creating a pool that connects from outside.</summary>
+public sealed record PluginPoolCreateRequest([StringLength(256)] string? Id, [StringLength(200)] string? Name);
+
+/// <summary>The created pool and its token. The token is shown here once and never again; it is left out of
+/// <see cref="object.ToString"/>.</summary>
+public sealed record PluginPoolCreatedResponse(PluginPoolResponse Pool, string Token)
+{
+    public override string ToString() => $"PluginPoolCreatedResponse {{ Pool = {Pool} }}";
+}
+
+/// <summary>A pool's new token after a rotation. The token is shown here once and never again; it is left out of
+/// <see cref="object.ToString"/>.</summary>
+public sealed record PluginPoolTokenResponse(string Token)
+{
+    public override string ToString() => nameof(PluginPoolTokenResponse);
+}

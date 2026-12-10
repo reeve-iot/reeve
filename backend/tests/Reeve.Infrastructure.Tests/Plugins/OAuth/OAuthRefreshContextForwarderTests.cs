@@ -98,10 +98,11 @@ public sealed class OAuthRefreshContextForwarderTests
     private static PoolHostServices NewServices(Guid instanceId) =>
         new(
             new HostCallIdentity(instanceId, Guid.NewGuid(), PoolOwners.Instance(instanceId), true),
-            new ScopeGrant("stub", "stub.dll", "sha", "replica", [], true, [], 0, [], null, 10_000),
+            new ScopeGrant("stub", "stub.dll", "sha", "replica", [], true, [], 0, [], null, 10_000, null),
             Substitute.For<IPoolCaller>(),
             TimeProvider.System,
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            connectsFromOutside: false);
 
     private sealed class RegisteringPlugin(Guid instanceId) : IReevePlugin
     {

@@ -290,8 +290,70 @@ public sealed class ActivationRemedyFunctionTests
     [Fact]
     public void A_native_start_whose_describe_overran_its_budget_needs_a_restart() =>
         Classify(Ran(RegOk(), Start(new CallResult.Failed(
-                PooledCallFailures.DescribeOverran("zwave", PooledTypeVerification.DescribeBudget).Message, null))))
+                PooledCallFailures.DescribeOverran("zwave", "default", PooledTypeVerification.DescribeBudget).Message, null))))
             .Remedy.Should().Be(ActivationRemedy.Restart);
+
+    private const string OutsidePool = "second";
+
+    private static CallResult.Failed WaitingForOutsidePool(string reason = "The pool 'second' that runs this plugin is not connected.") =>
+        new(reason, null) { UnsettledPoolId = OutsidePool };
+
+    [Fact]
+    public void A_start_whose_describe_overran_in_a_pool_that_connects_from_outside_needs_no_restart() =>
+        Classify(Ran(RegOk(), Start(WaitingForOutsidePool(
+                PooledCallFailures.DescribeOverran("zwave", OutsidePool, PooledTypeVerification.DescribeBudget).Message))))
+            .Remedy.Should().Be(ActivationRemedy.None);
+
+    [Fact]
+    public void A_start_that_met_no_pool_that_connects_from_outside_needs_no_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("The pool 'second' is not connected (pool_not_running).", null) { AwayPoolId = OutsidePool })))
+            .Remedy.Should().Be(ActivationRemedy.None);
+
+    [Fact]
+    public void A_reload_that_met_no_pool_that_connects_from_outside_needs_no_restart() =>
+        Classify(Ran(RegOk(), Reload(new CallResult.Failed("The pool 'second' is not connected (pool_not_running).", null) { AwayPoolId = OutsidePool })))
+            .Remedy.Should().Be(ActivationRemedy.None);
+
+    [Fact]
+    public void A_start_whose_pool_that_connects_from_outside_ended_its_session_needs_no_restart() =>
+        Classify(Ran(RegOk(), Start(WaitingForOutsidePool(
+                PooledCallFailures.PoolEndedDuringVerification("zwave", OutsidePool).Message))))
+            .Remedy.Should().Be(ActivationRemedy.None);
+
+    [Fact]
+    public void A_start_whose_session_ended_in_create_in_a_pool_that_connects_from_outside_needs_no_restart() =>
+        Classify(Ran(RegOk(), Start(WaitingForOutsidePool(PooledCallFailures.PoolNotRunning(OutsidePool).Message))))
+            .Remedy.Should().Be(ActivationRemedy.None);
+
+    [Fact]
+    public void One_start_that_failed_in_its_own_code_beside_one_that_waits_for_such_a_pool_needs_no_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("x", V)), Start(WaitingForOutsidePool())))
+            .Remedy.Should().Be(ActivationRemedy.None);
+
+    [Fact]
+    public void A_start_that_waits_for_such_a_pool_beside_a_refused_registration_is_still_rejected()
+    {
+        var (remedy, reason) = Classify(Ran(
+            RegResult(new CallResult.Failed("declaration_mismatch: differs at factory.displayName", V) { RepeatsOnBoot = true }),
+            Start(WaitingForOutsidePool())));
+
+        remedy.Should().Be(ActivationRemedy.ReplaceArtifact);
+        reason.Should().Be("declaration_mismatch: differs at factory.displayName");
+    }
+
+    [Fact]
+    public void A_start_that_waits_for_such_a_pool_beside_a_start_that_faulted_at_another_version_needs_a_restart() =>
+        Classify(Ran(RegOk(), Start(new CallResult.Failed("x", "1.9.0")), Start(WaitingForOutsidePool())))
+            .Remedy.Should().Be(ActivationRemedy.Restart);
+
+    [Fact]
+    public void A_start_refused_for_a_missing_egress_proxy_section_needs_no_restart()
+    {
+        var refusal = PooledCallFailures.ProxyAddressMissing("zwave", OutsidePool);
+
+        Classify(Ran(RegOk(), Start(new CallResult.Failed(refusal.Message, V))))
+            .Remedy.Should().Be(ActivationRemedy.None);
+    }
 
     [Fact]
     public void A_native_reload_that_met_no_pool_needs_a_restart() =>

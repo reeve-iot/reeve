@@ -15,12 +15,12 @@ internal sealed partial class DefaultPoolSupervisor(
     IOptions<PluginPoolsOptions> options,
     TimeProvider timeProvider,
     ILoggerFactory loggerFactory,
-    IEnumerable<IPoolHostEndpoints> endpoints,
-    IHostApplicationLifetime lifetime) : BackgroundService, IPoolReplicas
+    IHostApplicationLifetime lifetime,
+    PoolReplicaDirectory directory,
+    PoolSessionHost sessions,
+    PoolMetrics metrics) : BackgroundService
 {
     internal static readonly TimeSpan ExitWait = TimeSpan.FromSeconds(5);
-
-    private const int LivenessMultiple = 3;
 
     private sealed class ReplicaEnd
     {
@@ -35,66 +35,8 @@ internal sealed partial class DefaultPoolSupervisor(
 
     private readonly DefaultPoolOptions pool = options.Value.Default;
     private readonly ILogger logger = loggerFactory.CreateLogger<DefaultPoolSupervisor>();
-    private readonly Lock gate = new();
-    private readonly PoolMetrics metrics = new();
-    private PoolReplica? current;
-    private CancellationToken currentSessionEnded;
-    private TaskCompletionSource? abandoned;
-    private TaskCompletionSource<PoolReplica> published = NewWaiter();
 
     internal PoolMetrics Metrics => metrics;
-
-    public override void Dispose()
-    {
-        metrics.Dispose();
-        base.Dispose();
-    }
-
-    public PoolReplica? TryGetLocal(string poolId)
-    {
-        RequireDefault(poolId);
-        lock (gate)
-        {
-            return Live();
-        }
-    }
-
-    public PoolReplica? Find(PoolReplicaId replicaId)
-    {
-        lock (gate)
-        {
-            return Live() is { } replica && replica.ReplicaId == replicaId ? replica : null;
-        }
-    }
-
-    public void Abandon(PoolReplicaId replicaId, string reason)
-    {
-        TaskCompletionSource signal;
-        lock (gate)
-        {
-            if (Live() is not { } replica || replica.ReplicaId != replicaId || abandoned is not { } pending)
-            {
-                return;
-            }
-
-            current = null;
-            signal = pending;
-        }
-
-        LogAbandoned(logger, PoolIds.Default, replicaId.Value, LogValue.Safe(reason));
-        signal.TrySetResult();
-    }
-
-    public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
-    {
-        RequireDefault(poolId);
-        lock (gate)
-        {
-            return Live() is { } replica
-                ? Task.FromResult(replica)
-                : published.Task.WaitAsync(cancellationToken);
-        }
-    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -105,21 +47,7 @@ internal sealed partial class DefaultPoolSupervisor(
         }
         finally
         {
-            lock (gate)
-            {
-                published.TrySetCanceled();
-            }
-        }
-    }
-
-    private static TaskCompletionSource<PoolReplica> NewWaiter() =>
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    private static void RequireDefault(string poolId)
-    {
-        if (!string.Equals(poolId, PoolIds.Default, StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"There is no pool '{poolId}'.", nameof(poolId));
+            directory.Retire(PoolIds.Default);
         }
     }
 
@@ -266,126 +194,57 @@ internal sealed partial class DefaultPoolSupervisor(
             return null;
         }
 
-        var heartbeat = TimeSpan.FromSeconds(pool.HeartbeatSeconds);
-        var sessionOptions = new PoolSessionOptions { HeartbeatInterval = heartbeat, LivenessTimeout = heartbeat * LivenessMultiple };
-        await using var session = new PoolSession(process.FromPool, process.ToPool, sessionOptions, timeProvider, loggerFactory.CreateLogger<PoolSession>());
-        using var sessionStop = new CancellationTokenSource();
-        using var lost = new CancellationTokenSource();
-        using var caller = new GatedPoolCaller(session, timeProvider);
-        foreach (var endpoint in endpoints)
+        var result = await sessions.RunAsync(
+            new PoolSessionRequest(
+                PoolIds.Default,
+                replicaId,
+                process.ProcessId,
+                process.FromPool,
+                process.ToPool,
+                TimeSpan.FromSeconds(pool.HeartbeatSeconds),
+                end =>
+                {
+                    replicaEnd.SessionEnd = end;
+                    return WaitForExitAsync(process, replicaEnd);
+                },
+                stop =>
+                {
+                    replicaEnd.AskedToStop = true;
+                    return ShutDownAsync(process, stop.Caller, replicaEnd, stop.CancelSession, stop.Run);
+                },
+                Published: _ => LogPublished(logger, PoolIds.Default, replicaId.Value, process.ProcessId)),
+            stoppingToken).ConfigureAwait(false);
+        if (result.AskedToStop)
         {
-            endpoint.Register(session, replicaId);
-        }
-
-        var run = session.RunAsync(sessionStop.Token);
-        var replica = new PoolReplica(PoolIds.Default, replicaId, process.ProcessId, caller, lost.Token);
-        var publishedAt = timeProvider.GetTimestamp();
-        var abandonment = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stopping = false;
-        var end = PoolSessionEnd.Closed;
-        TimeSpan publishedFor;
-        try
-        {
-            Publish(replica, abandonment, session.Ended);
-            LogPublished(logger, PoolIds.Default, replicaId.Value, process.ProcessId);
-            var stopRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await using var registration = stoppingToken.Register(() => stopRequested.TrySetResult());
-            var first = await Task.WhenAny(run, stopRequested.Task, abandonment.Task).ConfigureAwait(false);
-            if (first == run)
-            {
-                end = await AwaitEndAsync(run).ConfigureAwait(false);
-                replicaEnd.SessionEnd = end;
-            }
-            else if (first == stopRequested.Task)
-            {
-                stopping = true;
-                replicaEnd.AskedToStop = true;
-            }
-            else
-            {
-                await sessionStop.CancelAsync().ConfigureAwait(false);
-                end = await AwaitEndAsync(run).ConfigureAwait(false);
-                replicaEnd.SessionEnd = end;
-            }
-        }
-        finally
-        {
-            publishedFor = timeProvider.GetElapsedTime(publishedAt);
-            Unpublish(replica, abandonment);
-            if (stopping)
-            {
-                await CancelLostAsync(lost).ConfigureAwait(false);
-            }
-            else
-            {
-                await EndProcessAsync(process, replicaEnd, lost).ConfigureAwait(false);
-            }
-        }
-
-        if (stopping)
-        {
-            await ShutDownAsync(process, caller, replicaEnd, sessionStop, run).ConfigureAwait(false);
             return null;
         }
 
-        LogSessionEnded(logger, PoolIds.Default, end);
-        return publishedFor;
+        LogSessionEnded(logger, PoolIds.Default, result.End!.Value);
+        return result.PublishedFor;
     }
 
-    private async Task<PoolSessionEnd> AwaitEndAsync(Task<PoolSessionEnd> run)
+    private async Task WaitForExitAsync(IPoolProcess process, ReplicaEnd replicaEnd)
     {
         try
         {
-            return await run.ConfigureAwait(false);
+            if (!process.Exited.IsCompleted)
+            {
+                replicaEnd.Killed = true;
+                process.Kill();
+            }
         }
         catch (Exception exception)
         {
             LogReplicaFailed(logger, exception, PoolIds.Default);
-            return PoolSessionEnd.Closed;
         }
-    }
 
-    private async Task EndProcessAsync(IPoolProcess process, ReplicaEnd replicaEnd, CancellationTokenSource lost)
-    {
         try
         {
-            try
-            {
-                if (!process.Exited.IsCompleted)
-                {
-                    replicaEnd.Killed = true;
-                    process.Kill();
-                }
-            }
-            catch (Exception exception)
-            {
-                LogReplicaFailed(logger, exception, PoolIds.Default);
-            }
-
-            try
-            {
-                await process.Exited.WaitAsync(ExitWait, timeProvider, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                LogNotExited(logger, PoolIds.Default, process.ProcessId, ExitWait);
-            }
-            catch (Exception exception)
-            {
-                LogReplicaFailed(logger, exception, PoolIds.Default);
-            }
+            await process.Exited.WaitAsync(ExitWait, timeProvider, CancellationToken.None).ConfigureAwait(false);
         }
-        finally
+        catch (TimeoutException)
         {
-            await CancelLostAsync(lost).ConfigureAwait(false);
-        }
-    }
-
-    private async Task CancelLostAsync(CancellationTokenSource lost)
-    {
-        try
-        {
-            await lost.CancelAsync().ConfigureAwait(false);
+            LogNotExited(logger, PoolIds.Default, process.ProcessId, ExitWait);
         }
         catch (Exception exception)
         {
@@ -435,14 +294,14 @@ internal sealed partial class DefaultPoolSupervisor(
             ? null
             : PoolRefusals.ReplicaUnexpected;
 
-    private async Task ShutDownAsync(IPoolProcess process, GatedPoolCaller caller, ReplicaEnd replicaEnd, CancellationTokenSource sessionStop, Task<PoolSessionEnd> run)
+    private async Task ShutDownAsync(IPoolProcess process, IPoolCaller caller, ReplicaEnd replicaEnd, Func<Task> cancelSession, Task<PoolSessionEnd> run)
     {
         try
         {
             await caller.CallAsync(
                 PoolTargets.Shutdown,
-                new PoolEmpty(),
-                PoolProtocolJson.Default.PoolEmpty,
+                new PoolShutdown(null),
+                PoolProtocolJson.Default.PoolShutdown,
                 PoolProtocolJson.Default.PoolEmpty,
                 new PoolCallOptions(pool.ShutdownTimeout, Class: PoolCallClass.Reserved),
                 CancellationToken.None).ConfigureAwait(false);
@@ -454,7 +313,7 @@ internal sealed partial class DefaultPoolSupervisor(
 
         using var exitWindow = new CancellationTokenSource();
         var windowElapsed = Task.Delay(pool.ShutdownTimeout, timeProvider, exitWindow.Token);
-        await sessionStop.CancelAsync().ConfigureAwait(false);
+        await cancelSession().ConfigureAwait(false);
         await run.ConfigureAwait(false);
         await process.ToPool.DisposeAsync().ConfigureAwait(false);
         await process.FromPool.DisposeAsync().ConfigureAwait(false);
@@ -469,47 +328,14 @@ internal sealed partial class DefaultPoolSupervisor(
         await exitWindow.CancelAsync().ConfigureAwait(false);
     }
 
-    private PoolReplica? Live() => currentSessionEnded.IsCancellationRequested ? null : current;
-
-    private void Publish(PoolReplica replica, TaskCompletionSource abandonment, CancellationToken sessionEnded)
-    {
-        TaskCompletionSource<PoolReplica> waiters;
-        lock (gate)
-        {
-            current = replica;
-            currentSessionEnded = sessionEnded;
-            abandoned = abandonment;
-            waiters = published;
-            published = NewWaiter();
-        }
-
-        waiters.TrySetResult(replica);
-    }
-
-    private void Unpublish(PoolReplica replica, TaskCompletionSource abandonment)
-    {
-        lock (gate)
-        {
-            if (ReferenceEquals(abandoned, abandonment))
-            {
-                abandoned = null;
-            }
-
-            if (ReferenceEquals(current, replica))
-            {
-                current = null;
-            }
-        }
-    }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId}: {Line}")]
-    private static partial void LogOutput(ILogger logger, string poolId, string line);
-
     [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId} replica {ReplicaId} is running as process {ProcessId}.")]
     private static partial void LogPublished(ILogger logger, string poolId, Guid replicaId, int processId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} ended its session with {End}.")]
     private static partial void LogSessionEnded(ILogger logger, string poolId, PoolSessionEnd end);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pool {PoolId}: {Line}")]
+    private static partial void LogOutput(ILogger logger, string poolId, string line);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Pool {PoolId} did not start: the handshake was refused with {Refusal}.")]
     private static partial void LogStartRefused(ILogger logger, string poolId, string? refusal);
@@ -531,9 +357,6 @@ internal sealed partial class DefaultPoolSupervisor(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} could not be run.")]
     private static partial void LogReplicaFailed(ILogger logger, Exception exception, string poolId);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} replica {ReplicaId} is abandoned: {Reason}")]
-    private static partial void LogAbandoned(ILogger logger, string poolId, Guid replicaId, string reason);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} process {ProcessId} did not exit within {Wait} after it was killed.")]
     private static partial void LogNotExited(ILogger logger, string poolId, int processId, TimeSpan wait);

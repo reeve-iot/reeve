@@ -117,7 +117,8 @@ Rotation and recovery are in [Configuration](configuration.md#data-protection-ke
 
 ## Optional profile credentials
 
-The Matter bridge and the media plane are opt-in Compose profiles with their own credential overlays:
+The Matter bridge, the media plane and an extra plugin pool are opt-in Compose additions with their own credential
+overlays:
 
 | Overlay | Supplies | Files under `deploy/secrets/` |
 |---|---|---|
@@ -125,8 +126,11 @@ The Matter bridge and the media plane are opt-in Compose profiles with their own
 | `docker-compose.media-plane-secrets.yml` | The media plane's `Password` and `IngestSecret` to the backend | `cameras-media-plane-password`, `cameras-media-plane-ingest-secret` |
 | `docker-compose.matter-dac-key-secrets.yml` | The bridge's production DAC key (`MATTER_DAC_KEY_FILE`) | `matter-dac-key` |
 | `docker-compose.multi.profile-secrets.yml` | The same profile credentials to replicas two and three | as above |
+| `docker-compose.plugin-pool.yml` | An extra plugin pool's token (`REEVE_POOL_TOKEN_FILE`) | `plugin-pool-token` |
 
-Create the files with restrictive host permissions. The DAC key is needed only with production
+Create the files with restrictive host permissions. The pool's token file follows the pattern of the other files:
+the directory at mode `0700` and the file at mode `0644`, owned by the operator; on another machine, a directory only
+the operator can read and the file at mode `0644`. The DAC key is needed only with production
 attestation; the bridge waits up to 30 seconds for a missing key file and then refuses to start, and refuses
 an empty file at once.
 
@@ -147,6 +151,7 @@ supplies credentials to replicas two and three.
 | Default | `docker-compose.yml` |
 | Multi-replica | `docker-compose.yml`, `docker-compose.multi.yml` |
 | Profiles | `docker-compose.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml` |
+| Extra plugin pool | `docker-compose.yml`, `docker-compose.plugin-pool.yml` |
 | Optional Matter DAC key | `docker-compose.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.matter-dac-key-secrets.yml` |
 | Multi-replica profiles | `docker-compose.yml`, `docker-compose.multi.yml`, `docker-compose.matter-bridge-secrets.yml`, `docker-compose.media-plane-secrets.yml`, `docker-compose.multi.profile-secrets.yml` |
 | Single provider | `docker-compose.yml`, `docker-compose.secret-providers.yml` |

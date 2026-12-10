@@ -22,17 +22,21 @@ public sealed class DefaultPoolEndToEndTests
             HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"),
             RestartDelay = TimeSpan.FromMilliseconds(100),
         };
+        var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
+        using var metrics = new PoolMetrics();
         using var supervisor = new DefaultPoolSupervisor(
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [],
-            new TestHostApplicationLifetime());
+            new TestHostApplicationLifetime(),
+            directory,
+            new PoolSessionHost(directory, [], TimeProvider.System, NullLoggerFactory.Instance),
+            metrics);
         await supervisor.StartAsync(CancellationToken.None);
         try
         {
-            var first = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+            var first = await directory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
             var ping = await Ping(first);
             var lost = new TaskCompletionSource();
             await using var registration = first.Lost.Register(() => lost.TrySetResult());
@@ -43,7 +47,7 @@ public sealed class DefaultPoolEndToEndTests
             }
 
             await lost.Task.WaitAsync(HangGuard);
-            var second = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+            var second = await directory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
             var secondPing = await Ping(second);
 
             ping.ProcessId.Should().NotBe(Environment.ProcessId);
@@ -71,17 +75,21 @@ public sealed class DefaultPoolEndToEndTests
             HostPath = Path.GetRelativePath(Environment.CurrentDirectory, Path.Combine(hostDirectory.FullName, "Reeve.PluginHost.dll")),
             RestartDelay = TimeSpan.FromMilliseconds(100),
         };
+        var directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
+        using var metrics = new PoolMetrics();
         using var supervisor = new DefaultPoolSupervisor(
             new DotnetPoolProcessLauncher(),
             Options.Create(new PluginPoolsOptions { Default = pool }),
             TimeProvider.System,
             NullLoggerFactory.Instance,
-            [],
-            new TestHostApplicationLifetime());
+            new TestHostApplicationLifetime(),
+            directory,
+            new PoolSessionHost(directory, [], TimeProvider.System, NullLoggerFactory.Instance),
+            metrics);
         await supervisor.StartAsync(CancellationToken.None);
         try
         {
-            var replica = await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+            var replica = await directory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
 
             var ping = await Ping(replica);
 

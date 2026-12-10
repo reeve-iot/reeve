@@ -2,6 +2,8 @@ using Microsoft.Extensions.Logging;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.PluginAbstractions;
@@ -16,6 +18,7 @@ public enum PluginHealthCause
     Plugin = 0,
     Workload,
     Session,
+    Pool,
 }
 
 public sealed record ComposedPluginHealth(
@@ -39,6 +42,7 @@ public sealed partial class PluginHealthView(
     IAdapterSessionPresence sessions,
     IWorkloadPresenceStore presence,
     TimeProvider time,
+    PoolAbsenceRule poolAbsence,
     ILogger<PluginHealthView> logger) : IPluginHealthView
 {
     public const string DisabledMessage = "The instance is disabled.";
@@ -55,9 +59,11 @@ public sealed partial class PluginHealthView(
         if (enabled.Length == 0)
             return result;
 
-        var published = await ReadPublishedReportsAsync(cancellationToken).ConfigureAwait(false)
-            ?? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false);
+        var publishedReports = await ReadPublishedReportsAsync(cancellationToken).ConfigureAwait(false);
+        var live = publishedReports is null;
+        var published = publishedReports ?? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false);
         var rowsByInstance = await ReadRowsAsync(enabled, cancellationToken).ConfigureAwait(false);
+        var standingFaults = live ? plugins.StandingFaults().ToDictionary(fault => fault.InstanceId) : null;
         foreach (var instance in enabled)
         {
             var reports = ReportsOf(published, instance.Id);
@@ -71,7 +77,8 @@ public sealed partial class PluginHealthView(
                 picked,
                 rows.Select(row => new WorkloadHealthFact(row.WorkloadId, row.State, row.StateMessage)).ToArray(),
                 new SessionFact(session.Reading, session.SessionRows.Select(row => row.State).ToArray()),
-                awaitingFirstReport: picked.ReplicaId is null && time.GetUtcNow() - instance.UpdatedAtUtc < FirstReportGrace);
+                awaitingFirstReport: picked.ReplicaId is null && time.GetUtcNow() - instance.UpdatedAtUtc < FirstReportGrace,
+                poolNotRunning: standingFaults is null ? null : poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)));
         }
 
         return result;
@@ -202,7 +209,8 @@ public static class PluginHealthComposition
     }
 
     public static ComposedPluginHealth Compose(
-        PickedReport report, IReadOnlyList<WorkloadHealthFact> workloads, SessionFact session, bool awaitingFirstReport = false)
+        PickedReport report, IReadOnlyList<WorkloadHealthFact> workloads, SessionFact session, bool awaitingFirstReport = false,
+        PoolAbsence? poolNotRunning = null)
     {
         var status = report.Status;
         var cause = PluginHealthCause.Plugin;
@@ -240,6 +248,9 @@ public static class PluginHealthComposition
                 cause = PluginHealthCause.Session;
             }
         }
+
+        if (poolNotRunning is not null && report.Status is PluginHealthStatus.Faulted or PluginHealthStatus.Unhealthy or PluginHealthStatus.Unknown)
+            return new ComposedPluginHealth(PluginHealthStatus.Faulted, PooledCallFailures.PoolNotRunningHealth(poolNotRunning.PoolId, poolNotRunning.Presence), null, PluginHealthCause.Pool, sessionLost);
 
         var replicaId = cause == PluginHealthCause.Plugin ? report.ReplicaId : null;
         if (reasons.Count == 0)

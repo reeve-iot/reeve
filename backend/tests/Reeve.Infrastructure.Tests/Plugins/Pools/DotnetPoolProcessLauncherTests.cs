@@ -75,7 +75,7 @@ public sealed class DotnetPoolProcessLauncherTests
         await AcceptAsync(process, _ => null);
         await using var session = StartSession(process, out var run, out var stop);
 
-        var response = await session.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
+        var response = await session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
         await stop.CancelAsync();
         await run.WaitAsync(HangGuard);
         await process.ToPool.DisposeAsync();
@@ -109,7 +109,7 @@ public sealed class DotnetPoolProcessLauncherTests
         await using var session = StartSession(process, out var run, out var stop);
         await StartForegroundThreadPluginAsync(session);
 
-        await session.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty);
+        await session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
         await stop.CancelAsync();
         await run.WaitAsync(HangGuard);
         await process.ToPool.DisposeAsync();
@@ -221,7 +221,7 @@ public sealed class DotnetPoolProcessLauncherTests
     private async Task StartForegroundThreadPluginAsync(PoolSession session)
     {
         var instanceId = Guid.NewGuid();
-        var create = new CreateInstanceRequest(instanceId, Guid.NewGuid(), new Dictionary<string, string> { ["thread"] = "foreground" }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", replicaId.Value.ToString("D"), [], true, [], 0, [], null, 10_000));
+        var create = new CreateInstanceRequest(instanceId, Guid.NewGuid(), new Dictionary<string, string> { ["thread"] = "foreground" }, new ScopeGrant("pool-fixture", PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", replicaId.Value.ToString("D"), [], true, [], 0, [], null, 10_000, null));
         await session.CallAsync(LifecycleTargets.Create, create, PoolPluginJson.Default.CreateInstanceRequest, PoolPluginJson.Default.CreateInstanceResponse);
         await session.CallAsync(LifecycleTargets.Start, new InstanceRef(instanceId), PoolPluginJson.Default.InstanceRef, PoolPluginJson.Default.StartInstanceResponse);
     }

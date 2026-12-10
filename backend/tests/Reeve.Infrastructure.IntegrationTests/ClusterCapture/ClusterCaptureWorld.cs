@@ -72,6 +72,8 @@ public sealed class ClusterCaptureWorld : IAsyncLifetime
 
     public string GrantTypeId { get; } = "capture-grant-type";
 
+    public string AssignmentTypeId { get; } = "capture-assignment-type";
+
     public string InstallationTypeId { get; } = "capture-installation-type";
 
     public IServiceProvider Services => provider!;
@@ -211,6 +213,9 @@ public sealed class ClusterCaptureWorld : IAsyncLifetime
             IndexId, "Seeded index", "https://index.example.org/index.json", "main", 5, null, UserId, Moment));
         db.PluginGrants.Add(new PluginGrant(GrantRepositoryId, GrantTypeId, ["a"], [], [], Moment));
         db.PluginInstallations.Add(new PluginInstallation(Guid.NewGuid(), InstallationTypeId, "1.0.0", UserId, Moment));
+        db.Add(new PluginPool("capture-pool", "Capture pool", "hash", Moment));
+        db.Add(new PluginPool("capture-poolx", "Capture pool moved to", "hash", Moment));
+        db.Add(new PluginPoolAssignment(AssignmentTypeId, "capture-pool", Moment));
         await db.SaveChangesAsync();
 
         await db.SeedWorkflowAsync(NewWorkflow(WorkflowId));

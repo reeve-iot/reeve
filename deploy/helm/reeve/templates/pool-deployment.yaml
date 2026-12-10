@@ -1,0 +1,109 @@
+{{- include "reeve.pools.validate" . }}
+{{- range $pool := .Values.pools }}
+{{- $name := include "reeve.pools.name" (dict "root" $ "id" $pool.id) }}
+{{- $secretName := printf "%s-token" $name }}
+{{- $secretKey := "token" }}
+{{- if $pool.existingSecret }}
+{{- $secretName = $pool.existingSecret.name }}
+{{- $secretKey = $pool.existingSecret.key }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "reeve.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: plugin-pool
+    reeve-iot.dev/pool-id: {{ $pool.id | quote }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "reeve.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: plugin-pool
+      reeve-iot.dev/pool-id: {{ $pool.id | quote }}
+  template:
+    metadata:
+      {{- if $pool.token }}
+      annotations:
+        checksum/pool-token: {{ include "reeve.pools.tokenSecret" (dict "root" $ "pool" $pool) | sha256sum }}
+      {{- end }}
+      labels:
+        {{- include "reeve.selectorLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: plugin-pool
+        reeve-iot.dev/pool-id: {{ $pool.id | quote }}
+    spec:
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- /* A pool runs plugins and the backend's account can read Secrets: the pool has no account token. */}}
+      automountServiceAccountToken: false
+      {{- /* Kubernetes has no init: the shared process namespace gives the pod a process that reaps children. */}}
+      shareProcessNamespace: true
+      {{- /* Above the pool's own 15 s bound for ending the plugins it runs. */}}
+      terminationGracePeriodSeconds: 30
+      {{- with $.Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pool.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pool.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pool.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: plugin-pool
+          {{- /* Exactly the backend's image and tag: the handshake refuses any other build. */}}
+          image: {{ include "reeve.image" (merge (dict "defaultTag" $.Chart.AppVersion) $.Values.image.backend) | quote }}
+          imagePullPolicy: {{ $.Values.image.backend.pullPolicy }}
+          {{- /* The image starts the backend by default; the pool is the plugin host program. */}}
+          command: ["dotnet", "/app/Reeve.PluginHost.dll"]
+          {{- with $.Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: REEVE_POOL_ID
+              value: {{ $pool.id | quote }}
+            - name: REEVE_POOL_URL
+              value: {{ printf "http://%s.%s.svc:%v" (include "reeve.backend.serviceName" $) $.Release.Namespace $.Values.service.backend.port | quote }}
+            - name: REEVE_POOL_TOKEN_FILE
+              value: /run/reeve-secrets/pool/token
+            - name: REEVE_POOL_FILES_DIR
+              value: /var/lib/reeve
+          volumeMounts:
+            - name: pool-token
+              mountPath: /run/reeve-secrets/pool
+              readOnly: true
+            - name: pool-files
+              mountPath: /var/lib/reeve
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml ($pool.resources | default $.Values.resources.backend) | nindent 12 }}
+      volumes:
+        - name: pool-token
+          secret:
+            secretName: {{ $secretName }}
+            items:
+              - key: {{ $secretKey }}
+                path: token
+        {{- /* Where the pool keeps the plugin files it fetches from the backend. */}}
+        - name: pool-files
+          emptyDir: {}
+        {{- /* Temporary files. */}}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+{{- end }}

@@ -38,6 +38,8 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     private readonly PoolHostFakes fakes = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
     private DefaultPoolSupervisor? supervisor;
+    private PoolMetrics? metrics;
+    private PoolReplicaDirectory? directory;
     private PluginInstanceManager? first;
     private PluginInstanceManager? second;
 
@@ -61,6 +63,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         {
             await launcher.KillAllAndWaitAsync();
             supervisor?.Dispose();
+            metrics?.Dispose();
             foreach (var probe in probes)
             {
                 probe.Dispose();
@@ -113,7 +116,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         await secondProbe.WaitForLineAsync(StoredSecret);
         firstProbe.Lines().Should().ContainInOrder("creating", "stopped", "disposed");
         first.IsInstanceRunning(instance).Should().BeTrue();
-        instances.InstancesBoundTo((await supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard)).ReplicaId).Should().Equal(instance);
+        instances.InstancesBoundTo((await directory!.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard)).ReplicaId).Should().Equal(instance);
     }
 
     private static async Task Guarded(Task waited, string waitedFor)
@@ -159,26 +162,64 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
         return id;
     }
 
-    private DefaultPoolSupervisor NewSupervisor() => new(
-        launcher,
-        Options.Create(new PluginPoolsOptions
-        {
-            Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
-        }),
-        TimeProvider.System,
-        NullLoggerFactory.Instance,
-        [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
-        new TestHostApplicationLifetime());
+    private DefaultPoolSupervisor NewSupervisor()
+    {
+        directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System);
+        metrics = new PoolMetrics();
+        return new(
+            launcher,
+            Options.Create(new PluginPoolsOptions
+            {
+                Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
+            }),
+            TimeProvider.System,
+            NullLoggerFactory.Instance,
+            new TestHostApplicationLifetime(),
+            directory,
+            new PoolSessionHost(
+                directory,
+                [new BaselineHostEndpoints(new HostEndpoints(instances, NullLogger<HostEndpoints>.Instance))],
+                TimeProvider.System,
+                NullLoggerFactory.Instance),
+            metrics);
+    }
 
     private static readonly PoolEgressAccess NoGates = NewEgressAccess();
 
-    private static PoolEgressAccess NewEgressAccess()
+    internal static PoolEgressAccess NewEgressAccess() => NewEgressAccess(Substitute.For<IServiceScopeFactory>(), started: false);
+
+    internal static StartedEgress NewStartedEgress(IServiceScopeFactory scopes) => new(scopes);
+
+    internal sealed class StartedEgress : IAsyncDisposable
+    {
+        private readonly PoolEgressProxy proxy;
+
+        public StartedEgress(IServiceScopeFactory scopes)
+        {
+            (Access, proxy) = Build(scopes, started: true);
+        }
+
+        public PoolEgressAccess Access { get; }
+
+        public ValueTask DisposeAsync() => proxy.DisposeAsync();
+    }
+
+    private static PoolEgressAccess NewEgressAccess(IServiceScopeFactory scopes, bool started) => Build(scopes, started).Access;
+
+    private static (PoolEgressAccess Access, PoolEgressProxy Proxy) Build(IServiceScopeFactory scopes, bool started)
     {
         var options = Options.Create(new SsrfGuardOptions());
         var grants = new PoolEgressGrants(NullLogger<PoolEgressGrants>.Instance);
         var guard = new SsrfGuard(options, NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
-        var proxy = new PoolEgressProxy(grants, guard, options, TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
-        return new PoolEgressAccess(grants, proxy, options);
+        var proxy = new PoolEgressProxy(
+            grants, guard, options, Options.Create(new PluginPoolsOptions()),
+            new Reeve.Application.Bootstrap.SafeModeState(false, null), TimeProvider.System, NullLogger<PoolEgressProxy>.Instance);
+        if (started)
+        {
+            proxy.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        return (new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes), proxy);
     }
 
     private async Task ReplaceConfigAsync(Guid instanceId, ProbeFile probe)
@@ -200,13 +241,15 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
 
     private PooledPluginTypes NewTypes(IPoolReplicas? replicas = null)
     {
-        var activeReplicas = replicas ?? supervisor!;
+        var activeReplicas = replicas ?? directory!;
         var calls = new PoolCalls(() => activeReplicas);
         var hashes = new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance);
         var factories = new PooledPluginFactories(
             Reeve.Tests.Shared.InertTypeVerification.Instance,
             hashes,
+            Reeve.Tests.Shared.InertFileOffers.Instance,
             activeReplicas,
+            new Reeve.Tests.Shared.FixedPoolAssignments(),
             calls,
             instances,
             TimeProvider.System,

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Catalogue;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginPackaging.Declarations;
 
@@ -10,7 +11,9 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal sealed class PooledPluginFactories(
     IPooledTypeVerification verification,
     PluginAssemblyHashes hashes,
+    IPoolFileOffers offers,
     IPoolReplicas replicas,
+    IPoolAssignments assignments,
     PoolCalls calls,
     PooledBindings bindings,
     TimeProvider timeProvider,
@@ -31,7 +34,9 @@ internal sealed class PooledPluginFactories(
             declared,
             verification,
             hashes,
+            offers,
             replicas,
+            assignments,
             calls,
             bindings,
             timeProvider,

@@ -13,6 +13,7 @@ public sealed class ConcurrencyLimiterExemptionsTests(ReeveApiFactory factory)
     private static readonly string[] ExpectedOutsideHubs =
     [
         "* ws/workloads/{instanceId}",
+        "* ws/pools/{poolId}",
         "GET media/matter-bridge/stream",
         "GET api/devices/{id:guid}/camera/webrtc.ws",
         "GET api/devices/{id:guid}/camera/events/{eventId}/clip.mp4",

@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.OAuth;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -117,8 +118,10 @@ public sealed class PooledOAuthRefreshContextTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
-        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(rig.Publications);
+        var recovery = new PoolLossRecovery(observed, rig.Bindings, manager, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(Guard);
         try
         {
             var probe = rig.NewProbe();
@@ -196,28 +199,6 @@ public sealed class PooledOAuthRefreshContextTests
         {
             inner.Unbound(binding);
             called.TrySetResult();
-        }
-    }
-
-    private sealed class ServesOnce(IPoolReplicas inner) : IPoolReplicas
-    {
-        private int served;
-
-        public PoolReplica? TryGetLocal(string poolId) => inner.TryGetLocal(poolId);
-
-        public PoolReplica? Find(PoolReplicaId replicaId) => inner.Find(replicaId);
-
-        public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
-
-        public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
-        {
-            if (Interlocked.Exchange(ref served, 1) == 0)
-            {
-                return await inner.WaitForLocalAsync(poolId, cancellationToken);
-            }
-
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            throw new InvalidOperationException();
         }
     }
 

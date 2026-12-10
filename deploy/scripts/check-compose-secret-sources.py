@@ -8,7 +8,7 @@ SECRET_SETTINGS = (
     "Database__Password", "Redis__Password", "Authentication__Jwt__SigningKey",
     "Authentication__Oidc__StateSigningKey",
     "BootstrapAdmin__InitialPassword", "Metrics__BearerToken", "Plugins__GitHubToken",
-    "MatterBridge__WorkloadToken",
+    "MatterBridge__WorkloadToken", "REEVE_POOL_TOKEN",
     "Cameras__MediaPlane__Password", "Cameras__MediaPlane__IngestSecret",
     "DataProtection__Kek", "DataProtection__KekPrevious",
     "Cluster__Redis__AskAuthenticationKey", "Cluster__Redis__AskAuthenticationPreviousKey", "REEVE_WORKLOAD_TOKEN", "MATTER_DAC_KEY",

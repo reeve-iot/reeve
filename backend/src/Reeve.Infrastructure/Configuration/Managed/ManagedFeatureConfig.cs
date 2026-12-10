@@ -9,6 +9,8 @@ internal interface IManagedFeatureRuntime
 {
     string Feature { get; }
 
+    bool ReadLive => true;
+
     void Start();
 }
 
@@ -42,6 +44,8 @@ internal sealed class ManagedFeatureConfig<TSection, TConfig>(
 
     public string Feature { get; } = feature;
 
+    public bool ReadLive => !binding.ReadAtStartOnly;
+
     public bool IsManaged => true;
 
     public TConfig? TryGet() => current;
@@ -64,11 +68,11 @@ internal sealed class ManagedFeatureConfig<TSection, TConfig>(
         lock (gate)
         {
             if (started) return;
-            registration = ChangeToken.OnChange(configuration.GetReloadToken, OnChanged);
+            if (ReadLive) registration = ChangeToken.OnChange(configuration.GetReloadToken, OnChanged);
             var outcome = Evaluate();
             if (outcome.Problems.Count > 0)
             {
-                registration.Dispose();
+                registration?.Dispose();
                 registration = null;
                 throw new ManagedConfigurationException(Feature, binding.Section, outcome.Problems);
             }
@@ -79,7 +83,7 @@ internal sealed class ManagedFeatureConfig<TSection, TConfig>(
             }
             catch (ManagedChangeRefusedException refused)
             {
-                registration.Dispose();
+                registration?.Dispose();
                 registration = null;
                 throw new ManagedConfigurationException(Feature, binding.Section, [refused.Reason]);
             }

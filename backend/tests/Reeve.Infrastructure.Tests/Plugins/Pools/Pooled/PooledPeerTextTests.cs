@@ -31,7 +31,7 @@ public sealed class PooledPeerTextTests
         var redescribe = async () => await rig.Input.RedescribeDeviceAsync(Source, new RedescribeOptions(), CancellationToken.None);
 
         var failure = await redescribe.Should().ThrowAsync<PooledPluginCallException>();
-        failure.Which.Message.Should().Contain(PoolCallLimits.CutMessage(kind)!).And.NotContain(kind);
+        failure.Which.Message.Should().Contain(PoolCallLimits.CutMessage(kind)).And.NotContain(kind);
         failure.Which.Message.Length.Should().BeLessThan(PoolCallLimits.MaxErrorMessageLength + 100);
     }
 
@@ -110,9 +110,11 @@ public sealed class PooledPeerTextTests
                 PooledFactories.MinimalDeclaration,
                 InertTypeVerification.Instance,
                 PooledFactories.Hashes,
+                InertFileOffers.Instance,
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
+                new FixedPoolAssignments(),
                 new PoolCalls(() => replicas),
                 new PooledBindings(),
                 TimeProvider.System,

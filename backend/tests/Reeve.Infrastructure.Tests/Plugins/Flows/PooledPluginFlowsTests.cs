@@ -7,7 +7,9 @@ using NSubstitute;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Flows;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
@@ -25,6 +27,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Flows;
 public sealed class PooledPluginFlowsTests
 {
     private const string TypeId = ScopeRig.TypeId;
+    private const string SecondPool = "second";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -401,6 +404,112 @@ public sealed class PooledPluginFlowsTests
 
         answer.Lookup.Should().Be(FlowLookup.Found);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>();
+    }
+
+    [Fact]
+    public async Task A_flow_of_a_type_in_a_pool_that_is_not_connected_answers_its_loss_answer_at_the_bound()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+
+        var submit = rig.ConfigSubmitAsync(ConfigContext(), bound: TimeSpan.FromSeconds(60));
+        await rig.Scope.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        submit.IsCompleted.Should().BeFalse("the bound has not ended");
+        rig.Scope.Time.Advance(PooledPlugin.PoolComesUp);
+
+        var answer = await submit.WaitAsync(HangGuard);
+
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>();
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_flow_without_a_loss_answer_fails_at_the_bound_naming_the_pool()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+
+        var start = rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
+        await rig.Scope.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
+        start.IsCompleted.Should().BeFalse("the bound has not ended");
+        rig.Scope.Time.Advance(PooledPlugin.PoolComesUp);
+
+        var failure = await start.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded, "the flow answers a loss as it answers its deadline");
+        failure.Which.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_flow_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        await rig.Scope.AddPool(SecondPool).PublishAsync();
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        var subject = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subject));
+
+        var answer = await rig.ConfigSubmitAsync(ConfigContext(fakes.Host), subject);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
+            .Should().Be(PooledCallFailures.ProxyAddressMissing(TypeId, SecondPool).Message);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_repair_submit_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        await rig.Scope.AddPool(SecondPool).PublishAsync();
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        var instanceId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
+
+        var answer = await rig.Flows.RepairSubmitAsync(
+            rig.Type, "step", Answers, RepairContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
+            .Should().Be(PooledCallFailures.ProxyAddressMissing(TypeId, SecondPool).Message);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_action_submit_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        await rig.Scope.AddPool(SecondPool).PublishAsync();
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        var instanceId = Guid.NewGuid();
+        rig.Serve(instanceId);
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
+
+        var answer = await rig.Flows.ActionSubmitAsync(
+            TypeId, "step", Answers, ActionContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
+            .Should().Be(PooledCallFailures.ProxyAddressMissing(TypeId, SecondPool).Message);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_submit_whose_verification_met_no_pool_fails_with_the_verification_failure_for_the_default_pool()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        rig.Scope.Verification.FailWith(PooledCallFailures.PoolNotRunningForVerification(TypeId, PoolIds.Default, "the pool process ended"));
+
+        var submit = rig.ConfigSubmitAsync(ConfigContext());
+
+        var failure = await submit.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Which.VerificationProblem.Should().NotBeNull();
     }
 
     [Fact]
@@ -801,6 +910,11 @@ public sealed class PooledPluginFlowsTests
         task.Exception!.InnerException.Should().BeOfType<TimeoutException>();
     }
 
+    private static PluginEgressGate NewGate(Guid subjectId) =>
+        new(
+            new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(["*.example.test"])), LanOnlyThroughOwnerAddresses: false),
+            TypeId, subjectId, null, NullLogger.Instance, new OpenEgressAlerts(), null, 4096);
+
     private static ConfigFlowContext ConfigContext(IPluginHostServices? host = null) => new()
     {
         FlowId = "flow",
@@ -841,7 +955,7 @@ public sealed class PooledPluginFlowsTests
             Instances = Substitute.For<IPluginInstanceManager>();
             Registry = PooledFactories.EmptyRegistry(scope.Time);
             var replicas = Substitute.For<IPoolReplicas>();
-            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), scope.Time)
+            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), scope.Time, assignments: scope.Assignments)
                 .Create(TypeId, "1.0.0", Path, PooledFactories.MinimalDeclaration);
             Registry.TryRegister(Type, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
             Pooled = new PooledPluginFlows(scope.Scopes, Instances, Registry, scope.Time, NullLogger<PooledPluginFlows>.Instance);
@@ -886,9 +1000,11 @@ public sealed class PooledPluginFlowsTests
                 PooledFactories.MinimalDeclaration,
                 InertTypeVerification.Instance,
                 PooledFactories.Hashes,
+                InertFileOffers.Instance,
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
+                new FixedPoolAssignments(),
                 new PoolCalls(() => replicas),
                 new PooledBindings(),
                 TimeProvider.System,
@@ -966,9 +1082,11 @@ public sealed class PooledPluginFlowsTests
                 PooledFactories.MinimalDeclaration,
                 InertTypeVerification.Instance,
                 PooledFactories.Hashes,
+                InertFileOffers.Instance,
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
+                new FixedPoolAssignments(),
                 new PoolCalls(() => replicas),
                 new PooledBindings(),
                 TimeProvider.System,
@@ -1071,5 +1189,25 @@ public sealed class PooledPluginFlowsTests
             replica.ReplicaId == replicaId && !replica.Lost.IsCancellationRequested ? replica : null;
 
         public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) => Task.FromResult(replica);
+    }
+
+    [Fact]
+    public async Task A_submit_of_a_type_in_the_second_pool_answers_retry_at_its_deadline_while_only_default_is_published()
+    {
+        await using var rig = await FlowRig.StartAsync();
+        rig.Scope.Assignments.Assign(TypeId, "second");
+        var bound = TimeSpan.FromSeconds(40);
+        var deadline = PooledDeadlines.Over(bound);
+        var before = rig.Scope.Time.CreatedCount(deadline);
+
+        var submit = rig.ConfigSubmitAsync(ConfigContext(), bound: bound);
+        await rig.Scope.Time.WaitForTimerAsync(deadline, before + 1);
+        submit.IsCompleted.Should().BeFalse();
+        rig.Scope.Time.Advance(deadline);
+
+        var answer = await submit.WaitAsync(HangGuard);
+
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>();
+        rig.Scope.Opened.Should().BeEmpty();
     }
 }

@@ -8,13 +8,14 @@ What a Reeve installation needs from the machines, the network and the clients. 
 | Component | Required | Notes |
 |---|---|---|
 | Backend | yes | The whole application. Stateless; any number of replicas behind a balancer, see [Running multiple replicas](running-multiple-replicas.md) |
-| Frontend | yes | Static single-page application served by nginx, which also proxies `/api/` and `/hubs/` to the backend |
+| Frontend | yes | Static single-page application served by nginx, which also proxies `/api/`, `/hubs/` and `/ws/pools/` to the backend |
 | PostgreSQL 18 or newer with TimescaleDB | yes | The only persistent store |
 | Redis 8.4 or newer | yes | Sessions, cache, queues and cross-replica coordination. Mandatory on every installation, one replica included. A server below 8.4 aborts the backend's start |
 | MQTT broker | only for MQTT integrations | Zigbee2MQTT and the other MQTT plugins, which connect to the broker named in their configuration. Reeve ships none: run your own, any MQTT 3.1.1 or 5 broker. The host itself and sidecar workloads never use one |
 | Matter bridge sidecar | optional | Exposes Reeve devices to Apple, Google, Alexa and Home Assistant; see [Matter bridge](matter-bridge.md) |
 | Camera media plane (MediaMTX and go2rtc) | optional | One shared media server for cameras and viewers; see [the camera media plane](media-plane.md) |
 | Workload sidecars | per plugin | Plugin-declared containers run under the Kubernetes, Docker or manual provider |
+| Extra plugin pool | optional | A container of the backend's own image that runs plugin types apart from the backend, on the network of the site; see [plugin pools](plugin-pools.md) |
 
 Reeve bundles no identity provider, no TLS terminator, no metrics or tracing stack and no backup tool.
 Bring your own; see [Observability](observability.md) and [Backup and restore](backup-and-restore.md).
@@ -82,14 +83,15 @@ The Compose stack's limits are a working starting point for a typical installati
 | Matter bridge | 512 MiB |
 | Media plane, go2rtc remux | 512 MiB each |
 
-The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in
-the pool process, a child of the backend in the same container, so their memory counts against that limit, and an
-install or update holds its new artifact beside what is already resident. Raise the backend's limit with the number of
-plugins. In one measurement with 17 plugin types installed and 15 instances running, none of them attached to a real
-device, the pool process held about 160 MiB, flat over two hours, and the container's memory, which is what the limit
-counts, was between 434 and 552 MiB in the samples, about half of the chart's 1 GiB limit; the measured stack set no
-limit. Devices and their traffic add to that, and this is one measurement, not a guarantee. The cluster library's
-default timings are sized for a small node of the Raspberry Pi 4 class; see [Running multiple
+The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in the default
+pool process, a child of the backend in the same container, so their memory counts against that limit, unless you assign
+the type to an [extra pool](plugin-pools.md), which has the limit of its own container; an install or update holds its
+new artifact beside what is already resident. Raise the backend's limit with the number of plugins. In
+one measurement with 17 plugin types installed and 15 instances running, none of them attached to a real device, the
+pool process held about 160 MiB, flat over two hours, and the container's memory, which is what the limit counts, was
+between 434 and 552 MiB in the samples, about half of the chart's 1 GiB limit; the measured stack set no limit. Devices
+and their traffic add to that, and this is one measurement, not a guarantee. The cluster library's default timings are
+sized for a small node of the Raspberry Pi 4 class; see [Running multiple
 replicas](running-multiple-replicas.md#timings). Disk use is dominated by telemetry history and its retention; see
 [History and retention](configuration.md#history-and-retention).
 
@@ -111,7 +113,7 @@ replicas](running-multiple-replicas.md#timings). Disk use is dominated by teleme
 ## Network
 
 - **One origin.** Browsers reach the frontend, which proxies the API; the backend is not published on its
-  own. A reverse proxy in front must pass WebSocket upgrades on `/hubs` and `/ws/workloads`, keep read
+  own. A reverse proxy in front must pass WebSocket upgrades on `/hubs`, `/ws/workloads` and `/ws/pools`, keep read
   timeouts above the 25-second workload heartbeat, and must not compress the API or hub paths; see
   [Network policy and ingress](deployment.md#network-policy-and-ingress).
 - **A hybrid key exchange at your TLS edge.** The edge should offer X25519MLKEM768 (X25519 combined with ML-KEM-768),

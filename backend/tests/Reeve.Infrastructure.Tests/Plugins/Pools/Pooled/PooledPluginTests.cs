@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
@@ -17,11 +18,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
 using Reeve.Application.Telemetry;
 using Reeve.Application.Versioning;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.Tests.Shared;
 using Xunit;
 
@@ -62,6 +65,129 @@ public sealed class PooledPluginTests
         rig.Calls.Targets.Should().BeEmpty();
         instance.Plugin.TryGetCapability<IInputPlugin>().Should().BeNull();
         instance.Binding.Should().BeNull();
+    }
+
+    private const string SecondPool = "second";
+
+    [Fact]
+    public async Task An_instance_of_a_type_assigned_to_the_second_pool_binds_there_and_creates_in_that_pool_only()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var second = await rig.AddPoolAsync(SecondPool);
+        rig.Assignments.Assign(PooledRig.FixtureTypeId, SecondPool);
+        var instance = rig.NewInstance();
+
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        instance.Plugin.PoolId.Should().Be(SecondPool);
+        rig.Bindings.InstancesBoundTo(second.ReplicaId).Should().Equal(instance.InstanceId);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().BeEmpty();
+        second.Calls.Targets.Should().Contain(LifecycleTargets.Create);
+        rig.Calls.Targets.Should().NotContain(LifecycleTargets.Create);
+    }
+
+    [Fact]
+    public async Task An_instance_of_a_type_with_no_assignment_binds_in_the_default_pool_while_a_second_pool_is_published()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var second = await rig.AddPoolAsync(SecondPool);
+        var instance = rig.NewInstance();
+
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        instance.Plugin.PoolId.Should().Be(PoolIds.Default);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(instance.InstanceId);
+        rig.Calls.Targets.Should().Contain(LifecycleTargets.Create);
+        second.Calls.Targets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_start_in_a_pool_that_connects_from_outside_with_no_replica_fails_at_once_naming_that_pool()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        rig.Assignments.Assign(PooledRig.FixtureTypeId, "ghost");
+        var instance = rig.NewInstance();
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard));
+
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Message.Should().Contain("the pool 'ghost' is not connected").And.NotContain("default pool").And.NotContain("within");
+        PooledCallFailures.MetNoPool(failure).Should().BeTrue();
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "no wait was started");
+        rig.Calls.Targets.Should().BeEmpty();
+        instance.Plugin.PoolId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_start_in_the_default_pool_with_no_replica_still_waits_the_pool_comes_up_budget()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var never = new NeverPublishedReplicas();
+        var factory = PooledFactories.Of(
+            rig.Descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), never, new PoolCalls(() => never), rig.Bindings, rig.Time,
+            PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, rig.Handles, 10_000,
+            assignments: rig.Assignments);
+        var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+
+        var starting = plugin.StartAsync(CancellationToken.None);
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, waits + 1).WaitAsync(HangGuard);
+        starting.IsCompleted.Should().BeFalse("the start waits for the pool");
+        rig.Time.Advance(PooledPlugin.PoolComesUp);
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => starting.WaitAsync(HangGuard));
+
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Message.Should().Contain("the pool 'default' is not running").And.Contain("within 20 s");
+        plugin.PoolId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_judgement_of_a_reload_describes_the_type_in_the_assigned_pool()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var second = await rig.AddPoolAsync(SecondPool);
+        rig.Assignments.Assign(PooledRig.FixtureTypeId, SecondPool);
+        var factory = rig.FactoryOf(rig.Descriptor, RealVerification(rig));
+
+        await factory.VerifyAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        second.Calls.Targets.Should().Contain(LifecycleTargets.Describe);
+        rig.Calls.Targets.Should().NotContain(LifecycleTargets.Describe);
+    }
+
+    [Fact]
+    public async Task The_judgement_of_a_reload_describes_a_type_with_no_assignment_in_the_default_pool()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        var second = await rig.AddPoolAsync(SecondPool);
+        var factory = rig.FactoryOf(rig.Descriptor, RealVerification(rig));
+
+        await factory.VerifyAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        rig.Calls.Targets.Should().Contain(LifecycleTargets.Describe);
+        second.Calls.Targets.Should().NotContain(LifecycleTargets.Describe);
+    }
+
+    private static PooledTypeVerification RealVerification(PooledRig rig)
+    {
+        var provider = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
+        return new PooledTypeVerification(TimeProvider.System, new PoolCalls(() => rig.Replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(), provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+    }
+
+    [Fact]
+    public async Task A_plugin_assigned_elsewhere_after_it_bound_answers_the_assigned_pool_and_not_before()
+    {
+        await using var rig = await PooledRig.StartAsync();
+        await rig.AddPoolAsync(SecondPool);
+        var instance = rig.NewInstance();
+        instance.Plugin.AssignedElsewhere().Should().BeNull("a plugin that has not bound has no pool to differ from");
+
+        await instance.Plugin.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+        instance.Plugin.AssignedElsewhere().Should().BeNull("the plugin is bound in the pool its type is assigned to");
+        rig.Assignments.Assign(PooledRig.FixtureTypeId, SecondPool);
+
+        instance.Plugin.AssignedElsewhere().Should().Be(SecondPool);
     }
 
     [Fact]
@@ -364,7 +490,7 @@ public sealed class PooledPluginTests
     {
         await using var rig = await PooledRig.StartAsync();
         var instance = rig.NewInstance();
-        var request = new CreateInstanceRequest(instance.InstanceId, Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", rig.ReplicaId.Value.ToString("D"), [], true, [], 0, [], null, 10_000));
+        var request = new CreateInstanceRequest(instance.InstanceId, Guid.NewGuid(), new Dictionary<string, string>(), new ScopeGrant(PooledRig.FixtureTypeId, PoolFixtureAssemblies.PathOf("PluginForPool"), "sha", rig.ReplicaId.Value.ToString("D"), [], true, [], 0, [], null, 10_000, null));
         await rig.Calls.CallAsync(
             LifecycleTargets.Create, request, PoolPluginJson.Default.CreateInstanceRequest,
             PoolPluginJson.Default.CreateInstanceResponse, new PoolCallOptions(), CancellationToken.None);
@@ -651,8 +777,10 @@ public sealed class PooledPluginTests
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Ok("1.0.0")));
-        var recovery = new PoolLossRecovery(new ServesOnce(rig.Replicas), rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(rig.Publications);
+        var recovery = new PoolLossRecovery(observed, rig.Bindings, manager, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(HangGuard);
         try
         {
             var instance = end == PooledEnd.FailedStart ? rig.NewInstance(("start", "throw")) : rig.NewInstance();
@@ -688,28 +816,6 @@ public sealed class PooledPluginTests
         {
             await recovery.StopAsync(CancellationToken.None);
             recovery.Dispose();
-        }
-    }
-
-    private sealed class ServesOnce(IPoolReplicas inner) : IPoolReplicas
-    {
-        private int served;
-
-        public PoolReplica? TryGetLocal(string poolId) => inner.TryGetLocal(poolId);
-
-        public PoolReplica? Find(PoolReplicaId replicaId) => inner.Find(replicaId);
-
-        public void Abandon(PoolReplicaId replicaId, string reason) => inner.Abandon(replicaId, reason);
-
-        public async Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
-        {
-            if (Interlocked.Exchange(ref served, 1) == 0)
-            {
-                return await inner.WaitForLocalAsync(poolId, cancellationToken);
-            }
-
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            throw new InvalidOperationException();
         }
     }
 

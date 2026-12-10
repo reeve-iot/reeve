@@ -88,6 +88,7 @@
     <Compile Include="..\Shared\NoAlertSubscriberGrants.cs" Link="Shared\NoAlertSubscriberGrants.cs" />
     <Compile Include="..\Shared\PluginInstanceManagerExitTestCore.cs" Link="Shared\PluginInstanceManagerExitTestCore.cs" />
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
+    <Compile Include="..\Shared\Pools\FixedPoolAssignments.cs" Link="Shared\Pools\FixedPoolAssignments.cs" />
     <Compile Include="..\Shared\TestPluginRuntimeRecords.cs" Link="Shared\TestPluginRuntimeRecords.cs" />
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />
     <Compile Include="..\Shared\ObservationTestPlugin.cs" Link="Shared\ObservationTestPlugin.cs" />
@@ -95,6 +96,7 @@
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
     <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
+    <Compile Include="..\Shared\Pools\InertFileOffers.cs" Link="Shared\Pools\InertFileOffers.cs" />
     <Compile Include="..\Shared\Pools\InertPooledFactories.cs" Link="Shared\Pools\InertPooledFactories.cs" />
     <Compile Include="..\Shared\Pools\InertPartsRegistrar.cs" Link="Shared\Pools\InertPartsRegistrar.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\Pooled\PoolHostFakes.cs" Link="Shared\Pools\PoolHostFakes.cs" />
@@ -103,6 +105,8 @@
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\CapturedCreates.cs" Link="Shared\Pools\CapturedCreates.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\TestHostApplicationLifetime.cs" Link="Shared\Pools\TestHostApplicationLifetime.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\RecordingLoggerProvider.cs" Link="Shared\Pools\RecordingLoggerProvider.cs" />
+    <Compile Include="..\Shared\Pools\LoopbackPoolGateway.cs" Link="Shared\Pools\LoopbackPoolGateway.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\ConnectedPoolProcess.cs" Link="Shared\Pools\ConnectedPoolProcess.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\PoolHostContainer.cs" Link="Shared\Pools\PoolHostContainer.cs" />
   </ItemGroup>
   <ItemGroup>

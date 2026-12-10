@@ -653,8 +653,8 @@ run itself did not cause. Anything else fails on the first attempt. `HttpRequest
 sent again wherever that node's retry is on. A retry repeats the block three times after the first attempt unless the
 node stores another count. The backoff starts from `retryBackoffSeconds` (one second when unset) and grows exponentially
 with jitter. A workflow's own `retryPolicy` is separate: it re-runs the whole graph on an ordinary failure, blocks that
-said `false` included. A block of a pooled plugin whose pool is lost while it runs, or is not running when its type is
-verified at the block's first use, fails with the code `plugin-pool-lost`, an `HttpRequestException`, so a node that
+said `false` included. A block of a pooled plugin whose pool is lost while it runs, or is lost before or while its type
+is verified at the block's first use, fails with the code `plugin-pool-lost`, an `HttpRequestException`, so a node that
 retries runs it again in a fresh pool scope once the pool is back, and a node that does not goes through its error
 policy. The codes `plugin-block-input-too-large` and `plugin-block-input-not-carried` are not retried: the first means
 the inputs do not fit into one pool call of 1 MiB, the second that an input holds a value that cannot be written as
@@ -675,8 +675,10 @@ downstream handler or a plugin:
 lost while it ran, `plugin-block-input-too-large` and `plugin-block-input-not-carried` when its inputs cannot cross to
 the pool, and `block-output-too-large` and `block-output-type-mismatch` when its outputs cannot cross back or do not
 read as the port type. A failure of such a block that carries no code, is not an `HttpRequestException` and is not a
-`TaskCanceledException` has the type `PooledBlockException`, and its message starts with the type name of the
-exception the block threw.
+`TaskCanceledException` has the type `PooledBlockException`, and its message starts with the type name of the exception
+the block threw. A block that meets `plugin_files_unavailable`, because a pool that connects from outside could not
+fetch or check the build's files, ends as `block-failed` with a message that starts with the call's code, and a retry
+node does not retry it. A build the backend cannot list fails the block with that exception's type and no code.
 
 Execution status is one of `Running`, `Succeeded`, `Failed`, `Cancelled`, `TimedOut`. "Skipped" is not an execution
 status (a single-mode skip is an audit event), but steps use `Succeeded`, `Failed` or `Skipped`. `Cancelled` covers

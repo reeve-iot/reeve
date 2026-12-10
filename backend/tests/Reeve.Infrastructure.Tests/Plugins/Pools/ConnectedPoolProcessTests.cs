@@ -1,0 +1,162 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.PluginHost;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Handshake;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.PluginHost.Protocol.Tests;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+
+public sealed class ConnectedPoolProcessTests
+{
+    private const int HeartbeatSeconds = 5;
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    private readonly string token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+
+    [Fact]
+    public async Task The_real_pool_host_connects_and_answers_a_ping()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        await using var process = ConnectedPoolProcess.Start(Variables(gateway));
+        var connection = await gateway.NextAsync();
+        var stream = await connection.AcceptAsync();
+
+        var result = await PoolHandshake.AcceptAsync(stream, stream, PoolBuild.Current, HeartbeatSeconds, _ => null, TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
+        await using var session = new PoolSession(stream, stream, new PoolSessionOptions(), TimeProvider.System, NullLogger.Instance);
+        using var stop = new CancellationTokenSource();
+        var run = session.RunAsync(stop.Token);
+        var response = await session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse);
+        await session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty);
+        await stop.CancelAsync();
+        await run.WaitAsync(HangGuard);
+        await stream.DisposeAsync();
+
+        connection.Path.Should().Be("/ws/pools/garage");
+        (connection.Authorization == "Bearer " + token).Should().BeTrue("the dial carries the bearer token");
+        result.Hello!.ProcessId.Should().Be(process.ProcessId);
+        response.ProcessId.Should().Be(process.ProcessId);
+        response.Build.Should().Be(PoolBuild.Current);
+        (await process.ExitCodeAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task It_exits_with_four_when_the_socket_closes()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        await using var process = ConnectedPoolProcess.Start(Variables(gateway));
+        var connection = await gateway.NextAsync();
+        var stream = await connection.AcceptAsync();
+        await PoolHandshake.AcceptAsync(stream, stream, PoolBuild.Current, HeartbeatSeconds, _ => null, TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
+
+        await stream.DisposeAsync();
+
+        (await process.ExitCodeAsync()).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task It_exits_with_two_and_names_the_variable_when_the_url_is_missing()
+    {
+        var variables = new Dictionary<string, string>
+        {
+            [PoolConnectSettings.PoolIdVariable] = "garage",
+            [PoolConnectSettings.TokenVariable] = token,
+        };
+        await using var process = ConnectedPoolProcess.Start(variables);
+
+        var exitCode = await process.ExitCodeAsync();
+
+        exitCode.Should().Be(2);
+        process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
+        process.ErrorText.Should().Contain(PoolConnectSettings.UrlVariable);
+    }
+
+    [Fact]
+    public async Task A_files_directory_that_is_a_link_ends_the_process_with_exit_code_2_and_a_line_that_names_it()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-files-link-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var target = Path.Combine(root, "target");
+            Directory.CreateDirectory(target);
+            await File.WriteAllTextAsync(Path.Combine(target, "kept.txt"), "kept");
+            var filesDirectory = Path.Combine(root, "base", "reeve-pool-files", "garage");
+            Directory.CreateDirectory(Path.GetDirectoryName(filesDirectory)!);
+            Directory.CreateSymbolicLink(filesDirectory, target);
+            var variables = new Dictionary<string, string>
+            {
+                [PoolConnectSettings.PoolIdVariable] = "garage",
+                [PoolConnectSettings.UrlVariable] = "ws://127.0.0.1:9",
+                [PoolConnectSettings.TokenVariable] = token,
+                [PoolConnectSettings.FilesDirectoryVariable] = Path.Combine(root, "base"),
+            };
+            await using var process = ConnectedPoolProcess.Start(variables);
+
+            var exitCode = await process.ExitCodeAsync();
+
+            exitCode.Should().Be(2);
+            process.ErrorText.Should().Contain(filesDirectory);
+            process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
+            File.ReadAllText(Path.Combine(target, "kept.txt")).Should().Be("kept");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task The_files_directory_is_emptied_before_the_first_dial()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-files-empty-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var filesDirectory = Path.Combine(root, "reeve-pool-files", "garage");
+            Directory.CreateDirectory(filesDirectory);
+            await File.WriteAllTextAsync(Path.Combine(filesDirectory, "stale.dll"), "stale");
+            await File.WriteAllTextAsync(Path.Combine(root, "reeve-pool-files", "beside.txt"), "kept");
+            await using var gateway = await LoopbackPoolGateway.StartAsync();
+            var variables = Variables(gateway);
+            variables[PoolConnectSettings.FilesDirectoryVariable] = root;
+            await using var process = ConnectedPoolProcess.Start(variables);
+
+            await gateway.NextAsync();
+
+            Directory.EnumerateFileSystemEntries(filesDirectory).Should().BeEmpty();
+            File.Exists(Path.Combine(root, "reeve-pool-files", "beside.txt")).Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Two_processes_of_one_pool_id_started_without_the_variable_use_directories_of_their_own()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        await using var first = ConnectedPoolProcess.Start(Variables(gateway));
+        await using var second = ConnectedPoolProcess.Start(Variables(gateway));
+
+        await gateway.NextAsync();
+        await gateway.NextAsync();
+
+        first.FilesBase.Should().NotBeNull();
+        second.FilesBase.Should().NotBeNull().And.NotBe(first.FilesBase);
+        Directory.Exists(Path.Combine(first.FilesBase!, "reeve-pool-files", "garage")).Should().BeTrue();
+        Directory.Exists(Path.Combine(second.FilesBase!, "reeve-pool-files", "garage")).Should().BeTrue();
+    }
+
+    private Dictionary<string, string> Variables(LoopbackPoolGateway gateway) => new()
+    {
+        [PoolConnectSettings.PoolIdVariable] = "garage",
+        [PoolConnectSettings.UrlVariable] = gateway.Address.ToString(),
+        [PoolConnectSettings.TokenVariable] = token,
+    };
+}

@@ -201,7 +201,7 @@ The egress guard covers the vended HTTP facade alone. A raw socket or a self-con
   path or query, because webhook APIs put credentials there. Records name the host and either the template the
   plugin set or a keyed fingerprint.
 - Every refusal of the vended HTTP client is written to the blocked-egress log.
-- A plugin in the default pool reaches the network through the same checks: its vended client sends every request to the
+- A plugin in any pool reaches the network through the same checks: its vended client sends every request to the
   backend's proxy, which applies the grant and the address rule at connect.
   The client keeps an explicit proxy with no bypass list and `BypassProxyOnLocal` off, so a loopback or local target
   goes through the proxy and the guard as well.
@@ -300,10 +300,12 @@ the rows and the pause, and appends the `workload_settings` change entry in the 
 
 ### The pool protocol is private and both sides are one build
 
-The pipes between the backend and `Reeve.PluginHost` carry a protocol that nothing else speaks and that is not a
-contract: it has no version negotiation and may change in any release. The hello carries each side's build, compared
-ordinally, and a different build is refused. The pool executable therefore ships in the same artefact as the backend,
-and nothing outside the repository may launch it or talk to it. A change to a frame or message needs no
+The protocol between the backend and `Reeve.PluginHost` is one that nothing else speaks and that is not a
+contract: it has no version negotiation and may change in any release. It travels over two carriers: the pipes of a
+child the backend launches, and the WebSocket of a pool process an operator starts from the backend's image and that
+connects with a token. The hello carries each side's build, compared ordinally, and a different build is refused. The
+pool executable therefore ships in the same artefact as the backend, and nothing but that image and the backend's own
+launcher may start it or talk to it. A change to a frame or message needs no
 compatibility shim, because the two sides are never different builds.
 
 One part of what the protocol carries is a contract. The records `PluginDeclaration` holds, the factory descriptor, the
@@ -315,13 +317,13 @@ a section with the SDK's strict reader and takes a new section schema by raising
 
 ### A pool retires a load context, it never only unloads it
 
-Pool code ends a `PluginLoadContext` (from `Reeve.PluginPackaging`) through `Retire`, which unloads the context and releases `System.Text.Json`'s
-type caches, never through `Unload` alone. This holds for the context of an instance and for a type context that the
-scopes of one plugin type and assembly share, which, while the session runs, is retired when it holds no claim (a
-scope's or a running construction's) and a newer assembly or a release has made it obsolete. A plugin type the
-serializer cached, for the pool or for the plugin, keeps its context loaded until the next retire of any context
-releases the caches, and a pool restarts instances far more often than it exits ([the pool runs plugin
-instances](plugins.md#the-pool-runs-plugin-instances), [type
+Pool code ends a `PluginLoadContext` (from `Reeve.PluginPackaging`) through `Retire`, which unloads the context and
+releases `System.Text.Json`'s type caches, never through `Unload` alone. This holds for the context of an instance and
+for a type context that the scopes of one build of a plugin type share, which, while the session runs, is retired when
+it holds no claim (a scope's or a running construction's) and an open of another build of the type or a release has made
+it obsolete. A plugin type the serializer cached, for the pool or for the plugin, keeps its context loaded until the
+next retire of any context releases the caches, and a pool restarts instances far more often than it exits ([the pool
+runs plugin instances](plugins.md#the-pool-runs-plugin-instances), [type
 scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). The release is not replaced by
 serializer options or a resolver that keep the pool's own calls out of the cache: the plugin's calls fill the same
 caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).
@@ -367,13 +369,17 @@ contract is synchronous there.
 
 ### The backend reaches a pool through one caller
 
-Backend code that calls into a pool keeps no replica object. It holds the `PoolReplicaId` and calls through `PoolCalls`,
-which looks the replica up with `IPoolReplicas.Find` at each call and fails the call with `session_ended` when the
-replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
+Two owners receive the replica from `PoolSessionHost`, which keeps none, and call through it for the shutdown request
+only: `DefaultPoolSupervisor` for the default pool, with the caller `PoolSessionHost` hands it at a stop, and
+`ExternalPoolSessions` for a pool that connects from outside, with the replica `PoolSessionHost` hands it at
+publication; the latter also reads its `Lost` token when it admits a hello, which is no call. No other caller keeps
+one: every other caller holds the `PoolReplicaId` and calls through `PoolCalls`, which looks the replica up with
+`IPoolReplicas.Find`, which the pool replica directory answers, at each call and fails the call with `session_ended`
+when the replica is not published, or when its `Lost` token is cancelled, without touching the session. A replica that
 `IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
-was killed. `PoolCalls` is registered once and resolves the replicas at its first call, which breaks the dependency
-cycle between the pool supervisor and the host endpoints that call back into a pool. Only `PoolCalls` and the
-supervisor call through a `PoolReplica`; a new caller takes `PoolCalls` and never a replica or a wrapper of its own.
+was killed, or, for a pool that connects from outside, after its grace. `PoolCalls` is registered once. Apart from the
+two owners above, only `PoolCalls` calls through a `PoolReplica`. A new caller takes `PoolCalls` and never a replica
+or a wrapper of its own.
 
 ### A host endpoint resolves its binding within the calling replica
 
@@ -384,16 +390,18 @@ the subject the request names is the binding's subject, and checks that the bind
 target accepts; the first two failures are refused `instance_unknown` and the third `facade_not_granted`, each before
 any handler runs. The lease, holder, OAuth refresh context and feed targets accept Instance bindings only, because a
 type scope holds no connection ownership, refresh context or state feed, and a new target that serves something only an
-instance owns says so with `BindingKinds.Instance`. The backend runs one pool, so the only other process that can hold a
-binding of the same subject is the pool process of another backend replica. Within one pool the backend cannot tell
-which binding's code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the pool
-process and never the instance or the scope ([the pool process is the unit of
-isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id names the instance or the scope, not
-the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and sends in `plugin.create` or
-`plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of the new copy. That check is
-the only one an endpoint makes of the binding meta: an endpoint set never makes its own (the refresh-context registry
-alone re-checks the binding under its lock, so that a set that raced a replacement does not land), and a new host call
-reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the backend.
+instance owns says so with `BindingKinds.Instance`. A subject's bindings on one backend are in its type's assigned pool,
+and during a move also in the pool it left until the convergence ends them; any other process that holds a binding of
+the same subject is the pool process of another backend replica. Within one pool the backend cannot tell which binding's
+code made a call: plugin code can name any binding its pool hosts, so the unit of isolation is the pool process and
+never the instance or the scope
+([the pool process is the unit of isolation](plugins.md#the-pool-process-is-the-unit-of-isolation)). The subject id
+names the instance or the scope, not the copy of it: every `PooledBinding` has a `BindingId` that the backend issues and
+sends in `plugin.create` or `plugin.scope.open`, and a copy that outlives its replacement therefore acts on nothing of
+the new copy. That check is the only one an endpoint makes of the binding meta: an endpoint set never makes its own (the
+refresh-context registry alone re-checks the binding under its lock, so that a set that raced a replacement does not
+land), and a new host call reaches the backend through `HostCalls` in the pool and `HostEndpoints.Handle` in the
+backend.
 
 ### What a pooled binding has open in the backend is a handle keyed by the binding
 
@@ -454,7 +462,9 @@ A pooled plugin's HTTP client hands the proxy the host name as it is, and the pr
 backend, and dials the addresses it checked. Nothing in the pool process resolves a name it then asks the proxy to
 reach, and nothing in the backend dials a name a second time, so the grant and the address rule are judged on the
 same answer. An address literal is never resolved, and a SOCKS request that names an IP address as a domain is a
-protocol error.
+protocol error. The proxy's own host name is the exception: the pool host does not check the proxy address it is sent,
+and the framework's handler in the pool resolves a host name there, because the backend is the authority of the grant.
+Destination names still go to the proxy unresolved.
 
 ### The proxy never accepts a connection without credentials
 
@@ -463,9 +473,21 @@ The pool egress proxy offers username and password authentication and no other m
 memory, and refused once the binding is unbound: its instance is disposed, its start fails or is cancelled, its scope is
 closed or its open fails or is cancelled, its binding is replaced or the replica's `Lost` is signalled, which on a lost
 session or an abandoned replica is after the pool process has exited or the 5 s exit wait has passed, and the
-connections opened with them end at that moment. Credentials isolate a binding only from other local processes: another
-binding of the same pool can read them. A connection is judged against the grant of the binding its credentials name,
-never against anything the client sends. The proxy listens on loopback.
+connections opened with them end at that moment. Another binding of the same pool can read a binding's credentials in
+either kind of pool. In the default pool they isolate a binding only from other local processes; in a pool that connects
+from outside they cross the pools' network in clear and protect one binding and its allowlist, and so do every
+destination host name and port and the whole request and answer of a plain-HTTP target, which TLS on `REEVE_POOL_URL`
+does not cover; the Compose overlay's internal network and the chart's network policy keep that hop private. A
+connection is judged against the grant of the binding its credentials name, never against anything the client sends. The
+proxy has two listeners. The loopback one is always there, on `127.0.0.1` and a port the system chooses, and serves the
+default pool. A network one exists only when `Plugins:Pools:EgressProxy` is set and serves the pools that connect from
+outside; it is not started in safe mode. A credential is valid on the listener of its binding's pool only, and the other
+listener answers it as wrong credentials. The pool a binding runs in decides which address it is told, and a binding
+with an egress gate in a pool that connects from outside is refused while no address is configured. The lines of both
+listeners name the end point they belong to, and the pool host's warning for a request that failed because it could not
+reach the proxy names the proxy by host and port, for the default pool too; the pool host forwards it to the backend,
+which logs it under the binding's category when the instance's minimum log level admits a Warning, so it is read in the
+backend's log and not in the pool's own.
 
 ### A report from a pool is never trusted to clear what the backend observed itself
 
@@ -850,6 +872,11 @@ A request from a peer over the member ask still reaches a fenced replica, and it
 
 An endpoint that holds a request open until its client leaves (a WebSocket, a live stream) ends on `IHostApplicationLifetime.ApplicationStopping`, not on `RequestAborted` alone. Kestrel waits for open requests before any hosted service stops, so one that ignores the stop holds the whole shutdown timeout on every rollout. Send a WebSocket a going-away close first and cancel its loops afterwards. A bounded response such as a download is not ended early, and a body cut for any reason other than the client leaving aborts the connection. `ShutdownAwareRequest` in `Reeve.Api/Http` is the shared helper. It is internal to `Reeve.Api`, so an endpoint mapped from a plugin or library follows the rule only by being written to it.
 
+The pool gateway is the one place this budget has a stated exception. The stop does not end a dial that was upgraded
+and has not finished its handshake. A hello that arrives after the stop is answered `backend_stopping`, and a dial that
+sends none ends with `handshake_timeout` at the handshake timeout of 10 s, so a stop can wait that long for it. A stop
+meets such a handshake only when a token holder's dial stalls at that instant, and the wait is bounded.
+
 ### Postgres arbitrates ownership; windows are Redis claims
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
@@ -897,6 +924,9 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 - A view read outside every scope (workflow blocks, scripting, plugin facades) is an action of its own, so two such reads may answer different generations.
 - A component built from several state types takes one pin, builds from it, installs through `DeferredActivation.ActivateAcrossTypes` and rebuilds on a new generation of any input type. A deferred walk covers every key of its type, never only the changed ones.
 - Reconcilers read the database only through `ReconcileDbContextFactory`, which binds the pass's snapshot and refuses saves. A reconciler's constructor graph never reaches `IClusterGenerations`: it takes no `IConfigView<>`, `IFeatureConfig<>` or `IConfigActionRunner`, because the library builds its generation store from the reconcilers and a cycle deadlocks start.
+- The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
+  reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
+  it, and not through a view pinned to the request.
 - `GetInputPlugin` and `GetOutputPlugin` answer the ambient scope's pin, so they do not tell whether an instance runs. Use `IsInstanceRunning`, or the start's own answer (`StartInstanceWithResultAsync`).
 
 ### A configuration write is answered once every serving replica has applied it

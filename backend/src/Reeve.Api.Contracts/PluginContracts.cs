@@ -20,7 +20,8 @@ public sealed record PluginTypeResponse(
     IReadOnlyList<RequestedPermissionDto>? RequestedPermissions = null,
     IReadOnlyList<string>? RequestedDeviceTypes = null,
     IReadOnlyList<string>? RequestedHosts = null,
-    bool RequiresConsent = false);
+    bool RequiresConsent = false,
+    string? PoolId = null);
 
 /// <summary>One requested permission from a plugin type's manifest, for the install consent screen.
 /// <c>Required</c> is a UI hint (the plugin won't function without it) — it never blocks install.</summary>

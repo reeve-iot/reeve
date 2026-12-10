@@ -89,7 +89,7 @@ public sealed class PluginInstanceManagerStartOutcomeTests : PluginInstanceManag
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, default);
 
-        result.Should().Be(new CallResult.Failed("The plugin declares no plugin type that runs instances.", "2.7.4") { RepeatsOnBoot = true });
+        result.Should().Be(CallResult.Failed.Refusal("The plugin declares no plugin type that runs instances.", "2.7.4", repeatsOnBoot: true));
         _records.Get(_instanceId).Should().Be(new InstanceRecord(_instanceId, TypeId, "2.7.4", InstanceStatus.Faulted));
         Occurrences().Should().ContainSingle().Which.Key.Version.Should().Be("2.7.4");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();

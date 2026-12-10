@@ -18,12 +18,19 @@ public sealed class PooledPluginCallException : Exception
         Data = data;
     }
 
-    internal static PooledPluginCallException OfVerification(string code, string problem) =>
-        new(code, NativePluginRefusals.Occurrence(code, problem), NoData) { VerificationProblem = problem };
+    internal static PooledPluginCallException OfVerification(string code, string problem, string? awayPoolId = null, string? unsettledPoolId = null) =>
+        new(code, NativePluginRefusals.Occurrence(code, problem), NoData)
+        {
+            VerificationProblem = problem, AwayPoolId = awayPoolId, UnsettledPoolId = unsettledPoolId,
+        };
 
     public string Code { get; }
 
     internal string? VerificationProblem { get; private init; }
+
+    internal string? AwayPoolId { get; init; }
+
+    internal string? UnsettledPoolId { get; init; }
 
     internal bool IsVerificationVerdict => VerificationProblem is not null && !PooledCallFailures.CarriesNoVersion(this);
 

@@ -27,6 +27,22 @@ public sealed class PoolSessionLivenessTests
     }
 
     [Fact]
+    public async Task A_partial_frame_header_does_not_reset_the_liveness_clock()
+    {
+        await using var rig = new Rig();
+        var run = rig.RunA();
+        rig.TimeA.Advance(TimeSpan.FromSeconds(10));
+        await rig.Streams.BOutput.WriteAsync(new byte[] { 0, 0, 0, 9 });
+        await rig.Streams.BOutput.FlushAsync();
+        await rig.AInput.WhenReadStartedAfter(4).WaitAsync(HangGuard);
+        run.IsCompleted.Should().BeFalse();
+
+        rig.TimeA.Advance(TimeSpan.FromSeconds(5));
+
+        (await run.WaitAsync(HangGuard)).Should().Be(PoolSessionEnd.LivenessLost);
+    }
+
+    [Fact]
     public async Task Heartbeats_keep_two_idle_sessions_alive()
     {
         await using var rig = new Rig();

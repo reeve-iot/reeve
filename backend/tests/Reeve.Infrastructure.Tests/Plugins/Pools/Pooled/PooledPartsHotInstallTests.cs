@@ -301,13 +301,14 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var directory = Stage(BlocksOnlyId);
         var audit = Substitute.For<IAuditWriter>();
         var scopes = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
+        var published = new PublishedReplicasOf();
         var verification = new PooledTypeVerification(
-            TimeProvider.System, () => rig.Records, scopes.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+            TimeProvider.System, new PoolCalls(() => published), InertFileOffers.Instance, () => rig.Records, scopes.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
         var native = rig.NativeRegistrar(rig.Registrar(), verification);
         await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
         var installed = ((PooledWorkflowBlockFactory)rig.Blocks.Find(Counting)!).Owner;
         var pool = new DescribingPool(new PluginTypeDescriptor(BlocksOnlyId, installed.Declared.Factory, installed.Declared.Parts));
-        var replica = pool.Publish();
+        var replica = published.Add(pool.Publish());
         Restage(directory, BlocksOnlyId, "2.1.0", descriptor => WithCountingInput(descriptor, "String"));
         var outcome = await native.RegisterFromDirectoryAsync(directory, "2.1.0", CancellationToken.None);
         var failed = new ActivationCall(CallKind.Registration, new FaultSubject.Registration(BlocksOnlyId), new CallResult.Failed("boom", "2.1.0"));

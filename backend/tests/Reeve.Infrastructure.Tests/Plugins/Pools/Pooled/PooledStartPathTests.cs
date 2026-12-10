@@ -1,9 +1,14 @@
+using System.Diagnostics.Metrics;
 using System.Runtime.Loader;
+using Microsoft.Extensions.DependencyInjection;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools.External;
+using Reeve.Application.Plugins;
 using Reeve.Application.Versioning;
+using Reeve.Infrastructure.Plugins.Pools.Files;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -68,6 +73,29 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_whose_build_cannot_be_listed_fails_with_the_text_that_names_the_file()
+    {
+        var second = await rig.AddPoolAsync("second");
+        rig.Assignments.Assign(FixtureTypeId, "second");
+        var lists = new FakeFileLists();
+        lists.Fail(PluginFileFailures.FileCannotBeRead("bin/Pool.dll"));
+        InstallPoolFixture();
+        SetConfig();
+        var types = PooledFactories.TypesOver(
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments,
+            offers: new PoolFileOffers(lists, NullLogger<PoolFileOffers>.Instance));
+        manager = NewManager(pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain("bin/Pool.dll").And.NotContain(_root);
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        rig.Bindings.InstancesBoundTo(second.ReplicaId).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_start_after_the_pool_process_was_lost_fails_with_the_pool_not_running_text_and_does_not_say_the_type_cannot_run_in_the_pool()
     {
         InstallPoolFixture();
@@ -124,7 +152,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolNotRunning()));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolNotRunning(PoolIds.Default)));
 
         await RecoverAsync();
         await RecoverAsync();
@@ -137,7 +165,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, PooledTypeVerification.DescribeBudget)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, PoolIds.Default, PooledTypeVerification.DescribeBudget)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -145,6 +173,8 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         failed.Version.Should().BeNull("an overrun is not the version's own failure");
         failed.RepeatsOnBoot.Should().BeFalse();
         failed.Reason.Should().Contain(FixtureTypeId).And.NotContain("not running");
+        failed.UnsettledPoolId.Should().BeNull("a restart of the backend does bring the default pool back");
+        failed.AwayPoolId.Should().BeNull();
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(FixtureTypeId).And.NotContain("not running");
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the first retry of a failed start is due at once");
         await RecoverAsync();
@@ -152,11 +182,84 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_start_whose_describe_overran_in_a_pool_that_connects_from_outside_carries_the_pool_and_is_not_one_that_met_no_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, "second", PooledTypeVerification.DescribeBudget)));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().Be("second");
+        failed.AwayPoolId.Should().BeNull();
+        failed.Version.Should().BeNull();
+        failed.RepeatsOnBoot.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_start_whose_describe_ended_with_a_session_of_a_pool_that_connects_from_outside_carries_the_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId, "second")));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().Be("second");
+        failed.AwayPoolId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_start_whose_session_ended_in_create_in_a_pool_that_connects_from_outside_carries_the_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), "second");
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().Be("second");
+        failed.AwayPoolId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_start_whose_session_ended_in_the_default_pool_carries_no_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.UnsettledPoolId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_start_whose_deadline_passed_in_create_in_a_pool_that_connects_from_outside_carries_no_pool()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.DeadlineExceeded, "late"), "second");
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().BeNull();
+        failed.AwayPoolId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_start_whose_describe_ended_with_the_pool_backs_off_and_the_next_sweep_skips_it()
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId, PoolIds.Default)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -165,6 +268,24 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         failed.RepeatsOnBoot.Should().BeFalse();
         await RecoverAsync();
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_start_refused_for_a_missing_proxy_address_is_retried_with_the_recovery_back_off()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.ProxyAddressMissing(FixtureTypeId, "second")));
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.RepeatsOnBoot.Should().BeFalse();
+        failed.Version.Should().Be("1.0.0");
+        failed.Reason.Should().Contain("Plugins:Pools:EgressProxy");
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the first retry of a failed start is due at once");
+        await RecoverAsync();
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty("the second failure was recorded and its back-off is not due");
     }
 
     [Fact]
@@ -208,6 +329,66 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         Count(logger, LogLevel.Debug, "re-attempting start").Should().Be(3);
         Count(logger, LogLevel.Warning, "failed again").Should().Be(0);
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_sweep_start_for_a_pool_that_connects_from_outside_fails_at_once_and_frees_the_lane()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(pooledTypes: ManagerTypesAssigned());
+        _records.MarkBootFinished();
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost' is not connected");
+        var again = await manager.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        again.Should().BeOfType<CallResult.Gone>("the lane is free and the instance is not running");
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the start did not wait for the pool");
+    }
+
+    [Fact]
+    public async Task A_lost_pool_that_connects_from_outside_has_its_instances_stopped_and_reported_without_a_wait()
+    {
+        var second = await rig.AddPoolAsync("second");
+        rig.Assignments.Assign(FixtureTypeId, "second");
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: ManagerTypesAssigned());
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+        var restarting = Substitute.For<IPluginInstanceManager>();
+        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        restarting.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
+            restarted.TrySetResult(result);
+            return result;
+        });
+        var seen = new CountingPublications(rig.Publications);
+        var loss = new PoolLossRecovery(seen, rig.Bindings, restarting, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
+        using var lossService = loss;
+        await loss.StartAsync(CancellationToken.None);
+        await seen.WhenSeenAsync(2).WaitAsync(HangGuard);
+
+        try
+        {
+            await second.LoseAsync();
+            var result = await restarted.Task.WaitAsync(HangGuard);
+
+            result.Should().BeOfType<CallResult.Failed>().Which.Reason.Should().Contain("the pool 'second' is not connected");
+            manager.IsInstanceRunning(_instanceId).Should().BeFalse("the instance was stopped");
+            manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning);
+            rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "the restart did not wait for the pool");
+        }
+        finally
+        {
+            await loss.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+        }
     }
 
     [Fact]
@@ -304,6 +485,206 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         Count(logger, LogLevel.Error, "Failed to start plugin instance").Should().Be(2);
     }
 
+    [Fact]
+    public async Task A_start_that_waits_for_a_pool_that_connects_from_outside_logs_one_Information_line_and_no_Error()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(logger: logger, pooledTypes: ManagerTypesAssigned());
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.AwayPoolId.Should().Be("ghost");
+        Count(logger, LogLevel.Information, $"Plugin instance {_instanceId} ({FixtureTypeId}) waits for the pool ghost, which is not connected.").Should().Be(1);
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_grant_convergence_does_not_end_the_stretch_of_a_start_that_waits_for_a_pool_that_connects_from_outside()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(logger: logger, pooledTypes: ManagerTypesAssigned());
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        ((IRunningPluginGrants)manager).ResetRecoveryBackoffs();
+        await RecoverAsync();
+
+        Count(logger, LogLevel.Information, "waits for the pool ghost, which is not connected.").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_second_start_of_the_same_stretch_logs_nothing_above_Debug()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(logger: logger, pooledTypes: ManagerTypesAssigned());
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        var afterFirst = logger.Entries.Count(entry => entry.Level > LogLevel.Debug);
+
+        await RecoverAsync();
+        await RecoverAsync();
+
+        afterFirst.Should().Be(1);
+        logger.Entries.Count(entry => entry.Level > LogLevel.Debug).Should().Be(afterFirst);
+        Count(logger, LogLevel.Debug, "Failed to start plugin instance").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_start_whose_replica_was_lost_before_the_describe_carries_the_pool_and_logs_no_Error()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "second");
+        using var lost = new CancellationTokenSource();
+        await lost.CancelAsync();
+        var replicas = Substitute.For<IPoolReplicas>();
+        replicas.TryGetLocal("second").Returns(new PoolReplica("second", PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), lost.Token));
+        var audit = new ServiceCollection().AddSingleton(Substitute.For<Reeve.Application.Auditing.IAuditWriter>()).BuildServiceProvider();
+        var verification = new PooledTypeVerification(
+            TimeProvider.System, new PoolCalls(() => replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            audit.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+        var types = PooledFactories.TypesOver(
+            replicas, new PoolCalls(() => replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification);
+        manager = NewManager(logger: logger, pooledTypes: types);
+
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Failed>().Which.AwayPoolId.Should().Be("second");
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        Count(logger, LogLevel.Information, "waits for the pool second, which is not connected.").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_start_that_met_no_default_pool_is_counted_once_per_stretch()
+    {
+        using var meters = new ScopedMeterFactory();
+        using var errors = new PluginErrorCounter(meters);
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(
+            metrics: new Reeve.Application.Telemetry.DomainMetrics(meters),
+            pooledTypes: PooledFactories.TypesOver(
+                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+                options: new PluginsOptions { PluginsDirectory = _root }));
+
+        await StartMeetingNoPoolAsync(1);
+        await StartMeetingNoPoolAsync(2);
+        await StartMeetingNoPoolAsync(3);
+
+        errors.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_start_that_waits_for_a_pool_that_connects_from_outside_is_not_counted()
+    {
+        using var meters = new ScopedMeterFactory();
+        using var errors = new PluginErrorCounter(meters);
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(metrics: new Reeve.Application.Telemetry.DomainMetrics(meters), pooledTypes: ManagerTypesAssigned());
+
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        await RecoverAsync();
+        await RecoverAsync();
+
+        errors.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_failure_that_is_no_missing_pool_is_counted_at_every_start()
+    {
+        using var meters = new ScopedMeterFactory();
+        using var errors = new PluginErrorCounter(meters);
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(metrics: new Reeve.Application.Telemetry.DomainMetrics(meters), pooledTypes: TypesWhoseStartFails(new InvalidOperationException("the plugin refused")));
+
+        await RecoverAsync();
+        await RecoverAsync();
+
+        errors.Count.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_fault_keeps_its_pool_while_the_next_attempt_runs()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        var waiting = PooledFactories.TypesOver(
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root });
+        var types = new SwitchableTypes(ManagerTypesAssigned());
+        manager = NewManager(pooledTypes: types);
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+        var snapshot = (IPluginFaultSnapshot)manager;
+        snapshot.StandingFaults().Should().ContainSingle().Which.AwayPoolId.Should().Be("ghost");
+        types.Current = waiting;
+
+        manager.TryRequestStart(_instanceId, out var attempt).Should().BeTrue();
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, 1);
+        var during = snapshot.StandingFaults();
+
+        during.Should().ContainSingle().Which.Should().Match<StandingPluginFault>(
+            fault => fault.InstanceId == _instanceId && fault.AwayPoolId == "ghost" && fault.Message.Contains("the pool 'ghost' is not connected", StringComparison.Ordinal));
+        rig.Time.Advance(PooledPlugin.PoolComesUp);
+        await attempt.WaitAsync(HangGuard);
+        snapshot.StandingFaults().Should().ContainSingle().Which.AwayPoolId.Should().BeNull("the default pool's own failure carries no pool");
+    }
+
+    private sealed class ScopedMeterFactory : IMeterFactory
+    {
+        private readonly List<Meter> meters = [];
+
+        public Meter Create(MeterOptions options)
+        {
+            var meter = new Meter(options.Name, options.Version, options.Tags, this);
+            lock (meters)
+                meters.Add(meter);
+            return meter;
+        }
+
+        public void Dispose()
+        {
+            lock (meters)
+            {
+                foreach (var meter in meters)
+                    meter.Dispose();
+            }
+        }
+    }
+
+    private sealed class PluginErrorCounter : IDisposable
+    {
+        private readonly MeterListener listener = new();
+        private long count;
+
+        public PluginErrorCounter(IMeterFactory factory)
+        {
+            listener.InstrumentPublished = (instrument, subscribed) =>
+            {
+                if (ReferenceEquals(instrument.Meter.Scope, factory) && instrument.Name == "reeve_plugin_errors_total")
+                    subscribed.EnableMeasurementEvents(instrument);
+            };
+            listener.SetMeasurementEventCallback<long>((_, measurement, _, _) => Interlocked.Add(ref count, measurement));
+            listener.Start();
+        }
+
+        public long Count => Interlocked.Read(ref count);
+
+        public void Dispose() => listener.Dispose();
+    }
+
     private (IPooledPluginTypes NoPool, SwitchableTypes Types) SwitchableNoPoolTypes()
     {
         InstallPoolFixture();
@@ -377,7 +758,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_pooled_instance_is_logged_as_started_in_the_default_pool_and_not_in_an_isolated_context()
+    public async Task A_pooled_instance_is_logged_as_started_in_its_pool_and_not_in_an_isolated_context()
     {
         InstallPoolFixture();
         SetConfig();
@@ -386,7 +767,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
-        logger.Entries.Select(entry => entry.Message).Should().Contain(message => message.Contains("started in the default pool", StringComparison.Ordinal))
+        logger.Entries.Select(entry => entry.Message).Should().Contain(message => message.Contains("started in pool default", StringComparison.Ordinal))
             .And.NotContain(message => message.Contains("isolated ALC context", StringComparison.Ordinal) && message.Contains("started", StringComparison.Ordinal));
     }
 
@@ -1014,6 +1395,11 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     private PooledPluginTypes ManagerTypes() =>
         PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
 
+    private PooledPluginTypes ManagerTypesAssigned() =>
+        PooledFactories.TypesOver(
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
+
     private static async Task AdvanceUntilCompletedAsync(TimerCountingTimeProvider clock, Task<CallResult> start)
     {
         using var guard = new CancellationTokenSource(HangGuard);
@@ -1022,20 +1408,6 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             guard.Token.ThrowIfCancellationRequested();
             clock.Advance(PluginLifecycleCall.Budget);
             await Task.Yield();
-        }
-    }
-
-    private sealed class NeverPublishedReplicas : IPoolReplicas
-    {
-        public PoolReplica? TryGetLocal(string poolId) => null;
-
-        public PoolReplica? Find(PoolReplicaId replicaId) => null;
-
-        public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken) =>
-            new TaskCompletionSource<PoolReplica>().Task.WaitAsync(cancellationToken);
-
-        public void Abandon(PoolReplicaId replicaId, string reason)
-        {
         }
     }
 

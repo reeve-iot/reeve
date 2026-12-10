@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -355,6 +356,27 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task A_scope_with_http_outbound_in_a_pool_that_connects_from_outside_is_refused_while_no_proxy_address_is_configured()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        var subjectId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
+
+        var open = () => rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
+
+        var refused = (await open.Should().ThrowAsync<PooledPluginCallException>()).Which;
+        refused.Code.Should().Be(PooledCallFailures.EgressProxyNotConfigured);
+        refused.Message.Should().Contain($"'{ScopeRig.TypeId}'").And.Contain($"'{SecondPool}'").And.Contain("Plugins:Pools:EgressProxy");
+        rig.Parts.Grants.Count.Should().Be(0);
+        rig.Opened.Count.Should().Be(0);
+        rig.Scopes.OpenAssemblyPaths().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_scope_with_an_egress_gate_gets_a_grant_of_its_own_that_ends_with_it()
     {
         await using var rig = await ScopeRig.StartAsync();
@@ -363,10 +385,10 @@ public sealed class PooledScopesTests
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
         var scope = await rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
         var settings = rig.Calls.RequestsTo<OpenScopeRequest>(ScopeTargets.Open).Single().Grant.Egress!;
-        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
+        PoolEgressGrant? Authenticate() => rig.Parts.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(settings.Username), Encoding.UTF8.GetBytes(settings.Password));
         try
         {
-            Authenticate().Should().NotBeNull();
+            (Authenticate() is not null).Should().BeTrue("the running instance's credentials authenticate");
             settings.Username.Should().Be(subjectId.ToString("N"));
         }
         finally
@@ -374,7 +396,7 @@ public sealed class PooledScopesTests
             await ScopeRig.CloseAsync(scope);
         }
 
-        Authenticate().Should().BeNull();
+        (Authenticate() is null).Should().BeTrue("the credentials are refused once the scope is closed");
     }
 
     [Fact]
@@ -390,7 +412,7 @@ public sealed class PooledScopesTests
 
         await open.Should().ThrowAsync<InvalidOperationException>();
         rig.Parts.Grants.Count.Should().Be(0);
-        rig.Opened.Should().BeEmpty();
+        rig.Opened.Count.Should().Be(0);
         rig.Closed.Should().BeEmpty();
         rig.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
         rig.Calls.CountOf(ScopeTargets.Close).Should().Be(0);
@@ -519,6 +541,374 @@ public sealed class PooledScopesTests
         var release = () => rig.Scopes.ReleaseTypeAsync(ScopeRig.TypeId, CancellationToken.None).WaitAsync(HangGuard);
 
         await release.Should().NotThrowAsync();
-        rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(ScopeRig.TypeId));
+        rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(ScopeRig.TypeId) && entry.Message.Contains("'default'"));
+    }
+
+    private const string SecondPool = "second";
+
+    [Fact]
+    public async Task A_scope_of_a_type_assigned_to_the_second_pool_is_opened_on_its_replica_and_its_calls_reach_that_session_only()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var scope = await rig.OpenAsync();
+        await EchoAsync(scope);
+
+        scope.PoolId.Should().Be(SecondPool);
+        scope.ReplicaId.Should().Be(second.Replica.ReplicaId);
+        rig.OpenedIn.Should().ContainSingle().Which.PoolId.Should().Be(SecondPool);
+        rig.Reached.Should().ContainSingle().Which.Pool.Should().Be(ScopeRig.ExtraPoolNumber);
+        second.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(1);
+        rig.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(0);
+        rig.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_grant_of_an_open_in_a_pool_that_connects_from_outside_carries_the_digest_and_the_entry_within_the_build_while_the_scope_is_held_under_the_backends_path()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        var request = rig.RequestFor();
+
+        await rig.OpenAsync(request);
+
+        rig.Opened.Count.Should().Be(1);
+        var grant = rig.Opened.Single().Grant;
+        grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
+        grant.FilesDigest.Should().Be(FakeFileLists.Digest);
+        rig.Scopes.OpenAssemblyPaths().Should().ContainSingle().Which.Should().Be(request.AssemblyPath);
+    }
+
+    [Fact]
+    public async Task The_grant_of_an_open_in_the_default_pool_carries_the_backends_path_and_no_digest()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var request = rig.RequestFor();
+
+        await rig.OpenAsync(request);
+
+        rig.Opened.Count.Should().Be(1);
+        var grant = rig.Opened.Single().Grant;
+        grant.AssemblyPath.Should().Be(request.AssemblyPath);
+        grant.FilesDigest.Should().BeNull();
+        rig.FileLists.Calls.Should().Be(0);
+        rig.Scopes.OpenAssemblyPaths().Should().ContainSingle().Which.Should().Be(request.AssemblyPath);
+    }
+
+    [Fact]
+    public async Task An_open_whose_build_cannot_be_listed_opens_no_binding_and_no_egress()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        rig.FileLists.Fail(new PluginFilesUnreadableException("The file 'bin/Verified.dll' of the plugin build cannot be read."));
+
+        var subjectId = Guid.NewGuid();
+        var fakes = PoolHostFakes.Create();
+        fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
+
+        var open = () => rig.OpenAsync(rig.RequestFor(fakes.Host, subjectId: subjectId));
+
+        (await open.Should().ThrowAsync<PluginFilesUnreadableException>()).Which.Message.Should().Contain("bin/Verified.dll");
+        rig.Parts.Grants.Count.Should().Be(0);
+        rig.Opened.Count.Should().Be(0);
+        second.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
+        rig.Scopes.OpenAssemblyPaths().Should().BeEmpty();
+        rig.Cleanup.Calls.Should().BeEmpty("no binding was made, so none was unbound");
+    }
+
+    [Fact]
+    public async Task A_scope_of_a_type_without_an_assignment_is_opened_in_the_default_pool_while_another_pool_is_published()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+
+        var scope = await rig.OpenAsync();
+        await EchoAsync(scope);
+
+        scope.PoolId.Should().Be(PoolIds.Default);
+        scope.ReplicaId.Should().Be(rig.Replica.ReplicaId);
+        rig.Calls.CountOf(ScopeRig.EchoTarget).Should().Be(1);
+        second.Calls.CountOf(ScopeTargets.Open).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Ending_the_misplaced_scopes_closes_a_scope_of_a_type_that_moved_and_releases_the_type_in_its_old_pool_after_the_close()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        var scope = await rig.OpenAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var ended = await rig.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        ended.Should().Be(1);
+        scope.Ended.IsCancellationRequested.Should().BeTrue();
+        rig.Closed.Should().ContainSingle().Which.BindingId.Should().Be(scope.BindingId);
+        rig.ReleasedIn.Should().ContainSingle().Which.PoolId.Should().Be(PoolIds.Default);
+        rig.Calls.Targets.Should().ContainInOrder(ScopeTargets.Close, ScopeTargets.Release);
+        second.Calls.CountOf(ScopeTargets.Release).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Ending_the_misplaced_scopes_leaves_a_scope_that_runs_in_its_assigned_pool()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        var scope = await rig.OpenAsync();
+
+        var ended = await rig.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        ended.Should().Be(0);
+        scope.Ended.IsCancellationRequested.Should().BeFalse();
+        rig.Closed.Should().BeEmpty();
+        rig.ReleasedIn.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Two_misplaced_scopes_of_one_type_in_one_pool_send_one_release()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        await rig.OpenAsync();
+        await rig.OpenAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var ended = await rig.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        ended.Should().Be(2);
+        rig.Closed.Should().HaveCount(2);
+        rig.ReleasedIn.Should().ContainSingle().Which.PoolId.Should().Be(PoolIds.Default);
+    }
+
+    [Fact]
+    public async Task A_scope_open_that_read_the_old_assignment_and_finishes_after_the_assignment_changed_ends_up_in_the_assigned_pool()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnOpen = (_, token) => rig.Opened.Count == 1 ? gate.Task.WaitAsync(HangGuard, token) : Task.CompletedTask;
+
+        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
+        await rig.WaitForOpenedAsync(1);
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        gate.SetResult();
+        var scope = await opening.WaitAsync(HangGuard);
+
+        scope.PoolId.Should().Be(SecondPool);
+        rig.OpenedIn.Select(entry => entry.PoolId).Should().Equal(PoolIds.Default, SecondPool);
+        rig.Closed.Should().ContainSingle("the scope that opened in the old pool was closed");
+        await scope.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Interleaving_a_scope_open_in_flight_against_EndMisplacedAsync_ends_up_in_the_assigned_pool_when_the_walk_runs_while_the_pool_holds_the_open()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnOpen = (_, token) => rig.Opened.Count == 1 ? gate.Task.WaitAsync(HangGuard, token) : Task.CompletedTask;
+        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
+        await rig.WaitForOpenedAsync(1);
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var ended = await rig.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(HangGuard);
+        gate.SetResult();
+        var scope = await opening.WaitAsync(HangGuard);
+
+        ended.Should().Be(0, "the scope did not exist yet when the walk ran");
+        scope.PoolId.Should().Be(SecondPool);
+        scope.Ended.IsCancellationRequested.Should().BeFalse();
+        rig.ReleasedIn.Should().ContainSingle().Which.PoolId.Should().Be(PoolIds.Default, "the pool the scope left received the release");
+        second.Calls.CountOf(ScopeTargets.Release).Should().Be(0, "the assigned pool received none");
+        await scope.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Interleaving_a_scope_open_against_EndMisplacedAsync_ends_up_in_the_assigned_pool_when_the_walk_runs_between_the_scope_and_its_check()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        var hold = rig.Assignments.HoldNextRead(ScopeRig.TypeId, () => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None));
+        rig.OnOpen = (_, _) =>
+        {
+            hold.Arm();
+            return Task.CompletedTask;
+        };
+        var opening = hold.Start();
+        await hold.Reached;
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var ended = await rig.Scopes.EndMisplacedAsync(CancellationToken.None).WaitAsync(HangGuard);
+        hold.Release();
+        var scope = await opening.WaitAsync(HangGuard);
+
+        ended.Should().Be(1, "the scope existed in the old pool when the walk ran");
+        scope.PoolId.Should().Be(SecondPool);
+        scope.Ended.IsCancellationRequested.Should().BeFalse();
+        rig.OpenedIn.Select(entry => entry.PoolId).Should().Equal(PoolIds.Default, SecondPool);
+        await scope.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Interleaving_EndMisplacedAsync_against_the_holders_dispose_closes_once_and_throws_nothing_when_the_holder_disposes_while_the_walk_waits_for_the_close()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        var closeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnClose = (_, token) =>
+        {
+            closeEntered.TrySetResult();
+            return closeGate.Task.WaitAsync(HangGuard, token);
+        };
+        var scope = await rig.OpenAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var walking = rig.Scopes.EndMisplacedAsync(CancellationToken.None);
+        await closeEntered.Task.WaitAsync(HangGuard);
+        var holderDispose = () => scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        await holderDispose.Should().NotThrowAsync();
+        closeGate.SetResult();
+        var ended = await walking.WaitAsync(HangGuard);
+
+        ended.Should().Be(1);
+        rig.Closed.Should().ContainSingle();
+        rig.Calls.Targets.Should().ContainInOrder(ScopeTargets.Close, ScopeTargets.Release);
+    }
+
+    [Fact]
+    public async Task Interleaving_EndMisplacedAsync_against_the_holders_dispose_closes_once_and_releases_after_the_close_when_the_walk_runs_while_the_holders_close_is_in_flight()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        var closeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnClose = (_, token) =>
+        {
+            closeEntered.TrySetResult();
+            return closeGate.Task.WaitAsync(HangGuard, token);
+        };
+        var scope = await rig.OpenAsync();
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        var holderDispose = scope.DisposeAsync().AsTask();
+        await closeEntered.Task.WaitAsync(HangGuard);
+
+        var walking = rig.Scopes.EndMisplacedAsync(CancellationToken.None);
+        walking.IsCompleted.Should().BeFalse("the release waits for the close that is in flight");
+        rig.Calls.CountOf(ScopeTargets.Release).Should().Be(0);
+        closeGate.SetResult();
+        await holderDispose.WaitAsync(HangGuard);
+        await walking.WaitAsync(HangGuard);
+
+        rig.Closed.Should().ContainSingle();
+        rig.Calls.Targets.Should().ContainInOrder(ScopeTargets.Close, ScopeTargets.Release);
+    }
+
+    [Fact]
+    public async Task A_failed_release_after_a_re_open_does_not_fail_the_open()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        await second.PublishAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.OnOpen = (_, token) => rig.Opened.Count == 1 ? gate.Task.WaitAsync(HangGuard, token) : Task.CompletedTask;
+        rig.FailRelease = true;
+        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
+        await rig.WaitForOpenedAsync(1);
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        gate.SetResult();
+
+        var scope = await opening.WaitAsync(HangGuard);
+
+        scope.PoolId.Should().Be(SecondPool);
+        rig.ReleasedIn.Should().ContainSingle().Which.PoolId.Should().Be(PoolIds.Default);
+        rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Warning && entry.Message.Contains(ScopeRig.TypeId) && entry.Message.Contains("'default'"));
+        await scope.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task An_open_for_a_pool_that_connects_from_outside_and_is_not_connected_fails_at_the_bound_naming_the_pool()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        rig.AddPool(SecondPool);
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp).WaitAsync(HangGuard);
+        opening.IsCompleted.Should().BeFalse("the bound has not ended");
+        rig.Time.Advance(PooledPlugin.PoolComesUp);
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => opening.WaitAsync(HangGuard));
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
+        PooledCallFailures.MetNoPool(failure).Should().BeTrue();
+        rig.Opened.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_open_whose_pool_is_published_just_before_the_bound_ends_runs_in_that_pool()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        var second = rig.AddPool(SecondPool);
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+
+        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp).WaitAsync(HangGuard);
+        rig.Time.Advance(PooledPlugin.PoolComesUp - TimeSpan.FromMilliseconds(1));
+        await second.PublishAsync();
+
+        var scope = await opening.WaitAsync(HangGuard);
+        scope.PoolId.Should().Be(SecondPool);
+        await scope.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task An_open_for_the_default_pool_still_waits_under_the_caller_s_token()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        await rig.LoseReplicaAsync();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1).WaitAsync(HangGuard);
+
+        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
+        await rig.ScopeWaits.WaitedAsync(1);
+        rig.Time.Advance(PooledPlugin.PoolComesUp * 2);
+        opening.IsCompleted.Should().BeFalse("the default pool's wait has no bound of its own");
+        await rig.PublishAsync(2);
+
+        var scope = await opening.WaitAsync(HangGuard);
+        scope.PoolId.Should().Be(PoolIds.Default);
+        await scope.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task An_open_cancelled_by_its_caller_before_the_bound_ends_as_a_cancellation()
+    {
+        await using var rig = await ScopeRig.StartAsync();
+        rig.AddPool(SecondPool);
+        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        using var cancel = new CancellationTokenSource();
+
+        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), cancel.Token);
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp).WaitAsync(HangGuard);
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(HangGuard));
     }
 }

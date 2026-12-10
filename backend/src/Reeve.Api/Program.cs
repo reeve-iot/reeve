@@ -13,6 +13,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using Serilog;
 using Reeve.Api;
+using Reeve.Api.Pools;
 using Reeve.Api.Workloads;
 using Reeve.Api.Hubs;
 using Reeve.Api.Realtime;
@@ -765,6 +766,7 @@ app.MapHub<WorkflowExecutionHub>(WorkflowExecutionHub.Route, options => options.
 app.MapHub<AdminUpdatesHub>(AdminUpdatesHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();
 app.MapWorkloadGateway();
+app.MapPoolGateway();
 app.MapMatterBridgeMedia();
 app.MapHub<WorkflowDebugHub>(WorkflowDebugHub.Route, options => options.Transports = HttpTransportType.WebSockets)
     .DisableRateLimiting();
@@ -903,6 +905,10 @@ try
     }
 
     await Reeve.Infrastructure.Workloads.DockerSingleInstanceBootCheck.EnforceAsync(app.Services);
+
+    await Reeve.Infrastructure.Plugins.Pools.External.ExtraPoolsBootCheck.EnforceAsync(app.Services);
+
+    await Reeve.Infrastructure.Plugins.Pools.ManagedPoolsApplier.ApplyAtBootAsync(app.Services);
 
     await Reeve.Infrastructure.ObjectStorage.Providers.ObjectStorageProviderBootCheck.EnforceAsync(app.Services);
 

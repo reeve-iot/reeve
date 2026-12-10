@@ -1,0 +1,166 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Reeve.Api.Http;
+using Reeve.Application.Plugins;
+using Reeve.Contracts;
+using Reeve.Infrastructure.Plugins.Pools;
+
+namespace Reeve.Api.Controllers;
+
+[ApiController]
+[Route("api/plugins/pools")]
+[Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
+public sealed partial class PluginPoolsController(
+    IPluginPoolService poolService, ILogger<PluginPoolsController> logger) : ReeveControllerBase
+{
+    private readonly IPluginPoolService poolService = poolService;
+    private readonly ILogger<PluginPoolsController> logger = logger;
+
+    [HttpGet]
+    [ProducesResponseType<IReadOnlyList<PluginPoolResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<PluginPoolResponse>>> List(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var pools = await poolService.ListAsync(CurrentUserId, cancellationToken);
+            return Ok(pools.Select(ToResponse).ToList());
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
+    [HttpPost]
+    [NoResponseCompression]
+    [ProducesResponseType<PluginPoolCreatedResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PluginPoolCreatedResponse>> Create(
+        [FromBody] PluginPoolCreateRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var created = await poolService.CreateAsync(CurrentUserId, request.Id, request.Name, cancellationToken: cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, new PluginPoolCreatedResponse(ToResponse(created.Pool), created.Token));
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
+    [HttpPost("{id}/token")]
+    [NoResponseCompression]
+    [ProducesResponseType<PluginPoolTokenResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PluginPoolTokenResponse>> RotateToken(string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var token = await poolService.RotateTokenAsync(CurrentUserId, id, cancellationToken: cancellationToken);
+            return Ok(new PluginPoolTokenResponse(token));
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
+    [HttpDelete("{id}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await poolService.DeleteAsync(CurrentUserId, id, cancellationToken: cancellationToken);
+            return NoContent();
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
+    [HttpPut("{id}/types/{pluginTypeId}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> Assign(string id, string pluginTypeId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await poolService.AssignAsync(CurrentUserId, pluginTypeId, id, cancellationToken: cancellationToken);
+            return NoContent();
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+        catch (PoolAssignmentRefusedException exception)
+        {
+            return AssignmentRefused(exception);
+        }
+        catch (PluginTypeNotFoundException)
+        {
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Plugin type not found"));
+        }
+        catch (PluginFilesUnreadableException exception)
+        {
+            LogFilesUnreadable(logger, exception, pluginTypeId, id);
+            return StatusCode(
+                StatusCodes.Status500InternalServerError,
+                CreateProblemWithCode(
+                    StatusCodes.Status500InternalServerError, PluginFilesUnreadableException.Code, exception.Message));
+        }
+    }
+
+    private static PluginPoolResponse ToResponse(PluginPoolView view) =>
+        new(
+            view.Id, view.Name, view.ConnectsFromOutside, view.Connected, view.Since, view.ReplicaId, view.Build,
+            [.. view.Types.Select(type => new PluginPoolTypeResponse(
+                type.PluginTypeId, type.DisplayName,
+                [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
+                    instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]))]);
+
+    private ObjectResult Refused(PluginPoolRefusedException exception)
+    {
+        var status = exception.Code switch
+        {
+            PoolRequestRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
+            PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
+                or PoolRequestRefusals.PoolReservedCode => StatusCodes.Status400BadRequest,
+            PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
+                or PoolRequestRefusals.PoolsClusteredCode => StatusCodes.Status409Conflict,
+            _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
+        };
+        return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));
+    }
+
+    private ObjectResult AssignmentRefused(PoolAssignmentRefusedException exception)
+    {
+        var status = exception.Code switch
+        {
+            PoolAssignmentRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
+            PoolAssignmentRefusals.TypeNotOfferedCode or PoolAssignmentRefusals.TypeNotPooledCode
+                or PoolAssignmentRefusals.PoolNotConnectedCode
+                or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
+                or PoolAssignmentRefusals.AssignmentChangedCode
+                or PoolAssignmentRefusals.EgressProxyNotConfiguredCode => StatusCodes.Status409Conflict,
+            _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
+        };
+        return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The files of the plugin type {PluginTypeId} cannot be read on this host, so its assignment to the pool {PoolId} was not made.")]
+    private static partial void LogFilesUnreadable(ILogger logger, Exception exception, string pluginTypeId, string poolId);
+}

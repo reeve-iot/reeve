@@ -177,7 +177,7 @@ public sealed class PoolEndReportingTests
         await rig.StartAsync();
         var process = await rig.Launcher.LaunchNumberAsync(1);
         var pool = await rig.ConnectAsync(process, answersShutdown: false);
-        await rig.Supervisor.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        await rig.Replicas.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
 
         var stopping = rig.StopAsync();
         await pool.ShutdownRequested.WaitAsync(HangGuard);

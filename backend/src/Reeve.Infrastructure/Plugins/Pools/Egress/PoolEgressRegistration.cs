@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Security;
 
@@ -16,6 +17,8 @@ internal static class PoolEgressRegistration
             sp.GetRequiredService<PoolEgressGrants>(),
             sp.GetRequiredService<SsrfGuard>(),
             sp.GetRequiredService<IOptions<SsrfGuardOptions>>(),
+            sp.GetRequiredService<IOptions<PluginPoolsOptions>>(),
+            sp.GetRequiredService<ISafeModeState>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<PoolEgressProxy>>()));
         services.AddHostedService(sp => sp.GetRequiredService<PoolEgressProxy>());

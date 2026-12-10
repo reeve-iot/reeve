@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208134154_PluginSignaturesMlDsa65";
+    public override string LastMigrationId => "20261208212336_AddPluginPools";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2769,6 +2769,53 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                         SignatureStatus = 0,
                         UpdatedAtUtc = new DateTimeOffset(new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
                     });
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.PluginPool", b =>
+            {
+                b.Property<string>("Id")
+                    .HasColumnType("text")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at_utc");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("name");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("token_hash");
+
+                b.HasKey("Id");
+
+                b.ToTable("plugin_pools", "integration");
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.PluginPoolAssignment", b =>
+            {
+                b.Property<string>("PluginTypeId")
+                    .HasColumnType("text")
+                    .HasColumnName("plugin_type_id");
+
+                b.Property<DateTimeOffset>("AssignedAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("assigned_at_utc");
+
+                b.Property<string>("PoolId")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("pool_id");
+
+                b.HasKey("PluginTypeId");
+
+                b.HasIndex("PoolId");
+
+                b.ToTable("plugin_pool_assignments", "integration");
             });
 
         modelBuilder.Entity("Reeve.Domain.Entities.PluginRepository", b =>
@@ -6074,6 +6121,15 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("RepositoryId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Reeve.Domain.Entities.PluginPoolAssignment", b =>
+            {
+                b.HasOne("Reeve.Domain.Entities.PluginPool", null)
+                    .WithMany()
+                    .HasForeignKey("PoolId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 

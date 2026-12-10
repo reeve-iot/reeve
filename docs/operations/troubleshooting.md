@@ -203,11 +203,12 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 | An "update available" badge will not clear | It compares the on-disk artifact hash against the loaded one | It clears after a successful reload. For a sidecar-bearing update it clears when the update reaches its terminal phase, possibly after the dialog was closed |
 | The install button is disabled, or the server answers 403 | Browsing the marketplace and installing from it are separate permissions | Grant integration management |
 | A stored configuration value appears unredacted in a diagnostics bundle | The key is not in the plugin's *current* declared schema — an older version stored it and a newer one removed the field | Scrub it through a configuration change; do not rely on the bundle alone |
-| Plugins read `Faulted` with "The pool process that ran this plugin is not running", and stay so or flap | The pool process ended and is being launched again, over and over because a plugin in it crashes it (an unhandled exception on one of its threads, an out-of-memory kill) or hangs it. The pool's own output reaches the log at Information with the pool id, so an installation that keeps Warning and above sees only the entries below | Search the log for `Pool default replica … ended`: the Error entry carries the session end, the exit code and the newest of the pool's last 20 lines of output that fit its limit, joined by ` \| `, and the stack that names the plugin is normally among them; a line too long to show is counted instead. `Pool default restarts in …` and `reeve_pool_restarts_total` show the loop. The exit codes are listed under [the pool process reports why it ended](../architecture/plugins.md#the-pool-process-reports-why-it-ended-in-its-exit-code): 1 an unexpected failure, 4 a lost session or a heartbeat that stopped, a code above 128 (for example 134 or 137) a signal such as an abort or an out-of-memory kill. A line `output dropped … lines` means the log lost lines before them. Uninstall or update the plugin that crashes it. One crashing plugin restarts every instance in the pool, and a process the plugin started is not ended when the pool crashes, so look for a stray process on the host or in the container. The shipped rule `PluginPoolRestarting` fires on the loop: once the pool's restart counter has risen by three within 15 minutes, so one crash does not alert. Readiness ignores the pool, so the replica stays in rotation |
+| Plugins of the default pool read `Faulted` with "The pool '…' that runs this plugin is not running." and the cause `Pool` (a host with `Coordination:Clustered` unset, or a clustered host whose roster read fails), or with "The pool process that ran this plugin is not running" (a clustered host whose roster is read), and stay so or flap | The pool process ended and is being launched again, over and over because a plugin in it crashes it (an unhandled exception on one of its threads, an out-of-memory kill) or hangs it. The pool's own output reaches the log at Information with the pool id, so an installation that keeps Warning and above sees only the entries below | Search the log for `Pool default replica … ended`: the Error entry carries the session end, the exit code and the newest of the pool's last 20 lines of output that fit its limit, joined by ` \| `, and the stack that names the plugin is normally among them; a line too long to show is counted instead. `Pool default restarts in …` and `reeve_pool_restarts_total` show the loop. The exit codes are listed under [the pool process reports why it ended](../architecture/plugins.md#the-pool-process-reports-why-it-ended-in-its-exit-code): 1 an unexpected failure, 4 a lost session or a heartbeat that stopped, a code above 128 (for example 134 or 137) a signal such as an abort or an out-of-memory kill. A line `output dropped … lines` means the log lost lines before them. Uninstall or update the plugin that crashes it. One crashing plugin restarts every instance in the pool, and a process the plugin started is not ended when the pool crashes, so look for a stray process on the host or in the container. The shipped rule `PluginPoolRestarting` fires on the loop: once the pool's restart counter has risen by three within 15 minutes, so one crash does not alert. Readiness ignores the pool, so the replica stays in rotation: what shows is the cause `Pool` on the instances of the pool, with the text "The pool '…' that runs this plugin is not running.", in the plugins box of the system status, linking to the Pools tab, and the text alone on the plugin page. A clustered host whose roster is read shows the plugin's own text instead. For the default pool one `plugin.load_fault` per instance is raised and no per-pool alert exists, since a pool that stays down is the crash loop the rule names |
+| Plugins of an extra pool read `Faulted` with "The pool '…' that runs this plugin is not connected." followed by "Its last session ended at …" or "It has not connected since the backend started.", with the cause `Pool`, and the alert `plugin.pool_not_connected` is open | The pool's container is not running, cannot dial the backend, or its session ended. The backend neither starts, supervises nor kills an extra pool, and only the container's runtime restarts it | Read the pool's own log, in its container: it logs a Warning for every failed dial with its reason and an Information line when the backend accepts it, and match the reason with [a pool does not connect](#a-pool-does-not-connect). When the pool connects its instances start at once, or at the first sweep after, and the alert clears at the first pass of its check (every 30 s); after a restart of the backend a pool that redials later than the first pass raises it once and it clears at the next. A pool no instance waits for raises no alert, so an idle pool that fell away shows on the Pools tab only. The backend's Warning "Pool … is not connected: its session ended" says a session was lost, and `PluginPoolRestarting` fires when one pool loses its session three times in 15 minutes. An instance whose type was moved while its old pool was away may be in neither the alert nor `plugin.load_fault` until its next start attempt, up to one sweep |
 | A pooled plugin instance stays `Faulted` with "A lifecycle call of an earlier copy of the instance … is still running." or "The instance … already exists in this pool." | The `StartAsync`, `StopAsync` or constructor of an earlier copy of the plugin never returned, and the pool refuses the instance id (`previous_copy_running`, `instance_exists`) until the pool process is replaced. These codes are not a lost pool, so the backend retries the start with its back-off like any failed start | Restart the replica, which restarts the pool and every plugin in it. Report the plugin to its publisher: one of those members ignores its cancellation token |
 | A pooled plugin's alert subscribers deliver nothing on one replica after it started, and its log warns "Plugin ISystemAlertSubscriber '…' of '…' could not be built for the new version" and "… on this replica: alert subscribers after restart: …" | Building the subscriber's host services failed when the replica booted (it reads the installation, the release and the system user). The replica registers the subscribers once at boot and does not try again | Restart that replica, or install the plugin again |
-| Every request of a pooled plugin fails after the log shows "The egress proxy stopped accepting connections" at Critical | The replica's egress proxy stopped accepting connections and does not start again by itself | Restart the replica. See [what the log holds](../architecture/security/network-egress.md#what-the-log-holds) |
-| The log warns "The egress proxy is refusing connections: 128 handshakes are pending" | A local process, or a pooled plugin whose subject id the warning names as its session, holds connections to the proxy open without sending a request. Established relays and dials in progress are unaffected | Find the process that connects to the replica's loopback and ends none of them, or restart the named plugin. The warning is written once per saturation; the connections end after their handshake deadline |
+| Every request of a pooled plugin fails after the log shows "The egress proxy on <end point> stopped accepting connections" at Critical | The replica's egress proxy stopped accepting connections on that end point, the loopback listener of the default pool or the network listener of the pools that connect from outside, and does not start again by itself | Restart the replica. See [what the log holds](../architecture/security/network-egress.md#what-the-log-holds) |
+| The log warns "The egress proxy on <end point> is refusing connections: 128 handshakes are pending" | A local process (the loopback listener) or a peer on the pools' network (the network listener), or a pooled plugin whose subject id the warning names as its session, holds connections to the listener the end point names open without sending a request. Established relays and dials in progress are unaffected | Find the process that connects to that end point, the replica's loopback for `127.0.0.1` or the network listener's address for a pool that connects from outside, and ends none of them, or restart the named plugin. The warning is written once per saturation; the connections end after their handshake deadline |
 | A pooled plugin's request fails with an `HttpRequestException` while the target does not answer | The binding already has 32 dials in progress (`PoolEgressLimits.MaxDialsPerInstance`) toward targets that do not answer, so the next request is refused with a general failure until a dial ends. The log warns "reached its limit of 32 egress dials in progress", once per saturation | Fix or stop the target that does not answer; the dials end at the connect timeout |
 | The log warns that a binding subject "reached its limit of 256 open egress connections" | The pooled plugin holds 256 connections through the proxy and a further one was refused. An idle connection ends by keepalive only when its peer is gone | Look for a plugin that opens connections without closing them. Restarting the instance, or closing the scope, closes all of them |
 | A pooled plugin's request throws `PluginEgressNotAllowedException` | The host and port are not among the hosts the plugin's grant admits | Grant the host and port to the plugin. The blocked-egress log lists the attempt |
@@ -215,12 +216,12 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 | The log shows at Error "The workflow blocks, trigger types and alert subscribers of the pooled plugin type '…' are not registered: …", and none of the plugin's blocks, trigger types or alert subscribers is available | The installed assembly is not the one the catalogue selected, is refused, or is not selected at all, so none of the type's parts is registered. A refusal is final | Read the reason at the end of the line, fix or update the plugin, and install the update or restart the backend: the parts are registered again at an install, an update or the next start |
 | The log shows at Error "Refusing the pooled …" or "Refusing a pooled …" followed by "block", "trigger type" or "alert subscriber" and the part's id, its name or the plugin type | One part's description is refused alone, and the line ends with the reason and "The block is left out." (trigger types: "The trigger type is left out.", alert subscribers: "The alert subscriber is left out."). The reason is a text that is missing or longer than 2048 characters, a block port that is both an input and an output, a null entry in a list, or, for trigger types and alert subscribers, an id or name described twice | Fix the description in the plugin. The part is registered at the next install, update or backend start; at boot and at a hot install the plugin's other parts are unaffected, and the install gate refuses such a release as `block_declaration_refused` or `invalid_declaration` |
 | The log shows at Error "The workflow blocks of the pooled plugin type '…' are not registered: the block '…' is refused: …" | The workflow engine refuses the shape of one block, for example a block that declares sub-canvases or suspension. Only the named block is refused; the type's other blocks, trigger types and alert subscribers are registered | Read the reason at the end of the line, fix the block in the plugin, and install the update or restart the backend |
-| A workflow node of a pooled plugin's block fails with the code `plugin-pool-lost` and the message "The pool that runs the block '…' was lost while the block was executing." | The pool process ended while the block was executing. The node follows its own retry and error policy, and a retry runs in a new scope after the relaunch | Look for the entries under the row about plugins that read `Faulted`. |
+| A workflow node of a pooled plugin's block fails with the code `plugin-pool-lost` and the message "The pool that runs the block '…' was lost while the block was executing." | The pool process ended (for a pool that connects from outside, its session ended) while the block was executing. The node follows its own retry and error policy, and a retry runs in a new scope after the relaunch, or when the pool has connected again | Look for the entries under the row about plugins that read `Faulted`. |
 | A workflow node of a pooled plugin's block fails with `plugin-block-input-too-large` or `block-output-too-large` | The inputs or the outputs of one execution do not fit into one pool call of 1048576 bytes once written as JSON | Pass less data through the block, for example a reference to the data instead of the data |
-| An automation with a trigger of a pooled plugin does not fire for a while after the pool ended, and `automation.trigger_unarmed` may name it with "The pool process that ran this plugin is not running." or a start that took longer than five seconds | A trigger of a pooled type is unarmed while its pool is down, and events in that window start no automation. When a replica is published the trigger sync arms it again without an alert. The first arm after a restart also opens the scope in the new process, describes the type there and compares it with the manifest, which can outlast the 5 second start bound; the next pass arms it again. A trigger whose start never returns is tried at every pass and leaves its hung start in the pool until the pool restarts | Wait one or two syncs. If the alert stays, the plugin's trigger start hangs or throws: the log line "Starting trigger … exceeded … and was abandoned" or the error names it, and the plugin needs a fix |
-| An alert did not reach a pooled alert subscriber, and the log warns "The alert queue of the subscriber … is full", "The pool published no replica within the delivery bound" or "The alert of the issue … was not delivered to the subscriber" | A pooled subscriber has a queue of 64 alerts and waits at most 30 seconds for a pool replica to be published; an open, an activation or a delivery that fails or exceeds 30 seconds drops that alert. An alert is delivered at most once, so one in flight when the pool ended is lost too. The log names the issue code, never the message | Find why the pool was down or the subscriber failed (the row about plugins that read `Faulted`, and the subscriber's own log). The log names the subscriber and the issue code |
-| A step of a pooled plugin's setup, repair or action flow answers "The plugin's process restarted. Submit this step again." | The pool process ended while the step was submitted or while the scope for it was opened. The flow is not ended and the answers it stored survive | Submit the step again; it runs on the relaunched pool |
-| A viewer of a camera whose plugin is pooled is told the camera is out of resources, or every viewer is disconnected at once | An instance holds at most 48 WebRTC sessions (those of a host-negotiated camera count), and the 49th is refused with `OutOfResources`. Every session ends when the pool process ends and each viewer receives one end signal | Close another viewer for the first case; viewers reconnect after the relaunch in the second |
+| An automation with a trigger of a pooled plugin does not fire for a while after the pool ended, and `automation.trigger_unarmed` may name it with "The pool process that ran this plugin is not running." (a pool that connects from outside: "The pool '…' that runs this plugin is not connected.") or a start that took longer than five seconds | A trigger of a pooled type is unarmed while its pool is down, and events in that window start no automation. When a replica is published the trigger sync arms it again without an alert. The first arm after a restart also opens the scope in the new process, describes the type there and compares it with the manifest, which can outlast the 5 second start bound; the next pass arms it again. A trigger whose start never returns is tried at every pass and leaves its hung start in the pool until the pool restarts | Wait one or two syncs. If the alert stays, the plugin's trigger start hangs or throws: the log line "Starting trigger … exceeded … and was abandoned" or the error names it, and the plugin needs a fix |
+| An alert did not reach a pooled alert subscriber, and the log warns "The alert queue of the subscriber … is full", "The pool '…' published no replica within the delivery bound" or "The alert of the issue … was not delivered to the subscriber" | A pooled subscriber has a queue of 64 alerts and waits at most 30 seconds for a pool replica to be published; an open, an activation or a delivery that fails or exceeds 30 seconds drops that alert. An alert is delivered at most once, so one in flight when the pool ended is lost too, and so is the first alert a subscriber receives after an extra pool restarted when opening its scope waits for the pool's fetch of the build past the 30 seconds. The log names the issue code, never the message | Find why the pool was down or the subscriber failed (the row about plugins that read `Faulted`, and the subscriber's own log). The log names the subscriber and the issue code |
+| A step of a pooled plugin's setup, repair or action flow answers "The plugin's process restarted. Submit this step again." | The pool process ended, or an extra pool's session ended, while the step was submitted or while the scope for it was opened. The flow is not ended and the answers it stored survive | Submit the step again; it runs on the relaunched pool |
+| A viewer of a camera whose plugin is pooled is told the camera is out of resources, or every viewer is disconnected at once | An instance holds at most 48 WebRTC sessions (those of a host-negotiated camera count), and the 49th is refused with `OutOfResources`. Every session ends when the pool process ends, or the session of an extra pool ends, and each viewer receives one end signal | Close another viewer for the first case; viewers reconnect after the relaunch in the second |
 | The log warns "A WebRTC session of the plugin instance … has 256 signals waiting for its viewer" | The viewer takes the plugin's signals more slowly than the plugin raises them, and a signal is dropped while 256 wait. Further drops of that session are not logged | Look at the viewer's connection, and open a new session if it stalled |
 | A pooled plugin starts after a reload without the state it had, or the audit holds `plugin.drain.failed` | Drain state is held in the backend only between a capture and the restore, so a pool that ended captures nothing and its instances start as after a crash. A state that does not fit one pool call (about 0.75 MiB encoded) fails the capture and the reload goes on without it | Expected after a pool restart. For the second case the plugin must keep less in its drain state |
 | A secret leaks in a diagnostics bundle despite redaction | Redaction is key-based; a secret embedded inside a free-text value is not caught | Plugins must not put secrets in free text |
@@ -236,10 +237,13 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 The backend reads a native plugin's factory, workflow blocks, trigger types and alert subscribers from the `declared`
 section of its `reeve-plugin.json` and loads no assembly to do so; the pool describes the assembly at the first use of
 the type on each pool process and the backend compares the answer with the section. A type that is refused stays
-installed with its grant, consent, files and workloads, and only its code does not run. Each refusal has one code and
-one text. Every instance of the type reads `Faulted` with the text, the recovery retries it as it retries any start, the
-boot and the first-use refusals are audited as `plugin.load.rejected` with the code as `reason`, and an install or
-update refused at the gate answers 422 with the code. What to do for each:
+installed with its grant, consent, files and workloads, and only its code does not run. The stored refusal has one code
+and one text. Every instance of the type reads `Faulted` with that text. Only the text of a pool that connects from
+outside ends with a sentence saying the verdict is kept until the type is installed again or the backend restarts and
+that a restart of the pool does not clear it; the default pool's text has no such sentence, and a restart of a pool's
+process, the default pool's included, clears no refusal. The recovery retries it as it retries any start, the boot and
+the first-use refusals are audited as `plugin.load.rejected` with the code as `reason`, and an install or update refused
+at the gate answers 422 with the code. What to do for each:
 
 - `declaration_missing`: the plugin was packed before the declaration existed (the text says "was packed without its
   declaration" and names Reeve.PluginDev 1.3.0). Update the plugin to a release that carries one. An installed plugin
@@ -257,25 +261,39 @@ update refused at the gate answers 422 with the code. What to do for each:
   instances. Update the plugin to a version that declares one.
 - `block_declaration_refused`: the release declares a workflow block this host's workflow library refuses. The text
   names the block ids and a fixed reason per block. The publisher builds against this host's workflow library.
-- `declaration_mismatch`: the assembly beside the manifest differs from the section. The text names the first
-  differing member path, for example `parts.blocks[1].inputs[0].type`, and no value. Reinstall the plugin or update it.
-  A plugin whose declared text is built from its runtime environment can differ on some hosts, so it is refused at the
-  first use on those: the publisher builds declared texts from constants.
+- `declaration_mismatch`: the assembly beside the manifest differs from the section. The text names the first differing
+  member path, for example `parts.blocks[1].inputs[0].type`, and no value. The stored text ends with the pool that
+  refused; for a pool that connects from outside an instance reads it followed by the sentence above. Reinstall the
+  plugin or update it. A plugin whose declared text is built from its runtime environment can differ on some hosts, so
+  it is refused at the first use on those: the publisher builds declared texts from constants.
 - `type_not_found`, `assembly_not_loadable`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`,
-  `response_too_large`, `malformed_response`: the pool could not describe the assembly or the assembly does not
-  export the type. The text is the pool's and names a file, never a directory; for `preflight_host_type_missing` it
-  names the host types the plugin lacks and needs a release built for this host. Reinstall or update the plugin.
-- `pool_not_running`: the default pool was not up for the start or the verification. It is not a refusal of the
-  plugin: nothing is kept, a workflow block fails with `plugin-pool-lost` and goes through its retry policy, and the
-  recovery retries the start at every sweep without backing off, so the instance starts at the first sweep after the
-  pool is back. The start is logged at Error once per stretch of such failures of an instance and at Debug while it
-  repeats, and the sweep's "re-attempting start" line is Debug as well after the first. A start whose own create or
-  start call, or whose verification, was running when the pool ended (`session_ended`) is a failure of the instance and
-  backs off. See the row about plugins that read `Faulted` for a pool that does not come up.
+  `response_too_large`, `malformed_response`: the pool could not describe the assembly or the assembly does not export
+  the type. The stored text is the pool's, names a file, never a directory, and ends with the pool that refused (for a
+  pool that connects from outside an instance reads it followed by the sentence above); for
+  `preflight_host_type_missing` it names the host types the plugin lacks and needs a release built for this host.
+  Reinstall or update the plugin.
+- `pool_not_running`: the pool was not up for the start or the verification. A start for the default pool waits up to
+  20 s for the pool; a start for a pool that connects from outside waits for none and fails at once with "cannot start
+  while the pool '<pool>' is not connected". It is not a refusal of the plugin:
+  nothing is kept, a workflow block waits for the pool inside the node's timeout, and the recovery retries the start at
+  every sweep without backing off, and starts it when the pool is published, so the instance starts at once when the
+  pool is back, or at the first sweep after. A publication of a pool that connects from outside inside the boot starts
+  its instances when the boot finishes; one that joins a start running at that moment counts nothing, and the instance
+  reads faulted until the next sweep (`Plugins:InstanceSweepInterval`). For the default pool the start is logged at
+  Error once per stretch of such failures of an instance and at Debug while it repeats, and the sweep's "re-attempting
+  start" line is Debug as well after the first. For a pool that connects from outside the first of a stretch is one
+  Information line, "Plugin instance … waits for the pool …, which is not connected.", whatever pass met the absent pool
+  (the start pass after a boot, the restart after a lost session or the sweep) and with no Warning for the start; the
+  repeats are Debug, no start is counted in `reeve_plugin_errors_total`, and the instances raise no `plugin.load_fault`:
+  the alert `plugin.pool_not_connected` is what tells the operator. A start whose own create or start call, or whose
+  verification, was running when the pool ended (`session_ended`) is a failure of the instance and backs off. See the
+  row about plugins that read `Faulted` for a pool that does not come up. When the pool a type is assigned to changes,
+  what an instance and a request report is listed in [a move reports](../architecture/plugins.md#a-move-reports).
 - `deadline_exceeded` in a text that says the type could not be verified: the pool did not describe the type within
-  30 s. It is not a refusal of the plugin either: nothing is kept and a workflow block fails with `plugin-pool-lost`,
-  but the start is a failure of the instance and backs off, because the pool is up and keeps a thread in the plugin's
-  describe until its code returns. Look for a plugin whose registration or factory does not return.
+  30 s; the text names the pool. It is not a refusal of the plugin either: nothing is kept and a workflow block
+  fails with `plugin-pool-lost`, but the start is a failure of the instance and backs off, because the pool is up and
+  keeps a thread in the plugin's describe until its code returns. Look for a plugin whose registration or factory
+  does not return.
 - `manifest_missing`: at boot, a `Reeve.Plugins.*.dll` has no `reeve-plugin.json` beside it and is not loaded; the log
   names the file. Install the plugin from a repository, or pack it with `reeve-plugindev`, and remove the stray file.
   At an instance start, the assembly the install record resolved belongs to no installed plugin version (no manifest
@@ -288,6 +306,116 @@ update refused at the gate answers 422 with the code. What to do for each:
   so it is not loaded and its directories are removed, or the record pins a version the replica's volume does not
   hold. Install the plugin again from its repository, or reinstall the pinned version.
 - `reserved_plugin_type_id`: the manifest's type id is one the platform reserves. The publisher renames the type.
+
+### A pool does not connect
+
+An [extra pool](plugin-pools.md) logs every failed dial in its own container's log, as a Warning "The pool did not get a
+session with the backend: <reason>. The next attempt is in <n> ms.", and retries with a growing delay up to 30 seconds.
+The reason for an answer of the backend is "the backend answered HTTP <status> to the upgrade". The backend logs
+only some of the refusals, so the pool's log is the place to read the others.
+
+| What the pool's log shows | What the backend logs | Cause | What to do |
+|---|---|---|---|
+| "the host name of `REEVE_POOL_URL` could not be resolved", or "the connection failed with …" other than `SecureConnectionError` | Nothing | The URL names a host the pool's container cannot resolve or reach, a loopback address (a container cannot reach the host's loopback), or the backend is not running | Set `REEVE_POOL_URL` to the origin the panel is published at (the Compose overlay uses `http://backend:8080` on the pools' network `plugin-pools`) |
+| "The pool did not get a session with the backend: the connection failed with SecureConnectionError." | Nothing | The origin's certificate is not signed by a CA in the image's certificate store, for example a site's own CA | Point `REEVE_POOL_URL` at the backend over `http` on the site's network: [a site's own certificate authority](plugin-pools.md#run-it-on-another-machine-of-the-site) |
+| HTTP 400 | Nothing | The request was not a WebSocket upgrade. A proxy in the path dropped the upgrade headers | Pass `Upgrade` and `Connection` on `/ws/pools/` |
+| HTTP 404 | Nothing | The URL's path reaches the backend outside `/ws/pools/<id>`, for example a path in `REEVE_POOL_URL` that the server does not route. A malformed or `default` id never gets here: the pool host refuses it at start with exit code 2 and does not dial | Correct the path of `REEVE_POOL_URL` |
+| HTTP 409 | Nothing | "Extra pools are not available on a clustered host." The backend runs with `Coordination:Clustered` | Run one backend, or give up the pool ([running multiple replicas](running-multiple-replicas.md#extra-plugin-pools)) |
+| HTTP 503 | Nothing | The backend is stopping, or runs in safe mode (`replica_not_serving`) | Wait for the backend; the pool retries |
+| HTTP 429 | Warning: "Pool gateway handshake rate limit exceeded for source …" | Too many attempts from one source address within the window of `Workloads:Gateway:HandshakeRateLimitPermits` and `HandshakeRateLimitWindowSeconds` | Wait for the window; look for a pool that restarts in a loop or two pools behind one address |
+| HTTP 401 | Warning, one of "No pool gateway credential was presented for '…'", "A pool gateway credential for '…' is not valid." and "The pool gateway credential presented for '…' belongs to another pool, '…'." | No credential reached the backend (a proxy that drops the `Authorization` header), a token that is wrong, was rotated or belongs to a deleted pool, or the token of another pool. The answer never says which of the last two | Give the container the token of this pool, from a new token if it is lost. The backend's log names the pool that owns a token presented for another |
+| HTTP 200 | Nothing | The origin the pool dials has no `/ws/pools/` route and answers the application's page: an old frontend image, or a reverse proxy that sends the path to the frontend | Use a frontend of this release, which proxies `/ws/pools/`, or route the path to the backend |
+| "the backend refused the handshake with `build_mismatch`: this pool is build …, the backend is build …" | Warning "Pool … refused a session: build_mismatch. The pool is build …, this backend is build …." | The pool does not run the backend's build | Run exactly the backend's image and tag, and update the pool when the backend is upgraded |
+| "the backend refused the handshake with `pool_already_connected`" | Warning "Pool … refused a session: pool_already_connected." | Another process holds the pool's session, or the session that ended is still in its grace of 30 seconds | Stop the second container that uses the id and the token, or wait for the grace |
+| "the handshake failed with …", "the backend refused the handshake with `replica_unexpected`" or `pool_unexpected` | Warning with the code | The handshake did not complete, or the pool or replica id it presented is not the one the backend expects | Retry; if it repeats, check that one container holds the id |
+
+The refusals before the limiter (400, 404, 409, 503) are not logged by the backend, since anyone can reach them, so an
+operator who points a pool at a clustered backend reads the 409 in the pool's log only. After the first accepted session
+the pool does not dial again: it ends, with exit code 4 for a lost session and 0 when the backend asked, and the
+container's restart policy starts it, so a pool that never comes back has a restart policy that does not restart on
+every exit code ([exit codes](plugin-pools.md#exit-codes)).
+
+### A pool or assignment refusal
+
+A refused request answers with a code as `errorCode` and a text as the detail, and the panel shows the text inside the
+dialog that sent the request, which stays open.
+
+| Code | Status | Meaning | What to do |
+|---|---|---|---|
+| `pools_clustered` | 409 | The host is clustered | Extra pools need one backend |
+| `pool_id_invalid` | 400 | The id is not 1 to 63 characters of lowercase letters, digits and hyphens | Choose another id |
+| `pool_reserved` | 400 | The id `default` belongs to the default pool | Choose another id |
+| `pool_name_invalid` | 400 | The name is blank, over 100 characters or holds a control or invisible formatting character | Choose another name |
+| `pool_exists` | 409 | A pool has this id | Choose another id, or use the pool that exists |
+| `pool_unknown` | 404 | No pool has this id, or it was deleted meanwhile | Reload the tab |
+| `pool_has_types` | 409 | The pool still holds types, which the text names (ten, and the count of the rest) | Move them to another pool, then delete the pool |
+| `feature_managed` | 409 | `Managed:Pools` declares the pools | Change the declaration and restart the backend |
+| `type_not_offered` | 409 | The type is installed at a version this host does not offer | The type's registration record and its instances say why |
+| `type_not_pooled` | 409 | The type is not a native type that runs in a pool | Nothing to move |
+| `pool_not_connected` | 409 | The target pool has no live session ("Start the pool and try again.") | Start the pool, see [a pool does not connect](#a-pool-does-not-connect) |
+| `egress_proxy_not_configured` | 409 | The type uses network egress, the pool connects from outside and the backend has no `Plugins:Pools:EgressProxy` | See below |
+| `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and, for an extra pool, "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |
+| `pool_not_answering` | 409 | The pool could not complete the verification (it ended, overran 30 seconds or could not fetch the build); nothing changed | Try again |
+| `assignment_changed` | 409 | Another request changed the type's assignment at the same moment; nothing changed | Read the tab and try again |
+| `plugin_files_unreadable` | 500 | The backend cannot list the type's files, or the list is over 768 KiB; the text says what is wrong | Update the plugin; a build of several thousand files cannot run in an extra pool |
+| none | 404 | The type is not found | Reload the tab |
+
+**`egress_proxy_not_configured`.** The text the backend's log and the instance's health show, and not the code, is "The
+plugin type '…' uses network egress and runs in the pool '…', which connects from outside, but no egress proxy address
+is configured for such pools (Plugins:Pools:EgressProxy)." (the request's text begins "The plugin type '…' cannot be
+assigned to the pool '…': it uses network egress, the pool connects from outside, and no egress proxy address is
+configured for such pools (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try
+again."). Set the three keys of `Plugins:Pools:EgressProxy` and restart the backend ([network egress of a
+pool](plugin-pools.md#network-egress-of-a-pool)). Until then:
+
+- a start of the type in such a pool fails with the text, with the recovery's back-off, and a block fails without a
+  retry; a configuration, repair or action flow of the type answers a retry with the text, ends nothing and is not
+  logged as a crash;
+- an alert subscriber's refused open logs the code and not the text, so search the log for
+  `egress_proxy_not_configured`;
+- an update of an instance whose reload is refused for the missing section leaves the instance on the previous version,
+  and the install reports no restart remedy and no badge, because the refusal is one of the version's own;
+- a type declared in `Managed:Pools` is written without the check and its starts fail with the text.
+
+A pool that cannot reach the proxy, though the section is set, shows in the binding's log (the backend's log, under the
+plugin's category) as "Plugin HTTP … failed (the egress proxy <host>:<port> cannot be reached: …)", or as "timed out:
+the egress proxy … or the target did not answer" for a connect that timed out. Check that the advertised host resolves
+and the port is open from the pool's network ([network egress of a pool](plugin-pools.md#network-egress-of-a-pool)); a
+pool on another machine of the site cannot reach the address the Compose overlay and the chart advertise. A plugin of an
+extra pool reports the failure as an `OperationCanceledException` with an inner `TimeoutException` when the connect
+timed out.
+
+### A pool refuses a plugin's files
+
+A pool that connects from outside fetches a plugin's files from the backend and loads them from its own copy. No plugin
+writes files beside its assembly, and this holds for every pool. These texts fail the call that needed the build with
+the code `plugin_files_unavailable`, which is no verdict on the build: nothing is kept, and the next attempt tries
+again.
+
+| The text | What it means | What to do |
+|---|---|---|
+| "The file '…' in this pool's copy of the plugin '…' is not one of the plugin's files; it was written there after the files were fetched. A pool that connects from outside runs a plugin only from the files of its build. If the plugin writes beside its assembly, use a release that does not. A restart of the pool fetches a clean copy." | The copy holds a file the build does not list | No plugin writes files beside its assembly, in any pool. Use a release of the plugin that does not. The pool neither deletes the file nor tolerates it, because an unlisted file beside the assembly could be loaded, and restarting the pool does not cure it: the next start fetches a clean copy and the plugin writes the file again. Report the plugin to its publisher |
+| "The file '…' in this pool's copy of the plugin '…' is missing or no longer matches its listed size and hash. Restart the pool to fetch its files again." | A file of the copy was removed or changed after the fetch | Restart the pool. Two pool processes on one files directory empty each other's copy: give each pool its own |
+| "This pool's copy of the plugin '…' cannot be read in full. Restart the pool to fetch its files again." | The directory is unreadable | Restart the pool; check that the files directory is writable and not shared |
+| "The files of the plugin '…' could not be fetched from the backend: …" | The fetch failed; the reason names the backend's code or "the session ended" | Try again; if it repeats, read the backend's log |
+| "The file '…' of the plugin '…' does not match its listed size or hash as fetched from the backend." | The backend served a file that does not match its own list | Try again; if it repeats, reinstall the plugin |
+| "The file list of the plugin '…' is refused: …" | The pool refused the list (empty, a repeated or unsafe path) | Update the plugin; report it to its publisher |
+| "The entry assembly of the plugin '…' is not among the files fetched for it." | The list does not hold the entry | Reinstall the plugin |
+| "This pool has no directory for plugin files, so it cannot be sent a plugin build by its file list." | The pool has no files directory | Set `REEVE_POOL_FILES_DIR` to a writable directory |
+
+The backend's own refusals to offer a build are the texts of the request that moved the type or the start that needed
+it: "The files of the plugin build cannot be listed. The backend's log names the directory.", "The plugin build cannot
+be offered to a pool: …", "The file '…' of the plugin build cannot be read. The backend's log names its location.", "The
+build holds a file whose path is longer than 512 characters: '…'. Shorten the path and publish the plugin again.", "The
+entry assembly '…' is not among the files of the plugin build." and "The list of the plugin build's files is larger than
+786432 bytes. Publish the plugin with fewer or shorter-named files." They fail the request with
+`plugin_files_unreadable` or the start with the text, and the publisher of the plugin fixes the build. A pool that
+cannot start because its files directory is a link or cannot be prepared ends with exit code 2 and a line on its
+standard error that names the directory; make `REEVE_POOL_FILES_DIR` a directory the pool's user may empty and write to.
+
+A workflow block that meets `plugin_files_unavailable` fails with `block-failed` and a message that starts with the
+call's code, and a retry node does not retry it; a build the backend cannot list fails the block with that exception's
+type and no code ([automation reference](../reference/automation-and-workflows.md)).
 
 ### Plugin storage at boot
 
