@@ -171,7 +171,7 @@ public static class ManagedPools
         }
         else if (defaultToken is not null && PoolTokens.Same(pool.Token, defaultToken))
         {
-            problems.Add(PoolTokens.SharedWithDefault($"The pool declared at {at}"));
+            problems.Add(PoolTokens.SharedWithDefault(at));
         }
         else if (!tokens.TryAdd(pool.Token, position))
         {
