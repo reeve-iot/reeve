@@ -103,11 +103,11 @@ a binding only from other local processes. For a pool that connects from outside
 network in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one binding and
 its allowlist, not the backend. Every destination host name and port and the whole request and answer of a plain-HTTP
 target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port. When the URL is
-`http`, the session itself is unencrypted as well: the pool token, the bindings' settings and tokens and the plugin
-files cross the network in clear. The Compose overlay's
-internal network and the chart's network policy are what keep the hop private. Every native type assigned to a pool
-shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
-process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
+`http`, the session itself is unencrypted as well ([what crosses the
+network](../../operations/plugin-pools.md#run-it-on-another-machine-of-the-site)). The Compose overlay's internal
+network and the chart's network policy are what keep the hop private. Every native type assigned to a pool shares that
+pool's process; no configuration separates two pooled types of one pool from each other. See [the pool process is the
+unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
 The proxy credentials are valid on the replica that supervises the binding only, and on the listener of the binding's
 pool only: the loopback listener for the default pool, the network listener for a pool that connects from outside.

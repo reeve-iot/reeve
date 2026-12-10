@@ -73,10 +73,10 @@ instance restarts once.
 
 The overlay is written for one pool and is not combined with `docker-compose.multi.yml`, because a clustered backend
 refuses the overlay's egress proxy section and does not start (a boot failure, which [ends the process with exit code
-75 when the watchdog is on][boot-exit]). A second pool beside the
-stack is a copy of the `plugin-pool` service with its own id, its own secret file and its own volume: do not follow the
-dialog for a second pool by editing the first pool's `REEVE_POOL_ID` and `deploy/secrets/plugin-pool-token`, which
-would give the first pool's container the second pool's identity.
+75 when the watchdog is on][boot-exit]). A second pool beside the stack is a copy of the `plugin-pool` service with its
+own id, its own secret file and its own volume: do not follow the dialog for a second pool by editing the first pool's
+`REEVE_POOL_ID` and `deploy/secrets/plugin-pool-token`, which would give the first pool's container the second pool's
+identity.
 
 What the overlay sets, and why:
 
@@ -112,11 +112,12 @@ dialog prefills with the origin the panel is published at.
   for the panel is also where a pool connects. A reverse proxy in front of it must pass WebSocket upgrades on
   `/ws/pools` and keep its read timeout above the session's heartbeats ([requirements](requirements.md#network)).
 - **A site's own certificate authority.** The pool trusts the certificate store of its image, as the .NET runtime reads
-  it. This page gives no recipe for adding a certificate to that store.
+  it, and this page gives no recipe for adding a certificate to that store. When the panel is published over `https`
+  with a certificate from the site's own CA, point `REEVE_POOL_URL` at the backend over `http` on the site's network.
 - **Over `http` nothing is encrypted.** The pool token, which the pool sends on every dial, and the whole session
-  cross the network in clear: the pool's settings, the tokens of its bindings, the proxy's credentials and the plugin
-  files. Whoever can read that network can connect as the pool until the token is
-  [rotated](#the-token-and-its-rotation).
+  cross the network in clear: the settings and the tokens of its bindings, the proxy's credentials and the plugin
+  files. Whoever can read that network can connect as the pool whenever the pool itself is not connected, until the
+  token is [rotated](#the-token-and-its-rotation).
 - **The backend has to be reachable from the machine.** The Compose stack binds the backend's listener to loopback
   and the frontend's to `FRONTEND_BIND`, which is loopback by default, so a pool on another machine needs a listener
   bound to an address it can reach.
@@ -204,9 +205,11 @@ that tops out at 30 seconds.
   `ForwardedHeaders:TrustedNetworks`, and with that list empty every private range is trusted. Code in a container that
   dials the backend directly, such as a pool of the overlay or plugin code in the default pool over loopback, can then
   name the address that the handshake limit and the sign-in lockout count. An operator who runs code they do not trust
-  in a pool sets `TRUST_SUBNETS` to the network of the frontend's proxy only ([forwarded
+  in a pool sets `TRUST_SUBNETS` of the Compose stack, or `forwardedHeaders.trustedNetworks` of the chart, to the
+  network of the frontend's proxy only ([forwarded
   headers](configuration.md#forwarded-headers-and-the-counted-client-address), [the trusted-network
-  default][trusted-default]).
+  default][trusted-default]). Pools behind a NAT, or behind a second proxy that is not counted, share one counted
+  address.
 - **One session per pool.** A second process that presents the same pool's token is refused with
   `pool_already_connected` while the first holds its session, and until the grace of a session that ended has passed.
 

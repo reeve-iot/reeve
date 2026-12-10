@@ -45,9 +45,9 @@ while the first is connected.
 The holders are the operator, whoever can read the container's environment or the secret file, whoever can read the
 network between a pool and a backend dialled over `http`, and every plugin in the pool, because a plugin runs as the
 pool's user and reads the same variable or file. A plugin that takes the token can dial as its own pool and as no
-other. Keep the token in a file in a directory only the operator can read, never in a
-variable, and rotate it when it may have left the pool: a rotation ends the live session, so the old holder is refused.
-See [plugin pools](../../operations/plugin-pools.md#the-token-and-its-rotation).
+other. Keep the token in a file in a directory only the operator can read, never in a variable, and rotate it when it
+may have left the pool: a rotation ends the live session, so the old holder is refused. See [plugin
+pools](../../operations/plugin-pools.md#the-token-and-its-rotation).
 
 ## What the backend takes on trust from a pool
 
