@@ -54,13 +54,14 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         await StartContainerAsync(PoolTransport.WebSocket);
         var process = container!.ConnectedProcess!;
 
-        var replica = await StartInstanceAsync();
+        var (replica, probe) = await StartInstanceAsync();
+        await probe.WaitForLineAsync($"started {process.ProcessId}");
 
         container.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
         replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
         replica.ProcessId.Should().Be(process.ProcessId);
         PoolOfRunning().Should().Be(PoolHostContainer.ConnectingPoolId);
-        Directory.GetDirectories(process.FilesDirectory).Should().ContainSingle("the pool fetched a build of the fixture");
+        ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().ContainSingle("the pool fetched a build of the fixture");
     }
 
     [Fact]
@@ -68,7 +69,8 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     {
         await StartContainerAsync(PoolTransport.Pipes);
 
-        var replica = await StartInstanceAsync();
+        var (replica, probe) = await StartInstanceAsync();
+        await probe.WaitForLineAsync($"started {replica.ProcessId}");
 
         container!.PoolId.Should().Be(PoolIds.Default);
         container.ConnectedProcess.Should().BeNull();
@@ -102,6 +104,14 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         var replica = await rig.Container.ReplicaAsync();
         replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
         replica.ProcessId.Should().Be(rig.Container.ConnectedProcess!.ProcessId);
+    }
+
+    [Fact]
+    public async Task A_block_rig_over_the_websocket_refuses_to_kill_its_pool()
+    {
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
+        var replica = await rig.Container.ReplicaAsync();
+
         var kill = () => PooledBlockEngineRig.KillPool(replica);
         kill.Should().Throw<InvalidOperationException>().WithMessage("*WebSocket*");
         var killAndRelaunch = () => rig.KillAndAwaitRelaunchAsync();
@@ -121,13 +131,13 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         await container.StartAsync();
     }
 
-    private async Task<PoolReplica> StartInstanceAsync()
+    private async Task<(PoolReplica Replica, ProbeFile Probe)> StartInstanceAsync()
     {
         var probe = new ProbeFile();
         probes.Add(probe);
         SetConfig(("probe", probe.Path));
         RequireOk(await manager!.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        return await container!.ReplicaAsync();
+        return (await container!.ReplicaAsync(), probe);
     }
 
     private string? PoolOfRunning() => ((PooledPlugin)manager!.GetLoadedPlugin(_instanceId)!).PoolId;

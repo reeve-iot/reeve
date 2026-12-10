@@ -223,7 +223,7 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
 
     public static void KillPool(PoolReplica replica)
     {
-        if (replica.PoolId == PoolHostContainer.ConnectingPoolId)
+        if (replica.PoolId != PoolIds.Default)
         {
             throw new InvalidOperationException("The pool of this replica connects over the WebSocket; only the child pool is killed here.");
         }
