@@ -515,7 +515,8 @@ What a plugin notices in a pool:
   into `IPluginDistributedCache`, which keeps a string value by key for the time you give, at most 30 days, and is
   handed over with the `cache` permission. A native library belongs in the build's own files, where it is listed. The
   rule is the platform's and binds every plugin in every pool; what a pool does about a file written there, and what it
-  does not detect, is in [known limitations](../architecture/security/known-limitations.md).
+  does not detect, is in [known
+  limitations](../architecture/security/known-limitations.md#a-native-plugin-is-not-contained).
 - **Environment.** The default pool process sees only the environment variables of
   [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
   `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_`

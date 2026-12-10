@@ -1,8 +1,8 @@
 # One extra plugin pool beside the backend. Create the pool in the panel (the Pools tab), then put the line
 # REEVE_POOL_ID the panel shows in the .env file beside this stack and the pool's token, alone, in the file
 # secrets/plugin-pool-token. A second pool is a copy of the plugin-pool service with its own id, token secret and
-# volume. Do not combine this overlay with docker-compose.multi.yml: a backend with several replicas refuses every
-# extra pool at boot.
+# volume. Do not combine this overlay with docker-compose.multi.yml: a clustered backend refuses the overlay's egress
+# proxy section (Plugins__Pools__EgressProxy__*) and does not start (boot failure, exit 75).
 services:
   backend:
     # The backend joins the pools' network beside the stack's own, so it keeps the database and Redis.

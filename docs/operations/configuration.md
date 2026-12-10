@@ -747,7 +747,8 @@ authentication of its own beyond the per-binding password, so the port must be r
 The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
 answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. The Compose
 overlay's internal network and the chart's network policy keep it private. See [known
-limitations](../architecture/security/known-limitations.md), the entry on the proxy, and [plugin
+limitations](../architecture/security/known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client),
+and [plugin
 pools](plugin-pools.md#network-egress-of-a-pool).
 
 **What a pooled plugin carries.** Every native plugin type runs in the pool. A pooled plugin has the baseline host
