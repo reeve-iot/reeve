@@ -77,6 +77,6 @@ public sealed class WorkloadFacadeActions : IFixtureFacadeActions
     }
 
     private sealed record EndpointResult(string? Host);
-
-    private sealed record Held(bool Sender, bool View, bool Resolver);
 }
+
+file sealed record Held(bool Sender, bool View, bool Resolver);

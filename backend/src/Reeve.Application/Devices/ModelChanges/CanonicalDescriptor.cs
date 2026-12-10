@@ -59,15 +59,6 @@ public static class CanonicalDescriptor
     public static bool OptionsEqual(IReadOnlyList<CapabilityOption>? left, IReadOnlyList<CapabilityOption>? right) =>
         CanonicalOptions(left).SequenceEqual(CanonicalOptions(right), OptionComparer.Instance);
 
-    private sealed class OptionComparer : IEqualityComparer<CapabilityOption>
-    {
-        public static readonly OptionComparer Instance = new();
-        public bool Equals(CapabilityOption? x, CapabilityOption? y) => x is not null && y is not null
-            && string.Equals(x.Token, y.Token, StringComparison.Ordinal) && string.Equals(x.SourceId, y.SourceId, StringComparison.Ordinal)
-            && (x.Semantics ?? []).SequenceEqual(y.Semantics ?? [], StringComparer.Ordinal);
-        public int GetHashCode(CapabilityOption option) => StringComparer.Ordinal.GetHashCode(option.Token);
-    }
-
     public static IReadOnlyList<ChannelDeclaration> ReadChannels(CapabilityAvailability? capability)
     {
         var channels = ReadRawChannels(capability);
@@ -105,4 +96,13 @@ public static class CanonicalDescriptor
         }
         else element.WriteTo(writer);
     }
+}
+
+file sealed class OptionComparer : IEqualityComparer<CapabilityOption>
+{
+    public static readonly OptionComparer Instance = new();
+    public bool Equals(CapabilityOption? x, CapabilityOption? y) => x is not null && y is not null
+        && string.Equals(x.Token, y.Token, StringComparison.Ordinal) && string.Equals(x.SourceId, y.SourceId, StringComparison.Ordinal)
+        && (x.Semantics ?? []).SequenceEqual(y.Semantics ?? [], StringComparer.Ordinal);
+    public int GetHashCode(CapabilityOption option) => StringComparer.Ordinal.GetHashCode(option.Token);
 }

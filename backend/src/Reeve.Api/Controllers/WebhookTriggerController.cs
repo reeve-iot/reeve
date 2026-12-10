@@ -13,10 +13,11 @@ namespace Reeve.Api.Controllers;
 public sealed class WebhookTriggerController(IWebhookTriggerService webhookService) : ReeveControllerBase
 {
     [HttpPost("{webhookId}")]
-    public async Task<IActionResult> TriggerWebhook(string webhookId, CancellationToken cancellationToken)
+    public async Task<IActionResult> TriggerWebhook(
+        string webhookId,
+        [FromHeader(Name = "X-Webhook-Secret")] string? secret,
+        CancellationToken cancellationToken)
     {
-        var secret = Request.Headers["X-Webhook-Secret"].ToString();
-
         Request.EnableBuffering();
         using var reader = new StreamReader(Request.Body, Encoding.UTF8, leaveOpen: true);
         var rawBody = await reader.ReadToEndAsync(cancellationToken);

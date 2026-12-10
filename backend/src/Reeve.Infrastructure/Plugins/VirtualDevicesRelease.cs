@@ -78,7 +78,7 @@ internal static class VirtualDevicesRelease
         return new LatestLoadable(repository.Key, null, hostRefusal(PluginReleaseOrdering.PickLatest(repository)!));
     }
 
-    internal sealed record LatestLoadable(Guid? RepositoryId, string? Version, string? HostRefusal)
+    internal sealed record LatestLoadable(Guid? RepositoryId, string? Version, string? Refusal)
     {
         public static LatestLoadable NotAdvertised { get; } = new(null, null, null);
     }

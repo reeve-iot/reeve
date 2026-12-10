@@ -54,7 +54,7 @@ public sealed class VirtualDevicesReleasePickTests
 
         pick.Version.Should().BeNull();
         pick.RepositoryId.Should().Be(RepositoryId);
-        pick.HostRefusal.Should().Contain("1.5.0").And.Contain($"SDK {HostSdkVersion}");
+        pick.Refusal.Should().Contain("1.5.0").And.Contain($"SDK {HostSdkVersion}");
     }
 
     [Fact]

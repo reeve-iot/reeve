@@ -531,9 +531,9 @@ public sealed class WorkloadUpdateReviewServiceTests
 
         var items = review.Response.AddedPrivileges("w");
         items.Select(i => i.Code).Should().Equal(
-            ConsentPrivilegeCatalog.Codes.Device,
-            ConsentPrivilegeCatalog.Codes.NetworkModeOperatorNetwork,
-            ConsentPrivilegeCatalog.Codes.NetworkUnfiltered);
+            ConsentPrivilegeCodes.Device,
+            ConsentPrivilegeCodes.NetworkModeOperatorNetwork,
+            ConsentPrivilegeCodes.NetworkUnfiltered);
         items[0].Label.Should().Contain("/dev/ttyUSB3");
         items[1].Label.Should().Contain(": iot-macvlan", "the attachment names come from the row's stored values");
     }
@@ -563,7 +563,7 @@ public sealed class WorkloadUpdateReviewServiceTests
         var review = await Service().ReviewAsync(InstanceId, Version, Candidate());
 
         var item = review.Response.AddedPrivileges("w").Should().ContainSingle().Subject;
-        item.Code.Should().Be(ConsentPrivilegeCatalog.Codes.FsGroup);
+        item.Code.Should().Be(ConsentPrivilegeCodes.FsGroup);
         item.Severity.Should().Be(ConsentSeverity.Danger);
         item.Label.Should().Contain("4242", "the operator is told which group the workload joins");
     }

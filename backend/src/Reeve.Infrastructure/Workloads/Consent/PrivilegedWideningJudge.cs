@@ -9,16 +9,16 @@ public static class PrivilegedWideningJudge
 
     private static readonly HashSet<string> WideningCodes = new HashSet<string>(StringComparer.Ordinal)
     {
-        ConsentPrivilegeCatalog.Codes.Privileged,
-        ConsentPrivilegeCatalog.Codes.HostNetwork,
-        ConsentPrivilegeCatalog.Codes.HostDbus,
-        ConsentPrivilegeCatalog.Codes.TunDevice,
-        ConsentPrivilegeCatalog.Codes.Device,
-        ConsentPrivilegeCatalog.Codes.DeviceGroup,
-        ConsentPrivilegeCatalog.Codes.HostPath,
-        ConsentPrivilegeCatalog.Codes.AppArmorProfile,
-        ConsentPrivilegeCatalog.Codes.NetworkModeOperatorNetwork,
-        ConsentPrivilegeCatalog.Codes.NetworkUnfiltered,
+        ConsentPrivilegeCodes.Privileged,
+        ConsentPrivilegeCodes.HostNetwork,
+        ConsentPrivilegeCodes.HostDbus,
+        ConsentPrivilegeCodes.TunDevice,
+        ConsentPrivilegeCodes.Device,
+        ConsentPrivilegeCodes.DeviceGroup,
+        ConsentPrivilegeCodes.HostPath,
+        ConsentPrivilegeCodes.AppArmorProfile,
+        ConsentPrivilegeCodes.NetworkModeOperatorNetwork,
+        ConsentPrivilegeCodes.NetworkUnfiltered,
     };
 
     private static readonly IReadOnlyDictionary<string, string?> NoParameters =

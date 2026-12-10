@@ -34,50 +34,50 @@ public sealed record ConsentPrivilegeCatalogEntry
     };
 }
 
+public static class ConsentPrivilegeCodes
+{
+    public const string Privileged = "privileged";
+    public const string RunAsRoot = "runAsRoot";
+    public const string HostNetwork = "hostNetwork";
+    public const string HostDbus = "hostDbus";
+    public const string TunDevice = "tunDevice";
+    public const string CallsBackendRest = "callsBackendRest";
+    public const string CapabilityTemplate = "capability.{0}";
+    public const string Device = "device";
+    public const string DeviceGroup = "deviceGroup";
+    public const string FsGroup = "fsGroup";
+    public const string HostPath = "hostPath";
+    public const string AppArmorProfile = "appArmorProfile";
+    public const string NodeLocalState = "nodeLocalState";
+    public const string Mdns = "mdns";
+    public const string Ipv6Required = "ipv6Required";
+
+    public const string NetworkModeOperatorNetwork = "networkMode.operatorNetwork";
+    public const string NetworkUnfiltered = "network.unfiltered";
+}
+
 public static class ConsentPrivilegeCatalog
 {
-    public static class Codes
-    {
-        public const string Privileged = "privileged";
-        public const string RunAsRoot = "runAsRoot";
-        public const string HostNetwork = "hostNetwork";
-        public const string HostDbus = "hostDbus";
-        public const string TunDevice = "tunDevice";
-        public const string CallsBackendRest = "callsBackendRest";
-        public const string CapabilityTemplate = "capability.{0}";
-        public const string Device = "device";
-        public const string DeviceGroup = "deviceGroup";
-        public const string FsGroup = "fsGroup";
-        public const string HostPath = "hostPath";
-        public const string AppArmorProfile = "appArmorProfile";
-        public const string NodeLocalState = "nodeLocalState";
-        public const string Mdns = "mdns";
-        public const string Ipv6Required = "ipv6Required";
-
-        public const string NetworkModeOperatorNetwork = "networkMode.operatorNetwork";
-        public const string NetworkUnfiltered = "network.unfiltered";
-    }
-
     public static readonly ConsentPrivilegeCatalogEntry Privileged = Danger(
-        Codes.Privileged, "Runs as a fully privileged container (root on the node)");
+        ConsentPrivilegeCodes.Privileged, "Runs as a fully privileged container (root on the node)");
 
     public static readonly ConsentPrivilegeCatalogEntry RunAsRoot = Danger(
-        Codes.RunAsRoot, "Runs the container process as root (UID 0)");
+        ConsentPrivilegeCodes.RunAsRoot, "Runs the container process as root (UID 0)");
 
     public static readonly ConsentPrivilegeCatalogEntry HostNetwork = Danger(
-        Codes.HostNetwork, "Shares the host network stack (sees all host traffic and ports)");
+        ConsentPrivilegeCodes.HostNetwork, "Shares the host network stack (sees all host traffic and ports)");
 
     public static readonly ConsentPrivilegeCatalogEntry HostDbus = Danger(
-        Codes.HostDbus, "Mounts the host D-Bus socket directory{0}");
+        ConsentPrivilegeCodes.HostDbus, "Mounts the host D-Bus socket directory{0}");
 
     public static readonly ConsentPrivilegeCatalogEntry TunDevice = Danger(
-        Codes.TunDevice, "Accesses the host /dev/net/tun device (creates VPN/tunnel interfaces)");
+        ConsentPrivilegeCodes.TunDevice, "Accesses the host /dev/net/tun device (creates VPN/tunnel interfaces)");
 
     public static readonly ConsentPrivilegeCatalogEntry CallsBackendRest = Danger(
-        Codes.CallsBackendRest, "Calls the Reeve backend REST API as this plugin instance");
+        ConsentPrivilegeCodes.CallsBackendRest, "Calls the Reeve backend REST API as this plugin instance");
 
     public static readonly ConsentPrivilegeCatalogEntry Capability = Danger(
-        Codes.CapabilityTemplate, "Grants the Linux capability {0}");
+        ConsentPrivilegeCodes.CapabilityTemplate, "Grants the Linux capability {0}");
 
     private const string UserSwitchingConsequence =
         "Without a user namespace these are the node's own IDs, so toward the host paths, devices and sockets the "
@@ -92,46 +92,46 @@ public static class ConsentPrivilegeCatalog
         };
 
     public static readonly ConsentPrivilegeCatalogEntry Device = Danger(
-        Codes.Device, "Accesses the host device {0}");
+        ConsentPrivilegeCodes.Device, "Accesses the host device {0}");
 
     public static readonly ConsentPrivilegeCatalogEntry DeviceGroup = Danger(
-        Codes.DeviceGroup,
+        ConsentPrivilegeCodes.DeviceGroup,
         "Joins the owning group of its host device — that opens EVERY device on the node owned by that "
         + "group (e.g. every GPU in the 'render' group), not only the selected one");
 
     public static readonly ConsentPrivilegeCatalogEntry FsGroup = Danger(
-        Codes.FsGroup,
+        ConsentPrivilegeCodes.FsGroup,
         "Joins group {0}: every volume the workload declares is handed to that group and made writable for it "
         + "(on Kubernetes when the storage supports it; on Docker a short-lived helper runs the workload image "
         + "as root to do so, on every start). The group also opens anything it owns among the host paths, "
         + "devices and D-Bus sockets this workload mounts.");
 
     public static readonly ConsentPrivilegeCatalogEntry HostPath = Danger(
-        Codes.HostPath,
+        ConsentPrivilegeCodes.HostPath,
         "Mounts the host path {0} read-only: it can read everything under it, and can connect to any socket "
         + "there (a container runtime or D-Bus socket accepts commands through a read-only mount)");
 
     public static readonly ConsentPrivilegeCatalogEntry AppArmorProfile = Danger(
-        Codes.AppArmorProfile,
+        ConsentPrivilegeCodes.AppArmorProfile,
         "Runs under the host's AppArmor profile {0} instead of the container runtime's default: that profile, "
         + "which the operator loads on the host, decides what the workload may reach there");
 
     public static readonly ConsentPrivilegeCatalogEntry NodeLocalState = Danger(
-        Codes.NodeLocalState, "Writes persistent state to the node's filesystem ({0})");
+        ConsentPrivilegeCodes.NodeLocalState, "Writes persistent state to the node's filesystem ({0})");
 
     public static readonly ConsentPrivilegeCatalogEntry Mdns = Info(
-        Codes.Mdns, "Uses mDNS/multicast on the local network for device discovery");
+        ConsentPrivilegeCodes.Mdns, "Uses mDNS/multicast on the local network for device discovery");
 
     public static readonly ConsentPrivilegeCatalogEntry Ipv6Required = Info(
-        Codes.Ipv6Required, "Requires IPv6 on the pod network");
+        ConsentPrivilegeCodes.Ipv6Required, "Requires IPv6 on the pod network");
 
     public static readonly ConsentPrivilegeCatalogEntry NetworkModeOperatorNetwork = Danger(
-        Codes.NetworkModeOperatorNetwork,
+        ConsentPrivilegeCodes.NetworkModeOperatorNetwork,
         "Runs on the operator-supplied network(s){0}. The workload is reachable on, and can reach, "
         + "that network segment directly.");
 
     public static readonly ConsentPrivilegeCatalogEntry NetworkUnfiltered = Danger(
-        Codes.NetworkUnfiltered,
+        ConsentPrivilegeCodes.NetworkUnfiltered,
         "Traffic on this network is not seen by the platform's filtering (Kubernetes NetworkPolicy "
         + "and kube-proxy; the Docker daemon's bridge firewall).");
 
