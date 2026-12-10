@@ -28,21 +28,21 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledEgressEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
-    private const string GrantedHost = "granted.test";
-    private const string ClosedHost = "closed.test";
+    private protected const string GrantedHost = "granted.test";
+    private protected const string ClosedHost = "closed.test";
     private const string OutsideHost = "elsewhere.test";
     private const string SourceId = "fixture-1";
-    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+    private protected static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly PoolHostFakes host = PoolHostFakes.Create();
-    private readonly RecordingBlockedEgress blocked = new();
+    private protected readonly PoolHostFakes host = PoolHostFakes.Create();
+    private protected readonly RecordingBlockedEgress blocked = new();
     private readonly List<ProbeFile> probes = [];
-    private LoopbackTarget target = null!;
-    private PoolHostContainer container = null!;
-    private PluginInstanceManager manager = null!;
+    private protected LoopbackTarget target = null!;
+    private protected PoolHostContainer container = null!;
+    private protected PluginInstanceManager manager = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -57,6 +57,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         };
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            Transport = transport,
             PluginsDirectory = _root,
             Replace = services =>
             {
@@ -100,7 +101,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{GrantedHost}:{target.Port}/"));
-        await StartInstanceAsync();
+        await StartInstanceAsync(probe);
 
         await FetchAsync();
         await Guarded(container.Proxy.WhenIdleAsync(), "the proxy to close the relayed connection");
@@ -116,7 +117,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{OutsideHost}:{target.Port}/"));
-        await StartInstanceAsync();
+        await StartInstanceAsync(probe);
 
         await FetchAsync();
 
@@ -134,7 +135,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         GrantHttpOutbound(GrantedHost, ClosedHost);
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{ClosedHost}:{target.Port}/"));
-        await StartInstanceAsync();
+        await StartInstanceAsync(probe);
 
         await FetchAsync();
 
@@ -151,7 +152,7 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
     {
         var probe = NewProbe();
         SetConfig(("probe", probe.Path), ("http", $"http://{GrantedHost}:{target.Port}/"));
-        await StartInstanceAsync();
+        await StartInstanceAsync(probe);
 
         await FetchAsync();
 
@@ -161,6 +162,77 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         target.Accepted.Should().Be(0);
     }
 
+    private static async Task AnswerOkAsync(Socket socket)
+    {
+        var request = new StringBuilder();
+        var buffer = new byte[1024];
+        while (!request.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+        {
+            var read = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None);
+            if (read == 0)
+            {
+                return;
+            }
+
+            request.Append(Encoding.ASCII.GetString(buffer, 0, read));
+        }
+
+        await socket.SendAsync(
+            Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), SocketFlags.None);
+        socket.Shutdown(SocketShutdown.Send);
+    }
+
+    private protected static async Task Guarded(Task waited, string waitedFor)
+    {
+        try
+        {
+            await waited.WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The end-to-end rig waited {HangGuard.TotalSeconds:0} s for {waitedFor}.");
+        }
+    }
+
+    private protected static async Task<T> Guarded<T>(Task<T> waited, string waitedFor)
+    {
+        await Guarded((Task)waited, waitedFor);
+        return await waited;
+    }
+
+    private protected void GrantHttpOutbound(params string[] hosts)
+    {
+        var gate = new PluginEgressGate(
+            new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(hosts)), LanOnlyThroughOwnerAddresses: false),
+            "pool-fixture", _instanceId, _instanceId, container.Logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
+        host.Host.TryGet<PluginEgressGate>().Returns(gate);
+        host.Host.Has<IHttpEgress>().Returns(true);
+    }
+
+    private protected ProbeFile NewProbe()
+    {
+        var probe = new ProbeFile();
+        probes.Add(probe);
+        return probe;
+    }
+
+    private protected async Task<PoolReplica> StartInstanceAsync(ProbeFile probe)
+    {
+        var replica = await container.ReplicaAsync().WaitAsync(HangGuard);
+        RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
+        await probe.WaitForLineAsync($"started {replica.ProcessId}");
+        return replica;
+    }
+
+    private protected Task FetchAsync()
+    {
+        var plugin = manager.GetInputPlugin(_instanceId) ?? throw new InvalidOperationException("The instance is not running.");
+        return Guarded(plugin.SendDeviceCommandAsync(SourceId, "fetch", "{}", CancellationToken.None), "the plugin to finish its fetch");
+    }
+}
+
+public sealed class PooledEgressEndToEndTestsOverPipes() : PooledEgressEndToEndTests(PoolTransport.Pipes)
+{
     [Fact]
     public async Task Egress_works_again_after_the_pool_is_killed_and_relaunched()
     {
@@ -205,70 +277,26 @@ public sealed class PooledEgressEndToEndTests : PooledManagerTestBase, IAsyncLif
         (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is null).Should().BeTrue("the password of the lost pool is refused");
         (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password)) is not null).Should().BeTrue("the credentials are accepted");
     }
+}
 
-    private static async Task AnswerOkAsync(Socket socket)
+public sealed class PooledEgressEndToEndTestsOverWebSocket() : PooledEgressEndToEndTests(PoolTransport.WebSocket)
+{
+    [Fact]
+    public async Task An_egress_plugin_runs_in_the_connecting_process_and_holds_network_listener_credentials()
     {
-        var request = new StringBuilder();
-        var buffer = new byte[1024];
-        while (!request.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
-        {
-            var read = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None);
-            if (read == 0)
-            {
-                return;
-            }
+        GrantHttpOutbound(GrantedHost, ClosedHost);
+        var probe = NewProbe();
+        SetConfig(("probe", probe.Path), ("http", $"http://{GrantedHost}:{target.Port}/"));
 
-            request.Append(Encoding.ASCII.GetString(buffer, 0, read));
-        }
+        var replica = await StartInstanceAsync(probe);
+        await FetchAsync();
 
-        await socket.SendAsync(
-            Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), SocketFlags.None);
-        socket.Shutdown(SocketShutdown.Send);
-    }
-
-    private static async Task Guarded(Task waited, string waitedFor)
-    {
-        try
-        {
-            await waited.WaitAsync(HangGuard);
-        }
-        catch (TimeoutException)
-        {
-            throw new TimeoutException($"The end-to-end rig waited {HangGuard.TotalSeconds:0} s for {waitedFor}.");
-        }
-    }
-
-    private static async Task<T> Guarded<T>(Task<T> waited, string waitedFor)
-    {
-        await Guarded((Task)waited, waitedFor);
-        return await waited;
-    }
-
-    private void GrantHttpOutbound(params string[] hosts)
-    {
-        var gate = new PluginEgressGate(
-            new PluginConnectPolicy(PluginEgressScope.FromGrant(PluginHostScope.FromTokens(hosts)), LanOnlyThroughOwnerAddresses: false),
-            "pool-fixture", _instanceId, _instanceId, container.Logs.CreateLogger("gate"), new OpenEgressAlerts(), blocked, 1024 * 1024);
-        host.Host.TryGet<PluginEgressGate>().Returns(gate);
-        host.Host.Has<IHttpEgress>().Returns(true);
-    }
-
-    private ProbeFile NewProbe()
-    {
-        var probe = new ProbeFile();
-        probes.Add(probe);
-        return probe;
-    }
-
-    private async Task StartInstanceAsync()
-    {
-        await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
-        RequireOk(await Guarded(manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None), "the instance to start"));
-    }
-
-    private Task FetchAsync()
-    {
-        var plugin = manager.GetInputPlugin(_instanceId) ?? throw new InvalidOperationException("The instance is not running.");
-        return Guarded(plugin.SendDeviceCommandAsync(SourceId, "fetch", "{}", CancellationToken.None), "the plugin to finish its fetch");
+        await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}");
+        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        probe.Lines().Should().Contain("fetch 200");
+        container.Creates.Created.Count.Should().Be(1);
+        var egress = container.Creates.Created[0].Grant.Egress!;
+        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is null).Should().BeTrue("the loopback listener refuses a credential made for the network listener");
+        (container.Grants.Authenticate(PoolEgressListener.Network, Encoding.UTF8.GetBytes(egress.Username), Encoding.UTF8.GetBytes(egress.Password)) is not null).Should().BeTrue("the network listener accepts it");
     }
 }
