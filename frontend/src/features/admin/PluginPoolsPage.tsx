@@ -22,7 +22,7 @@ import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
 import { Timestamp } from '../../lib/Timestamp'
 import { PageHeader } from '../../components/PageHeader'
-import { ManagedFeatureNotice } from '../../components/ManagedFeatureNotice'
+import { ManagedFeatureNotice, MANAGED_FEATURE_TITLE } from '../../components/ManagedFeatureNotice'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { featureKeys } from '../../contracts/featureKeys'
@@ -35,7 +35,7 @@ import { PoolSecretDialog } from './PoolSecretDialog'
 const ID_MAX_LENGTH = 256
 const NAME_MAX_LENGTH = 200
 const DEFAULT_POOL_ID = 'default'
-const MANAGED_TITLE = 'Managed by the deployment configuration'
+const NO_OTHER_POOL_TITLE = 'No other pool exists'
 
 interface IssuedSecret {
   poolId: string
@@ -140,11 +140,13 @@ function MoveTypeDialog({ type, targets, onClose, onMoved }: MoveTypeDialogProps
 function PoolTypes({
   pool,
   canChange,
+  hasOtherPool,
   writeTitle,
   onMove,
 }: {
   pool: PluginPoolResponse
   canChange: boolean
+  hasOtherPool: boolean
   writeTitle: string | undefined
   onMove: (type: PluginPoolTypeResponse) => void
 }) {
@@ -166,8 +168,8 @@ function PoolTypes({
               <Button
                 size="small"
                 variant="outlined"
-                disabled={!canChange}
-                title={writeTitle}
+                disabled={!canChange || !hasOtherPool}
+                title={writeTitle ?? (hasOtherPool ? undefined : NO_OTHER_POOL_TITLE)}
                 aria-label={`Move ${typeName}`}
                 onClick={() => onMove(type)}
               >
@@ -286,6 +288,7 @@ export function PluginPoolsPage() {
     queryKey: queryKeys.pluginPools,
     queryFn: ({ signal }) => apiClient.pluginPools.list(signal),
     enabled: canManage,
+    refetchInterval: 10_000,
   })
 
   const markStale = () => {
@@ -339,7 +342,7 @@ export function PluginPoolsPage() {
   }
 
   const pools = sortedPools(poolsQuery.data ?? [])
-  const writeTitle = !pluginInstallOn ? CAPABILITY_SWITCHED_OFF_TITLE : managed ? MANAGED_TITLE : undefined
+  const writeTitle = !pluginInstallOn ? CAPABILITY_SWITCHED_OFF_TITLE : managed ? MANAGED_FEATURE_TITLE : undefined
 
   return (
     <Box sx={{ p: 3 }}>
@@ -415,6 +418,7 @@ export function PluginPoolsPage() {
             <PoolTypes
               pool={pool}
               canChange={canChange}
+              hasOtherPool={pools.length > 1}
               writeTitle={writeTitle}
               onMove={(type) => setMoving({ type, pool })}
             />

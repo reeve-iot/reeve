@@ -3,6 +3,10 @@ export const POOL_IMAGE_PLACEHOLDER = '<the backend image and tag>'
 export const POOL_IMAGE_NOTE =
   'The pool runs exactly the image and tag of the backend: the handshake refuses any other build.'
 
+export const POOL_TOKEN_FILE_NOTE =
+  'Keep each token file as deploy/secrets/ is kept: the directory at mode 0700 and the file at mode 0644, owned by ' +
+  'the operator. On another machine, use a directory only the operator can read and the file at mode 0644.'
+
 export const POOL_URL_PLACEHOLDER = '<the URL the pool dials>'
 
 export const POOL_URL_HINT =

@@ -45,7 +45,7 @@ and every extra pool with whether it is connected, since when, and the plugin ty
    the name is 1 to 100 characters. The id is what the pool presents when it connects.
 2. The panel shows the pool's token once. Copy it before you close the dialog: nothing stores or lists it, and a
    lost token is replaced by [a new one](#the-token-and-its-rotation).
-3. Start the pool by one of the two roads the dialog shows.
+3. Start the pool by one of the roads the dialog shows: two Compose roads and the Helm values.
 
 A request the backend refuses (a repeated id, an id or name that does not fit, a pool that still holds types when you
 delete it) shows the backend's text inside the dialog, which stays open. The tab shows a managed feature read-only
@@ -59,7 +59,7 @@ pool's id and token:
 1. Put the line `REEVE_POOL_ID=<the id>` in `deploy/.env`.
 2. Put the token, alone, in the file `deploy/secrets/plugin-pool-token`. The overlay reads it as a Compose secret
    through `REEVE_POOL_TOKEN_FILE`, because Compose refuses an environment-sourced secret in a read-only service. Keep
-   the directory at mode 0700 and make the file readable by the image's user, as for the other files of
+   the directory at mode 0700 and the file at mode 0644, owned by the operator, as for the other files of
    `deploy/secrets/` ([deployment](deployment.md#supplying-secrets-from-files)).
 3. Start it from `deploy/` with the base file and the overlay:
 
@@ -67,11 +67,11 @@ pool's id and token:
    docker compose -f docker-compose.yml -f docker-compose.plugin-pool.yml up -d
    ```
 
-The overlay is written for one pool and is not combined with `docker-compose.multi.yml`, because a backend with
-several replicas refuses every extra pool at boot. A second pool beside the stack is a copy of the `plugin-pool`
-service with its own id, its own secret file and its own volume: do not follow the dialog for a second pool by editing
-the first pool's `REEVE_POOL_ID` and `deploy/secrets/plugin-pool-token`, which would give the first pool's container
-the second pool's identity.
+The overlay is written for one pool and is not combined with `docker-compose.multi.yml`, because a clustered backend
+refuses the overlay's egress proxy section and does not start (a boot failure, exit code 75). A second pool beside the
+stack is a copy of the `plugin-pool` service with its own id, its own secret file and its own volume: do not follow the
+dialog for a second pool by editing the first pool's `REEVE_POOL_ID` and `deploy/secrets/plugin-pool-token`, which
+would give the first pool's container the second pool's identity.
 
 What the overlay sets, and why:
 
@@ -105,7 +105,8 @@ dialog prefills with the origin the panel is published at.
   for the panel is also where a pool connects. A reverse proxy in front of it must pass WebSocket upgrades on
   `/ws/pools` and keep its read timeout above the session's heartbeats ([requirements](requirements.md#network)).
 - **The image is a placeholder.** Put the image and tag the backend runs there: the pool runs exactly that build.
-- **The token file** is readable by the pool's user, as above, and beside the Compose file.
+- **The token file** is kept as above, beside the Compose file. On another machine, keep it in a directory only the
+  operator can read, with the file at mode 0644.
 - **The settings are the overlay's.** The snippet carries the same entrypoint, init process, restart policy, stop
   timeout, read-only root, `tmpfs` and files volume, for the same reasons.
 
@@ -344,6 +345,6 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 
 [clustered]: running-multiple-replicas.md#extra-plugin-pools
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
-[proxy-limit]: ../architecture/security/known-limitations.md
+[proxy-limit]: ../architecture/security/known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds
 [ingress-path]: upgrading.md#the-ingress-sends-the-pool-gateway-to-the-backend
