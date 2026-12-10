@@ -269,6 +269,60 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
         await host.DisposeAsync();
     }
 
+    [Fact]
+    public async Task A_reload_on_the_owner_replaces_the_running_link_with_a_new_one()
+    {
+        var factory = HostServicesFactory();
+        var hostLogger = new RecordingLogger();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(gate, EnabledScopeFactory(), hostServicesFactory: factory, logger: hostLogger);
+        await host.StartAsync(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+        var before = host.LinkForTest;
+
+        await host.ReloadAsync(CancellationToken.None);
+
+        host.LinkForTest.Should().NotBeNull().And.NotBeSameAs(before);
+        await factory.Received(2).CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
+        hostLogger.At(LogLevel.Information).Should().HaveCount(3)
+            .And.Subject.ElementAt(1).Should().Be("Matter bridge integration stopped.");
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_reload_on_a_replica_that_lost_the_link_only_stops_it()
+    {
+        var factory = HostServicesFactory();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(gate, EnabledScopeFactory(), hostServicesFactory: factory);
+        await host.StartAsync(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+        gate.Owner = false;
+
+        await host.ReloadAsync(CancellationToken.None);
+
+        host.LinkRunning.Should().BeFalse();
+        await factory.Received(1).CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_reload_after_the_host_stopped_brings_no_link_up()
+    {
+        var factory = HostServicesFactory();
+        var gate = new CapturingLinkGate();
+        var host = NewHost(gate, EnabledScopeFactory(), hostServicesFactory: factory);
+        await host.StartAsync(CancellationToken.None);
+        await gate.OnEnter!(CancellationToken.None);
+        await host.StopAsync(CancellationToken.None);
+
+        await host.ReloadAsync(CancellationToken.None);
+
+        host.LinkRunning.Should().BeFalse();
+        await factory.Received(1).CreateAsync(Arg.Any<PluginHostServicesContext>(), Arg.Any<CancellationToken>());
+        await host.DisposeAsync();
+    }
+
     private static readonly Guid LifecycleIdentity = Guid.NewGuid();
 
     private sealed class CapturingLinkGate : IMatterBridgeLinkGate
@@ -277,7 +331,9 @@ public sealed class MatterBridgeIntegrationHostLifecycleTests
 
         public Func<CancellationToken, Task>? OnExit { get; private set; }
 
-        public bool IsOwner => true;
+        public bool Owner { get; set; } = true;
+
+        public bool IsOwner => Owner;
 
         public void EnsureOwner()
         {
