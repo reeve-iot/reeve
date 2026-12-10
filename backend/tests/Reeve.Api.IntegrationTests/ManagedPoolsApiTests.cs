@@ -80,7 +80,7 @@ public sealed class ManagedPoolsApiTests : IDisposable
         var declared = list!.Should().ContainSingle(pool => pool.Id == poolId).Subject;
         declared.Name.Should().Be("Declared pool");
         declared.ConnectsFromOutside.Should().BeTrue();
-        declared.Types.Select(type => type.PluginTypeId).Should().Equal(DeclaredType);
+        declared.Types!.Select(type => type.PluginTypeId).Should().Equal(DeclaredType);
     }
 
     [Fact]

@@ -14,8 +14,8 @@ internal sealed record PoolSessionRequest(
     TimeSpan Heartbeat,
     Func<PoolSessionEnd?, Task> CopiesGone,
     Func<PoolSessionStop, Task> Stop,
-    CancellationToken Close = default,
-    Action<PoolReplica>? Published = null);
+    Action<PoolReplica>? Published = null,
+    CancellationToken Close = default);
 
 internal sealed record PoolSessionStop(IPoolCaller Caller, Func<Task> CancelSession, Task<PoolSessionEnd> Run);
 

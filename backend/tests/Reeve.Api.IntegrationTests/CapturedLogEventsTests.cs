@@ -20,7 +20,10 @@ public sealed class CapturedLogEventsTests
         {
             log.LogWarning(Invalid, "garage");
             log.LogWarning(Invalid, "orchard");
-            log.LogInformation(Invalid, "garage");
+            if (log.IsEnabled(LogLevel.Information))
+            {
+                log.LogInformation(Invalid, "garage");
+            }
             log.LogWarning(AnotherPool, "garage", "orchard");
         });
 

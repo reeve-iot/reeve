@@ -554,7 +554,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         return probe;
     }
 
-    private Task ActivateLazySubscriberAsync(PooledScope scope) =>
+    private static Task ActivateLazySubscriberAsync(PooledScope scope) =>
         scope.CallAsync(
             AlertTargets.Activate,
             new AlertActivateRequest("PluginWithLazyDependency.LazyDependencyAlertSubscriber"),

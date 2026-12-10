@@ -255,7 +255,7 @@ jobs:
           fi
           docker run -d --name postgres-ci -p 127.0.0.1:5432:5432 \
             -e POSTGRES_USER -e POSTGRES_PASSWORD -e POSTGRES_DB \
-            timescale/timescaledb:2.32.2-pg18 postgres "${args[@]}"
+            timescale/timescaledb:2.32.3-pg18 postgres "${args[@]}"
           for _ in $(seq 1 90); do
             docker exec postgres-ci pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" >/dev/null 2>&1 && exit 0
             sleep 1

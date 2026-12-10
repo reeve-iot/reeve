@@ -19,7 +19,7 @@ def conflicts(config):
     for service_name, service in sorted(config.get("services", {}).items()):
         environment = service.get("environment") or {}
         if isinstance(environment, list):
-            environment = {key: value for key, value in (item.split("=", 1) for item in environment if "=" in item)}
+            environment = dict(item.split("=", 1) for item in environment if "=" in item)
         sources = {}
         for key, value in environment.items():
             normalized = key.casefold()

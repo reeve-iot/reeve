@@ -1,6 +1,6 @@
 services:
   timescaledb:
-    image: timescale/timescaledb:2.32.2-pg18
+    image: timescale/timescaledb:2.32.3-pg18
     container_name: ${E2E_STACK_PREFIX:-reeve-e2e}-timescaledb
     restart: "no"
     environment:

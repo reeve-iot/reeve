@@ -114,7 +114,7 @@ public sealed class MultiReplicaTotpTestFixture : IAsyncLifetime, Reeve.Api.Inte
             "-e", $"POSTGRES_USER={PostgresUser}",
             "-e", $"POSTGRES_PASSWORD={PostgresPassword}",
             "-p", $"{postgresPort}:5432",
-            "timescale/timescaledb:2.32.2-pg18");
+            "timescale/timescaledb:2.32.3-pg18");
 
         await WaitForAsync(
             async () =>

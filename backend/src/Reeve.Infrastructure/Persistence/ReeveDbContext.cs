@@ -33,6 +33,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
     private const string AutomationSchema = "automation";
     private const string ByteaColumnType = "bytea";
     private const string UpdatedUtcColumn = "updated_utc";
+    private const string CreatedAtUtcColumn = "created_at_utc";
     private const string IntegrationSchema = "integration";
     private const string LogicalDeviceIdColumn = "logical_device_id";
     private const string SeverityColumn = "severity";
@@ -375,7 +376,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             b.Property(x => x.NextAttemptAtUtc).HasColumnName("next_attempt_at_utc").HasDefaultValueSql("now()");
             b.Property(x => x.ClaimToken).HasColumnName("claim_token");
             b.Property(x => x.ClaimedUntilUtc).HasColumnName("claimed_until_utc");
-            b.Property(x => x.CreatedAtUtc).HasColumnName("created_at_utc").HasDefaultValueSql("now()");
+            b.Property(x => x.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).HasDefaultValueSql("now()");
             b.Property(x => x.CompletedAtUtc).HasColumnName("completed_at_utc");
             b.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(2000);
             b.HasIndex(x => new { x.AlertId, x.Occurrence, x.Severity, x.SinkInstanceId })
@@ -1173,7 +1174,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Id).HasColumnName("id").HasColumnType("text");
             builder.Property(entity => entity.Name).HasColumnName("name").HasColumnType("text").IsRequired();
             builder.Property(entity => entity.TokenHash).HasColumnName("token_hash").HasColumnType("text").IsRequired();
-            builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").HasColumnType("timestamp with time zone");
+            builder.Property(entity => entity.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).HasColumnType("timestamp with time zone");
         });
 
         modelBuilder.Entity<PluginPoolAssignment>(builder =>
@@ -1472,7 +1473,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Enabled).HasColumnName("enabled").IsRequired();
             builder.Property(entity => entity.Note).HasColumnName("note").HasMaxLength(1000);
             builder.Property(entity => entity.CreatedByUserId).HasColumnName("created_by_user_id");
-            builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            builder.Property(entity => entity.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).IsRequired();
             builder.Property(entity => entity.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
             builder.HasIndex(entity => new { entity.Kind, entity.Pattern })
                 .IsUnique()
@@ -2179,7 +2180,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Version).HasColumnName("version");
             builder.Property(entity => entity.Sha).HasColumnName("sha").HasMaxLength(64).IsRequired();
             builder.Property(entity => entity.Document).HasColumnName("document").HasColumnType(JsonbColumnType).IsRequired();
-            builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            builder.Property(entity => entity.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).IsRequired();
             builder.Property(entity => entity.SupersededAtUtc).HasColumnName("superseded_at_utc").IsRequired(false);
             builder.HasIndex(entity => entity.SupersededAtUtc).HasDatabaseName("ix_applied_snapshot_versions_superseded_at_utc");
         });

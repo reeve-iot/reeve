@@ -207,7 +207,7 @@ describe('PluginPoolsPage', () => {
     await addPool('shed', 'Shed pool')
 
     const field = await screen.findByTestId('pool-token')
-    expect((field as HTMLInputElement).value === TOKEN).toBe(true)
+    expect((field as HTMLInputElement).value).toBe(TOKEN)
     expect(sent).toEqual({ id: 'shed', name: 'Shed pool' })
     const compose = screen.getByTestId('pool-compose-snippet').textContent ?? ''
     const helm = screen.getByTestId('pool-helm-snippet').textContent ?? ''
@@ -238,9 +238,9 @@ describe('PluginPoolsPage', () => {
     expect(helm.includes('- id: "shed"')).toBe(true)
     const dialogText = document.body.textContent ?? ''
     expect(dialogText.split('the directory at mode 0700 and the file at mode 0644').length - 1).toBe(1)
-    expect(dialogText.includes('1654')).toBe(false)
+    expect(dialogText).not.toContain('1654')
     expect(overlayEnv.includes('REEVE_POOL_ID=shed')).toBe(true)
-    expect(overlayEnv === 'REEVE_POOL_ID=shed\n').toBe(true)
+    expect(overlayEnv).toBe('REEVE_POOL_ID=shed\n')
     expect(screen.getByText(/docker-compose\.plugin-pool\.yml/)).toBeInTheDocument()
     expect(screen.getByText(/on another machine of the site/i)).toBeInTheDocument()
     expect(document.body.textContent?.includes('http://backend:8080')).toBe(false)
@@ -353,7 +353,7 @@ describe('PluginPoolsPage', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: /create new token/i }))
 
     const field = await screen.findByTestId('pool-token')
-    expect((field as HTMLInputElement).value === NEW_TOKEN).toBe(true)
+    expect((field as HTMLInputElement).value).toBe(NEW_TOKEN)
     expect(rotations).toBe(1)
     expect(screen.getByTestId('pool-compose-snippet').textContent?.includes('REEVE_POOL_ID: "garage"')).toBe(true)
 

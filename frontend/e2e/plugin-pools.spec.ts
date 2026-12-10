@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { ADMIN_PASSWORD } from './support/env'
 import { newApiContext } from './support/api'
 import { removeLabelledPoolContainers, startPoolContainer, stopPoolContainer } from './support/pool-container'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 import { resetDatabase } from './support/seed'
 import { loginThroughUi } from './support/ui'
 
@@ -24,7 +24,7 @@ test.use({ trace: 'off', screenshot: 'off', video: 'off' })
 
 test.describe('extra plugin pools', () => {
   test.describe.configure({ timeout: TEST_TIMEOUT_MS })
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the plugin pool E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run the plugin pool E2E tests.')
 
   let api: APIRequestContext
 

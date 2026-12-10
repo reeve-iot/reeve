@@ -318,7 +318,6 @@ internal sealed partial class ExternalPoolSessions(
                     TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds),
                     end => SessionEndedAsync(slot, end, ended),
                     stop => stop.CancelSession(),
-                    slot.Close.Token,
                     replica =>
                     {
                         lock (gate)
@@ -327,7 +326,8 @@ internal sealed partial class ExternalPoolSessions(
                         }
 
                         LogConnected(logger, slot.PoolId, slot.ReplicaId);
-                    }),
+                    },
+                    slot.Close.Token),
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -449,7 +449,11 @@ internal sealed partial class ExternalPoolSessions(
         }
         catch (Exception exception)
         {
-            LogShutdownFailed(logger, slot.PoolId, exception.GetType().Name, (exception as PoolCallException)?.Code ?? "none");
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var code = (exception as PoolCallException)?.Code ?? "none";
+                LogShutdownFailed(logger, slot.PoolId, exception.GetType().Name, code);
+            }
         }
     }
 
