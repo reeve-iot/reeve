@@ -282,6 +282,30 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
+    public async Task A_publish_of_the_default_pool_that_connects_before_the_boot_finished_starts_its_waiting_instances_when_the_boot_finishes()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        manager = NewManager(pooledTypes: Types());
+        var observed = new ObservedStarts(manager);
+        await RecoveryAsync(observed, launches: TestPoolLaunches.None());
+        await PublicationsSeenAsync(1);
+        await BootWaitersAsync(1);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("the publication of the default pool that connects waits for the boot");
+        observed.Answers.Should().BeEmpty();
+        _records.MarkBootFinished();
+        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        observed.Answers.Sum().Should().Be(1);
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        PoolOfRunning().Should().Be(PoolIds.Default);
+        rig.Calls.CountOf(LifecycleTargets.Create).Should().Be(1);
+        log.At(LogLevel.Information).Should().Equal("Pool default is published; starting its 1 waiting plugin instances.");
+    }
+
+    [Fact]
     public async Task A_default_pool_instance_whose_boot_pass_start_failed_is_started_by_the_first_sweep_not_at_the_boot_end()
     {
         InstallPoolFixture();
@@ -394,7 +418,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         InstallAndAssign();
         var look = new HoldingLook(rig.Replicas);
         manager = NewManager(pooledTypes: PooledFactories.TypesOver(
-            look, new PoolCalls(() => look), rig.Bindings, rig.Time,
+            look, new PoolCalls(() => look, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
         _records.MarkBootFinished();
         var observed = new ObservedStarts(manager);
@@ -472,7 +496,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
                 secondCall.TrySetResult();
                 return Task.FromResult(0);
             });
-        var recovery = new PoolPublishRecovery(replicas, starts, Substitute.For<IPoolAssignments>(), new SafeModeState(false, null), _records, log);
+        var recovery = new PoolPublishRecovery(replicas, starts, Substitute.For<IPoolAssignments>(), new SafeModeState(false, null), _records, TestPoolLaunches.Child(), log);
         services.Add(new Stopping(recovery));
         await recovery.StartAsync(CancellationToken.None);
 
@@ -511,10 +535,10 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         rig.Assignments.Assign(FixtureTypeId, SecondPool);
     }
 
-    private async Task<PoolPublishRecovery> RecoveryAsync(IWaitingInstanceStarts starts, bool safeMode = false)
+    private async Task<PoolPublishRecovery> RecoveryAsync(IWaitingInstanceStarts starts, bool safeMode = false, PoolLaunches? launches = null)
     {
         seen = new CountingPublications(rig.Publications);
-        var recovery = new PoolPublishRecovery(seen, starts, rig.Assignments, new SafeModeState(safeMode, safeMode ? "test" : null), _records, log);
+        var recovery = new PoolPublishRecovery(seen, starts, rig.Assignments, new SafeModeState(safeMode, safeMode ? "test" : null), _records, launches ?? TestPoolLaunches.Child(), log);
         services.Add(new Stopping(recovery));
         await recovery.StartAsync(CancellationToken.None);
         return recovery;
@@ -524,7 +548,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
 
     private PooledPluginTypes Types() =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
 
     private sealed class Stopping(Microsoft.Extensions.Hosting.BackgroundService service) : IAsyncDisposable

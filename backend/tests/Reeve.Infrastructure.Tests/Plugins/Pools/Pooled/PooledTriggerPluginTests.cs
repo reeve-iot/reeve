@@ -525,7 +525,7 @@ public sealed class PooledTriggerPluginTests
         await using var rig = await PooledTriggerRig.StartAsync();
         var second = rig.Scopes.AddPool(SecondPool);
         rig.Scopes.Assignments.Assign(SecondType, SecondPool);
-        rig.Scopes.Verification.FailWith(PooledCallFailures.PoolNotRunningForVerification(ScopeRig.TypeId, PoolIds.Default, "the pool process ended"));
+        rig.Scopes.Verification.FailWith(TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(ScopeRig.TypeId, PoolIds.Default, "the pool process ended"));
         using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(rig.NewPlugin(Guid.NewGuid()), rig));

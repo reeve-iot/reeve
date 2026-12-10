@@ -96,6 +96,7 @@
     <Compile Include="..\Shared\Pools\ProbeFile.cs" Link="Shared\Pools\ProbeFile.cs" />
     <Compile Include="..\Shared\Pools\PoolFixtureAssemblies.cs" Link="Shared\Pools\PoolFixtureAssemblies.cs" />
     <Compile Include="..\Shared\Pools\DeclaredManifests.cs" Link="Shared\Pools\DeclaredManifests.cs" />
+    <Compile Include="..\Shared\Pools\TestPoolLaunches.cs" Link="Shared\Pools\TestPoolLaunches.cs" />
     <Compile Include="..\Shared\Pools\InertTypeVerification.cs" Link="Shared\Pools\InertTypeVerification.cs" />
     <Compile Include="..\Shared\Pools\InertFileOffers.cs" Link="Shared\Pools\InertFileOffers.cs" />
     <Compile Include="..\Shared\Pools\InertPooledFactories.cs" Link="Shared\Pools\InertPooledFactories.cs" />

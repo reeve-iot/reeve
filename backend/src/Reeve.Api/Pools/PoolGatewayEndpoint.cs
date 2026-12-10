@@ -35,7 +35,7 @@ public static partial class PoolGatewayEndpoint
         }
 
         var poolId = context.Request.RouteValues["poolId"]?.ToString();
-        if (!PluginPool.HasShape(poolId) || !PoolIds.ConnectsFromOutside(poolId))
+        if (!PluginPool.HasShape(poolId) || !context.RequestServices.GetRequiredService<PoolLaunches>().Connects(poolId))
         {
             await RejectAsync(context, StatusCodes.Status404NotFound, "Unknown pool.");
             return;

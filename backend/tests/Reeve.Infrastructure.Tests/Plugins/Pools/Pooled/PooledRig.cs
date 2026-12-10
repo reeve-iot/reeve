@@ -73,7 +73,7 @@ internal sealed class PooledRig : IAsyncDisposable
     public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
 
     public PoolFileOffers Offers { get; } = new(
-        new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache()), NullLogger<PoolFileOffers>.Instance);
+        new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache()), TestPoolLaunches.Child(), NullLogger<PoolFileOffers>.Instance);
 
     public SessionPair Pair { get; }
 
@@ -111,7 +111,7 @@ internal sealed class PooledRig : IAsyncDisposable
     public PooledPluginFactory Factory { get; }
 
     public PooledPluginFactory FactoryOf(PluginTypeDescriptor descriptor, IPooledTypeVerification? verification = null) =>
-        PooledFactories.Of(descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000, assignments: Assignments, verification: verification ?? Verifications, offers: Offers);
+        PooledFactories.Of(descriptor, PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000, assignments: Assignments, verification: verification ?? Verifications, offers: Offers);
 
     public static async Task<PooledRig> StartAsync(PoolSessionOptions? sessionOptions = null, IPooledBindingCleanup? cleanup = null, Func<PooledRig, IEnumerable<IPoolHostEndpoints>>? hostSets = null)
     {
@@ -133,14 +133,14 @@ internal sealed class PooledRig : IAsyncDisposable
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
         var descriptor = new PluginTypeDescriber().Describe(assemblyPath, "pool-fixture-bare");
-        var bare = PooledFactories.Of(descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000, assignments: Assignments, verification: Verifications, offers: Offers);
+        var bare = PooledFactories.Of(descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, Handles, 10_000, assignments: Assignments, verification: Verifications, offers: Offers);
         return NewInstance(bare, Guid.NewGuid());
     }
 
     public RigInstance NewInstance(PooledCallBudgets budgets, params (string Key, string Value)[] config)
     {
         var assemblyPath = PoolFixtureAssemblies.PathOf("PluginForPool");
-        var factory = PooledFactories.Of(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), budgets, Handles, 10_000, assignments: Assignments, verification: Verifications, offers: Offers);
+        var factory = PooledFactories.Of(Descriptor, assemblyPath, Replicas, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Bindings, Time, PooledEgressParts.WithoutGates, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), budgets, Handles, 10_000, assignments: Assignments, verification: Verifications, offers: Offers);
         return NewInstance(factory, Guid.NewGuid(), config);
     }
 

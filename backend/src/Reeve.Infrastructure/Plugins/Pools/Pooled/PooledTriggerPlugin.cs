@@ -38,7 +38,7 @@ internal sealed class PooledTriggerPlugin(
         if (services.Replicas.TryGetLocal(poolId) is null)
         {
             services.Arms.AwaitReplica(poolId);
-            throw PooledCallFailures.PoolNotRunning(poolId);
+            throw services.Failures.PoolNotRunning(poolId);
         }
 
         var triggerId = TriggerIdOf(config);
@@ -58,7 +58,7 @@ internal sealed class PooledTriggerPlugin(
         catch (PooledPluginCallException exception) when (PooledCallFailures.MetNoPoolAtOpen(exception))
         {
             AwaitReplica();
-            throw PooledCallFailures.PoolNotRunning(poolId);
+            throw services.Failures.PoolNotRunning(poolId);
         }
 
         scope = opened;
@@ -67,7 +67,7 @@ internal sealed class PooledTriggerPlugin(
         {
             AwaitReplica();
             ObserveDisposal();
-            throw PooledCallFailures.PoolNotRunning(opened.PoolId);
+            throw services.Failures.PoolNotRunning(opened.PoolId);
         }
 
         lock (gate)

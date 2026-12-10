@@ -53,7 +53,7 @@ internal sealed class ScopeRig : IAsyncDisposable
     private readonly IPoolHostEndpoints[] endpoints;
     private readonly List<ExtraPool> extras = [];
 
-    private ScopeRig(PooledEgressParts parts, Action<PoolSession>? extraTargets, int cacheMaxEntries)
+    private ScopeRig(PooledEgressParts parts, Action<PoolSession>? extraTargets, int cacheMaxEntries, DefaultPoolLaunch launch)
     {
         this.extraTargets = extraTargets;
         Parts = parts;
@@ -64,7 +64,8 @@ internal sealed class ScopeRig : IAsyncDisposable
         SupervisorRig? supervisor = null;
         replicas = new ObservedReplicas(() => supervisor!.Replicas, target => CallFault?.Invoke(target));
         ScopeWaits = new CountingReplicas(replicas);
-        var calls = new PoolCalls(() => replicas);
+        var launches = TestPoolLaunches.Of(launch);
+        var calls = new PoolCalls(() => replicas, launches);
         var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, Lifetime);
         var hostEndpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
         ReplicaWaits = new CountingReplicas(replicas);
@@ -79,7 +80,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             new TriggerHostEndpoints(hostEndpoints, Arms),
         ];
         supervisor = Supervisor = new SupervisorRig(options => options.HeartbeatSeconds = SessionHeartbeatSeconds, endpoints);
-        Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
+        Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, launches, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
     }
 
     public SupervisorRig Supervisor { get; }
@@ -160,7 +161,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static PooledScopes IdleScopes(IPoolReplicas replicas) =>
         new(
-            InertTypeVerification.Instance, PooledFactories.Hashes, InertFileOffers.Instance, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas), new PooledBindings(),
+            InertTypeVerification.Instance, PooledFactories.Hashes, InertFileOffers.Instance, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(),
             PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), NullLogger<PooledScopes>.Instance);
 
     public ExtraPool AddPool(string poolId)
@@ -174,9 +175,15 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets) => await StartAsync(extraTargets, new PluginsOptions().CacheMaxEntries);
 
-    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries)
+    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries) =>
+        await StartAsync(extraTargets, cacheMaxEntries, DefaultPoolLaunch.Child);
+
+    public static async Task<ScopeRig> StartAsync(DefaultPoolLaunch launch) =>
+        await StartAsync(null, new PluginsOptions().CacheMaxEntries, launch);
+
+    private static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries, DefaultPoolLaunch launch)
     {
-        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), extraTargets, cacheMaxEntries);
+        var rig = new ScopeRig(await PooledEgressParts.StartAsync(), extraTargets, cacheMaxEntries, launch);
         await rig.Supervisor.StartAsync();
         await rig.PublishAsync(1);
         return rig;

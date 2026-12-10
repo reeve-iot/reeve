@@ -25,7 +25,7 @@ internal static class InertTriggerServices
             new AutomationTriggerReloader(),
             new FakeHostLifetime(),
             NullLogger<PooledTriggerArms>.Instance);
-        return new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, new FixedPoolAssignments(), arms, NullLoggerFactory.Instance);
+        return new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, new FixedPoolAssignments(), arms, NullLoggerFactory.Instance, new PoolFailures(TestPoolLaunches.Child()));
     }
 }
 
@@ -57,7 +57,7 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
 
     public Func<string?, IReadOnlyDictionary<string, object?>?, CancellationToken, Task>? OnFire { get; set; }
 
-    public PooledTriggerServices Services => new(Scopes.Scopes, Scopes.Bindings, Scopes.Replicas, Scopes.Assignments, Scopes.Arms, Scopes.Loggers);
+    public PooledTriggerServices Services => new(Scopes.Scopes, Scopes.Bindings, Scopes.Replicas, Scopes.Assignments, Scopes.Arms, Scopes.Loggers, TestPoolLaunches.ChildFailures());
 
     public PooledPartsOwner Owner { get; private set; } = null!;
 

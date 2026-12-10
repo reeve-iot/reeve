@@ -862,6 +862,23 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task An_open_for_the_default_pool_that_connects_and_is_not_connected_fails_at_once_naming_the_pool_and_creates_no_timer()
+    {
+        await using var rig = await ScopeRig.StartAsync(DefaultPoolLaunch.None);
+        await rig.LoseReplicaAsync();
+        var timersBefore = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None).WaitAsync(HangGuard));
+
+        failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Message.Should().Contain($"'{PoolIds.Default}'").And.Contain("not connected");
+        PooledCallFailures.MetNoPool(failure).Should().BeTrue();
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
+        rig.ScopeWaits.Waits.Should().Be(0);
+        rig.Opened.Count.Should().Be(0);
+    }
+
+    [Fact]
     public async Task An_open_for_a_pool_that_connects_from_outside_runs_in_it_once_it_is_published()
     {
         await using var rig = await ScopeRig.StartAsync();

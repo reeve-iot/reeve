@@ -20,7 +20,7 @@ internal static class InertPooledFactories
             InertFileOffers.Instance,
             replicas,
             new FixedPoolAssignments(),
-            new PoolCalls(() => replicas),
+            new PoolCalls(() => replicas, TestPoolLaunches.Child()),
             new PooledBindings(),
             TimeProvider.System,
             null!,

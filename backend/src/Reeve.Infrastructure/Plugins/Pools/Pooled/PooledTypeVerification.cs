@@ -180,7 +180,7 @@ internal sealed class PooledTypeVerification(
     {
         if (replica.Lost.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, PooledCallFailures.PoolEndedReason(replica.PoolId));
+            throw calls.Failures.PoolNotRunningForVerification(source.PluginTypeId, replica.PoolId, calls.Failures.PoolEndedReason(replica.PoolId));
         }
 
         PoolFileOffer offer;
@@ -190,7 +190,7 @@ internal sealed class PooledTypeVerification(
         }
         catch (OperationCanceledException) when (replica.Lost.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId);
+            throw calls.Failures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId);
         }
 
         using var budget = new CancellationTokenSource(DescribeBudget, timeProvider);
@@ -208,21 +208,21 @@ internal sealed class PooledTypeVerification(
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
-            throw PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId);
+            throw calls.Failures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId);
         }
         catch (PoolCallException exception) when (exception.Code == PoolCallCodes.DeadlineExceeded)
         {
-            throw PooledCallFailures.DescribeOverran(source.PluginTypeId, replica.PoolId, DescribeBudget);
+            throw calls.Failures.DescribeOverran(source.PluginTypeId, replica.PoolId, DescribeBudget);
         }
         catch (OperationCanceledException) when (budget.IsCancellationRequested || replica.Lost.IsCancellationRequested)
         {
             throw replica.Lost.IsCancellationRequested
-                ? PooledCallFailures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId)
-                : PooledCallFailures.DescribeOverran(source.PluginTypeId, replica.PoolId, DescribeBudget);
+                ? calls.Failures.PoolEndedDuringVerification(source.PluginTypeId, replica.PoolId)
+                : calls.Failures.DescribeOverran(source.PluginTypeId, replica.PoolId, DescribeBudget);
         }
         catch (PoolCallException exception)
         {
-            throw PooledCallFailures.Map(exception, replica.PoolId);
+            throw calls.Failures.Map(exception, replica.PoolId);
         }
     }
 
@@ -321,10 +321,10 @@ internal sealed class PooledTypeVerification(
         return false;
     }
 
-    private static PooledPluginCallException Failure(PooledTypeRefusal refusal, bool kept) =>
+    private PooledPluginCallException Failure(PooledTypeRefusal refusal, bool kept) =>
         PooledCallFailures.Verification(
             refusal.Code,
-            kept && PoolIds.ConnectsFromOutside(refusal.PoolId) ? $"{refusal.Problem} {KeptUntil}" : refusal.Problem);
+            kept && calls.Launches.Connects(refusal.PoolId) ? $"{refusal.Problem} {KeptUntil}" : refusal.Problem);
 
     private static string KeyPrefix(string pluginTypeId) => pluginTypeId.ToLowerInvariant() + "\n";
 

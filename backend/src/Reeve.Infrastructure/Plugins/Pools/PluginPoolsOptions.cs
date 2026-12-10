@@ -24,9 +24,17 @@ public sealed class PoolEgressProxyOptions
     public bool IsSet => ListenAddress is not null || Port is not null || AdvertisedHost is not null;
 }
 
+public enum DefaultPoolLaunch
+{
+    Child,
+    None,
+}
+
 public sealed class DefaultPoolOptions
 {
     internal const string HostFileName = "Reeve.PluginHost.dll";
+
+    public DefaultPoolLaunch Launch { get; set; } = DefaultPoolLaunch.Child;
 
     public string? HostPath { get; set; }
 

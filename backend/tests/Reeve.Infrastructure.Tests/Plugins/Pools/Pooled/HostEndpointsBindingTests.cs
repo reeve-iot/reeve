@@ -352,7 +352,7 @@ public sealed class HostEndpointsBindingTests
             replicas.Find(replicaId).Returns(replica);
             Handles = new PooledHandles(clock, NullLogger<PooledHandles>.Instance);
             Bindings = new PooledBindings(extraCleanup is null ? [Handles, new OAuthRefreshContextCleanup()] : [extraCleanup, Handles, new OAuthRefreshContextCleanup()], NullLogger<PooledBindings>.Instance);
-            var calls = new PoolCalls(() => replicas);
+            var calls = new PoolCalls(() => replicas, TestPoolLaunches.Child());
             Leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), clock, NullLogger<PooledLeases>.Instance, lifetime);
             var endpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
             new LeaseHostEndpoints(endpoints, Leases).Register(pair.A, replicaId);

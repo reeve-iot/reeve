@@ -303,7 +303,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var scopes = new ServiceCollection().AddSingleton(audit).BuildServiceProvider();
         var published = new PublishedReplicasOf();
         var verification = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => published), InertFileOffers.Instance, () => rig.Records, scopes.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
+            TimeProvider.System, new PoolCalls(() => published, TestPoolLaunches.Child()), InertFileOffers.Instance, () => rig.Records, scopes.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
         var native = rig.NativeRegistrar(rig.Registrar(), verification);
         await (await native.RegisterFromDirectoryAsync(directory, Target, CancellationToken.None)).AfterInstanceCallsAsync([], RegistryCommits.Immediate);
         var installed = ((PooledWorkflowBlockFactory)rig.Blocks.Find(Counting)!).Owner;

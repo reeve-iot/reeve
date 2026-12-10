@@ -499,7 +499,7 @@ public sealed class PooledPluginFlowsTests
     public async Task A_submit_whose_verification_met_no_pool_fails_with_the_verification_failure_for_the_default_pool()
     {
         await using var rig = await FlowRig.StartAsync();
-        rig.Scope.Verification.FailWith(PooledCallFailures.PoolNotRunningForVerification(TypeId, PoolIds.Default, "the pool process ended"));
+        rig.Scope.Verification.FailWith(TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(TypeId, PoolIds.Default, "the pool process ended"));
 
         var submit = rig.ConfigSubmitAsync(ConfigContext());
 
@@ -951,7 +951,7 @@ public sealed class PooledPluginFlowsTests
             Instances = Substitute.For<IPluginInstanceManager>();
             Registry = PooledFactories.EmptyRegistry(scope.Time);
             var replicas = Substitute.For<IPoolReplicas>();
-            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), scope.Time, assignments: scope.Assignments)
+            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(), scope.Time, assignments: scope.Assignments)
                 .Create(TypeId, "1.0.0", Path, PooledFactories.MinimalDeclaration);
             Registry.TryRegister(Type, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
             Pooled = new PooledPluginFlows(scope.Scopes, Instances, Registry, scope.Time, NullLogger<PooledPluginFlows>.Instance);
@@ -1001,7 +1001,7 @@ public sealed class PooledPluginFlowsTests
                 PoolHostFakes.Create().Host,
                 replicas,
                 new FixedPoolAssignments(),
-                new PoolCalls(() => replicas),
+                new PoolCalls(() => replicas, TestPoolLaunches.Child()),
                 new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,
@@ -1083,7 +1083,7 @@ public sealed class PooledPluginFlowsTests
                 PoolHostFakes.Create().Host,
                 replicas,
                 new FixedPoolAssignments(),
-                new PoolCalls(() => replicas),
+                new PoolCalls(() => replicas, TestPoolLaunches.Child()),
                 new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,

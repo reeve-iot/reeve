@@ -74,7 +74,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         stateView.TryGet().Returns((PluginTypeState?)null);
         verification.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(Task.CompletedTask);
         var pooled = PooledFactories
-            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: verification)
+            .FactoriesOver(directory, new PoolCalls(() => directory, TestPoolLaunches.Child()), new PooledBindings(), TimeProvider.System, verification: verification)
             .Create(TypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
         registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
@@ -385,7 +385,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     {
         var edge = PublishPool("edge");
         verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(PooledCallFailures.PoolNotRunningForVerification(TypeId, "edge", "the pool process ended")));
+            .Returns(Task.FromException(TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(TypeId, "edge", "the pool process ended")));
 
         var act = () => AssignAsync("edge");
 
@@ -399,7 +399,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     {
         var edge = PublishPool("edge");
         verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(PooledCallFailures.DescribeOverran(TypeId, "edge", PooledTypeVerification.DescribeBudget)));
+            .Returns(Task.FromException(TestPoolLaunches.ChildFailures().DescribeOverran(TypeId, "edge", PooledTypeVerification.DescribeBudget)));
 
         var act = () => AssignAsync("edge");
 
@@ -426,7 +426,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     {
         var edge = PublishPool("edge");
         verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(PooledCallFailures.PoolNotRunningForVerification(TypeId, "edge", "the pool process ended")));
+            .Returns(Task.FromException(TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(TypeId, "edge", "the pool process ended")));
 
         var act = () => AssignAsync("edge");
 
@@ -508,7 +508,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child());
 
         var act = () => AssignAsync(poolId, service);
 
@@ -710,7 +710,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child());
 
         var act = () => AssignAsync(poolId, service);
 
@@ -937,6 +937,19 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task List_answers_the_default_pool_that_connects_as_a_pool_that_connects_from_outside()
+    {
+        var home = PublishPool(PoolIds.Default);
+
+        var list = await Sut(launches: TestPoolLaunches.None()).ListAsync(actor).WaitAsync(HangGuard);
+
+        list.Select(view => view.Id).Should().Equal(PoolIds.Default, "edge");
+        list[0].Should().Match<PluginPoolView>(view =>
+            view.Name == "Default" && view.ConnectsFromOutside && view.Connected && view.ReplicaId == home.ReplicaId.Value);
+        list[1].ConnectsFromOutside.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task The_list_answers_the_types_of_each_pool_with_the_default_pool_holding_the_rest()
     {
         const string SecondTypeId = "acme-second";
@@ -1076,7 +1089,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private PluginRegistry RegistryWith(string pooledTypeId)
     {
         var second = PooledFactories
-            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: verification)
+            .FactoriesOver(directory, new PoolCalls(() => directory, TestPoolLaunches.Child()), new PooledBindings(), TimeProvider.System, verification: verification)
             .Create(pooledTypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
         return new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
@@ -1106,7 +1119,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child());
 
         await ((Func<Task>)(() => service.CreateAsync(actor, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -1267,7 +1280,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private PluginPoolService EgressService(PooledEgressParts parts)
     {
         var factories = PooledFactories.FactoriesOver(
-            directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: verification, egress: parts.Access);
+            directory, new PoolCalls(() => directory, TestPoolLaunches.Child()), new PooledBindings(), TimeProvider.System, verification: verification, egress: parts.Access);
         var types = new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase)
         {
             [EgressTypeId] = factories.Create(EgressTypeId, "1.0.0", assemblyPath, EgressDeclaration),
@@ -1291,8 +1304,8 @@ public sealed class PluginPoolServiceTests : IDisposable
             [TypeId] = new(TypeId, null, version, null, null),
         }.ToFrozenDictionary()));
 
-    private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null) =>
-        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig);
+    private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, PoolLaunches? launches = null) =>
+        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, launches ?? TestPoolLaunches.Child());
 
     private (PluginPoolService Service, IPoolCaller Caller) ServiceOverARefusingEdgePool()
     {
@@ -1308,10 +1321,10 @@ public sealed class PluginPoolServiceTests : IDisposable
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromException<PluginTypeDescriptor>(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly exports no such type.")));
         var real = new PooledTypeVerification(
-            time, new PoolCalls(() => directory), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            time, new PoolCalls(() => directory, TestPoolLaunches.Child()), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
             auditServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
         var pooled = PooledFactories
-            .FactoriesOver(directory, new PoolCalls(() => directory), new PooledBindings(), TimeProvider.System, verification: real)
+            .FactoriesOver(directory, new PoolCalls(() => directory, TestPoolLaunches.Child()), new PooledBindings(), TimeProvider.System, verification: real)
             .Create(TypeId, "1.0.0", assemblyPath, PooledFactories.MinimalDeclaration);
         var realRegistry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [TypeId] = pooled },

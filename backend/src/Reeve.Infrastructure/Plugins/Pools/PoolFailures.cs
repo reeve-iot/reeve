@@ -1,0 +1,64 @@
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+namespace Reeve.Infrastructure.Plugins.Pools;
+
+public sealed class PoolFailures(PoolLaunches launches)
+{
+    public Exception Map(PoolCallException exception, string poolId) => exception.Code switch
+    {
+        PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
+        PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
+        PoolCallCodes.SessionEnded => PoolNotRunning(poolId),
+        _ => new PooledPluginCallException(exception.Code, exception.Message, exception.Data),
+    };
+
+    public PooledPluginCallException PoolNotRunningForOpen(string poolId) =>
+        new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId));
+
+    public PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string poolId, string reason) =>
+        PooledPluginCallException.OfVerification(
+            PluginCallCodes.PoolNotRunning,
+            $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is {Absent(poolId)}: {reason}.",
+            launches.Connects(poolId) ? poolId : null);
+
+    public string PoolNotRunningHealth(string poolId, PoolPresence presence)
+    {
+        if (!launches.Connects(poolId))
+        {
+            return $"The pool '{poolId}' that runs this plugin is not running.";
+        }
+
+        return presence.EverPublished
+            ? $"{PooledCallFailures.NotConnected(poolId)} Its last session ended at {presence.Since:u}."
+            : $"{PooledCallFailures.NotConnected(poolId)} It has not connected since the backend started.";
+    }
+
+    public string PoolNotRunningText(string poolId) =>
+        launches.Connects(poolId) ? PooledCallFailures.NotConnected(poolId) : PooledPlugin.PoolNotRunningMessage;
+
+    public string PoolEndedReason(string poolId) =>
+        launches.Connects(poolId) ? "its session ended" : "the pool process ended";
+
+    public PooledPluginCallException DescribeOverran(string pluginTypeId, string poolId, TimeSpan budget) =>
+        PooledCallFailures.Verification(
+            PoolCallCodes.DeadlineExceeded,
+            $"The plugin type '{pluginTypeId}' could not be verified: the pool '{poolId}' did not describe it within {budget.TotalSeconds:0} s.",
+            UnsettledOf(poolId));
+
+    public PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId, string poolId) =>
+        PooledCallFailures.Verification(
+            PoolCallCodes.SessionEnded,
+            $"The plugin type '{pluginTypeId}' could not be verified: the {PoolNoun(poolId)} '{poolId}' ended while the type was described or, before that, while its build was listed.",
+            UnsettledOf(poolId));
+
+    public PooledPluginCallException PoolNotRunning(string poolId) =>
+        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId)) { UnsettledPoolId = UnsettledOf(poolId) };
+
+    private string? UnsettledOf(string poolId) => launches.Connects(poolId) ? poolId : null;
+
+    private string PoolNoun(string poolId) => launches.Connects(poolId) ? "pool" : "pool process";
+
+    private string Absent(string poolId) => launches.Connects(poolId) ? "not connected" : "not running";
+}

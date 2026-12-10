@@ -142,7 +142,7 @@ public static class ManagedPools
         {
             problems.Add($"{at}:Id is not a pool id. {PluginPool.ShapeText}");
         }
-        else if (!PoolIds.ConnectsFromOutside(pool.Id))
+        else if (string.Equals(pool.Id, PluginPool.ReservedId, StringComparison.Ordinal))
         {
             problems.Add($"{at}:Id is the reserved id of the default pool, which has no declaration");
         }

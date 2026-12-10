@@ -684,13 +684,13 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
 
     private PooledPluginTypes Types(IPooledTypeVerification? verification = null, PoolEgressAccess? egress = null) =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification ?? rig.Verifications, offers: rig.Offers,
             egress: egress);
 
     private PooledTypeVerification RealVerification() =>
         new(
-            TimeProvider.System, new PoolCalls(() => rig.Replicas), rig.Offers, () => _records,
+            TimeProvider.System, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Offers, () => _records,
             new ServiceCollection().AddSingleton(_audit).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), verificationLog);
 
     private PluginPoolAssignmentConvergence Convergence()

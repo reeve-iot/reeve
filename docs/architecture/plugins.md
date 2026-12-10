@@ -1728,8 +1728,8 @@ the lifecycle calls and the health refresh included: a call after the replica wa
 session, and a stop of such an instance completes without a call. For a pool that connects from outside, every text
 that says a pool "is not running" says that the pool "is not connected" instead, and names the pool: "The pool '{id}'
 that runs this plugin is not connected." carries the same code `session_ended`; the text of the default pool stays
-"The pool process that ran this plugin is not running.". `PooledCallFailures` holds both texts and
-`PoolIds.ConnectsFromOutside` is the one place that tells the pools apart. A start whose binding fails closes the
+"The pool process that ran this plugin is not running.". `PoolFailures` holds both texts and `PoolLaunches.Connects`
+is the one place that tells the pools apart. A start whose binding fails closes the
 egress credentials it opened.
 
 A scope open for the default pool waits for its replica under the caller's token and has no bound of its own. For a pool
@@ -2033,7 +2033,7 @@ start go on, and a pool that has not come up within it fails the start with the 
 not wait: with no live replica of the pool it fails at once with the same code and the text "The plugin type '{type}'
 cannot start while the pool '{pool}' is not connected (pool_not_running).", because such a pool is away until its
 container has been started again and has dialled, which 20 s rarely cover, and a wait would hold the boot pass, the loss
-walk and the sweep behind it. `PooledPlugin.StartWaitsFor` is the one predicate that says whether a start waits. The
+walk and the sweep behind it. `PoolLaunches.Connects` is the one predicate that says whether a start waits. The
 start logs the pool it bound in ("started in pool {PoolId}"). A start that met no pool (`pool_not_running`, from the
 wait for the pool or from a verification that found its replica already lost) records no failure in the recovery's
 backoff: the instance is due at every sweep while the pool is away, each sweep costs one start (which waits up to
@@ -3527,7 +3527,7 @@ after ([the order at a backend stop](#the-order-at-a-backend-stop)).
 A pool other than `default` is a pool process that an operator runs, in a container of its own, and that connects to the
 backend with a token ([the operator's guide](../operations/plugin-pools.md)). The backend neither launches, supervises
 nor kills it. Whether a pool is launched by the backend or connects from outside is asked of
-`PoolIds.ConnectsFromOutside`, and of nothing else. What the sections above say of a session, its calls, its instances,
+`PoolLaunches.Connects`, and of nothing else. What the sections above say of a session, its calls, its instances,
 the verification of a type and the assignment holds for both kinds of pool; this section says what differs, from the
 route to the order of a stop. The session is the same hello, acknowledgement and frames, over a WebSocket instead of two
 pipes, and runs through `PoolSessionHost`.

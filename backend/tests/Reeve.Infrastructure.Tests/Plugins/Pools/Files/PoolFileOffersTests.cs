@@ -39,6 +39,23 @@ public sealed class PoolFileOffersTests
     }
 
     [Fact]
+    public async Task The_default_pool_that_connects_is_told_the_entry_within_the_build_and_the_digest()
+    {
+        await using var rig = new FilesRig(launches: TestPoolLaunches.None());
+        rig.Write("Acme.dll", "entry");
+        rig.Write("lib/Dep.dll", "dependency");
+        var replica = FilesRig.ReplicaOf(PoolIds.Default);
+        await rig.ConnectAsync(replica);
+
+        var offer = await rig.Offers.ForAsync(replica, FilesRig.TypeId, rig.EntryPath, CancellationToken.None);
+
+        var list = await rig.Lists.OfAsync(rig.EntryPath, CancellationToken.None);
+        offer.AssemblyPath.Should().Be("Acme.dll");
+        offer.FilesDigest.Should().Be(list.Digest).And.MatchRegex("^[0-9a-f]{64}$");
+        rig.Offers.Find(replica.ReplicaId, FilesRig.TypeId, list.Digest).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task A_changed_build_is_offered_under_a_new_digest()
     {
         await using var rig = new FilesRig();
@@ -63,7 +80,7 @@ public sealed class PoolFileOffersTests
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var rig = new FilesRig();
         var lists = new GatedLists(rig.Lists, started, gate.Task);
-        var offers = new PoolFileOffers(lists, Microsoft.Extensions.Logging.Abstractions.NullLogger<PoolFileOffers>.Instance);
+        var offers = new PoolFileOffers(lists, TestPoolLaunches.Child(), Microsoft.Extensions.Logging.Abstractions.NullLogger<PoolFileOffers>.Instance);
         var endpoints = new PluginFilesHostEndpoints(offers, Microsoft.Extensions.Logging.Abstractions.NullLogger<PluginFilesHostEndpoints>.Instance);
         rig.Write("Acme.dll", "entry");
         var replica = FilesRig.ReplicaOf(FilesRig.ExtraPool);

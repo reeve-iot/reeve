@@ -22,7 +22,7 @@ internal static class InertPartsRegistrar
         var reloader = new AutomationTriggerReloader();
         var arms = new PooledTriggerArms(() => replicas, reloader, lifetime, NullLogger<PooledTriggerArms>.Instance);
         var assignments = new FixedPoolAssignments();
-        var triggers = new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, assignments, arms, NullLoggerFactory.Instance);
+        var triggers = new PooledTriggerServices(Substitute.For<IPooledScopes>(), new PooledBindings(), replicas, assignments, arms, NullLoggerFactory.Instance, new PoolFailures(TestPoolLaunches.Child()));
         return new PooledPartsRegistrar(
             new NoInstalledAssemblies(), TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), reloader, ledger, records,
             new SafeModeState(false, null), triggers, assignments, slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);

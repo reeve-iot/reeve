@@ -17,7 +17,7 @@ public sealed class PoolCallsTests
     public async Task A_call_to_a_replica_that_is_not_published_fails_as_session_ended()
     {
         var replicas = new PublishedReplicas();
-        var calls = new PoolCalls(() => replicas);
+        var calls = new PoolCalls(() => replicas, TestPoolLaunches.Child());
 
         var call = () => CallAsync(calls, PoolReplicaId.New());
 
@@ -34,7 +34,7 @@ public sealed class PoolCallsTests
         {
             Interlocked.Increment(ref resolved);
             return replicas;
-        });
+        }, TestPoolLaunches.Child());
 
         resolved.Should().Be(0);
         var replica = replicas.Publish(new CountingCaller());
@@ -47,7 +47,7 @@ public sealed class PoolCallsTests
     public async Task A_call_reaches_the_replica_published_after_the_caller_was_built()
     {
         var replicas = new PublishedReplicas();
-        var calls = new PoolCalls(() => replicas);
+        var calls = new PoolCalls(() => replicas, TestPoolLaunches.Child());
         var caller = new CountingCaller();
         var replica = replicas.Publish(caller);
 
@@ -61,7 +61,7 @@ public sealed class PoolCallsTests
     public async Task A_call_to_a_replica_whose_process_was_lost_fails_as_session_ended()
     {
         var replicas = new PublishedReplicas();
-        var calls = new PoolCalls(() => replicas);
+        var calls = new PoolCalls(() => replicas, TestPoolLaunches.Child());
         var caller = new CountingCaller();
         var replica = replicas.Publish(caller);
         await replicas.LoseAsync();

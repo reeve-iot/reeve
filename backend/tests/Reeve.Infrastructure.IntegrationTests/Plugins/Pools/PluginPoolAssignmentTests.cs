@@ -173,7 +173,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     InertFileOffers.Instance,
                     owner.directory,
                     new FixedPoolAssignments(),
-                    new PoolCalls(() => owner.directory),
+                    new PoolCalls(() => owner.directory, TestPoolLaunches.Child()),
                     new PooledBindings(),
                     TimeProvider.System,
                     owner.Egress,
@@ -196,7 +196,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             return new PluginPoolService(
                 db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All,
                 owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
-                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>());
+                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child());
         }
     }
 }

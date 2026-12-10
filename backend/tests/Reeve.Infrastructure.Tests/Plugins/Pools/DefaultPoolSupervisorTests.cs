@@ -278,7 +278,7 @@ public sealed class DefaultPoolSupervisorTests
             new PoolCallOptions(),
             CancellationToken.None);
         await pool.WaitForParkedAsync(1).WaitAsync(HangGuard);
-        var calls = new PoolCalls(() => rig.Replicas);
+        var calls = new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child());
 
         process.ClosePoolSide();
         var failure = await call.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolCallException>();

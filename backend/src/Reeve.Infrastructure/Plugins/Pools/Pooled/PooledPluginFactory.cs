@@ -58,6 +58,8 @@ internal sealed class PooledPluginFactory(
 
     public bool SupportsConfigFlow => factory.SupportsConfigFlow;
 
+    internal PoolFailures Failures => calls.Failures;
+
     internal string AssignedPool => assignments.PoolOf(pluginTypeId);
 
     internal Task<bool> WouldRefuseForMissingProxyAddressAsync(string poolId, CancellationToken cancellationToken) =>
@@ -71,7 +73,7 @@ internal sealed class PooledPluginFactory(
 
     internal async Task VerifyAsync(CancellationToken cancellationToken) =>
         await PooledPlugin.VerifyTypeAsync(
-            replicas, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+            replicas, calls.Launches, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
 
     internal async Task VerifyInAsync(PoolReplica replica, CancellationToken cancellationToken) =>
         await PooledPlugin.VerifyTypeInAsync(
