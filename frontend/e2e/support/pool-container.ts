@@ -6,6 +6,7 @@ const POOL_HOST_ENTRYPOINT = 'dotnet'
 const POOL_HOST_ASSEMBLY = '/app/Reeve.PluginHost.dll'
 const BACKEND_PORT = 8080
 const TOKEN_VARIABLE = 'REEVE_POOL_TOKEN'
+const FILES_DIRECTORY = '/var/lib/reeve'
 const DOCKER_TIMEOUT_MS = 60_000
 
 function stackPrefix() {
@@ -43,6 +44,7 @@ export function startPoolContainer(poolId: string, token: string) {
       '--env', `REEVE_POOL_ID=${poolId}`,
       '--env', `REEVE_POOL_URL=http://${backendContainerName()}:${BACKEND_PORT}`,
       '--env', TOKEN_VARIABLE,
+      '--env', `REEVE_POOL_FILES_DIR=${FILES_DIRECTORY}`,
       '--entrypoint', POOL_HOST_ENTRYPOINT,
       process.env.E2E_BACKEND_IMAGE ?? 'reeve-e2e-backend:local',
       POOL_HOST_ASSEMBLY,

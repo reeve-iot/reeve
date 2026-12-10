@@ -199,6 +199,24 @@ public sealed class PoolPluginFilesTests
     }
 
     [Fact]
+    public async Task A_copy_that_cannot_be_written_to_the_directory_fails_with_the_text_of_the_directory_and_the_warning_carries_the_exception()
+    {
+        await using var fixture = await Fixture.StartAsync();
+        var content = RandomNumberGenerator.GetBytes(100);
+        fixture.Rig.Files.Offer(TypeId, Digest, ("lib", content), ("lib/dep.dll", content));
+
+        var failure = await FailureOf(() => fixture.Files.EnsureAsync(TypeId, Digest, CancellationToken.None));
+
+        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
+        failure.Message.Should().Contain("REEVE_POOL_FILES_DIR").And.Contain("free space").And.Contain("A restart of the pool empties");
+        failure.Message.Should().NotContain("could not be fetched").And.NotContain(fixture.Root.Root);
+        var warning = fixture.Lines().Should().ContainSingle(line => line.Level == LogLevel.Warning).Subject;
+        warning.Exception.Should().BeAssignableTo<IOException>();
+        warning.Message.Should().NotContain(fixture.Root.Root);
+        Directory.EnumerateFileSystemEntries(fixture.Directory.Path).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_file_that_differs_from_its_listed_hash_fails_the_fetch_and_nothing_is_loadable()
     {
         await using var fixture = await Fixture.StartAsync();
@@ -457,19 +475,6 @@ public sealed class PoolPluginFilesTests
 
         failure.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(PluginCallCodes.FilesUnavailable);
         failure!.Message.Should().NotContain("../plugin.dll");
-    }
-
-    [Fact]
-    public async Task A_pool_without_a_directory_fails_the_call()
-    {
-        await using var rig = await PoolRig.StartAsync();
-        await using var files = new PoolPluginFiles(null, rig.Caller, rig.HostTime, rig.Logs.CreateLogger<PoolPluginFiles>());
-
-        var failure = await FailureOf(() => files.EnsureAsync(TypeId, Digest, CancellationToken.None));
-
-        failure.Code.Should().Be(PluginCallCodes.FilesUnavailable);
-        failure.Message.Should().Contain("no directory");
-        rig.Files.ListCalls.Should().Be(0);
     }
 
     [Fact]

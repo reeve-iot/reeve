@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol.Session.Client;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 
 namespace Reeve.PluginHost;
@@ -64,20 +65,31 @@ internal sealed partial class ConnectedPoolHost
         var socket = new ClientWebSocket();
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.SetRequestHeader("Authorization", "Bearer " + settings.Token);
-        try
+        string? failure = null;
+        using (var deadline = new CancellationTokenSource(PoolHandshake.Timeout, timeProvider))
+        using (var dial = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token))
         {
-            await socket.ConnectAsync(route, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await socket.ConnectAsync(route, dial.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                socket.Dispose();
+                return new Attempt(PoolHostExitCodes.Ok, null);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException or WebSocketException or HttpRequestException or IOException or SocketException)
+            {
+                failure = deadline.IsCancellationRequested
+                    ? $"the backend did not answer the connection or the upgrade within {PoolHandshake.Timeout.TotalSeconds:0} s"
+                    : DescribeDialFailure(socket, exception);
+            }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        if (failure is not null)
         {
             socket.Dispose();
-            return new Attempt(PoolHostExitCodes.Ok, null);
-        }
-        catch (Exception exception) when (exception is WebSocketException or HttpRequestException or IOException or SocketException)
-        {
-            var reason = DescribeDialFailure(socket, exception);
-            socket.Dispose();
-            return new Attempt(null, reason);
+            return new Attempt(null, failure);
         }
 
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);

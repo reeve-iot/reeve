@@ -307,7 +307,7 @@ public sealed class BlockTypeEndpointsTests
         await rig.CloseScopeAsync(old);
 
         rig.Types.ContextCount.Should().Be(1);
-        CollectionOf(created[0]).Should().BeTrue("nothing the pool keeps for a block holds the retired context");
+        await Unloaded.WaitAsync(created[0], "the retired context of the block scope");
         (await rig.OutputsAsync(newer, Request("pool-fixture.counting")))["Factory"].GetInt64().Should().Be(1);
     }
 
@@ -316,17 +316,6 @@ public sealed class BlockTypeEndpointsTests
 
     private static string JsonOf(string text) => System.Text.Json.JsonSerializer.Serialize(text);
 
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static bool CollectionOf(WeakReference context)
-    {
-        for (var attempt = 0; attempt < 20 && context.IsAlive; attempt++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        return !context.IsAlive;
-    }
 }
 
 [Collection(Loading.PoolBlockMarksCollection.Name)]

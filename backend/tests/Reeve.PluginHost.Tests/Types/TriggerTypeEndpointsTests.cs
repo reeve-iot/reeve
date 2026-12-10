@@ -446,7 +446,7 @@ public sealed class TriggerTypeEndpointsTests
         await rig.CloseScopeAsync(old);
 
         rig.Types.ContextCount.Should().Be(1);
-        CollectionOf(created[0]).Should().BeTrue("nothing the pool keeps for a trigger holds the retired context");
+        await Unloaded.WaitAsync(created[0], "the retired context of the trigger scope");
     }
 
     private static string[] EndOf(ProbeFile probe) => [.. probe.Lines().Where(line => line is "stop" or "dispose")];
@@ -460,17 +460,6 @@ public sealed class TriggerTypeEndpointsTests
     private static IReadOnlyList<string> Warnings(PoolRig rig) =>
         rig.Recorded<LogBatch>().SelectMany(batch => batch.Entries).Where(entry => entry.Level == (int)LogLevel.Warning).Select(entry => entry.Message).ToList();
 
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static bool CollectionOf(WeakReference context)
-    {
-        for (var attempt = 0; attempt < 20 && context.IsAlive; attempt++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        return !context.IsAlive;
-    }
 }
 
 [Collection(PoolBlockMarksCollection.Name)]

@@ -221,24 +221,22 @@ public sealed class PooledAlertSubscriberTests
     }
 
     [Fact]
-    public async Task An_open_after_the_check_is_bounded_when_the_replica_is_lost_in_between()
+    public async Task An_open_after_the_check_fails_at_once_when_the_pool_that_connects_from_outside_is_lost_in_between()
     {
         await using var rig = await PooledAlertRig.StartAsync();
         var second = rig.Scopes.AddPool("second");
         await second.PublishAsync();
         rig.Scopes.Assignments.Assign(ScopeRig.TypeId, "second");
-        var releaseWait = rig.Scopes.ScopeWaits.HoldWaitsFor("second");
-        var subscriber = rig.NewSubscriber();
+        var seen = rig.Scopes.Replicas.TryGetLocal("second")!;
+        await second.LoseAsync();
+        var subscriber = rig.NewSubscriber(replicas: new StaleReplicas(rig.Scopes.Replicas, "second", seen));
+        var timersBefore = rig.Scopes.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
         await PublishAsync(subscriber, "between");
-        await rig.Scopes.ScopeWaits.WaitedAsync(1);
-        await second.LoseAsync();
-        releaseWait();
-        await rig.Scopes.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp);
-        rig.Scopes.Time.Advance(PooledPlugin.PoolComesUp);
         await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
 
         rig.Scopes.Opened.Should().BeEmpty();
+        rig.Scopes.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
         rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
             .Should().Contain("between").And.Contain("open").And.Contain(PluginCallCodes.PoolNotRunning);
         CodesOf(rig).Should().BeEmpty();

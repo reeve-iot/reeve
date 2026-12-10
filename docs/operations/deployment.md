@@ -188,8 +188,9 @@ secrets:
   git.
 - A file source drops one final line break. If a file is rendered after start, the host waits up to
   120 seconds for it (`REEVE_SECRET_FILE_TIMEOUT_SECONDS` changes the limit).
-- Never set both a value and its `_FILE` source. `scripts/compose-config-check.sh` renders every supported
-  file combination and refuses a service that has two sources for one secret.
+- Never set both a value and its `_FILE` source. `scripts/compose-config-check.sh` renders every supported file
+  combination and refuses a service that has two sources for one secret ([the
+  script](secrets.md#supported-compose-file-combinations)).
 - Keep the same files available to every backend in the multi-replica overlay.
 
 Key-ring wrapping with a key-encryption key (KEK) is opt-in. Add the secret to every backend service

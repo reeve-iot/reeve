@@ -465,8 +465,10 @@ where they are not (the list ends with it):
    passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A
    clustered host whose roster is read never reads this input: it shows the plugin's own report. The default pool,
    when it has not been published since the process started, counts as absent only after 20 seconds have passed since
-   the start; until then the report of the first three inputs stands. A pool that connects from outside and never
-   connected counts as absent at once, as does a pool that was published and lost.
+   the start; until then the report of the first three inputs stands. A pool that connects from outside and has not
+   connected since the backend started counts as absent only after the first-dial window after the backend's start
+   ([what "not connected" means](../operations/plugin-pools.md#what-not-connected-means)); a pool that was published
+   and lost counts as absent at once.
 
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every

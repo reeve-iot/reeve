@@ -19,6 +19,16 @@ public sealed class PoolIdShapeTests
         { "under_score", false },
         { "garage\n", false },
         { "default", true },
+        { "-", false },
+        { "a-", false },
+        { "-a", false },
+        { "-a-", false },
+        { "a-b-", false },
+        { "0", true },
+        { "0-a-0", true },
+        { "a--b", true },
+        { "a" + new string('-', 61) + "b", true },
+        { "a" + new string('-', 62), false },
     };
 
     [Theory]

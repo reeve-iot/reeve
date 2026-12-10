@@ -1,4 +1,5 @@
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
@@ -12,6 +13,7 @@ public static class PoolAssignmentRefusals
     public const string PoolNotAnsweringCode = "pool_not_answering";
     public const string VerificationRefusedCode = "verification_refused";
     public const string AssignmentChangedCode = "assignment_changed";
+    public const string PoolInGraceCode = "pool_in_grace";
     public const string EgressProxyNotConfiguredCode = PooledCallFailures.EgressProxyNotConfigured;
 
     public static PoolAssignmentRefusedException TypeNotOffered(string pluginTypeId, string installedVersion) =>
@@ -34,6 +36,9 @@ public static class PoolAssignmentRefusals
 
     public static PoolAssignmentRefusedException AssignmentChanged(string pluginTypeId, string poolId) =>
         new(AssignmentChangedCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': another request changed its assignment at the same moment. Nothing was changed by this request; read the assignment and try again.");
+
+    public static PoolAssignmentRefusedException PoolInGrace(string poolId) =>
+        new(PoolInGraceCode, $"The pool '{poolId}' lost its session; its instances are freed {ExternalPoolSessions.Grace.TotalSeconds:0} seconds after that. Try again then.");
 
     public static PoolAssignmentRefusedException EgressProxyNotConfigured(string pluginTypeId, string poolId) =>
         new(EgressProxyNotConfiguredCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': it uses network egress, the pool connects from outside, and no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy). Nothing was changed; set the section, restart the backend and try again.");

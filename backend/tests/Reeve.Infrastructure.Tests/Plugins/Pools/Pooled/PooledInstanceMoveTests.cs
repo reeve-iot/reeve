@@ -384,29 +384,133 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         _records.Occurrences.ForType(FixtureTypeId).Where(occurrence => occurrence.Key.Subject is FaultSubject.Instance).ToList();
 
     [Fact]
-    public async Task An_instance_whose_assigned_pool_has_no_replica_stops_meets_no_pool_counts_no_failure_logs_one_warning_for_the_move_and_is_started_there_by_the_recovery_sweep_once_the_pool_is_published()
+    public async Task An_instance_whose_assigned_pool_has_no_replica_keeps_running_where_it_is_across_three_walks_records_one_occurrence_and_moves_once_the_pool_is_published()
     {
         await StartRunningAsync();
         rig.Assignments.Assign(FixtureTypeId, "ghost");
         var waits = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
 
-        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+        var run = convergence.RunAsync(superseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay);
+        await convergenceTime.TimerWithDue(RetryDelay * 2).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay * 2);
+        await convergenceTime.TimerWithDue(RetryDelay * 4).WaitAsync(HangGuard);
 
         rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "neither the judgement nor the start waited for the pool");
+        manager!.IsInstanceRunning(_instanceId).Should().BeTrue("the old copy was not stopped for a target that is not connected");
+        PoolOfRunning().Should().Be(PoolIds.Default);
+        rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(0);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().Equal(_instanceId);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(1);
+        convergence.RefusalOf(_instanceId, "ghost").Should().Contain("the pool 'ghost'").And.Contain("not connected");
+        log.At(LogLevel.Warning).Should().Contain(line =>
+            line.Contains(FixtureTypeId) && line.Contains(_instanceId.ToString()) && line.Contains("'default'") && line.Contains("'ghost'")
+            && line.Contains("ended with a failure") && line.Contains("not connected"));
 
-        manager!.IsInstanceRunning(_instanceId).Should().BeFalse("the old copy was stopped and the start met no pool");
-        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost'");
-        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "a start that met no pool counts no failure towards the back-off");
-        log.At(LogLevel.Warning).Should().ContainSingle().Which
-            .Should().Contain(FixtureTypeId).And.Contain(_instanceId.ToString()).And.Contain("'default'").And.Contain("'ghost'");
         var ghost = await rig.AddPoolAsync("ghost");
-        _records.MarkBootFinished();
-        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(1);
-        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay * 4);
+        await run.WaitAsync(HangGuard);
 
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         PoolOfRunning().Should().Be("ghost");
         rig.Bindings.InstancesBoundTo(ghost.ReplicaId).Should().Equal(_instanceId);
+        rig.Bindings.InstancesBoundTo(rig.ReplicaId).Should().BeEmpty();
+        convergence.RefusalOf(_instanceId, "ghost").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_second_stretch_of_the_same_refusal_after_the_move_completed_records_its_own_occurrence()
+    {
+        await StartRunningAsync();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        using var firstSuperseded = new CancellationTokenSource();
+        var firstRun = Convergence().RunAsync(firstSuperseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay);
+        await convergenceTime.TimerWithDue(RetryDelay * 2).WaitAsync(HangGuard);
+        convergenceTime.Advance(RetryDelay * 2);
+        await convergenceTime.TimerWithDue(RetryDelay * 4).WaitAsync(HangGuard);
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(1);
+        var ghost = await rig.AddPoolAsync("ghost");
+        convergenceTime.Advance(RetryDelay * 4);
+        await firstRun.WaitAsync(HangGuard);
+        PoolOfRunning().Should().Be("ghost");
+        rig.Assignments.Assign(FixtureTypeId, PoolIds.Default);
+        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+        PoolOfRunning().Should().Be(PoolIds.Default);
+        await ghost.LoseAsync();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        using var secondSuperseded = new CancellationTokenSource();
+
+        var secondRun = Convergence().RunAsync(secondSuperseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+
+        manager!.IsInstanceRunning(_instanceId).Should().BeTrue();
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(2);
+        await secondSuperseded.CancelAsync();
+        await secondRun.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task Assigning_the_type_back_while_the_move_is_refused_ends_the_stretch_of_the_refusal()
+    {
+        await StartRunningAsync();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        var convergence = Convergence();
+        using var superseded = new CancellationTokenSource();
+        var run = convergence.RunAsync(superseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(1);
+        rig.Assignments.Assign(FixtureTypeId, PoolIds.Default);
+        convergenceTime.Advance(RetryDelay);
+        await run.WaitAsync(HangGuard);
+
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        using var secondSuperseded = new CancellationTokenSource();
+        var secondRun = convergence.RunAsync(secondSuperseded.Token);
+        await convergenceTime.TimerWithDue(RetryDelay).WaitAsync(HangGuard);
+
+        InstanceOccurrences().Should().ContainSingle().Which.Count.Should().Be(2);
+        await secondSuperseded.CancelAsync();
+        await secondRun.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task A_move_whose_target_session_ends_during_the_verification_keeps_the_old_copy_running_and_stops_nothing()
+    {
+        var second = await rig.AddPoolAsync(SecondPool);
+        await StartRunningAsync(RealVerification());
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        second.Calls.FailCalls(LifecycleTargets.Describe, new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
+        using var superseded = new CancellationTokenSource();
+
+        var run = Convergence().RunAsync(superseded.Token);
+        await Task.WhenAny(convergenceTime.TimerWithDue(RetryDelay), run).WaitAsync(HangGuard);
+
+        manager!.IsInstanceRunning(_instanceId).Should().BeTrue("the old copy was not stopped for a target whose session ended");
+        PoolOfRunning().Should().Be(PoolIds.Default);
+        rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(0);
+        second.Calls.CountOf(LifecycleTargets.Create).Should().Be(0);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
+        await superseded.CancelAsync();
+        await run.WaitAsync(HangGuard);
+    }
+
+    [Fact]
+    public async Task An_operators_reload_of_an_instance_whose_assigned_pool_has_no_replica_still_stops_the_old_copy_and_faults_with_the_pool_cause()
+    {
+        await StartRunningAsync();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+
+        await manager!.ReloadPluginInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse("an operator's reload keeps its road");
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PluginCallCodes.PoolNotRunning).And.Contain("the pool 'ghost'");
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "a start that met no pool counts no failure towards the back-off");
     }
 
     [Fact]

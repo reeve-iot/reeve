@@ -16,11 +16,6 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
 
     public async ValueTask<FetchedBuild> EnsureAsync(string pluginTypeId, string digest, CancellationToken cancellationToken)
     {
-        if (directory is null)
-        {
-            throw PoolFileFailures.NoDirectory();
-        }
-
         var key = $"{digest}/{pluginTypeId}";
         Task<FetchedBuild> fetch;
         lock (gate)
@@ -81,7 +76,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
         catch (Exception exception)
         {
             var failure = exception as PoolCallException ?? PoolFileFailures.FetchFailed(pluginTypeId, exception);
-            PoolFileLogs.Failed(logger, pluginTypeId, failure.Message);
+            PoolFileLogs.Failed(logger, failure.InnerException, pluginTypeId, failure.Message);
             Forget(key, self);
             if (ReferenceEquals(failure, exception))
             {
@@ -131,7 +126,7 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw PoolFileFailures.FetchFailed(pluginTypeId, exception);
+            throw PoolFileFailures.CopyNotWritten(pluginTypeId, exception);
         }
         finally
         {

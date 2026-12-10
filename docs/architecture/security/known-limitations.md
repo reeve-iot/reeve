@@ -24,8 +24,7 @@ prefer the sandboxed WASM lane for community code, and pin or trust signing keys
 trust](plugin-trust.md#the-two-lanes).
 
 A pool that connects from outside runs a plugin from its own copy of the build, which it fetches into
-`reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names, the temporary directory of its process
-when it is unset. Four limits follow
+`reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names. Four limits follow
 ([the pool's directory](../plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)):
 
 - The pool holds a copy of every build it has run until its process starts again, and it empties the directory only
@@ -34,9 +33,9 @@ when it is unset. Four limits follow
   one build per version the pool has run. Restart the pool to free the space and to remove the files of a type that must
   be gone.
 - One pool process uses one directory, and nothing locks it. A second process started on the same directory empties
-  it, and the first refuses its next load with a text that says to restart the pool. Containers do not share the
-  default directory; the case is two pool processes started by hand on one machine with one pool id, or one volume
-  mounted into two containers of one pool.
+  it, and the first refuses its next load with a text that says to restart the pool. Containers share a files
+  directory only through a volume; the case is two pool processes started by hand on one machine with one pool id, or
+  one volume mounted into two containers of one pool.
 - The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
   system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. Point
   `REEVE_POOL_FILES_DIR` at a directory that allows it.
@@ -102,8 +101,9 @@ binding can borrow another's egress and file certificate reports for it. For the
 a binding only from other local processes. For a pool that connects from outside, the password crosses the pools'
 network in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one binding and
 its allowlist, not the backend. Every destination host name and port and the whole request and answer of a plain-HTTP
-target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port. The Compose overlay's
-internal network and the chart's network policy are what keep the hop private. Every native type assigned to a pool
+target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port. When the URL is `http`,
+the session itself is unencrypted as well ([what crosses the
+network](../../operations/plugin-pools.md#run-it-on-another-machine-of-the-site)). Every native type assigned to a pool
 shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
 process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
@@ -116,14 +116,13 @@ credential is answered as wrong credentials, so a password of the default pool d
 Further consequences an operator should know:
 
 - The 128 handshakes that may be pending are one pool for every binding of a listener and are counted before
-  authentication. Any local process that holds 128 silent connections to the loopback listener delays the new
-  connections of every binding of the default pool until its connections time out (10 s each); established relays and
-  dials in progress are unaffected. The backend warns once per saturation and names the session when authenticated
-  connections hold the places. The network listener has the same limits and no limit on authentication attempts, since
-  a password is 32 random bytes: a peer without credentials on the pools' network can hold its 128 places and delay the
-  egress of the pools that connect from outside, and no more. The default pool's places are not affected.
-- The network listener is open to whoever can reach its port. The port is to be reachable from the pools' network only:
-  a network policy, a firewall rule or a Compose network that admits the pool containers and nothing else.
+  authentication. Any local process that holds 128 silent connections to the loopback listener has the new connections
+  of every binding of the default pool closed at once until its connections time out (10 s each); established relays and
+  dials in progress are unaffected. The network listener also counts the places per source address, and the refusing
+  Warning is throttled ([the limits](network-egress.md#limits), [the log](network-egress.md#what-the-log-holds)). The
+  network listener has no limit on authentication attempts, since a password is 32 random bytes. The default pool's
+  places are not affected.
+- The network listener is open to whoever can reach its port. Who can reach the port is the operator's network setting.
 - The network listener is not started in safe mode, and a clustered host refuses the section at start, so no listener
   is open in either case for a pool that cannot use it.
 - Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two

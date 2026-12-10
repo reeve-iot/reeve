@@ -6,7 +6,7 @@ namespace Reeve.PluginHost;
 public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId, string InHandle, string OutHandle)
 {
     internal const string DefaultPoolId = "default";
-    internal const string PoolIdShape = @"^[a-z0-9-]{1,63}\z";
+    internal const string PoolIdShape = @"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z";
 
     private const string PoolOption = "--pool";
     private const string ReplicaOption = "--replica";
@@ -18,6 +18,12 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
     public static bool TryParse(IReadOnlyList<string> args, [NotNullWhen(true)] out PoolHostArguments? arguments, [NotNullWhen(false)] out string? error)
     {
         arguments = null;
+        if (args.Count == 0)
+        {
+            error = $"Without arguments, {PoolConnectSettings.PoolIdVariable}, {PoolConnectSettings.UrlVariable}, {PoolConnectSettings.FilesDirectoryVariable} and a token ({PoolConnectSettings.TokenVariable} or {PoolConnectSettings.TokenFileVariable}) select the mode that connects to a backend. Set them to run this process as a pool that connects. The backend starts the other mode with the options {PoolOption}, {ReplicaOption}, {InOption} and {OutOption}.";
+            return false;
+        }
+
         var values = new Dictionary<string, string>();
         var seen = new HashSet<string>();
         string? unknown = null;

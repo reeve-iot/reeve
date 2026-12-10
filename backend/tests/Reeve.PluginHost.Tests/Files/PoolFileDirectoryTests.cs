@@ -126,14 +126,6 @@ public sealed class PoolFileDirectoryTests
     }
 
     [Fact]
-    public void Without_the_variable_the_directory_is_under_the_temporary_directory()
-    {
-        var directory = PoolFileDirectory.Resolve("garage", null);
-
-        directory.Path.Should().Be(Path.Combine(Path.GetFullPath(Path.GetTempPath()), "reeve-pool-files", "garage"));
-    }
-
-    [Fact]
     public void A_relative_value_is_a_configuration_error()
     {
         var variables = new Dictionary<string, string>

@@ -12,6 +12,7 @@ public sealed partial class PoolConnectSettingsTests
     private const string UrlVariable = "REEVE_POOL_URL";
     private const string TokenVariable = "REEVE_POOL_TOKEN";
     private const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
+    private const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
 
     private readonly string token = NewToken();
 
@@ -32,6 +33,18 @@ public sealed partial class PoolConnectSettingsTests
         read.Settings!.PoolId.Should().Be("garage");
         read.Settings.Url.Should().Be(new Uri("ws://backend.example:8080/base"));
         (read.Settings.Token == token).Should().BeTrue("the token is read unchanged");
+    }
+
+    [Fact]
+    public void A_files_directory_that_is_not_set_is_refused_by_the_name_of_the_variable_and_what_it_is_for()
+    {
+        var variables = Environment_(token: token);
+        variables.Remove(FilesDirectoryVariable);
+
+        var read = Read(variables);
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(FilesDirectoryVariable).And.Contain("plugin files").And.NotContain(token);
     }
 
     [Fact]
@@ -132,6 +145,9 @@ public sealed partial class PoolConnectSettingsTests
     [InlineData("under_score")]
     [InlineData("garage\n")]
     [InlineData("default")]
+    [InlineData("-")]
+    [InlineData("a-")]
+    [InlineData("-a")]
     public void A_pool_id_that_is_missing_has_no_shape_or_is_the_default_is_refused_by_the_name_of_its_variable(string? poolId)
     {
         var variables = Environment_(token: token);
@@ -226,6 +242,7 @@ public sealed partial class PoolConnectSettingsTests
         {
             [PoolIdVariable] = "garage",
             [UrlVariable] = "ws://backend.example:8080/base",
+            [FilesDirectoryVariable] = Path.GetFullPath("pool-files"),
         };
         if (token is not null)
         {

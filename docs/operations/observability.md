@@ -83,8 +83,10 @@ replica whose default pool does not start stays ready; its signals are the `Faul
 instance with the cause `Pool`, linking to the Pools tab), the Error entry `Pool default replica … ended` (or `Pool
 default could not be run.` when the launch itself throws, with no `ended` entry after it) and `PluginPoolRestarting`.
 For an [extra pool](plugin-pools.md) that is not connected, the signals are the same instances, the alert
-`plugin.pool_not_connected` while an instance waits for it and the Warning "Pool … is not connected: its session ended"
-of the backend's log.
+`plugin.pool_not_connected` while an instance waits for it (after a backend start, once [the first-dial
+window](plugin-pools.md#what-not-connected-means) has passed) and the Warning "Pool … is not connected: its session
+ended" of the backend's log. The shipped Prometheus rules do not see a pool that never connected, since it has no lost
+session and no error count; the alert `plugin.pool_not_connected` and the health cause `Pool` do.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older

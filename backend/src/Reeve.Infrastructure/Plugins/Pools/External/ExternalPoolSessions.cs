@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.External;
 
 public interface IExternalPoolSessions
 {
+    bool IsInGrace(string poolId);
+
     long CloseStamp(string poolId);
 
     Task AcceptAsync(string poolId, long closeStamp, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null);
@@ -72,6 +74,14 @@ internal sealed partial class ExternalPoolSessions(
 
     internal static TimeSpan Grace => TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds) * PoolLiveness.Multiple + PoolDeadlines.SessionEndExit;
 
+    public bool IsInGrace(string poolId)
+    {
+        lock (gate)
+        {
+            return slots.TryGetValue(poolId, out var slot) && slot.Phase == Phase.Grace;
+        }
+    }
+
     public long CloseStamp(string poolId)
     {
         lock (gate)
@@ -87,7 +97,7 @@ internal sealed partial class ExternalPoolSessions(
         PoolHandshakeResult result;
         try
         {
-            using var handshakeStop = CancellationTokenSource.CreateLinkedTokenSource(aborted, slot.Close.Token);
+            using var handshakeStop = CancellationTokenSource.CreateLinkedTokenSource(aborted, slot.Close.Token, lifetime.ApplicationStopping);
             result = await PoolHandshake.AcceptAsync(
                 socket,
                 socket,
@@ -98,12 +108,15 @@ internal sealed partial class ExternalPoolSessions(
                 timeProvider,
                 handshakeStop.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!aborted.IsCancellationRequested && slot.Close.IsCancellationRequested)
+        catch (OperationCanceledException) when (!aborted.IsCancellationRequested
+            && (slot.Close.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested))
         {
             string? closedDuringHandshake;
+            bool admitted;
             lock (gate)
             {
                 closedDuringHandshake = slot.CloseReason;
+                admitted = slot.Admitted;
             }
 
             if (closedDuringHandshake is not null)
@@ -112,6 +125,12 @@ internal sealed partial class ExternalPoolSessions(
             }
 
             Free(slot);
+            if (!admitted)
+            {
+                await PoolHandshake.RefuseAsync(
+                    socket, PoolBuild.Current, PoolLiveness.DefaultHeartbeatSeconds, PoolRefusals.BackendStopping, aborted).ConfigureAwait(false);
+            }
+
             return;
         }
         catch

@@ -240,6 +240,11 @@ public sealed class PluginRuntimeRecords
 
         _instances.TryGetValue(record.InstanceId, out var previous);
         _instances[record.InstanceId] = record;
+        if (record.Status == InstanceStatus.Running)
+        {
+            Occurrences.EndStretch(new FaultSubject.Instance(record.InstanceId));
+        }
+
         RaiseChanged(record.PluginTypeId);
         if (previous?.Status != record.Status)
             InstanceStatusChanged?.Invoke(record);

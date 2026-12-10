@@ -306,20 +306,9 @@ public sealed class AlertTypeEndpointsTests
         await rig.CloseScopeAsync(old);
 
         rig.Types.ContextCount.Should().Be(1);
-        CollectionOf(created[0]).Should().BeTrue("nothing the pool keeps for a subscriber holds the retired context");
+        await Unloaded.WaitAsync(created[0], "the retired context of the subscriber scope");
     }
 
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static bool CollectionOf(WeakReference context)
-    {
-        for (var attempt = 0; attempt < 20 && context.IsAlive; attempt++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        return !context.IsAlive;
-    }
 }
 
 internal static class PoolSubscriberCodes

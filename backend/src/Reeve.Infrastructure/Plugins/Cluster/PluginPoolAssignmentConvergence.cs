@@ -66,7 +66,10 @@ internal sealed partial class PluginPoolAssignmentConvergence(
             var left = instances.Misplaced();
             var stillMisplaced = left.Select(instance => instance.InstanceId).ToHashSet();
             foreach (var kept in refusals.Keys.Where(id => !stillMisplaced.Contains(id)))
+            {
                 refusals.TryRemove(kept, out _);
+                runtimeRecords.Occurrences.EndStretch(new FaultSubject.Instance(kept));
+            }
             if (left.Count == 0)
                 return false;
 

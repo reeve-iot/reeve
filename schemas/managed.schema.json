@@ -419,9 +419,9 @@
       "required": ["Id"],
       "properties": {
         "Id": {
-          "description": "1 to 63 characters of lowercase letters, digits and hyphens, unique among the pools and not default.",
+          "description": "1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit, unique among the pools and not default.",
           "type": "string",
-          "pattern": "^[a-z0-9-]{1,63}$",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
           "not": { "const": "default" }
         },
         "Name": { "description": "The pool's display name, 1 to 100 characters. The id when absent.", "type": "string", "minLength": 1, "maxLength": 100 },

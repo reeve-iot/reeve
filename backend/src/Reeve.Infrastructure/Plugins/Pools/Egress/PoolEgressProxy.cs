@@ -127,6 +127,7 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
             port,
             PoolEgressLimits.HandshakeTimeout,
             PoolEgressLimits.MaxPendingHandshakes,
+            kind == PoolEgressListener.Network ? PoolEgressLimits.PendingPerSource : PoolEgressLimits.MaxPendingHandshakes,
             timeProvider,
             logger);
 

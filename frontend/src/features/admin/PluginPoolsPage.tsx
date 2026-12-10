@@ -246,7 +246,7 @@ function AddPoolDialog({ open, onClose, onCreated }: AddPoolDialogProps) {
             fullWidth
             value={id}
             onChange={(e) => setId(e.target.value)}
-            helperText="Lowercase letters, digits and hyphens, up to 63 characters."
+            helperText="Lowercase letters, digits and hyphens, up to 63 characters, beginning and ending with a letter or digit."
             slotProps={{ htmlInput: { maxLength: ID_MAX_LENGTH, spellCheck: false, autoCapitalize: 'none' } }}
           />
           <TextField
@@ -276,6 +276,7 @@ export function PluginPoolsPage() {
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const managed = useIsFeatureManaged(featureKeys.pluginPools)
   const canChange = pluginInstallOn && !managed
+  const canRevoke = !managed
   const queryClient = useQueryClient()
 
   const [addOpen, setAddOpen] = useState(false)
@@ -343,6 +344,7 @@ export function PluginPoolsPage() {
 
   const pools = sortedPools(poolsQuery.data ?? [])
   const writeTitle = !pluginInstallOn ? CAPABILITY_SWITCHED_OFF_TITLE : managed ? MANAGED_FEATURE_TITLE : undefined
+  const revokeTitle = managed ? MANAGED_FEATURE_TITLE : undefined
 
   return (
     <Box sx={{ p: 3 }}>
@@ -395,8 +397,8 @@ export function PluginPoolsPage() {
                   <Button
                     size="small"
                     variant="outlined"
-                    disabled={!canChange}
-                    title={writeTitle}
+                    disabled={!canRevoke}
+                    title={revokeTitle}
                     aria-label={`New token for ${pool.name}`}
                     onClick={() => { rotateMutation.reset(); setRotateTarget(pool) }}
                   >
@@ -405,8 +407,8 @@ export function PluginPoolsPage() {
                   <Button
                     size="small"
                     color="error"
-                    disabled={!canChange}
-                    title={writeTitle}
+                    disabled={!canRevoke}
+                    title={revokeTitle}
                     aria-label={`Delete ${pool.name}`}
                     onClick={() => { deleteMutation.reset(); setDeleteTarget(pool) }}
                   >

@@ -745,9 +745,9 @@ default pool's listener is. A clustered host (`Coordination:Clustered`) refuses 
 pool that connects from outside. A password is valid on the listener of its own pool only. The network listener has no
 authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only.
 The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
-answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. The Compose
-overlay's internal network and the chart's network policy keep it private. See the limitation on reaching the
-network through the proxy in [known limitations](../architecture/security/known-limitations.md), and [plugin
+answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. See the
+limitation on reaching the network through the proxy in [known
+limitations](../architecture/security/known-limitations.md), and [plugin
 pools](plugin-pools.md#network-egress-of-a-pool).
 
 **What a pooled plugin carries.** Every native plugin type runs in the pool. A pooled plugin has the baseline host
