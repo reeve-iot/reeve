@@ -224,7 +224,7 @@ backend:
 # is created in the panel (the Pools tab) or declared in managed configuration; the chart does not declare it to the
 # backend. Each entry takes the id of that pool and exactly one of `token` (the pool's token, kept in a Secret the chart
 # makes) and `existingSecret` (the name and key of a Secret you made). The pool runs the backend's image and tag.
-# Optional per entry: resources, nodeSelector, tolerations, affinity. A backend with several replicas refuses pools.
+# Optional per entry: resources, nodeSelector, tolerations, affinity. A clustered backend refuses pools.
 # pools:
 #   - id: edge
 #     token: rpt_<the token the panel showed>

@@ -143,8 +143,10 @@ ingress:
 `/hubs` carries the real-time connections, `/ws/workloads` the plugin workloads' gateway and `/ws/pools` the gateway of
 the extra plugin pools. The chart sends all three to the backend through a second Ingress with one-hour timeouts.
 Without `/hubs`, the real-time connections go through the frontend and are cut at the ordinary 120-second Ingress
-timeout, and so are the pool connections without `/ws/pools`. The frontend does not proxy `/ws/workloads`, so without
-that path workloads cannot connect. If your values keep their own `hosts[].paths`, add `/ws/pools` yourself.
+timeout. Without `/ws/pools`, a pool's connection reaches the backend through the frontend's nginx, which proxies it
+with the long timeouts, one hop more. The frontend does not proxy `/ws/workloads`, so without that path workloads
+cannot connect. If your values keep their own `hosts[].paths`, add `/ws/pools` yourself so that the Ingress sends it
+straight to the backend.
 `values.example.yaml` next to the chart is a larger starting point.
 
 The values file sets no image tags. The chart runs the images of its own `appVersion`, so installing a newer chart
@@ -204,14 +206,15 @@ pools:
       key: token
 ```
 
-An entry is the pool's `id` and exactly one of `token` (the chart keeps it in the Secret `<fullname>-pool-<id>-token`)
-and `existingSecret` (the name and the key of a Secret you made). The chart renders one Deployment per entry that runs
-the backend's own image and tag, and does not declare the pool to the backend. It refuses to render an id that is not a
-pool id or is `default`, a duplicate id, both or neither of `token` and `existingSecret`, a clustered backend, and a
-`backend.poolEgressProxy.port` (default 1080) that equals 8080 or `service.backend.port`. With `pools` set the backend
-offers that port as the proxy the pools reach the network through, and the backend Service carries it. With
-`networkPolicy.enabled` the pool pods may reach only the backend and DNS. The details are in
-[Helm chart settings](../../../docs/operations/helm-values.md#extra-plugin-pools).
+An entry is the pool's `id` and exactly one of `token` (the chart keeps it in the Secret `<fullname>-pool-<id>-token`;
+a new value restarts the pool's pod) and `existingSecret` (the name and the key of a Secret you made; after a rotation
+update it and run `kubectl rollout restart deployment/<fullname>-pool-<id>`). The chart renders one Deployment per
+entry that runs the backend's own image and tag, and does not declare the pool to the backend. It refuses to render an
+id that is not a pool id, does not begin and end with a letter or digit, or is `default`, a duplicate id, both or neither of `token` and `existingSecret`, a clustered
+backend, and a `backend.poolEgressProxy.port` (default 1080) that equals 8080 or `service.backend.port`. With `pools`
+set the backend offers that port as the proxy the pools reach the network through, and the backend Service carries it.
+With `networkPolicy.enabled` the pool pods may reach only the backend and DNS. The details are in [Helm chart
+settings](../../../docs/operations/helm-values.md#extra-plugin-pools).
 
 ## Updating
 

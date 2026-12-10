@@ -27,6 +27,10 @@ spec:
       reeve-iot.dev/pool-id: {{ $pool.id | quote }}
   template:
     metadata:
+      {{- if $pool.token }}
+      annotations:
+        checksum/pool-token: {{ $pool.token | sha256sum }}
+      {{- end }}
       labels:
         {{- include "reeve.selectorLabels" $ | nindent 8 }}
         app.kubernetes.io/component: plugin-pool

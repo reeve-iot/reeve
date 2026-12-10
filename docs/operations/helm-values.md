@@ -394,8 +394,9 @@ goes to the frontend. `/ws/workloads/{instanceId}` is the raw-WebSocket workload
 `wss://<host>/ws/workloads/{instanceId}` on the same origin as the API. nginx-ingress performs the WebSocket upgrade
 without extra configuration, and the gateway pings every 25 s or so, far inside the 3600 s read timeout.
 `/ws/pools` is the gateway of the extra plugin pools that connect from outside the backend, and the chart's default
-paths list it. An install with its own `hosts[].paths` adds it itself: a path in the values that the chart does not
-know as a backend prefix is sent to the frontend under the ordinary read timeout, so an idle pool session is cut.
+paths list it. An install with its own `hosts[].paths` adds it itself so that the Ingress sends the path straight to
+the backend. Without it the pool's connection reaches the backend through the frontend's nginx (`location /ws/pools/`,
+with the same one-hour timeouts as `/hubs/`), one hop more.
 
 A request that reaches the frontend Service directly is proxied by the frontend's nginx to the backend Service by its
 fully qualified name, `<fullname>-backend.<namespace>.svc.<clusterDomain>`, re-resolved every 5 seconds. Set
@@ -792,10 +793,13 @@ pools:
 ```
 
 The panel's Helm values show the first form. With `token` the chart keeps the token in a Secret,
-`<fullname>-pool-<id>-token`, key `token`; the Deployment never carries it, and the pod reads it from a file. A token in
-your values is in your values file, in the Helm release and in the rendered Secret: where that is not acceptable, make
-the Secret by your own means and name it with `existingSecret` (a name and a key). Entries can also set `resources`
-(the backend's by default), `nodeSelector`, `tolerations` and `affinity`.
+`<fullname>-pool-<id>-token`, key `token`; the Deployment never carries it, and the pod reads it from a file. A token
+in your values is in your values file, in the Helm release and in the rendered Secret: where that is not acceptable,
+make the Secret by your own means and name it with `existingSecret` (a name and a key). A new `token` in the values
+restarts that pool's pod on the next `helm upgrade`, because the pool reads its token once at start. The chart cannot
+read an `existingSecret`: after a rotation update the Secret and run `kubectl rollout restart
+deployment/<fullname>-pool-<id>`. Entries can also set `resources` (the backend's by default), `nodeSelector`,
+`tolerations` and `affinity`.
 
 Each entry renders a Deployment, `<fullname>-pool-<id>`, with one replica and the `Recreate` strategy. The pool runs
 exactly the image and tag of the backend (the handshake refuses any other build), started as
@@ -808,10 +812,11 @@ backend Service (`REEVE_POOL_URL`).
 
 The chart refuses to render when:
 
-- an `id` is not 1 to 63 characters of lowercase letters, digits and hyphens, or is `default`, or two entries have the
-  same id;
+- an `id` is not 1 to 63 characters of lowercase letters, digits and hyphens, does not begin and end with a letter or
+  digit (the chart makes a Kubernetes name from it), makes a name of more than 63 characters with the release's name,
+  or is `default`, or two entries have the same id;
 - an entry sets both `token` and `existingSecret`, or neither, or an `existingSecret` without both a name and a key;
-- the backend is clustered (`replicaCount` above 1 or `coordination.clustered`): a backend with several replicas refuses
+- the backend is clustered (`replicaCount` above 1 or `coordination.clustered`): a clustered backend refuses
   every extra pool at boot, so run one replica;
 - `backend.poolEgressProxy.port` is 8080, the backend's own HTTP port, or equals `service.backend.port`.
 
@@ -819,7 +824,9 @@ With `pools` set the chart sets `Plugins:Pools:EgressProxy` on the backend: it l
 `backend.poolEgressProxy.port` (default 1080), advertised as the backend Service's name, and the backend Service
 carries the port under the same number. A plugin that needs the network in a pool reaches it through that proxy, which
 admits only the credentials of a live grant. Without `networkPolicy.enabled` the port is open to every pod that can
-reach the backend Service, which is the chart's default. With it, only the pool pods are admitted to the port. A
+reach the backend Service, which is the chart's default; with `service.backend.type` `LoadBalancer` or `NodePort`
+the port is published with the Service, and only a live grant's credentials admit a dial. With the policy, only the pool
+pods are admitted to the port. A
 plugin in a chart-run pool that needs the network without the proxy cannot reach it, by the policy.
 
 ## Plugin storage across replicas

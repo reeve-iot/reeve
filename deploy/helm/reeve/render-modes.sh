@@ -3151,7 +3151,19 @@ poolrefuses "(pool-17) neither token nor existingSecret is refused" "exactly one
 poolrefuses "(pool-17) an existingSecret without a key is refused" "existingSecret must be a map" \
   --set 'pools[0].id=edge' --set 'pools[0].existingSecret.name=pool-edge'
 poolrefuses "(pool-17) pools with several replicas are refused" "clustered backend" \
-  "${POOL_SETS[@]}" --set replicaCount=2 --set coordination.clustered=true
+  "${POOL_SETS[@]}" --set replicaCount=2
+poolrefuses "(pool-17) pools that are not a list are refused" "pools must be a list" \
+  --set 'pools=edge'
+poolrefuses "(pool-17) an entry that is not a map is refused" "must be a map" \
+  --set 'pools[0]=edge'
+poolrefuses "(pool-17) a token that is not a string is refused" "token must be a string" \
+  --set 'pools[0].id=edge' --set 'pools[0].token=12345'
+poolrefuses "(pool-17) an id that ends with a hyphen is refused" "must begin and end with a letter or digit" \
+  --set 'pools[0].id=edge-' --set 'pools[0].token=placeholder'
+poolrefuses "(pool-17) an id that begins with a hyphen is refused" "must begin and end with a letter or digit" \
+  --set 'pools[0].id=-edge' --set 'pools[0].token=placeholder'
+poolrefuses "(pool-17) an id that makes a name over 63 characters is refused" "more than 63 characters" \
+  --set 'pools[0].id=a123456789a123456789a123456789a123456789a123456789a1234567' --set 'pools[0].token=placeholder'
 poolrefuses "(pool-17) pools with coordination.clustered are refused" "clustered backend" \
   "${POOL_SETS[@]}" --set coordination.clustered=true
 poolrefuses "(pool-17) the proxy on the backend's HTTP port is refused" "must not be 8080" \
@@ -3160,6 +3172,25 @@ poolrefuses "(pool-17) the proxy on the Service's port is refused" "must not equ
   "${POOL_SETS[@]}" --set backend.poolEgressProxy.port=80
 poolrefuses "(pool-17) the proxy on a moved Service port is refused" "must not equal service.backend.port" \
   "${POOL_SETS[@]}" --set service.backend.port=1080
+po_rot_a="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" 2>&1)"
+po_rot_b="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set 'pools[0].token=rpt_NewTokenForTheRotationTest0123456789-_abcdefgh' 2>&1)"
+po_rot_stamp() { doc "$1" Deployment "pool-$2\$" | grep -E '^ +checksum/pool-token: [0-9a-f]{64}$' | tr -d ' '; }
+po_rot_edge_a="$(po_rot_stamp "$po_rot_a" edge)"
+po_rot_edge_b="$(po_rot_stamp "$po_rot_b" edge)"
+if [[ -n "$po_rot_edge_a" && -n "$po_rot_edge_b" && "$po_rot_edge_a" != "$po_rot_edge_b" ]] \
+  && [[ -n "$(po_rot_stamp "$po_rot_a" lab)" && "$(po_rot_stamp "$po_rot_a" lab)" == "$(po_rot_stamp "$po_rot_b" lab)" ]] \
+  && [[ "$(grep -c 'rpt_' <<<"$(doc "$po_rot_b" Deployment '-pool-')")" -eq 0 ]]; then
+  ok "(pool-20) a new token changes the pod template of its pool only, and no token is in a Deployment"
+else
+  bad "(pool-20) a new token must change the pod template's checksum of its pool alone and no token may be in a Deployment"
+fi
+po_rot_ex="$(helm template rel "$CHART" "${SETS[@]}" --set pools[0].id=lab --set pools[0].existingSecret.name=reeve-pool-lab \
+  --set pools[0].existingSecret.key=pool-token 2>&1)"
+if [[ -n "$(doc "$po_rot_ex" Deployment 'pool-lab$')" ]] && [[ "$(grep -c 'checksum/pool-token' <<<"$po_rot_ex")" -eq 0 ]]; then
+  ok "(pool-20) an existingSecret entry carries no token checksum"
+else
+  bad "(pool-20) an existingSecret entry must carry no token checksum"
+fi
 if helm template rel "$CHART" "${SETS[@]}" --set backend.poolEgressProxy.port=8080 >/dev/null 2>&1; then
   ok "(pool-18) the proxy port is checked only when pools are set"
 else

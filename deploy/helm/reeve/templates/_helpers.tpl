@@ -2292,7 +2292,7 @@ the id has the shape of a pool id.
 {{- fail "pools must be a list of entries, each with an id and either token or existingSecret." -}}
 {{- end -}}
 {{- if include "reeve.backend.clustered" . -}}
-{{- fail "pools cannot be combined with a clustered backend (replicaCount above 1 or coordination.clustered=true): a backend with several replicas refuses every extra pool at boot. Run one replica, or remove pools." -}}
+{{- fail "pools cannot be combined with a clustered backend (replicaCount above 1 or coordination.clustered=true): a clustered backend refuses every extra pool at boot. Run one replica, or remove pools." -}}
 {{- end -}}
 {{- $ids := dict -}}
 {{- range $i, $pool := .Values.pools -}}
@@ -2301,6 +2301,12 @@ the id has the shape of a pool id.
 {{- end -}}
 {{- if not (and (kindIs "string" $pool.id) (regexMatch "^[a-z0-9-]{1,63}$" $pool.id)) -}}
 {{- fail (printf "pools[%d].id must be a quoted string of 1 to 63 characters of lowercase letters, digits and hyphens: the id of a pool created in the panel." $i) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" $pool.id) -}}
+{{- fail (printf "pools[%d].id must begin and end with a letter or digit: the chart makes the Kubernetes name of the pool from it. Use an id of the pool that begins and ends with a letter or digit, or run that pool without the chart." $i) -}}
+{{- end -}}
+{{- if gt (len (include "reeve.pools.name" (dict "root" $ "id" $pool.id))) 63 -}}
+{{- fail (printf "pools[%d].id makes a Kubernetes name of more than 63 characters with the release's name. Use a shorter id of the pool or a shorter fullnameOverride." $i) -}}
 {{- end -}}
 {{- if eq $pool.id "default" -}}
 {{- fail (printf "pools[%d].id must not be \"default\": that id is the backend's own pool, which the chart does not run. Use the id of a pool created in the panel." $i) -}}
