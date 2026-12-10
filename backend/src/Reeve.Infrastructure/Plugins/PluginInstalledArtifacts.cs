@@ -166,11 +166,11 @@ internal static partial class PluginInstalledArtifacts
         return roots;
     }
 
-    internal static bool TrySetRestrictivePosixPermissions(string directory)
+    internal static void TrySetRestrictivePosixPermissions(string directory, ILogger logger)
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
         {
-            return false;
+            return;
         }
 
         try
@@ -181,39 +181,45 @@ internal static partial class PluginInstalledArtifacts
                 File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            return true;
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            LogRestrictivePermissionsFailed(logger, ex, directory);
         }
     }
 
-    internal static bool TryDelete(string path)
+    internal static void TryDelete(string path, ILogger logger)
     {
         try
         {
             if (File.Exists(path)) File.Delete(path);
-            return true;
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            LogCleanupDeleteFailed(logger, ex, path);
         }
     }
 
-    internal static bool TryClose(Stream stream)
+    internal static void TryClose(Stream stream, ILogger logger)
     {
         try
         {
             stream.Close();
-            return true;
         }
-        catch
+        catch (Exception ex)
         {
-            return false;
+            LogCleanupCloseFailed(logger, ex);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Plugin install: the permissions of '{Directory}' could not be restricted to the owner; the plugin directory may be more open than intended.")]
+    private static partial void LogRestrictivePermissionsFailed(ILogger logger, Exception exception, string directory);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin install cleanup: the file '{Path}' could not be deleted.")]
+    private static partial void LogCleanupDeleteFailed(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin install cleanup: the download stream could not be closed.")]
+    private static partial void LogCleanupCloseFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.")]
     private static partial void LogPluginUninstallDeletedDiskArtifact(ILogger logger, string dir, string pluginTypeId);

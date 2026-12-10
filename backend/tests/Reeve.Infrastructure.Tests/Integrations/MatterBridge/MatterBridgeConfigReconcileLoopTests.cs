@@ -40,7 +40,7 @@ public sealed class MatterBridgeConfigReconcileLoopTests
     }
 
     [Fact]
-    public async Task A_pass_that_returns_when_it_is_cancelled_lets_the_loop_end_without_a_warning()
+    public async Task Stopping_while_a_pass_is_running_ends_the_loop_without_a_warning()
     {
         var time = new FakeTimeProvider();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

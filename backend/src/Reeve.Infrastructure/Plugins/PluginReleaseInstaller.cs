@@ -142,7 +142,7 @@ internal sealed class PluginReleaseInstaller(
 
         await PutInstalledArtifactAsync(attempt, staged, cancellationToken);
         layerStaging.Promote(attempt.TargetDir);
-        PluginInstalledArtifacts.TrySetRestrictivePosixPermissions(attempt.TargetDir);
+        PluginInstalledArtifacts.TrySetRestrictivePosixPermissions(attempt.TargetDir, logger);
 
         var committed = await grantCommit.CommitAsync(attempt, staged.Signature, cancellationToken);
 

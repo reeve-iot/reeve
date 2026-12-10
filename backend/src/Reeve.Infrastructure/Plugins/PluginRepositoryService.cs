@@ -134,7 +134,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         signatureRevalidation = new InstalledSignatureRevalidation(
             db, trustedKeysSource, logger, hostRuntime, options);
         var downloader = new PluginArtifactDownloader(
-            gitHubProvider, gitLabProvider, ociClient, artifactStore, options);
+            gitHubProvider, gitLabProvider, ociClient, artifactStore, options, logger);
         locks = new PluginInstallLocks(
             db, lockProvider, logger, options);
         var workloadGates = new PluginInstallWorkloadGates(
