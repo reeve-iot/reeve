@@ -22,6 +22,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
@@ -296,7 +297,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await ReleaseAsync();
-        if (Options.Transport == PoolTransport.WebSocket && Creates.TargetsCalledOn(PoolIds.Default) is { Count: > 0 } served)
+        if (Options.Transport == PoolTransport.WebSocket && Creates.TargetsCalledOn(PoolIds.Default).Where(target => target != ScopeTargets.Release).ToList() is { Count: > 0 } served)
         {
             throw new InvalidOperationException(
                 $"The child pool '{PoolIds.Default}' served calls in a run over the WebSocket, where only pool '{ConnectingPoolId}' may serve plugin work: {string.Join(", ", served.Distinct())}.");

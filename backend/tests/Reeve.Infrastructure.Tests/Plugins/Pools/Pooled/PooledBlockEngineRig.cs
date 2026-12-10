@@ -394,6 +394,7 @@ internal sealed class CaptureBlockFactory : IWorkflowBlockFactory
         Port("Done", PortValueType.String),
         Port("Factory", PortValueType.Int),
         Port("Block", PortValueType.Int),
+        Port("Process", PortValueType.Int),
         Port("Cached", PortValueType.Of("String?")),
         Port("Settings", PortValueType.String),
         Port("Outcome", PortValueType.String),

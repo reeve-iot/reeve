@@ -2641,7 +2641,10 @@ other fault reaches it as a `HostCallFailedException`.
 
 A contract that crosses the process boundary is proven with the real pool process, the real registrar, the real sandbox
 and the workflow engine of the suites under `Automations/`, in `PooledBlockEndToEndTests` (the unit test project, which
-needs no Docker) and `PooledBlockResumeTests` (the integration project, which needs Docker and runs in CI):
+needs no Docker) and `PooledBlockResumeTests` (the integration project, which needs Docker and runs in CI). The tests of
+`PooledBlockEndToEndTests` run once over the child pool and once over a pool that connects from outside, from one test body;
+the tests that kill the pool run over the child pool only, for the reason given in [a pool that connects from
+outside](#a-pool-that-connects-from-outside):
 
 | Contract | Test |
 |---|---|
@@ -2681,7 +2684,9 @@ The contracts of the triggers and alert subscribers of a pooled type that cross 
 real pool process, the real registrar, the real trigger registry, a trigger sync runner built over them and the real
 alert bus, in `PooledTriggerEndToEndTests` and `PooledAlertSubscriberEndToEndTests` (the unit test project, which needs
 no Docker). The runner starts a run through the dispatcher's own path, and the workflow engine it calls is a recording
-stand-in:
+stand-in. These tests run once over the child pool and once over a pool that connects from outside, from one test body; the
+tests that kill the pool run over the child pool only, for the reason given in [a pool that
+connects from outside](#a-pool-that-connects-from-outside):
 
 | Contract | Test |
 |---|---|
