@@ -183,23 +183,9 @@ public sealed partial class AuthController(
         try
         {
             var response = await authService.CreateOidcChallengeAsync(request, cancellationToken);
-            var cookieOptions = new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                Path = ApiAuthOidcPath,
-                Expires = DateTimeOffset.UtcNow.AddMinutes(10)
-            };
+            var cookieOptions = OidcCookieOptions(DateTimeOffset.UtcNow.AddMinutes(10));
             Response.Cookies.Append(OidcStateKey, response.State, cookieOptions);
-            Response.Cookies.Append(OidcPkceKey, response.SignedPkcePayload, new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                Path = ApiAuthOidcPath,
-                Expires = DateTimeOffset.UtcNow.AddMinutes(10)
-            });
+            Response.Cookies.Append(OidcPkceKey, response.SignedPkcePayload, cookieOptions);
             return Ok(new OidcChallengeClientResponse(response.ProviderId, response.AuthorizationUrl));
         }
         catch (OidcProviderNotFoundException exception)
@@ -248,23 +234,9 @@ public sealed partial class AuthController(
             var response = await authService.CreateNativeOidcChallengeAsync(
                 new OidcChallengeRequest(providerId), bindingChallenge, cancellationToken);
 
-            var cookieOptions = new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                Path = ApiAuthOidcPath,
-                Expires = DateTimeOffset.UtcNow.AddMinutes(10)
-            };
+            var cookieOptions = OidcCookieOptions(DateTimeOffset.UtcNow.AddMinutes(10));
             Response.Cookies.Append(OidcStateKey, response.State, cookieOptions);
-            Response.Cookies.Append(OidcPkceKey, response.SignedPkcePayload, new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                Path = ApiAuthOidcPath,
-                Expires = DateTimeOffset.UtcNow.AddMinutes(10)
-            });
+            Response.Cookies.Append(OidcPkceKey, response.SignedPkcePayload, cookieOptions);
 
             return Redirect(response.AuthorizationUrl);
         }
@@ -307,13 +279,7 @@ public sealed partial class AuthController(
                 return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Missing PKCE cookie (session expired)"));
             }
 
-            var expiredOptions = new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                Path = ApiAuthOidcPath,
-            };
+            var expiredOptions = OidcCookieOptions(expires: null);
             Response.Cookies.Delete(OidcStateKey, expiredOptions);
             Response.Cookies.Delete(OidcPkceKey, expiredOptions);
 
@@ -503,4 +469,13 @@ public sealed partial class AuthController(
             Expires = DateTimeOffset.UtcNow + SessionCookieAuthenticationHandler.CookieLifetime
         });
     }
+
+    private CookieOptions OidcCookieOptions(DateTimeOffset? expires) => new()
+    {
+        HttpOnly = true,
+        Secure = Request.IsHttps,
+        SameSite = SameSiteMode.Lax,
+        Path = ApiAuthOidcPath,
+        Expires = expires,
+    };
 }
