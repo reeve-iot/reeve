@@ -10,7 +10,6 @@ internal sealed class CapturedCreates : IPoolReplicas
 {
     private readonly Lock gate = new();
     private readonly List<CreateInstanceRequest> created = [];
-    private readonly List<(string PoolId, string Target)> called = [];
     private readonly Dictionary<PoolReplicaId, PoolReplica> wrapped = [];
 
     public IPoolReplicas Replicas { get; set; } = null!;
@@ -25,14 +24,6 @@ internal sealed class CapturedCreates : IPoolReplicas
             {
                 return [.. created];
             }
-        }
-    }
-
-    public IReadOnlyList<string> TargetsCalledOn(string poolId)
-    {
-        lock (gate)
-        {
-            return [.. called.Where(call => call.PoolId == poolId).Select(call => call.Target)];
         }
     }
 
@@ -56,7 +47,7 @@ internal sealed class CapturedCreates : IPoolReplicas
         {
             if (!wrapped.TryGetValue(replica.ReplicaId, out var existing))
             {
-                wrapped[replica.ReplicaId] = existing = replica with { Caller = new Recording(replica.Caller, replica.PoolId, this) };
+                wrapped[replica.ReplicaId] = existing = replica with { Caller = new Recording(replica.Caller, this) };
             }
 
             return existing;
@@ -64,14 +55,6 @@ internal sealed class CapturedCreates : IPoolReplicas
     }
 
     private Task BeforeAsync(CreateInstanceRequest request) => BeforeCreate?.Invoke(request) ?? Task.CompletedTask;
-
-    private void RecordCall(string poolId, string target)
-    {
-        lock (gate)
-        {
-            called.Add((poolId, target));
-        }
-    }
 
     private void Record(CreateInstanceRequest request)
     {
@@ -81,7 +64,7 @@ internal sealed class CapturedCreates : IPoolReplicas
         }
     }
 
-    private sealed class Recording(IPoolCaller inner, string poolId, CapturedCreates owner) : IPoolCaller
+    private sealed class Recording(IPoolCaller inner, CapturedCreates owner) : IPoolCaller
     {
         public async Task<TResponse> CallAsync<TRequest, TResponse>(
             string target,
@@ -91,7 +74,6 @@ internal sealed class CapturedCreates : IPoolReplicas
             PoolCallOptions options,
             CancellationToken cancellationToken)
         {
-            owner.RecordCall(poolId, target);
             if (request is CreateInstanceRequest create)
             {
                 await owner.BeforeAsync(create).ConfigureAwait(false);

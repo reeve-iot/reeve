@@ -181,7 +181,7 @@ public sealed class PooledSinkAndPeerEndToEndTestsOverWebSocket() : PooledSinkAn
     {
         var (answer, callerId, replica) = await CallPeerAsync();
 
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.PoolId.Should().Be(PoolIds.Default);
         answer.Should().Be($"{container.ConnectedProcess!.ProcessId}:{FixtureTypeId}:{callerId:N}:x");
     }
 }

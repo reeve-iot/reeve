@@ -81,7 +81,7 @@ public sealed class PooledVerificationEndToEndTests
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         firstProcess.Lost.Register(() => lost.TrySetResult());
         var launches = container.Launcher.Launched.Count;
-        PooledBlockEngineRig.KillPool(firstProcess);
+        container.KillPool(firstProcess);
         await lost.Task.WaitAsync(Guard);
         await container.Launcher.WaitForLaunchesAsync(launches + 1).WaitAsync(Guard);
         var secondProcess = await container.ReplicaAsync();

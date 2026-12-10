@@ -52,17 +52,6 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
-    public async Task The_token_of_a_pool_with_a_row_does_not_open_default_while_the_backend_launches_it()
-    {
-        var garage = NewPoolId();
-        var garageToken = await InsertPoolAsync(factory, garage);
-
-        var failure = await FailureOfAsync(factory, "default", garageToken);
-
-        failure.Should().Contain("404");
-    }
-
-    [Fact]
     public async Task A_dial_of_default_with_the_configured_token_is_admitted_and_publishes_the_default_replica()
     {
         var token = PoolTokens.Generate().Raw;

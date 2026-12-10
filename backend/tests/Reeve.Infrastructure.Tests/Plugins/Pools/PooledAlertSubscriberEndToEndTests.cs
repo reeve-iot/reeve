@@ -162,7 +162,7 @@ public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertS
         killed.Lost.Register(() => lost.TrySetResult());
         var restartTimers = clock.CreatedCount(PoolHostContainer.RestartDelay);
 
-        PooledBlockEngineRig.KillPool(killed);
+        rig.Container.KillPool(killed);
         await lost.Task.WaitAsync(Guard);
         await clock.WaitForTimerAsync(PoolHostContainer.RestartDelay, restartTimers + 1);
         var boundTimers = clock.CreatedCount(PooledAlertSubscriber.DeliveryBound);

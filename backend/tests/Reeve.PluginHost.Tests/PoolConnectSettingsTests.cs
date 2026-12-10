@@ -36,18 +36,6 @@ public sealed partial class PoolConnectSettingsTests
     }
 
     [Fact]
-    public void The_pool_id_default_is_read_like_any_other()
-    {
-        var variables = Environment_(token: token);
-        variables[PoolIdVariable] = "default";
-
-        var read = Read(variables);
-
-        read.Error.Should().BeNull();
-        read.Settings!.PoolId.Should().Be("default");
-    }
-
-    [Fact]
     public void A_files_directory_that_is_not_set_is_refused_by_the_name_of_the_variable_and_what_it_is_for()
     {
         var variables = Environment_(token: token);
@@ -159,7 +147,7 @@ public sealed partial class PoolConnectSettingsTests
     [InlineData("-")]
     [InlineData("a-")]
     [InlineData("-a")]
-    public void A_pool_id_that_is_missing_has_no_shape_is_refused_by_the_name_of_its_variable(string? poolId)
+    public void A_pool_id_that_is_missing_or_has_no_shape_is_refused_by_the_name_of_its_variable(string? poolId)
     {
         var variables = Environment_(token: token);
         variables.Remove(PoolIdVariable);

@@ -1,5 +1,4 @@
 using Reeve.PluginPackaging.Loading;
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -220,17 +219,6 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
     }
 
     public static void Open(string gate) => File.WriteAllText(gate, "open");
-
-    public static void KillPool(PoolReplica replica)
-    {
-        if (replica.PoolId != PoolIds.Default)
-        {
-            throw new InvalidOperationException("The pool of this replica connects over the WebSocket; only the child pool is killed here.");
-        }
-
-        using var child = Process.GetProcessById(replica.ProcessId);
-        child.Kill();
-    }
 
     public async Task RunAsync(FlowBuilder flow)
     {

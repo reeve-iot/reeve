@@ -330,7 +330,7 @@ public sealed class PooledScopeEndToEndTestsOverWebSocket() : PooledScopeEndToEn
         await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}");
         var scope = await OpenAsync();
 
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.PoolId.Should().Be(PoolIds.Default);
         replica.ProcessId.Should().Be(container.ConnectedProcess.ProcessId);
         scope.ReplicaId.Should().Be(replica.ReplicaId);
     }

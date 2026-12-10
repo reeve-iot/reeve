@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Runtime.ExceptionServices;
+using System.Diagnostics;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,7 +23,6 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol;
-using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
@@ -38,8 +37,6 @@ public enum PoolTransport
 
 internal sealed class PoolHostContainer : IAsyncDisposable
 {
-    public const string ConnectingPoolId = "garage";
-
     public static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
     public static readonly TimeSpan RestartDelay = TimeSpan.FromMilliseconds(100);
@@ -59,7 +56,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         Launcher = launcher;
         Logs = logs;
         Options = options;
-        PoolId = options.Transport == PoolTransport.WebSocket ? ConnectingPoolId : PoolIds.Default;
+        PoolId = PoolIds.Default;
     }
 
     public string PoolId { get; }
@@ -147,6 +144,11 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             pools.Default.RestartDelay = RestartDelay;
             pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
             pools.EgressProxy = options.EgressProxy;
+            if (websocket)
+            {
+                pools.Default.Launch = DefaultPoolLaunch.None;
+                pools.Default.Token = PoolTokens.Generate().Raw;
+            }
         });
         if (options.EgressProxy is not null)
         {
@@ -160,14 +162,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             services.AddSingleton(Microsoft.Extensions.Options.Options.Create(mutex));
         }
 
-        if (websocket)
-        {
-            services.RemoveAll<IPoolAssignments>();
-            services.AddSingleton<IPoolAssignments>(new ConnectingPoolAssignments());
-        }
-
         var creates = new CapturedCreates();
-        if (options.CaptureCreates || websocket)
+        if (options.CaptureCreates)
         {
             services.RemoveAll<IPoolReplicas>();
             services.AddSingleton<IPoolReplicas>(provider =>
@@ -194,8 +190,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         await Supervisor.StartAsync(CancellationToken.None).WaitAsync(Guard);
         if (Options.Transport == PoolTransport.WebSocket)
         {
-            ConnectedProcess = await StartExternalPoolAsync(ConnectingPoolId);
-            await ExternalReplicaAsync(ConnectingPoolId);
+            ConnectedProcess = await StartExternalPoolAsync(PoolIds.Default);
+            await ExternalReplicaAsync(PoolIds.Default);
         }
     }
 
@@ -295,40 +291,18 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             .Select(entry => entry.Message)
             .ToList();
 
-    public async ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync() => await ReleaseAsync();
+
+    public void KillPool(PoolReplica replica)
     {
-        Exception? release = null;
-        try
+        if (Options.Transport == PoolTransport.WebSocket)
         {
-            await ReleaseAsync();
-        }
-        catch (Exception exception)
-        {
-            release = exception;
+            throw new InvalidOperationException("The pool of this container connects over the WebSocket; only a launched pool is killed here.");
         }
 
-        var refusal = ChildServedRefusal();
-        if (release is not null && refusal is not null)
-        {
-            throw new AggregateException(release, refusal);
-        }
-
-        if (release is not null)
-        {
-            ExceptionDispatchInfo.Capture(release).Throw();
-        }
-
-        if (refusal is not null)
-        {
-            throw refusal;
-        }
+        using var child = Process.GetProcessById(replica.ProcessId);
+        child.Kill();
     }
-
-    private InvalidOperationException? ChildServedRefusal() =>
-        Options.Transport == PoolTransport.WebSocket && Creates.TargetsCalledOn(PoolIds.Default).Where(target => target != ScopeTargets.Release).ToList() is { Count: > 0 } served
-            ? new InvalidOperationException(
-                $"The child pool '{PoolIds.Default}' served calls in a run over the WebSocket, where only pool '{ConnectingPoolId}' may serve plugin work: {string.Join(", ", served.Distinct())}.")
-            : null;
 
     private async Task ReleaseAsync()
     {
@@ -432,11 +406,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         }
 
         await stopping.WaitAsync(Guard);
-    }
-
-    private sealed class ConnectingPoolAssignments : IPoolAssignments
-    {
-        public string PoolOf(string pluginTypeId) => ConnectingPoolId;
     }
 
     private sealed class HostEnvironment : IWebHostEnvironment

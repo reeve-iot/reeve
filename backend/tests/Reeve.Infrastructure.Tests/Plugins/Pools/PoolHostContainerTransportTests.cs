@@ -1,6 +1,4 @@
 using AwesomeAssertions;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -59,28 +57,12 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         var (replica, probe) = await StartInstanceAsync();
         await probe.WaitForLineAsync($"started {process.ProcessId}");
 
-        container.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        container.Launcher.Launched.Should().BeEmpty("a backend that launches no default pool starts no child process");
+        container.PoolId.Should().Be(PoolIds.Default);
+        replica.PoolId.Should().Be(PoolIds.Default);
         replica.ProcessId.Should().Be(process.ProcessId);
-        PoolOfRunning().Should().Be(PoolHostContainer.ConnectingPoolId);
+        PoolOfRunning().Should().Be(PoolIds.Default);
         ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().ContainSingle("the pool fetched a build of the fixture");
-    }
-
-    [Fact]
-    public async Task A_container_over_the_websocket_refuses_to_be_disposed_after_the_child_pool_served_an_instance()
-    {
-        await StartContainerAsync(PoolTransport.WebSocket, services => services.Replace(ServiceDescriptor.Singleton<IPoolAssignments>(new FixedPoolAssignments())));
-        var probe = new ProbeFile();
-        probes.Add(probe);
-        SetConfig(("probe", probe.Path));
-        RequireOk(await manager!.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        await manager.StopAllAsync(CancellationToken.None).WaitAsync(HangGuard);
-        var served = container!;
-        container = null;
-
-        var dispose = async () => await served.DisposeAsync();
-
-        await dispose.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{PoolIds.Default}'*");
     }
 
     [Fact]
@@ -91,9 +73,9 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         var (replica, probe) = await StartInstanceAsync();
         await probe.WaitForLineAsync($"started {replica.ProcessId}");
 
-        container!.PoolId.Should().Be(PoolIds.Default);
-        container.ConnectedProcess.Should().BeNull();
-        replica.PoolId.Should().Be(PoolIds.Default);
+        container!.ConnectedProcess.Should().BeNull();
+        container.Launcher.Launched.Should().NotBeEmpty();
+        replica.ProcessId.Should().Be(container.Launcher.Launched[0].ProcessId);
         PoolOfRunning().Should().Be(PoolIds.Default);
     }
 
@@ -124,7 +106,7 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         rig.Capture.Of("echoed")["Echoed"].Should().Be("hello");
         rig.Capture.Of("counted")["Process"].Should().Be((long)rig.Container.ConnectedProcess!.ProcessId);
         var replica = await rig.Container.ReplicaAsync();
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.PoolId.Should().Be(PoolIds.Default);
         replica.ProcessId.Should().Be(rig.Container.ConnectedProcess.ProcessId);
     }
 
@@ -134,19 +116,18 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
         var replica = await rig.Container.ReplicaAsync();
 
-        var kill = () => PooledBlockEngineRig.KillPool(replica);
+        var kill = () => rig.Container.KillPool(replica);
         kill.Should().Throw<InvalidOperationException>().WithMessage("*WebSocket*");
         var killAndRelaunch = () => rig.KillAndAwaitRelaunchAsync();
         await killAndRelaunch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*WebSocket*");
     }
 
-    private async Task StartContainerAsync(PoolTransport transport, Action<IServiceCollection>? replace = null)
+    private async Task StartContainerAsync(PoolTransport transport)
     {
         container = PoolHostContainer.Build(new PoolHostContainerOptions
         {
             Transport = transport,
             PluginsDirectory = _root,
-            Replace = replace,
         });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);

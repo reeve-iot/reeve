@@ -284,7 +284,7 @@ public sealed class PooledStreamsEndToEndTestsOverWebSocket() : PooledStreamsEnd
         _ = await StartAsync(probe);
 
         var replica = await container.ReplicaAsync().WaitAsync(HangGuard);
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.PoolId.Should().Be(PoolIds.Default);
         replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
     }
 }
