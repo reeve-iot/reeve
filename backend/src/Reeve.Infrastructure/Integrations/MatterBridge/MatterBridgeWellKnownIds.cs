@@ -8,6 +8,10 @@ public static class MatterBridgeWellKnownIds
 
     public const string SettingsKey = "matter-bridge";
 
+    internal const string CommissioningProjectionKey = "lastCommissioningState";
+
+    internal const string FabricListProjectionKey = "lastFabricList";
+
     public const string ExportedNameKey = DeviceExposureMetadataKeys.HostKeyPrefix + "Name";
 
     public const string OnOffKindKey = DeviceExposureMetadataKeys.HostKeyPrefix + "OnOffKind";

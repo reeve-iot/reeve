@@ -1070,7 +1070,7 @@ public sealed class MatterBridgeIntegrationServiceTests
 
         await h.Store.SaveValueAsync(
             MatterBridgeWellKnownIds.SettingsKey,
-            MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey,
+            MatterBridgeWellKnownIds.CommissioningProjectionKey,
             new MatterBridgeCommissioningState(
                 Commissioned: false, WindowOpen: true, VendorId: 0xFFF1, ProductId: 0x8001),
             DateTimeOffset.UtcNow,
@@ -1090,7 +1090,7 @@ public sealed class MatterBridgeIntegrationServiceTests
 
         await h.Store.SaveValueAsync(
             MatterBridgeWellKnownIds.SettingsKey,
-            MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey,
+            MatterBridgeWellKnownIds.CommissioningProjectionKey,
             new MatterBridgeCommissioningState(
                 Commissioned: false, WindowOpen: false, VendorId: 0xFFF1, ProductId: 0x8001),
             DateTimeOffset.UtcNow,

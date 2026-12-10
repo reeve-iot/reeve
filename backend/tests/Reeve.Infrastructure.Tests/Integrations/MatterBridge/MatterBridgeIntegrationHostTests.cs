@@ -1948,9 +1948,9 @@ public sealed partial class MatterBridgeIntegrationHostTests
             new MatterBridgeFabricList([new MatterBridgeFabricDescriptor(1, 2, "node", "Renamed")]));
 
         await settings.Received(1).SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey,
-            MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey, state, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            MatterBridgeWellKnownIds.CommissioningProjectionKey, state, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         await settings.Received(2).SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey,
-            MatterBridgeIntegrationHost.RunningLink.FabricListProjectionKey, Arg.Any<MatterBridgeFabricList>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            MatterBridgeWellKnownIds.FabricListProjectionKey, Arg.Any<MatterBridgeFabricList>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1960,7 +1960,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var attempts = 0;
         settings.SaveValueAsync(
                 MatterBridgeWellKnownIds.SettingsKey,
-                MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey,
+                MatterBridgeWellKnownIds.CommissioningProjectionKey,
                 Arg.Any<MatterBridgeCommissioningState>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(_ => ++attempts == 1 ? Task.FromException(new InvalidOperationException("temporary")) : Task.CompletedTask);
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), Substitute.For<IDeviceControlAccess>(),
@@ -2441,7 +2441,9 @@ public sealed partial class MatterBridgeIntegrationHostTests
         Action? ensureOwner = null,
         IMatterBridgeButtonPressRelay? pressRelay = null,
         Func<bool>? isOwner = null,
-        Reeve.Application.Telemetry.DomainMetrics? metrics = null)
+        Reeve.Application.Telemetry.DomainMetrics? metrics = null,
+        bool sceneGrant = true,
+        Microsoft.Extensions.Logging.ILogger<MatterBridgeIntegrationHost.RunningLink>? logger = null)
     {
         var options = new MatterBridgeOptions(
             Enabled: true,
@@ -2450,7 +2452,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             ExposeCoordinators: exposeCoordinators);
         liveStateReader ??= new EmptyLiveStateReader();
         var derived = generations is null ? new DerivedMatterGenerations(BridgeIdentityId, options, read, scenes, () => (liveStateReader as EmptyLiveStateReader)?.ExposedScenes ?? []) : null;
-        var hostServices = new FakeHostServices(derived?.Read ?? read, control, scenes);
+        var hostServices = new FakeHostServices(derived?.Read ?? read, control, sceneGrant ? scenes : null);
 
         if (clock is null)
         {
@@ -2484,7 +2486,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             isOwner ?? (() => true),
             metrics ?? new PressMetricsProbe().Metrics,
             _ => Task.CompletedTask,
-            sessionChannel, NullLogger<MatterBridgeIntegrationHost.RunningLink>.Instance)
+            sessionChannel, logger ?? NullLogger<MatterBridgeIntegrationHost.RunningLink>.Instance)
         {
             TimeProvider = time ?? TimeProvider.System,
             PeriodicRebuildInterval = periodicInterval ?? TimeSpan.FromSeconds(25),
@@ -2890,7 +2892,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
             document is null ? null : JsonDocument.Parse(document.RootElement.GetRawText());
     }
 
-    private sealed class FakeHostServices(IDeviceReadAccess read, IDeviceControlAccess control, ISceneControlAccess scenes)
+    private sealed class FakeHostServices(IDeviceReadAccess read, IDeviceControlAccess control, ISceneControlAccess? scenes)
         : IPluginHostServices
     {
         public IPluginAuditSink AuditSink => Substitute.For<IPluginAuditSink>();
@@ -2908,7 +2910,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         {
             if (typeof(T) == typeof(IDeviceReadAccess)) return (T)read;
             if (typeof(T) == typeof(IDeviceControlAccess)) return (T)control;
-            if (typeof(T) == typeof(ISceneControlAccess)) return (T)scenes;
+            if (typeof(T) == typeof(ISceneControlAccess)) return (T?)scenes;
             return null;
         }
     }

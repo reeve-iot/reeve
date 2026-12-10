@@ -8,6 +8,8 @@ namespace Reeve.Infrastructure.Integrations.MatterBridge;
 
 internal static class MatterBridgeProjection
 {
+    internal const string NotVisibleReason = "NotVisible";
+
     public static readonly IReadOnlySet<string> AcceptedStatuses =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Accepted", "Queued", "Completed", "Succeeded" };
 
