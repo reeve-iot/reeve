@@ -45,10 +45,12 @@ export interface ExposedFabricInformationLike {
   readonly label?: string;
 }
 
+type FabricsChangedAction = "added" | "deleted" | "updated";
+
 interface FabricsChangedEvents {
   readonly fabricsChanged: {
-    on(handler: (fabricIndex: number, action: "added" | "deleted" | "updated") => void): void;
-    off(handler: (fabricIndex: number, action: "added" | "deleted" | "updated") => void): void;
+    on(handler: (fabricIndex: number, action: FabricsChangedAction) => void): void;
+    off(handler: (fabricIndex: number, action: FabricsChangedAction) => void): void;
   };
 }
 
@@ -218,7 +220,7 @@ export class MatterServer {
     return { ...this.commissioningState.pairingCodes };
   }
 
-  onFabricsChanged(handler: (fabricIndex: number, action: "added" | "deleted" | "updated") => void): () => void {
+  onFabricsChanged(handler: (fabricIndex: number, action: FabricsChangedAction) => void): () => void {
     const events = (this.server.events as { commissioning: FabricsChangedEvents }).commissioning;
     events.fabricsChanged.on(handler);
     return () => events.fabricsChanged.off(handler);

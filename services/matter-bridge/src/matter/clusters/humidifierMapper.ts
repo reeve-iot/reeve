@@ -9,7 +9,6 @@ import { PowerSource } from "@matter/main/clusters/power-source";
 
 import type { CapabilityAvailabilityDescriptor, MatterBridgeExposeDevice } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -144,9 +143,6 @@ export class HumidifierMapper implements DeviceMapper {
     }
 
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

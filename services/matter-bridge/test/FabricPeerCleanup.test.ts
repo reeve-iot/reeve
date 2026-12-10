@@ -69,7 +69,7 @@ describe("dropProtocolPeersOfFabric", () => {
 
   function protocolPeer(fabricIndex: number, remove: () => Promise<void> = async () => {}) {
     const deleted = vi.fn(remove);
-    const peer: ProtocolPeerLike = { address: { fabricIndex }, delete: deleted };
+    const peer: ProtocolPeerLike = { address: { fabricIndex, nodeId: 1n }, delete: deleted };
     return { peer, deleted };
   }
 

@@ -1,4 +1,3 @@
-import { Endpoint } from "@matter/main";
 import { Status, StatusResponseError } from "@matter/main/types";
 import { DoorLockServer } from "@matter/main/behaviors/door-lock";
 import { DoorLock } from "@matter/main/clusters/door-lock";
@@ -13,7 +12,6 @@ import type {
   MatterBridgeExposeDevice,
 } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -206,10 +204,6 @@ export class LockMapper implements DeviceMapper {
     }
 
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
-    void Endpoint;
   }
 }
 

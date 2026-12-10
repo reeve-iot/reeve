@@ -22,7 +22,7 @@ import type {
   MapperContext,
   StateProjection,
 } from "../DeviceMapper.js";
-import { DEFAULT_MAPPER_CONFIG } from "../DeviceMapper.js";
+import { DEFAULT_MAPPER_CONTEXT } from "../DeviceMapper.js";
 import { getEndpointRuntime } from "../EndpointRuntime.js";
 import { ReeveRawServer, reeveRawDefaults } from "./reeveRaw.js";
 import { channelRef, singleRef, type MemberRef } from "../identifiers.js";
@@ -142,7 +142,7 @@ const THERMOSTAT_DEFAULTS = {
 export class WaterHeaterMapper implements DeviceMapper {
   readonly deviceType = "WaterHeater" as const;
 
-  matterEndpoints(device: MatterBridgeExposeDevice, ctx: MapperContext = { config: DEFAULT_MAPPER_CONFIG }): readonly EndpointPlan[] {
+  matterEndpoints(device: MatterBridgeExposeDevice, ctx: MapperContext = DEFAULT_MAPPER_CONTEXT): readonly EndpointPlan[] {
     const d = device.availabilityDescriptor;
     const modeTokens = d.capabilities.find((c) => c.key === KEY_MODE)?.allowedTokens ?? [];
 

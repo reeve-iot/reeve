@@ -6,7 +6,6 @@ import { BridgedNodeEndpoint } from "@matter/main/endpoints/bridged-node";
 
 import type { CapabilityAvailabilityDescriptor, MatterBridgeExposeDevice } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -33,16 +32,14 @@ export function armTargets(descriptor: CapabilityAvailabilityDescriptor): string
 
 function nearestArmIndex(targets: readonly string[], token: string): number {
   if (token === "disarming") {
-    const i = targets.indexOf("disarmed");
-    return i >= 0 ? i : 0;
+    return Math.max(targets.indexOf("disarmed"), 0);
   }
   if (token === "arming" || token === "pending") {
     const armed = targets.findIndex((t) => t.startsWith("armed"));
     if (armed >= 0) {
       return armed;
     }
-    const i = targets.indexOf("disarmed");
-    return i >= 0 ? i : 0;
+    return Math.max(targets.indexOf("disarmed"), 0);
   }
   return -1;
 }
@@ -138,9 +135,6 @@ export class AlarmControlPanelMapper implements DeviceMapper {
     }
 
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

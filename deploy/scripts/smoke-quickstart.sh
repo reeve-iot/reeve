@@ -92,6 +92,7 @@ wait_for_healthy() {
     case "${status}" in
       healthy|running) echo " - ${status}"; return 0 ;;
       missing|exited|dead) echo " - ${status}"; compose logs --tail 50 "${service}" || true; return 1 ;;
+      *) ;;
     esac
     if [[ "$(date +%s)" -ge "${deadline}" ]]; then
       echo " - timed out (status=${status})"
@@ -121,10 +122,8 @@ check() {
   if [[ "${code}" != "${expected}" ]]; then
     ok=0
   fi
-  if [[ -n "${extra_grep}" ]] && [[ "${ok}" -eq 1 ]]; then
-    if ! grep -q "${extra_grep}" "${body_file}"; then
-      ok=0
-    fi
+  if [[ -n "${extra_grep}" ]] && [[ "${ok}" -eq 1 ]] && ! grep -q "${extra_grep}" "${body_file}"; then
+    ok=0
   fi
   if [[ "${ok}" -eq 1 ]]; then
     echo "[smoke] PASS  ${name}: HTTP ${code}"

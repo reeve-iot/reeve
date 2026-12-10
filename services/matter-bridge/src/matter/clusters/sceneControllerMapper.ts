@@ -11,7 +11,6 @@ import type {
   MatterBridgeExposeDevice,
 } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -141,9 +140,6 @@ export class SceneControllerMapper implements DeviceMapper {
       }
     }
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

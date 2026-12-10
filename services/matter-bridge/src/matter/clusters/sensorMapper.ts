@@ -35,7 +35,6 @@ import { ElectricalEnergyMeasurement } from "@matter/main/clusters/electrical-en
 
 import type { CapabilityAvailabilityDescriptor, MatterBridgeExposeDevice } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -485,9 +484,6 @@ export class SensorMapper implements DeviceMapper {
     if (v !== undefined) {
       b.cluster(clusterId, attr, transform(v));
     }
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

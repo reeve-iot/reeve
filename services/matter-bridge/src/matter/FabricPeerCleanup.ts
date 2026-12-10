@@ -8,7 +8,7 @@ export interface PeerNodeLike {
 }
 
 export interface ProtocolPeerLike {
-  readonly address: { readonly fabricIndex: number };
+  readonly address: { readonly fabricIndex: number; readonly nodeId: bigint };
   delete(): Promise<void>;
 }
 
@@ -38,7 +38,7 @@ export async function dropProtocolPeersOfFabric(peers: Iterable<ProtocolPeerLike
       await peer.delete();
     } catch (error) {
       console.warn("[matter-bridge] bridge.fabric_peer_cleanup_failed", {
-        peer: String(peer.address),
+        nodeId: String(peer.address.nodeId),
         fabricIndex,
         error: error instanceof Error ? error.message : String(error),
       });

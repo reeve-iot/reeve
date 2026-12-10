@@ -44,7 +44,7 @@ export class IceCandidateGate {
     if (this.#state === "open") return this.#target.iceCandidates(candidates);
     if (this.#state === "dropped") return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
-      this.#held.push({ candidates, settle: (error) => (error === undefined ? resolve() : reject(error)) });
+      this.#held.push({ candidates, settle: (error) => (error === undefined ? resolve() : reject(error instanceof Error ? error : new Error(String(error)))) });
     });
   }
 }

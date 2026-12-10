@@ -111,17 +111,17 @@ export class MatterController {
     }
     const nodeId = (result as { node_id?: number })?.node_id;
     if (typeof nodeId !== "number") {
-      throw new Error(`commission_with_code returned no node_id: ${JSON.stringify(result)}`);
+      throw new TypeError(`commission_with_code returned no node_id: ${JSON.stringify(result)}`);
     }
     return nodeId;
   }
 
-  async openCommissioningWindow(nodeId: number): Promise<{ setupManualCode?: string; setupPinCode?: number } | unknown> {
+  async openCommissioningWindow(nodeId: number): Promise<unknown> {
     return this.send("open_commissioning_window", { node_id: nodeId });
   }
 
   async readAttribute(nodeId: number, attributePath: string): Promise<unknown> {
-    const result = await this.send<Record<string, unknown> | unknown>("read_attribute", {
+    const result = await this.send<unknown>("read_attribute", {
       node_id: nodeId,
       attribute_path: attributePath,
     });

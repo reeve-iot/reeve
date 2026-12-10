@@ -22,7 +22,7 @@ export function u32(value: number): Uint8Array {
 }
 
 export function u64(value: number): Uint8Array {
-  return concat(u32(Math.floor(value / 0x1_0000_0000)), u32(value % 0x1_0000_0000));
+  return concat(u32(Math.floor(value / 0x1_00_00_00_00)), u32(value % 0x1_00_00_00_00));
 }
 
 export function concat(...parts: readonly Uint8Array[]): Uint8Array {
@@ -101,8 +101,8 @@ export const DEFAULT_PPS = Uint8Array.from([0x68, 0xeb, 0xe3, 0xcb, 0x22, 0xc0])
 export const DEFAULT_TIMESCALE = 90_000;
 export const DEFAULT_TRACK_ID = 1;
 
-export const FLAGS_KEY_FRAME = 0x0200_0000;
-export const FLAGS_DELTA_FRAME = 0x0101_0000;
+export const FLAGS_KEY_FRAME = 0x02_00_00_00;
+export const FLAGS_DELTA_FRAME = 0x01_01_00_00;
 
 export const SAMPLE_ENTRY_BODY = concat(u8(0, 0, 0, 0, 0, 0), u16(1));
 export const VISUAL_SAMPLE_ENTRY_BODY = concat(
@@ -113,8 +113,8 @@ export const VISUAL_SAMPLE_ENTRY_BODY = concat(
   u32(0),
   u16(1920),
   u16(1080),
-  u32(0x0048_0000),
-  u32(0x0048_0000),
+  u32(0x00_48_00_00),
+  u32(0x00_48_00_00),
   u32(0),
   u16(1),
   new Uint8Array(32),
@@ -164,16 +164,18 @@ export interface TrexSpec {
   readonly defaultSampleFlags: number;
 }
 
+export type MdhdVersion = 0 | 1;
+
 export interface InitSpec {
   readonly timescale?: number | undefined;
   readonly trackId?: number | undefined;
   readonly avcC?: AvcCSpec | undefined;
-  readonly mdhdVersion?: 0 | 1 | undefined;
+  readonly mdhdVersion?: MdhdVersion | undefined;
   readonly trex?: TrexSpec | undefined;
   readonly withAudioTrackFirst?: boolean | undefined;
 }
 
-export function mdhdBox(timescale: number, version: 0 | 1): Uint8Array {
+export function mdhdBox(timescale: number, version: MdhdVersion): Uint8Array {
   return version === 1
     ? fullBox("mdhd", 1, 0, u64(0), u64(0), u32(timescale), u64(0), u16(0x55c4), u16(0))
     : fullBox("mdhd", 0, 0, u32(0), u32(0), u32(timescale), u32(0), u16(0x55c4), u16(0));
@@ -200,7 +202,7 @@ export function tkhdBox(trackId: number): Uint8Array {
   );
 }
 
-export function trakBox(trackId: number, timescale: number, version: 0 | 1, sampleEntry: Uint8Array): Uint8Array {
+export function trakBox(trackId: number, timescale: number, version: MdhdVersion, sampleEntry: Uint8Array): Uint8Array {
   return box(
     "trak",
     tkhdBox(trackId),
@@ -254,7 +256,7 @@ export interface SampleSpec {
 export interface TrafSpec {
   readonly trackId?: number | undefined;
   readonly baseMediaDecodeTime?: number | undefined;
-  readonly tfdtVersion?: 0 | 1 | undefined;
+  readonly tfdtVersion?: MdhdVersion | undefined;
   readonly baseDataOffset?: number | undefined;
   readonly sampleDescriptionIndex?: number | undefined;
   readonly defaultSampleDuration?: number | undefined;
@@ -266,7 +268,7 @@ export interface TrafSpec {
   readonly withSampleSizes?: boolean | undefined;
   readonly withSampleFlags?: boolean | undefined;
   readonly withCompositionOffsets?: boolean | undefined;
-  readonly trunVersion?: 0 | 1 | undefined;
+  readonly trunVersion?: MdhdVersion | undefined;
   readonly samples: readonly SampleSpec[];
 }
 

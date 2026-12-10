@@ -36,7 +36,7 @@ export class NodeDataChannelMediaPort implements WebRtcMediaPort {
   readonly #streams: CameraStreamPort;
   readonly #backend: RtcBackend;
   readonly #options: NodeDataChannelMediaPortOptions;
-  #nextSsrc = 0x5265_0000;
+  #nextSsrc = 0x52_65_00_00;
 
   constructor(options: NodeDataChannelMediaPortOptions) {
     this.#streams = options.streams;

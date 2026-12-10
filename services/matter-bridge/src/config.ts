@@ -91,7 +91,7 @@ function parseIntEnv(raw: string | undefined, fallback: number, name: string): n
     ? Number.parseInt(raw.trim(), 16)
     : Number.parseInt(raw.trim(), 10);
   if (!Number.isInteger(parsed)) {
-    throw new Error(`Invalid integer for ${name}: '${raw}'.`);
+    throw new TypeError(`Invalid integer for ${name}: '${raw}'.`);
   }
   return parsed;
 }
@@ -105,7 +105,7 @@ export function instanceIdFromGatewayUrl(gatewayUrl: string): string {
       `REEVE_GATEWAY_URL is not a valid URL: '${gatewayUrl}'. Expected ws(s)://…/ws/workloads/{instanceId}.`,
     );
   }
-  const lastSegment = pathname.split("/").filter((segment) => segment.length > 0).at(-1);
+  const lastSegment = pathname.split("/").findLast((segment) => segment.length > 0);
   if (lastSegment === undefined) {
     throw new Error(
       `REEVE_GATEWAY_URL has no {instanceId} path segment: '${gatewayUrl}'. ` +
@@ -140,7 +140,7 @@ export function normaliseBackendUrl(raw: string | undefined): string | undefined
 /** Drops trailing slashes in one pass; a `/\/+$/` replace is quadratic on a long run of slashes. */
 function withoutTrailingSlashes(value: string): string {
   let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) end--;
+  while (end > 0 && value.codePointAt(end - 1) === 0x2f) end--;
   return value.slice(0, end);
 }
 
