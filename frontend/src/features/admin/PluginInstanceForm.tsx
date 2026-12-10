@@ -87,7 +87,7 @@ export function PluginInstanceForm({ pluginType, existingInstance, initialConfig
     })
   }
 
-  function handleConfigSubmit(event: React.FormEvent) {
+  function handleConfigSubmit(event: React.SubmitEvent) {
     event.preventDefault()
     if (Object.keys(hostErrors).length > 0) {
       setRevealErrors(true)

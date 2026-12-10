@@ -152,10 +152,9 @@ export function BlueprintDetailPage() {
           open={installOpen}
           detail={detail}
           onClose={() => setInstallOpen(false)}
-          onInstalled={(wfId, wfName) => {
+          onInstalled={() => {
             setInstallOpen(false)
-            navigate('/app/blueprints/installed')
-            void wfId; void wfName
+            void navigate('/app/blueprints/installed')
           }}
         />
       )}

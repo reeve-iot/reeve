@@ -82,14 +82,14 @@ function describeNoMethods(reason: string | null | undefined): string {
   return NO_METHODS_MESSAGES[reason as keyof typeof NO_METHODS_MESSAGES] ?? NO_METHODS_FALLBACK
 }
 
-export function StepUpDialog(props: StepUpDialogProps) {
-  if (!props.open) {
+export function StepUpDialog({ open, ...bodyProps }: StepUpDialogProps) {
+  if (!open) {
     return null
   }
-  return <StepUpDialogBody {...props} />
+  return <StepUpDialogBody {...bodyProps} />
 }
 
-function StepUpDialogBody({ purpose, resumeContext, notice, onConfirmed, onCancel }: StepUpDialogProps) {
+function StepUpDialogBody({ purpose, resumeContext, notice, onConfirmed, onCancel }: Omit<StepUpDialogProps, 'open'>) {
   const [challengeToken, setChallengeToken] = useState<string | null>(null)
   const [methods, setMethods] = useState<string[]>([])
   const [noMethodsReason, setNoMethodsReason] = useState<string | null>(null)
@@ -260,7 +260,7 @@ function StepUpDialogBody({ purpose, resumeContext, notice, onConfirmed, onCance
     beginStepUp()
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canSubmit) {
       return

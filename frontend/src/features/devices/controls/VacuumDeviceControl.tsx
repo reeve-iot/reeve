@@ -65,8 +65,8 @@ function roomSlug(room: string): string {
   return room
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
-    .replace(/ł/g, 'l')
-    .replace(/Ł/g, 'L')
+    .replaceAll('ł', 'l')
+    .replaceAll('Ł', 'L')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')

@@ -85,7 +85,7 @@ export function RepairBlueprintDialog({
   const [initialised, setInitialised] = useState(false)
   const [scriptApproved, setScriptApproved] = useState(false)
   const [askedScriptNodes, setAskedScriptNodes] = useState<string[] | null>(null)
-  const [draftDiscardAskedState, setDraftDiscardAsked] = useState(false)
+  const [draftDiscardPromptShown, setDraftDiscardPromptShown] = useState(false)
   const [draftDiscardConfirmed, setDraftDiscardConfirmed] = useState(false)
 
   if (!initialised && installationQuery.data && (detailsQuery.data || detailsQuery.isError)) {
@@ -117,7 +117,7 @@ export function RepairBlueprintDialog({
         installationId,
         { inputBindings: bindings },
         showScriptApproval && scriptApproved ? true : undefined,
-        draftDiscardAskedState && draftDiscardConfirmed ? true : undefined,
+        draftDiscardPromptShown && draftDiscardConfirmed ? true : undefined,
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintInstallations })
@@ -132,13 +132,13 @@ export function RepairBlueprintDialog({
     onError: (error: unknown) => {
       const asked = scriptApprovalAsked(error)
       if (asked) setAskedScriptNodes(asked)
-      if (draftDiscardAsked(error)) setDraftDiscardAsked(true)
+      if (draftDiscardAsked(error)) setDraftDiscardPromptShown(true)
     },
   })
 
   const decimalGuard = useDecimalGuard()
   const canSubmit = areBindingsComplete(inputs, bindings) && !decimalGuard.blocked && (!showScriptApproval || scriptApproved)
-    && (!draftDiscardAskedState || draftDiscardConfirmed)
+    && (!draftDiscardPromptShown || draftDiscardConfirmed)
   const loading = installationQuery.isLoading || detailsQuery.isLoading || errorsQuery.isLoading
 
   return (
@@ -181,7 +181,7 @@ export function RepairBlueprintDialog({
                 <ScriptApprovalCheckbox checked={scriptApproved} onChange={setScriptApproved} />
               )}
               {askedScriptNodes && <ScriptApprovalAskedNotice nodeIds={askedScriptNodes} />}
-              {draftDiscardAskedState && (
+              {draftDiscardPromptShown && (
                 <DraftDiscardConfirm action="repair" checked={draftDiscardConfirmed} onChange={setDraftDiscardConfirmed} />
               )}
               {repairMutation.isError && !scriptApprovalAsked(repairMutation.error) && !draftDiscardAsked(repairMutation.error) && (

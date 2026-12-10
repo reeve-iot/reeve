@@ -95,7 +95,7 @@ const CATALOGUE: ReadonlyMap<string, { type: string; kind: CapabilityKind }> = n
     entries.map((entry) => [entry.key, { type, kind: entry.kind as CapabilityKind }] as const)),
 )
 
-const CHANNEL_MEMBER = /^(.+)\.channels\[(0|[1-9][0-9]*)\]\.isOn$/
+const CHANNEL_MEMBER = /^(.+)\.channels\[(0|[1-9]\d*)\]\.isOn$/
 
 export function resolvePropertyKey(key: string): PropertyKeyEntry | null {
   const listed = CATALOGUE.get(key)

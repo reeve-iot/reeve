@@ -2,8 +2,6 @@ import { useContext, useState } from 'react'
 import { useStore } from 'zustand'
 import {
   PortTypeRegistryContext,
-  WORKFLOW_INPUT_NODE_ID,
-  WORKFLOW_OUTPUT_NODE_ID,
   WorkflowEditorStoreContext,
   createWorkflowEditorStore as createLibraryStore,
 } from '@reeve-iot/workflow-core'
@@ -17,7 +15,8 @@ import { adaptReeveBlockType } from '../library/blockTypeAdapter'
 import { createReferenceableId } from '../library/upstreamOutputs'
 
 export type { CanvasFrame, WorkflowEditorState } from '@reeve-iot/workflow-core'
-export { WORKFLOW_INPUT_NODE_ID, WORKFLOW_OUTPUT_NODE_ID, WorkflowEditorStoreContext }
+export { WORKFLOW_INPUT_NODE_ID, WORKFLOW_OUTPUT_NODE_ID } from '@reeve-iot/workflow-core'
+export { WorkflowEditorStoreContext }
 
 function createReeveStore(options: Omit<WorkflowEditorStoreOptions, 'createId'>): WorkflowEditorStore {
   const store: WorkflowEditorStore = createLibraryStore({

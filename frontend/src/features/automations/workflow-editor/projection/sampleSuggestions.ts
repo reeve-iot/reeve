@@ -11,7 +11,7 @@ export type SampleReading =
 
 const MAX_DEPTH = 4
 const MAX_SUGGESTIONS = 40
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
+const IDENTIFIER = /^[A-Za-z_]\w*$/
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
 
 function memberSegment(name: string): string {

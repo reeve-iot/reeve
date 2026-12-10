@@ -304,7 +304,7 @@ function extractEvidenceFailures(error: unknown): string[] | null {
   if (!('outcome' in record)) return null
   if (adoptionOutcomeName(record.outcome as number | string) !== 'EvidenceNotVerified') return null
   const failures = record.failures
-  return Array.isArray(failures) ? failures.map((f) => String(f)) : []
+  return Array.isArray(failures) ? failures.map(String) : []
 }
 
 function extractRetryableMessage(error: unknown): string | null {

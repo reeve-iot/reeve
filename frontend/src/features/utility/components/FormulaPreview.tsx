@@ -120,7 +120,7 @@ export function FormulaPreview({ plan }: FormulaPreviewProps) {
                               onChange={(value) =>
                                 setScheduledUsages((prev) => ({
                                   ...prev,
-                                  [v.name]: { ...(prev[v.name] || {}), [rangeKey]: value },
+                                  [v.name]: { ...prev[v.name], [rangeKey]: value },
                                 }))
                               }
                             />

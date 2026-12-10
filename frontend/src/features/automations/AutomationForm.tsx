@@ -123,14 +123,14 @@ function parseConfigurationJson(configurationJson: string) {
   }
 }
 
-const geofenceTriggerConfigSchema = z.object({
+const geofenceTriggerConfigSchema = z.looseObject({
   geofenceId: z.string().trim().optional().refine((value) => !value || guidSchema.safeParse(value).success, {
     message: 'Geofence must be a valid ID',
   }),
   userId: z.string().trim().optional().refine((value) => !value || guidSchema.safeParse(value).success, {
     message: 'User ID must be a valid ID',
   }),
-}).passthrough()
+})
 
 const triggerSchema = z.object({
   triggerId: z.string().nullable().optional(),

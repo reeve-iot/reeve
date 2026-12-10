@@ -332,6 +332,6 @@ describe('PluginReloadModal — polling terminal states', () => {
     expect(pollCountAtTimeout).toBeLessThanOrEqual(30)
 
     await vi.advanceTimersByTimeAsync(5000)
-    expect(pollSpy.mock.calls.length).toBe(pollCountAtTimeout)
+    expect(pollSpy.mock.calls).toHaveLength(pollCountAtTimeout)
   })
 })

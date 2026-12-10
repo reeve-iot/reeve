@@ -79,7 +79,7 @@ export function AutomationsPage() {
   const setFormMode = (mode: FormMode) => {
     setChosenMode(mode)
     if (mode === null && requestedId) {
-      if (routeId) navigate('/app/automations', { replace: true })
+      if (routeId) void navigate('/app/automations', { replace: true })
       else setSearchParams({}, { replace: true })
     }
   }

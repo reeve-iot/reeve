@@ -25,7 +25,7 @@ import { useIsCapabilityOn } from '../auth/authStore'
 
 function requiredRevokeMessage(error: unknown): string | null {
   const e = error as { errorCode?: string; data?: { missingRequiredCodes?: unknown } } | null
-  if (!e || e.errorCode !== 'required_permissions_missing') return null
+  if (e?.errorCode !== 'required_permissions_missing') return null
   const codes = e.data?.missingRequiredCodes
   if (!Array.isArray(codes) || codes.length === 0) {
     return 'That change would remove a permission this plugin cannot run without, so it was not saved.'

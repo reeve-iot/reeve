@@ -66,10 +66,10 @@ export function TwoFactorChallenge({ challengeToken, availableMethods, onCancel 
       setAuthenticated(response.user)
       if (response.lowBackupCodes) {
         flagLowBackupCodes()
-        navigate('/backup-codes-low', { replace: true })
+        void navigate('/backup-codes-low', { replace: true })
         return
       }
-      navigate(POST_AUTH_LANDING_PATH, { replace: true })
+      void navigate(POST_AUTH_LANDING_PATH, { replace: true })
     }
   }
 
@@ -139,7 +139,7 @@ export function TwoFactorChallenge({ challengeToken, availableMethods, onCancel 
     startWebAuthnAssertion()
   }
 
-  function handleVerify2fa(event: React.FormEvent<HTMLFormElement>) {
+  function handleVerify2fa(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     setTwoFaError(null)
     if (twoFaMode === 'totp') {

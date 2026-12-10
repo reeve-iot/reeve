@@ -10,13 +10,12 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import { apiClient } from '../../../lib/api'
 import { workloadQueryKeys } from '../queryKeys'
-import type { WorkloadInstanceCommandResponse } from '../../../contracts/generated/workloads'
-import type { WorkloadKind } from '../../../contracts/generated/workloads'
+import type { WorkloadInstanceCommandResponse, WorkloadKind } from '../../../contracts/generated/workloads'
 import { UPDATE_IN_PROGRESS_MESSAGE, asCommandConflict, errorMessage } from './deploymentErrors'
 
 type CommandVerb = 'restart' | 'redeploy' | 'pause' | 'resume' | 'scan'
 
-const RUNTIME_COMMANDS: readonly CommandVerb[] = ['restart', 'redeploy', 'pause']
+const RUNTIME_COMMANDS: ReadonlySet<CommandVerb> = new Set(['restart', 'redeploy', 'pause'])
 const MANUAL_PROVIDER_HINT = 'The manual provider does not control the runtime; act on your own deployment.'
 
 interface CommandSpec {
@@ -136,7 +135,7 @@ export function WorkloadCommandButtons({ id, canManage, state, kind, provider }:
     <Stack spacing={1}>
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} useFlexGap>
         {applicable.map((spec) => {
-          const refusedByProvider = provider === 'manual' && RUNTIME_COMMANDS.includes(spec.verb)
+          const refusedByProvider = provider === 'manual' && RUNTIME_COMMANDS.has(spec.verb)
           return (
             <Button
               key={spec.verb}

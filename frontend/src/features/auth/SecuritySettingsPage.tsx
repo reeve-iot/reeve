@@ -158,7 +158,7 @@ export function SecuritySettingsPage() {
     },
   })
 
-  function handlePasswordChange(event: React.FormEvent<HTMLFormElement>) {
+  function handlePasswordChange(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     setPwSuccess(false)
     if (pwForm.newPassword !== pwForm.confirmNewPassword) {
@@ -265,7 +265,7 @@ export function SecuritySettingsPage() {
     mutationFn: (payload: { password: string; stepUpToken: string }) =>
       apiClient.auth.disable2fa({ currentPassword: payload.password, stepUpToken: payload.stepUpToken }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
       setDisableOpen(false)
       setCurrentPassword('')
       setDisableError(null)
@@ -283,7 +283,7 @@ export function SecuritySettingsPage() {
         stepUpToken: payload.stepUpToken,
       }),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
       setRegenerateOpen(false)
       setRegeneratePassword('')
       setRegenerateError(null)
@@ -311,8 +311,8 @@ export function SecuritySettingsPage() {
       })
     },
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
-      queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
       setWaAddOpen(false)
       setWaFriendlyName('')
       setWaAddError(null)
@@ -348,7 +348,7 @@ export function SecuritySettingsPage() {
     mutationFn: ({ id, password, stepUpToken }: { id: string; password: string; stepUpToken: string }) =>
       apiClient.auth.revokeWebAuthnCredential(id, { currentPassword: password, stepUpToken }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
       setWaRevokeOpen(null)
       setWaRevokePassword('')
       setWaRevokeError(null)
@@ -363,7 +363,7 @@ export function SecuritySettingsPage() {
     mutationFn: ({ id, friendlyName }: { id: string; friendlyName: string }) =>
       apiClient.auth.renameWebAuthnCredential(id, { friendlyName }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.webAuthnCredentials })
       setWaRenameOpen(null)
       setWaRenameValue('')
     },
@@ -387,7 +387,7 @@ export function SecuritySettingsPage() {
     setSavedCodesChecked(false)
     setCopyOutcome(null)
     setEnrollError(null)
-    queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.auth.twoFaStatus })
   }
 
   function handleVerifyEnroll() {
@@ -799,7 +799,7 @@ export function SecuritySettingsPage() {
               {webAuthnQuery.isError && !webAuthnNotConfigured && (
                 <Alert severity="error">Failed to load registered security keys.</Alert>
               )}
-              {webAuthnQuery.data && webAuthnQuery.data.length === 0 && !webAuthnNotConfigured && (
+              {webAuthnQuery.data?.length === 0 && !webAuthnNotConfigured && (
                 <Alert severity="info">No security keys registered yet.</Alert>
               )}
               {webAuthnQuery.data && webAuthnQuery.data.length > 0 && (

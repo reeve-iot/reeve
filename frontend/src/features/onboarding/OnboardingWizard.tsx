@@ -81,7 +81,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
   const [showMap, setShowMap] = useState(false)
   const [geoLocating, setGeoLocating] = useState(false)
   const [firstRoomName, setFirstRoomName] = useState('')
-  const [requestedStep, setActiveStep] = useState(0)
+  const [requestedStep, setRequestedStep] = useState(0)
   const homeManaged = useIsFeatureManaged(featureKeys.home)
   const canAddRoom = useHasAnyPermission('rooms.manage')
   const steps = homeManaged ? MANAGED_HOME_STEPS : STEPS
@@ -181,7 +181,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
       onClose()
 
       if (navigateTo) {
-        navigate(navigateTo)
+        void navigate(navigateTo)
       }
     } finally {
       setSubmitting(false)
@@ -189,354 +189,352 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
   }
 
   function handleNext() {
-    setActiveStep(activeStep + 1)
+    setRequestedStep(activeStep + 1)
   }
 
   function handleBack() {
-    setActiveStep(activeStep - 1)
+    setRequestedStep(activeStep - 1)
   }
 
   return (
-    <>
-      <Dialog
-        open
-        onClose={(_event, reason) => {
-          if (reason === 'backdropClick' || reason === 'escapeKeyDown') {
-            return
-          }
-        }}
-        maxWidth="sm"
-        fullWidth
-        slotProps={{
-          paper: { sx: { borderRadius: 2 } },
-          backdrop: { onClick: (e) => e.preventDefault() },
-        }}
-      >
-        <DialogTitle sx={{ pb: 0 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, color: 'primary.main', mb: 0.5 }}>
-            <ReeveMark size={32} />
-            <Typography variant="h5" component="div" sx={{ fontFamily: '"Spectral", serif', fontWeight: 600 }}>
-              Welcome to Reeve
-            </Typography>
-          </Box>
-          <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
-            Let&apos;s set up your home in a few quick steps.
+    <Dialog
+      open
+      onClose={(_event, reason) => {
+        if (reason === 'backdropClick' || reason === 'escapeKeyDown') {
+          return
+        }
+      }}
+      maxWidth="sm"
+      fullWidth
+      slotProps={{
+        paper: { sx: { borderRadius: 2 } },
+        backdrop: { onClick: (e) => e.preventDefault() },
+      }}
+    >
+      <DialogTitle sx={{ pb: 0 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, color: 'primary.main', mb: 0.5 }}>
+          <ReeveMark size={32} />
+          <Typography variant="h5" component="div" sx={{ fontFamily: '"Spectral", serif', fontWeight: 600 }}>
+            Welcome to Reeve
           </Typography>
-        </DialogTitle>
+        </Box>
+        <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
+          Let&apos;s set up your home in a few quick steps.
+        </Typography>
+      </DialogTitle>
 
-        <DecimalGuardContext value={decimalGuard.registry}>
-          <DialogContent sx={{ pt: 2 }}>
-            <Stepper activeStep={activeStepIndex} sx={{ mb: 3 }}>
-              {steps.map((label) => (
-                <Step key={label}>
-                  <StepLabel>{label}</StepLabel>
-                </Step>
-              ))}
-            </Stepper>
+      <DecimalGuardContext value={decimalGuard.registry}>
+        <DialogContent sx={{ pt: 2 }}>
+          <Stepper activeStep={activeStepIndex} sx={{ mb: 3 }}>
+            {steps.map((label) => (
+              <Step key={label}>
+                <StepLabel>{label}</StepLabel>
+              </Step>
+            ))}
+          </Stepper>
 
-            {errorMessage && (
-              <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErrorMessage(null)}>
-                {errorMessage}
-              </Alert>
-            )}
+          {errorMessage && (
+            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErrorMessage(null)}>
+              {errorMessage}
+            </Alert>
+          )}
 
-            {activeStep === 0 && (
-              <Stack spacing={2}>
-                {serverSuggestions.homeAlreadyConfigured && (
-                  <Alert severity="info">
-                    Home settings (name and timezone) were already set by another household member.
-                    They are shown here for reference — to change them, go to{' '}
-                    <strong>System → Home settings</strong> after setup.
-                  </Alert>
-                )}
-                <TextField
-                  label="Home name (optional)"
-                  value={homeName}
-                  onChange={(e) => setHomeName(e.target.value)}
-                  placeholder="My home"
-                  fullWidth
-                  size="small"
-                  disabled={serverSuggestions.homeAlreadyConfigured}
-                />
-                <TextField
-                  label="Timezone"
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  fullWidth
-                  size="small"
-                  required
-                  helperText="E.g. Europe/Warsaw, America/New_York"
-                  disabled={serverSuggestions.homeAlreadyConfigured}
-                />
-                <TextField
-                  label="Locale"
-                  value={locale}
-                  onChange={(e) => setLocale(e.target.value)}
-                  fullWidth
-                  size="small"
-                  required
-                  helperText="E.g. en-US, pl-PL, de-DE"
-                />
-                <TextField
-                  label="Currency"
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  fullWidth
-                  size="small"
-                  required
-                  helperText="E.g. EUR, USD, PLN"
-                />
+          {activeStep === 0 && (
+            <Stack spacing={2}>
+              {serverSuggestions.homeAlreadyConfigured && (
+                <Alert severity="info">
+                  Home settings (name and timezone) were already set by another household member.
+                  They are shown here for reference — to change them, go to{' '}
+                  <strong>System → Home settings</strong> after setup.
+                </Alert>
+              )}
+              <TextField
+                label="Home name (optional)"
+                value={homeName}
+                onChange={(e) => setHomeName(e.target.value)}
+                placeholder="My home"
+                fullWidth
+                size="small"
+                disabled={serverSuggestions.homeAlreadyConfigured}
+              />
+              <TextField
+                label="Timezone"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                fullWidth
+                size="small"
+                required
+                helperText="E.g. Europe/Warsaw, America/New_York"
+                disabled={serverSuggestions.homeAlreadyConfigured}
+              />
+              <TextField
+                label="Locale"
+                value={locale}
+                onChange={(e) => setLocale(e.target.value)}
+                fullWidth
+                size="small"
+                required
+                helperText="E.g. en-US, pl-PL, de-DE"
+              />
+              <TextField
+                label="Currency"
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+                fullWidth
+                size="small"
+                required
+                helperText="E.g. EUR, USD, PLN"
+              />
 
-                <Box>
-                  <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
-                    Home coordinates (optional — needed for geofence and sun triggers)
-                  </Typography>
-                  <Box sx={{ display: 'flex', flexDirection: 'row', gap: 1, alignItems: 'flex-start' }}>
-                    <DecimalField
-                      label="Latitude"
-                      value={latitude}
-                      onChange={setLatitude}
-                      min={-90}
-                      max={90}
-                      size="small"
-                      helperText="e.g. 52.2297"
-                      sx={{ flex: 1 }}
-                    />
-                    <DecimalField
-                      label="Longitude"
-                      value={longitude}
-                      onChange={setLongitude}
-                      min={-180}
-                      max={180}
-                      size="small"
-                      helperText="e.g. 21.0122"
-                      sx={{ flex: 1 }}
-                    />
-                    <Tooltip title="Use my current location">
-                      <span>
-                        <IconButton
-                          onClick={handleUseMyLocation}
-                          disabled={geoLocating || !('geolocation' in navigator)}
-                          size="small"
-                          sx={{ mt: 0.5 }}
-                          aria-label="Use my location"
-                        >
-                          {geoLocating ? <CircularProgress size={18} /> : <MyLocationIcon fontSize="small" />}
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-                  </Box>
-                  {geoError && (
-                    <Alert severity="warning" sx={{ mt: 1 }}>
-                      {geoError}
-                    </Alert>
-                  )}
-                  <Button
-                    size="small"
-                    variant="text"
-                    onClick={() => setShowMap((open) => !open)}
-                    sx={{ mt: 0.5 }}
-                  >
-                    {showMap ? 'Hide map' : 'Pick on map'}
-                  </Button>
-                  <Collapse in={showMap} unmountOnExit>
-                    <Box sx={{ mt: 1 }}>
-                      <Suspense
-                        fallback={
-                          <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
-                            <CircularProgress size={24} />
-                          </Box>
-                        }
-                      >
-                        <LazyLocationPicker
-                          value={{
-                            latitude: toCoord(latitude, -90, 90),
-                            longitude: toCoord(longitude, -180, 180),
-                          }}
-                          onChange={({ latitude: lat, longitude: lon }) => {
-                            setLatitude(Number(lat.toFixed(6)))
-                            setLongitude(Number(lon.toFixed(6)))
-                          }}
-                          height={280}
-                        />
-                      </Suspense>
-                    </Box>
-                  </Collapse>
-                </Box>
-
-                <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
-                  <Button
-                    variant="contained"
-                    onClick={handleNext}
-                    disabled={!timezone.trim() || !locale.trim() || !currency.trim() || decimalGuard.blocked}
-                  >
-                    Continue
-                  </Button>
-                </Box>
-              </Stack>
-            )}
-
-            {activeStep === 1 && (
-              <Stack spacing={2}>
-                {canAddRoom ? (
-                  <TextField
-                    label="First room name (optional)"
-                    value={firstRoomName}
-                    onChange={(e) => setFirstRoomName(e.target.value)}
-                    placeholder="Living room"
-                    fullWidth
-                    size="small"
-                    helperText="You can always add more rooms later."
-                  />
-                ) : (
-                  <Alert severity="info" data-testid="first-room-forbidden">
-                    Your account cannot add rooms: that needs the permission to manage rooms. Someone who has it can
-                    add them later.
-                  </Alert>
-                )}
-
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}>
-                  <Box>
-                    {homeManaged ? null : (
-                      <Button variant="text" size="small" onClick={handleBack} sx={{ mr: 1 }}>
-                        Back
-                      </Button>
-                    )}
-                    <MuiLink
-                      component="button"
-                      variant="body2"
-                      onClick={handleSkip}
-                      disabled={submitting}
-                      sx={{ cursor: 'pointer', verticalAlign: 'middle' }}
-                    >
-                      Skip setup
-                    </MuiLink>
-                  </Box>
-                  <Button variant="contained" onClick={handleNext}>
-                    Continue
-                  </Button>
-                </Box>
-              </Stack>
-            )}
-
-            {activeStep === 2 && (
-              <Stack spacing={2}>
+              <Box>
                 <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
-                  How would you like to start?
+                  Home coordinates (optional — needed for geofence and sun triggers)
                 </Typography>
-
-                <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
-                  <CardActionArea
-                    onClick={() => handleComplete(true)}
-                    disabled={submitting || demoUnavailable}
-                    data-testid="demo-path-card"
-                  >
-                    <CardContent>
-                      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                        Enable demo content
-                      </Typography>
-                      <Typography variant="body2" color="textSecondary">
-                        Adds a set of simulated, fully controllable devices to explore the interface.
-                      </Typography>
-                      {demoPreflight.isPending ? (
-                        <Typography variant="caption" color="textSecondary" data-testid="demo-preflight-pending">
-                          Checking whether demo content can be deployed…
-                        </Typography>
-                      ) : null}
-                    </CardContent>
-                  </CardActionArea>
-                </Card>
-
-                {demoBlocked ? (
-                  <Alert
-                    severity="warning"
-                    data-testid="demo-preflight-blocked"
-                    action={
-                      <Button
-                        color="inherit"
+                <Box sx={{ display: 'flex', flexDirection: 'row', gap: 1, alignItems: 'flex-start' }}>
+                  <DecimalField
+                    label="Latitude"
+                    value={latitude}
+                    onChange={setLatitude}
+                    min={-90}
+                    max={90}
+                    size="small"
+                    helperText="e.g. 52.2297"
+                    sx={{ flex: 1 }}
+                  />
+                  <DecimalField
+                    label="Longitude"
+                    value={longitude}
+                    onChange={setLongitude}
+                    min={-180}
+                    max={180}
+                    size="small"
+                    helperText="e.g. 21.0122"
+                    sx={{ flex: 1 }}
+                  />
+                  <Tooltip title="Use my current location">
+                    <span>
+                      <IconButton
+                        onClick={handleUseMyLocation}
+                        disabled={geoLocating || !('geolocation' in navigator)}
                         size="small"
-                        onClick={() => handleComplete(false, WORKLOAD_SETTINGS_PATH)}
-                        disabled={submitting}
+                        sx={{ mt: 0.5 }}
+                        aria-label="Use my location"
                       >
-                        Open workload settings
-                      </Button>
-                    }
-                  >
-                    Demo content cannot be deployed yet. {demoPreflight.data?.reason ?? ''} Opening the workload
-                    settings finishes setup without demo content; you can add it later from System → Home settings.
+                        {geoLocating ? <CircularProgress size={18} /> : <MyLocationIcon fontSize="small" />}
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                </Box>
+                {geoError && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    {geoError}
                   </Alert>
-                ) : null}
+                )}
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() => setShowMap((open) => !open)}
+                  sx={{ mt: 0.5 }}
+                >
+                  {showMap ? 'Hide map' : 'Pick on map'}
+                </Button>
+                <Collapse in={showMap} unmountOnExit>
+                  <Box sx={{ mt: 1 }}>
+                    <Suspense
+                      fallback={
+                        <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
+                          <CircularProgress size={24} />
+                        </Box>
+                      }
+                    >
+                      <LazyLocationPicker
+                        value={{
+                          latitude: toCoord(latitude, -90, 90),
+                          longitude: toCoord(longitude, -180, 180),
+                        }}
+                        onChange={({ latitude: lat, longitude: lon }) => {
+                          setLatitude(Number(lat.toFixed(6)))
+                          setLongitude(Number(lon.toFixed(6)))
+                        }}
+                        height={280}
+                      />
+                    </Suspense>
+                  </Box>
+                </Collapse>
+              </Box>
 
-                {demoForbidden ? (
-                  <Alert severity="info" data-testid="demo-preflight-forbidden">
-                    Your account cannot add demo content: that needs the permission to manage the home. An
-                    administrator can add it later from System → Home settings.
-                  </Alert>
-                ) : null}
+              <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 1 }}>
+                <Button
+                  variant="contained"
+                  onClick={handleNext}
+                  disabled={!timezone.trim() || !locale.trim() || !currency.trim() || decimalGuard.blocked}
+                >
+                  Continue
+                </Button>
+              </Box>
+            </Stack>
+          )}
 
-                {demoPreflight.isError && !demoForbidden ? (
-                  <Alert severity="info" data-testid="demo-preflight-unknown">
-                    Could not check whether demo content can be deployed. If it cannot, the reason is shown once
-                    setup finishes.
-                  </Alert>
-                ) : null}
+          {activeStep === 1 && (
+            <Stack spacing={2}>
+              {canAddRoom ? (
+                <TextField
+                  label="First room name (optional)"
+                  value={firstRoomName}
+                  onChange={(e) => setFirstRoomName(e.target.value)}
+                  placeholder="Living room"
+                  fullWidth
+                  size="small"
+                  helperText="You can always add more rooms later."
+                />
+              ) : (
+                <Alert severity="info" data-testid="first-room-forbidden">
+                  Your account cannot add rooms: that needs the permission to manage rooms. Someone who has it can
+                  add them later.
+                </Alert>
+              )}
 
-                <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
-                  <CardActionArea
-                    onClick={() => handleComplete(false, '/app/admin/plugins')}
-                    disabled={submitting}
-                    data-testid="connect-integration-card"
-                  >
-                    <CardContent>
-                      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                        Connect an integration
-                      </Typography>
-                      <Typography variant="body2" color="textSecondary">
-                        Set up Zigbee2MQTT, ESPHome, or another plugin to discover real devices.
-                      </Typography>
-                    </CardContent>
-                  </CardActionArea>
-                </Card>
-
-                <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
-                  <CardActionArea
-                    onClick={() => handleComplete(false)}
-                    disabled={submitting}
-                    data-testid="start-empty-card"
-                  >
-                    <CardContent>
-                      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                        Start empty
-                      </Typography>
-                      <Typography variant="body2" color="textSecondary">
-                        Set everything up yourself at your own pace.
-                      </Typography>
-                    </CardContent>
-                  </CardActionArea>
-                </Card>
-
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}>
-                  <Box>
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}>
+                <Box>
+                  {homeManaged ? null : (
                     <Button variant="text" size="small" onClick={handleBack} sx={{ mr: 1 }}>
                       Back
                     </Button>
-                    <MuiLink
-                      component="button"
-                      variant="body2"
-                      onClick={handleSkip}
-                      disabled={submitting}
-                      sx={{ cursor: 'pointer', verticalAlign: 'middle' }}
-                    >
-                      Skip setup
-                    </MuiLink>
-                  </Box>
-                  {submitting && <CircularProgress size={20} />}
+                  )}
+                  <MuiLink
+                    component="button"
+                    variant="body2"
+                    onClick={handleSkip}
+                    disabled={submitting}
+                    sx={{ cursor: 'pointer', verticalAlign: 'middle' }}
+                  >
+                    Skip setup
+                  </MuiLink>
                 </Box>
-              </Stack>
-            )}
-          </DialogContent>
-        </DecimalGuardContext>
-      </Dialog>
-    </>
+                <Button variant="contained" onClick={handleNext}>
+                  Continue
+                </Button>
+              </Box>
+            </Stack>
+          )}
+
+          {activeStep === 2 && (
+            <Stack spacing={2}>
+              <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
+                How would you like to start?
+              </Typography>
+
+              <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
+                <CardActionArea
+                  onClick={() => handleComplete(true)}
+                  disabled={submitting || demoUnavailable}
+                  data-testid="demo-path-card"
+                >
+                  <CardContent>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                      Enable demo content
+                    </Typography>
+                    <Typography variant="body2" color="textSecondary">
+                      Adds a set of simulated, fully controllable devices to explore the interface.
+                    </Typography>
+                    {demoPreflight.isPending ? (
+                      <Typography variant="caption" color="textSecondary" data-testid="demo-preflight-pending">
+                        Checking whether demo content can be deployed…
+                      </Typography>
+                    ) : null}
+                  </CardContent>
+                </CardActionArea>
+              </Card>
+
+              {demoBlocked ? (
+                <Alert
+                  severity="warning"
+                  data-testid="demo-preflight-blocked"
+                  action={
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => handleComplete(false, WORKLOAD_SETTINGS_PATH)}
+                      disabled={submitting}
+                    >
+                      Open workload settings
+                    </Button>
+                  }
+                >
+                  Demo content cannot be deployed yet. {demoPreflight.data?.reason ?? ''} Opening the workload
+                  settings finishes setup without demo content; you can add it later from System → Home settings.
+                </Alert>
+              ) : null}
+
+              {demoForbidden ? (
+                <Alert severity="info" data-testid="demo-preflight-forbidden">
+                  Your account cannot add demo content: that needs the permission to manage the home. An
+                  administrator can add it later from System → Home settings.
+                </Alert>
+              ) : null}
+
+              {demoPreflight.isError && !demoForbidden ? (
+                <Alert severity="info" data-testid="demo-preflight-unknown">
+                  Could not check whether demo content can be deployed. If it cannot, the reason is shown once
+                  setup finishes.
+                </Alert>
+              ) : null}
+
+              <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
+                <CardActionArea
+                  onClick={() => handleComplete(false, '/app/admin/plugins')}
+                  disabled={submitting}
+                  data-testid="connect-integration-card"
+                >
+                  <CardContent>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                      Connect an integration
+                    </Typography>
+                    <Typography variant="body2" color="textSecondary">
+                      Set up Zigbee2MQTT, ESPHome, or another plugin to discover real devices.
+                    </Typography>
+                  </CardContent>
+                </CardActionArea>
+              </Card>
+
+              <Card variant="outlined" sx={{ '&:hover': { borderColor: 'primary.main' } }}>
+                <CardActionArea
+                  onClick={() => handleComplete(false)}
+                  disabled={submitting}
+                  data-testid="start-empty-card"
+                >
+                  <CardContent>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                      Start empty
+                    </Typography>
+                    <Typography variant="body2" color="textSecondary">
+                      Set everything up yourself at your own pace.
+                    </Typography>
+                  </CardContent>
+                </CardActionArea>
+              </Card>
+
+              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 1 }}>
+                <Box>
+                  <Button variant="text" size="small" onClick={handleBack} sx={{ mr: 1 }}>
+                    Back
+                  </Button>
+                  <MuiLink
+                    component="button"
+                    variant="body2"
+                    onClick={handleSkip}
+                    disabled={submitting}
+                    sx={{ cursor: 'pointer', verticalAlign: 'middle' }}
+                  >
+                    Skip setup
+                  </MuiLink>
+                </Box>
+                {submitting && <CircularProgress size={20} />}
+              </Box>
+            </Stack>
+          )}
+        </DialogContent>
+      </DecimalGuardContext>
+    </Dialog>
   )
 }

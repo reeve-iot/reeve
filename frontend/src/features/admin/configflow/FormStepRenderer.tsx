@@ -54,7 +54,7 @@ export function FormStepRenderer({ step, isPending, onSubmit, onBack, onCancel, 
     setValues((prev) => ({ ...prev, [fieldName]: value }))
   }
 
-  function handleSubmit(event: React.FormEvent) {
+  function handleSubmit(event: React.SubmitEvent) {
     event.preventDefault()
     if (Object.keys(hostErrors).length > 0) {
       setRevealErrors(true)

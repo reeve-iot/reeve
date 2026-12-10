@@ -89,7 +89,7 @@ export function deviceCurrentDrawWatts(device: TypedDeviceSummary, readKey?: str
   let total: number | null = null
   for (const key of keys) {
     const value = state[key]
-    if (value == null || value.kind !== CapabilityKind.Number) continue
+    if (value?.kind !== CapabilityKind.Number) continue
     const watts = value.number
     if (typeof watts !== 'number' || !Number.isFinite(watts)) continue
     total = (total ?? 0) + watts

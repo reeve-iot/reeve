@@ -44,7 +44,7 @@ const PRIVILEGE_LABELS: Record<DeploymentPrivilegeToken, string> = {
 }
 
 function isPrivilegeToken(token: string): token is DeploymentPrivilegeToken {
-  return Object.prototype.hasOwnProperty.call(PRIVILEGE_LABELS, token)
+  return Object.hasOwn(PRIVILEGE_LABELS, token)
 }
 
 const CAPABILITY_NOTES: Readonly<Record<string, string>> = {
@@ -53,7 +53,7 @@ const CAPABILITY_NOTES: Readonly<Record<string, string>> = {
 }
 
 function humanizeCapability(capability: string): string {
-  const note = Object.prototype.hasOwnProperty.call(CAPABILITY_NOTES, capability)
+  const note = Object.hasOwn(CAPABILITY_NOTES, capability)
     ? CAPABILITY_NOTES[capability]
     : undefined
   return note ? `${capability} capability (${note})` : `${capability} capability`

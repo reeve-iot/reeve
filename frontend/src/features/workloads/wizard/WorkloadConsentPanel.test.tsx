@@ -211,7 +211,7 @@ describe('WorkloadConsentPanel — verbatim unsupportedPodPatch', () => {
     expect(texts.some((t) => t.includes('/spec/template/spec/hostPID') && t.includes('shares the host process namespace'))).toBe(true)
 
     const highlights = within(block).getAllByTestId('patch-highlight')
-    expect(highlights.length).toBe(2)
+    expect(highlights).toHaveLength(2)
     const highlightTexts = highlights.map((h) => h.textContent ?? '')
     expect(highlightTexts).toContain('/spec/template/spec/containers/0/securityContext/privileged')
     expect(highlightTexts).toContain('/spec/template/spec/hostPID')
@@ -247,7 +247,7 @@ describe('WorkloadConsentPanel — verbatim unsupportedPodPatch', () => {
     expect(highlightTexts.some((t) => t.includes('capabilities/add'))).toBe(true)
     expect(highlightTexts.every((t) => t.trim() !== 'add')).toBe(true)
     expect(highlightTexts.every((t) => !t.includes('/env/0'))).toBe(true)
-    expect(highlights.length).toBe(1)
+    expect(highlights).toHaveLength(1)
     expect(highlights.every((h) => isDangerColored(h))).toBe(true)
   })
 
@@ -429,6 +429,6 @@ describe('WorkloadConsentPanel — the panel displays no applicableModes', () =>
     const panel = getByTestId('consent-deployment-panel')
     expect(panel).not.toHaveTextContent('PICKER-HINT-SENTINEL')
     expect(panel).not.toHaveTextContent('applicableModes')
-    expect(panel.querySelectorAll('input,select,[role="radiogroup"]').length).toBe(0)
+    expect(panel.querySelectorAll('input,select,[role="radiogroup"]')).toHaveLength(0)
   })
 })

@@ -481,7 +481,7 @@ export default function WorkloadUpdateFlowDialog({
             {abandonAbandonsTheRollback
               ? 'The previous version has not come back. Abandoning now stops trying to restore it and marks the update failed — the deployment is left as it is, for you to reconcile by hand.'
               : abandonEndsWithoutRollback
-                ? `This update is past the point where it can be rolled back. Ending it undoes nothing: the deployment is left where it stands, and${detail.currentStage ? ` the stage '${detail.currentStage}'` : ' the stage that was running'} may have taken effect. Reconcile the deployment by hand afterwards, then retry the update.`
+                ? `This update is past the point where it can be rolled back. Ending it undoes nothing: the deployment is left where it stands, and${detail.currentStage ? " the stage '" + detail.currentStage + "'" : ' the stage that was running'} may have taken effect. Reconcile the deployment by hand afterwards, then retry the update.`
                 : detail?.cohortSize && detail.cohortSize > 1
                 ? 'Before the version commit, abandoning this update rolls back the whole cohort (all instances). The previous version is restored, and the deployment keeps reporting progress until the rollback finishes.'
                 : 'Before the version commit, abandoning this update restores the previous version, and the deployment keeps reporting progress until the rollback finishes.'}

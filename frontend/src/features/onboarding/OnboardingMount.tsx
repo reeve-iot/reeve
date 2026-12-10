@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useReducer, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import Snackbar, { type SnackbarCloseReason } from '@mui/material/Snackbar'
 import Alert from '@mui/material/Alert'
@@ -22,7 +22,7 @@ export function OnboardingMount() {
   const invalidate = useInvalidateOnboardingStatus()
   const queryClient = useQueryClient()
   const [toast, setToast] = useState<{ open: boolean; message: string }>({ open: false, message: '' })
-  const [, setDismissals] = useState(0)
+  const [, rerender] = useReducer((count: number) => count + 1, 0)
 
   const demoRun = useLatestDemoRun()
 
@@ -41,7 +41,7 @@ export function OnboardingMount() {
 
   function dismissRun() {
     rememberDemoRunDismissed(run?.runId ?? null)
-    setDismissals((count) => count + 1)
+    rerender()
   }
 
   const runToastRef = useRef<HTMLDivElement>(null)

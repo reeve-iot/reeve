@@ -47,6 +47,7 @@ import type {
   HelperCounterWidget,
   TimeRangeHours,
   StatMetric,
+  CustomWidget as CustomWidgetType,
 } from '../types'
 import { utilityGranularitySchema, utilityGroupBySchema } from '../../../contracts/generated/dashboards'
 import { STAT_METRIC_LABELS, TIME_RANGE_LABELS, UTILITY_GRANULARITY_LABELS, UTILITY_GROUP_BY_LABELS } from '../types'
@@ -61,7 +62,6 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Alert from '@mui/material/Alert'
 import Switch from '@mui/material/Switch'
 import { CustomWidgetRunner } from './custom/CustomWidgetRunner'
-import type { CustomWidget as CustomWidgetType } from '../types'
 import { typedDevicesQueryOptions } from '../../devices/typedDevicesQuery'
 import { DecimalField } from '../../../components/DecimalField'
 import { DecimalGuardContext, useDecimalGuard } from '../../../lib/decimalGuard'
@@ -177,7 +177,7 @@ export function WidgetConfigDialog({ open, widget, onClose, onSave, removedDevic
                   label={cap.displayName}
                 />
               ))}
-              {(!deviceDetail || !deviceDetail.capabilities?.length) && (
+              {!deviceDetail?.capabilities?.length && (
                 <Typography variant="caption" color="textSecondary">
                   No capabilities found for this device.
                 </Typography>
@@ -498,7 +498,9 @@ export function WidgetConfigDialog({ open, widget, onClose, onSave, removedDevic
           const next = [...cameras]
           const swapIndex = direction === 'up' ? index - 1 : index + 1
           if (swapIndex < 0 || swapIndex >= next.length) return
-          ;[next[index], next[swapIndex]] = [next[swapIndex], next[index]]
+          const moved = next[index]
+          next[index] = next[swapIndex]
+          next[swapIndex] = moved
           updateCameras(next)
         }
 

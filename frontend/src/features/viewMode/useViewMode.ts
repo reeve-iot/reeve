@@ -46,7 +46,7 @@ export function useViewMode({ navGroups, dashboardItem }: UseViewModeOptions): U
         queryClient.getQueryData<UserPreferencesResponse>(queryKeys.userPreferences.me) ?? baseline
       return apiClient.users.updateMyPreferences({
         favoriteDeviceIds: current.favoriteDeviceIds,
-        customProperties: { ...(current.customProperties ?? {}), viewMode: mode },
+        customProperties: { ...current.customProperties, viewMode: mode },
       })
     },
     onError: () => {
@@ -57,7 +57,7 @@ export function useViewMode({ navGroups, dashboardItem }: UseViewModeOptions): U
         previous
           ? {
               ...previous,
-              customProperties: { ...(previous.customProperties ?? {}), viewMode: mode },
+              customProperties: { ...previous.customProperties, viewMode: mode },
             }
           : previous,
       )
@@ -87,7 +87,7 @@ export function useViewMode({ navGroups, dashboardItem }: UseViewModeOptions): U
 
       let baseline: UserPreferencesResponse | undefined
       try {
-        baseline = await queryClient.ensureQueryData(preferencesQueryOptions)
+        baseline = await queryClient.query({ ...preferencesQueryOptions, staleTime: 'static' })
       } catch {
         baseline = undefined
       }

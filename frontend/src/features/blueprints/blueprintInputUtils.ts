@@ -50,7 +50,7 @@ export function initialBindings(
 ): Record<string, BlueprintInputValue> {
   const out: Record<string, BlueprintInputValue> = {}
   for (const input of inputs) {
-    if (prior && prior[input.name] !== undefined && prior[input.name] !== null) {
+    if (prior?.[input.name] !== undefined && prior[input.name] !== null) {
       out[input.name] = prior[input.name]
       continue
     }

@@ -43,7 +43,7 @@ export function describeSceneActivation(
   const severity = none ? 'error' : 'warning'
   if (wording === 'resident') {
     const parts = countByLabel(skipped.map(({ deviceId, reason }) => [REASON_LABELS[reason]?.resident ?? 'skipped', deviceId]))
-    return { message: `${lead} — ${parts.map(([label, count]) => `${pluralize(count, 'device')} ${label}`).join(', ')}`, severity }
+    return { message: `${lead} — ${parts.map(([label, count]) => pluralize(count, 'device') + ' ' + label).join(', ')}`, severity }
   }
 
   const total = result.dispatchedActionCount + skipped.length
@@ -51,5 +51,5 @@ export function describeSceneActivation(
     ? `${String(skipped.length)} of ${pluralize(total, 'action')}`
     : total === 1 ? 'its action' : `all ${pluralize(total, 'action')}`
   const reasons = countByLabel(skipped.map(({ reason }, index) => [REASON_LABELS[reason]?.operator ?? reason, String(index)]))
-  return { message: `${lead} — ${count} skipped (${reasons.map(([label, n]) => `${String(n)} ${label}`).join(', ')})`, severity }
+  return { message: `${lead} — ${count} skipped (${reasons.map(([label, n]) => String(n) + ' ' + label).join(', ')})`, severity }
 }

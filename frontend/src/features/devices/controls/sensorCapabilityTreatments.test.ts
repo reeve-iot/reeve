@@ -150,52 +150,19 @@ describe('sensorCapabilityTreatments — generic fallback for unknown keys', () 
 })
 
 describe('sensorCapabilityTreatments — spec examples spot-check', () => {
-  it('co2=500 ⇒ ok tone (spec example)', () => {
-    const entry = numberEntry('sensor.co2', 500)
-    const tone = SENSOR_TREATMENTS['sensor.co2']!.tone!(entry)
-    expect(tone.fg).toBe('success.main')
-  })
-
-  it('co2=1500 ⇒ poor tone (spec example)', () => {
-    const entry = numberEntry('sensor.co2', 1500)
-    const tone = SENSOR_TREATMENTS['sensor.co2']!.tone!(entry)
-    expect(tone.fg).toBe('warning.main')
-  })
-
-  it('co2=2500 ⇒ bad tone (spec example)', () => {
-    const entry = numberEntry('sensor.co2', 2500)
-    const tone = SENSOR_TREATMENTS['sensor.co2']!.tone!(entry)
-    expect(tone.fg).toBe('error.main')
-  })
-
-  it('pm25=5 ⇒ ok tone (spec example)', () => {
-    const entry = numberEntry('sensor.pm25', 5)
-    const tone = SENSOR_TREATMENTS['sensor.pm25']!.tone!(entry)
-    expect(tone.fg).toBe('success.main')
-  })
-
-  it('pm25=20 ⇒ moderate tone (spec example)', () => {
-    const entry = numberEntry('sensor.pm25', 20)
-    const tone = SENSOR_TREATMENTS['sensor.pm25']!.tone!(entry)
-    expect(tone.fg).toBe('warning.main')
-  })
-
-  it('pm25=60 ⇒ bad tone (spec example)', () => {
-    const entry = numberEntry('sensor.pm25', 60)
-    const tone = SENSOR_TREATMENTS['sensor.pm25']!.tone!(entry)
-    expect(tone.fg).toBe('error.main')
-  })
-
-  it('airQualityIndex=30 ⇒ ok tone (spec example)', () => {
-    const entry = numberEntry('sensor.airQualityIndex', 30)
-    const tone = SENSOR_TREATMENTS['sensor.airQualityIndex']!.tone!(entry)
-    expect(tone.fg).toBe('success.main')
-  })
-
-  it('airQualityIndex=120 ⇒ poor tone (spec example)', () => {
-    const entry = numberEntry('sensor.airQualityIndex', 120)
-    const tone = SENSOR_TREATMENTS['sensor.airQualityIndex']!.tone!(entry)
-    expect(tone.fg).toBe('warning.main')
+  it.each([
+    ['sensor.co2', 500, 'success.main'],
+    ['sensor.co2', 1500, 'warning.main'],
+    ['sensor.co2', 2500, 'error.main'],
+    ['sensor.pm25', 5, 'success.main'],
+    ['sensor.pm25', 20, 'warning.main'],
+    ['sensor.pm25', 60, 'error.main'],
+    ['sensor.airQualityIndex', 30, 'success.main'],
+    ['sensor.airQualityIndex', 120, 'warning.main'],
+  ])('%s=%d gives the %s tone (spec example)', (key, reading, foreground) => {
+    const entry = numberEntry(key, reading)
+    const tone = SENSOR_TREATMENTS[key]!.tone!(entry)
+    expect(tone.fg).toBe(foreground)
   })
 })
 
