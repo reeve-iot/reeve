@@ -60,6 +60,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
     private readonly PluginUpdateSnapshots snapshots;
     private readonly PluginWorkloadUpdateStager stager;
     private readonly PluginReleaseInstaller installer;
+    private readonly PluginInstallCounts installCounts;
     private readonly PluginAutoUpdateProcessor autoUpdates;
     private readonly PluginRepositorySynchronizer synchronizer;
     private readonly PluginRepositoryAdministration repositories;
@@ -144,8 +145,22 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
             db, trustedKeysSource, logger, options);
         stager = new PluginWorkloadUpdateStager(
             db, consentStore, auditWriter, clock, workloadUpdateInitiator, workloadInstanceRepository, workloadParameterSecretCodec, logger, attachmentPins, hostBuilds, activeUpdates, workloadRequirements, updateReview, autoUpdatePark, locks);
+        installCounts = new PluginInstallCounts(db, logger);
         installer = new PluginReleaseInstaller(
-            db, trustedKeysSource, consentStore, authorizationService, auditWriter, pluginInstanceManager, rawSettingsReader, rawSettingsWriter, secretProviderRegistry, clock, credentialStore, hostPolicy, wasmHotInstaller, nativePluginTypeRegistrar, partsDescriber, clusterBus, workloadInstanceRepository, workloadParameterSecretCodec, logger, activeUpdates, typeActivationGate, consentEnforcer, workloadRequirements, configWriteCoordinator, runtimeRecords, safeModeState, hostRuntime, providerSwitchGate, capabilities, workloadLifecycle, pluginRegistry, secretReferenceOptions, versionPruner, artifactRetention, options, installGate, signatureRevalidation, downloader, locks, workloadGates, snapshots, stager);
+            db, authorizationService, auditWriter, logger, typeActivationGate, capabilities, versionPruner, artifactRetention, options, installGate, downloader, locks,
+            new PluginInstallAdmission(
+                db, authorizationService, auditWriter, hostPolicy, secretProviderRegistry, workloadInstanceRepository, workloadParameterSecretCodec, hostRuntime, providerSwitchGate, capabilities, secretReferenceOptions, logger, options, signatureRevalidation, downloader, workloadGates),
+            new PluginArtifactStaging(
+                trustedKeysSource, auditWriter, credentialStore, wasmHotInstaller, partsDescriber, hostRuntime, options, downloader, snapshots),
+            new PluginInstanceConfigMerge(
+                db, authorizationService, auditWriter, rawSettingsReader, rawSettingsWriter, secretProviderRegistry, clock, configWriteCoordinator, pluginRegistry, secretReferenceOptions),
+            new PluginInstallGrantCommit(
+                db, consentStore, auditWriter, clock, clusterBus, workloadInstanceRepository, workloadRequirements, logger),
+            new PluginInstallWorkloadUpdate(
+                db, auditWriter, activeUpdates, logger, workloadGates, stager, installCounts),
+            new PluginInstallActivation(
+                auditWriter, pluginInstanceManager, wasmHotInstaller, nativePluginTypeRegistrar, workloadInstanceRepository, logger, consentEnforcer, runtimeRecords, safeModeState, workloadLifecycle, workloadGates),
+            installCounts);
         autoUpdates = new PluginAutoUpdateProcessor(
             db, auditWriter, clock, logger, hostBuilds, rollFleet, activeUpdates, hostRuntime, options, installer, snapshots, stager);
         synchronizer = new PluginRepositorySynchronizer(
@@ -195,7 +210,7 @@ public sealed class PluginRepositoryService : IPluginRepositoryService, IPluginA
         => installer.InstallAsync(actorUserId, repositoryId, request, caller, cancellationToken);
 
     public Task IncrementInstallCountAsync(Guid repositoryId, string version, CancellationToken cancellationToken)
-        => installer.IncrementInstallCountAsync(repositoryId, version, cancellationToken);
+        => installCounts.IncrementInstallCountAsync(repositoryId, version, cancellationToken);
 
     public Task<IReadOnlyCollection<TrustedSigningKeyDto>> ListTrustedSigningKeysAsync(Guid actorUserId, CancellationToken cancellationToken = default)
         => trustedKeys.ListTrustedSigningKeysAsync(actorUserId, cancellationToken);

@@ -224,7 +224,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateStagedSignatureTests : 
             () => CreateService().InstallAsync(actorId, installingRepoId, UpdateRequest(), cancellationToken: CancellationToken.None));
 
         thrown.Should().BeOfType<InvalidOperationException>()
-            .Which.StackTrace.Should().Contain(nameof(PluginReleaseInstaller.IncrementInstallCountAsync),
+            .Which.StackTrace.Should().Contain(nameof(PluginInstallCounts.IncrementInstallCountAsync),
                 "the install must have reached the intercept branch, or this proves nothing about staging");
 
         var record = await db.PluginInstallations.AsNoTracking()

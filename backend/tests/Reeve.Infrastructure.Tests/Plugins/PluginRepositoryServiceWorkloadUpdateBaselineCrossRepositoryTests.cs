@@ -229,7 +229,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateBaselineCrossRepository
                 "the ONLY way to reach a relational-only EF call in this harness is from inside the workload-update " +
                 "intercept branch — which requires the baseline to have read the ORIGIN repository's installation " +
                 "row as an update, despite this install targeting a different repository")
-            .Which.StackTrace.Should().Contain(nameof(PluginReleaseInstaller.IncrementInstallCountAsync),
+            .Which.StackTrace.Should().Contain(nameof(PluginInstallCounts.IncrementInstallCountAsync),
                 "the failure must originate from the intercept branch's unguarded install-count bump, not some " +
                 "unrelated fault, or this proves nothing about the baseline");
 
