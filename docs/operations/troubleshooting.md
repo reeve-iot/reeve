@@ -316,9 +316,9 @@ only some of the refusals, so the pool's log is the place to read the others.
 
 | What the pool's log shows | What the backend logs | Cause | What to do |
 |---|---|---|---|
-| "the host name of `REEVE_POOL_URL` could not be resolved", or "the connection failed with …" | Nothing | The URL names a host the pool's container cannot resolve or reach, a loopback address (a container cannot reach the host's loopback), or the backend is not running | Set `REEVE_POOL_URL` to the origin the panel is published at (the Compose overlay uses `http://backend:8080` on the stack's own network) |
+| "the host name of `REEVE_POOL_URL` could not be resolved", or "the connection failed with …" | Nothing | The URL names a host the pool's container cannot resolve or reach, a loopback address (a container cannot reach the host's loopback), or the backend is not running | Set `REEVE_POOL_URL` to the origin the panel is published at (the Compose overlay uses `http://backend:8080` on the pools' network `plugin-pools`) |
 | HTTP 400 | Nothing | The request was not a WebSocket upgrade. A proxy in the path dropped the upgrade headers | Pass `Upgrade` and `Connection` on `/ws/pools/` |
-| HTTP 404 | Nothing | The id in `REEVE_POOL_ID` is not of the shape of a pool id, or is `default` | Correct `REEVE_POOL_ID` |
+| HTTP 404 | Nothing | The URL's path reaches the backend outside `/ws/pools/<id>`, for example a path in `REEVE_POOL_URL` that the server does not route. A malformed or `default` id never gets here: the pool host refuses it at start with exit code 2 and does not dial | Correct the path of `REEVE_POOL_URL` |
 | HTTP 409 | Nothing | "Extra pools are not available on a clustered host." The backend runs with `Coordination:Clustered` | Run one backend, or give up the pool ([running multiple replicas](running-multiple-replicas.md#extra-plugin-pools)) |
 | HTTP 503 | Nothing | The backend is stopping, or runs in safe mode (`replica_not_serving`) | Wait for the backend; the pool retries |
 | HTTP 429 | Warning: "Pool gateway handshake rate limit exceeded for source …" | Too many attempts from one source address within the window of `Workloads:Gateway:HandshakeRateLimitPermits` and `HandshakeRateLimitWindowSeconds` | Wait for the window; look for a pool that restarts in a loop or two pools behind one address |

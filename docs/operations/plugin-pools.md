@@ -3,8 +3,9 @@
 Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private
 session. The backend starts one pool itself, the default pool, and every plugin type runs in it unless you assign
 the type elsewhere. An extra pool is a pool you run as a container of your own, which connects to the backend with
-a token. It gives a plugin type a process, a container limit and a machine of its own. How the session works inside
-is in [a pool that connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
+a token. It gives a plugin type a process and a container limit of its own, and on another machine hardware of its
+own. How the session works inside is in
+[a pool that connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
 
 An extra pool is meant to run on the network of the site the backend manages, which is at most one complex of
 buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.
@@ -133,8 +134,8 @@ on its standard error that names the variable and never the token.
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token, read once, one trailing line break dropped. A missing or empty file is an error: the pool does not wait for a secret that is not mounted yet |
 | `REEVE_POOL_FILES_DIR` | Optional. A base directory: the pool keeps the plugin files it fetched in `reeve-pool-files/<pool id>` below it and empties only that directory at each start. It must be absolute, writable for the image's user and allow mapped executables (not `noexec`). Unset, the base is the process's temporary directory, which in the examples is a `tmpfs` that does not allow them |
 
-Prefer the token file: a token in an environment variable is visible to `docker inspect` and to every plugin in the
-pool, which sees the environment of its container.
+Prefer the token file: a token in an environment variable is visible to `docker inspect` and in the Compose
+configuration. The file keeps it out of both; a plugin in the pool can read either, since it runs in the same process.
 
 ## The token and its rotation
 
@@ -182,7 +183,8 @@ that tops out at 30 seconds.
   the two settings the workload gateway uses (`Workloads:Gateway:HandshakeRateLimitPermits`, 20, and
   `HandshakeRateLimitWindowSeconds`, 60; [workloads configuration](workloads-configuration.md#the-workload-gateway)).
   An attempt past the limit is answered 429 before its credential is read and logged as a Warning, and an accepted
-  handshake gives its attempt back. Pools behind one address, such as a NAT or the Compose network, share it.
+  handshake gives its attempt back. Each container on the Compose network has its own address; pools share one only
+  behind a hop that rewrites it, such as a NAT or the frontend's nginx for pools that dial the published origin.
 - **One session per pool.** A second process that presents the same pool's token is refused with
   `pool_already_connected` while the first holds its session, and until the grace of a session that ended has passed.
 
@@ -190,12 +192,12 @@ that tops out at 30 seconds.
 
 The Pools tab lists the types of each pool, and each type's row has a Move button. Choose the target pool and confirm:
 the backend assigns the type and every running instance of it reloads in the new pool, which is the same reload an
-operator's Reload runs. Two things follow that the dialog does not repeat in full:
+operator's Reload runs. Two things follow; the dialog names the second, this page both:
 
 - The reload loads the **installed** version of the type, so a version that was installed and not yet reloaded
   becomes the running one with the move.
-- The request for a move does not reset an instance's recovery back-off at once, as an operator's own reload does; the
-  move's reload resets it when the old copy stops.
+- The request for a move does not reset an instance's recovery back-off at once, where an operator's own reload
+  does; the move's reload resets it when the old copy stops.
 
 A type's card on the Available plugins tab shows a chip with its pool when that is not `default`, which leads to the
 tab.
@@ -253,7 +255,7 @@ pool that connects from outside is told the proxy's address by the backend, so t
   a plugin whose own request timeout is not longer than the connect timeout leaves no timeout line
   ([what the log holds][egress-log]).
 - A connect timeout through the proxy reaches the plugin as an `OperationCanceledException` with an inner
-  `TimeoutException`, not as an `HttpRequestException`.
+  `TimeoutException`, not as an `HttpRequestException`, in every pool; only a pool that connects from outside logs it.
 
 ## What "not connected" means
 
@@ -280,9 +282,9 @@ backend started, and from the moment its session ends.
   pool's start waits up to 20 seconds and keeps its text.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
-- **The default pool.** For the default pool, which the supervisor launches again within seconds, the box and the rule
-  `PluginPoolRestarting` show the cause `Pool`, one `plugin.load_fault` per instance and a restart counter. No per-pool
-  alert exists for it, since a pool that stays down is a crash loop the rule names.
+- **The default pool.** For the default pool, which the supervisor launches again within seconds, the box shows the
+  cause `Pool`, each instance raises `plugin.load_fault`, and the rule `PluginPoolRestarting` reads the restart
+  counter. No per-pool alert exists for it, since a pool that stays down is a crash loop the rule names.
 
 ## Declaring pools in managed configuration
 

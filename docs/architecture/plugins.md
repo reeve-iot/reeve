@@ -3413,8 +3413,10 @@ and `invalid-argument`.
 
 When the session with the pool process ends, whether it was lost or the replica was abandoned, every call into the
 replica fails at once. The instances bound to the replica report `Faulted` with "The pool process that ran this plugin
-is not running." and are restarted once the replica's `Lost` token is signalled, which on a lost session or an
-abandoned replica is after the process has exited or the 5 s exit wait has passed. Stopping or disposing such an
+is not running." (for a pool that connects from outside "The pool '{id}' that runs this plugin is not connected.") and
+are restarted once the replica's `Lost` token is signalled. In the default pool that is after the process has exited or
+the 5 s exit wait has passed; in a pool that connects from outside it is after the 30 s grace of
+[one session per pool](#one-session-per-pool-the-slot-and-the-grace). Stopping or disposing such an
 instance completes without a call. A recovery service observes every published pool replica, also one published before
 it started, and waits for the loss of each; it then restarts each instance that was bound to the lost replica, four at
 a time. The loss of one pool leaves the instances of another pool alone. The `Lost` callback only schedules the
