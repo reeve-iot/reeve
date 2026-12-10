@@ -194,6 +194,17 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:ListenAddress");
     }
 
+    [Fact]
+    public void An_invalid_listen_address_is_refused_with_the_ipv4_wildcard_as_the_only_example()
+    {
+        var options = WithSection("not-an-address", 9000, "backend");
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.FailureMessage.Should().Contain("such as 0.0.0.0.");
+        result.FailureMessage.Should().NotContain("::");
+    }
+
     [Theory]
     [InlineData("::1")]
     [InlineData("::")]

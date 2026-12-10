@@ -223,9 +223,9 @@ public sealed class ReplicaStatusAlertReconcilerTests
         var garage = PoolAlert("garage")!;
         garage.State.Should().Be(AlertState.Open);
         garage.Severity.Should().Be(IssueSeverity.Error);
-        garage.Payload.Message.Should().Be("The pool 'garage' is not connected: its last session ended at 2026-10-09 07:55:00Z. 3 plugin instances wait for it.");
+        garage.Payload.Message.Should().Be("The pool 'garage' is not connected: its last session ended at 2026-10-09 07:55:00Z. Plugin instances waiting for it: 3.");
         garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"],"poolId":"garage"}""");
-        PoolAlert("attic")!.Payload.Message.Should().Be("The pool 'attic' is not connected: it has not connected since the backend started. 1 plugin instances wait for it.");
+        PoolAlert("attic")!.Payload.Message.Should().Be("The pool 'attic' is not connected: it has not connected since the backend started. Plugin instances waiting for it: 1.");
         alerts.OpenCount("plugin.pool_not_connected").Should().Be(2);
     }
 

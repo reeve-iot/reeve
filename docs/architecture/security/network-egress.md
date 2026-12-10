@@ -202,7 +202,7 @@ limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy
 
 The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port` and `Plugins:Pools:EgressProxy:AdvertisedHost`. `ListenAddress` is an IP address
-literal such as `0.0.0.0` or `::`, with no brackets and no port; an IPv4 address is four decimal numbers without leading
+literal such as `0.0.0.0`, with no brackets and no port; an IPv4 address is four decimal numbers without leading
 zeros. `Port` is 1 to 65535, and is both the listen port and the port the pools dial. `AdvertisedHost` is a host name or
 an IP address literal of at most 253 characters, and a bracketed IPv6 literal such as `[::1]` is accepted. A partial or
 invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
