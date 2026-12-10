@@ -365,6 +365,28 @@ public sealed class ExternalPoolSessionsTests
     }
 
     [Fact]
+    public async Task A_close_that_lands_the_moment_the_replica_is_published_sends_its_reason()
+    {
+        await using var rig = new Rig();
+        Task<bool>? closing = null;
+        using var observation = rig.Directory.Observe(replica =>
+        {
+            if (replica.PoolId == "garage")
+            {
+                closing ??= rig.Sessions.CloseAsync("garage", "its token was rotated");
+            }
+        });
+
+        var dial = await rig.ConnectAsync("garage");
+        await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+
+        (await closing!.WaitAsync(HangGuard)).Should().BeTrue();
+        await dial.Accept.WaitAsync(HangGuard);
+        dial.ShutdownReasons.Should().Equal("its token was rotated");
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task The_reason_of_a_closed_replica_is_handed_out_once()
     {
         await using var rig = new Rig();
