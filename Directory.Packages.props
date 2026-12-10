@@ -114,10 +114,10 @@
     <PackageVersion Include="Xamarin.AndroidX.Biometric" Version="1.1.0.33" />
     <PackageVersion Include="Xamarin.AndroidX.Work.Runtime" Version="2.12.0" />
     <PackageVersion Include="Xamarin.AndroidX.Credentials" Version="1.6.0.1" />
-    <PackageVersion Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.2" />
+    <PackageVersion Include="Xamarin.AndroidX.Credentials.PlayServicesAuth" Version="1.6.0.3" />
     <PackageVersion Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.9.1" />
-    <PackageVersion Include="Xamarin.GooglePlayServices.Home" Version="116.0.0.20" />
-    <PackageVersion Include="Xamarin.GooglePlayServices.ThreadNetwork" Version="116.3.0.5" />
+    <PackageVersion Include="Xamarin.GooglePlayServices.Home" Version="116.0.0.21" />
+    <PackageVersion Include="Xamarin.GooglePlayServices.ThreadNetwork" Version="116.3.0.6" />
     <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.4" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
