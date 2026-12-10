@@ -1658,16 +1658,19 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return;
         }
 
-        var applied = AppliedState.Of(update, logicalResolution, device, storable, upsert);
-        if (applied.IsStaleReorder)
+        var isStaleReorder = upsert.StateVersion == 0;
+        if (isStaleReorder)
         {
             LogStaleReorderRejected(logger, instanceId, deviceSourceId, sourceObservedAtUtc);
         }
-        else
+
+        var applied = AppliedState.Of(update, logicalResolution, device, storable, upsert);
+        if (!isStaleReorder)
         {
             await ApplyFreshStateAsync(batch.DbContext, applied, upsert.ReplacedPtz, predatesOffline, cancellationToken);
         }
 
+        applied = applied.WithReportingCanonicalStateMap();
         CollectTelemetry(batch.Readings, applied);
 
         if (!applied.IsStaleReorder)
@@ -1926,15 +1929,20 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             StorableState storable, StateUpsert upsert)
         {
             var activeDescriptor = device.ActiveDescriptor;
-            var fromActiveSource = device.ActiveSourceId == resolution.DeviceSourceId;
             var canonicalStateMap = StateMapOf(update.CanonicalState, activeDescriptor);
-            var reportingDescriptor = fromActiveSource ? activeDescriptor : device.DescriptorOf(resolution.DeviceSourceId);
-            var reportingCanonicalStateMap = fromActiveSource
-                ? canonicalStateMap
-                : StateMapOf(update.CanonicalState, reportingDescriptor);
+            var reportingDescriptor = device.ActiveSourceId == resolution.DeviceSourceId
+                ? activeDescriptor
+                : device.DescriptorOf(resolution.DeviceSourceId);
             return new AppliedState(update, resolution, device, storable, upsert.StateVersion, upsert.ReplacedTypedStateJson,
-                activeDescriptor, reportingDescriptor, canonicalStateMap, reportingCanonicalStateMap);
+                activeDescriptor, reportingDescriptor, canonicalStateMap, ReportingCanonicalStateMap: null);
         }
+
+        public AppliedState WithReportingCanonicalStateMap() => this with
+        {
+            ReportingCanonicalStateMap = FromActiveSource
+                ? CanonicalStateMap
+                : StateMapOf(Update.CanonicalState, ReportingDescriptor),
+        };
 
         private static IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? StateMapOf(
             CanonicalDevice? state, CapabilityAvailabilityDescriptor? descriptor) =>

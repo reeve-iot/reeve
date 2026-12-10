@@ -126,8 +126,9 @@ public sealed class ChannelDeclarationRulesTests
             { Channels = [new ChannelDeclaration(0, "same-id", "One"), new ChannelDeclaration(1, "same-id", "Two")] },
         ]);
 
-        ChannelDeclarationRules.HasInvalidDeclaration(descriptor, out var capabilityKey, out _).Should().BeTrue();
+        ChannelDeclarationRules.HasInvalidDeclaration(descriptor, out var capabilityKey, out var reason).Should().BeTrue();
         capabilityKey.Should().Be("a");
+        reason.Should().Be("channel identities must be unique");
     }
 
     [Fact]
