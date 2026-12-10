@@ -23,7 +23,7 @@ public sealed class DescriptorForwardCompatibilityTests
                 new DiscoveredSwitchChannel(3, "Right", "state_l2", false),
             ]);
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(device)!;
+        var descriptor = DiscoveredDeviceDescriptors.Build(device)!;
         using var written = JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options);
         using var json = JsonDocument.Parse(written.RootElement.GetRawText());
 

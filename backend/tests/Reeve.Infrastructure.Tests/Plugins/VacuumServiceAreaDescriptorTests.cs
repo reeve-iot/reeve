@@ -22,7 +22,7 @@ public sealed class VacuumServiceAreaDescriptorTests
                 "selected_areas", "Rooms", IsControllable: true, Rooms),
         };
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         var areas = descriptor!.Capabilities.Single(c => c.Key == "vacuum.selectedAreas");
         areas.Kind.Should().Be(CapabilityKind.TokenSet);
@@ -38,7 +38,7 @@ public sealed class VacuumServiceAreaDescriptorTests
             CurrentArea = new DiscoveredEnumFeature("current_area", "Current area", IsControllable: true, Rooms),
         };
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         var current = descriptor!.Capabilities.Single(c => c.Key == "vacuum.currentArea");
         current.Kind.Should().Be(CapabilityKind.OpenEnum);
@@ -56,7 +56,7 @@ public sealed class VacuumServiceAreaDescriptorTests
                 "current_area", "Current area", IsControllable: false, AllowedValues: null!),
         };
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         descriptor!.Capabilities.Single(c => c.Key == "vacuum.selectedAreas").AllowedTokens.Should().BeNull();
         descriptor.Capabilities.Should().Contain(c => c.Key == "vacuum.currentArea");
@@ -71,7 +71,7 @@ public sealed class VacuumServiceAreaDescriptorTests
                 "selected_areas", "Rooms", IsControllable: true, new[] { "Kuchnia", null!, "  ", "Salon" }),
         };
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         descriptor.Should().NotBeNull("a room with no name must not cost the resident every other room");
         descriptor!.Capabilities.Single(c => c.Key == "vacuum.selectedAreas")
@@ -88,7 +88,7 @@ public sealed class VacuumServiceAreaDescriptorTests
         };
 
         var definitions = Reeve.Infrastructure.Devices.DeviceCapabilityRows.FromDescriptor(
-            InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered)).ToList();
+            DiscoveredDeviceDescriptors.Build(discovered)).ToList();
 
         definitions.Single(d => d.Key == "vacuum.selectedAreas").AllowedValues.Should().Equal(Rooms);
     }
@@ -98,7 +98,7 @@ public sealed class VacuumServiceAreaDescriptorTests
     {
         var discovered = new DiscoveredVacuumDevice(SourceId, FriendlyName, SourceTopic: null);
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         descriptor!.Capabilities.Should().NotContain(c => c.Key == "vacuum.selectedAreas");
         descriptor.Capabilities.Should().NotContain(c => c.Key == "vacuum.currentArea");

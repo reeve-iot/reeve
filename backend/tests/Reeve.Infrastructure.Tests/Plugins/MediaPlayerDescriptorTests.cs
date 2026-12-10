@@ -19,7 +19,7 @@ public sealed class MediaPlayerDescriptorTests
             Position: new DiscoveredNumericFeature("position", "Position", IsControllable: true, MinValue: 0, MaxValue: 213),
             Duration: new DiscoveredNumericFeature("duration", "Duration", IsControllable: false, MinValue: 0, MaxValue: 213));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         descriptor.Should().NotBeNull();
         var pos = descriptor!.Capabilities.Single(c => c.Key == "mediaplayer.position");
@@ -38,7 +38,7 @@ public sealed class MediaPlayerDescriptorTests
             SourceId, FriendlyName, SourceTopic: null,
             Duration: new DiscoveredNumericFeature("duration", "Duration", IsControllable: true, MinValue: 0, MaxValue: 3600));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         descriptor.Should().NotBeNull();
         var dur = descriptor!.Capabilities.Single(c => c.Key == "mediaplayer.duration");
@@ -52,7 +52,7 @@ public sealed class MediaPlayerDescriptorTests
             SourceId, FriendlyName, SourceTopic: null,
             Volume: new DiscoveredNumericFeature("volume", "Volume", IsControllable: true, MinValue: 0, MaxValue: 100));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         descriptor.Should().NotBeNull();
         descriptor!.Capabilities.Should().NotContain(c => c.Key == "mediaplayer.position",
@@ -68,7 +68,7 @@ public sealed class MediaPlayerDescriptorTests
             SourceId, FriendlyName, SourceTopic: null,
             Position: new DiscoveredNumericFeature("position", "Position", IsControllable: true, MinValue: 0, MaxValue: 7200, Step: 1));
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(discovered);
+        var descriptor = DiscoveredDeviceDescriptors.Build(discovered);
 
         var pos = descriptor!.Capabilities.Single(c => c.Key == "mediaplayer.position");
         pos.Min.Should().Be(0);
