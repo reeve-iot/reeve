@@ -242,8 +242,12 @@ closed without a reply, as for any other protocol error.
   `GeneralFailure` without a dial, and the place returns when a dial ends, whatever its outcome. The backend warns
   once per saturation.
 - 128 handshakes in progress for each listener, counted for all its bindings together and before authentication. The
-  connection past it is closed at once. A place is held until the client's request has been read and the binding's
-  connection limit has admitted it; the dial and the reply hold none.
+  connection past it is closed at once. The network listener also counts them per source address
+  (`PoolEgressLimits.PendingPerSource`, 64; an IPv6 source by its /64 prefix): a source that holds all of its own
+  places has its next connection closed at once, not delayed, and the other sources are admitted until the 128 are
+  held. The loopback listener has the 128 only, since every client of it is the replica's own host. A place is held
+  until the client's request has been read and the binding's connection limit has admitted it; the dial and the reply
+  hold none.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
   (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can take 30 s from accept to
   relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that does
@@ -281,9 +285,10 @@ instance's id for an instance. The binding is identified by that category, not b
 | Warning | `[SSRF guard] Blocked egress to {Host} ({Address}).` | The guard closes an address. Under the guard's category. |
 | Information | `The egress proxy listens on {EndPoint} for pools that connect from outside; they are told to dial {Host}:{Port}.` | The network listener is bound, once at start. Nothing is logged when the section is absent. |
 | Warning | `A SOCKS5 client presented credentials that match no running binding on {EndPoint}; {Count} since the previous line.` | The credentials are wrong, or belong to the pool of the other listener. At most one line per 60 s for each listener, and the first attempt writes at once; `{Count}` is the number of such attempts since the previous line. It names the listener's end point, no binding and no secret. |
-| Warning | `The egress proxy on {EndPoint} is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit of that listener refuses connections, once per saturation. |
+| Warning | `The egress proxy on {EndPoint} is refusing connections: {Limit} handshakes are pending` | The pending-handshake limit of that listener refuses connections. At most one line per 60 s for each listener, whichever of the three refusing lines it would be, and the first refusal writes at once. |
+| Warning | `The egress proxy on {EndPoint} is refusing connections from {Source}: {Limit} handshakes are pending from it` | The network listener refuses a connection because its source address holds all of its own places ([the limits](#limits)); the same line budget. |
 | Warning | `The binding subject {SubjectId:N} reached its limit of {Limit} egress dials in progress; a request was refused.` | A binding subject has 32 dials in progress and a further request was refused. Once per saturation: the line is written again after a dial ends and the limit is reached again. |
-| Warning | `The egress proxy on {EndPoint} is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}` | The same, when authenticated connections that sent no request hold places; it names the session that holds most, which for a pooled plugin is the grant's subject id: an instance id, or the subject id of a type scope. |
+| Warning | `The egress proxy on {EndPoint} is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}` | The same refusal, when authenticated connections that sent no request hold places; it names the session that holds most, which for a pooled plugin is the grant's subject id: an instance id, or the subject id of a type scope. |
 | Warning | `The binding subject {SubjectId:N} reached its limit of {Limit} open egress connections; a connection was refused.` | A binding subject reaches its connection limit, once per saturation. |
 | Warning | `The SOCKS5 server on {EndPoint} failed to accept a connection and tries again.` | An accept fails and the listener accepts again. |
 | Critical | `The egress proxy on {EndPoint} stopped accepting connections` | Accepting failed for good on that listener. Pooled egress through it is dead until the replica restarts. |

@@ -8,6 +8,13 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Infrastructure.Workloads.Gateway;
 
+public enum HandshakeVerdict
+{
+    Admitted,
+    FirstRefusal,
+    Refused,
+}
+
 public sealed class WorkloadHandshakeRateLimiter(
     IWorkloadClock clock,
     IOptions<WorkloadGatewayOptions> options,
@@ -30,7 +37,10 @@ public sealed class WorkloadHandshakeRateLimiter(
             : source.Trim();
     }
 
-    public Task<bool> TryAcquireAsync(string? source, CancellationToken cancellationToken = default)
+    public async Task<bool> TryAcquireAsync(string? source, CancellationToken cancellationToken = default) =>
+        await AcquireAsync(source, cancellationToken) == HandshakeVerdict.Admitted;
+
+    public Task<HandshakeVerdict> AcquireAsync(string? source, CancellationToken cancellationToken = default)
     {
         var key = Partition(source);
         var now = clock.UtcNow;
@@ -57,9 +67,10 @@ public sealed class WorkloadHandshakeRateLimiter(
             _windows[key] = window;
         }
 
-        var allowed = window.Charges - window.Refunds <= _options.HandshakeRateLimitPermits;
-        if (!allowed) logger.LogTrace("Workload handshake budget exhausted for a source partition.");
-        return Task.FromResult(allowed);
+        var load = window.Charges - window.Refunds;
+        if (load <= _options.HandshakeRateLimitPermits) return Task.FromResult(HandshakeVerdict.Admitted);
+        logger.LogTrace("Workload handshake budget exhausted for a source partition.");
+        return Task.FromResult(load == _options.HandshakeRateLimitPermits + 1 ? HandshakeVerdict.FirstRefusal : HandshakeVerdict.Refused);
     }
 
     public Task ReleaseAsync(string? source, CancellationToken cancellationToken = default)

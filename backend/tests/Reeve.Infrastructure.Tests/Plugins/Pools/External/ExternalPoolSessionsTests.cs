@@ -630,6 +630,21 @@ public sealed class ExternalPoolSessionsTests
     }
 
     [Fact]
+    public async Task The_stopping_signal_ends_a_handshake_that_no_hello_has_reached()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage");
+
+        await rig.Lifetime.SignalStoppingAsync();
+
+        await dial.Accept.WaitAsync(HangGuard);
+        await rig.Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+        rig.Directory.Published.Should().BeEmpty();
+        rig.Sessions.IsInGrace("garage").Should().BeFalse();
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task A_close_during_an_admitted_handshake_answers_true_and_the_session_never_goes_live()
     {
         await using var rig = new Rig();

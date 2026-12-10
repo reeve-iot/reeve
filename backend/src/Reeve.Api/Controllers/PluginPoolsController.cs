@@ -94,7 +94,6 @@ public sealed partial class PluginPoolsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Assign(string id, string pluginTypeId, CancellationToken cancellationToken)
     {
         try
@@ -118,9 +117,9 @@ public sealed partial class PluginPoolsController(
         {
             LogFilesUnreadable(logger, exception, pluginTypeId, id);
             return StatusCode(
-                StatusCodes.Status500InternalServerError,
+                StatusCodes.Status409Conflict,
                 CreateProblemWithCode(
-                    StatusCodes.Status500InternalServerError, PluginFilesUnreadableException.Code, exception.Message));
+                    StatusCodes.Status409Conflict, PluginFilesUnreadableException.Code, exception.Message));
         }
     }
 

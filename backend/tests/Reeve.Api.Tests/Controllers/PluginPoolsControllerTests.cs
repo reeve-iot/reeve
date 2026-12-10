@@ -270,7 +270,7 @@ public sealed class PluginPoolsControllerTests
     }
 
     [Fact]
-    public async Task Files_this_host_cannot_read_answer_500_with_their_code_and_text_and_are_logged_as_an_error()
+    public async Task Files_this_host_cannot_read_answer_409_with_their_code_and_text_and_are_logged_as_an_error()
     {
         var failure = new PluginFilesUnreadableException("The file 'lib/net11.0/Acme.dll' cannot be read.");
         var service = Substitute.For<IPluginPoolService>();
@@ -280,7 +280,7 @@ public sealed class PluginPoolsControllerTests
         var result = await CreateController(service, logger).Assign("garage", "acme.lamp", CancellationToken.None);
 
         var objectResult = result.Should().BeAssignableTo<ObjectResult>().Subject;
-        objectResult.StatusCode.Should().Be(500);
+        objectResult.StatusCode.Should().Be(409);
         var problem = objectResult.Value.Should().BeOfType<ProblemDetails>().Subject;
         problem.Extensions["errorCode"].Should().Be("plugin_files_unreadable");
         problem.Detail.Should().Be(failure.Message);

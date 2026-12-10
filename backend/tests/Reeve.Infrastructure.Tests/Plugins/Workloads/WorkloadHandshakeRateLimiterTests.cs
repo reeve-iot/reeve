@@ -47,6 +47,47 @@ public sealed class WorkloadHandshakeRateLimiterTests
     }
 
     [Fact]
+    public async Task Only_the_first_refusal_of_a_window_is_reported_as_the_first()
+    {
+        var clock = new StepClock(Now);
+        var limiter = NewLimiter(Options(permits: 2), clock);
+
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.Admitted);
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.Admitted);
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.FirstRefusal);
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.Refused);
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.Refused);
+    }
+
+    [Fact]
+    public async Task The_first_refusal_is_reported_again_in_the_next_window_and_per_source()
+    {
+        var clock = new StepClock(Now);
+        var limiter = NewLimiter(Options(permits: 1, windowSeconds: 60), clock);
+        await limiter.AcquireAsync(Source);
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.FirstRefusal);
+        await limiter.AcquireAsync("203.0.113.8");
+        (await limiter.AcquireAsync("203.0.113.8")).Should().Be(HandshakeVerdict.FirstRefusal);
+
+        clock.Set(Now.AddSeconds(61));
+
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.Admitted);
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.FirstRefusal);
+        (await limiter.AcquireAsync(Source)).Should().Be(HandshakeVerdict.Refused);
+    }
+
+    [Fact]
+    public async Task The_existing_answer_of_the_limiter_is_unchanged_by_the_verdict()
+    {
+        var clock = new StepClock(Now);
+        var limiter = NewLimiter(Options(permits: 1), clock);
+
+        (await limiter.TryAcquireAsync(Source)).Should().BeTrue();
+        (await limiter.TryAcquireAsync(Source)).Should().BeFalse();
+        (await limiter.TryAcquireAsync(Source)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_mix_of_successes_and_failures_only_the_failures_accumulate()
     {
         var clock = new StepClock(Now);

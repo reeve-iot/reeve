@@ -508,7 +508,7 @@ describe('PluginPoolsPage', () => {
   it.each([
     [409, 'pool_not_connected', "The plugin type 'zigbee2mqtt' cannot be assigned to the pool 'attic': the pool is not connected. Start the pool and try again."],
     [409, 'type_not_offered', "The plugin type 'zigbee2mqtt' is installed at version 2.0.0, but this host does not offer that release. The type's registration record and its instances say why."],
-    [500, 'plugin_files_unreadable', "The assembly 'Zigbee2Mqtt.dll' of the plugin cannot be read."],
+    [409, 'plugin_files_unreadable', "The assembly 'Zigbee2Mqtt.dll' of the plugin cannot be read."],
   ])('shows the text of a %i answer with the code %s and keeps the move dialog', async (status, code, detail) => {
     listPools([defaultPool, poolWithTypes, awayPool])
     server.use(http.put('/api/plugins/pools/:poolId/types/:typeId', () => refusal(status, code, detail)))

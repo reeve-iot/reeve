@@ -8,5 +8,7 @@ internal static class PoolEgressLimits
 
     public const int MaxPendingHandshakes = 128;
 
+    public const int PendingPerSource = 64;
+
     public const int MaxDialsPerInstance = 32;
 }

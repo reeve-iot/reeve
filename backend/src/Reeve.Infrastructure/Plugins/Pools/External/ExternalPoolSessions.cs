@@ -97,7 +97,7 @@ internal sealed partial class ExternalPoolSessions(
         PoolHandshakeResult result;
         try
         {
-            using var handshakeStop = CancellationTokenSource.CreateLinkedTokenSource(aborted, slot.Close.Token);
+            using var handshakeStop = CancellationTokenSource.CreateLinkedTokenSource(aborted, slot.Close.Token, lifetime.ApplicationStopping);
             result = await PoolHandshake.AcceptAsync(
                 socket,
                 socket,
@@ -108,12 +108,15 @@ internal sealed partial class ExternalPoolSessions(
                 timeProvider,
                 handshakeStop.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!aborted.IsCancellationRequested && slot.Close.IsCancellationRequested)
+        catch (OperationCanceledException) when (!aborted.IsCancellationRequested
+            && (slot.Close.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested))
         {
             string? closedDuringHandshake;
+            bool admitted;
             lock (gate)
             {
                 closedDuringHandshake = slot.CloseReason;
+                admitted = slot.Admitted;
             }
 
             if (closedDuringHandshake is not null)
@@ -122,6 +125,12 @@ internal sealed partial class ExternalPoolSessions(
             }
 
             Free(slot);
+            if (!admitted)
+            {
+                await PoolHandshake.RefuseAsync(
+                    socket, PoolBuild.Current, PoolLiveness.DefaultHeartbeatSeconds, PoolRefusals.BackendStopping, aborted).ConfigureAwait(false);
+            }
+
             return;
         }
         catch

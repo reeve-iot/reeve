@@ -202,8 +202,9 @@ that tops out at 30 seconds.
 - **The handshake limit.** The pool gateway counts the attempts of each source address in a window of its own, with
   the two settings the workload gateway uses (`Workloads:Gateway:HandshakeRateLimitPermits`, 20, and
   `HandshakeRateLimitWindowSeconds`, 60; [workloads configuration](workloads-configuration.md#the-workload-gateway)).
-  An attempt past the limit is answered 429 before its credential is read and logged as a Warning, and an accepted
-  handshake gives its attempt back. The address counted is the one the forwarded header names when the peer is inside
+  An attempt past the limit is answered 429 before its credential is read, and an accepted handshake gives its
+  attempt back. The Warning is written for the first refusal of a source's window only, so a pool that retries in a
+  loop writes one line per window and not one per attempt. The address counted is the one the forwarded header names when the peer is inside
   `ForwardedHeaders:TrustedNetworks`, and with that list empty every private range is trusted. Code in a container that
   dials the backend directly, such as a pool of the overlay or plugin code in the default pool over loopback, can then
   name the address that the handshake limit and the sign-in lockout count. An operator who runs code they do not trust

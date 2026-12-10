@@ -4,6 +4,7 @@ using Reeve.Api.Http;
 using Reeve.Api.Workloads;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost.Protocol;
@@ -54,9 +55,14 @@ public static partial class PoolGatewayEndpoint
 
         var limiter = context.RequestServices.GetRequiredService<PoolHandshakeRateLimiter>();
         var source = context.Connection.RemoteIpAddress?.ToString();
-        if (!await limiter.TryAcquireAsync(source, context.RequestAborted))
+        var verdict = await limiter.AcquireAsync(source, context.RequestAborted);
+        if (verdict != HandshakeVerdict.Admitted)
         {
-            LogRateLimited(logger, poolId!, source ?? "unknown");
+            if (verdict == HandshakeVerdict.FirstRefusal)
+            {
+                LogRateLimited(logger, poolId!, source ?? "unknown");
+            }
+
             await RejectAsync(context, StatusCodes.Status429TooManyRequests, "Too many handshake attempts.");
             return;
         }

@@ -769,12 +769,12 @@ public sealed class PoolEgressProxyTests
         var silent = new List<SocksClient>();
         try
         {
-            for (var index = 0; index < PoolEgressLimits.MaxPendingHandshakes; index++)
+            for (var index = 0; index < PoolEgressLimits.PendingPerSource; index++)
             {
                 silent.Add(await rig.RawNetworkClientAsync());
             }
 
-            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.MaxPendingHandshakes);
+            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.PendingPerSource);
             await using var over = await rig.RawNetworkClientAsync();
             (await over.ReadToEndAsync("the end of the network connection past the limit")).Should().BeEmpty();
 

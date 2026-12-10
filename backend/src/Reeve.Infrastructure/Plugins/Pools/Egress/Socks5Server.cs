@@ -11,6 +11,7 @@ internal sealed partial class Socks5Server(
     int port,
     TimeSpan handshakeTimeout,
     int maxPendingHandshakes,
+    int maxPendingPerSource,
     TimeProvider timeProvider,
     ILogger logger) : IAsyncDisposable
 {
@@ -28,8 +29,8 @@ internal sealed partial class Socks5Server(
     private Task? stopping;
     private bool startRequested;
     private bool stopRequested;
-    private int pending;
-    private int saturated;
+    private readonly PendingHandshakes pending = new(maxPendingHandshakes, maxPendingPerSource);
+    private long lastRefusalLogged = long.MinValue;
     private int disposed;
 
     public IPEndPoint EndPoint =>
@@ -173,10 +174,34 @@ internal sealed partial class Socks5Server(
         }
     }
 
-    private void TryLogRefusing()
+    private bool RefusalLineDue()
+    {
+        while (true)
+        {
+            var last = Interlocked.Read(ref lastRefusalLogged);
+            var now = timeProvider.GetTimestamp();
+            if (last != long.MinValue && timeProvider.GetElapsedTime(last, now) < Socks5WrongCredentialsLog.Interval)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref lastRefusalLogged, now, last) == last)
+            {
+                return true;
+            }
+        }
+    }
+
+    private void TryLogRefusing(PendingAdmission admission, IPAddress? source)
     {
         try
         {
+            if (admission == PendingAdmission.SourceFull)
+            {
+                LogRefusingSource(logger, endPoint, source, maxPendingPerSource);
+                return;
+            }
+
             var holder = LargestAuthenticatedHolder();
             if (holder is { } named)
             {
@@ -244,33 +269,27 @@ internal sealed partial class Socks5Server(
         }
     }
 
-    private void ReleasePending()
+    private void ReleasePending(IPAddress? source)
     {
-        if (Interlocked.Decrement(ref pending) < maxPendingHandshakes)
-        {
-            Volatile.Write(ref saturated, 0);
-        }
+        pending.Release(source);
     }
 
     private void Admit(Socket accepted, Socks5WrongCredentialsLog wrongCredentials, CancellationToken stopToken)
     {
-        if (Interlocked.Increment(ref pending) > maxPendingHandshakes)
+        var source = (accepted.RemoteEndPoint as IPEndPoint)?.Address;
+        var admission = pending.TryTake(source);
+        if (admission != PendingAdmission.Admitted)
         {
-            ReleaseRefused();
-            if (Interlocked.Exchange(ref saturated, 1) == 0)
+            if (RefusalLineDue())
             {
-                TryLogRefusing();
-                if (Volatile.Read(ref pending) < maxPendingHandshakes)
-                {
-                    Volatile.Write(ref saturated, 0);
-                }
+                TryLogRefusing(admission, source);
             }
 
             accepted.Dispose();
             return;
         }
 
-        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, ReleasePending, timeProvider, logger, wrongCredentials, stopToken);
+        var connection = new Socks5Connection(accepted, authority, handshakeTimeout, () => ReleasePending(source), timeProvider, logger, wrongCredentials, stopToken);
         lock (gate)
         {
             if (open.Add(connection) && open.Count == 1)
@@ -281,8 +300,6 @@ internal sealed partial class Socks5Server(
 
         _ = Task.Run(() => RunAsync(connection), CancellationToken.None);
     }
-
-    private void ReleaseRefused() => Interlocked.Decrement(ref pending);
 
     private async Task RunAsync(Socks5Connection connection)
     {
@@ -311,6 +328,9 @@ internal sealed partial class Socks5Server(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The egress proxy on {EndPoint} is refusing connections: {Limit} handshakes are pending, {Held} of them held by authenticated connections of session {Session}")]
     private static partial void LogRefusingHeld(ILogger logger, IPEndPoint? endPoint, int limit, string session, int held);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The egress proxy on {EndPoint} is refusing connections from {Source}: {Limit} handshakes are pending from it")]
+    private static partial void LogRefusingSource(ILogger logger, IPEndPoint? endPoint, IPAddress? source, int limit);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The egress proxy on {EndPoint} stopped accepting connections")]
     private static partial void LogAcceptStopped(ILogger logger, IPEndPoint? endPoint, Exception exception);
