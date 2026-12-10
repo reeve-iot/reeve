@@ -3552,12 +3552,12 @@ decides after it, in this order:
 |---|---|---|---|
 | The backend runs in safe mode (`SafeModeFenceMiddleware`, before the endpoint and the limiter) | 503, `replica_not_serving` | nothing | HTTP 503 |
 | Not a WebSocket request | 400 | nothing | HTTP 400 |
-| A pool id of another shape than a pool id, or `default` | 404 | nothing | HTTP 404 |
+| A pool id of another shape than a pool id, or `default` while the backend launches the default pool | 404 | nothing | HTTP 404 |
 | A clustered host | 409, "Extra pools are not available on a clustered host." | nothing | HTTP 409 |
 | The host began to stop | 503 | nothing | HTTP 503 |
 | The pool gateway's handshake limiter has no permit for the source | 429 | Warning each time the source passes its limit, none for the refusals that follow: the pool and the source | HTTP 429 |
 | No bearer in the `Authorization` header | 401, "Missing pool gateway credential." | Warning: the pool | HTTP 401 |
-| A token that does not parse, or whose hash matches no pool | 401, "Invalid pool gateway credential." | Warning: the pool | HTTP 401 |
+| A token that does not parse, or whose hash matches no pool; for `default`, whose hash is not that of `Plugins:Pools:Default:Token` | 401, "Invalid pool gateway credential." | Warning: the pool | HTTP 401 |
 | The token of another pool | 401, the same text | Warning: the pool and the pool the token belongs to | HTTP 401 |
 | The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
 | The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
@@ -3569,7 +3569,9 @@ decides after it, in this order:
 | None of the above | the acknowledgement admits, with the heartbeat of 5 s | Information: the pool and the replica id | the session starts |
 
 The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it
-was. The five refusals before the limiter (safe mode, a request that is not a WebSocket, a pool id that is not one, a
+was. A caller who needs no credential can tell the launch mode from the route `default`: it answers 404 while the
+backend launches the default pool and 401 once `Plugins:Pools:Default:Launch` is `None`. That reveals the deployment's
+shape and nothing else, and is left so. The five refusals before the limiter (safe mode, a request that is not a WebSocket, a pool id that is not one, a
 clustered host and a host that began to stop) log nothing: anyone can reach them without a bound, so a line each would
 let an anonymous caller fill the log, the workload gateway logs none of its own, a stopping backend says so itself,
 and the pool's own log carries the status of every failed dial. A request without a bearer is bounded by the limiter,
@@ -3588,6 +3590,13 @@ table holds a handful of rows. The token travels in the `Authorization: Bearer` 
 carries none. Creating a pool and rotating its token are the only answers that hold a token; they hold it once, and
 nothing stores or lists it afterwards. No token and no hash of one is written to a log, an exception, an audit entry,
 a trace or a metric tag, and the class that carries a generated token does not print it.
+
+The default pool has no row. When `Launch` is `None` the gateway does not read the table for `default`: it compares the
+hash of the presented token with the hash of `Plugins:Pools:Default:Token` in constant time (`PoolTokens.Same`) and
+refuses a mismatch with the same 401 and a Warning that names the pool `default`. That token is the operator's to
+change, by changing the secret and restarting the backend and the pool; there is no rotation for it. It admits only the
+route `default`: the configured token dialled at the route of a pool with a row is refused as a token that matches no
+pool.
 
 A rotation replaces the hash and a deletion removes the row; each commits and then closes the pool's session
 (`IExternalPoolSessions.CloseAsync`). The commit comes first: the gateway takes the close stamp before it reads the
@@ -3664,7 +3673,7 @@ none: the backend reads them as plain lines and logs each with its own time.
 
 | Variable | Meaning |
 |---|---|
-| `REEVE_POOL_ID` | The id of the pool: a DNS label, 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit, and not `default` |
+| `REEVE_POOL_ID` | The id of the pool: a DNS label, 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit; `default` is the default pool, which connects only when the backend runs with `Plugins:Pools:Default:Launch` set to `None` |
 | `REEVE_POOL_URL` | The absolute URL of the backend, with the scheme `ws`, `wss`, `http` or `https`; the last two are dialled as `ws` and `wss`, below the URL's own path |
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |

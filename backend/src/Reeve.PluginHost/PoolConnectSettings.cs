@@ -34,9 +34,9 @@ internal sealed class PoolConnectSettings
     {
         settings = null;
         var poolId = lookup(PoolIdVariable);
-        if (poolId is null || !PoolHostArguments.IsPoolId(poolId) || poolId == PoolHostArguments.DefaultPoolId)
+        if (poolId is null || !PoolHostArguments.IsPoolId(poolId))
         {
-            error = $"{PoolIdVariable} must match {PoolHostArguments.PoolIdShape} and must not be '{PoolHostArguments.DefaultPoolId}'.";
+            error = $"{PoolIdVariable} must match {PoolHostArguments.PoolIdShape}.";
             return false;
         }
 

@@ -31,6 +31,11 @@ public static class PoolTokens
     public static string Hash(string raw) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
 
+    public static bool Same(string first, string second) =>
+        CryptographicOperations.FixedTimeEquals(
+            Convert.FromHexString(Hash(first)),
+            Convert.FromHexString(Hash(second)));
+
     public static bool TryParse(string? raw)
     {
         if (raw is null || !raw.StartsWith(Prefix, StringComparison.Ordinal) || raw.Length != Prefix.Length + BodyLength)

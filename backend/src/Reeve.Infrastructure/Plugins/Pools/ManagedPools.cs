@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
@@ -170,7 +169,7 @@ public static class ManagedPools
         {
             problems.Add($"{at}:Token is not a pool token: it is rpt_ followed by 43 URL-safe base64 characters");
         }
-        else if (defaultToken is not null && SameToken(pool.Token, defaultToken))
+        else if (defaultToken is not null && PoolTokens.Same(pool.Token, defaultToken))
         {
             problems.Add($"{at}:Token is the token of {PluginPoolsOptions.SectionName}:Default:Token; every pool has a token of its own: give the default pool a token of its own");
         }
@@ -179,11 +178,6 @@ public static class ManagedPools
             problems.Add($"{at}:Token is the token of Pools:{tokens[pool.Token]}; every pool has a token of its own");
         }
     }
-
-    private static bool SameToken(string first, string second) =>
-        CryptographicOperations.FixedTimeEquals(
-            Convert.FromHexString(PoolTokens.Hash(first)),
-            Convert.FromHexString(PoolTokens.Hash(second)));
 
     private static void ValidateTypes(
         ManagedPoolOptions pool, string at, int position, Dictionary<string, (int Pool, int Type)> types, List<string> problems)
