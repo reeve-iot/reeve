@@ -19,20 +19,20 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledCameraEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string Source = "fixture-1";
-    private static readonly TimeSpan Guard = PoolHostContainer.Guard;
-    private static readonly CameraWebRtcSessionOptions NoOptions = new();
+    private protected static readonly TimeSpan Guard = PoolHostContainer.Guard;
+    private protected static readonly CameraWebRtcSessionOptions NoOptions = new();
 
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
-    private PoolHostContainer container = null!;
-    private PluginInstanceManager manager = null!;
+    private protected PoolHostContainer container = null!;
+    private protected PluginInstanceManager manager = null!;
     private IServiceScope scope = null!;
 
-    private CameraWebRtcSessionOpener Opener => scope.ServiceProvider.GetRequiredService<CameraWebRtcSessionOpener>();
+    private protected CameraWebRtcSessionOpener Opener => scope.ServiceProvider.GetRequiredService<CameraWebRtcSessionOpener>();
 
     public async ValueTask InitializeAsync()
     {
@@ -41,6 +41,7 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            Transport = transport,
             PluginsDirectory = _root,
             Replace = services =>
             {
@@ -73,10 +74,16 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
         finally
         {
             scope.Dispose();
-            await container.DisposeAsync();
-            foreach (var probe in probes)
+            try
             {
-                probe.Dispose();
+                await container.DisposeAsync();
+            }
+            finally
+            {
+                foreach (var probe in probes)
+                {
+                    probe.Dispose();
+                }
             }
         }
     }
@@ -118,58 +125,6 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
         opening.Session.Should().NotBeNull();
         viewer.Raised.Should().Equal(new CameraSignal(CameraSignalKind.Candidate, "sdp-x", "candidate-x", "mid-x", 7, "reason-x", CameraEndReason.IceFailed));
         await opening.Session!.DisposeAsync().AsTask().GuardedAsync("the session to close");
-    }
-
-    [Fact]
-    public async Task Killing_the_pool_ends_every_open_session_with_an_end_signal_and_a_new_session_opens_after_the_relaunch()
-    {
-        _ = await StartAsync(("webrtc", "open"));
-        var first = await container.ReplicaAsync();
-        var viewers = new[] { new RecordingSignalSink(), new RecordingSignalSink() };
-        var openings = new List<CameraWebRtcOpening>();
-        foreach (var (viewer, index) in viewers.Select((viewer, index) => (viewer, index)))
-        {
-            var opening = await Opener.OpenAsync(_instanceId, $"plain-{index}", NoOptions, viewer, CancellationToken.None).GuardedAsync("the open");
-            opening.Session.Should().NotBeNull();
-            openings.Add(opening);
-        }
-
-        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observingManager = Substitute.For<IPluginInstanceManager>();
-        observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-                restarted.TrySetResult(result);
-                return result;
-            });
-        var observed = new ObservedReplicas(container.PoolDirectory);
-        await container.NewLossRecovery(observingManager, observed).StartAsync(CancellationToken.None);
-        await observed.FirstServedAsync(Guard).GuardedAsync("the recovery to hold the first pool");
-
-        container.Launcher.KillAll();
-
-        foreach (var viewer in viewers)
-        {
-            await viewer.WaitForAsync(1);
-            viewer.Raised.Should().Equal(new CameraSignal(CameraSignalKind.End, EndReason: CameraEndReason.Unknown));
-        }
-
-        foreach (var opening in openings)
-        {
-            await opening.Session!.DisposeAsync().AsTask().GuardedAsync("the session of the lost pool to be disposed");
-        }
-
-        RequireOk(await restarted.Task.GuardedAsync("the instance to restart in the relaunched pool"));
-        var second = await container.ReplicaAsync();
-        second.ProcessId.Should().NotBe(first.ProcessId);
-        var again = new RecordingSignalSink();
-        var reopened = await Opener.OpenAsync(_instanceId, "plain-again", NoOptions, again, CancellationToken.None).GuardedAsync("the open after the relaunch");
-        await reopened.Session!.SendAsync(new CameraSignal(CameraSignalKind.Offer, "offer-2"), CancellationToken.None).AsTask().GuardedAsync("the offer after the relaunch");
-        await again.WaitForAsync(1);
-
-        again.Raised.Should().Equal(new CameraSignal(CameraSignalKind.Answer, "fixture-answer"));
-        await reopened.Session.DisposeAsync().AsTask().GuardedAsync("the session to close");
     }
 
     [Fact]
@@ -263,13 +218,82 @@ public sealed class PooledCameraEndToEndTests : PooledManagerTestBase, IAsyncLif
     private static string Reached(string source, CameraSignalKind kind, string? sdp, string? candidate) =>
         $"webrtc-signal:{source}:{kind}|{sdp}|{candidate}||||Unknown|";
 
-    private async Task<ProbeFile> StartAsync(params (string Key, string Value)[] config)
+    private protected async Task<ProbeFile> StartAsync(params (string Key, string Value)[] config)
     {
         var probe = new ProbeFile();
         probes.Add(probe);
-        await container.ReplicaAsync();
+        var replica = await container.ReplicaAsync().GuardedAsync("the pool replica");
         SetConfig([("probe", probe.Path), .. config]);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).GuardedAsync("the instance to start"));
+        await probe.WaitForLineAsync($"started {replica.ProcessId}").GuardedAsync("the plugin to start in the pool");
         return probe;
+    }
+}
+
+public sealed class PooledCameraEndToEndTestsOverPipes() : PooledCameraEndToEndTests(PoolTransport.Pipes)
+{
+    [Fact]
+    public async Task Killing_the_pool_ends_every_open_session_with_an_end_signal_and_a_new_session_opens_after_the_relaunch()
+    {
+        _ = await StartAsync(("webrtc", "open"));
+        var first = await container.ReplicaAsync();
+        var viewers = new[] { new RecordingSignalSink(), new RecordingSignalSink() };
+        var openings = new List<CameraWebRtcOpening>();
+        foreach (var (viewer, index) in viewers.Select((viewer, index) => (viewer, index)))
+        {
+            var opening = await Opener.OpenAsync(_instanceId, $"plain-{index}", NoOptions, viewer, CancellationToken.None).GuardedAsync("the open");
+            opening.Session.Should().NotBeNull();
+            openings.Add(opening);
+        }
+
+        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observingManager = Substitute.For<IPluginInstanceManager>();
+        observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
+                restarted.TrySetResult(result);
+                return result;
+            });
+        var observed = new ObservedReplicas(container.PoolDirectory);
+        await container.NewLossRecovery(observingManager, observed).StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(Guard).GuardedAsync("the recovery to hold the first pool");
+
+        container.Launcher.KillAll();
+
+        foreach (var viewer in viewers)
+        {
+            await viewer.WaitForAsync(1);
+            viewer.Raised.Should().Equal(new CameraSignal(CameraSignalKind.End, EndReason: CameraEndReason.Unknown));
+        }
+
+        foreach (var opening in openings)
+        {
+            await opening.Session!.DisposeAsync().AsTask().GuardedAsync("the session of the lost pool to be disposed");
+        }
+
+        RequireOk(await restarted.Task.GuardedAsync("the instance to restart in the relaunched pool"));
+        var second = await container.ReplicaAsync();
+        second.ProcessId.Should().NotBe(first.ProcessId);
+        var again = new RecordingSignalSink();
+        var reopened = await Opener.OpenAsync(_instanceId, "plain-again", NoOptions, again, CancellationToken.None).GuardedAsync("the open after the relaunch");
+        await reopened.Session!.SendAsync(new CameraSignal(CameraSignalKind.Offer, "offer-2"), CancellationToken.None).AsTask().GuardedAsync("the offer after the relaunch");
+        await again.WaitForAsync(1);
+
+        again.Raised.Should().Equal(new CameraSignal(CameraSignalKind.Answer, "fixture-answer"));
+        await reopened.Session.DisposeAsync().AsTask().GuardedAsync("the session to close");
+    }
+}
+
+public sealed class PooledCameraEndToEndTestsOverWebSocket() : PooledCameraEndToEndTests(PoolTransport.WebSocket)
+{
+    [Fact]
+    public async Task The_camera_plugin_started_through_the_manager_runs_in_the_connecting_process()
+    {
+        _ = await StartAsync();
+
+        var replica = await container.ReplicaAsync().GuardedAsync("the connecting pool replica");
+        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
     }
 }

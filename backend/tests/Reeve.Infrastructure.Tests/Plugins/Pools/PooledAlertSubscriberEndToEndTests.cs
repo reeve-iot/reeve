@@ -9,16 +9,16 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public sealed class PooledAlertSubscriberEndToEndTests
+public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport)
 {
     private const string FixtureTypeId = PooledBlockEngineRig.FixtureTypeId;
 
-    private static readonly TimeSpan Guard = PooledBlockEngineRig.Guard;
+    private protected static readonly TimeSpan Guard = PooledBlockEngineRig.Guard;
 
     [Fact]
     public async Task A_raised_issue_reaches_the_fixture_subscriber_and_its_later_work_reaches_a_granted_facade()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
         var bus = rig.Live!.Bus;
         var gate = rig.NewGate();
         var alert = PooledAlertRig.Alert("echo", "The door is open.", "Close it.");
@@ -45,7 +45,7 @@ public sealed class PooledAlertSubscriberEndToEndTests
     [Fact]
     public async Task An_issue_raised_by_a_pooled_instance_answers_while_a_subscriber_delivery_is_parked()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
         var bus = rig.Live!.Bus;
         var parked = rig.NewProbe();
         await bus.PublishAsync(PooledAlertRig.Alert("wait-for-cancel", parked.Path));
@@ -72,7 +72,7 @@ public sealed class PooledAlertSubscriberEndToEndTests
     [Fact]
     public async Task A_pooled_subscriber_delivers_an_alert_through_the_located_instance_of_its_own_type()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
         var fakes = PoolHostFakes.Create();
         var factory = rig.FixtureFactory();
         var plugin = (PooledPlugin)factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), fakes.Host);
@@ -94,9 +94,48 @@ public sealed class PooledAlertSubscriberEndToEndTests
     }
 
     [Fact]
+    public async Task A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object()
+    {
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
+        var probe = rig.NewProbe();
+        await rig.AddTriggerAsync(PooledLiveParts.FiringTriggerTypeId, ("probe", probe.Path), ("shared", "true"));
+        await rig.SyncAsync();
+        probe.Lines().Should().Contain("shared:1");
+
+        await rig.Live!.Bus.PublishAsync(PooledAlertRig.Alert("shared"));
+        await rig.Audit.WaitForAsync(action => action.StartsWith("subscriber.shared-", StringComparison.Ordinal));
+
+        rig.Audit.Actions.Where(action => action.StartsWith("subscriber.shared-", StringComparison.Ordinal)).Should().Equal(
+            ["subscriber.shared-2"], "the subscriber counted in the static the trigger counted in, so both ran in one context");
+    }
+
+    [Fact]
+    public async Task An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap()
+    {
+        using var builds = new FixtureBuilds();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport, (FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        var bus = rig.Live!.Bus;
+        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
+        var parked = rig.NewProbe();
+        await bus.PublishAsync(PooledAlertRig.Alert("wait-for-cancel", parked.Path));
+        await parked.WaitForLineAsync("entered");
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "queued"));
+
+        await rig.InstallPartsAsync(newer);
+        await parked.WaitForLineAsync("cancelled");
+        await bus.PublishAsync(PooledAlertRig.Alert("audit", "after"));
+        await rig.Audit.WaitForAsync("subscriber.after");
+
+        rig.Audit.Actions.Should().NotContain("subscriber.queued", "the alert waited behind the parked delivery of the replaced slot and was dropped with it");
+    }
+}
+
+public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertSubscriberEndToEndTests(PoolTransport.Pipes)
+{
+    [Fact]
     public async Task After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
         var bus = rig.Live!.Bus;
         await bus.PublishAsync(PooledAlertRig.Alert("audit", "before"));
         await rig.Audit.WaitForAsync("subscriber.before");
@@ -138,40 +177,20 @@ public sealed class PooledAlertSubscriberEndToEndTests
             ["subscriber.before", "subscriber.between", "subscriber.after"]);
         (await rig.Container.ReplicaAsync()).ReplicaId.Should().NotBe(killed.ReplicaId);
     }
+}
 
+public sealed class PooledAlertSubscriberEndToEndTestsOverWebSocket() : PooledAlertSubscriberEndToEndTests(PoolTransport.WebSocket)
+{
     [Fact]
-    public async Task A_static_a_subscriber_and_a_trigger_of_one_assembly_share_is_one_object()
+    public async Task A_subscriber_delivers_an_alert_in_the_connecting_process()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
-        var probe = rig.NewProbe();
-        await rig.AddTriggerAsync(PooledLiveParts.FiringTriggerTypeId, ("probe", probe.Path), ("shared", "true"));
-        await rig.SyncAsync();
-        probe.Lines().Should().Contain("shared:1");
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.WebSocket);
 
-        await rig.Live!.Bus.PublishAsync(PooledAlertRig.Alert("shared"));
-        await rig.Audit.WaitForAsync(action => action.StartsWith("subscriber.shared-", StringComparison.Ordinal));
+        await rig.Live!.Bus.PublishAsync(PooledAlertRig.Alert("process"));
 
-        rig.Audit.Actions.Where(action => action.StartsWith("subscriber.shared-", StringComparison.Ordinal)).Should().Equal(
-            ["subscriber.shared-2"], "the subscriber counted in the static the trigger counted in, so both ran in one context");
-    }
+        await rig.Audit.WaitForAsync(action => action.StartsWith("subscriber.process-", StringComparison.Ordinal));
 
-    [Fact]
-    public async Task An_alert_queued_for_a_subscriber_the_update_replaces_reaches_no_class_after_the_swap()
-    {
-        using var builds = new FixtureBuilds();
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
-        var bus = rig.Live!.Bus;
-        var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
-        var parked = rig.NewProbe();
-        await bus.PublishAsync(PooledAlertRig.Alert("wait-for-cancel", parked.Path));
-        await parked.WaitForLineAsync("entered");
-        await bus.PublishAsync(PooledAlertRig.Alert("audit", "queued"));
-
-        await rig.InstallPartsAsync(newer);
-        await parked.WaitForLineAsync("cancelled");
-        await bus.PublishAsync(PooledAlertRig.Alert("audit", "after"));
-        await rig.Audit.WaitForAsync("subscriber.after");
-
-        rig.Audit.Actions.Should().NotContain("subscriber.queued", "the alert waited behind the parked delivery of the replaced slot and was dropped with it");
+        rig.Audit.Actions.Where(action => action.StartsWith("subscriber.process-", StringComparison.Ordinal)).Should()
+            .ContainSingle().Which.Should().Be($"subscriber.process-{rig.Container.ConnectedProcess!.ProcessId}");
     }
 }

@@ -91,10 +91,16 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         }
         finally
         {
-            await container.DisposeAsync();
-            foreach (var probe in probes)
+            try
             {
-                probe.Dispose();
+                await container.DisposeAsync();
+            }
+            finally
+            {
+                foreach (var probe in probes)
+                {
+                    probe.Dispose();
+                }
             }
         }
     }
@@ -151,7 +157,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         RequireOk(await manager.StartInstanceWithResultAsync(id, CancellationToken.None).WaitAsync(HangGuard));
 
-        var fetched = BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
+        var fetched = ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
         Fingerprint(fetched).Should().Equal(BuildFilesOf(installed));
         var plugin = (PooledPlugin)manager.GetLoadedPlugin(id)!;
         await plugin.HealthSettled.WaitAsync(HangGuard);
@@ -178,14 +184,14 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var installedBefore = InstallLazyFixture();
         var id = AddLazyInstance();
         RequireOk(await manager.StartInstanceWithResultAsync(id, CancellationToken.None).WaitAsync(HangGuard));
-        var oldBuild = BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
+        var oldBuild = ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
         var oldFingerprint = Fingerprint(oldBuild);
         (await AssertHealthyAsync(id)).Message.Should().StartWith("read ");
         var installedAfter = InstallLazyFixture(UpdatedLazyVersion, PoolFixtureAssemblies.PathOf(UpdatedLazyFixture, LazyFixture), DateTimeOffset.UtcNow.AddMinutes(5));
 
         RequireOk(await manager.ReloadPluginInstanceWithResultAsync(id, CancellationToken.None).WaitAsync(HangGuard));
 
-        var builds = BuildsIn(process.FilesDirectory);
+        var builds = ConnectedPoolProcess.BuildsIn(process.FilesDirectory);
         builds.Should().HaveCount(2).And.Contain(oldBuild);
         var newBuild = builds.Single(build => build != oldBuild);
         Fingerprint(newBuild).Should().Equal(BuildFilesOf(installedAfter));
@@ -211,7 +217,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
         failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
-        BuildsIn(process.FilesDirectory).Should().HaveCount(2, "the pool fetched the updated build beside the first");
+        ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().HaveCount(2, "the pool fetched the updated build beside the first");
         scopeBefore.Ended.IsCancellationRequested.Should().BeFalse();
         scopeAfter.Ended.IsCancellationRequested.Should().BeFalse();
     }
@@ -225,7 +231,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var installed = InstallLazyFixture();
         var first = AddLazyInstance();
         RequireOk(await manager.StartInstanceWithResultAsync(first, CancellationToken.None).WaitAsync(HangGuard));
-        var fetched = BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
+        var fetched = ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().ContainSingle().Subject;
         await File.WriteAllTextAsync(Path.Combine(fetched, NeverLoadedFile), "changed");
         var second = AddLazyInstance();
 
@@ -247,7 +253,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var firstReplica = await container.ExternalReplicaAsync(External);
         InstallLazyFixture();
         RequireOk(await manager.StartInstanceWithResultAsync(AddLazyInstance(), CancellationToken.None).WaitAsync(HangGuard));
-        BuildsIn(first.FilesDirectory).Should().ContainSingle();
+        ConnectedPoolProcess.BuildsIn(first.FilesDirectory).Should().ContainSingle();
         var unpublished = container.Logs.WhenLoggedAsync((_, message) =>
             message.Contains($"Pool {External} replica {firstReplica.ReplicaId.Value}", StringComparison.Ordinal)
             && message.Contains("is not connected", StringComparison.Ordinal));
@@ -266,7 +272,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         secondReplica.ReplicaId.Should().NotBe(firstReplica.ReplicaId);
         Directory.EnumerateFileSystemEntries(second.FilesDirectory).Should().BeEmpty("a fresh pool process starts with an empty directory");
         RequireOk(await manager.StartInstanceWithResultAsync(AddLazyInstance(), CancellationToken.None).WaitAsync(HangGuard));
-        BuildsIn(second.FilesDirectory).Should().ContainSingle();
+        ConnectedPoolProcess.BuildsIn(second.FilesDirectory).Should().ContainSingle();
     }
 
     [Fact]
@@ -280,12 +286,12 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {defaultReplica.ProcessId}");
         var scopeInDefault = await OpenScopeAsync();
-        BuildsIn(process.FilesDirectory).Should().BeEmpty("the default pool's instance fetched nothing into the external pool");
+        ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().BeEmpty("the default pool's instance fetched nothing into the external pool");
 
         assignments.Assign(FixtureTypeId, External);
         await ConvergeWithoutDeferralAsync();
         await probe.WaitForLineAsync($"started {process.ProcessId}");
-        var fetched = BuildsIn(process.FilesDirectory).Should().ContainSingle("the move fetched the build into the external pool").Subject;
+        var fetched = ConnectedPoolProcess.BuildsIn(process.FilesDirectory).Should().ContainSingle("the move fetched the build into the external pool").Subject;
         Fingerprint(fetched).Should().Equal(BuildFilesOf(Path.Combine(_root, "repo", "1.0.0")));
         var scopeInExternal = await OpenScopeAsync();
 
@@ -439,11 +445,6 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         report.Status.Should().Be(PluginHealthStatus.Healthy);
         return report;
     }
-
-    private static IReadOnlyList<string> BuildsIn(string poolFiles) =>
-        Directory.Exists(poolFiles)
-            ? Directory.GetDirectories(poolFiles).Where(directory => !directory.EndsWith(".partial", StringComparison.Ordinal)).ToList()
-            : [];
 
     private static IReadOnlyDictionary<string, string> BuildFilesOf(string installed) =>
         PluginBuildDigest.Files(installed).ToDictionary(file => file.RelativePath, file => Sha256Of(file.FullPath));

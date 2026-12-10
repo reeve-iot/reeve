@@ -43,6 +43,11 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
     }
 
+    public static IReadOnlyList<string> BuildsIn(string poolFiles) =>
+        Directory.Exists(poolFiles)
+            ? Directory.GetDirectories(poolFiles).Where(directory => !directory.EndsWith(".partial", StringComparison.Ordinal)).ToList()
+            : [];
+
     public int ProcessId => process.Id;
 
     public bool HasExited => process.HasExited;

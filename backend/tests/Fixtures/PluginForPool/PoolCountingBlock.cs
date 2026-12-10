@@ -19,6 +19,7 @@ public sealed class PoolCountingBlockFactory() : PoolExecutionBlockFactory(Id)
     [
         new("Factory", "Factory", PortValueType.Int, false),
         new("Block", "Block", PortValueType.Int, false),
+        new("Process", "Process", PortValueType.Int, false),
     ];
 
     public override IWorkflowBlockPlugin Create() => new PoolCountingBlock(factoryNumber, Interlocked.Increment(ref blocks));
@@ -29,5 +30,5 @@ public sealed class PoolCountingBlock(int factory, int block) : IWorkflowBlockPl
     public Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyDictionary<string, object?>>(
-            new Dictionary<string, object?> { ["Factory"] = (long)factory, ["Block"] = (long)block });
+            new Dictionary<string, object?> { ["Factory"] = (long)factory, ["Block"] = (long)block, ["Process"] = (long)Environment.ProcessId });
 }

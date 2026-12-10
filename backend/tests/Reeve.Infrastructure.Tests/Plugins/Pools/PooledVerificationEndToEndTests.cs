@@ -49,7 +49,7 @@ public sealed class PooledVerificationEndToEndTests
     [Fact]
     public async Task A_block_of_a_mismatching_plugin_is_withdrawn_after_its_first_execution_is_refused()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         var verification = rig.Container.Services.GetRequiredService<IPooledTypeVerification>();
         verification.Refused += rig.Registrar.Withdraw;
         var mismatching = rig.Owner(FixtureTypeId, PooledBlockEngineRig.FixturePath, "1.0.0") with { Declared = DeclarationOf(BlocksOnlyPath, FixtureTypeId) };

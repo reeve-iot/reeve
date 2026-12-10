@@ -15,6 +15,8 @@ public sealed partial class PoolFixturePlugin : IPeerCallHandler
         {
             case "echo":
                 return $"{caller.CallerPluginTypeId}:{caller.CallerInstanceId:N}:{payload}";
+            case "process":
+                return $"{Environment.ProcessId}:{caller.CallerPluginTypeId}:{caller.CallerInstanceId:N}:{payload}";
             case ThrowSetting:
                 throw new InvalidOperationException("peer handler refused");
             case "block":

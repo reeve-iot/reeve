@@ -76,6 +76,11 @@ internal sealed partial class PooledBlockEngineRig
 
     public async Task<PoolReplica> KillAndAwaitRelaunchAsync()
     {
+        if (Container.Options.Transport == PoolTransport.WebSocket)
+        {
+            throw new InvalidOperationException("A pool that connects over the WebSocket is not relaunched; this rig kills and relaunches only the child pool.");
+        }
+
         var killed = await Container.ReplicaAsync();
         var launches = Container.Launcher.Launched.Count;
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
