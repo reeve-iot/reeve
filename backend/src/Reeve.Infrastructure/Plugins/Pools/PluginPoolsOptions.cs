@@ -118,7 +118,7 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
             failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.ListenAddress)} must be an IP address literal such as 0.0.0.0.");
         }
 
-        if (section.Port is not null and (< 1 or > 65535))
+        if (section.Port is < 1 or > 65535)
         {
             failures.Add($"{EgressKeyPrefix}{nameof(PoolEgressProxyOptions.Port)} must be between 1 and 65535.");
         }

@@ -13,7 +13,7 @@ public static class PoolPrintable
         {
             if (!IsHidden(rune))
             {
-                kept.Append(rune.ToString());
+                kept.Append(rune);
             }
         }
 

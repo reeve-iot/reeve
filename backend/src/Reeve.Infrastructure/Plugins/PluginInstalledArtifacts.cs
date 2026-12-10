@@ -42,7 +42,10 @@ internal static partial class PluginInstalledArtifacts
         if (PluginOrphanArtifactBootReporter.RootsOverlap(root, bundledRoot))
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Information))
-                LogUninstallSweepRootsOverlap(logger, root, bundledRoot, LogValue.Safe(pluginTypeId));
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogUninstallSweepRootsOverlap(logger, root, bundledRoot, loggedPluginTypeId);
+            }
 
             return -1;
         }
@@ -55,7 +58,10 @@ internal static partial class PluginInstalledArtifacts
         if (tooNew is not null)
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Information))
-                LogUninstallSweepArtifactTooNew(logger, tooNew.DirectoryPath, LogValue.Safe(pluginTypeId), artifactAgeCutoffUtc);
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogUninstallSweepArtifactTooNew(logger, tooNew.DirectoryPath, loggedPluginTypeId, artifactAgeCutoffUtc);
+            }
 
             return -1;
         }
@@ -76,12 +82,18 @@ internal static partial class PluginInstalledArtifacts
         {
             Directory.Delete(directoryPath, recursive: true);
             if (logger is not null && logger.IsEnabled(LogLevel.Information))
-                LogPluginUninstallDeletedDiskArtifact(logger, directoryPath, LogValue.Safe(pluginTypeId));
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogPluginUninstallDeletedDiskArtifact(logger, directoryPath, loggedPluginTypeId);
+            }
         }
         catch (Exception ex)
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Warning))
-                LogPluginUninstallDeleteDiskArtifactFailed(logger, ex, directoryPath, LogValue.Safe(pluginTypeId));
+            {
+                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
+                LogPluginUninstallDeleteDiskArtifactFailed(logger, ex, directoryPath, loggedPluginTypeId);
+            }
 
             throw;
         }
@@ -154,28 +166,53 @@ internal static partial class PluginInstalledArtifacts
         return roots;
     }
 
-    internal static void TrySetRestrictivePosixPermissions(string directory)
+    internal static bool TrySetRestrictivePosixPermissions(string directory)
     {
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
         {
-            try
+            return false;
+        }
+
+        try
+        {
+            var parent = Directory.GetParent(directory)?.FullName;
+            if (parent != null && Directory.Exists(parent))
             {
-                var parent = Directory.GetParent(directory)?.FullName;
-                if (parent != null && Directory.Exists(parent))
-                {
-                    File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                }
-                File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
-            catch
-            {
-            }
+            File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
-    internal static void TryDelete(string path)
+    internal static bool TryDelete(string path)
     {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool TryClose(Stream stream)
+    {
+        try
+        {
+            stream.Close();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin uninstall: deleted on-disk artifact directory '{Dir}' for evicted plugin type '{PluginTypeId}'.")]

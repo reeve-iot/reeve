@@ -132,6 +132,8 @@ public sealed partial class CameraSoundDetectedTriggerPlugin(
 
 public static class SoundClassList
 {
+    private static readonly char[] EntrySeparators = [',', '\n'];
+
     public static IReadOnlySet<string> Parse(string? configured)
     {
         var classes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -140,7 +142,7 @@ public static class SoundClassList
             return classes;
         }
 
-        foreach (var entry in configured.Split(',', '\n'))
+        foreach (var entry in configured.Split(EntrySeparators))
         {
             if (Normalise(entry) is { } name)
             {

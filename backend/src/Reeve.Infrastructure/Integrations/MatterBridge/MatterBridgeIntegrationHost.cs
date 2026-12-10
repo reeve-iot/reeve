@@ -339,7 +339,7 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             return Task.CompletedTask;
         }
 
-        internal Task HealLiveStateAsync(CancellationToken ct, bool force = false) => healer.HealAsync(ct, force);
+        internal Task HealLiveStateAsync(CancellationToken ct, bool force = false) => healer.HealAsync(force, ct);
 
         internal void RequestRebuild()
         {

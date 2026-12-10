@@ -11,7 +11,7 @@ public sealed class PoolAbsenceRule(
     IPoolPresence poolPresence,
     TimeProvider time)
 {
-    public bool ConnectsFromOutside(string poolId) => PoolIds.ConnectsFromOutside(poolId);
+    public static bool ConnectsFromOutside(string poolId) => PoolIds.ConnectsFromOutside(poolId);
 
     public PoolAbsence? Of(string pluginTypeId, StandingPluginFault? standing)
     {

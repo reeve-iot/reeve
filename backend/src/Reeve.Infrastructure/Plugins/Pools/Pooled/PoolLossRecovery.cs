@@ -96,7 +96,11 @@ internal sealed partial class PoolLossRecovery(
             }
             else if (result is CallResult.Failed { AwayPoolId: not null })
             {
-                LogRestartWaitsForPool(logger, instanceId, Describe(result));
+                if (logger.IsEnabled(LogLevel.Debug))
+                {
+                    var described = Describe(result);
+                    LogRestartWaitsForPool(logger, instanceId, described);
+                }
             }
             else
             {

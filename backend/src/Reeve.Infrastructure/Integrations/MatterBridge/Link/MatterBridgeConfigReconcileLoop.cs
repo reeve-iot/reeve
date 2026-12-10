@@ -45,7 +45,7 @@ internal sealed class MatterBridgeConfigReconcileLoop(
         using var timer = new PeriodicTimer(interval, timeProvider);
         Task<bool>? tick = null;
         Task? wake = null;
-        while (true)
+        while (!ct.IsCancellationRequested)
         {
             tick ??= timer.WaitForNextTickAsync(ct).AsTask();
             wake ??= configWake.WaitAsync(ct);

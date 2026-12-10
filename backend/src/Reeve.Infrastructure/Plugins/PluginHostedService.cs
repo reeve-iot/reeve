@@ -186,7 +186,8 @@ internal sealed partial class PluginHostedService(
             if (failure is not null)
             {
                 var level = failure is Pools.Pooled.PooledPluginCallException { AwayPoolId: not null } ? LogLevel.Debug : LogLevel.Error;
-                logger.Log(level, failure, "Failed to start plugin instance {InstanceId} during startup. Continuing.", instanceId);
+                if (logger.IsEnabled(level))
+                    logger.Log(level, failure, "Failed to start plugin instance {InstanceId} during startup. Continuing.", instanceId);
             }
         }
     }

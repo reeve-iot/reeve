@@ -138,7 +138,7 @@ public sealed class PooledTypeVerificationTests
     public async Task A_replica_lost_while_the_build_is_listed_ends_the_verification_as_a_session_end_and_keeps_nothing()
     {
         using var lost = new CancellationTokenSource();
-        var replica = pool.Publish(lost.Token, OtherPool);
+        var replica = pool.Publish(OtherPool, lost.Token);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lists.HoldUntil(release.Task);
 
@@ -291,7 +291,7 @@ public sealed class PooledTypeVerificationTests
     public async Task A_describe_that_was_running_when_the_pool_ended_carries_no_version_and_met_a_pool()
     {
         var ended = new CancellationTokenSource();
-        var replica = pool.Publish(ended.Token);
+        var replica = pool.Publish(lost: ended.Token);
         var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.AnswerWhen(answer.Task);
         var verifying = verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
@@ -313,7 +313,7 @@ public sealed class PooledTypeVerificationTests
     public async Task A_describe_cancelled_by_the_end_of_the_pool_carries_no_version_and_met_a_pool()
     {
         var ended = new CancellationTokenSource();
-        var replica = pool.Publish(ended.Token);
+        var replica = pool.Publish(lost: ended.Token);
         var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.AnswerWhen(answer.Task);
         var verifying = verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
@@ -401,7 +401,7 @@ public sealed class PooledTypeVerificationTests
     [Fact]
     public async Task A_verification_that_found_no_pool_does_not()
     {
-        var replica = pool.Publish(new CancellationToken(canceled: true));
+        var replica = pool.Publish(lost: new CancellationToken(canceled: true));
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(
             () => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the verification without a pool");
@@ -819,7 +819,7 @@ public sealed class PooledTypeVerificationTests
         var lost = new CancellationTokenSource();
         pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
         var first = await Assert.ThrowsAsync<PooledPluginCallException>(
-            () => verification.EnsureAsync(pool.Publish(lost.Token, "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the first refusal");
+            () => verification.EnsureAsync(pool.Publish("edge", lost.Token), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the first refusal");
         await lost.CancelAsync();
 
         var again = await Assert.ThrowsAsync<PooledPluginCallException>(
@@ -852,7 +852,7 @@ public sealed class PooledTypeVerificationTests
     public async Task A_refusal_that_was_not_kept_because_its_replica_was_lost_does_not_claim_to_be_kept()
     {
         var lost = new CancellationTokenSource();
-        var replica = pool.Publish(lost.Token, "edge");
+        var replica = pool.Publish("edge", lost.Token);
         var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
         pool.AnswerWhen(answer.Task);
         var verifying = verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
@@ -960,7 +960,7 @@ public sealed class PooledTypeVerificationTests
 
         public PublishedReplicasOf Replicas { get; } = new();
 
-        public PoolReplica Publish(CancellationToken lost = default, string poolId = PoolIds.Default) =>
+        public PoolReplica Publish(string poolId = PoolIds.Default, CancellationToken lost = default) =>
             Replicas.Add(new(poolId, PoolReplicaId.New(), Environment.ProcessId, this, lost));
 
         public Task WaitForRequestAsync() => requested.Task.WaitAsync(TimeSpan.FromSeconds(60));

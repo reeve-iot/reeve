@@ -302,7 +302,7 @@ public sealed class PoolInstanceHostTests
     {
         await using var rig = await PoolRig.StartAsync();
         rig.OfferFixtureBuild("pool-fixture", BuildDigest);
-        using var loaded = rig.RecordLoadedLocations();
+        using var loaded = PoolRig.RecordLoadedLocations();
         var descriptor = await Guarded.For(rig.DescribeAsync(new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", BuildDigest)), "the describe to answer");
 
         descriptor.Factory!.DisplayName.Should().Be("Pool fixture");
@@ -332,7 +332,7 @@ public sealed class PoolInstanceHostTests
         await using var rig = await PoolRig.StartAsync();
         rig.OfferFixtureBuild("pool-fixture", BuildDigest);
         rig.Files.ReadFailure = new PoolCallException("backend_refused", "the backend refused the read");
-        using var loaded = rig.RecordLoadedLocations();
+        using var loaded = PoolRig.RecordLoadedLocations();
 
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(rig.DescribeAsync(new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", BuildDigest)), "the describe to fail"));
 
@@ -389,7 +389,7 @@ public sealed class PoolInstanceHostTests
         await Guarded.For(rig.PluginFiles.EnsureAsync("pool-fixture", BuildDigest, CancellationToken.None).AsTask(), "the build to be fetched");
         var copy = Directory.EnumerateDirectories(rig.PoolFilesPath).Single();
         await File.AppendAllTextAsync(Path.Combine(copy, "Geralt.dll"), "changed");
-        using var loaded = rig.RecordLoadedLocations();
+        using var loaded = PoolRig.RecordLoadedLocations();
 
         var failure = await Assert.ThrowsAsync<PoolCallException>(() => Guarded.For(rig.DescribeAsync(new DescribeTypeRequest(PoolRig.BuildEntry, "pool-fixture", BuildDigest)), "the describe to be refused"));
 

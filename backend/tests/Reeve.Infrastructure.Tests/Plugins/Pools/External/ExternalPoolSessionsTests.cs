@@ -203,7 +203,7 @@ public sealed class ExternalPoolSessionsTests
         await using var rig = new Rig();
         var dial = await rig.ConnectAsync("garage");
         var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
-        var lost = rig.WhenCancelled(replica.Lost);
+        var lost = Rig.WhenCancelled(replica.Lost);
 
         await dial.ClosePeerAsync();
         await dial.Accept.WaitAsync(HangGuard);
@@ -225,7 +225,7 @@ public sealed class ExternalPoolSessionsTests
         await using var rig = new Rig();
         var dial = await rig.ConnectAsync("garage");
         var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
-        var lost = rig.WhenCancelled(replica.Lost);
+        var lost = Rig.WhenCancelled(replica.Lost);
         await dial.ClosePeerAsync();
         await dial.Accept.WaitAsync(HangGuard);
         await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
@@ -249,7 +249,7 @@ public sealed class ExternalPoolSessionsTests
         await using var rig = new Rig();
         var dial = await rig.ConnectAsync("garage");
         var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
-        var lost = rig.WhenCancelled(replica.Lost);
+        var lost = Rig.WhenCancelled(replica.Lost);
 
         var closed = await rig.Sessions.CloseAsync("garage", "its token was rotated");
         await dial.Accept.WaitAsync(HangGuard);
@@ -967,7 +967,7 @@ public sealed class ExternalPoolSessionsTests
             }
         }
 
-        internal Task WhenCancelled(CancellationToken token)
+        internal static Task WhenCancelled(CancellationToken token)
         {
             var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             token.Register(() => signal.TrySetResult());

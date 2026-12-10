@@ -102,7 +102,7 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
         JsonSerializer.Serialize(failure.Metadata).Should().Be(expectedMetadataJson);
     }
 
-    private string Slug => $"{OciHost}/reeve-plugin-{PluginTypeId}";
+    private static string Slug => $"{OciHost}/reeve-plugin-{PluginTypeId}";
 
     [Fact]
     public async Task A_release_served_from_a_registry_off_the_allowlist_is_refused_as_an_untrusted_host()

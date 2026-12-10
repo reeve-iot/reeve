@@ -240,7 +240,8 @@ internal sealed partial class MatterBridgeLinkSupervisor(
     {
         if (link is not null)
         {
-            try { await link.DisposeAsync().ConfigureAwait(false); } catch { }
+            try { await link.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception ex) { logger.LogWarning(ex, "Error tearing down the Matter bridge link."); }
             link = null;
         }
     }

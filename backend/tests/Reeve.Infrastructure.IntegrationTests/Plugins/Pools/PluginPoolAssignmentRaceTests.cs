@@ -237,7 +237,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
             .ToListAsync();
 
     private static string FromPoolOf(Reeve.Domain.Entities.AuditEntry audit) =>
-        JsonDocument.Parse(audit.MetadataJson!).RootElement.GetProperty("fromPoolId").GetString()!;
+        JsonElement.Parse(audit.MetadataJson!).GetProperty("fromPoolId").GetString()!;
 
     private async Task<string> NewPoolAsync()
     {

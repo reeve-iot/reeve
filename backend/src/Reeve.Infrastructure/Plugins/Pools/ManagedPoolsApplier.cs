@@ -24,7 +24,8 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
 
         if (services.GetRequiredService<ISafeModeState>().IsActive)
         {
-            LogNotAppliedInSafeMode(services.GetRequiredService<ILogger<ManagedPoolsApplier>>());
+            var bootLogger = services.GetRequiredService<ILogger<ManagedPoolsApplier>>();
+            LogNotAppliedInSafeMode(bootLogger);
             return;
         }
 

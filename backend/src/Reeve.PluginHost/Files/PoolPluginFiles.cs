@@ -121,7 +121,12 @@ internal sealed class PoolPluginFiles(PoolFileDirectory? directory, IPoolCaller 
 
             var final = Path.Combine(directory.Path, name);
             Directory.Move(partial, final);
-            PoolFileLogs.Fetched(logger, pluginTypeId, name, files.Count, files.Sum(file => file.Size), (long)timeProvider.GetElapsedTime(started).TotalMilliseconds);
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                var bytes = files.Sum(file => file.Size);
+                var elapsedMilliseconds = (long)timeProvider.GetElapsedTime(started).TotalMilliseconds;
+                PoolFileLogs.Fetched(logger, pluginTypeId, name, files.Count, bytes, elapsedMilliseconds);
+            }
             return new FetchedBuild(pluginTypeId, final, files, logger);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

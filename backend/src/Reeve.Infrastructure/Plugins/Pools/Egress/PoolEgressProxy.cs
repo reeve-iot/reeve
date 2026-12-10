@@ -80,7 +80,11 @@ internal sealed partial class PoolEgressProxy : IHostedService, IAsyncDisposable
                 exception);
         }
 
-        LogListening(logger, network.EndPoint, DialHost(AdvertisedEndPoint!.Value.Host), network.EndPoint.Port);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var dialHost = DialHost(AdvertisedEndPoint!.Value.Host);
+            LogListening(logger, network.EndPoint, dialHost, network.EndPoint.Port);
+        }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

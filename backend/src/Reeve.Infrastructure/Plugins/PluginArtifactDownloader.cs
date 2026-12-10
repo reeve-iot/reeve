@@ -158,7 +158,7 @@ internal sealed class PluginArtifactDownloader(
         }
         catch
         {
-            try { file.Close(); } catch { }
+            PluginInstalledArtifacts.TryClose(file);
             PluginInstalledArtifacts.TryDelete(targetPath);
             throw;
         }
@@ -166,7 +166,7 @@ internal sealed class PluginArtifactDownloader(
         var actual = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
         if (!string.Equals(actual, expectedSha256Lower, StringComparison.Ordinal))
         {
-            try { file.Close(); } catch { }
+            PluginInstalledArtifacts.TryClose(file);
             PluginInstalledArtifacts.TryDelete(targetPath);
             throw new PluginInstallFailedException("sha256_mismatch", $"DLL sha256 mismatch: expected {expectedSha256Lower}, actual {actual}.");
         }

@@ -16,7 +16,7 @@ namespace Reeve.PluginHost.Tests;
 public sealed class PoolSessionWebSocketTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
-    private static readonly JsonElement NullPayload = JsonDocument.Parse("null").RootElement;
+    private static readonly JsonElement NullPayload = JsonElement.Parse("null");
 
     [Fact]
     public async Task A_text_message_that_is_not_valid_text_ends_the_session_as_a_protocol_error_with_one_error_line()
