@@ -7,6 +7,7 @@ DEPLOY_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # shellcheck source=lib/db-common.sh
 source "${SCRIPT_DIR}/lib/db-common.sh"
 DEFAULT_ENV_FILE="${DEPLOY_DIR}/.env"
+RULE_LINE="=========================================="
 
 usage() {
   cat <<'EOF'
@@ -107,9 +108,9 @@ prompt_if_empty TIMESCALEDB_CONTAINER "TimescaleDB container name"
 test_db_suffix=$(date +%s)_$$
 test_db="verify_${test_db_suffix}"
 
-echo "=========================================="
+echo "${RULE_LINE}"
 echo "Backup Verification"
-echo "=========================================="
+echo "${RULE_LINE}"
 echo "Input backup: ${INPUT_PATH}"
 echo "Temporary database: ${test_db}"
 echo "Container: ${TIMESCALEDB_CONTAINER}"
@@ -206,7 +207,7 @@ check_table() {
     psql -U "$POSTGRES_USER" -d "$test_db" -t -c "SELECT COUNT(*) FROM $table;" 2>/dev/null || echo "error")
 
   if [[ "$result" == "error" ]]; then
-    echo "  ✗ $table: failed to query"
+    echo "  ✗ $table: failed to query" >&2
     return 1
   fi
 
@@ -248,9 +249,9 @@ done
 echo ""
 
 if [[ $checks_failed -eq 0 ]]; then
-  echo "=========================================="
+  echo "${RULE_LINE}"
   echo "✓ VERIFICATION PASSED"
-  echo "=========================================="
+  echo "${RULE_LINE}"
   echo ""
   echo "Backup is valid and contains expected tables."
   echo ""
@@ -262,9 +263,9 @@ if [[ $checks_failed -eq 0 ]]; then
 
   exit 0
 else
-  echo "=========================================="
+  echo "${RULE_LINE}"
   echo "✗ VERIFICATION FAILED"
-  echo "=========================================="
+  echo "${RULE_LINE}"
   echo ""
   echo "Backup validation failed ($checks_failed checks failed)."
   echo "Temporary database ${test_db} has been left for investigation."

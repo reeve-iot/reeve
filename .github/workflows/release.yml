@@ -353,7 +353,7 @@ jobs:
             gh release upload "$RELEASE_TAG" dist/*.apk --clobber
           else
             flags=()
-            case "$version" in *-*) flags+=(--prerelease) ;; esac
+            case "$version" in *-*) flags+=(--prerelease) ;; *) ;; esac
             gh release create "$RELEASE_TAG" --verify-tag --title "Reeve $version" \
               --notes-file notes/notes.md "${flags[@]}" dist/*.apk
           fi

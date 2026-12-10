@@ -55,7 +55,14 @@ class ToolError(Exception):
 
 
 EF_PARAM = re.compile(r"^--\s*(@\w+)=")
-EF_SUFFIX = re.compile(r"\s*\((\w+)\s*=\s*([^)]*)\)")
+EF_SUFFIX = re.compile(r"\s*\((\w+)\s*=([^)]*)\)")
+CTE_NAME = "CTE Name"
+NODE_TYPE = "Node Type"
+SHARED_HIT_BLOCKS = "Shared Hit Blocks"
+RELATION_NAME = "Relation Name"
+ACTUAL_LOOPS = "Actual Loops"
+SEQ_SCAN = "Seq Scan"
+NEW_SEQ_SCAN = "new Seq Scan"
 
 
 def parse_ef_parameter(line: str) -> tuple[str, str | None, str | None] | None:
@@ -281,16 +288,16 @@ def block_total(plan_run: dict, kinds: tuple[str, ...]) -> int:
     root = plan_run["Plan"]
     nodes = list(walk(root))
     total = sum(root.get(k, 0) for k in kinds)
-    referenced = {n["CTE Name"] for n in nodes if "CTE Name" in n}
+    referenced = {n[CTE_NAME] for n in nodes if CTE_NAME in n}
     for n in nodes:
         sub = n.get("Subplan Name", "")
-        if (n.get("Parent Relationship") == "InitPlan" and sub.startswith("CTE ") and n["Node Type"] in WRITERS
+        if (n.get("Parent Relationship") == "InitPlan" and sub.startswith("CTE ") and n[NODE_TYPE] in WRITERS
                 and sub[4:] not in referenced):
             total += sum(n.get(k, 0) for k in kinds)
     return total
 
 
-SHARED = ("Shared Hit Blocks", "Shared Read Blocks")
+SHARED = (SHARED_HIT_BLOCKS, "Shared Read Blocks")
 TEMP = ("Temp Read Blocks", "Temp Written Blocks")
 
 
@@ -305,23 +312,23 @@ def describe(runs: list[dict], catalog: dict) -> dict:
         return f"{node.get('Schema', 'public')}.{node['Relation Name']}"
 
     def label(node: dict) -> str:
-        rel = node["Relation Name"]
+        rel = node[RELATION_NAME]
         m = CHUNK_RE.match(rel)
         return f"{hypertables.get(m.group(1), rel)} [{rel}]" if m else relation(node)
 
     def labelled(n: dict) -> str:
-        t = n["Node Type"]
+        t = n[NODE_TYPE]
         return f"{t} ({n['Custom Plan Provider']})" if "Custom Plan Provider" in n else t
 
     touched, planned = set(), set()
     for n in nodes:
-        rel = n.get("Relation Name")
+        rel = n.get(RELATION_NAME)
         if rel and CHUNK_RE.match(rel):
             planned.add(rel)
-            if n.get("Actual Loops", 1) > 0:
+            if n.get(ACTUAL_LOOPS, 1) > 0:
                 touched.add(rel)
     seq = {relation(n): (label(n), rows.get(relation(n), 0)) for n in nodes
-           if n["Node Type"] == "Seq Scan" and "Relation Name" in n and n.get("Actual Loops", 1) > 0}
+           if n[NODE_TYPE] == SEQ_SCAN and RELATION_NAME in n and n.get(ACTUAL_LOOPS, 1) > 0}
     at_start = sum(n.get("Chunks excluded during startup", 0) + n.get("Subplans Removed", 0) for n in nodes)
     at_run = sum(n.get("Chunks excluded during runtime", 0) for n in nodes)
     exec_ms = [r["Execution Time"] for r in runs]
@@ -341,7 +348,7 @@ def describe(runs: list[dict], catalog: dict) -> dict:
         "exec_ms": exec_ms,
         "plan_ms": plan_ms,
         "total_ms": [e + p for e, p in zip(exec_ms, plan_ms)],
-        "hit": [r["Plan"].get("Shared Hit Blocks", 0) for r in runs],
+        "hit": [r["Plan"].get(SHARED_HIT_BLOCKS, 0) for r in runs],
         "read": [r["Plan"].get("Shared Read Blocks", 0) for r in runs],
         "buffers": [block_total(r, SHARED) for r in runs],
         "temp": [block_total(r, TEMP) for r in runs],
@@ -579,13 +586,13 @@ def self_test(db: Database, runs: int, large_rows: int) -> int:
     text, verdict, _ = compare(db, device, device, runs, MODES, large_rows, "", DEVICE_DROP)
     fl = flagged(verdict)
     report("detection of dropped indexes",
-           any(f.startswith("new Seq Scan") for f in fl) and any(f.startswith("more buffers") for f in fl), text)
+           any(f.startswith(NEW_SEQ_SCAN) for f in fl) and any(f.startswith("more buffers") for f in fl), text)
 
     nobody = ["00000000-0000-0000-0000-000000000000", sample[1]]
     only_future, recent = {**window, "params": nobody + ["2039-01-01"]}, {**window, "params": nobody + [sample[2]]}
     text, verdict, _ = compare(db, only_future, recent, runs, ("custom",), large_rows, future + "; " + NO_INDEXES, future + "; " + NO_INDEXES)
     report("seq scan on a large chunk behind a seq scan of an empty chunk",
-           bool(verdict["custom"]["old"]["seq_scans"]) and any(f.startswith("new Seq Scan") for f in flagged(verdict)), text)
+           bool(verdict["custom"]["old"]["seq_scans"]) and any(f.startswith(NEW_SEQ_SCAN) for f in flagged(verdict)), text)
 
     text, verdict, raw = compare(db, window, heavy, runs, ("custom",), large_rows, "", "")
     d_old, d_new = raw["custom"]
@@ -632,26 +639,26 @@ def unit_checks() -> None:
         raise AssertionError("an array parameter must be refused")
     except ToolError:
         pass
-    chunk = {"Node Type": "Seq Scan", "Schema": "_timescaledb_internal", "Relation Name": "_hyper_1_9_chunk"}
-    small = {"Node Type": "Seq Scan", "Schema": "_timescaledb_internal", "Relation Name": "_hyper_1_1_chunk"}
+    chunk = {NODE_TYPE: SEQ_SCAN, "Schema": "_timescaledb_internal", RELATION_NAME: "_hyper_1_9_chunk"}
+    small = {NODE_TYPE: SEQ_SCAN, "Schema": "_timescaledb_internal", RELATION_NAME: "_hyper_1_1_chunk"}
     cat = {"hypertables": {"1": "telemetry.t"},
            "rows": {"_timescaledb_internal._hyper_1_9_chunk": 50000.0, "_timescaledb_internal._hyper_1_1_chunk": 0.0}}
-    old = describe([synthetic_run({"Node Type": "Append", "Plans": [small]})], cat)
-    new = describe([synthetic_run({"Node Type": "Append", "Plans": [small, chunk]})], cat)
-    assert any(f.startswith("new Seq Scan") for f in judge(old, new, 10000)), "a small seq scan must not excuse a large one"
+    old = describe([synthetic_run({NODE_TYPE: "Append", "Plans": [small]})], cat)
+    new = describe([synthetic_run({NODE_TYPE: "Append", "Plans": [small, chunk]})], cat)
+    assert any(f.startswith(NEW_SEQ_SCAN) for f in judge(old, new, 10000)), "a small seq scan must not excuse a large one"
     assert not judge(new, new, 10000, "custom")
-    unexecuted = {**chunk, "Actual Loops": 0}
-    skipped = describe([synthetic_run({"Node Type": "Append", "Plans": [small, unexecuted]})], cat)
+    unexecuted = {**chunk, ACTUAL_LOOPS: 0}
+    skipped = describe([synthetic_run({NODE_TYPE: "Append", "Plans": [small, unexecuted]})], cat)
     assert "_timescaledb_internal._hyper_1_9_chunk" not in skipped["seq_relations"], "a seq scan that never ran counts for nothing"
     jitter = [1.0, 1.01, 0.99, 1.02, 1.0, 1.01, 0.99, 1.0, 1.01, 1.0]
-    flat = describe([synthetic_run({"Node Type": "Result"}, e, 0.1 + (e - 1) / 10) for e in jitter], cat)
-    planning = describe([synthetic_run({"Node Type": "Result"}, e, 3.0 + (e - 1) / 10) for e in jitter], cat)
+    flat = describe([synthetic_run({NODE_TYPE: "Result"}, e, 0.1 + (e - 1) / 10) for e in jitter], cat)
+    planning = describe([synthetic_run({NODE_TYPE: "Result"}, e, 3.0 + (e - 1) / 10) for e in jitter], cat)
     assert any(f.startswith("slower per execution") for f in judge(flat, planning, 10000, "custom")), "custom mode counts planning"
     assert not any(f.startswith("slower") for f in judge(flat, planning, 10000, "generic")), "a generic plan is built once"
-    cte = {"Node Type": "ModifyTable", "Parent Relationship": "InitPlan", "Subplan Name": "CTE w", "Shared Hit Blocks": 558}
-    assert block_total(synthetic_run({"Node Type": "Result", "Shared Hit Blocks": 3, "Plans": [cte]}), SHARED) == 561
-    used = {"Node Type": "CTE Scan", "CTE Name": "w"}
-    assert block_total(synthetic_run({"Node Type": "Result", "Shared Hit Blocks": 600, "Plans": [cte, used]}), SHARED) == 600
+    cte = {NODE_TYPE: "ModifyTable", "Parent Relationship": "InitPlan", "Subplan Name": "CTE w", SHARED_HIT_BLOCKS: 558}
+    assert block_total(synthetic_run({NODE_TYPE: "Result", SHARED_HIT_BLOCKS: 3, "Plans": [cte]}), SHARED) == 561
+    used = {NODE_TYPE: "CTE Scan", CTE_NAME: "w"}
+    assert block_total(synthetic_run({NODE_TYPE: "Result", SHARED_HIT_BLOCKS: 600, "Plans": [cte, used]}), SHARED) == 600
 
 
 

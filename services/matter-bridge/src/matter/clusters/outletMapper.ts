@@ -6,7 +6,6 @@ import { ElectricalEnergyMeasurement } from "@matter/main/clusters/electrical-en
 
 import type { CapabilityAvailabilityDescriptor, MatterBridgeExposeDevice } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -151,9 +150,6 @@ export class OutletMapper implements DeviceMapper {
     }
 
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

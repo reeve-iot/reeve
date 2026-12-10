@@ -3,7 +3,6 @@ import { CameraDevice } from "@matter/main/devices/camera";
 import { SnapshotCameraDevice } from "@matter/main/devices/snapshot-camera";
 import type { CapabilityAvailabilityDescriptor, MatterBridgeExposeDevice } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   MapperContext,
@@ -122,9 +121,6 @@ export class CameraMapper implements DeviceMapper {
       }
     }
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

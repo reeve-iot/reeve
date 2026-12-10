@@ -1,4 +1,4 @@
-import { Endpoint, type EndpointType } from "@matter/main";
+import type { EndpointType } from "@matter/main";
 import { OnOff } from "@matter/main/clusters/on-off";
 import { OnOffLightDevice } from "@matter/main/devices/on-off-light";
 import { OnOffPlugInUnitDevice } from "@matter/main/devices/on-off-plug-in-unit";
@@ -9,7 +9,6 @@ import { DeviceTypeId } from "@matter/types";
 
 import type { CapabilityAvailabilityDescriptor, MatterBridgeExposeDevice, OnOffKind } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -143,10 +142,6 @@ export class SwitchMapper implements DeviceMapper {
     }
 
     return b.build();
-  }
-
-  wireCommands(ctx: CommandWiringContext): void {
-    void (ctx.endpoint as Endpoint);
   }
 }
 
