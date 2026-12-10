@@ -292,7 +292,7 @@ public sealed class LocationService(
         }
 
         if (latestLocation is not null &&
-            (!latestLocation.Latitude.Equals(request.Latitude.Value) || !latestLocation.Longitude.Equals(request.Longitude.Value)))
+            (latestLocation.Latitude, latestLocation.Longitude) != (request.Latitude.Value, request.Longitude.Value))
         {
             foreach (var geofence in await GetCandidateGeofencesAsync(latestLocation.Latitude, latestLocation.Longitude, cancellationToken))
             {

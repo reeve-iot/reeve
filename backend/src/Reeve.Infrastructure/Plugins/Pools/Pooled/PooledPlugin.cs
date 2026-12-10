@@ -45,7 +45,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     private readonly TimeSpan contractBound;
     private readonly int cacheMaxEntries;
     private volatile bool started;
-    private volatile PooledBinding? binding;
+    private volatile PooledBinding? startedBinding;
     private volatile Exposed? exposed;
 
     private static readonly InstanceFacts NoFacts = new(null, null, null, null, null, null);
@@ -120,7 +120,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             replicas, timeProvider, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         var replicaId = running.ReplicaId;
         var bound = new PooledBinding(PooledBindingKind.Instance, pluginTypeId, InstanceId, replicaId, host);
-        binding = bound;
+        startedBinding = bound;
         bound.BeginStart(cancellationToken);
         var settings = egress.Open(bound);
         try
@@ -263,7 +263,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         }
         finally
         {
-            if (binding is { } current)
+            if (startedBinding is { } current)
             {
                 bindings.Unbind(current);
             }
@@ -272,7 +272,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     public PluginHealthReport GetHealth()
     {
-        if (!started || binding is not { } current)
+        if (!started || startedBinding is not { } current)
         {
             return health.Current;
         }
@@ -418,7 +418,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     }
 
     private PoolReplicaId? RunningOn() =>
-        started && binding is { } current && calls.IsPublished(current.ReplicaId) ? current.ReplicaId : null;
+        started && startedBinding is { } current && calls.IsPublished(current.ReplicaId) ? current.ReplicaId : null;
 
     private async Task TryDisposeRemoteAsync(PoolReplicaId replicaId)
     {
@@ -452,7 +452,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     private async Task<PluginHealthReport> ReadHealthAsync() =>
         await calls.CallAsync(
-            ((started ? binding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, PoolNotRunningMessage)).ReplicaId,
+            ((started ? startedBinding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, PoolNotRunningMessage)).ReplicaId,
             LifecycleTargets.Health,
             new InstanceRef(InstanceId),
             PoolPluginJson.Default.InstanceRef,
