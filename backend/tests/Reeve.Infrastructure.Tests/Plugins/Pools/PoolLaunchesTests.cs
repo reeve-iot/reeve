@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools;
 using Xunit;
 
@@ -9,7 +10,7 @@ public sealed class PoolLaunchesTests
     [Fact]
     public void With_the_default_launch_the_default_pool_does_not_connect_and_every_other_pool_does()
     {
-        var launches = TestPoolLaunches.Child();
+        var launches = new PoolLaunches(Options.Create(new PluginPoolsOptions()));
 
         launches.LaunchesDefault.Should().BeTrue();
         launches.Connects(PoolIds.Default).Should().BeFalse();

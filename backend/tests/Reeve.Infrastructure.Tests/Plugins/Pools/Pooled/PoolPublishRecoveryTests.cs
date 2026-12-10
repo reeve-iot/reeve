@@ -286,9 +286,10 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: Types());
+        var none = TestPoolLaunches.None();
+        manager = NewManager(pooledTypes: Types(none));
         var observed = new ObservedStarts(manager);
-        await RecoveryAsync(observed, launches: TestPoolLaunches.None());
+        await RecoveryAsync(observed, launches: none);
         await PublicationsSeenAsync(1);
         await BootWaitersAsync(1);
 
@@ -546,9 +547,9 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
 
     private string? PoolOfRunning() => ((PooledPlugin)manager!.GetLoadedPlugin(_instanceId)!).PoolId;
 
-    private PooledPluginTypes Types() =>
+    private PooledPluginTypes Types(PoolLaunches? launches = null) =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas, launches ?? TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
 
     private sealed class Stopping(Microsoft.Extensions.Hosting.BackgroundService service) : IAsyncDisposable
