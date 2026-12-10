@@ -121,7 +121,7 @@ internal sealed class FakeCameraWorkload : IAsyncDisposable
         app.MapGet("/api/mute.jpeg", (HttpContext context) => Silence(context.RequestAborted));
 
         // The same silence on an event-scoped path, so a test can hold event-media slots open.
-        app.MapGet("/api/events/{eventId}/mute.mp4", (HttpContext context) => Silence(context.RequestAborted));
+        app.MapGet("/api/events/{eventId}/mute.mp4", (HttpContext context, string eventId) => Silence(context.RequestAborted));
 
         await app.StartAsync();
         workload.app = app;

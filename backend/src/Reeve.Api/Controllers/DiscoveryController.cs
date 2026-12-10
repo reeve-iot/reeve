@@ -197,7 +197,7 @@ public sealed class DiscoveryController(
 
     private static Dictionary<string, string> ResolvePrefill(
         IReadOnlyDictionary<string, string> template,
-        IReadOnlyDictionary<string, object?> metadata)
+        Dictionary<string, object?> metadata)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (field, valueTemplate) in template)

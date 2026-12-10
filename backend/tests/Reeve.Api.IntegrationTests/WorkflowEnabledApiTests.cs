@@ -15,7 +15,7 @@ using Reeve.Tests.Shared;
 namespace Reeve.Api.IntegrationTests;
 
 [Collection("IntegrationTests")]
-public sealed class WorkflowEnabledApiTests : IDisposable
+public sealed partial class WorkflowEnabledApiTests : IDisposable
 {
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
@@ -92,7 +92,7 @@ public sealed class WorkflowEnabledApiTests : IDisposable
     ];
 
     private static string Fill(string template, Guid workflowId) =>
-        '/' + Regex.Replace(template.TrimStart('/'), @"\{(?<name>\w+)(?::(?<constraint>[^}]+))?\}", match =>
+        '/' + RouteParameter().Replace(template.TrimStart('/'), match =>
             match.Groups["name"].Value == "id" ? workflowId.ToString()
             : match.Groups["constraint"].Value.StartsWith("int", StringComparison.Ordinal) ? "1"
             : Guid.NewGuid().ToString());
@@ -138,4 +138,7 @@ public sealed class WorkflowEnabledApiTests : IDisposable
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
+
+    [GeneratedRegex(@"\{(?<name>\w+)(?::(?<constraint>[^}]+))?\}")]
+    private static partial Regex RouteParameter();
 }

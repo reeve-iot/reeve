@@ -17,8 +17,8 @@ public sealed class AutoUpdateHostGateTests
 
     private static IHostRuntimeVersion Host(CompatibilityEnforcementMode mode, int runtime = 10, string sdkVersion = HostSdkVersion)
     {
-        SemVer.TryParse(HostVersion, out var version);
-        SemVer.TryParse(sdkVersion, out var sdk);
+        var version = SemVer.TryParse(HostVersion, out var parsedVersion) ? parsedVersion : default;
+        var sdk = SemVer.TryParse(sdkVersion, out var parsedSdk) ? parsedSdk : default;
         return new HostRuntimeVersion(runtime, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn) { SdkVersion = sdk };
     }
 

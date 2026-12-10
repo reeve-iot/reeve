@@ -28,10 +28,10 @@ public sealed class PeerCallTests
         await scene.StartAsync(lister, "the lister to start");
 
         File.WriteAllText(scene.Gate("list"), "go");
-        await scene.WaitForLineAsync(lister, BackgroundDone, "the plugin to list its peers");
+        await Scene.WaitForLineAsync(lister, BackgroundDone, "the plugin to list its peers");
 
-        var outcome = FacadeOutcome.Of(lister.Probe).Last();
-        outcome.Failed.Should().BeFalse(scene.Text(lister));
+        var outcome = FacadeOutcome.Of(lister.Probe)[^1];
+        outcome.Failed.Should().BeFalse(Scene.Text(lister));
         var listed = JsonSerializer.Deserialize<PeerPluginRef[]>(outcome.Json, JsonSerializerOptions.Web)!;
         listed.Should().BeEquivalentTo([new PeerPluginRef(peer.Id, "type-q"), new PeerPluginRef(inProcess, "type-e")]);
     }
@@ -46,7 +46,7 @@ public sealed class PeerCallTests
         await scene.StartAsync(caller, "the caller to start and invoke its peer");
 
         var outcome = FacadeOutcome.Of(caller.Probe).Should().ContainSingle().Which;
-        outcome.Failed.Should().BeFalse(scene.Text(caller));
+        outcome.Failed.Should().BeFalse(Scene.Text(caller));
         outcome.Json.Should().Be("\"pong:ping\"");
     }
 
@@ -59,7 +59,7 @@ public sealed class PeerCallTests
         var callerId = scene.InProcess("type-caller", null);
         var access = scene.AccessOf(callerId);
 
-        var answer = await scene.Guarded(access.InvokeAsync("type-q", "hello"), "the pooled peer to answer the in-process caller");
+        var answer = await Scene.Guarded(access.InvokeAsync("type-q", "hello"), "the pooled peer to answer the in-process caller");
 
         answer.Should().Be($"type-caller:{callerId:N}:hello");
     }
@@ -75,7 +75,7 @@ public sealed class PeerCallTests
         await scene.StartAsync(caller, "the caller to start and invoke its peer");
 
         var outcome = FacadeOutcome.Of(caller.Probe).Should().ContainSingle().Which;
-        outcome.Failed.Should().BeFalse(scene.Text(caller));
+        outcome.Failed.Should().BeFalse(Scene.Text(caller));
         outcome.Json.Should().Be($"\"type-c:{caller.Id:N}:x\"");
     }
 
@@ -115,7 +115,7 @@ public sealed class PeerCallTests
         refusal.Field("type").Should().Be(nameof(PeerPluginAmbiguousException));
         refusal.Field("message").Should().StartWith("2 running instances");
         var answer = FacadeOutcome.Of(chosen.Probe).Should().ContainSingle().Which;
-        answer.Failed.Should().BeFalse(scene.Text(chosen));
+        answer.Failed.Should().BeFalse(Scene.Text(chosen));
         answer.Json.Should().Be("\"x\"");
     }
 
@@ -172,10 +172,10 @@ public sealed class PeerCallTests
         await scene.StartAsync(a, "the plugin to start");
 
         File.WriteAllText(scene.Gate("ring"), "go");
-        await scene.WaitForLineAsync(a, BackgroundDone, "the chain through the peer and back to the plugin to complete");
+        await Scene.WaitForLineAsync(a, BackgroundDone, "the chain through the peer and back to the plugin to complete");
 
-        var outcome = FacadeOutcome.Of(a.Probe).Last();
-        outcome.Failed.Should().BeFalse(scene.Text(a));
+        var outcome = FacadeOutcome.Of(a.Probe)[^1];
+        outcome.Failed.Should().BeFalse(Scene.Text(a));
         outcome.Json.Should().Be("\"ring\"");
         await a.Instance.Audit.Received(1).WriteAsync("fixture.peer", "fixture", Arg.Any<Guid?>(), Arg.Any<Guid?>(), Arg.Any<object?>(), Arg.Any<CancellationToken>());
     }
@@ -188,7 +188,7 @@ public sealed class PeerCallTests
         await scene.StartAsync(peer, "the peer to start");
         var callerId = scene.InProcess("type-caller", null);
 
-        var answer = await scene.Guarded(scene.AccessOf(callerId).InvokeAsync("type-q", "hi"), "the peer without the invoke grant to answer");
+        var answer = await Scene.Guarded(scene.AccessOf(callerId).InvokeAsync("type-q", "hi"), "the peer without the invoke grant to answer");
 
         FacadeOutcome.Of(peer.Probe).Should().ContainSingle().Which.Json.Should().Be("false");
         answer.Should().Be($"type-caller:{callerId:N}:hi");
@@ -208,14 +208,14 @@ public sealed class PeerCallTests
 
         try
         {
-            await scene.WaitForLineAsync(peer, "peer-entered", "the peer to enter its handler", count: 2, watched: [firstCall, secondCall]);
+            await Scene.WaitForLineAsync(peer, "peer-entered", "the peer to enter its handler", count: 2, watched: [firstCall, secondCall]);
             var full = await Record.ExceptionAsync(() => scene.HealthAsync(peer));
             full.Should().BeOfType<PoolCallException>().Which.Code.Should().Be(PoolCallCodes.Busy, "both handler slots of the pool session are held by the blocked peer");
 
             await first.CancelAsync();
             await second.CancelAsync();
-            await scene.Observe(firstCall);
-            await scene.Observe(secondCall);
+            await Scene.Observe(firstCall);
+            await Scene.Observe(secondCall);
             await scene.EventuallyAnswersAsync(peer);
         }
         finally
@@ -223,8 +223,8 @@ public sealed class PeerCallTests
             await first.CancelAsync();
             await second.CancelAsync();
             File.WriteAllText(scene.Gate("block"), "go");
-            await scene.Observe(firstCall);
-            await scene.Observe(secondCall);
+            await Scene.Observe(firstCall);
+            await Scene.Observe(secondCall);
         }
 
         firstCall.IsCanceled.Should().BeTrue();
@@ -239,7 +239,7 @@ public sealed class PeerCallTests
         await scene.StartAsync(peer, "the peer to start");
         var callerId = scene.InProcess("type-caller", null);
 
-        var call = async () => await scene.Guarded(scene.AccessOf(callerId).InvokeAsync("type-q", "x"), "the peer to answer");
+        var call = async () => await Scene.Guarded(scene.AccessOf(callerId).InvokeAsync("type-q", "x"), "the peer to answer");
 
         var failure = await call.Should().ThrowAsync<PeerInvokeException>();
         failure.Which.Message.Should().Be("The peer handler answered nothing.");
@@ -253,7 +253,7 @@ public sealed class PeerCallTests
         await scene.StartAsync(peer, "the peer to start");
         var callerId = scene.InProcess("type-caller", null);
 
-        var call = async () => await scene.Guarded(scene.AccessOf(callerId).InvokeAsync("type-q", "x"), "the peer to answer");
+        var call = async () => await Scene.Guarded(scene.AccessOf(callerId).InvokeAsync("type-q", "x"), "the peer to answer");
 
         var failure = await call.Should().ThrowAsync<PeerInvokeException>();
         failure.Which.Message.Should().Be("Peer 'type-q' failed to handle the call.");
@@ -337,7 +337,7 @@ public sealed class PeerCallTests
         instance.Host.TryGet<IPeerPluginInvoke>().Returns(peers);
         instance.Bind();
 
-        var response = await scene.Guarded(
+        var response = await Scene.Guarded(
             scene.Rig.FromPoolAsync(
                 PeerTargets.Invoke,
                 new PeerInvokeRequest(instance.InstanceId, "type-q", "x", null, 5),
@@ -424,7 +424,7 @@ public sealed class PeerCallTests
 
         public PluginPeerInvokeAccess AccessOf(Guid instanceId) => new(instanceId, manager, Audit);
 
-        public async Task<T> Guarded<T>(Task<T> task, string waitedFor)
+        public static async Task<T> Guarded<T>(Task<T> task, string waitedFor)
         {
             try
             {
@@ -468,7 +468,7 @@ public sealed class PeerCallTests
             }
         }
 
-        public async Task WaitForLineAsync(Peer peer, string line, string waitedFor, int count = 1, Task[]? watched = null)
+        public static async Task WaitForLineAsync(Peer peer, string line, string waitedFor, int count = 1, Task[]? watched = null)
         {
             try
             {
@@ -488,7 +488,7 @@ public sealed class PeerCallTests
             }
         }
 
-        public string Text(Peer peer) => string.Join(" | ", peer.Probe.Lines());
+        public static string Text(Peer peer) => string.Join(" | ", peer.Probe.Lines());
 
         public DateTimeOffset[] Clocks() => [Rig.Time.GetUtcNow(), Rig.HostTime.GetUtcNow(), Rig.Pair.TimeB.GetUtcNow()];
 
@@ -534,7 +534,7 @@ public sealed class PeerCallTests
             }
         }
 
-        public async Task Observe(Task task)
+        public static async Task Observe(Task task)
         {
             try
             {

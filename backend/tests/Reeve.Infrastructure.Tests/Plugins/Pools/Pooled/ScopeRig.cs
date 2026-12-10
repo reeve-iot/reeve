@@ -51,7 +51,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         Handles = new PooledHandles(new FakeTimeProvider(), NullLogger<PooledHandles>.Instance);
         Bindings = new PooledBindings([parts.Grants, Cleanup, Handles], NullLogger<PooledBindings>.Instance);
         loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
-        replicas = new ObservedReplicas(() => Supervisor.Supervisor, target => CallFault?.Invoke(target));
+        replicas = new ObservedReplicas(() => Supervisor!.Supervisor, target => CallFault?.Invoke(target));
         var calls = new PoolCalls(() => replicas);
         var leases = new PooledLeases(calls, Options.Create(new ClusterMutexOptions()), new FakeTimeProvider(), NullLogger<PooledLeases>.Instance, Lifetime);
         var hostEndpoints = new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance);
@@ -195,7 +195,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         return scope;
     }
 
-    public Task CloseAsync(PooledScope scope) => scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
+    public static Task CloseAsync(PooledScope scope) => scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
 
     public Task<JsonElement> HostCallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> info, Guid bindingId) =>
         Pool.CallHostAsync(target, JsonSerializer.SerializeToElement(request, info), BindingMeta.Of(bindingId)).WaitAsync(HangGuard);

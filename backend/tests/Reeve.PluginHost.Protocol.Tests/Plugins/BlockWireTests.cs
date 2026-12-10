@@ -9,7 +9,7 @@ public sealed class BlockWireTests
 {
     private const string Value = "recognisable-block-value-1f3a";
 
-    private static JsonElement Text(string text) => JsonDocument.Parse(JsonSerializer.Serialize(text)).RootElement.Clone();
+    private static JsonElement Text(string text) => JsonElement.Parse(JsonSerializer.Serialize(text));
 
     [Fact]
     public void No_block_record_prints_a_value()

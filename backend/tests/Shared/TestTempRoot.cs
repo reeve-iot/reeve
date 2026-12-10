@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace Reeve.Tests.Shared;
 
-internal static class TestTempRoot
+internal static partial class TestTempRoot
 {
     private const string RunsDirectoryNamePrefix = "reeve-test-runs";
     private const string LockSuffix = ".lock";
@@ -85,26 +85,20 @@ internal static class TestTempRoot
 
         try
         {
-            NativeSetEnv(name, value, 1);
+            _ = NativeSetEnv(name, value, 1);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
-            try { MuslSetEnv(name, value, 1); }
+            try { _ = MuslSetEnv(name, value, 1); }
             catch (Exception) { }
         }
     }
 
-    [DllImport("libc.so.6", EntryPoint = "setenv")]
-    private static extern int NativeSetEnv(
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string value,
-        int overwrite);
+    [LibraryImport("libc.so.6", EntryPoint = "setenv", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int NativeSetEnv(string name, string value, int overwrite);
 
-    [DllImport("libc", EntryPoint = "setenv")]
-    private static extern int MuslSetEnv(
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string value,
-        int overwrite);
+    [LibraryImport("libc", EntryPoint = "setenv", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int MuslSetEnv(string name, string value, int overwrite);
 
     private static void Teardown()
     {

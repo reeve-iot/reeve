@@ -29,7 +29,7 @@ public sealed class PluginSignatureVerifierMlDsaTests : IDisposable
 
     private string EntryPath => Path.Combine(BuildDirectory, Entry);
 
-    private string UnsignedManifest(string? extra = null) =>
+    private static string UnsignedManifest(string? extra = null) =>
         $"{{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\",\"builds\":[{{\"targetFramework\":\"{Framework}\",\"sha256\":\"{new string('a', 64)}\",\"minSdkVersion\":\"1.4.0\"{extra}}}]}}";
 
     private string WriteBuild()

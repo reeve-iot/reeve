@@ -8,11 +8,9 @@ using Xunit;
 
 namespace Reeve.PluginHost.Protocol.Tests.Plugins;
 
-public sealed class WireSecretsTests
+public sealed partial class WireSecretsTests
 {
     private const string Secret = "hunter2-recognisable-secret-value";
-
-    private static readonly Regex SecretLikeName = new("secret|password|token|credential|passcode|networkkey|privatekey", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Dictionary<Type, Func<object>> Holders = new()
     {
@@ -31,10 +29,10 @@ public sealed class WireSecretsTests
         [typeof(OAuthClientTokenSet)] = () => new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read"),
         [typeof(PushDeviceListResponse)] = () => new PushDeviceListResponse([new PushDeviceInfo { Id = Guid.NewGuid(), Platform = "android", Token = Secret }]),
         [typeof(BlockExecuteRequest)] = () => new BlockExecuteRequest(
-            "reeve.demo.block", new Dictionary<string, JsonElement> { ["Headers"] = JsonDocument.Parse($"{{\"k\":\"{Secret}\"}}").RootElement.Clone() }, "node", Guid.NewGuid(), Guid.NewGuid(), ["Out"], Guid.NewGuid()),
-        [typeof(BlockExecuteResponse)] = () => new BlockExecuteResponse(new Dictionary<string, JsonElement> { ["Out"] = JsonDocument.Parse($"\"{Secret}\"").RootElement.Clone() }),
+            "reeve.demo.block", new Dictionary<string, JsonElement> { ["Headers"] = JsonElement.Parse($"{{\"k\":\"{Secret}\"}}") }, "node", Guid.NewGuid(), Guid.NewGuid(), ["Out"], Guid.NewGuid()),
+        [typeof(BlockExecuteResponse)] = () => new BlockExecuteResponse(new Dictionary<string, JsonElement> { ["Out"] = JsonElement.Parse($"\"{Secret}\"") }),
         [typeof(TriggerArmRequest)] = () => new TriggerArmRequest("reeve.demo.trigger", Guid.NewGuid(), new Dictionary<string, string> { ["Token"] = Secret }),
-        [typeof(TriggerFireRequest)] = () => new TriggerFireRequest(Guid.NewGuid(), Secret, new Dictionary<string, JsonElement> { ["Zone"] = JsonDocument.Parse($"\"{Secret}\"").RootElement.Clone() }),
+        [typeof(TriggerFireRequest)] = () => new TriggerFireRequest(Guid.NewGuid(), Secret, new Dictionary<string, JsonElement> { ["Zone"] = JsonElement.Parse($"\"{Secret}\"") }),
         [typeof(BlockSecretRevealResponse)] = () => new BlockSecretRevealResponse(new Dictionary<string, string> { ["Authorization"] = Secret }),
         [typeof(OAuthTokensResponse)] = () => new OAuthTokensResponse(new OAuthClientTokenSet(Secret, Secret + "-refresh", DateTimeOffset.UnixEpoch, "read")),
         [typeof(OAuth2Wire)] = () => FlowOAuth2(),
@@ -126,7 +124,7 @@ public sealed class WireSecretsTests
             .ToList();
 
         var unlisted = wire
-            .Where(type => !Holders.ContainsKey(type) && MemberNamesReachedFrom(type).Any(member => SecretLikeName.IsMatch(member)))
+            .Where(type => !Holders.ContainsKey(type) && MemberNamesReachedFrom(type).Any(member => SecretLikeName().IsMatch(member)))
             .Select(type => type.Name)
             .ToList();
 
@@ -151,4 +149,7 @@ public sealed class WireSecretsTests
 
     private static IEnumerable<Type> Unwrap(Type type) =>
         type.IsGenericType ? type.GetGenericArguments().SelectMany(Unwrap) : [Nullable.GetUnderlyingType(type) ?? type];
+
+    [GeneratedRegex("secret|password|token|credential|passcode|networkkey|privatekey", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SecretLikeName();
 }

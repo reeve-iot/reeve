@@ -238,7 +238,7 @@ public sealed class LogicalDeviceServiceNotificationsTests
         var act = () => service.RenameAsync(id, "New Name");
 
         await act.Should().NotThrowAsync();
-        _logger.ReceivedWithAnyArgs().LogWarning(default!);
+        _logger.ReceivedWithAnyArgs().LogWarning("");
     }
 
     private LogicalDeviceService CreateService(ReeveDbContext dbContext)

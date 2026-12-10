@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Cameras.MediaPlane;
 
-public class MediaPlanePathNamesTests
+public partial class MediaPlanePathNamesTests
 {
     private static readonly Guid Instance = Guid.Parse("44444444-4444-4444-4444-444444444444");
     private static readonly Guid Another = Guid.Parse("55555555-5555-5555-5555-555555555555");
@@ -42,7 +42,7 @@ public class MediaPlanePathNamesTests
     {
         var path = MediaPlanePathNames.For(Instance, deviceSourceId);
 
-        Regex.IsMatch(path, "^[A-Za-z0-9_-]+$").Should().BeTrue(
+        UrlSafeToken().IsMatch(path).Should().BeTrue(
             "the plane's path names and a URL segment both allow only these, and {0} produced {1}",
             deviceSourceId, path);
         Uri.EscapeDataString(path).Should().Be(path, "an escaped name would address a different path");
@@ -55,4 +55,7 @@ public class MediaPlanePathNamesTests
 
         naming.Should().Throw<ArgumentException>();
     }
+
+    [GeneratedRegex("^[A-Za-z0-9_-]+$")]
+    private static partial Regex UrlSafeToken();
 }

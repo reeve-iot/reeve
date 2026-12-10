@@ -139,6 +139,10 @@
            Text="Layering violation: $(MSBuildProjectName) references the plugin @(_ReevePluginEdge, ', '). No backend project may take a compile-time edge to a plugin; plugins reach the host through the runtime plugin host. See $(ReeveLayerRulePage)." />
   </Target>
 
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(IsTestProject)' == 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)tests/Shared/TestTempRoot.cs" Link="Shared/TestTempRoot.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)tests/Shared/TestBuildOutput.cs" Link="Shared/TestBuildOutput.cs" />

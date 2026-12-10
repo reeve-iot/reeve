@@ -120,7 +120,7 @@ public sealed class PoolSessionReceivedErrorTests
 
         public async Task AnswerAsync(string? code, string message, Dictionary<string, string?>? data)
         {
-            var call = session.CallAsync("x", JsonDocument.Parse("null").RootElement);
+            var call = session.CallAsync("x", JsonElement.Parse("null"));
             var frame = await PoolFrameCodec.ReadAsync(streams.BInput, CancellationToken.None).AsTask().WaitAsync(HangGuard);
             var id = PoolProtocolJson.FromFrame(frame!.Value, PoolProtocolJson.Default.PoolRequest).Id;
             var body = JsonSerializer.SerializeToUtf8Bytes(new { id, ok = false, error = new { code, message, data } });

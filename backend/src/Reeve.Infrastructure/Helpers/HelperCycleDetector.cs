@@ -39,14 +39,14 @@ public static class HelperCycleDetector
 
             foreach (var neighbour in graph[node])
             {
-                if (!indexes.ContainsKey(neighbour))
+                if (!indexes.TryGetValue(neighbour, out var neighbourIndex))
                 {
                     Visit(neighbour);
                     lowLinks[node] = Math.Min(lowLinks[node], lowLinks[neighbour]);
                 }
                 else if (onStack.Contains(neighbour))
                 {
-                    lowLinks[node] = Math.Min(lowLinks[node], indexes[neighbour]);
+                    lowLinks[node] = Math.Min(lowLinks[node], neighbourIndex);
                 }
             }
 

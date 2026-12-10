@@ -1028,7 +1028,7 @@ public sealed class DeviceService(
         }
     }
 
-    private static bool ContainsNul(string? value) => value is not null && value.IndexOf('\0') >= 0;
+    private static bool ContainsNul(string? value) => value is not null && value.Contains('\0');
 
     private static void ValidateChannelValue(
         DeviceCommandValue value,

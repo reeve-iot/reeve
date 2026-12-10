@@ -75,7 +75,7 @@ public sealed class PoolContractJsonTests
         CapturedAtUtc = At,
         LastSeenAtUtc = null,
         Freshness = "Fresh",
-        State = JsonDocument.Parse("""{"isOn":true}""").RootElement.Clone(),
+        State = JsonElement.Parse("""{"isOn":true}"""),
         IsControllable = true,
         Capabilities = [new DeviceCapability { CapabilityKey = "isOn", DisplayName = "On", FriendlyName = null, IsControllable = true, Unit = null, AllowedValues = ["a"] }],
         EffectiveAccess = Access(false),
@@ -189,7 +189,7 @@ public sealed class PoolContractJsonTests
     [Fact]
     public void Json_that_does_not_bind_is_refused_with_value_not_carried_and_the_type_name()
     {
-        var notAScene = JsonDocument.Parse("""{"id":"not-a-guid"}""").RootElement;
+        var notAScene = JsonElement.Parse("""{"id":"not-a-guid"}""");
 
         var bind = () => PoolContractJson.FromElement<SceneSummary>(notAScene);
 
@@ -200,7 +200,7 @@ public sealed class PoolContractJsonTests
     [Fact]
     public void Json_null_is_refused_with_value_not_carried_and_the_type_name()
     {
-        var bind = () => PoolContractJson.FromElement<SceneSummary>(JsonDocument.Parse("null").RootElement);
+        var bind = () => PoolContractJson.FromElement<SceneSummary>(JsonElement.Parse("null"));
 
         bind.Should().Throw<PoolCallException>()
             .Where(error => error.Code == PluginCallCodes.ValueNotCarried && error.Message.Contains(nameof(SceneSummary)));
@@ -219,7 +219,7 @@ public sealed class PoolContractJsonTests
     public void A_type_the_contract_does_not_carry_is_refused_with_its_name()
     {
         var write = () => PoolContractJson.ToElement(new Version(1, 2));
-        var read = () => PoolContractJson.FromElement<SceneDetail>(JsonDocument.Parse("{}").RootElement);
+        var read = () => PoolContractJson.FromElement<SceneDetail>(JsonElement.Parse("{}"));
 
         write.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(Version)));
         read.Should().Throw<InvalidOperationException>().Where(error => error.Message.Contains(nameof(SceneDetail)));

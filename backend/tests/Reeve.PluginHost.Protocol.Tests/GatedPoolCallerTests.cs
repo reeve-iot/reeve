@@ -957,7 +957,7 @@ public sealed class GatedPoolCallerTests
     {
         var options = new JsonSerializerOptions { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
         options.Converters.Add(new BlockingGreetingConverter(entered, release));
-        return (JsonTypeInfo<Greeting>)options.GetTypeInfo(typeof(Greeting));
+        return options.GetTypeInfo<Greeting>();
     }
 
     [Fact]

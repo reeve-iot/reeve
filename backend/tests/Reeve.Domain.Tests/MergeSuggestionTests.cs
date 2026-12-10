@@ -34,7 +34,7 @@ public sealed class MergeSuggestionTests
     [Fact]
     public void Constructor_throws_for_self_merge()
     {
-        Action act = () => new MergeSuggestion(_id1, _id1, MergeMatchKind.Ieee, "0xabcd", _now);
+        Action act = () => _ = new MergeSuggestion(_id1, _id1, MergeMatchKind.Ieee, "0xabcd", _now);
         act.Should().Throw<DomainException>().WithMessage("Cannot suggest merging a device into itself.");
     }
 

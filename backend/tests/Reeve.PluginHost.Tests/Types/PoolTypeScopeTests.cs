@@ -46,7 +46,7 @@ public sealed class PoolTypeScopeTests
         await using var rig = await PoolRig.StartAsync();
         var scope = NewScope(rig);
         var owned = new Owned();
-        scope.BeginClose();
+        _ = scope.BeginClose();
 
         var act = async () => await scope.OwnAsync(owned);
 
@@ -76,7 +76,7 @@ public sealed class PoolTypeScopeTests
     {
         await using var rig = await PoolRig.StartAsync();
         var scope = NewScope(rig);
-        scope.BeginClose();
+        _ = scope.BeginClose();
 
         var act = async () => await scope.OwnAsync(new Owned(throws: true));
 
@@ -112,7 +112,7 @@ public sealed class PoolTypeScopeTests
         var loadContext = PluginLoadContext.Open(path, "scope-test");
         var context = new PoolTypeContext("pool-fixture", "sha", PoolFactoryScan.LoadAssembly(loadContext, path), loadContext, new NoClaims());
         var bindingId = Guid.NewGuid();
-        var services = new PoolHostServices(new HostCallIdentity(Guid.NewGuid(), bindingId, PoolOwners.Type("pool-fixture"), ForInstance: false), rig.ScopeGrantOf("sha"), rig.Caller, rig.HostTime, rig.Logs);
+        var services = new PoolHostServices(new HostCallIdentity(Guid.NewGuid(), bindingId, PoolOwners.Type("pool-fixture"), ForInstance: false), PoolRig.ScopeGrantOf("sha"), rig.Caller, rig.HostTime, rig.Logs);
         return new PoolTypeScope(bindingId, Guid.NewGuid(), context, services, rig.Logs.CreateLogger("scope-test"));
     }
 }

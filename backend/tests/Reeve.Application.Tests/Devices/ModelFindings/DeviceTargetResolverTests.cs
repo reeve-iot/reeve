@@ -679,7 +679,7 @@ public sealed class DeviceTargetResolverTests
     [InlineData("50", Fitting)]
     [InlineData("not a number", Fitting)]
     [InlineData("", Fitting)]
-    public void Trigger_text_is_parsed_as_the_declared_number_before_it_is_judged(string text, string? expected)
+    public void Trigger_text_is_parsedAs_the_declared_number_before_it_is_judged(string text, string? expected)
     {
         var reference = Reference("light.brightness") with { StoredText = text };
 

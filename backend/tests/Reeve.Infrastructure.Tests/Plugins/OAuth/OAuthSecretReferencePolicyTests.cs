@@ -26,7 +26,7 @@ public sealed class OAuthSecretReferencePolicyTests
     }
 
     [Fact]
-    public void An_answer_parsed_from_an_HTTP_request_body_is_recognised()
+    public void An_answer_parsedFrom_an_HTTP_request_body_is_recognised()
     {
         const string reference = "ref:vault:spotify/client#secret";
         var fields = SecretBearingFields.Of(

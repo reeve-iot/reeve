@@ -60,25 +60,36 @@ public sealed class PluginSignaturesMlDsa65MigrationTests
 
     private async Task SeedEd25519DataAsync(ReeveDbContext db)
     {
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO integration.trusted_signing_keys (\"Id\", \"PublicKeyEd25519\", \"SignedByIdentifier\", \"TrustedByUserId\", \"TrustedAtUtc\") "
-            + $"VALUES ('{operatorKey}', '{OtherEd25519Key}', 'operator', '{SystemUser}', now());");
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO integration.plugin_repositories (\"Id\", \"Slug\", \"DisplayName\", \"IsEnabled\", \"Provider\", \"CreatedByUserId\", \"CreatedAtUtc\", \"PublicKeyEd25519\") VALUES "
-            + $"('{officialRepository}', 'org/official-pinned', 'Official pinned', true, 0, '{SystemUser}', now(), '{OfficialEd25519Key}'), "
-            + $"('{otherRepository}', 'org/other-pinned', 'Other pinned', true, 0, '{SystemUser}', now(), '{OtherEd25519Key}');");
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO integration.plugin_repositories (\"Id\", \"Slug\", \"DisplayName\", \"IsEnabled\", \"Provider\", \"CreatedByUserId\", \"CreatedAtUtc\", "
-            + "\"ProposedPublicKeyEd25519\", \"ProposedSignedByIdentifier\", \"ProposedAtUtc\") "
-            + $"VALUES ('{proposalRepository}', 'org/proposed', 'Proposed', true, 0, '{SystemUser}', now(), '{OtherEd25519Key}', 'publisher', now());");
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO integration.plugin_installations (\"Id\", \"RepositoryId\", \"PluginTypeId\", \"InstalledVersion\", \"InstalledByUserId\", \"InstalledUtc\", \"UpdatedAtUtc\", "
-            + "\"SignatureStatus\", \"VerifyingPublicKeyEd25519\", \"StagedSignatureVersion\", \"StagedSignatureStatus\", \"StagedVerifyingPublicKeyEd25519\") VALUES "
-            + $"('{verifiedInstallation}', '{officialRepository}', 'verified.plugin', '1.0.0', '{SystemUser}', now(), now(), 1, '{OtherEd25519Key}', '1.0.0', 1, '{OtherEd25519Key}'), "
-            + $"('{unsignedInstallation}', '{otherRepository}', 'unsigned.plugin', '1.0.0', '{SystemUser}', now(), now(), 2, NULL, NULL, 0, NULL);");
-        await db.Database.ExecuteSqlRawAsync(
-            "INSERT INTO integration.plugin_instances (\"Id\", \"PluginTypeId\", \"DisplayName\", \"IsEnabled\", \"CreatedAtUtc\", \"UpdatedAtUtc\", \"SignatureStatus\", \"VerifyingPublicKeyEd25519\") "
-            + $"VALUES ('{verifiedInstance}', 'verified.plugin', 'Verified', true, now(), now(), 1, '{OtherEd25519Key}');");
+        var systemUser = Guid.Parse(SystemUser);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO integration.trusted_signing_keys ("Id", "PublicKeyEd25519", "SignedByIdentifier", "TrustedByUserId", "TrustedAtUtc")
+            VALUES ({operatorKey}, {OtherEd25519Key}, 'operator', {systemUser}, now());
+            """);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO integration.plugin_repositories ("Id", "Slug", "DisplayName", "IsEnabled", "Provider", "CreatedByUserId", "CreatedAtUtc", "PublicKeyEd25519") VALUES
+            ({officialRepository}, 'org/official-pinned', 'Official pinned', true, 0, {systemUser}, now(), {OfficialEd25519Key}),
+            ({otherRepository}, 'org/other-pinned', 'Other pinned', true, 0, {systemUser}, now(), {OtherEd25519Key});
+            """);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO integration.plugin_repositories ("Id", "Slug", "DisplayName", "IsEnabled", "Provider", "CreatedByUserId", "CreatedAtUtc",
+                "ProposedPublicKeyEd25519", "ProposedSignedByIdentifier", "ProposedAtUtc")
+            VALUES ({proposalRepository}, 'org/proposed', 'Proposed', true, 0, {systemUser}, now(), {OtherEd25519Key}, 'publisher', now());
+            """);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO integration.plugin_installations ("Id", "RepositoryId", "PluginTypeId", "InstalledVersion", "InstalledByUserId", "InstalledUtc", "UpdatedAtUtc",
+                "SignatureStatus", "VerifyingPublicKeyEd25519", "StagedSignatureVersion", "StagedSignatureStatus", "StagedVerifyingPublicKeyEd25519") VALUES
+            ({verifiedInstallation}, {officialRepository}, 'verified.plugin', '1.0.0', {systemUser}, now(), now(), 1, {OtherEd25519Key}, '1.0.0', 1, {OtherEd25519Key}),
+            ({unsignedInstallation}, {otherRepository}, 'unsigned.plugin', '1.0.0', {systemUser}, now(), now(), 2, NULL, NULL, 0, NULL);
+            """);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO integration.plugin_instances ("Id", "PluginTypeId", "DisplayName", "IsEnabled", "CreatedAtUtc", "UpdatedAtUtc", "SignatureStatus", "VerifyingPublicKeyEd25519")
+            VALUES ({verifiedInstance}, 'verified.plugin', 'Verified', true, now(), now(), 1, {OtherEd25519Key});
+            """);
     }
 
     private static Task<List<string>> Strings(ReeveDbContext db, string sql) => db.Database.SqlQueryRaw<string>(sql).ToListAsync();

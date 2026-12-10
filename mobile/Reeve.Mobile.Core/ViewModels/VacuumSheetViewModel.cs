@@ -13,7 +13,7 @@ public sealed partial class VacuumAreaChip(string token, string name, bool isUnn
     public partial string Name { get; set; } = name;
 
     [ObservableProperty]
-    private bool isUnnamed = isUnnamed;
+    public partial bool IsUnnamed { get; set; } = isUnnamed;
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
@@ -26,7 +26,7 @@ public sealed partial class VacuumChoiceChip(string token, string display) : Obs
     public string Display { get; } = display;
 
     [ObservableProperty]
-    private bool isSelected;
+    public partial bool IsSelected { get; set; }
 }
 
 public sealed partial class VacuumSheetViewModel : ObservableObject

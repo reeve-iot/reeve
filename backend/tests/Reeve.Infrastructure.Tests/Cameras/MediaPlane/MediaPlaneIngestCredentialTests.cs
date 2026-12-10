@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Cameras.MediaPlane;
 
-public class MediaPlaneIngestCredentialTests
+public partial class MediaPlaneIngestCredentialTests
 {
     private static readonly MediaPlaneIngestCredential Credential = new("a-secret-no-installation-shares");
     private static readonly MediaPlaneIngestCredential Elsewhere = new("another-installation-entirely");
@@ -63,7 +63,10 @@ public class MediaPlaneIngestCredentialTests
     {
         var password = Credential.PasswordFor("reeve-cam-1");
 
-        Regex.IsMatch(password, "^[A-Za-z0-9_-]+$").Should().BeTrue("it was {0}", password);
+        UrlSafeToken().IsMatch(password).Should().BeTrue("it was {0}", password);
         Uri.EscapeDataString(password).Should().Be(password);
     }
+
+    [GeneratedRegex("^[A-Za-z0-9_-]+$")]
+    private static partial Regex UrlSafeToken();
 }

@@ -115,7 +115,7 @@ public sealed partial class HelperReevaluationDispatcher : IHostedService
 
     private void DispatchForHelper(DeviceStateSnapshot snapshot, HelperGraph graph)
     {
-        HelperEventState.TryParse(snapshot.StateJson, out var envelope);
+        var envelope = HelperEventState.TryParse(snapshot.StateJson, out var parsedEnvelope) ? parsedEnvelope : null;
         var helperName = NormalizeNonEmpty(envelope?.HelperName);
         if (helperName == null)
         {

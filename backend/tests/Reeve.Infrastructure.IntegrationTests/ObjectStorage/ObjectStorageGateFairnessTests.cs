@@ -322,15 +322,7 @@ public sealed class ObjectStorageGateFairnessTests
             return await base.ReadAsync(buffer, cancellationToken);
         }
 
-        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-        {
-            if (Interlocked.Exchange(ref _invoked, 1) == 0)
-            {
-                await beforeRead();
-            }
-
-            return await base.ReadAsync(buffer, offset, count, cancellationToken);
-        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
-
 }

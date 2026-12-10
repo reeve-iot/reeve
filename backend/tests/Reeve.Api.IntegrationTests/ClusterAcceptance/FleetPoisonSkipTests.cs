@@ -14,7 +14,7 @@ using Reeve.Infrastructure.Devices.Reconciling;
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 [Collection("ClusterAcceptance")]
-public sealed class FleetPoisonSkipTests(ClusterAcceptanceFactory factory) : IDisposable
+public sealed partial class FleetPoisonSkipTests(ClusterAcceptanceFactory factory) : IDisposable
 {
     private const string Poisoned = MediaPlaneReconciler.Type;
     private static readonly TimeSpan Rejoin = TimeSpan.FromSeconds(90);
@@ -59,7 +59,7 @@ public sealed class FleetPoisonSkipTests(ClusterAcceptanceFactory factory) : IDi
             var entry = await AcceptanceSupport.FirstEntryAfterAsync(factory, Poisoned, head);
             var opened = await RunSkipAsync("open", "--type", Poisoned, "--from", Text(entry), "--reason", "acceptance", "--by", "operator");
             opened.ExitCode.Should().Be(0, opened.Log);
-            var skip = Regex.Match(opened.Log, @"Opened (\d+)");
+            var skip = OpenedSkip().Match(opened.Log);
             skip.Success.Should().BeTrue(opened.Log);
             var skipId = skip.Groups[1].Value;
             factory.OnRestore(async () => (await RunSkipAsync("close", "--id", skipId, "--by", "operator")).ExitCode.Should().Be(0));
@@ -87,7 +87,7 @@ public sealed class FleetPoisonSkipTests(ClusterAcceptanceFactory factory) : IDi
             factory.DisarmAll();
             var closed = await RunSkipAsync("close", "--id", skipId, "--by", "operator");
             closed.ExitCode.Should().Be(0, closed.Log);
-            var repair = Regex.Match(closed.Log, @"Closed \d+, repair seq (\d+)");
+            var repair = ClosedRepairSeq().Match(closed.Log);
             repair.Success.Should().BeTrue(closed.Log);
             foreach (var replica in new[] { b.Services, c.Services, factory.Services })
             {
@@ -109,7 +109,7 @@ public sealed class FleetPoisonSkipTests(ClusterAcceptanceFactory factory) : IDi
 
             var refused = await RunSkipAsync("open", "--type", Poisoned, "--from", "1", "--reason", "acceptance", "--by", "operator");
             refused.ExitCode.Should().Be(2, refused.Log);
-            var acked = Regex.Match(refused.Log, @"Refused\(AckedSeq (\d+)\)");
+            var acked = RefusedAckedSeq().Match(refused.Log);
             acked.Success.Should().BeTrue(refused.Log);
             long.Parse(acked.Groups[1].Value, CultureInfo.InvariantCulture).Should().BeGreaterThanOrEqualTo(
                 long.Parse(repair.Groups[1].Value, CultureInfo.InvariantCulture), "the acknowledged writes after the repair raised it");
@@ -138,4 +138,13 @@ public sealed class FleetPoisonSkipTests(ClusterAcceptanceFactory factory) : IDi
         var exitCode = await command.WaitForExitAsync(AcceptanceSupport.ProcessTimeout);
         return (exitCode, command.Log);
     }
+
+    [GeneratedRegex(@"Refused\(AckedSeq (\d+)\)")]
+    private static partial Regex RefusedAckedSeq();
+
+    [GeneratedRegex(@"Opened (\d+)")]
+    private static partial Regex OpenedSkip();
+
+    [GeneratedRegex(@"Closed \d+, repair seq (\d+)")]
+    private static partial Regex ClosedRepairSeq();
 }

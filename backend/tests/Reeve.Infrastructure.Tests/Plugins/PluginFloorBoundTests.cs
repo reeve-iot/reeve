@@ -24,7 +24,7 @@ public sealed class PluginFloorBoundTests : IDisposable
 
     private static SemVer V(string text)
     {
-        SemVer.TryParse(text, out var version);
+        var version = SemVer.TryParse(text, out var parsedVersion) ? parsedVersion : default;
         return version;
     }
 

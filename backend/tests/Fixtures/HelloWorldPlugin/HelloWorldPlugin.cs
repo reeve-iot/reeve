@@ -16,13 +16,21 @@ public sealed class HelloWorldPlugin : INotificationSink
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        logger.LogInformation("[HelloWorld:{InstanceId}] Plugin started", instanceId);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("[HelloWorld:{InstanceId}] Plugin started", instanceId);
+        }
+
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        logger.LogInformation("[HelloWorld:{InstanceId}] Plugin stopped", instanceId);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("[HelloWorld:{InstanceId}] Plugin stopped", instanceId);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -41,7 +49,11 @@ public sealed class HelloWorldPlugin : INotificationSink
         Guid? userId = null,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("[HelloWorld:{InstanceId}] {Title}: {Message}", instanceId, OneLine(title), OneLine(message));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("[HelloWorld:{InstanceId}] {Title}: {Message}", instanceId, OneLine(title), OneLine(message));
+        }
+
         Console.WriteLine($"[HelloWorld] {OneLine(title)}: {OneLine(message)}");
         return Task.CompletedTask;
     }
@@ -53,7 +65,11 @@ public sealed class HelloWorldPlugin : INotificationSink
         Guid? userId = null,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("[HelloWorld:{InstanceId}] Test: {Title}: {Message}", instanceId, OneLine(title), OneLine(message));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("[HelloWorld:{InstanceId}] Test: {Title}: {Message}", instanceId, OneLine(title), OneLine(message));
+        }
+
         Console.WriteLine($"[HelloWorld] Test: {OneLine(title)}: {OneLine(message)}");
         var result = new NotificationChannelResult("HelloWorld", true, null);
         return Task.FromResult<IReadOnlyCollection<NotificationChannelResult>>([result]);

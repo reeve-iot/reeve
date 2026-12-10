@@ -162,7 +162,7 @@ internal sealed partial class PoolTlsReports : IAsyncDisposable
         }
     }
 
-    private Task SendAsync(Report report)
+    private Task<PoolEmpty> SendAsync(Report report)
     {
         if (report.Rejection is not { } rejection)
         {
