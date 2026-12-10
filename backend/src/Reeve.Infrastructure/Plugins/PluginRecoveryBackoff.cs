@@ -45,10 +45,14 @@ internal sealed class PluginRecoveryBackoff
     public void ResetAll()
     {
         failures.Clear();
-        noPoolReported.Clear();
+        foreach (var (instanceId, awayPool) in noPoolReported)
+        {
+            if (!awayPool)
+                noPoolReported.TryRemove(instanceId, out _);
+        }
     }
 
-    public bool ReportNoPool(Guid instanceId) => noPoolReported.TryAdd(instanceId, true);
+    public bool ReportNoPool(Guid instanceId, bool awayPool) => noPoolReported.TryAdd(instanceId, awayPool);
 
     public bool IsNoPoolReported(Guid instanceId) => noPoolReported.ContainsKey(instanceId);
 

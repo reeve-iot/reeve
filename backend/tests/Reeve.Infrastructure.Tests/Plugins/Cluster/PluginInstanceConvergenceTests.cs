@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -27,6 +28,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
     private readonly FakeRunning _running = new();
     private readonly FakeStarter _starter = new();
     private readonly TimerLog _time = new();
+    private readonly RecordingLogger<PluginInstanceConvergence> _logger = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginRegistry _registry = new(
         new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
@@ -48,7 +50,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         return new PluginInstanceConvergence(
             _store, new PluginInstanceRowReconciler(_running, NullLogger<PluginInstanceRowReconciler>.Instance), _starter, _records,
             new SafeModeState(safeMode, safeMode ? "test" : null), Options.Create(new PluginsOptions()), _time,
-            NullLogger<PluginInstanceConvergence>.Instance, lifetime);
+            _logger, lifetime);
     }
 
     private PluginRuntimeRecords Records(bool safeMode)
@@ -133,6 +135,34 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         await Run(generation).WaitAsync(Bound);
 
         _starter.Started.Should().Equal(id);
+    }
+
+    [Fact]
+    public async Task A_start_that_waits_for_a_pool_that_connects_from_outside_logs_no_Warning()
+    {
+        var id = Guid.NewGuid();
+        _starter.Needs.Add(id);
+        _starter.Answer = new CallResult.Failed("waits for the pool garage", null) { AwayPoolId = "garage" };
+        var generation = Publish(Rows(null, (id, true, 0)));
+
+        await Run(generation).WaitAsync(Bound);
+
+        _starter.Started.Should().Equal(id);
+        _logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_start_that_failed_for_another_reason_logs_the_Warning()
+    {
+        var id = Guid.NewGuid();
+        _starter.Needs.Add(id);
+        _starter.Answer = new CallResult.Failed("the plugin threw", null);
+        var generation = Publish(Rows(null, (id, true, 0)));
+
+        await Run(generation).WaitAsync(Bound);
+
+        _logger.Entries.Should().ContainSingle(entry =>
+            entry.Level == LogLevel.Warning && entry.Message.Contains("did not start on its committed row", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -345,6 +375,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         public bool ThrowOnce { get; set; }
         public bool Refuse { get; set; }
         public int Attempts { get; private set; }
+        public CallResult Answer { get; set; } = new CallResult.Ok("1.0.0");
 
         public IReadOnlyList<Guid> SelectInstancesNeedingRecovery(IEnumerable<(Guid Id, string PluginTypeId)> enabledInstances) =>
             enabledInstances.Select(instance => instance.Id).Where(Needs.Contains).ToList();
@@ -352,7 +383,7 @@ public sealed class PluginInstanceConvergenceTests : IDisposable
         public bool TryRequestStart(Guid instanceId, out Task<PluginInstanceManager.LaneAnswer> completion)
         {
             Attempts++;
-            completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(new CallResult.Ok("1.0.0"), PluginInstanceManager.AnswerThrow.None, null));
+            completion = Task.FromResult(new PluginInstanceManager.LaneAnswer(Answer, PluginInstanceManager.AnswerThrow.None, null));
             if (ThrowOnce)
             {
                 ThrowOnce = false;

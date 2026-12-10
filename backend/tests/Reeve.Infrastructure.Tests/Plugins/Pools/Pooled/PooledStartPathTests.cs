@@ -502,6 +502,22 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_grant_convergence_does_not_end_the_stretch_of_a_start_that_waits_for_a_pool_that_connects_from_outside()
+    {
+        var logger = new RecordingLogger<PluginInstanceManager>();
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(logger: logger, pooledTypes: ManagerTypesAssigned());
+        await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        ((IRunningPluginGrants)manager).ResetRecoveryBackoffs();
+        await RecoverAsync();
+
+        Count(logger, LogLevel.Information, "waits for the pool ghost, which is not connected.").Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_second_start_of_the_same_stretch_logs_nothing_above_Debug()
     {
         var logger = new RecordingLogger<PluginInstanceManager>();

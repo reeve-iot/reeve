@@ -796,7 +796,7 @@ public sealed partial class PluginInstanceManager(
             var failure = refusal.Failure;
             var awayPoolId = (ex as Pools.Pooled.PooledPluginCallException)?.AwayPoolId;
             var unsettledPoolId = (ex as Pools.Pooled.PooledPluginCallException)?.UnsettledPoolId;
-            var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || recoveryBackoff.ReportNoPool(instanceId);
+            var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || recoveryBackoff.ReportNoPool(instanceId, awayPoolId is not null);
             var startFailureLevel = !firstOfStretch
                 ? LogLevel.Debug
                 : awayPoolId is null ? LogLevel.Error : LogLevel.Information;
