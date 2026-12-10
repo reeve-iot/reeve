@@ -28,7 +28,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         manager.ReloadedIds.Should().ContainSingle().Which.Should().Be(instanceId,
@@ -46,7 +46,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var disabledTarget = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { runningEnabled } };
 
-        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [runningEnabled, disabledTarget], [runningEnabled], "com.example.native", Target,
             Registered, NullLogger.Instance, CancellationToken.None);
 
@@ -64,7 +64,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var disabledTarget = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [enabledSibling, disabledTarget], [enabledSibling], "com.example.native", Target,
             Registered, NullLogger.Instance, CancellationToken.None);
 
@@ -78,7 +78,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         manager.StartedIds.Should().ContainSingle().Which.Should().Be(instanceId,
@@ -93,7 +93,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { StartResult = new Rt.CallResult.Ok("1.0.0") };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         manager.ReloadedIds.Should().Equal(instanceId);
@@ -111,7 +111,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             ReloadResult = PoolLost,
         };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart, "a failed reload falls back to the Requires-restart badge");
@@ -125,7 +125,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: false, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         manager.StartedIds.Should().BeEmpty();
@@ -139,7 +139,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { StartResult = PoolLost };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -153,7 +153,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId }, LoadedVersion = "1.0.0" };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -167,7 +167,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registration(new Rt.CallResult.Failed("signature_rejected", Target)), NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -180,7 +180,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: false, Target, Registration(new Rt.CallResult.Failed("no_plugin_factory", Target)), NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -195,7 +195,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target,
             Registration(new Rt.CallResult.Failed("plugin_type_id_mismatch", Target) { RepeatsOnBoot = true }),
             NullLogger.Instance, CancellationToken.None);
@@ -214,7 +214,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: false, Target,
             Registration(new Rt.CallResult.Failed("plugin_type_id_mismatch", Target) { RepeatsOnBoot = true }),
             NullLogger.Instance, CancellationToken.None);
@@ -232,7 +232,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
@@ -248,7 +248,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: false, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
@@ -262,7 +262,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     {
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId: null, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
@@ -279,7 +279,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     {
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId: null, isEnabled: true, Target,
             Registration(new Rt.CallResult.Failed("echo_mismatch", Target) { RepeatsOnBoot = true }),
             NullLogger.Instance, CancellationToken.None);
@@ -296,7 +296,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     {
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId: null, isEnabled: true, Target, Registration(new Rt.CallResult.NotApplicable()),
             NullLogger.Instance, CancellationToken.None);
 
@@ -309,7 +309,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     {
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId: null, isEnabled: true, Target, registration: null, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -329,7 +329,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, Registered, NullLogger.Instance,
             CancellationToken.None, afterLoads: AfterRestartTail);
 
@@ -346,7 +346,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [instanceId], [], "com.example.native", Target, Registered, NullLogger.Instance,
             CancellationToken.None, afterLoads: AfterRestartTail);
 
@@ -362,7 +362,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     {
         var manager = new RecordingInstanceManager();
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, Registered, NullLogger.Instance,
             CancellationToken.None, afterLoads: AfterRestartTail);
 
@@ -377,7 +377,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { StartResult = PoolLost };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, Registered, NullLogger.Instance,
             CancellationToken.None, afterLoads: AfterRestartTail);
 
@@ -392,7 +392,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, Registered, NullLogger.Instance,
             CancellationToken.None, inSafeMode: true, afterLoads: AfterRestartTail);
 
@@ -410,7 +410,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     public void The_response_carries_exactly_one_blocked_outcome(
         Rt.ActivationRemedy remedy, bool requiresRestart, bool hostUpgrade, bool rejected)
     {
-        var fields = PluginRepositoryService.ResponseFields(new NativeHotLoadResult(remedy, "the reason"));
+        var fields = PluginHotActivation.ResponseFields(new NativeHotLoadResult(remedy, "the reason"));
 
         fields.RequiresRestart.Should().Be(requiresRestart);
         fields.HostUpgradeReason.Should().Be(hostUpgrade ? "the reason" : null, "the reason travels with its own field");
@@ -427,7 +427,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager();
 
-        PluginRepositoryService.MarkRemedy(manager, instanceId, remedy, "the reason");
+        PluginHotActivation.MarkRemedy(manager, instanceId, remedy, "the reason");
 
         var expectedClears = remedy == Rt.ActivationRemedy.None
             ? new List<Guid> { instanceId }
@@ -458,9 +458,9 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var fresh = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { running } };
 
-        var reloaded = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var reloaded = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, running, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode: true);
-        var started = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var started = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, fresh, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode: true);
 
         manager.ReloadedIds.Should().BeEmpty();
@@ -477,7 +477,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registration(new Rt.CallResult.Failed("no_plugin_factory", Target)),
             NullLogger.Instance, CancellationToken.None, inSafeMode: true);
 
@@ -498,9 +498,9 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         };
         var typeFailed = Registration(new Rt.CallResult.Failed("no_plugin_factory", Target));
 
-        var typeOnly = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var typeOnly = await PluginHotActivation.HotLoadNativeInstanceAsync(
             registered, instanceId, isEnabled: true, Target, typeFailed, NullLogger.Instance, CancellationToken.None);
-        var both = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var both = await PluginHotActivation.HotLoadNativeInstanceAsync(
             threw, instanceId, isEnabled: true, Target, typeFailed, NullLogger.Instance, CancellationToken.None);
 
         typeOnly.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -523,9 +523,9 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             ReloadResult = new Reeve.Infrastructure.Plugins.Runtime.CallResult.Cancelled(),
         };
 
-        var registration = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var registration = await PluginHotActivation.HotLoadNativeInstanceAsync(
             loaded, instanceId, isEnabled: true, Target, Registration(new Rt.CallResult.Cancelled()), NullLogger.Instance, CancellationToken.None);
-        var load = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var load = await PluginHotActivation.HotLoadNativeInstanceAsync(
             cancelledLoad, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         registration.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -540,7 +540,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, registration: null, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart, "with no registration ok at the target the verdict fails");
@@ -553,7 +553,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId } };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None,
             inSafeMode: true, stopping: true);
 
@@ -564,7 +564,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     public async Task Only_a_reload_that_ran_and_did_not_come_back_ok_is_a_failed_reload()
     {
         async Task<bool> ReloadFailed(RecordingInstanceManager manager, Guid id, bool inSafeMode = false) =>
-            (await PluginRepositoryService.HotLoadNativeInstanceAsync(
+            (await PluginHotActivation.HotLoadNativeInstanceAsync(
                 manager, id, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None, inSafeMode)).ReloadFailed;
         var id = Guid.NewGuid();
 
@@ -589,7 +589,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         };
         var logger = new LineLogger();
 
-        await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, logger, CancellationToken.None);
 
         var line = logger.Lines.Should().ContainSingle().Subject;
@@ -611,7 +611,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         };
         var logger = new LineLogger();
 
-        await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, logger, CancellationToken.None);
 
         var line = logger.Lines.Should().ContainSingle().Subject;
@@ -630,7 +630,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             ReloadResult = FloorRefused,
         };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.UpgradeHost);
@@ -661,7 +661,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             ReloadResult = FloorRefused,
         };
 
-        var result = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var result = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         manager.MarkedHostUpgradeIds.Should().ContainSingle().Which.Should().Be(instanceId);
@@ -683,7 +683,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             },
         };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
@@ -702,7 +702,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             ReloadResult = new Rt.CallResult.Failed(refusal, Target) { RepeatsOnBoot = true },
         };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
@@ -720,7 +720,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId }, ReloadResult = PoolLost };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -741,7 +741,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             },
         };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
@@ -761,7 +761,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         };
         var logger = new LineLogger();
 
-        await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, logger, CancellationToken.None);
 
         var line = logger.Lines.Should().ContainSingle().Subject;
@@ -787,7 +787,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         };
         var logger = new LineLogger();
 
-        await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, logger, CancellationToken.None);
 
         var line = logger.Lines.Should().ContainSingle().Subject;
@@ -809,7 +809,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
             ReloadThrows = new InvalidOperationException("device unreachable"),
         };
 
-        var outcome = await PluginRepositoryService.HotLoadNativeInstanceAsync(
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
             manager, instanceId, isEnabled: true, Target, Registered, NullLogger.Instance, CancellationToken.None);
 
         outcome.Remedy.Should().Be(Rt.ActivationRemedy.None);
@@ -826,7 +826,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var (registry, booted, registration) = PreparedBlocks(TestBlockFactory.Int(SwapBlock, "Count"));
         var reloadsBeforeWrite = -1;
 
-        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
             CancellationToken.None,
             afterLoads: loads =>
@@ -852,7 +852,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         };
         var (registry, booted, registration) = PreparedBlocks(TestBlockFactory.Int(SwapBlock, "Count"));
 
-        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
             CancellationToken.None,
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
@@ -883,7 +883,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
                 Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(), NullLogger.Instance),
         };
 
-        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [instanceId], [instanceId], "com.example.native", Target, registration.Call, NullLogger.Instance,
             CancellationToken.None,
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
@@ -900,7 +900,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var manager = new RecordingInstanceManager();
         var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.NotApplicable());
 
-        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
             CancellationToken.None,
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
@@ -915,7 +915,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var manager = new RecordingInstanceManager();
         var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.Ok("1.0.0"));
 
-        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
             CancellationToken.None,
             afterLoads: loads => NativeActivationTail.AfterAsync(registration, loads, CancellationToken.None));
@@ -930,7 +930,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
         var manager = new RecordingInstanceManager();
         var (registry, registration) = PreparedPooledTrigger(new Rt.CallResult.NotApplicable());
 
-        var result = await PluginRepositoryService.HotLoadNativeInstancesAsync(
+        var result = await PluginHotActivation.HotLoadNativeInstancesAsync(
             manager, [], [], "com.example.native", Target, registration.Call, NullLogger.Instance,
             CancellationToken.None,
             afterLoads: async loads =>

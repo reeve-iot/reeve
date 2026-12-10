@@ -61,7 +61,7 @@ public sealed class PluginNestedManifestReadersTests : IDisposable
     [Fact]
     public void The_uninstall_sweep_deletes_only_the_types_own_directories()
     {
-        var deleted = PluginRepositoryService.TryDeleteInstalledArtifactsByType(
+        var deleted = PluginInstalledArtifacts.TryDeleteInstalledArtifactsByType(
             new PluginsOptions { CustomPluginsDirectory = _root }, NativeType, onResult: null);
 
         deleted.Should().Be(1);

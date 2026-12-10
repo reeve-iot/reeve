@@ -22,7 +22,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Loader.Should().Be(PluginLoaderKind.Native);
     }
@@ -40,7 +40,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.DllAssetName.Should().Be("MyPlugin.dll");
     }
@@ -59,7 +59,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Loader.Should().Be(PluginLoaderKind.Native);
     }
@@ -79,7 +79,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Loader.Should().Be(PluginLoaderKind.Wasm);
     }
@@ -99,7 +99,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.ModuleAssetName.Should().Be("my_plugin.wasm");
     }
@@ -119,7 +119,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.AbiVersion.Should().Be("1.0.0");
     }
@@ -144,7 +144,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var action = () => PluginRepositoryService.ParseManifest(manifest);
+        var action = () => PluginReleaseManifest.ParseManifest(manifest);
 
         action.Should()
             .Throw<PluginInstallFailedException>(because: $"moduleAssetName '{badName}' should be rejected");
@@ -169,7 +169,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.ModuleAssetName.Should().Be(goodName);
     }
@@ -198,7 +198,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var action = () => PluginRepositoryService.ParseManifest(manifest);
+        var action = () => PluginReleaseManifest.ParseManifest(manifest);
 
         action.Should()
             .Throw<PluginInstallFailedException>()
@@ -228,7 +228,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Loader.Should().Be(expected);
     }
@@ -253,7 +253,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Loader.Should().Be(PluginLoaderKind.Wasm);
         result.Permissions.Codes.Should().Contain("devices.read");
@@ -274,7 +274,7 @@ public sealed class PluginManifestLoaderKindTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.ModuleAssetName.Should().BeNull();
         result.AbiVersion.Should().BeNull();

@@ -31,7 +31,7 @@ public sealed class DockerOperatorNetworkAttachmentTests
     private static readonly IReadOnlyDictionary<string, Func<string, IReadOnlyDictionary<string, WorkloadNetworkAttachmentDto>, NetworkAttachmentObservation>> HostSites =
         new Dictionary<string, Func<string, IReadOnlyDictionary<string, WorkloadNetworkAttachmentDto>, NetworkAttachmentObservation>>
         {
-            ["install gate"] = PluginRepositoryService.ToAttachmentObservation,
+            ["install gate"] = WorkloadDeploymentConsent.ToAttachmentObservation,
             ["parameter edit gate"] = WorkloadParameterEditGate.Observe,
             ["install preview"] = WorkloadInstallPreviewService.ToObservation,
         };

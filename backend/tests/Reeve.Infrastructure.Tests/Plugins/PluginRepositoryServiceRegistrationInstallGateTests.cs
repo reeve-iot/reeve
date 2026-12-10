@@ -34,6 +34,7 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
     private readonly ReeveDbContext _db;
     private readonly IAuthorizationService _authz = Substitute.For<IAuthorizationService>();
     private readonly IAuditWriter _auditWriter = Substitute.For<IAuditWriter>();
+    private readonly List<Reeve.Application.Auditing.AuditEntry> _audits = [];
     private readonly Reeve.Application.Repositories.IOciArtifactClient _oci =
         Substitute.For<Reeve.Application.Repositories.IOciArtifactClient>();
     private readonly IWasmHotInstaller _wasmHotInstaller = Substitute.For<IWasmHotInstaller>();
@@ -59,6 +60,8 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
         _authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyCollection<string>>(
                 new[] { PermissionCodes.IntegrationsManage, PermissionCodes.WorkloadsApprove }));
+        _auditWriter.WriteAsync(Arg.Do<Reeve.Application.Auditing.AuditEntry>(_audits.Add), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
     }
 
     public void Dispose()
@@ -199,6 +202,31 @@ public sealed class PluginRepositoryServiceRegistrationInstallGateTests : IDispo
 
         caught.Should().BeNull();
         (await _db.PluginInstallations.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_signed_install_writes_its_audit_trail_after_the_download()
+    {
+        StageLayer("PluginWithDuplicateId", "DuplicateId.dll");
+        SeedRelease("duplicate-id", "DuplicateId.dll", ReleaseSignature.Valid, declared: Declared("PluginWithDuplicateId", null, "duplicate-id"));
+
+        var caught = await CatchInstallAsync();
+
+        caught.Should().BeNull();
+        var releaseId = (await _db.PluginRepositoryReleases.SingleAsync()).Id;
+        var installedPath = Directory.GetFiles(_pluginsRoot, "DuplicateId.dll", SearchOption.AllDirectories).Should().ContainSingle().Subject;
+        var release = $"{{\"Slug\":\"{OciHost}/reeve-plugin-duplicate-id\",\"Version\":\"{Version}\"";
+        _audits.Should().AllSatisfy(entry =>
+        {
+            entry.ActorUserId.Should().Be(_actorId);
+            entry.EntityType.Should().Be("PluginRepositoryRelease");
+            entry.EntityId.Should().Be(releaseId);
+        });
+        _audits.Select(entry => (entry.Action, System.Text.Json.JsonSerializer.Serialize(entry.Metadata))).Should().Equal(
+            ("plugin.install.started", release + "}"),
+            ("plugin.signature.verified", release + ",\"reason\":null}"),
+            ("plugin.permissions.granted", release + ",\"PluginTypeId\":\"duplicate-id\",\"grantedCodes\":[],\"grantedDeviceTypes\":[],\"grantedHosts\":[]}"),
+            ("plugin.install.succeeded", release + ",\"PluginTypeId\":\"duplicate-id\",\"assemblyPath\":" + System.Text.Json.JsonSerializer.Serialize(installedPath) + "}"));
     }
 
     [Fact]

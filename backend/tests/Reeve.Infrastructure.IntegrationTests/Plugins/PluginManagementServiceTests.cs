@@ -485,7 +485,7 @@ public sealed class PluginManagementServiceTests
         var factory = CreateFactory("plugin.cohort");
         var factories = new Dictionary<string, IPluginFactory> { ["plugin.cohort"] = factory };
         var locks = new InMemoryLocks();
-        await using var held = locks.Hold(PluginRepositoryService.UpdateStartLockKey("PLUGIN.COHORT"));
+        await using var held = locks.Hold(PluginInstallLocks.UpdateStartLockKey("PLUGIN.COHORT"));
         var (service, dbContext) = CreateService(
             nameof(CreateInstanceAsync_refuses_while_the_cohort_initiator_holds_the_normalized_type_lock), factories,
             locks: locks);

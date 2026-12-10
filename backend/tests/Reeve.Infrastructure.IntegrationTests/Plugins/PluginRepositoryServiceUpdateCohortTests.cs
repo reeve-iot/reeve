@@ -280,20 +280,20 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         var members = new[]
         {
             (new PluginInstance(clickedInstanceId, PluginTypeId, "Cohort Agent", true, At),
-                new PluginRepositoryService.JudgedWorkloadUpdate(
+                new JudgedWorkloadUpdate(
                     new WorkloadWritePrecondition { RequirementsFingerprint = "clicked", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
                     new Dictionary<string, WorkloadPrivilegeRequirements>()),
                 (IReadOnlyDictionary<string, string?>?)new Dictionary<string, string?> { ["port"] = "5541" },
                 (IReadOnlyList<string>?)null),
             (new PluginInstance(siblingInstanceId, PluginTypeId, "Cohort Agent", true, At),
-                new PluginRepositoryService.JudgedWorkloadUpdate(
+                new JudgedWorkloadUpdate(
                     new WorkloadWritePrecondition { RequirementsFingerprint = "sibling", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
                     new Dictionary<string, WorkloadPrivilegeRequirements>()),
                 (IReadOnlyDictionary<string, string?>?)null,
                 (IReadOnlyList<string>?)null),
         };
 
-        var act = () => Service(db, initiator, consent, rows: rows).InitiateWorkloadUpdateCohortAsync(
+        var act = () => Service(db, initiator, consent, rows: rows).WorkloadUpdates.InitiateWorkloadUpdateCohortAsync(
             actorId, Repository(), Release(), repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
             members, new Dictionary<string, string?> { ["port"] = "5541" }, null,
             new PluginGrant(repositoryId, PluginTypeId, [DeploymentGrantPrecedence.DeployCode], [], [], At),
@@ -326,7 +326,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         var locks = Substitute.For<IClusterMutexProvider>();
         locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
-            if (call.ArgAt<string>(0) == PluginRepositoryService.UpdateStartLockKey(PluginTypeId))
+            if (call.ArgAt<string>(0) == PluginInstallLocks.UpdateStartLockKey(PluginTypeId))
             {
                 rows.ListByPluginInstanceAsync(siblingInstanceId, Arg.Any<CancellationToken>())
                     .Returns(Task.FromResult<IReadOnlyList<WorkloadInstance>>(
@@ -337,8 +337,8 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
         });
 
         var act = () => Service(db, initiator, Substitute.For<IDeploymentConsentStore>(), rows: rows, locks: locks)
-            .InitiateWorkloadUpdateAsync(actorId, repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
-                new PluginRepositoryService.JudgedWorkloadUpdate(
+            .WorkloadUpdates.InitiateWorkloadUpdateAsync(actorId, repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
+                new JudgedWorkloadUpdate(
                     new WorkloadWritePrecondition
                     {
                         RequirementsFingerprint = "clicked",
@@ -375,19 +375,19 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
                 Members = [new WorkloadUpdateCohortMemberIntent(siblingInstanceId, Guid.NewGuid(), 1)],
             });
         var member = (new PluginInstance(clickedInstanceId, PluginTypeId, "Cohort Agent", true, At),
-            new PluginRepositoryService.JudgedWorkloadUpdate(
+            new JudgedWorkloadUpdate(
                 new WorkloadWritePrecondition { RequirementsFingerprint = "clicked", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
                 new Dictionary<string, WorkloadPrivilegeRequirements>()),
             (IReadOnlyDictionary<string, string?>?)new Dictionary<string, string?> { ["port"] = "5541" },
             (IReadOnlyList<string>?)null);
         var sibling = (new PluginInstance(siblingInstanceId, PluginTypeId, "Cohort Agent", true, At),
-            new PluginRepositoryService.JudgedWorkloadUpdate(
+            new JudgedWorkloadUpdate(
                 new WorkloadWritePrecondition { RequirementsFingerprint = "sibling", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
                 new Dictionary<string, WorkloadPrivilegeRequirements>()),
             (IReadOnlyDictionary<string, string?>?)null,
             (IReadOnlyList<string>?)null);
 
-        var act = () => Service(db, initiator, consent, rows: rows).InitiateWorkloadUpdateCohortAsync(
+        var act = () => Service(db, initiator, consent, rows: rows).WorkloadUpdates.InitiateWorkloadUpdateCohortAsync(
             actorId, Repository(), Release(), repositoryId, PluginTypeId, CandidateVersion, clickedInstanceId,
             [member, sibling], new Dictionary<string, string?> { ["port"] = "5541" }, null,
             new PluginGrant(repositoryId, PluginTypeId, [DeploymentGrantPrecedence.DeployCode], [], [], At),

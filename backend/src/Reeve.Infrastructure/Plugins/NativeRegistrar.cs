@@ -118,7 +118,7 @@ internal sealed partial class NativeRegistrar(
         ArgumentNullException.ThrowIfNull(commit);
         blockRetirements?.End(manifest.PluginTypeId);
 
-        if (PluginRepositoryService.IsReservedPluginTypeId(manifest.PluginTypeId))
+        if (PluginReleaseManifest.IsReservedPluginTypeId(manifest.PluginTypeId))
         {
             logger.LogError(
                 "Native registration REFUSED for the install in '{Directory}': pluginTypeId '{PluginTypeId}' is a "

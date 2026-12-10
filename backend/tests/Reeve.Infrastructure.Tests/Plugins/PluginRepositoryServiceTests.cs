@@ -53,7 +53,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Should().NotBeNull();
         result.PluginTypeId.Should().Be("hello-world");
@@ -77,7 +77,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var action = () => PluginRepositoryService.ParseManifest(manifest);
+        var action = () => PluginReleaseManifest.ParseManifest(manifest);
 
         action.Should().Throw<PluginInstallFailedException>()
             .WithMessage("*pluginTypeId*required*");
@@ -95,7 +95,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var action = () => PluginRepositoryService.ParseManifest(manifest);
+        var action = () => PluginReleaseManifest.ParseManifest(manifest);
 
         action.Should().Throw<PluginInstallFailedException>()
             .WithMessage("*version*required*");
@@ -116,7 +116,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var action = () => PluginRepositoryService.ParseManifest(manifest);
+        var action = () => PluginReleaseManifest.ParseManifest(manifest);
 
         action.Should().NotThrow();
     }
@@ -132,7 +132,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var action = () => PluginRepositoryService.ParseManifest(manifest);
+        var action = () => PluginReleaseManifest.ParseManifest(manifest);
 
         action.Should().Throw<PluginInstallFailedException>()
             .WithMessage("*malformed*");
@@ -152,7 +152,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Capabilities.Should().HaveCount(2);
         result.Capabilities.Should().Contain(new[] { "cap1", "cap2" });
@@ -172,7 +172,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.SdkFloor.Should().Be(new Reeve.PluginPackaging.SemVer(1, 2, 0));
     }
@@ -193,7 +193,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var act = () => PluginRepositoryService.ParseManifest(manifest);
+        var act = () => PluginReleaseManifest.ParseManifest(manifest);
 
         act.Should().Throw<PluginInstallFailedException>()
             .Which.Reason.Should().Be("invalid_manifest");
@@ -218,7 +218,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.DllAssetName.Should().Be(dllAssetName);
     }
@@ -243,7 +243,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var action = () => PluginRepositoryService.ParseManifest(manifest);
+        var action = () => PluginReleaseManifest.ParseManifest(manifest);
 
         action.Should().Throw<PluginInstallFailedException>()
             .WithMessage("*dllAssetName*does not match*");
@@ -265,7 +265,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Sha256.Should().Be(sha256);
     }
@@ -287,7 +287,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var action = () => PluginRepositoryService.ParseManifest(manifest);
+        var action = () => PluginReleaseManifest.ParseManifest(manifest);
 
         action.Should().Throw<PluginInstallFailedException>()
             .WithMessage("*sha256*");
@@ -306,7 +306,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Sha256.Should().Be("abc123def456abc123def456abc123def456abc123def456abc123def456abc1");
     }
@@ -324,7 +324,7 @@ public sealed class PluginRepositoryServiceTests
             }
             """;
 
-        var result = PluginRepositoryService.ParseManifest(manifest);
+        var result = PluginReleaseManifest.ParseManifest(manifest);
 
         result.Sha256.Should().Be("abc123def456abc123def456abc123def456abc123def456abc123def456abc1");
     }
@@ -371,7 +371,7 @@ public sealed class PluginRepositoryServiceTests
 
     private static void InvokeValidateSlug(string slug)
     {
-        var method = typeof(PluginRepositoryService).GetMethod(
+        var method = typeof(PluginRepositoryAdministration).GetMethod(
             "ValidateSlug",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
             null,
@@ -379,7 +379,7 @@ public sealed class PluginRepositoryServiceTests
             null);
 
         if (method == null)
-            throw new InvalidOperationException("ValidateSlug method not found on PluginRepositoryService.");
+            throw new InvalidOperationException("ValidateSlug method not found on PluginRepositoryAdministration.");
 
         try
         {

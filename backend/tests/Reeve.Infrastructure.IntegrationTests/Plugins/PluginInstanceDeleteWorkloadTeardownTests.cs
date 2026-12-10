@@ -352,7 +352,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
         dbContext.PluginInstances.Add(new PluginInstance(keptId, PluginTypeId, "Newer", true, systemClock.UtcNow.AddHours(1)));
         await dbContext.SaveAllAsync();
 
-        var oldest = await PluginRepositoryService.OldestInstanceAsync(dbContext, PluginTypeId, CancellationToken.None);
+        var oldest = await PluginInstallLocks.OldestInstanceAsync(dbContext, PluginTypeId, CancellationToken.None);
 
         oldest!.Id.Should().Be(keptId);
     }
@@ -559,7 +559,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
             null, new DeviceSource(instanceId, "mains", "EnergyMeter", "1.0.0", systemClock.UtcNow), systemClock.UtcNow));
         await dbContext.SaveAllAsync();
         var slots = Substitute.For<Reeve.Cluster.IClusterSlots>();
-        slots.ReadHoldersAsync(PluginRepositoryService.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
+        slots.ReadHoldersAsync(PluginInstallLocks.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
             .Returns([new Reeve.Cluster.SlotHolder { Id = DeleteHolder, ReplicaId = "replica-a", Epoch = 1 }]);
         Exception? meterRefusal = null;
         string? holderDuringStop = null;
@@ -760,7 +760,7 @@ public sealed class PluginInstanceDeleteWorkloadTeardownTests
                 && Interlocked.CompareExchange(ref armed, 0, 1) == 1)
             {
                 var slots = Substitute.For<Reeve.Cluster.IClusterSlots>();
-                slots.ReadHoldersAsync(PluginRepositoryService.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
+                slots.ReadHoldersAsync(PluginInstallLocks.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
                     .Returns([new Reeve.Cluster.SlotHolder { Id = holder, ReplicaId = "replica-a", Epoch = 1 }]);
                 await using var concurrentWriter = TestDbContextFactory.Create(testName, ensureFresh: false);
                 var guard = new Reeve.Infrastructure.Utility.PluginDeletionMeterSourceGuard(concurrentWriter, new Lazy<Reeve.Cluster.IClusterSlots>(slots));

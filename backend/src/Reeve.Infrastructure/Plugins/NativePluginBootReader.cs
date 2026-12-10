@@ -41,7 +41,7 @@ internal static partial class NativePluginBootReader
         var refusals = new List<NativePluginRefusal>(scan.Refusals);
         foreach (var entry in scan.Entries)
         {
-            if (PluginRepositoryService.IsReservedPluginTypeId(entry.PluginTypeId))
+            if (PluginReleaseManifest.IsReservedPluginTypeId(entry.PluginTypeId))
             {
                 logger.LogError(
                     "Refusing plugin type '{PluginTypeId}' from '{Assembly}': it is reserved (an api/plugins route segment or the platform's own plugin type id). The type is NOT registered; rename it in the plugin and re-install it.",

@@ -420,7 +420,7 @@ public sealed partial class WorkloadInstallPreviewService : IWorkloadInstallPrev
             return ResolvedPreview.NotOk("This release declares no managed workloads — there is nothing to consent to.");
         }
 
-        if (Reeve.Infrastructure.Plugins.PluginRepositoryService.DeclaresComponentImage(deployment))
+        if (Reeve.Infrastructure.Plugins.WorkloadDeploymentConsent.DeclaresComponentImage(deployment))
         {
             return ResolvedPreview.NotOk(
                 Reeve.Infrastructure.Plugins.PluginRepositoryService.ComponentImageRefusal);

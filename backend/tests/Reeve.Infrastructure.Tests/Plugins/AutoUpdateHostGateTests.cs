@@ -144,8 +144,8 @@ public sealed class AutoUpdateHostGateTests
         var host = Host(CompatibilityEnforcementMode.Warn);
         var manifest = DualBuild("7.17.0", "1.5.0");
 
-        PluginRepositoryService.HostRefusal(manifest, "matter", "7.17.0", host, unattended: false).Should().BeNull();
-        PluginRepositoryService.HostRefusal(manifest, "matter", "7.17.0", host, unattended: true).Should().NotBeNull();
+        PluginReleaseManifest.HostRefusal(manifest, "matter", "7.17.0", host, unattended: false).Should().BeNull();
+        PluginReleaseManifest.HostRefusal(manifest, "matter", "7.17.0", host, unattended: true).Should().NotBeNull();
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class AutoUpdateHostGateTests
     [InlineData("0.9.0", false)]
     public void A_major_mismatch_is_a_host_hold_only_when_the_plugin_is_built_for_a_newer_major(string floor, bool cured)
     {
-        var refusal = PluginRepositoryService.HostRefusal(
+        var refusal = PluginReleaseManifest.HostRefusal(
             Flat("7.17.0", floor), "matter", "7.17.0", Host(CompatibilityEnforcementMode.Enforce), unattended: true)!.Value;
         var parked = new PluginAutoUpdateSubscription(
             Guid.NewGuid(), "matter", Guid.NewGuid(), Baseline, PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch);

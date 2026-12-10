@@ -26,7 +26,7 @@ public sealed class PluginRepositoryServiceReservedParameterReseedTests
             ("second", new Dictionary<string, string?> { [ModeKey] = "operatorNetwork", [AttachmentsKey] = "lan-b" }),
         };
 
-        var result = PluginRepositoryService.ReseedOmittedReservedNetworkParameters(
+        var result = WorkloadDeploymentParameters.ReseedOmittedReservedNetworkParameters(
             deployment, stored, submitted, NullLogger.Instance);
 
         result.Should().BeSameAs(submitted);
@@ -47,7 +47,7 @@ public sealed class PluginRepositoryServiceReservedParameterReseedTests
             ("second", new Dictionary<string, string?> { [ModeKey] = "operatorNetwork", [AttachmentsKey] = "lan-a" }),
         };
 
-        var result = PluginRepositoryService.ReseedOmittedReservedNetworkParameters(
+        var result = WorkloadDeploymentParameters.ReseedOmittedReservedNetworkParameters(
             deployment, stored, submitted, NullLogger.Instance);
 
         result.Should().ContainKey(ModeKey).WhoseValue.Should().Be("operatorNetwork");

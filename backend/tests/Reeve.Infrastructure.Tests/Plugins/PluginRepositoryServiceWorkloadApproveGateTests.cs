@@ -14,7 +14,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void No_deployment_section_does_NOT_require_approval()
     {
-        PluginRepositoryService.DeploymentRequiresApproval(null)
+        WorkloadDeploymentConsent.DeploymentRequiresApproval(null)
             .Should().BeFalse("a plugin with no deployment section is not a workload deployment at all.");
     }
 
@@ -27,7 +27,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             Workloads = [MakeWorkload("web", privileges: null)],
         };
 
-        PluginRepositoryService.DeploymentRequiresApproval(deployment)
+        WorkloadDeploymentConsent.DeploymentRequiresApproval(deployment)
             .Should().BeFalse("a deployment whose every workload is non-privileged does not require workloads.approve.");
     }
 
@@ -45,7 +45,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             ],
         };
 
-        PluginRepositoryService.DeploymentRequiresApproval(deployment)
+        WorkloadDeploymentConsent.DeploymentRequiresApproval(deployment)
             .Should().BeTrue("a deployment is privileged if ANY of its workloads is privileged.");
     }
 
@@ -73,9 +73,9 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             Workloads = [MakeWorkload("web", new WorkloadPrivileges { FsGroup = 4242 })],
         };
 
-        var requiresApproval = PluginRepositoryService.DeploymentRequiresApproval(deployment);
+        var requiresApproval = WorkloadDeploymentConsent.DeploymentRequiresApproval(deployment);
 
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: requiresApproval, callerHoldsApprove: false, consentAcknowledged: true)
             .Should().Be(WorkloadApprovalGateResult.MissingApprovePermission);
     }
@@ -92,7 +92,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             ],
         };
 
-        PluginRepositoryService.DeploymentRequiresApproval(deployment)
+        WorkloadDeploymentConsent.DeploymentRequiresApproval(deployment)
             .Should().BeTrue("a hostNetwork-only deployment is on the red list and must require workloads.approve.");
     }
 
@@ -108,7 +108,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             ],
         };
 
-        PluginRepositoryService.DeploymentRequiresApproval(deployment)
+        WorkloadDeploymentConsent.DeploymentRequiresApproval(deployment)
             .Should().BeFalse("mDNS / IPv6 are informational, not red-list — no over-refusal.");
     }
 
@@ -125,14 +125,14 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             ],
         };
 
-        PluginRepositoryService.DeploymentRequiresApproval(deployment)
+        WorkloadDeploymentConsent.DeploymentRequiresApproval(deployment)
             .Should().BeTrue("a raw pod-spec override is a red-list escape hatch and must require workloads.approve.");
     }
 
     [Fact]
     public void Non_privileged_deployment_is_always_allowed_even_without_approve_or_ack()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: false, callerHoldsApprove: false, consentAcknowledged: false)
             .Should().Be(WorkloadApprovalGateResult.Allowed,
                 "a non-privileged / non-deployment install is unaffected by the workloads.approve gate.");
@@ -141,7 +141,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void Privileged_deployment_with_approve_and_ack_is_allowed()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: true, consentAcknowledged: true)
             .Should().Be(WorkloadApprovalGateResult.Allowed,
                 "a privileged deployment approved by a workloads.approve holder who acknowledged the consent panel proceeds.");
@@ -150,7 +150,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void Privileged_deployment_without_approve_is_refused_missing_permission()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: false, consentAcknowledged: true)
             .Should().Be(WorkloadApprovalGateResult.MissingApprovePermission,
                 "installing a privileged deployment requires the caller to hold workloads.approve.");
@@ -159,7 +159,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void Privileged_deployment_without_ack_is_refused_missing_acknowledgement()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: true, consentAcknowledged: false)
             .Should().Be(WorkloadApprovalGateResult.MissingAcknowledgement,
                 "a privileged deployment requires the operator to have seen + acknowledged the consent panel.");
@@ -168,7 +168,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void Privileged_deployment_without_approve_or_ack_is_refused_permission_first()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: false, consentAcknowledged: false)
             .Should().Be(WorkloadApprovalGateResult.MissingApprovePermission,
                 "with neither permission nor acknowledgement the install is refused (permission denial dominates).");
@@ -177,7 +177,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void Auto_update_of_a_privileged_deployment_is_NOT_refused_by_the_approve_gate()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: false, consentAcknowledged: false, isAutoUpdate: true)
             .Should().Be(WorkloadApprovalGateResult.Allowed,
                 "an auto-update must bypass the operator-initiated approve+ack gate and reach the permit gate.");
@@ -186,12 +186,12 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void Operator_initiated_privileged_install_still_requires_approve_and_ack()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: false, consentAcknowledged: false, isAutoUpdate: false)
             .Should().Be(WorkloadApprovalGateResult.MissingApprovePermission,
                 "an operator-initiated privileged install remains fully gated.");
 
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: true, consentAcknowledged: false, isAutoUpdate: false)
             .Should().Be(WorkloadApprovalGateResult.MissingAcknowledgement,
                 "an operator-initiated privileged install still requires the consent-panel acknowledgement.");
@@ -200,7 +200,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void Auto_update_of_a_non_privileged_deployment_is_allowed_like_before()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: false, callerHoldsApprove: false, consentAcknowledged: false, isAutoUpdate: true)
             .Should().Be(WorkloadApprovalGateResult.Allowed);
     }
@@ -208,7 +208,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void Privileged_update_already_covered_by_the_recorded_consent_is_allowed_without_a_fresh_ack()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: true, consentAcknowledged: false,
             isAutoUpdate: false, consentCoveredByPriorInstall: true)
             .Should().Be(WorkloadApprovalGateResult.Allowed,
@@ -218,7 +218,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void A_covered_consent_does_NOT_substitute_for_the_approve_permission()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: false, consentAcknowledged: false,
             isAutoUpdate: false, consentCoveredByPriorInstall: true)
             .Should().Be(WorkloadApprovalGateResult.MissingApprovePermission,
@@ -228,7 +228,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void The_new_axis_defaults_to_FALSE_so_every_existing_caller_keeps_demanding_the_ack()
     {
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
             deploymentRequiresApproval: true, callerHoldsApprove: true, consentAcknowledged: false)
             .Should().Be(WorkloadApprovalGateResult.MissingAcknowledgement,
                 "the default must keep the fail-closed behaviour.");
@@ -237,14 +237,14 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void No_recorded_profile_is_NOT_covered()
     {
-        PluginRepositoryService.ConsentCoveredByPriorInstall(null, Profile(Privileged()))
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(null, Profile(Privileged()))
             .Should().BeFalse("with no recorded consent there is nothing for the update to be covered by.");
     }
 
     [Fact]
     public void An_IDENTICAL_privilege_set_is_covered()
     {
-        PluginRepositoryService.ConsentCoveredByPriorInstall(Profile(Privileged()), Profile(Privileged()))
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(Profile(Privileged()), Profile(Privileged()))
             .Should().BeTrue("an unchanged privilege set escalates nothing.");
     }
 
@@ -254,7 +254,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
         var stored = Profile(new WorkloadPrivileges { RunAsRoot = true, Capabilities = [WorkloadCapability.NetAdmin] });
         var candidate = Profile(new WorkloadPrivileges { RunAsRoot = true, Capabilities = [WorkloadCapability.NetAdmin, WorkloadCapability.SysAdmin] });
 
-        PluginRepositoryService.ConsentCoveredByPriorInstall(stored, candidate)
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(stored, candidate)
             .Should().BeFalse("a capability the operator never approved is exactly what the ack exists to catch.");
     }
 
@@ -264,7 +264,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
         var stored = Profile(new WorkloadPrivileges { RunAsRoot = true, Capabilities = [WorkloadCapability.NetAdmin] });
         var candidate = Profile(new WorkloadPrivileges { RunAsRoot = false, Capabilities = [] });
 
-        PluginRepositoryService.ConsentCoveredByPriorInstall(stored, candidate)
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(stored, candidate)
             .Should().BeTrue("a narrowing needs no fresh approval.");
     }
 
@@ -272,7 +272,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     public void An_ADDED_workload_is_NOT_covered()
     {
         var stored = Profile(Privileged());
-        var candidate = PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        var candidate = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             new DeploymentManifest
             {
                 SchemaVersion = 1,
@@ -281,14 +281,14 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             null,
             KubernetesProvider.Descriptor);
 
-        PluginRepositoryService.ConsentCoveredByPriorInstall(stored, candidate)
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(stored, candidate)
             .Should().BeFalse("a workload the recorded consent never mentioned cannot be covered by it.");
     }
 
     [Fact]
     public void A_REMOVED_workload_is_covered()
     {
-        var stored = PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        var stored = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             new DeploymentManifest
             {
                 SchemaVersion = 1,
@@ -297,7 +297,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             null,
             KubernetesProvider.Descriptor);
 
-        PluginRepositoryService.ConsentCoveredByPriorInstall(stored, Profile(Privileged()))
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(stored, Profile(Privileged()))
             .Should().BeTrue("dropping a workload is a narrowing of the deployment, not an escalation.");
     }
 
@@ -311,7 +311,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     public void An_operator_network_install_is_covered_only_on_the_consented_attachment_names(
         string consented, string requested, bool covered)
     {
-        PluginRepositoryService.ConsentCoveredByPriorInstall(OnNetworksProfile(consented), OnNetworksProfile(requested))
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(OnNetworksProfile(consented), OnNetworksProfile(requested))
             .Should().Be(covered, "the recorded consent names the networks the operator accepted, in order, so any other list needs fresh consent.");
     }
 
@@ -319,10 +319,10 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     public void A_provider_that_records_no_attachment_verdict_still_covers_the_consented_names()
     {
         var deployment = AttachedDeployment();
-        var profile = PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             deployment, OnNetworks("lan-a"), Reeve.Workloads.Providers.Manual.ManualProvider.Descriptor);
 
-        PluginRepositoryService.ConsentCoveredByPriorInstall(profile, profile)
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(profile, profile)
             .Should().BeTrue("the consented names live in the consent record, which every provider writes.");
     }
 
@@ -332,7 +332,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
         var consented = OnNetworksProfile("lan-a");
         var recordedBeforeNames = consented with { AttachmentNames = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) };
 
-        PluginRepositoryService.ConsentCoveredByPriorInstall(recordedBeforeNames, consented)
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(recordedBeforeNames, consented)
             .Should().BeFalse("with no record of which networks were accepted, nothing proves the requested ones were.");
     }
 
@@ -347,8 +347,8 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
             deployment.Workloads,
             new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal) { ["adapter"] = deployed },
             submitted, ParameterCodec);
-        return PluginRepositoryService.DeriveEffectiveConsentedDeploymentProfile(
-            deployment, PluginRepositoryService.EffectiveParametersByWorkload(candidates), KubernetesProvider.Descriptor);
+        return WorkloadDeploymentConsent.DeriveEffectiveConsentedDeploymentProfile(
+            deployment, WorkloadDeploymentParameters.EffectiveParametersByWorkload(candidates), KubernetesProvider.Descriptor);
     }
 
     [Fact]
@@ -357,7 +357,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
         var effective = EffectiveProfile(OnNetworks("lan-a"), new Dictionary<string, string?>(StringComparer.Ordinal));
 
         effective.AttachmentNames["adapter"].Should().Equal("lan-a");
-        PluginRepositoryService.ConsentCoveredByPriorInstall(OnNetworksProfile("lan-a"), effective).Should().BeTrue();
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(OnNetworksProfile("lan-a"), effective).Should().BeTrue();
     }
 
     [Fact]
@@ -366,7 +366,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
         var effective = EffectiveProfile(OnNetworks("lan-a"), OnNetworks("lan-b"));
 
         effective.AttachmentNames["adapter"].Should().Equal("lan-b");
-        PluginRepositoryService.ConsentCoveredByPriorInstall(OnNetworksProfile("lan-a"), effective).Should().BeFalse();
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(OnNetworksProfile("lan-a"), effective).Should().BeFalse();
     }
 
     private static DeploymentManifest HostPathDeployment() => new()
@@ -393,19 +393,19 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void An_auto_update_whose_release_rejects_a_stored_value_is_judged_as_before_and_goes_on_to_the_review()
     {
-        var (requiresApproval, candidate) = PluginRepositoryService.JudgeConsentCandidate(
+        var (requiresApproval, candidate) = WorkloadDeploymentConsent.JudgeConsentCandidate(
             HostPathDeployment(), StoredValueTheReleaseRejects, null, KubernetesProvider.Descriptor, isAutoUpdate: true);
 
-        requiresApproval.Should().Be(PluginRepositoryService.DeploymentRequiresApproval(
+        requiresApproval.Should().Be(WorkloadDeploymentConsent.DeploymentRequiresApproval(
             HostPathDeployment(), null, KubernetesProvider.Descriptor));
-        candidate.Should().BeEquivalentTo(PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        candidate.Should().BeEquivalentTo(WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             HostPathDeployment(), null, KubernetesProvider.Descriptor));
     }
 
     [Fact]
     public void An_operator_update_whose_release_rejects_a_stored_value_is_refused()
     {
-        var act = () => PluginRepositoryService.JudgeConsentCandidate(
+        var act = () => WorkloadDeploymentConsent.JudgeConsentCandidate(
             HostPathDeployment(), StoredValueTheReleaseRejects, null, KubernetesProvider.Descriptor, isAutoUpdate: false);
 
         act.Should().Throw<Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolutionException>()
@@ -413,7 +413,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     }
 
     private static ConsentedDeploymentProfile OnNetworksProfile(string attachments)
-        => PluginRepositoryService.DeriveConsentedDeploymentProfile(AttachedDeployment(), OnNetworks(attachments), KubernetesProvider.Descriptor);
+        => WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(AttachedDeployment(), OnNetworks(attachments), KubernetesProvider.Descriptor);
 
     private static DeploymentManifest AttachedDeployment() => new()
     {
@@ -441,7 +441,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
 
     private static Reeve.Domain.Workloads.ConsentedDeploymentProfile Profile(
         WorkloadPrivileges privileges, string? imageDigest = null) =>
-        PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             new DeploymentManifest
             {
                 SchemaVersion = 1,
@@ -453,7 +453,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     [Fact]
     public void A_privileged_workloads_IMAGE_DIGEST_bump_STAYS_covered()
     {
-        PluginRepositoryService.ConsentCoveredByPriorInstall(
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(
             Profile(Privileged(), DefaultImageDigest),
             Profile(Privileged(), OtherImageDigest))
             .Should().BeTrue("a moved image digest no longer withholds the permit, whatever the privilege set.");
@@ -463,7 +463,7 @@ public sealed class PluginRepositoryServiceWorkloadApproveGateTests
     public void A_NON_privileged_workloads_image_digest_bump_stays_covered()
     {
         var plain = new WorkloadPrivileges();
-        PluginRepositoryService.ConsentCoveredByPriorInstall(
+        WorkloadDeploymentConsent.ConsentCoveredByPriorInstall(
             Profile(plain, DefaultImageDigest),
             Profile(plain, OtherImageDigest))
             .Should().BeTrue("a non-privileged image update is not an escalation.");

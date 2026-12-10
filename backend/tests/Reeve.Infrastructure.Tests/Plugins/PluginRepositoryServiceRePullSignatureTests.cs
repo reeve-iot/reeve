@@ -44,7 +44,7 @@ public sealed class PluginRepositoryServiceRePullSignatureTests : IDisposable
     {
         var sig = Sign(WasmBytes);
 
-        var act = () => PluginRepositoryService.VerifyRePulledSignatureOrThrow(
+        var act = () => PluginArtifactRePuller.VerifyRePulledSignatureOrThrow(
             _wasmPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: sig, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
@@ -59,7 +59,7 @@ public sealed class PluginRepositoryServiceRePullSignatureTests : IDisposable
     {
         var sig = Sign(Encoding.UTF8.GetBytes("a-different-artifact"));
 
-        var act = () => PluginRepositoryService.VerifyRePulledSignatureOrThrow(
+        var act = () => PluginArtifactRePuller.VerifyRePulledSignatureOrThrow(
             _wasmPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: sig, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
@@ -73,7 +73,7 @@ public sealed class PluginRepositoryServiceRePullSignatureTests : IDisposable
     [Fact]
     public void Require_on_missing_signature_deletes_the_artifact_and_throws()
     {
-        var act = () => PluginRepositoryService.VerifyRePulledSignatureOrThrow(
+        var act = () => PluginArtifactRePuller.VerifyRePulledSignatureOrThrow(
             _wasmPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: null, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
@@ -87,7 +87,7 @@ public sealed class PluginRepositoryServiceRePullSignatureTests : IDisposable
     [Fact]
     public void Require_with_no_key_configured_throws_a_code_that_judges_nothing()
     {
-        var act = () => PluginRepositoryService.VerifyRePulledSignatureOrThrow(
+        var act = () => PluginArtifactRePuller.VerifyRePulledSignatureOrThrow(
             _wasmPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: Sign(WasmBytes), manifestSignedBy: null,
             candidates: [],
@@ -103,7 +103,7 @@ public sealed class PluginRepositoryServiceRePullSignatureTests : IDisposable
     {
         var missing = _wasmPath + ".absent";
 
-        var act = () => PluginRepositoryService.VerifyRePulledSignatureOrThrow(
+        var act = () => PluginArtifactRePuller.VerifyRePulledSignatureOrThrow(
             missing, isWasm: true, manifestJson: Manifest,
             manifestSignature: Sign(WasmBytes), manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
@@ -118,7 +118,7 @@ public sealed class PluginRepositoryServiceRePullSignatureTests : IDisposable
     {
         var sig = Sign(Encoding.UTF8.GetBytes("a-different-artifact"));
 
-        var act = () => PluginRepositoryService.VerifyRePulledSignatureOrThrow(
+        var act = () => PluginArtifactRePuller.VerifyRePulledSignatureOrThrow(
             _wasmPath, isWasm: true, manifestJson: Manifest,
             manifestSignature: sig, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],
@@ -131,7 +131,7 @@ public sealed class PluginRepositoryServiceRePullSignatureTests : IDisposable
     [Fact]
     public void Non_wasm_artifact_is_not_gated_here()
     {
-        var act = () => PluginRepositoryService.VerifyRePulledSignatureOrThrow(
+        var act = () => PluginArtifactRePuller.VerifyRePulledSignatureOrThrow(
             _wasmPath, isWasm: false, manifestJson: Manifest,
             manifestSignature: null, manifestSignedBy: null,
             candidates: [new SigningKeyCandidate(_publicKeyBase64, null)],

@@ -124,7 +124,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         var reasons = ReviewReturns(DeploymentPermitOutcome.Park, DeploymentParkReasonKind.SecurityEscalation);
         var (subscription, release) = SeedAutoUpdate();
 
-        (await Repository().ParkedBeforeStagingAsync(subscription, release, default)).Should().BeTrue();
+        (await Repository().WorkloadUpdates.ParkedBeforeStagingAsync(subscription, release, default)).Should().BeTrue();
 
         await park.Received(1).ParkAsync(PluginTypeId, Version, reasons, Arg.Any<CancellationToken>());
         await audit.Received(1).WriteAsync(
@@ -142,7 +142,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
             .Do(call => rendered.Add(System.Text.Json.Nodes.JsonNode.Parse(
                 Reeve.Infrastructure.Auditing.AuditWriter.Entity(call.Arg<AuditEntry>(), At).MetadataJson!)));
 
-        (await Repository().ParkedBeforeStagingAsync(subscription, release, default)).Should().BeTrue();
+        (await Repository().WorkloadUpdates.ParkedBeforeStagingAsync(subscription, release, default)).Should().BeTrue();
 
         rendered.Should().ContainSingle().Which!["autoUpdate"]!.GetValue<bool>().Should().BeTrue();
         Reeve.Infrastructure.Auditing.AutoUpdateAuditScope.IsActive.Should().BeFalse();
@@ -158,7 +158,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         park.ParkAsync(default!, default!, default!, default).ReturnsForAnyArgs(WorkloadAutoUpdateParkOutcome.AlreadyParked);
         var (subscription, release) = SeedAutoUpdate();
 
-        (await Repository().ParkedBeforeStagingAsync(subscription, release, default)).Should().BeTrue();
+        (await Repository().WorkloadUpdates.ParkedBeforeStagingAsync(subscription, release, default)).Should().BeTrue();
 
         await audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, default);
     }
@@ -169,7 +169,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         ReviewReturns(DeploymentPermitOutcome.AutoApprove);
         var (subscription, release) = SeedAutoUpdate();
 
-        (await Repository().ParkedBeforeStagingAsync(subscription, release, default)).Should().BeFalse();
+        (await Repository().WorkloadUpdates.ParkedBeforeStagingAsync(subscription, release, default)).Should().BeFalse();
 
         await park.DidNotReceiveWithAnyArgs().ParkAsync(default!, default!, default!, default);
     }
@@ -179,7 +179,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     {
         var (subscription, release) = SeedAutoUpdate(withWorkloads: false);
 
-        (await Repository().ParkedBeforeStagingAsync(subscription, release, default)).Should().BeFalse();
+        (await Repository().WorkloadUpdates.ParkedBeforeStagingAsync(subscription, release, default)).Should().BeFalse();
 
         await review.DidNotReceiveWithAnyArgs().ReviewTypeAsync(default!, default, default!, default, default);
     }
@@ -319,7 +319,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     {
         var grant = SeedGrant(profile: [("covered", Service() with { Privileged = true }), ("narrower", Service())]);
 
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("covered", Service()), ("narrower", Service() with { Privileged = true }), ("added", Service())),
             NoAttachmentNames, onlyMissing: false, default);
 
@@ -338,7 +338,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         db.SaveChanges();
         db.ChangeTracker.Clear();
 
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             seeded, Required(("controller", Service() with { Privileged = true })), NoAttachmentNames, onlyMissing: false, default);
 
         db.ChangeTracker.Clear();
@@ -354,7 +354,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     {
         var grant = SeedGrant(profile: [("suspended", Service())]);
 
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("suspended", Service() with { Privileged = true }), ("added", Service())), NoAttachmentNames, onlyMissing: true, default);
 
         var recorded = await StoredProfileAsync();
@@ -367,7 +367,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     {
         var grant = SeedGrant(profile: [("controller", Operator())]);
 
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("controller", Operator())), Names(("controller", ["lan-b"])), onlyMissing: false, default);
 
         (await StoredAttachmentNamesAsync())["controller"].Should().Equal("lan-b");
@@ -377,10 +377,10 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     public async Task An_update_staged_on_the_operator_network_with_no_names_given_keeps_the_recorded_networks()
     {
         var grant = SeedGrant(profile: [("controller", Operator())]);
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("controller", Operator())), Names(("controller", ["lan-a"])), onlyMissing: false, default);
 
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("controller", Operator())), NoAttachmentNames, onlyMissing: false, default);
 
         (await StoredAttachmentNamesAsync())["controller"].Should().Equal(["lan-a"], "the staged spec is still on that network");
@@ -390,10 +390,10 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     public async Task An_update_staged_off_the_operator_network_drops_the_recorded_networks()
     {
         var grant = SeedGrant(profile: [("controller", Operator())]);
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("controller", Operator())), Names(("controller", ["lan-a"])), onlyMissing: false, default);
 
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("controller", Service())), Names(("controller", ["lan-a"])), onlyMissing: false, default);
 
         (await StoredAttachmentNamesAsync()).Should().NotContainKey("controller");
@@ -403,10 +403,10 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     public async Task An_unattended_update_leaves_the_recorded_networks_of_a_recorded_workload_alone()
     {
         var grant = SeedGrant(profile: [("controller", Operator())]);
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("controller", Operator())), Names(("controller", ["lan-a"])), onlyMissing: false, default);
 
-        await Repository().RecordUpdateConsentAsync(
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(
             grant, Required(("controller", Operator())), Names(("controller", ["lan-b"])), onlyMissing: true, default);
 
         (await StoredAttachmentNamesAsync())["controller"].Should().Equal(["lan-a"], "nobody consented to the other network");
@@ -420,7 +420,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         consentStore.GetProfileAsync(SourceId, PluginTypeId, Arg.Any<CancellationToken>())
             .Returns(new ConsentedDeploymentProfile(Required(("controller", Service()))));
 
-        await Repository().RecordUpdateConsentAsync(grant, Required(("controller", Service() with { Privileged = true })), NoAttachmentNames, onlyMissing: true, default);
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(grant, Required(("controller", Service() with { Privileged = true })), NoAttachmentNames, onlyMissing: true, default);
 
         await consentStore.DidNotReceiveWithAnyArgs().WidenProfileAsync(default, default!, default!, default, default);
     }
@@ -431,7 +431,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         var grant = SeedGrant(profile: [("controller", Service())], permitsDeployment: false);
         consentStore = Substitute.For<IDeploymentConsentStore>();
 
-        await Repository().RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
+        await Repository().WorkloadUpdates.RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
 
         consentStore.ReceivedCalls().Should().BeEmpty();
     }
@@ -443,7 +443,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         consentStore = Substitute.For<IDeploymentConsentStore>();
         consentStore.WidenProfileAsync(default, default!, default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("db (test)"));
 
-        var act = () => Repository().RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
+        var act = () => Repository().WorkloadUpdates.RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
 
         await act.Should().NotThrowAsync();
     }
@@ -455,7 +455,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         consentStore = Substitute.For<IDeploymentConsentStore>();
         consentStore.WidenProfileAsync(default, default!, default!, default, default).ThrowsAsyncForAnyArgs(new OperationCanceledException());
 
-        var act = () => Repository().RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
+        var act = () => Repository().WorkloadUpdates.RecordUpdateConsentAsync(grant, Required(("added", Service())), NoAttachmentNames, onlyMissing: false, default);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
@@ -467,7 +467,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         await db.SaveChangesAsync();
         locks.TryAcquireAsync("plugin-update-start:acme.zwave", Arg.Any<CancellationToken>()).Returns((IClusterMutex?)null);
 
-        var act = () => Repository().HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: true, default);
+        var act = () => Repository().InstallLocks.HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: true, default);
 
         var refusal = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         refusal.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason);
@@ -480,7 +480,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         var handle = Substitute.For<IClusterMutex>();
         locks.TryAcquireAsync("plugin-update-start:acme.zwave", Arg.Any<CancellationToken>()).Returns(handle);
 
-        var act = () => Repository().HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: false, default);
+        var act = () => Repository().InstallLocks.HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: false, default);
 
         var refusal = (await act.Should().ThrowAsync<PluginInstallFailedException>()).Which;
         refusal.Reason.Should().Be(PluginInstallFailedException.InstanceDeletedReason);
@@ -496,7 +496,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         var handle = Substitute.For<IClusterMutex>();
         locks.TryAcquireAsync("plugin-update-start:acme.zwave", Arg.Any<CancellationToken>()).Returns(handle);
 
-        var held = await Repository().HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: false, default);
+        var held = await Repository().InstallLocks.HoldUpdateStartAsync(PluginTypeId, instance.Id, isAutoUpdate: false, default);
 
         held.Should().BeSameAs(handle);
         await handle.DidNotReceive().DisposeAsync();
@@ -525,7 +525,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
     }
     """;
 
-    private Task<PluginRepositoryService.JudgedWorkloadUpdate?> JudgeAsync(
+    private Task<JudgedWorkloadUpdate?> JudgeAsync(
         bool isAutoUpdate,
         IReadOnlyDictionary<string, string?>? operatorParameters = null,
         IReadOnlyCollection<string>? adopt = null,
@@ -536,8 +536,8 @@ public sealed class PluginRepositoryServiceWorkloadUpdateJudgementTests : IDispo
         var release = new PluginRepositoryRelease(
             Guid.NewGuid(), SourceId, Version, At, ManifestJson, "registry.example/reeve-plugins/acme.zwave:2.0.0",
             new string('0', 64), isYanked: false, At);
-        return Repository().JudgeWorkloadUpdateAsync(
-            actorId, repo, release, PluginRepositoryService.ParseManifest(ManifestJson), instance, grant ?? SeedGrant(),
+        return Repository().WorkloadUpdates.JudgeWorkloadUpdateAsync(
+            actorId, repo, release, PluginReleaseManifest.ParseManifest(ManifestJson), instance, grant ?? SeedGrant(),
             operatorParameters, adopt, isAutoUpdate, default);
     }
 

@@ -45,7 +45,7 @@ internal static class AutoUpdateHostChange
         if (string.IsNullOrWhiteSpace(manifestJson)) return null;
         try
         {
-            return PluginRepositoryService.ParseManifest(manifestJson, logger).Permissions;
+            return PluginReleaseManifest.ParseManifest(manifestJson, logger).Permissions;
         }
         catch (PluginInstallFailedException)
         {
