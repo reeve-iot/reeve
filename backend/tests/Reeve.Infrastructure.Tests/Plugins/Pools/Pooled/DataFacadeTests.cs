@@ -166,7 +166,7 @@ public sealed class DataFacadeTests
         var probe = rig.NewProbe();
         var instance = rig.NewInstance(("probe", probe.Path), ("facade", "settings.missing"));
         var store = GrantSettings(instance);
-        var stored = JsonDocument.Parse(JsonSerializer.Serialize(Secret)).RootElement.Clone();
+        var stored = JsonElement.Parse(JsonSerializer.Serialize(Secret));
         store.GetValueAsync<JsonElement>("integration", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(stored);
 
         await instance.Plugin.StartAsync(CancellationToken.None);

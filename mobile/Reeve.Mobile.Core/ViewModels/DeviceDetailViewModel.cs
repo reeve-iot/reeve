@@ -539,7 +539,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
         catch (Exception exception)
         {
-            logger.LogInformation(exception, "Reading device {DeviceId} back after a refused command failed", deviceId);
+            LogRefusedCommandRereadFailed(logger, exception, deviceId);
         }
     }
 
@@ -587,7 +587,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
         catch (Exception exception)
         {
-            logger.LogInformation(exception, "Area labels of device {DeviceId} could not be read; the device's own names show", detail.Id);
+            LogAreaLabelsUnreadable(logger, exception, detail.Id);
             return null;
         }
     }
@@ -1037,7 +1037,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
         }
         catch (Exception exception)
         {
-            logger.LogInformation(exception, "Re-reading device {DeviceId} after a climate change failed", deviceId);
+            LogClimateRereadFailed(logger, exception, deviceId);
         }
     }
 
@@ -1223,7 +1223,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotCameraFullScreen), nameof(ShowsSharedHeader))]
     [NotifyPropertyChangedFor(nameof(CameraFullScreenLabel))]
-    private bool isCameraFullScreen;
+    public partial bool IsCameraFullScreen { get; set; }
 
     public bool IsNotCameraFullScreen => !IsCameraFullScreen;
 
@@ -1255,7 +1255,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     public void ExitCameraFullScreen() => IsCameraFullScreen = false;
 
     [ObservableProperty]
-    private double level;
+    public partial double Level { get; set; }
 
     public IReadOnlyList<LevelStop> LevelStops { get; private set; } = LevelStop.For(null);
 
@@ -1390,10 +1390,10 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     }
 
     [ObservableProperty]
-    private bool showConfirm;
+    public partial bool ShowConfirm { get; set; }
 
     [ObservableProperty]
-    private string? pendingConfirmKey;
+    public partial string? PendingConfirmKey { get; set; }
 
     private string? pendingConfirmIdentity;
 
@@ -1437,10 +1437,10 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     public bool HasStatusMessage => !string.IsNullOrWhiteSpace(StatusMessage);
 
     [ObservableProperty]
-    private string pendingConfirmText = string.Empty;
+    public partial string PendingConfirmText { get; set; } = string.Empty;
 
     [ObservableProperty]
-    private string? pendingConfirmSwatch;
+    public partial string? PendingConfirmSwatch { get; set; }
 
     public bool HasPendingConfirmSwatch => PendingConfirmSwatch is not null;
 
@@ -1780,15 +1780,15 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     private TimeSpan MonotonicNow() => timeProvider.GetUtcNow() - confirmAnchorUtc;
 
     [ObservableProperty]
-    private HistorySegment selectedSegment = HistorySegment.Last24Hours;
+    public partial HistorySegment SelectedSegment { get; set; } = HistorySegment.Last24Hours;
 
     [ObservableProperty]
-    private HistoryChartSeries chartSeries = HistoryChartSeries.Empty;
+    public partial HistoryChartSeries ChartSeries { get; set; } = HistoryChartSeries.Empty;
 
     public HistoryChartAxis ChartAxis { get; private set; } = HistoryChartAxis.Empty;
 
     [ObservableProperty]
-    private ChartReadout? chartReadout;
+    public partial ChartReadout? ChartReadout { get; set; }
 
     partial void OnChartSeriesChanged(HistoryChartSeries value)
     {
@@ -1803,13 +1803,13 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
     public void ClearChartScrub() => ChartReadout = null;
 
     [ObservableProperty]
-    private string? chartMetricName;
+    public partial string? ChartMetricName { get; set; }
 
     [ObservableProperty]
-    private HistoryChartSeries humidityChartSeries = HistoryChartSeries.Empty;
+    public partial HistoryChartSeries HumidityChartSeries { get; set; } = HistoryChartSeries.Empty;
 
     [ObservableProperty]
-    private bool hasHumiditySeries;
+    public partial bool HasHumiditySeries { get; set; }
 
     public string? HumidityMetricName { get; private set; }
 
@@ -2011,6 +2011,15 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
 
     [RelayCommand]
     private void MoveToRoom() => MoveToRoomRequested?.Invoke();
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Re-reading device {DeviceId} after a climate change failed")]
+    private static partial void LogClimateRereadFailed(ILogger logger, Exception exception, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reading device {DeviceId} back after a refused command failed")]
+    private static partial void LogRefusedCommandRereadFailed(ILogger logger, Exception exception, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Area labels of device {DeviceId} could not be read; the device's own names show")]
+    private static partial void LogAreaLabelsUnreadable(ILogger logger, Exception exception, Guid deviceId);
 }
 
 public enum DeviceSheetKind

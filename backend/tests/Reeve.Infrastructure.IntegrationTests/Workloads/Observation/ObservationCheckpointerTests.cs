@@ -558,7 +558,7 @@ public sealed class ObservationCheckpointerTests(RedisContainerFixture redis) : 
         var running = session.RunAsync(run.Token);
         await EventuallyAsync(async () => (await Store.ReadCursorAsync(Instance))?.SessionId == A, "the session opened");
         if (handover)
-            await EventuallyAsync(() => Task.FromResult(consumer.Gaps.Any()), "the handover concluded");
+            await EventuallyAsync(() => Task.FromResult(consumer.Gaps.Count > 0), "the handover concluded");
 
         var applied = session.Assign(State("m1"), DateTimeOffset.UnixEpoch);
         session.Completed(applied);

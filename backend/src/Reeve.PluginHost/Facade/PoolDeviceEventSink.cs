@@ -37,7 +37,7 @@ internal sealed class PoolDeviceEventSink(Guid instanceId, HostCalls calls) : ID
             DeviceEventRequest.Create(instanceId, DeviceEventRequest.Occurred, deviceSourceId, @event: @event, rawPayload: rawPayload, observedAtUtc: observedAtUtc),
             cancellationToken);
 
-    private Task SendAsync(DeviceEventRequest request, CancellationToken cancellationToken) =>
+    private Task<PoolEmpty> SendAsync(DeviceEventRequest request, CancellationToken cancellationToken) =>
         calls.OrderedAsync(
             BaselineTargets.DeviceEvent,
             request,

@@ -547,7 +547,7 @@ public sealed class PluginInstallBroadcasterTests
         rig.Blocks.Find(blockTypeId).Should().BeNull();
     }
 
-    private PluginInstallBroadcaster UninstallSweepBroadcaster(
+    private static PluginInstallBroadcaster UninstallSweepBroadcaster(
         InstallRootFixture root,
         TestTombstoneReader state,
         PluginRuntimeRecords records,

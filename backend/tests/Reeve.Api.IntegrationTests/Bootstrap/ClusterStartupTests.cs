@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Diagnostics;
 using AwesomeAssertions;
 using Npgsql;
@@ -5,7 +6,7 @@ using Reeve.Api.IntegrationTests.MultiReplicaTotp;
 
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
-public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifetime
+public sealed partial class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifetime
 {
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(3);
 
@@ -58,7 +59,7 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
             ServingEnvironment("reeve-skip-cli", "00:00:30", maxStartupSeconds: 60, out _),
             "--cluster-skip", "open", "--type", "egress", "--from", "1000000", "--reason", "integration test", "--by", "operator");
         (await open.WaitForExitAsync(ProcessTimeout)).Should().Be(0, open.Log);
-        var opened = System.Text.RegularExpressions.Regex.Match(open.Log, @"Opened (\d+)");
+        var opened = OpenedSkip().Match(open.Log);
         opened.Success.Should().BeTrue(open.Log);
         var id = opened.Groups[1].Value;
 
@@ -320,4 +321,7 @@ public sealed class ClusterStartupTests(ITestOutputHelper output) : IAsyncLifeti
 
     private static ChildHost Start(Dictionary<string, string> environment, params string[] arguments) =>
         ChildHost.Start(environment, arguments);
+
+    [GeneratedRegex(@"Opened (\d+)")]
+    private static partial Regex OpenedSkip();
 }

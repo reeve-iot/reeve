@@ -47,10 +47,7 @@ public sealed class PluginsControllerUninstallConflictTests
         var service = Substitute.For<IPluginManagementService>();
         var outcome = new PluginUninstallResponse("kept", [new PluginUninstallLiveRunResponse(Guid.NewGuid(), Guid.NewGuid(), "Morning", "Running")]);
         service.UninstallTypeAsync(Arg.Any<Guid>(), "acme-agent", Arg.Any<CancellationToken>()).Returns(outcome);
-        var controller = CreateController(service);
-        controller.Request.Headers["Prefer"] = "respond-async, return=representation";
-
-        var result = await controller.UninstallType("acme-agent", CancellationToken.None);
+        var result = await CreateController(service).UninstallType("acme-agent", "respond-async, return=representation", CancellationToken.None);
 
         result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(outcome);
     }
@@ -62,7 +59,7 @@ public sealed class PluginsControllerUninstallConflictTests
         service.UninstallTypeAsync(Arg.Any<Guid>(), "acme-agent", Arg.Any<CancellationToken>())
             .Returns(new PluginUninstallResponse("kept", [new PluginUninstallLiveRunResponse(Guid.NewGuid(), Guid.NewGuid(), "Morning", "Running")]));
 
-        var result = await CreateController(service).UninstallType("acme-agent", CancellationToken.None);
+        var result = await CreateController(service).UninstallType("acme-agent", null, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>("an older frontend parses the success as an empty body");
     }
@@ -85,7 +82,7 @@ public sealed class PluginsControllerUninstallConflictTests
     {
         try
         {
-            var result = await CreateController(service).UninstallType("acme-agent", CancellationToken.None);
+            var result = await CreateController(service).UninstallType("acme-agent", null, CancellationToken.None);
             var objectResult = result.Should().BeOfType<ObjectResult>().Subject;
             return (objectResult.StatusCode ?? 0, objectResult.Value.Should().BeOfType<ProblemDetails>().Subject);
         }

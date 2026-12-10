@@ -82,7 +82,7 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
     public PooledTriggerFactory Factory() =>
         new(Owner, PooledTriggerFactoryTests.Descriptor(TriggerTypeId), Services);
 
-    public Dictionary<string, string> Config(Guid triggerId) => new()
+    public static Dictionary<string, string> Config(Guid triggerId) => new()
     {
         ["__triggerId"] = triggerId.ToString(),
         ["Host"] = "broker.local",

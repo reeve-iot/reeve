@@ -6,7 +6,7 @@ using Reeve.ContractsCodegen.Zod;
 
 namespace ContractsCodegen.Tests;
 
-public sealed class ZodGeneratorTests
+public sealed partial class ZodGeneratorTests
 {
     private const string Area = "fixture";
     private const string AreaPath = "frontend/src/contracts/generated/fixture.ts";
@@ -552,7 +552,7 @@ public sealed class ZodGeneratorTests
     }
 
     private static IEnumerable<string> MemberNames(string block) =>
-        Regex.Matches(block, @"^  (?:get )?([A-Za-z_][A-Za-z0-9_]*)(?:\(\) \{|:)", RegexOptions.Multiline).Select(match => match.Groups[1].Value);
+        MemberNames().Matches(block).Select(match => match.Groups[1].Value);
 
     private static string Member(string block, string name)
     {
@@ -560,4 +560,7 @@ public sealed class ZodGeneratorTests
         match.Success.Should().BeTrue($"member {name} is a plain member of:\n{block}");
         return match.Groups[1].Value;
     }
+
+    [GeneratedRegex(@"^  (?:get )?([A-Za-z_][A-Za-z0-9_]*)(?:\(\) \{|:)", RegexOptions.Multiline)]
+    private static partial Regex MemberNames();
 }

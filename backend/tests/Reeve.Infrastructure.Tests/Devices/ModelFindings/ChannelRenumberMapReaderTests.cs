@@ -22,7 +22,7 @@ public sealed class ChannelRenumberMapReaderTests
         var result = ChannelRenumberMapReader.Read(deltas, Guid.NewGuid(), logger);
 
         result.Should().BeEmpty();
-        logger.ReceivedWithAnyArgs().LogWarning(default!);
+        logger.ReceivedWithAnyArgs().LogWarning("");
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public sealed class ChannelRenumberMapReaderTests
         var result = ChannelRenumberMapReader.Read(deltas, Guid.NewGuid(), logger);
 
         result.Should().BeEmpty();
-        logger.ReceivedWithAnyArgs().LogWarning(default!);
+        logger.ReceivedWithAnyArgs().LogWarning("");
     }
 
     [Fact]

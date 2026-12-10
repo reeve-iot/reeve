@@ -25,7 +25,7 @@ internal static class InstanceContractWireSamples
         {
             ["flag"] = JsonSerializer.SerializeToElement(true),
             ["none"] = JsonSerializer.SerializeToElement<string?>(null),
-            ["nested"] = JsonDocument.Parse("""{"items":[{"name":"a"},1,null]}""").RootElement.Clone(),
+            ["nested"] = JsonElement.Parse("""{"items":[{"name":"a"},1,null]}"""),
         };
 
         Add("populated", new ViewBuildRequest(InstanceId, "status"), json.ViewBuildRequest);

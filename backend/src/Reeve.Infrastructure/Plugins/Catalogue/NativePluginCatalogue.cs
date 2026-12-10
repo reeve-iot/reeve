@@ -467,7 +467,7 @@ internal sealed partial class NativePluginCatalogue(
         return InstalledPluginManifest.WithoutNested(found).Select(path => Path.GetFullPath(Path.GetDirectoryName(path)!));
     }
 
-    private static NativeEntryReading Refuse(InstalledPluginManifest manifest, string code, string problem) =>
+    private static NativeEntryReading.Refused Refuse(InstalledPluginManifest manifest, string code, string problem) =>
         new NativeEntryReading.Refused(new NativePluginRefusal(
             manifest.PluginTypeId, manifest.Version, manifest.DirectoryPath, code, problem));
 

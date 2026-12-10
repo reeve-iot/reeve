@@ -286,7 +286,7 @@ public sealed class PluginsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> UninstallType(string pluginTypeId, CancellationToken cancellationToken)
+    public async Task<IActionResult> UninstallType(string pluginTypeId, [FromHeader(Name = "Prefer")] string? prefer, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -296,7 +296,7 @@ public sealed class PluginsController(
         try
         {
             var outcome = await pluginManagementService.UninstallTypeAsync(userId, pluginTypeId, cancellationToken);
-            return WantsRepresentation() ? Ok(outcome) : NoContent();
+            return WantsRepresentation(prefer) ? Ok(outcome) : NoContent();
         }
         catch (PluginTypeHasInstancesException exception)
         {
@@ -596,8 +596,8 @@ public sealed class PluginsController(
         return Ok(new PluginDiagnosticsIframeAllowlistResponse(ids));
     }
 
-    private bool WantsRepresentation() =>
-        Request.Headers["Prefer"].Any(value => value is not null && value
+    private static bool WantsRepresentation(string? prefer) =>
+        prefer is not null && prefer
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Any(preference => string.Equals(preference, "return=representation", StringComparison.OrdinalIgnoreCase)));
+            .Any(preference => string.Equals(preference, "return=representation", StringComparison.OrdinalIgnoreCase));
 }

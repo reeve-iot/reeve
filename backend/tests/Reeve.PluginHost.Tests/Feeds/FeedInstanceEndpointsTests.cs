@@ -150,9 +150,9 @@ public sealed class FeedInstanceEndpointsTests
         var request = await subscribed.Task.WaitAsync(Guard);
         var properties = new Dictionary<string, JsonElement>
         {
-            ["level"] = JsonDocument.Parse("42").RootElement.Clone(),
-            ["name"] = JsonDocument.Parse("\"lamp\"").RootElement.Clone(),
-            ["nested"] = JsonDocument.Parse("{\"a\":[1,2]}").RootElement.Clone(),
+            ["level"] = JsonElement.Parse("42"),
+            ["name"] = JsonElement.Parse("\"lamp\""),
+            ["nested"] = JsonElement.Parse("{\"a\":[1,2]}"),
         };
         var wire = new TypedSnapshotWire(Guid.NewGuid(), "source-2", "light", true, properties, DateTimeOffset.UnixEpoch.AddHours(3));
 

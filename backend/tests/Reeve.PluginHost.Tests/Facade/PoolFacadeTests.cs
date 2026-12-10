@@ -103,7 +103,7 @@ public sealed class PoolFacadeTests
         await start.WaitAsync(HangGuard);
         await rig.WaitForLogAsync("burst ok");
 
-        var numbers = rig.Recorded<DeviceEventRequest>().Select(@event => JsonDocument.Parse(@event.StateJson!).RootElement.GetProperty("n").GetInt32()).ToList();
+        var numbers = rig.Recorded<DeviceEventRequest>().Select(@event => JsonElement.Parse(@event.StateJson!).GetProperty("n").GetInt32()).ToList();
         numbers.Should().Equal(Enumerable.Range(1, 500));
     }
 

@@ -1,9 +1,10 @@
+using System.Text.RegularExpressions;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Android;
 
 namespace Reeve.Mobile.UiTests;
 
-public sealed class AppiumFixture : IDisposable
+public sealed partial class AppiumFixture : IDisposable
 {
     public AndroidDriver Driver { get; }
 
@@ -101,8 +102,7 @@ public sealed class AppiumFixture : IDisposable
 
     private static IEnumerable<string> VisibleAccessibilityIds(AndroidDriver driver)
     {
-        var matches = System.Text.RegularExpressions.Regex.Matches(
-            driver.PageSource, "(?:content-desc|resource-id|text)=\"([^\"]+)\"");
+        var matches = AccessibilityAttribute().Matches(driver.PageSource);
         return matches.Select(match => match.Groups[1].Value).Distinct().Take(40);
     }
 
@@ -121,8 +121,8 @@ public sealed class AppiumFixture : IDisposable
     private static void GrantRuntimePermissions()
     {
         var dump = AdbOutput($"shell dumpsys package {DeviceRequirements.PackageName}");
-        var permissions = System.Text.RegularExpressions.Regex
-            .Matches(dump, @"(android\.permission\.[A-Z_]+): granted=")
+        var permissions = GrantedPermission()
+            .Matches(dump)
             .Select(match => match.Groups[1].Value)
             .Distinct();
 
@@ -202,4 +202,10 @@ public sealed class AppiumFixture : IDisposable
 
         Driver.Dispose();
     }
+
+    [GeneratedRegex("(?:content-desc|resource-id|text)=\"([^\"]+)\"")]
+    private static partial Regex AccessibilityAttribute();
+
+    [GeneratedRegex(@"(android\.permission\.[A-Z_]+): granted=")]
+    private static partial Regex GrantedPermission();
 }

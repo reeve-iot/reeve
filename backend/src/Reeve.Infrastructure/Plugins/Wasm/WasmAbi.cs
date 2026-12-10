@@ -90,14 +90,14 @@ internal static class WasmAbi
     }
 
     public static void RunSync(Func<Task> work) => work().ConfigureAwait(false).GetAwaiter().GetResult();
-
-    private sealed record EnvelopeOut(
-        bool Ok,
-        object? Value,
-        string? Error,
-        string? Code,
-        string? Message);
 }
+
+file sealed record EnvelopeOut(
+    bool Ok,
+    object? Value,
+    string? Error,
+    string? Code,
+    string? Message);
 
 internal sealed class WasmHostCallEndedException(bool guestCallEnded, Exception inner)
     : Exception(guestCallEnded ? "The plugin call ended before the host call finished." : "The host call did not finish within its deadline.", inner)

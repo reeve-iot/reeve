@@ -43,7 +43,7 @@ internal sealed class DistinctValueFactory
         if (type == typeof(long)) return (long)++_next;
         if (type == typeof(double)) return ++_next + 0.5;
         if (type == typeof(DateTimeOffset)) return new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddMinutes(++_next);
-        if (type == typeof(JsonElement)) return JsonDocument.Parse($"{{\"v\":{++_next}}}").RootElement.Clone();
+        if (type == typeof(JsonElement)) return JsonElement.Parse($"{{\"v\":{++_next}}}");
         if (type.IsEnum)
         {
             var values = Enum.GetValues(type).Cast<object>().ToArray();

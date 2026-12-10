@@ -61,7 +61,7 @@ public sealed class WorkflowInputSignatureChange
 
     private static bool SameType(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsSupplied(IReadOnlyDictionary<string, JsonElement> values, string name) =>
+    private static bool IsSupplied(Dictionary<string, JsonElement> values, string name) =>
         values.TryGetValue(name, out var value) && !IsBlank(value);
 
     private static bool IsBlank(JsonElement value) => value.ValueKind switch
@@ -71,7 +71,7 @@ public sealed class WorkflowInputSignatureChange
         _ => false,
     };
 
-    private static bool IsMissing(string type, IReadOnlyDictionary<string, JsonElement> values, string name)
+    private static bool IsMissing(string type, Dictionary<string, JsonElement> values, string name)
     {
         if (type.Equals("boolean", StringComparison.OrdinalIgnoreCase))
             return false;

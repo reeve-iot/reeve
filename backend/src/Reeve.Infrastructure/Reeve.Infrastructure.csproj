@@ -74,6 +74,11 @@
     <Folder Include="Migrations\" />
   </ItemGroup>
 
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>$(ReeveTargetFramework)</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

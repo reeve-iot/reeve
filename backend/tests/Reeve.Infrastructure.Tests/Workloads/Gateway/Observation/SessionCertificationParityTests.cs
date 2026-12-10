@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -16,7 +17,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Gateway.Observation;
 
-public sealed class SessionCertificationParityTests
+public sealed partial class SessionCertificationParityTests
 {
     private const string FromVersion = "1.0.0";
     private const string ToVersion = "1.1.0";
@@ -251,7 +252,7 @@ public sealed class SessionCertificationParityTests
             return "Pending - clock=paused | rollout evidence unavailable — clock paused";
         }
 
-        var verdict = System.Text.RegularExpressions.Regex.Match(golden, @"^Candidate (\S+) stale=(True|False) \| (.*)$");
+        var verdict = CandidateVerdict().Match(golden);
         verdict.Success.Should().BeTrue(golden);
         var (code, stale, detail) = (verdict.Groups[1].Value, verdict.Groups[2].Value, verdict.Groups[3].Value);
         if (code != "-")
@@ -320,7 +321,7 @@ public sealed class SessionCertificationParityTests
             : evidence.Evidence.ToString();
 
     private static string? HashFree(string? detail)
-        => detail is null ? null : System.Text.RegularExpressions.Regex.Replace(detail, "applied '[^']*'", "applied '<hash>'");
+        => detail is null ? null : AppliedHash().Replace(detail, "applied '<hash>'");
 
     private static string Range(string version, string minSupported)
         => $$"""{"version":"{{version}}","minSupported":"{{minSupported}}"}""";
@@ -472,4 +473,10 @@ public sealed class SessionCertificationParityTests
         ["UnreadablePrevious, schema equal, protocol both, session absent"] = "NoCandidate",
         ["UnreadablePrevious, schema equal, protocol both, session store fault"] = "Unavailable",
     };
+
+    [GeneratedRegex(@"^Candidate (\S+) stale=(True|False) \| (.*)$")]
+    private static partial Regex CandidateVerdict();
+
+    [GeneratedRegex("applied '[^']*'")]
+    private static partial Regex AppliedHash();
 }

@@ -120,7 +120,7 @@ public sealed class PooledScopeHostCallTests
         var secondHost = PoolHostFakes.Create();
         GrantSettings(secondHost.Host, store);
         var first = await rig.OpenAsync(rig.RequestFor(firstHost.Host, subjectId: subjectId));
-        await rig.CloseAsync(first);
+        await ScopeRig.CloseAsync(first);
         var second = await rig.OpenAsync(rig.RequestFor(secondHost.Host, subjectId: subjectId));
         await SaveSettingAsync(rig, second.BindingId, subjectId, "second");
 
@@ -153,7 +153,7 @@ public sealed class PooledScopeHostCallTests
         await rig.LoseReplicaAsync();
         await counted.Disposed.WaitAsync(HangGuard);
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
-        await rig.CloseAsync(scope);
+        await ScopeRig.CloseAsync(scope);
 
         counted.DisposeCalls.Should().Be(1);
         rig.Handles.Count<object>(binding).Should().Be(0);

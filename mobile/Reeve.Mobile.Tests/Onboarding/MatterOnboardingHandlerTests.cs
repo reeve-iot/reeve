@@ -1078,13 +1078,13 @@ public class MatterOnboardingHandlerTests
         var completesSeenInsideTheRelay = 0;
         var relays = 0;
         string? holdDuringTheSweep = null;
-        _apiClient.CompleteHandler = async (_, _) =>
+        _apiClient.CompleteHandler = async (_, cancellationToken) =>
         {
             if (relays++ == 0)
             {
                 await handler.ResumePendingAsync(CancellationToken.None);
                 completesSeenInsideTheRelay = _apiClient.CompleteCallCount;
-                holdDuringTheSweep = await _secureStorage.GetAsync(HoldKey);
+                holdDuringTheSweep = await _secureStorage.GetAsync(HoldKey, cancellationToken);
             }
 
             return Session("sess-race", DeviceOnboardingSessionState.Commissioning);
@@ -1118,10 +1118,10 @@ public class MatterOnboardingHandlerTests
 
         var sweepsInsideTheCloseOut = 0;
         string? holdDuringTheCloseOut = "unset";
-        _apiClient.CancelHandler = async (sessionId, _) =>
+        _apiClient.CancelHandler = async (sessionId, cancellationToken) =>
         {
             sweepsInsideTheCloseOut++;
-            holdDuringTheCloseOut = await _secureStorage.GetAsync(HoldKey);
+            holdDuringTheCloseOut = await _secureStorage.GetAsync(HoldKey, cancellationToken);
             await handler.ResumePendingAsync(CancellationToken.None);
             return Session(sessionId, DeviceOnboardingSessionState.Cancelled);
         };
