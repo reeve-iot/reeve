@@ -745,8 +745,8 @@ request that assigns such a type to the pool is refused with the same code befor
 under `Managed:Pools` is written without that request, and its starts fail with the code until the section is set and
 the backend restarts), and this holds for a pool placed in the backend's own network namespace too, which needs the
 section with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the network listener is not started and the
-default pool's listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it runs no
-pool that connects from outside. A password is valid on the listener of its own pool only. The network listener has no
+loopback listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it runs no pool
+that connects from outside. A password is valid on the listener of its own pool only. The network listener has no
 authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only.
 The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
 answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. See the

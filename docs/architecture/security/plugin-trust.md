@@ -7,23 +7,22 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 
 | | Native lane | Sandboxed (WASM) lane |
 |---|---|---|
-| What runs | A .NET assembly in a pool process: the default pool, a child of the backend in its container, or a pool the operator runs in a container of its own | A WebAssembly guest behind a host-function ABI |
-| Isolation | **None.** The default pool process shares the backend's operating-system user, container and network; a pool that connects from outside has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment | Real. A memory cap and a per-call time limit on every module |
+| What runs | A .NET assembly in a pool process: the default pool, a child of the backend in its container unless `Plugins:Pools:Default:Launch` is `None`, or a pool the operator runs in a container of its own | A WebAssembly guest behind a host-function ABI |
+| Isolation | **None.** A pool process the backend launches shares the backend's operating-system user, container and network; a pool that connects from outside, the default pool with `None` included, has the user, files and network its operator gives its container, none of which the backend decides (the image's default user is `app`); load contexts are for reload, not containment | Real. A memory cap and a per-call time limit on every module |
 | Capabilities | Declared permissions are consent and an audit trail | Each capability is a host function callable only when granted |
-| Reach | What the pool process's operating-system user can read or connect to (for the default pool, the backend's container; for a pool that connects from outside, what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the network listener configured for such pools), and every binding of the pool by name | Only what was granted |
+| Reach | What the pool process's operating-system user can read or connect to (for a pool the backend launches, the backend's container; for a pool that connects from outside, what its operator gave its container, which in the backend's pod or network namespace includes the backend's loopback, and its vended client reaches the proxy only through the network listener configured for such pools), and every binding of the pool by name | Only what was granted |
 | Use for | Code from a publisher you would trust to run any program on your server | Community code |
 | Status | Stable | [Experimental](../plugins.md#the-wasm-lane-is-experimental): unproven in use, and a release may change or remove it |
 
-`Reeve.Application`, `Reeve.Infrastructure` and `Reeve.Domain` are deliberately absent from the
-shared-assembly list, so a native plugin cannot bind their types through the normal assembly resolution. Plugins
-are also never handed a raw cache connection, HTTP client factory, data-protection provider or service
-provider, and the facades they do get are built from their grant. For a native plugin all of that narrows
-accidental coupling and closes the obvious paths. **It is not a security boundary**: the pool process holds none of the
-backend's objects, but the default pool process runs as the backend's operating-system user with the backend's network,
-and a pool that connects from outside with the user and network its operator gives its container, and code that wants
-more than its facades give it can reach it by files, sockets and the host calls of every binding in its pool. The
-facades are a real boundary only for the WASM lane.
-Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants internal access to the
+`Reeve.Application`, `Reeve.Infrastructure` and `Reeve.Domain` are deliberately absent from the shared-assembly list, so
+a native plugin cannot bind their types through the normal assembly resolution. Plugins are also never handed a raw
+cache connection, HTTP client factory, data-protection provider or service provider, and the facades they do get are
+built from their grant. For a native plugin all of that narrows accidental coupling and closes the obvious paths. **It
+is not a security boundary**: the pool process holds none of the backend's objects, but a pool process the backend
+launches runs as the backend's operating-system user with the backend's network, and a pool that connects from outside
+with the user and network its operator gives its container, and code that wants more than its facades give it can reach
+it by files, sockets and the host calls of every binding in its pool. The facades are a real boundary only for the WASM
+lane. Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants internal access to the
 host's assembly names, which any plugin assembly can take.
 
 Native plugins are not isolated from each other either.
@@ -59,7 +58,7 @@ that was admitted:
 
 | What the pool names | Bound | Held in |
 |---|---|---|
-| Its build, pool id and replica id in the hello | The build is compared ordinally; for a pool that connects from outside the pool id must be the route's, the replica id must not be published now, and the pool presents its token; the default pool's hello must name `default` and the replica id the backend launched, else `replica_unexpected` | `PoolHandshake`, `DefaultPoolSupervisor`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
+| Its build, pool id and replica id in the hello | The build is compared ordinally; for a pool that connects from outside, the default pool with `None` included, the pool id must be the route's, the replica id must not be published now, and the pool presents its token; the hello of a pool the backend launches must name `default` and the replica id the backend launched, else `replica_unexpected` | `PoolHandshake`, `DefaultPoolSupervisor`, `ExternalPoolSessions`, `PoolGatewayEndpoint` |
 | The binding and the subject of a `host.*` call | The binding must be one of the calling replica's, as a `Guid` in `N` format, and its subject the request's, else `instance_unknown`; a binding of the wrong kind is `facade_not_granted`. The pool holds every binding of its process, so a plugin can name any of them | `HostEndpoints` |
 | The text of a log entry and its event name | Cut at 4096 and 256 characters; the level must be a defined one | `BaselineHostEndpoints`, `LogWireLimits` |
 | A reported certificate rejection | A host of at most 255 characters that reads as a host, a certificate text of 1024, a thumbprint of 128, at most 16 chain statuses of 64 | `EgressHostEndpoints`, `TlsReportLimits` |
@@ -230,9 +229,9 @@ open it can create a container that is privileged, runs in the host's PID and ne
 bind-mounts the host's root filesystem. That is root on the host, not a narrower Docker permission.
 
 **Who holds it.** Everything that runs in the backend process or in the pool process it launches, its child: the host
-itself, every native plugin of the default pool (see [the two lanes](#the-two-lanes)) and every workflow script. A
-pool that connects from outside runs in a container of its own and holds the socket only where the operator mounted
-it. A native plugin needs no permission to reach the socket; it opens the same file the provider does. A
+itself, every native plugin of a pool it launches (see [the two lanes](#the-two-lanes)) and every workflow script. A
+pool that connects from outside runs in a container of its own and holds the socket only where the operator mounted it.
+A native plugin needs no permission to reach the socket; it opens the same file the provider does. A
 remote-code-execution bug in the backend, or in any library it loads, is root on the host too.
 
 **A read-only mount restricts nothing.** `:ro` on the socket's bind mount stops the container from replacing
