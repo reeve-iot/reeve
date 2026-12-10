@@ -596,10 +596,10 @@ public sealed partial class MatterBridgeIntegrationService(
         var liveFabrics = integrationHost.LastFabricList;
         var commissioning = ToCommissioningResponse(
             liveCommissioning ?? await LoadCachedProjectionAsync<MatterBridgeCommissioningState>(
-                MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey, cancellationToken));
+                MatterBridgeWellKnownIds.CommissioningProjectionKey, cancellationToken));
         var fabrics = ToFabricResponses(
             liveFabrics ?? await LoadCachedProjectionAsync<MatterBridgeFabricList>(
-                MatterBridgeIntegrationHost.RunningLink.FabricListProjectionKey, cancellationToken));
+                MatterBridgeWellKnownIds.FabricListProjectionKey, cancellationToken));
 
         var healthStatus = status?.HealthStatus ?? IntegrationHealthStatus.NotConfigured;
         var identityIsExplicit = options.BridgeIdentityId is not null;

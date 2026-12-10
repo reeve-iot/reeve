@@ -1948,9 +1948,9 @@ public sealed partial class MatterBridgeIntegrationHostTests
             new MatterBridgeFabricList([new MatterBridgeFabricDescriptor(1, 2, "node", "Renamed")]));
 
         await settings.Received(1).SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey,
-            MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey, state, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            MatterBridgeWellKnownIds.CommissioningProjectionKey, state, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         await settings.Received(2).SaveValueAsync(MatterBridgeWellKnownIds.SettingsKey,
-            MatterBridgeIntegrationHost.RunningLink.FabricListProjectionKey, Arg.Any<MatterBridgeFabricList>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            MatterBridgeWellKnownIds.FabricListProjectionKey, Arg.Any<MatterBridgeFabricList>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1960,7 +1960,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         var attempts = 0;
         settings.SaveValueAsync(
                 MatterBridgeWellKnownIds.SettingsKey,
-                MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey,
+                MatterBridgeWellKnownIds.CommissioningProjectionKey,
                 Arg.Any<MatterBridgeCommissioningState>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(_ => ++attempts == 1 ? Task.FromException(new InvalidOperationException("temporary")) : Task.CompletedTask);
         var link = BuildLink(Substitute.For<IDeviceReadAccess>(), Substitute.For<IDeviceControlAccess>(),

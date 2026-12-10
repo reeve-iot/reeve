@@ -1402,7 +1402,7 @@ public sealed class MatterBridgeCrossReplicaTests
         public Task SeedStaleProjectionAsync(MatterBridgeCommissioningState stale) =>
             serviceStore.SaveValueAsync(
                 MatterBridgeWellKnownIds.SettingsKey,
-                MatterBridgeIntegrationHost.RunningLink.CommissioningProjectionKey,
+                MatterBridgeWellKnownIds.CommissioningProjectionKey,
                 stale,
                 DateTimeOffset.UtcNow.AddMinutes(-20),
                 CancellationToken.None);
