@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -15,6 +16,9 @@ using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Cluster;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
+using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
+using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -191,6 +195,28 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
+    public async Task An_update_that_keeps_the_entry_bytes_serves_a_scope_opened_after_it_from_the_new_build()
+    {
+        assignments.Assign(LazyTypeId, External);
+        var process = await container.StartExternalPoolAsync(External);
+        await container.ExternalReplicaAsync(External);
+        var before = InstallLazyFixture();
+        var after = InstallLazyFixture(UpdatedLazyVersion, PoolFixtureAssemblies.PathOf(LazyFixture), DateTimeOffset.UtcNow.AddMinutes(5));
+        File.Delete(Path.Combine(after, "Newtonsoft.Json.dll"));
+        var scopeBefore = await OpenLazyScopeAsync(Path.Combine(before, LazyFixture + ".dll"));
+        await ActivateLazySubscriberAsync(scopeBefore);
+        var scopeAfter = await OpenLazyScopeAsync(Path.Combine(after, LazyFixture + ".dll"));
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => ActivateLazySubscriberAsync(scopeAfter));
+
+        failure.Code.Should().Be(PluginCallCodes.FactoryFailed);
+        failure.Message.Should().Contain("LazyDependencyAlertSubscriber").And.Contain("Newtonsoft.Json");
+        BuildsIn(process.FilesDirectory).Should().HaveCount(2, "the pool fetched the updated build beside the first");
+        scopeBefore.Ended.IsCancellationRequested.Should().BeFalse();
+        scopeAfter.Ended.IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_file_changed_in_the_pools_directory_is_refused_at_the_next_start()
     {
         assignments.Assign(LazyTypeId, External);
@@ -225,13 +251,14 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var unpublished = container.Logs.WhenLoggedAsync((_, message) =>
             message.Contains($"Pool {External} replica {firstReplica.ReplicaId.Value}", StringComparison.Ordinal)
             && message.Contains("is not connected", StringComparison.Ordinal));
+        var graceTimer = graceClock.ExpectGraceTimer();
         using (var child = System.Diagnostics.Process.GetProcessById(first.ProcessId))
         {
             child.Kill();
         }
 
         await unpublished.WaitAsync(HangGuard);
-        await graceClock.GraceStarted.WaitAsync(HangGuard);
+        await graceTimer.WaitAsync(HangGuard);
         graceClock.PassGrace();
         var second = await container.StartExternalPoolAsync(External, filesBase);
         var secondReplica = await container.ExternalReplicaAsync(External);
@@ -347,6 +374,32 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         (await process.ExitCodeAsync()).Should().Be(0);
     }
 
+    [Fact]
+    public async Task A_rotated_token_ends_the_pool_process_with_exit_code_0_and_a_line_that_names_the_rotation_and_no_Error()
+    {
+        await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>()).StartAsync(CancellationToken.None);
+        var process = await container.StartExternalPoolAsync(External);
+        var external = await container.ExternalReplicaAsync(External);
+
+        var graceTimer = graceClock.ExpectGraceTimer();
+        var closed = await container.ExternalSessions.CloseAsync(External, "its token was rotated").WaitAsync(HangGuard);
+        var exitCode = await process.ExitCodeAsync();
+
+        container.HoldsNoExternalToken(process.ErrorText).Should().BeTrue("the pool writes no token");
+        await graceTimer.WaitAsync(HangGuard);
+        graceClock.PassGrace();
+        await container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"Pool {External} was ", StringComparison.Ordinal)).WaitAsync(HangGuard);
+        closed.Should().BeTrue();
+        exitCode.Should().Be(0);
+        process.ErrorText.Should().Contain($"The backend asked the pool {External} to shut down: its token was rotated. The pool ends with exit code 0.");
+        process.ErrorText.Should().NotContain("fail:").And.NotContain("crit:").And.NotContain("The session ended with");
+        var walk = container.Logs.Categorized.Single(entry => entry.Category == typeof(PoolLossRecovery).FullName && entry.Message.StartsWith($"Pool {External} was ", StringComparison.Ordinal));
+        walk.Level.Should().Be(LogLevel.Information);
+        walk.Message.Should().Be($"Pool {External} was closed (its token was rotated); restarting its 0 plugin instances.");
+        container.Logs.Categorized.Should().NotContain(entry => entry.Category == typeof(PoolLossRecovery).FullName && entry.Level >= LogLevel.Warning);
+        container.ExternalSessions.TryTakeCloseReason(external.ReplicaId, out _).Should().BeFalse("the walk took the reason");
+    }
+
     private string InstallLazyFixture() =>
         InstallLazyFixture(LazyVersion, PoolFixtureAssemblies.PathOf(LazyFixture), DateTimeOffset.UtcNow);
 
@@ -409,9 +462,17 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     private sealed class GraceClock : TimeProvider
     {
         private readonly FakeTimeProvider grace = new();
-        private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly object gate = new();
+        private TaskCompletionSource? expected;
 
-        public Task GraceStarted => started.Task;
+        public Task ExpectGraceTimer()
+        {
+            lock (gate)
+            {
+                expected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                return expected.Task;
+            }
+        }
 
         public void PassGrace() => grace.Advance(ExternalPoolSessions.Grace);
 
@@ -423,13 +484,23 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            if (dueTime != ExternalPoolSessions.Grace)
+            TaskCompletionSource? signal = null;
+            lock (gate)
+            {
+                if (dueTime == ExternalPoolSessions.Grace && expected is not null)
+                {
+                    signal = expected;
+                    expected = null;
+                }
+            }
+
+            if (signal is null)
             {
                 return System.CreateTimer(callback, state, dueTime, period);
             }
 
             var timer = grace.CreateTimer(callback, state, dueTime, period);
-            started.TrySetResult();
+            signal.TrySetResult();
             return timer;
         }
     }
@@ -462,7 +533,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         return new PluginHealthView(
             manager, new ReplicaIdentity("replica-A"), coordination, Substitute.For<IReplicaRosterReader>(), workloads,
             Substitute.For<IAdapterSessionPresence>(), Substitute.For<IWorkloadPresenceStore>(), TimeProvider.System,
-            container.PoolDirectory, assignments, PooledRegistry(), NullLogger<PluginHealthView>.Instance);
+            new PoolAbsenceRule(PooledRegistry(), assignments, container.PoolDirectory, TimeProvider.System), NullLogger<PluginHealthView>.Instance);
     }
 
     private PluginRegistry PooledRegistry()
@@ -480,6 +551,25 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var probe = new ProbeFile();
         probes.Add(probe);
         return probe;
+    }
+
+    private Task ActivateLazySubscriberAsync(PooledScope scope) =>
+        scope.CallAsync(
+            AlertTargets.Activate,
+            new AlertActivateRequest("PluginWithLazyDependency.LazyDependencyAlertSubscriber"),
+            PoolPluginJson.Default.AlertActivateRequest,
+            PoolProtocolJson.Default.PoolEmpty,
+            PoolDeadlines.Call,
+            CancellationToken.None).WaitAsync(HangGuard);
+
+    private async Task<PooledScope> OpenLazyScopeAsync(string assemblyPath)
+    {
+        var declared = PluginDeclarations.Of(new PluginTypeDescriber().Describe(PoolFixtureAssemblies.PathOf(LazyFixture), LazyTypeId));
+        var scope = await container.Services.GetRequiredService<IPooledScopes>().OpenAsync(
+            PooledFactories.ScopeRequest(LazyTypeId, assemblyPath, Guid.NewGuid(), PoolHostFakes.Create().Host, declaration: declared),
+            CancellationToken.None).WaitAsync(HangGuard);
+        opened.Add(scope);
+        return scope;
     }
 
     private async Task<PooledScope> OpenScopeAsync()

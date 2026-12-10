@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -80,6 +81,44 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
         startup.OverdueStarts().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task The_boot_pass_logs_no_Error_for_an_instance_that_waits_for_a_pool_that_connects_from_outside()
+    {
+        InstallPoolFixture();
+        rig.Assignments.Assign(AbsentPoolType, AbsentPool);
+        manager = NewManager(pooledTypes: PooledFactories.TypesOver(
+            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));
+        var startup = new PluginStartupState();
+        var logger = new RecordingLogger<PluginHostedService>();
+        service = BootService(startup, logger);
+
+        await service.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await startup.WaitSettledAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        logger.Entries.Should().Contain(entry => entry.Level == LogLevel.Debug && entry.Message.Contains("during startup", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_boot_pass_keeps_its_Error_for_the_default_pool()
+    {
+        InstallPoolFixture();
+        manager = NewManager(pooledTypes: PooledFactories.TypesOver(
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+            options: new PluginsOptions { PluginsDirectory = _root }));
+        var startup = new PluginStartupState();
+        var logger = new RecordingLogger<PluginHostedService>();
+        service = BootService(startup, logger);
+
+        await service.StartAsync(CancellationToken.None).WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp, 1);
+        rig.Time.Advance(PooledPlugin.PoolComesUp);
+        await startup.WaitSettledAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error && entry.Message.Contains("during startup", StringComparison.Ordinal));
+    }
+
     private void InstallBareTypeWith(IReadOnlyCollection<Guid> instanceIds)
     {
         const string version = "1.1.0";
@@ -101,7 +140,7 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
         db.SaveChanges();
     }
 
-    private PluginHostedService BootService(PluginStartupState startup)
+    private PluginHostedService BootService(PluginStartupState startup, ILogger<PluginHostedService>? logger = null)
     {
         var scopes = EmptyInstallRecords.Scopes();
         var options = Options.Create(new PluginsOptions { PluginsDirectory = _root });
@@ -113,6 +152,6 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
             new PluginOrphanArtifactBootReporter(
                 new Reeve.Tests.Shared.Fakes.FakePluginInstallationRecords(), options, NullLogger<PluginOrphanArtifactBootReporter>.Instance),
             scopes, CreateInstanceRowStore(InstallRecordScopes()), new SafeModeState(false, null), startup, new FakePhase(ReplicaPhase.Serving),
-            rig.Time, NullLogger<PluginHostedService>.Instance);
+            rig.Time, logger ?? NullLogger<PluginHostedService>.Instance);
     }
 }

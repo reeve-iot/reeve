@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -169,7 +170,7 @@ public sealed class PooledEgressStartTests
         manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<CallResult>(new CallResult.Failed("restart is not part of this test", null)));
         var observed = new ObservedReplicas(rig.Publications);
-        using var recovery = new PoolLossRecovery(observed, rig.Bindings, manager, NullLogger<PoolLossRecovery>.Instance);
+        using var recovery = new PoolLossRecovery(observed, rig.Bindings, manager, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         try
         {
@@ -261,7 +262,7 @@ public sealed class PooledEgressStartTests
     {
         await using var parts = await PooledEgressParts.StartAsync();
         var timeout = days < 0 ? TimeSpan.FromMilliseconds(-5) : TimeSpan.FromDays(days);
-        var access = new PoolEgressAccess(parts.Grants, parts.Proxy, Options.Create(new SsrfGuardOptions { ConnectTimeout = timeout }));
+        var access = new PoolEgressAccess(parts.Grants, parts.Proxy, Options.Create(new SsrfGuardOptions { ConnectTimeout = timeout }), Substitute.For<IPluginGrantStore>(), PooledEgressParts.EmptyScopes());
         var instanceId = Guid.NewGuid();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));

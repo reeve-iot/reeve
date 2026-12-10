@@ -61,18 +61,32 @@ A feature is managed when its `Managed:<Feature>` section is present at start, e
 - The current user's `managedFeatures` and the system status list the managed features and the last configuration error.
 
 Whether a feature is managed is fixed at start. A section that appears later does not manage the feature, and a
-section that disappears is an invalid change (see below).
+section that disappears is an invalid change for a feature read live and a change that waits for a restart for a
+feature read at start only, which is `Managed:Pools` (see below).
 
 ### Errors and pending changes
 
 | Situation | What happens |
 |---|---|
 | A managed section is invalid at start | The host stops with exit code 78 and one log line naming the setting and the reason. This does not count toward safe mode |
-| A section is invalid after start (bad value, section removed, half-written file) | The replica keeps the last valid configuration, never falls back to the database, and raises the `configuration.invalid` alert for the feature |
+| A section read live is invalid after start (bad value, section removed, half-written file) | The replica keeps the last valid configuration, never falls back to the database, and raises the `configuration.invalid` alert for the feature |
 | One entry of a change is invalid | The whole change is refused. Nothing of it applies. The alert clears when the section is valid again |
 | A file cannot be parsed | One `configuration.invalid` alert under the feature name `files` names the file |
-| A section appears after start for a feature this build manages, or `Managed:Capabilities` changes | The replica logs a warning and raises `configuration.pending` ("declared, applies at the next restart"). It clears when the replica restarts or the directory again matches what the replica read at start |
+| A section appears after start for a feature this build manages, `Managed:Capabilities` changes, or `Managed:Pools` changes or is removed | The replica logs a warning and raises `configuration.pending` ("declared, applies at the next restart"). It clears when the replica restarts or the directory again matches what the replica read at start |
 | A key the section does not define (a misspelled `Entries`, for example) | Refused like an invalid value, and the reason names the key |
+
+### Features read at start only
+
+`Managed:Pools` is read once, when the host starts, and applied to the database then. A change to it, a bad value
+included, and its removal are not read while the backend runs: the replica raises `configuration.pending` and the change
+applies at the next restart. They never raise `configuration.invalid`.
+
+A restart without the section leaves the tables as the last declaration wrote them: the feature is not managed then, the
+panel and the API write the tables again, and the pools and their assignments stay.
+
+A token problem that comes from the shared secret handling (a token declared in more than one source, a `Token_FILE` or
+`Token_REF` read at start that changed) names its entry as `Pools:Pools:<id>:Token`, by the pool id. Every other problem
+of the section names the entry by its index, as `Pools:<n>:…`.
 
 A section that needs the database to be judged, such as the object storage list, is checked once the database is readable.
 Both alerts appear as a Warning or Error in the Cluster box of the system status. See [alerts](../reference/alerts.md).

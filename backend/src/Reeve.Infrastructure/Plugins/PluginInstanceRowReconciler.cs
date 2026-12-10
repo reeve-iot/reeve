@@ -20,9 +20,15 @@ internal readonly record struct RunningInstanceRevision(Guid InstanceId, long Re
 
 public readonly record struct PluginInstanceRow(string PluginTypeId, bool IsEnabled, long ConfigRevision);
 
+public sealed record StandingPluginFault(Guid InstanceId, string PluginTypeId, string Message, string? AwayPoolId);
+
+internal readonly record struct StandingFault(string PluginTypeId, string ErrorMessage, string? AwayPoolId = null);
+
 public interface IPluginFaultSnapshot
 {
     IReadOnlyList<Reeve.Application.ReplicaStatus.FaultedPluginStatus> Faulted();
+
+    IReadOnlyList<StandingPluginFault> StandingFaults();
 
     IReadOnlyList<Reeve.Application.ReplicaStatus.SecretWaitStatus> WaitingForSecret();
 

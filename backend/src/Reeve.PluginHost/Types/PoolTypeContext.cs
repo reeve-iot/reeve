@@ -8,7 +8,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.PluginHost.Types;
 
-internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, Assembly assembly, PluginLoadContext loadContext, IPoolTypeClaims claims)
+internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256, string? filesDigest, string assemblyPath, Assembly assembly, PluginLoadContext loadContext, IPoolTypeClaims claims)
 {
     private static readonly object FactoryKey = new();
     private static readonly object TypesKey = new();
@@ -19,6 +19,11 @@ internal sealed class PoolTypeContext(string pluginTypeId, string assemblySha256
     public string PluginTypeId => pluginTypeId;
 
     public string AssemblySha256 => assemblySha256;
+
+    public bool ServesBuildOf(ScopeGrant grant) =>
+        string.Equals(assemblySha256, grant.AssemblySha256, StringComparison.Ordinal)
+        && string.Equals(filesDigest, grant.FilesDigest, StringComparison.Ordinal)
+        && (filesDigest is not null || string.Equals(Path.GetFullPath(assemblyPath), Path.GetFullPath(grant.AssemblyPath), StringComparison.Ordinal));
 
     internal int Claims { get; set; }
 

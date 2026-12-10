@@ -359,35 +359,165 @@ public sealed class PoolTypeHostTests
         (await Guarded.For(rig.ProbeAsync(second), "the second probe to answer")).Count.Should().Be(2);
     }
 
+    private static (string Path, byte[] Content)[] FixtureFiles()
+    {
+        var root = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginForPool"))!;
+        return Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Select(file => (Path: Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'), Content: File.ReadAllBytes(file)))
+            .ToArray();
+    }
+
+    private static (string Path, byte[] Content)[] WithDependencyChanged((string Path, byte[] Content)[] files) =>
+        files.Select(file => file.Path == "Geralt.dll" ? (file.Path, [.. file.Content, 0]) : file).ToArray();
+
+    private static bool LoadedFrom(PluginLoadContext context, string directory) =>
+        context.Assemblies.Select(assembly => assembly.Location).Any(location => location.StartsWith(directory, StringComparison.Ordinal));
+
+    private static string CopyOfLength(PoolRig rig, long dependencyLength) =>
+        Directory.EnumerateDirectories(rig.PoolFilesPath).Single(copy => new FileInfo(Path.Combine(copy, "Geralt.dll")).Length == dependencyLength);
+
     [Fact]
-    public async Task A_scope_opened_after_an_update_that_keeps_the_entry_bytes_uses_the_context_loaded_before_it()
+    public async Task A_scope_of_a_second_build_with_the_same_entry_bytes_gets_its_own_context_loaded_from_that_build()
     {
         var contexts = new List<PluginLoadContext>();
         await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
-        var root = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginForPool"))!;
-        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-            .Select(file => (Path: Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'), Content: File.ReadAllBytes(file)))
-            .ToArray();
-        var dependency = files.Single(file => file.Path == "Geralt.dll");
+        var files = FixtureFiles();
+        var changed = WithDependencyChanged(files);
         rig.Files.Offer("pool-fixture", BuildDigest, files);
-        rig.Files.Offer("pool-fixture", OtherDigest, files.Select(file => file.Path == dependency.Path ? (file.Path, [.. file.Content, 0]) : file).ToArray());
+        rig.Files.Offer("pool-fixture", OtherDigest, changed);
         var before = Guid.NewGuid();
         var after = Guid.NewGuid();
         await Guarded.For(OpenBuildAsync(rig, before, "sha-1"), "the open before the update to answer");
 
         await Guarded.For(OpenBuildAsync(rig, after, "sha-1", digest: OtherDigest), "the open after the update to answer");
 
-        var copies = Directory.EnumerateDirectories(rig.PoolFilesPath).ToList();
-        copies.Should().HaveCount(2, "the pool fetched the updated build beside the first");
-        var loadedFrom = copies.Single(copy => new FileInfo(Path.Combine(copy, dependency.Path)).Length == dependency.Content.Length);
-        contexts.Should().ContainSingle().Which.Assemblies
-            .Select(assembly => assembly.Location)
-            .Should().OnlyContain(location => !location.StartsWith(rig.PoolFilesPath, StringComparison.Ordinal) || location.StartsWith(loadedFrom, StringComparison.Ordinal));
-        rig.Types.ContextCount.Should().Be(1);
+        Directory.EnumerateDirectories(rig.PoolFilesPath).Should().HaveCount(2, "the pool fetched the updated build beside the first");
+        var oldCopy = CopyOfLength(rig, files.Single(file => file.Path == "Geralt.dll").Content.Length);
+        var newCopy = CopyOfLength(rig, changed.Single(file => file.Path == "Geralt.dll").Content.Length);
+        contexts.Should().HaveCount(2);
+        LoadedFrom(contexts[0], oldCopy).Should().BeTrue();
+        LoadedFrom(contexts[1], newCopy).Should().BeTrue();
+        LoadedFrom(contexts[1], oldCopy).Should().BeFalse();
+        rig.Types.ContextCount.Should().Be(2);
         var first = await Guarded.For(rig.ProbeAsync(before), "the probe before the update to answer");
         var second = await Guarded.For(rig.ProbeAsync(after), "the probe after the update to answer");
-        second.ObjectId.Should().Be(first.ObjectId);
-        second.Count.Should().Be(first.Count + 1);
+        second.ObjectId.Should().NotBe(first.ObjectId);
+        second.Count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_scope_of_the_first_build_opened_again_after_the_second_loads_the_first_build_not_the_second()
+    {
+        var contexts = new List<PluginLoadContext>();
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
+        var files = FixtureFiles();
+        var changed = WithDependencyChanged(files);
+        rig.Files.Offer("pool-fixture", BuildDigest, files);
+        rig.Files.Offer("pool-fixture", OtherDigest, changed);
+        var before = Guid.NewGuid();
+        var after = Guid.NewGuid();
+        var again = Guid.NewGuid();
+        await Guarded.For(OpenBuildAsync(rig, before, "sha-1"), "the open before the update to answer");
+        await Guarded.For(OpenBuildAsync(rig, after, "sha-1", digest: OtherDigest), "the open after the update to answer");
+        await Guarded.For(rig.CloseScopeAsync(before), "the close of the first scope to answer");
+
+        await Guarded.For(OpenBuildAsync(rig, again, "sha-1"), "the open of the first build again to answer");
+
+        var oldCopy = CopyOfLength(rig, files.Single(file => file.Path == "Geralt.dll").Content.Length);
+        var newCopy = CopyOfLength(rig, changed.Single(file => file.Path == "Geralt.dll").Content.Length);
+        contexts.Should().HaveCount(3);
+        LoadedFrom(contexts[2], oldCopy).Should().BeTrue();
+        LoadedFrom(contexts[2], newCopy).Should().BeFalse();
+        rig.Types.ContextCount.Should().Be(2, "the second build stays loaded while its scope is open");
+        var probe = await Guarded.For(rig.ProbeAsync(again), "the probe of the reopened build to answer");
+        var second = await Guarded.For(rig.ProbeAsync(after), "the probe of the second build to answer");
+        probe.Count.Should().Be(1);
+        second.ObjectId.Should().NotBe(probe.ObjectId);
+    }
+
+    [Fact]
+    public async Task In_a_pool_that_reads_the_backends_path_two_paths_with_the_same_entry_bytes_get_two_contexts()
+    {
+        var contexts = new List<PluginLoadContext>();
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
+        var source = Path.GetDirectoryName(PoolFixtureAssemblies.PathOf("PluginForPool"))!;
+        var copy = Path.Combine(Path.GetTempPath(), "reeve-pool-path-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            CopyDirectory(source, copy);
+            var first = Guid.NewGuid();
+            var second = Guid.NewGuid();
+            await rig.OpenScopeAsync(first, "sha-1");
+
+            await rig.OpenScopeAsync(second, "sha-1", assemblyPath: Path.Combine(copy, PoolRig.BuildEntry));
+
+            contexts.Should().HaveCount(2);
+            LoadedFrom(contexts[1], copy).Should().BeTrue();
+            rig.Types.ContextCount.Should().Be(2);
+            var one = await rig.ProbeAsync(first);
+            var two = await rig.ProbeAsync(second);
+            two.ObjectId.Should().NotBe(one.ObjectId);
+            two.Count.Should().Be(1);
+        }
+        finally
+        {
+            Directory.Delete(copy, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Two_spellings_of_one_path_in_the_default_pool_reuse_one_context()
+    {
+        var contexts = new List<PluginLoadContext>();
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
+        var plain = PoolFixtureAssemblies.PathOf("PluginForPool");
+        var directory = Path.GetDirectoryName(plain)!;
+        var spelled = Path.Combine(directory, ".", Path.GetFileName(plain));
+        var detour = Path.Combine(directory, "..", Path.GetFileName(directory), Path.GetFileName(plain));
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var third = Guid.NewGuid();
+        await rig.OpenScopeAsync(first, "sha-1", assemblyPath: plain);
+
+        await rig.OpenScopeAsync(second, "sha-1", assemblyPath: spelled);
+        await rig.OpenScopeAsync(third, "sha-1", assemblyPath: detour);
+
+        contexts.Should().ContainSingle();
+        rig.Types.ContextCount.Should().Be(1);
+        var one = await rig.ProbeAsync(first);
+        var two = await rig.ProbeAsync(second);
+        var three = await rig.ProbeAsync(third);
+        two.ObjectId.Should().Be(one.ObjectId);
+        three.ObjectId.Should().Be(one.ObjectId);
+    }
+
+    [Fact]
+    public async Task The_same_path_and_entry_opened_again_reuses_its_context()
+    {
+        var contexts = new List<PluginLoadContext>();
+        await using var rig = await PoolRig.StartAsync(typeContextCreated: contexts.Add);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        await rig.OpenScopeAsync(first, "sha-1");
+
+        await rig.OpenScopeAsync(second, "sha-1");
+
+        contexts.Should().ContainSingle();
+        rig.Types.ContextCount.Should().Be(1);
+        var one = await rig.ProbeAsync(first);
+        var two = await rig.ProbeAsync(second);
+        two.ObjectId.Should().Be(one.ObjectId);
+        two.Count.Should().Be(one.Count + 1);
+    }
+
+    private static void CopyDirectory(string source, string target)
+    {
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var destination = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
     }
 
     [Fact]

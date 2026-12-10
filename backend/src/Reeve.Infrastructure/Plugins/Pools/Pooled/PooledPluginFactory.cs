@@ -60,6 +60,9 @@ internal sealed class PooledPluginFactory(
 
     internal string AssignedPool => assignments.PoolOf(pluginTypeId);
 
+    internal Task<bool> WouldRefuseForMissingProxyAddressAsync(string poolId, CancellationToken cancellationToken) =>
+        egress.WouldRefuseStartAsync(this, poolId, cancellationToken);
+
     internal PooledScopeRequest ScopeRequest(Guid subjectId, IPluginHostServices hostServices) =>
         new(pluginTypeId, assemblyPath, subjectId, hostServices, declared, version);
 

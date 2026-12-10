@@ -395,10 +395,10 @@ row that matches is the answer.
 |---|---|---|---|
 | A call failed with a reason that begins `sdk_too_old` (the backend provides an older SDK than the build's floor), carries a major mismatch that a newer Reeve cures, or begins `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
 | A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
-| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`) or a native assembly that is missing | No outcome | None; the badge is cleared | The instance's health and the replica's log |
+| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool that connects from outside, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`) or, for a pool that connects from outside, a start or reload that met no connected pool, whose pool's session ended during the call, or whose describe overran its budget (a restart of the backend ends every pool's session and does not bring such a pool back) | No outcome | None; the badge is cleared | The instance's health and the replica's log; for a reload refused for the address, whose running copy keeps its status and is not marked faulted, the instance's occurrence at the target version and the replica's Information line |
 | It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
-| Anything else: a call failed for another reason (a lost pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget, `deadline_exceeded`; a refusal that does not repeat on boot, such as `manifest_missing`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
+| Anything else: a call failed for another reason (a lost default pool, `pool_not_running` or `session_ended`; a verification describe that overran its budget in the default pool, `deadline_exceeded`; a refusal that does not repeat on boot, such as `manifest_missing`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
 
 The table is the road without a workload. An update of a type with a workload is answered 201 with an intent and no
 outcome, and the pool judges the release when the roll's first turn reloads an instance; a refusal of the build there
@@ -417,11 +417,13 @@ that names no rejected version, as a key that is not configured does; the table'
 that copy stops for any reason; its next start is at the new version and meets the kept refusal. When the judgement
 could not reach a pool or was not answered within its budget, the old copy is stopped and the new copy's start verifies
 the type again: the answer depends on that verification, and it is *Rejected* with no copy running when the start meets
-the verdict. A failure that carries no version, such as a lost pool, is not a failure at the target version. A WASM call
-its caller cancels is a cancellation, decided from the call's token, because the runtime reports a cancel with the text
-its own timeout uses. The classifier reads the call results, not the activation verdict: once the replica is stopping
-the verdict turns every non-ok result into an interruption, so a floor or a repeating refusal would read as a restart
-that could help.
+the verdict. A failure that carries no version, such as a lost default pool, is not a failure at the target version.
+A failure that carries a pool that connects from outside, because the start or reload met no connected pool, the
+pool's session ended during the call or the describe overran, is taken as succeeded and the verdict asked again, so it
+alone asks for no restart and the instance's health names the pool and the cause. A WASM call its caller cancels is a
+cancellation, decided from the call's token, because the runtime reports a cancel with the text its own timeout uses.
+The classifier reads the call results, not the activation verdict: once the replica is stopping the verdict turns every
+non-ok result into an interruption, so a floor or a repeating refusal would read as a restart that could help.
 
 The pool describes the workflow blocks, workflow triggers and alert subscribers of a native type and the backend
 registers them from the declaration, so of the parts only the alert subscribers' replacement can answer after restart.
@@ -491,20 +493,24 @@ reports per running instance. The third block lists what is cut while a type mov
 
 | Where | What was found | What it reports | What follows |
 |---|---|---|---|
+| The request | The feature `plugin-pools` is managed by the declaration | `feature_managed`, 409 | Nothing is written and nothing stops; the capability switch and the permission are not asked |
 | The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked |
 | The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
 | The request | The host is clustered, whatever the pool, `default` included | `pools_clustered`, 409 | Nothing is read, nothing is written and nothing stops |
-| The request | The type is not installed or not offered by this replica | The type is not found, 404 | Nothing is written and nothing stops |
+| The request | The type was uninstalled, or has neither a state entry nor a registration | The type is not found, 404 | Nothing is written and nothing stops |
+| The request | The type is installed, and this replica does not hold it registered at the installed version | `type_not_offered`, 409; the text names the installed version and sends the operator to the type's registration record and its instances; the route does not read the cause | Nothing is written and nothing stops |
 | The request | The type is not a native type that runs in a pool | `type_not_pooled`, 409 | Nothing is written and nothing stops |
 | The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
+| The request | The pool is not `default`, the host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
 | The request | The pool has no published replica | `pool_not_connected`, 409 | Nothing is written and nothing stops |
 | The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 500), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
-| The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the restart |
+| The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name and, for a pool that connects from outside, with the sentence that says what ends the kept refusal | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the backend's process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the backend's restart; a restart of a pool's process, the default pool's included, clears no refusal |
 | The request | The verification call to the pool failed: the pool was not running (`pool_not_running`), its session ended (`session_ended`), the describe overran its deadline, or the pool answered the call with a failure that is no verdict (such as `busy`, or `plugin_files_unavailable` when it could not fetch or check the build's files) | `pool_not_answering`, 409, with the failure's text | Nothing is written and nothing stops |
 | The request | Another request wrote the type's assignment between this request's read and its save: the same type was assigned for the first time, or the row was moved or removed | `assignment_changed`, 409 | Nothing is changed by this request and it writes no audit entry; no lock is taken and nothing is retried, the operator reads the assignment and tries again |
 | The request | The pool was deleted between this request's read and its save | `pool_unknown`, 404 | Nothing is written and no audit entry is made |
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
+| The convergence, per running instance | The reload's judgement finds the same condition: the assigned pool connects from outside, the host has no egress proxy address and the type's effective grant holds `http.outbound` | The instance is kept running in its pool: the reload is refused before the old copy stops, with the text of the start's refusal (`egress_proxy_not_configured`), and the refusal does not repeat on boot | The refusal carries the version, so the install's classification reads it as one of the version's own faults and sets no restart badge. The text is the instance's move refusal in the pool list; the failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats until the assignment changes or the backend restarts with the section |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk logs a second one for the instance it left misplaced and repeats until the assigned pool accepts the type or the assignment changes |
 | The convergence, per running instance | The assigned pool is not running | The old copy stops, and the start meets no pool: the instance reads `Faulted`, with the cause `Pool` on a host that reads its own live report, no failure is counted and nothing backs off | The failed move logs a Warning that names the instance, the type, both pools and the result. The instance starts when the pool is published, and otherwise at the recovery sweep after the pool is back (every 60 s; an attempt for the default pool waits up to 20 s for it, one for a pool that connects from outside does not wait) |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the failed move logs a Warning that names the instance, the type, both pools and the result |
@@ -512,16 +518,16 @@ reports per running instance. The third block lists what is cut while a type mov
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
 | While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
 
-The assignment answers `pool_unknown` as 404 and `type_not_pooled`, `pool_not_connected`, `pool_not_answering`,
-`verification_refused`, `assignment_changed` and `pools_clustered` as 409, each with the code as `errorCode` and the
-refusal's text as the detail. A type that is not found is answered 404, as the permissions of a type are. Files of the
-type that this host cannot read are answered 500 with `errorCode` `plugin_files_unreadable` and the exception's text,
-which says what is wrong with the build's files; a text that names a file names it by its path within the build, never a
-directory of the host; the controller logs that answer at Error. A code the controller does not map is answered as a 500
-by the handler.
+The assignment answers `pool_unknown` as 404 and `type_not_offered`, `type_not_pooled`, `egress_proxy_not_configured`,
+`pool_not_connected`, `pool_not_answering`, `verification_refused`, `assignment_changed` and `pools_clustered` as 409,
+each with the code as `errorCode` and the refusal's text as the detail. A type that is not found is answered 404, as the
+permissions of a type are. Files of the type that this host cannot read are answered 500 with `errorCode`
+`plugin_files_unreadable` and the exception's text, which says what is wrong with the build's files; a text that names a
+file names it by its path within the build, never a directory of the host; the controller logs that answer at Error. A
+code the controller does not map is answered as a 500 by the handler.
 
-The texts of the six refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type and the
-pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
+The texts of the eight refusals of the assignment have one home, `PoolAssignmentRefusals`; each names the type, and
+every one but `type_not_offered` the pool. `pools_clustered` is the refusal of `PoolRequestRefusals`.
 
 ### A changed artifact on disk is flagged, never reloaded by itself
 
@@ -531,13 +537,20 @@ operator's action.
 
 ### A reload judges its target before it stops the running instance
 
-A reload resolves its target build, then judges it by the members a start uses, in the order a start uses them: the
-version floor at the target version, the manifest's selection of the build and, for a build that runs in a pool, the
-pool's verification of the build against the manifest's declaration. Only a target that passes stops the running
-instance. A refused target ends the reload at the target version with the refusal's reason; the running instance keeps
-its status, is not marked faulted and keeps answering, and the refusal is recorded for the instance at the target
-version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a start; under `Enforce`
-the reason is `sdk_too_old`, which a host upgrade cures, so the activation answers that the host needs an upgrade.
+A reload resolves its target build, then judges it by the members a start uses: the version floor at the target version,
+the manifest's selection of the build and, for a build that runs in a pool, the egress proxy address when the pool
+connects from outside, then the pool's verification of the build against the manifest's declaration. Only a target that
+passes stops the running instance. A refused target ends the reload at the target version with the refusal's reason; the
+running instance keeps its status, is not marked faulted and keeps answering, and the refusal is recorded for the
+instance at the target version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a
+start; under `Enforce` the reason is `sdk_too_old`, which a host upgrade cures, so the activation answers that the host
+needs an upgrade.
+
+The address check asks the egress proxy for its advertised address first and reads nothing more when the host has one.
+Without one, it reads the type's effective grant, and a grant that holds `http.outbound` refuses the reload with the
+text of the start's refusal, `egress_proxy_not_configured`, which does not repeat on boot. A grant that cannot be read
+is not a verdict: the check is logged as not made and the reload goes on to the verification, and the start's own
+refusal stays the last word.
 
 The verification asks the pool that the type is assigned to, to describe the build, and creates nothing in it. It
 refuses a declaration that differs from the build and the builds the pool judges unloadable, and it records each refusal
@@ -844,10 +857,10 @@ is the raw command (as `plugin.input.command`), `host.holder.typed-command` the 
 
 ### A lost session ends the process, and the backend restarts it
 
-Both sides send a heartbeat every `HeartbeatSeconds` and end the session when nothing arrives for three intervals, when
-a pipe closes or when a write to the pipe fails (a heartbeat, a request, a response or a cancel). The pool process exits
-after its teardown, within the bound below, so it never keeps running detached from a backend, and it ends through
-`Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. A budget of 5 s
+Both sides send a heartbeat every `HeartbeatSeconds` and end the session when no whole frame arrives for three
+intervals, when a pipe closes or when a write to the pipe fails (a heartbeat, a request, a response or a cancel). The
+pool process exits after its teardown, within the bound below, so it never keeps running detached from a backend, and it
+ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. A budget of 5 s
 (`PoolDeadlines.SessionEndTeardown`) covers the close of the scopes and the stop and dispose of the instances, and ends
 the wait for plugin code, never the code. The remaining disposals (the meter forwarder, the session and what `Program`
 disposes) have no budget of their own and are covered only by the bound. One hard bound,
@@ -1155,10 +1168,11 @@ that was opened after it, as long as the backend does not reuse a binding id. A 
 itself raises inside such a call keeps its code, so a registration that cannot be created answers `factory_failed`;
 a plugin built only against the SDK cannot raise one.
 
-A scope belongs to a load context that every scope of the same plugin type and the same assembly SHA-256 shares: the
-type id is compared ignoring case and the pool does not hash the assembly, it keys on the SHA-256 the backend sent. The
-first open of such a pair loads the grant's assembly path into a new collectible load context (`PluginLoadContext`) when
-the grant has no files digest. When it has one, the first open checks every file of the build against the file list it
+A scope belongs to a load context that every scope of the same plugin type and the same build shares: the type id is
+compared ignoring case and the pool does not hash the assembly, it keys on the SHA-256 the backend sent together with
+the grant's files digest, or with the full assembly path where the grant has no digest. The first open of such a build
+loads the grant's assembly path into a new collectible load context (`PluginLoadContext`) when the grant has no files
+digest. When it has one, the first open checks every file of the build against the file list it
 was fetched with, by size and SHA-256, and loads the entry of the pool's own fetched copy instead ([the
 fetch](#the-pools-directory-for-plugin-files-and-its-fetch)). A load failure is answered as it is for an instance,
 `assembly_not_loadable`, and leaves no context behind. An assembly in which only some types cannot be loaded is not a
@@ -1167,7 +1181,7 @@ an assembly none of whose types load is refused. A text the pool sends names a f
 its simple name, never by a directory of the server: a file that cannot be loaded is answered `The assembly '<file
 name>' cannot be loaded (<exception type>).` and the exception itself is logged in the pool. A registration that fails
 reads `The registration <type> failed: <message>` for plugin types, blocks and triggers alike, and an alert subscriber
-that cannot be constructed names the subscriber and the cause. Later opens of the pair reuse the context, so the scopes
+that cannot be constructed names the subscriber and the cause. Later opens of the build reuse the context, so the scopes
 of one type share its statics and its registrations, and an instance never uses a type context. The context creates each
 non-abstract class of the plugin's assembly that is assignable to a requested type once, with its parameterless
 constructor, and returns the same objects to every later request. A type context holds one factory object for its type:
@@ -1250,37 +1264,42 @@ answered. Any failure of the close is logged at Warning and never thrown. `Relea
 to the replica of every published pool and does nothing for a pool without one, because a pool that is not running holds
 no context, and a pool answers the release of a type it does not hold with success; a failed release is logged and not
 thrown. The pool takes the contexts of the type out of its table, so that the next open of the type loads its assembly
-again; an open of another hash retires a context without claims in the same way, so a release matters for an assembly
+again; an open of another build retires a context without claims in the same way, so a release matters for an assembly
 whose file did not change.
 
-While the session runs, a context is retired with `PluginLoadContext.Retire` only when it holds no claim and either
-it was superseded or its type was released. A claim is held by each scope from its open until its close has ended and
-its calls have ended, and by each construction until the constructor returns. A scope takes its claim when it is
-admitted and a construction through `IPoolTypeClaims.TryClaim`; both release it through the type host's one release
-member. A context with claims is retired where its last claim ends, and a claim on a context that is no longer live,
-because a newer hash, a release or the session end retired it, is refused: a construction asked for in such a context
-starts no constructor and answers `instance_unknown`, as a call on a closed scope does. Closing the last scope of a
-context never retires it otherwise, so a scope opened later for the same assembly finds the statics and the
-registrations it left. An open whose call is cancelled after it loaded a context and before it was admitted retires the
-context it loaded, so a cancelled open leaves no context behind. An open of a pair makes that pair's context the current
-one of its type: every other context of the type is marked superseded and retired at once when it holds no claim, so the
-current context is the one opened last, not the one of the newest version. A superseded context that an open reaches
-again is current again. The key is the entry assembly's SHA-256, not the build's digest: after an update that leaves
-the entry's bytes unchanged and changes another file of the build, a scope opened before or after the update uses the
-context loaded for that entry, with the files it was loaded from, and instances created after the update come from the
-new build. That lasts until another entry hash replaces the context, a release takes it or the pool's session ends. A
-restart of the pool process ends the session, and for the default pool so does the replacement of its process after the
-backend restarts or the process is lost. The session of a pool that connects from outside also ends when the backend
-stops and when the pool's token is rotated. With several replicas the session of every one has to end, because each
-replica holds its own contexts. `plugin.type.release` takes the contexts of the type out of the table, so that no later
-open reaches them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for
-them at most `PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the instances then shares, so a
-close that uses the budget cuts the wait for the instances, then retires every context whatever still runs, because the
-process ends with its session, and opens no further scope, all before it stops the instances. No stop or dispose of a
-scope runs on the thread that closes the scopes, so a stop that blocks its thread cannot keep the budget from starting
-or the instances from being stopped. While scopes of two hashes of one type are open, each open flips the current
-context and the context left behind is retired when its last claim ends, so a block or a trigger of the newer version
-loses its statics at each flip with a run of the older version, until that run ends.
+While the session runs, a context is retired with `PluginLoadContext.Retire` only when it holds no claim and either it
+was superseded or its type was released. A claim is held by each scope from its open until its close has ended and its
+calls have ended, and by each construction until the constructor returns. A scope takes its claim when it is admitted
+and a construction through `IPoolTypeClaims.TryClaim`; both release it through the type host's one release member. A
+context with claims is retired where its last claim ends, and a claim on a context that is no longer live, because a
+newer build, a release or the session end retired it, is refused: a construction asked for in such a context starts no
+constructor and answers `instance_unknown`, as a call on a closed scope does. Closing the last scope of a context never
+retires it otherwise, so a scope opened later for the same build finds the statics and the registrations it left. An
+open whose call is cancelled after it loaded a context and before it was admitted retires the context it loaded, so a
+cancelled open leaves no context behind. An open of a build makes that build's context the current one of its type:
+every other context of the type is marked superseded and retired at once when it holds no claim, so the current context
+is the one opened last, not the one of the newest version. A superseded context that an open reaches again is current
+again. A context serves one build: a pool that connects from outside finds a context by the entry's SHA-256 and the
+grant's files digest, so after an update that leaves the entry's bytes unchanged and changes another file of the build,
+the first open of the new digest loads the new build as a context of its own, and a scope opened for the old digest
+again, which a run compiled before the update does after the pool was lost, loads the old build. The default pool finds
+a context by the entry's SHA-256 and the full path the grant names, which holds the version, so the contexts of two
+files are two and the spellings of one path are one. The same version installed again in place with other files and an
+unchanged entry keeps its context in the default pool, because neither the path nor the hash tells it apart, until
+another build, a release or the replacement of that pool's process ends it. A context stays until another context of the
+type replaces it, a release takes it or the pool's session ends. A restart of the pool process ends the session, and for
+the default pool so does the replacement of its process after the backend restarts or the process is lost. The session
+of a pool that connects from outside also ends when the backend stops and when the pool's token is rotated. With several
+replicas the session of every one has to end, because each replica holds its own contexts. `plugin.type.release` takes
+the contexts of the type out of the table, so that no later open reaches them, and retires those that hold no claim.
+When the session ends the pool closes every scope, waits for them at most `PoolInstanceHost.ShutdownBudget` (5 s) on the
+one clock that the stop of the instances then shares, so a close that uses the budget cuts the wait for the instances,
+then retires every context whatever still runs, because the process ends with its session, and opens no further scope,
+all before it stops the instances. No stop or dispose of a scope runs on the thread that closes the scopes, so a stop
+that blocks its thread cannot keep the budget from starting or the instances from being stopped. While scopes of two
+builds of one type are open, two contexts of the type are loaded, each with its own statics, and each open flips the
+current context and the context left behind is retired when its last claim ends, so a block or a trigger of the newer
+version loses its statics at each flip with a run of the older version, until that run ends.
 
 The type host has one lock, which guards the table of scopes, the table of contexts and each context's claim count and
 flags. The load of an assembly, the check of a fetched copy before it and the `ContextCreated` callback of the test seam
@@ -1769,26 +1788,33 @@ example `parts.blocks[1].inputs[0].type`, and no value. A describe that fails wi
 `type_not_found`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`, `response_too_large` or
 `malformed_response` judges the artifact and refuses the type with the pool's code and text, which names the host types
 the plugin lacks for `preflight_host_type_missing`. The refusal is kept on this replica only, for the type, the pool,
-the hash and the declaration, until the type is registered again, reinstalled or released, or the process restarts:
-every later use of that declaration in that pool fails with it without a pool call, and only a match for the same file
-and declaration in the same pool clears it, never a match for another file, another declaration of the type or another
-pool. A type that is refused in one pool is described again in another pool and can pass there, and the pass leaves the
-refusal of the first pool as it was. The refusal has one text, the problem, which ends with the pool that refused: the
-instance faults with it, and the registration occurrence and a block's failure read `code: problem`. A block failure
-keeps that text instead of the texts of an execution that ran out of room or lost its pool. When it is first kept, it is
-recorded as the type's registration occurrence as `code: problem`, logged as an error that names the pool, audited as
-`plugin.load.rejected` with the type, the pool and the code, and, when the refusing pool is the pool the type is
-assigned to, the pooled parts registrar withdraws the type's workflow blocks, trigger types and alert subscribers with
-the problem as the reason. A refusal in a pool the type is not assigned to withdraws nothing: the type serves in its own
-pool. The withdrawal waits for the type's activation gate in the background, so the refused call, which can be a block
-execution or the open of a scope, never waits for a hot install that holds the gate, and it withdraws only while the
-owner that was refused, identified by its assembly path and version, is still the current owner of the type: a reinstall
-that registered another owner meanwhile keeps its parts. The registry keeps the type's factory, so the listing keeps
-showing the type with `isLoaded: true` and `loadError: null`; it does not show the refusal. The refusal is shown by the
-faulted instances' health and by the replica's registration occurrence. The occurrence is a record of what happened and
-stays until the process restarts: ending the refusal, by a match, a reinstall or a release, does not remove it, and a
-match in another pool does not touch it. The instances of the type fault with the refusal's text and the recovery
-retries them as it retries any start.
+the hash and the declaration, until the type is registered again, reinstalled or released, or the backend's process
+restarts: every later use of that declaration in that pool fails with it without a pool call, and only a match for the
+same file and declaration in the same pool clears it, never a match for another file, another declaration of the type or
+another pool. A type that is refused in one pool is described again in another pool and can pass there, and the pass
+leaves the refusal of the first pool as it was. The refusal has one stored text, the problem, which ends with the pool
+that refused, and the registration occurrence reads `code: problem`. The failure built from a kept refusal, which the
+instance faults with and a block's failure and the assignment's answer read, is `code: problem`; for a pool that
+connects from outside one sentence follows it, added where the kept refusal's failure is built: "This verdict is kept
+until the type is installed again or the backend restarts; a restart of the pool does not clear it." The first answer of
+a describe whose refusal was not kept, because its replica was lost meanwhile, does not carry it. A restart of a pool's
+process, the default pool's included, clears no refusal, and a move of the type to another pool is no way out: it brings
+the instances back without the type's blocks, triggers and alert subscribers, which only a registration or the backend's
+boot adds again. The way out is to install the type again, the same version included, or to restart the backend. A block
+failure keeps the failure's text instead of the texts of an execution that ran out of room or lost its pool. When it is
+first kept, it is recorded as the type's registration occurrence as `code: problem`, logged as an error that names the
+pool, audited as `plugin.load.rejected` with the type, the pool and the code, and, when the refusing pool is the pool
+the type is assigned to, the pooled parts registrar withdraws the type's workflow blocks, trigger types and alert
+subscribers with the problem as the reason. A refusal in a pool the type is not assigned to withdraws nothing: the type
+serves in its own pool. The withdrawal waits for the type's activation gate in the background, so the refused call,
+which can be a block execution or the open of a scope, never waits for a hot install that holds the gate, and it
+withdraws only while the owner that was refused, identified by its assembly path and version, is still the current owner
+of the type: a reinstall that registered another owner meanwhile keeps its parts. The registry keeps the type's factory,
+so the listing keeps showing the type with `isLoaded: true` and `loadError: null`; it does not show the refusal. The
+refusal is shown by the faulted instances' health and by the replica's registration occurrence. The occurrence is a
+record of what happened and stays until the backend's process restarts: ending the refusal, by a match, a reinstall or a
+release, does not remove it, and a match in another pool does not touch it. The instances of the type fault with the
+failure built from the refusal, as above, and the recovery retries them as it retries any start.
 
 A failure that does not judge the artifact keeps nothing: a `PluginFilesUnreadableException` (this host cannot list the
 build, so no describe is sent and the use fails with the text that names the file), `plugin_files_unavailable` (the pool
@@ -1867,12 +1893,13 @@ anything, a move to `default` included: a rolling window exists only on a cluste
 one assignment. The assignment carries no version check and no window check: the change-log type is additive, and no
 older build reads the table.
 
-A move to a pool that connects from outside lists the type's build before the describe, so a build that this host
-cannot list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is
-written ([the file list of a build](#the-file-list-of-a-build)). A move to `default` lists nothing. After the move the
-first scope the pool opens for the type checks the whole fetched build under the type host's lock, which delays the
-opens of other types for the time of one hash, and a file the runtime reads later is not checked again
-([plugin files in a pool that connects from outside](#plugin-files-in-a-pool-that-connects-from-outside)).
+A move to a pool that connects from outside lists the type's build before the describe, so a build that this host cannot
+list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is written ([the
+file list of a build](#the-file-list-of-a-build)). A move to `default` lists nothing. After the move the first scope the
+pool opens for the type checks the whole fetched build under the type host's lock, which delays the opens of other types
+for the time of one hash. The check covers every listed file and every file present in the build's directory ([plugin
+files in a pool that connects from outside](#plugin-files-in-a-pool-that-connects-from-outside); [known
+limitations](security/known-limitations.md#a-native-plugin-is-not-contained)).
 
 Two requests that meet are arbitrated by the database, with no lock and no retry. The row's primary key catches two
 first assignments of one type, and the row's pool id is its concurrency token, so a request that updates or removes a
@@ -1921,15 +1948,26 @@ a request for a pool that a pending one names joins that one, and none is schedu
 and has nothing pending. A stop supersedes it. On the lane the operation reloads the instance only when its plugin still
 runs in another pool than the one its type is assigned to, and answers "not applicable" otherwise. The reload is the
 reload of an operator: the judgement verifies the type in the assigned pool before anything stops, a verdict of that
-pool keeps the old copy running and records the refusal as every refusal of a verification is recorded, and any other
-failure of the judgement lets the reload go on. The old copy then stops, and the start binds in the assigned pool. A
-start that meets no pool records no failure and backs off nothing: the instance stays stopped and the pool's publication
-starts it, as the recovery sweep does if the publication went unobserved. The reload loads the installed target of the
-type, as every reload does, so a version that was installed and not yet reloaded becomes the running one with the move.
-A request for a move does not reset the instance's recovery back-off, while an operator's request resets it at once; a
-move's reload resets it when the old copy stops, so a move refused before the stop keeps it. A verdict of the assigned
-pool records an occurrence at each attempt, and the walk repeats the request at its retry interval for as long as the
-pool refuses the type.
+pool keeps the old copy running and records the refusal as every refusal of a verification is recorded, and any failure
+of the judgement that is not a refusal lets the reload go on. The old copy then stops, and the start binds in the
+assigned pool. A start that meets no pool records no failure and backs off nothing: the instance stays stopped and the
+pool's publication starts it, as the recovery sweep does if the publication went unobserved. The reload loads the
+installed target of the type, as every reload does, so a version that was installed and not yet reloaded becomes the
+running one with the move. A request for a move does not reset the instance's recovery back-off, while an operator's
+request resets it at once; a move's reload resets it when the old copy stops, so a move refused before the stop keeps
+it. A refusal of a move's reload, whether of the entry, of the type's selection, of the egress proxy address or of the
+assigned pool's verdict, records an occurrence only when its reason differs from the one the latest occurrence of the
+same instance and version already holds, so the walk, which repeats the request at its retry interval for as long as the
+refusal stands, leaves one occurrence and its first time. A reload that no move requested records every refusal. The
+walk keeps, in memory, the reason of the last move of each instance it could not make, together with the pool the move
+was for. A reload that refused its target (its entry, its type, its egress proxy address or the pool's verdict) keeps
+the refusal's reason. A reload that was refused because its lease was lost or its budget was spent, that failed to stop
+the instance, that stopped it or that was skipped in safe mode keeps "the move ended with" and a readable name of that
+result. A reload that did not apply, that found the instance gone or not started, that was cancelled or that was refused
+while the instance was stopping keeps nothing. Any other failure and an exception are kept as "the move failed", never
+with their text. The list of pools answers the reason as the move refusal of an instance that runs in another pool than
+its type's, while the type is still assigned to the pool the reason was kept for; the walk drops it when the instance is
+moved or no longer runs in another pool than its type's.
 
 A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move
@@ -2377,7 +2415,7 @@ because a native type's parts take effect without one.
 1. It resolves the owner's assembly with `IPluginAssemblyPaths.Resolve`, the lookup an instance start and a type scope
    use. The blocks are registered and executed from that path only when it answers `Resolved` with the path of the
    assembly the catalogue chose. `Refused`, `Missing` or another path refuses all parts of the owner, with an Error log
-   that names the owner and the outcome: an open with another hash retires the type's current context in the pool, so
+   that names the owner and the outcome: an open of another build retires the type's current context in the pool, so
    two callers with two paths would retire each other's context at every call. Only an install root edited by hand, or
    an install record the resolver could not read at start, reaches this. The boot scan, the resolver, the WASM boot
    registration and the workload manifest source choose among the directories of a type through one function,
@@ -2418,9 +2456,9 @@ owner in place, and an uninstall drops the owner.
 
 An update registers the new declaration through the swap above. A pooled owner's update goes through it whether or not
 the new manifest still declares a block: one that declares none removes the old blocks live, without a pool call. The
-backend sends no release for an update, so the pool retires the old context only if the new entry has another SHA-256:
-the first open of the new entry hash supersedes the old context, which retires when its last scope has closed. An update
-that keeps the entry's bytes leaves the context in use under [the rule of the type
+backend sends no release for an update: the first open of the new build, another entry hash or another digest or
+path, supersedes the old context, which retires when its last scope has closed, and until the parts swap the old
+owner's scopes keep opening on the old build under [the rule of the type
 scope](#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance). An uninstall retires the blocks through the
 retirement of native blocks ([an uninstall retires a native plugin's
 blocks](#an-uninstall-retires-a-native-plugins-blocks-once-no-live-run-uses-them)), which starts only for a type with
@@ -2462,12 +2500,10 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
 - The open is made from the assembly the backend chose for the plugin type. The proxy does not choose a path. A block
   carries the path it was registered with, so a run compiled before an update runs its blocks on the old assembly. If
   that run loses its pool after the update and reopens its scope, the open uses the old path, which is left as built:
-  only a run that spans an update and a pool loss reaches it. When the update changes the entry assembly's bytes, the
-  first open of the new entry hash supersedes the old context, which retires when its last scope closes. When the update
-  keeps the entry's bytes, the old and the new path share one context, which nothing retires until another entry hash
-  replaces it, a release takes it or the pool's session ends; if the reopen is the first open after the pool was lost,
-  that context is loaded from the files of the old path, or for a pool that connects from outside from the old build's
-  digest, and every later scope of the type reuses it.
+  only a run that spans an update and a pool loss reaches it. The reopen finds the context of the old build if one is
+  still loaded, and otherwise loads one from the old path, or for a pool that connects from outside from the old build's
+  digest, so the scope runs on the build its run was compiled for, and the context of the new build stays until its last
+  scope closes.
 - The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline.
 - The end of the run scope starts the close of its pool scopes and does not wait for them, because the backend never
   blocks on a pool call and a close can take 30 s when a block ignores its cancelled token; the close is observed, and
@@ -2916,17 +2952,17 @@ Without a digest the assembly path is the backend's absolute path and the pool l
 is the path of the entry assembly within the build, and the pool loads the entry from its own fetched copy of the build
 ([the pool's directory for plugin files](#the-pools-directory-for-plugin-files-and-its-fetch)). The pool loads an
 instance from the grant's assembly path and does not use the SHA-256 for an instance; for a type scope it keys the
-shared load context on it. The backend names the gated facades the host services of the binding hold in
-`ScopeGrant.Facades` when it creates the instance or opens the scope. `TryGet<T>()` in the pool answers the stub
-registered for `T` when its facade name is among them and `null` when it is not, so a facade the grant does not hold
-reads the same in the pool as in the backend. The pool creates a stub at the first call, answers the same object
-afterwards and disposes it with the host services. The interface `IOutputPluginLocator` needs no grant and is answered
-by the pool itself for an instance and for a type scope: it reads the pool's instance table at each call and returns the
-plugin objects of the running instances of the caller's own plugin type, an instance pinned to another version of the
-type included. Unlike the backend's locator it asks neither whether the replica is eligible nor whether an instance is
-admitted to dispatch, so on a fenced replica it still returns the instances that run in its pool. `IHostTlsTrust`
-(facade `tls.trust`) is carried whatever the grant, for every binding whose host services hold it (those of an instance
-always do), and `IHttpEgress` when the grant holds `http.outbound`, as [a pooled plugin's HTTP
+shared load context on it together with the files digest or the full path. The backend names the gated facades the host
+services of the binding hold in `ScopeGrant.Facades` when it creates the instance or opens the scope. `TryGet<T>()` in
+the pool answers the stub registered for `T` when its facade name is among them and `null` when it is not, so a facade
+the grant does not hold reads the same in the pool as in the backend. The pool creates a stub at the first call, answers
+the same object afterwards and disposes it with the host services. The interface `IOutputPluginLocator` needs no grant
+and is answered by the pool itself for an instance and for a type scope: it reads the pool's instance table at each call
+and returns the plugin objects of the running instances of the caller's own plugin type, an instance pinned to another
+version of the type included. Unlike the backend's locator it asks neither whether the replica is eligible nor whether
+an instance is admitted to dispatch, so on a fenced replica it still returns the instances that run in its pool.
+`IHostTlsTrust` (facade `tls.trust`) is carried whatever the grant, for every binding whose host services hold it (those
+of an instance always do), and `IHttpEgress` when the grant holds `http.outbound`, as [a pooled plugin's HTTP
 egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
 `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
 storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
@@ -3095,7 +3131,12 @@ a `PooledPluginCallException` of the code `egress_proxy_not_configured` and the 
 network egress and runs in the pool '{pool}', which connects from outside, but no egress proxy address is configured
 for such pools (Plugins:Pools:EgressProxy).". The code is not a lost pool: a start is a failed start with the
 recovery's back-off, a block fails without a retry, and the section is read once at start, so nothing heals until the
-backend restarts with it. The credentials of a binding authenticate on the listener of its pool only; presented to the
+backend restarts with it. An assignment of a type whose effective grant holds `http.outbound` to such a pool is
+refused with the same code before anything is written, and the reload of such a type refuses before its old copy stops
+([a move reports](#a-move-reports)); `PoolEgressAccess` answers both, so that the question has one home. A
+configuration, repair or action flow whose scope open is refused answers `Retry` with the refusal's text, on the road a
+flow that met no pool takes: the flow is not ended, it is not logged as an unhandled exception and the audit does not
+record it as crashed. The credentials of a binding authenticate on the listener of its pool only; presented to the
 other listener they are answered as wrong credentials. The pool host does not check the address it is sent and resolves
 a proxy host name itself.
 
@@ -3414,7 +3455,7 @@ The backend logs the exit code with the pool id when the process ends.
 | 1 | The pool failed with an unexpected error |
 | 2 | The command line was invalid, or in the connect mode a setting was |
 | 3 | The backend refused the handshake (pipe mode; the connect mode retries a refusal until a session is accepted) |
-| 4 | The session was lost (a pipe or the socket broke, the heartbeat stopped or the protocol was violated), the handshake failed or timed out, or the backend asked for a heartbeat interval out of range |
+| 4 | The session was lost (a pipe or the socket broke, no whole frame arrived for three intervals or the protocol was violated), the handshake failed or timed out, or the backend asked for a heartbeat interval out of range |
 
 ### Stopping the backend stops the pool
 
@@ -3590,7 +3631,7 @@ fresh process, which mints a fresh replica id.
 | 0 | A stop signal, or a shutdown the backend requested (the pool logs one Information line for either) |
 | 1 | The pool failed with an unexpected error |
 | 2 | A setting is wrong or missing |
-| 4 | A session that was accepted ended otherwise (the socket closed or broke, which a rotation or a deletion causes too, the heartbeat stopped, a protocol error), or the backend asked for a heartbeat interval out of range |
+| 4 | A session that was accepted ended otherwise (the socket closed or broke, which a rotation or a deletion causes too, no whole frame arrived for three intervals, a protocol error), or the backend asked for a heartbeat interval out of range |
 
 Code 3 does not occur: a refused handshake is retried. Only the container's runtime reads the codes, so its restart
 policy must restart the container on every code, 0 included. The teardown after a session is bounded by
@@ -3669,16 +3710,47 @@ the pools on a host that is not clustered or unsets `Coordination:Clustered`. Th
 Plugins:Pools:EgressProxy is set. A clustered host runs no pools that connect from outside, so nothing would use the
 egress proxy address: remove the Plugins:Pools:EgressProxy section, or unset Coordination:Clustered." and fails the
 boot the same way.
+A declaration of at least one pool under `Managed:Pools` on a clustered host is refused earlier, by the validation of
+the section before the migrations: the start ends with "Managed:Pools is invalid: …", names `Coordination:Clustered`,
+exits with code 78 and does not count toward safe mode, as every invalid managed section does.
 Creating a pool carries no version check and no window check: the table is additive, and no older build reads it.
+
+### Managed pools
+
+With the section `Managed:Pools` present at start, the feature `plugin-pools` is managed and the declaration is the
+whole wanted state. Each entry of `Pools` has an `Id`, an optional `Name` (the id when absent), a token as `Token`,
+`Token_FILE` or `Token_REF`, and `Types`, the plugin type ids the pool runs. The validation names an entry by its index
+and never prints a token: it refuses an id that is not a pool id or is `default`, a repeated id, a name outside the
+rule of the create request, a missing or repeated token source, a token that is not a pool token, two pools with one
+token, a blank type id or one longer than 256 characters, a type declared twice after folding (under two pools or twice
+under one), and any pool on a clustered host. The token is made by the operator: `rpt_` and 43 characters of the
+URL-safe base64 alphabet.
+
+After `ExtraPoolsBootCheck`, `ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` equal to the
+declaration in one save: a declared pool gets its row with its name and the hash of its token, a pool that is not
+declared is removed with its assignments, a type has one assignment row under the pool that declares it and none
+otherwise. It writes the audit events of a create, a token rotation, a deletion, an assignment and a rename
+(`plugin.pool.renamed`) with no actor, one for each row it changes, and one Information line for each. A declaration
+that matches the tables writes nothing. A host in safe mode validates the declaration and applies nothing, because safe
+mode runs no plugin; a restart out of safe mode applies it. The declaration is written without the verification of the
+assignment request, also for a pool that is not connected, for a type this host does not offer and for a type whose
+grant needs the egress proxy address when `Plugins:Pools:EgressProxy` is not set: a start verifies the type in its pool,
+and a refusal is the instance's fault. The starts of a type whose grant needs the missing address fail with
+`egress_proxy_not_configured` until the section is set and the backend restarts.
+
+The create, rotation, deletion and assignment requests answer `feature_managed` (409); the list answers. The section is
+read when the host starts: a change or a removal while the backend runs is reported as `configuration.pending` and
+applies at the next restart. The assignment row of a type that is uninstalled goes with the type and is written again at
+the next start.
 
 ### Plugin files in a pool that connects from outside
 
 A pool in a container of its own cannot read the backend's file system, so the backend does not send it the path of a
 plugin's files and expects it to open them. It names a build to the pool, serves the build's files over the session on
-request, and the pool keeps its own copy and loads from it. A pool that runs with the pipes, the default pool, reads
-the backend's path as it is and none of this applies to it. What follows describes the list of a build, what a pool is
-told, the pool's directory and its fetch, what a slow fetch does to the first use of a build, and the failure that
-neither side counts as a verdict on the build.
+request, and the pool keeps its own copy and loads from it. A pool that runs with the pipes, the default pool, reads the
+backend's path as it is and none of this applies to it. What follows describes the list of a build, what a pool is told,
+the pool's directory and its fetch, what the first fetch of a large build does to the first use of it, and the failure
+that neither side counts as a verdict on the build.
 
 #### The file list of a build
 
@@ -3762,50 +3834,55 @@ A request that names an assembly carries the digest of the build for a pool that
 assembly path then names the entry within the build. The three loads of the pool host read the fetched copy when a
 digest is sent and read the assembly path as given when it is not:
 
-- A describe awaits the fetch with the call's token, then checks the copy and describes the entry of the copy in a
-  load context of its own, as it does without a digest.
+- A describe awaits the fetch with the call's token, then checks the copy and describes the entry of the copy in a load
+  context of its own, as it does without a digest.
 - An instance create awaits the fetch before it builds the instance's host services, checks the copy right before the
   load context is opened on the entry of the copy, and leaves no slot when the fetch or the check fails.
 - A scope open awaits the fetch before it creates the scope's services and before it takes the type host's lock, so a
   failed fetch leaves no scope and no context, and an open that waits for a fetch holds up no other open. Under the
-  lock, an open that finds the load context of its type and entry SHA-256 loads nothing and checks nothing, whatever
-  build its grant names; an open that has to load a context checks the copy under the lock, as the load itself runs
-  under it, so the check of a large build delays the opens of other types for the time of one hash. A file that the
-  runtime reads later from the directory, a dependency or a native library loaded lazily, is not checked again.
+  lock, an open whose build has no context, because its grant names another build, loads that build and checks the copy
+  under the lock, as the load itself runs under it, so the check of a large build delays the opens of other types for
+  the time of one hash. The check covers every listed file and every file present in the build's directory when the pool
+  loads the build ([known limitations](security/known-limitations.md#a-native-plugin-is-not-contained)).
 
 A failed fetch, a path that is not listed and a failed check each fail the call with `plugin_files_unavailable`. The
 type host's lock is never held while a fetch is awaited.
 
 The fetched build answers the full path of a listed path and refuses one that is not listed, and `Check` hashes every
-listed file again: a missing file, another size, another hash or a file in the directory that is not listed fails with
-a text that names the file by its path within the build and says to restart the pool. The pool neither deletes the
-directory nor fetches it again. The pool host logs at Information a fetched build (the type, the number of files, their
-bytes, the time and the name of the directory) and at Warning a failed fetch or check (the type and the reason); no
-line holds a token or a path of the backend, and none names a directory but by its own name.
+listed file again: a missing file, another size or another hash fails with a text that names the file by its path within
+the build and says to restart the pool, and a copy that cannot be read in full fails with a text that says to restart
+the pool. A file in the directory that is not listed fails with a text of its own: it names the file, says that it was
+written there after the fetch and that a pool that connects from outside runs a plugin only from the files of its build,
+and says to use a release that does not write beside its assembly. A restart of the pool fetches a clean copy, which the
+text says last. The pool neither deletes the file nor the directory, and it does not fetch the build again. The pool
+host logs at Information a fetched build (the type, the number of files, their bytes, the time and the name of the
+directory) and at Warning a failed fetch or check (the type and the reason); no line holds a token or a path of the
+backend, and none names a directory but by its own name.
 
-#### A slow fetch and the first use of a build
+#### The first fetch of a large build
 
-The fetch runs inside the call that needs it and no budget changes for it. A start holds the describe and the
-create in one budget of 30 s (for the default pool the wait for the pool as well; a start for a pool that connects from
-outside waits for none), and a describe has the budget of 30 s, so the first use of a large build over a slow link can
-overrun. A describe that overran is `pool_not_answering` for the request that assigns a type and a
-failed start for an instance, as it is for the default pool; the fetch is not cancelled by it and goes on until it ends
-or the session does, so the next attempt finds the directory and the use succeeds. The first start of a large build in a
-pool that connects from outside can therefore fail once and succeed at the next attempt of the recovery back-off. An
-update whose judgement in the pool overran stops the old copy before the new one can start, because the reload goes on
-after a failure that is no verdict, so the instance is down until that attempt. The backend lists a build before the
-budget of the describe starts, so hashing a large build is not read as a pool that did not describe.
+The fetch runs inside the call that needs it and no budget changes for it. A start holds the describe and the create in
+one budget of 30 s (for the default pool the wait for the pool as well; a start for a pool that connects from outside
+waits for none), and a describe has the budget of 30 s, so the first use of a large build can overrun. A describe that
+overran is `pool_not_answering` for the request that assigns a type and a failed start for an instance, as it is for the
+default pool; the fetch is not cancelled by it and goes on until it ends or the session does, so the next attempt finds
+the directory and the use succeeds. The first start of a large build in a pool that connects from outside can therefore
+fail once and succeed at the next attempt of the recovery back-off. An update whose judgement in the pool overran stops
+the old copy before the new one can start, because the reload goes on after a failure that is no verdict, so the
+instance is down until that attempt. The backend lists a build before the budget of the describe starts, so hashing a
+large build is not read as a pool that did not describe.
 
 #### What `plugin_files_unavailable` means
 
 A failure of the pool's fetch, or of its check of the fetched copy before a load, answers the call code
-`plugin_files_unavailable`, with a text that says what failed and, for a copy that no longer matches its list, to
-restart the pool. It is no verdict on the build: nothing is kept, no refusal is recorded, no part of the type is
-withdrawn. A request that assigns a type answers it as `pool_not_answering` with the text, a start that meets it is a
-failed start like any other, a scope open fails the use that asked, and a block fails with a failure whose text starts
-with the code
-([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). A build that the
-backend cannot list is not this code: it is the `PluginFilesUnreadableException`, which no call carries.
+`plugin_files_unavailable`, with a text that says what failed and, for a copy that no longer matches its list or cannot
+be read, to restart the pool; for a file that is not in the list the text says that the file was written after the fetch
+and to use a release that does not write beside its assembly. It is no verdict on the build: nothing is kept, no refusal
+is recorded, no part of the type is withdrawn. A request that assigns a type answers it as `pool_not_answering` with the
+text, a start that meets it is a failed start like any other, a scope open fails the use that asked, and a block fails
+with a failure whose text starts with the code ([the pool verifies a type before its first
+use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend cannot list is not this code: it is the
+`PluginFilesUnreadableException`, which no call carries.
 
 ### What an external pool does not do
 
@@ -3927,10 +4004,10 @@ and is empty when the menu has none.
 
 Every scope of a flow is opened with the assembly of the registry's factory of the type, which is the one the catalogue
 chose at boot or a hot install registered, and never with the assembly an instance runs. This is the backend's choice.
-An open for another assembly hash makes the type's current context superseded, and the pool retires it once nothing
-claims it, which would discard the memory of every open configuration flow of the type and load the assembly again at
-each call. An action submit never reads the scope's type context, since its flow object is the running instance's, so
-the hash it opens with only has to be the one every other call uses. The consequence is that, between the install of an
+An open for another build makes the type's current context superseded, and the pool retires it once nothing claims it,
+which would discard the memory of every open configuration flow of the type and load the assembly again at each call. An
+action submit never reads the scope's type context, since its flow object is the running instance's, so the hash and the
+path it opens with only have to be the ones every other call uses. The consequence is that, between the install of an
 update and the restart of an instance, a repair of an instance that is not running in the pool, or whose factory
 publishes no repair flow, runs the repair code of the new version, and a repair of any other running instance runs the
 repair code of the version that instance runs.

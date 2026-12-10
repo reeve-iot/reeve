@@ -273,8 +273,8 @@ public sealed class LaneCallerContractTests : PluginInstanceManagerExitTestBase
 
     private static void SetFault(PluginInstanceManager manager, Guid id)
     {
-        var faults = (ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)>)typeof(PluginInstanceManager).GetField("faultedPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        faults[id] = (TypeId, "earlier failure");
+        var faults = (ConcurrentDictionary<Guid, StandingFault>)typeof(PluginInstanceManager).GetField("faultedPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
+        faults[id] = new StandingFault(TypeId, "earlier failure");
     }
 
     private static async ValueTask<IAsyncDisposable> WaitCancelled(TaskCompletionSource entered, CancellationToken token)

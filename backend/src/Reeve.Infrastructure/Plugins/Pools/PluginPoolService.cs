@@ -6,7 +6,6 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
-using Reeve.Contracts.Validation;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
@@ -31,7 +30,9 @@ public sealed class PluginPoolService(
     IDeploymentCapabilities deploymentCapabilities,
     IPoolPresence presence,
     IExternalPoolSessions sessions,
-    IOwnershipCoordinationMode coordinationMode) : IPluginPoolService
+    IOwnershipCoordinationMode coordinationMode,
+    IPoolPlacements placements,
+    IFeatureConfig<PoolsConfig> poolsConfig) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -39,7 +40,6 @@ public sealed class PluginPoolService(
     public const string DeletedAuditEvent = "plugin.pool.deleted";
     public const string TokenRotatedCloseReason = "its token was rotated";
     public const string DeletedCloseReason = "the pool was deleted";
-    private static readonly NoControlCharactersAttribute NoControlCharacters = new();
 
     public async Task<PluginPoolCreated> CreateAsync(
         Guid actorUserId, string? poolId, string? name,
@@ -61,9 +61,7 @@ public sealed class PluginPoolService(
             throw PoolRequestRefusals.PoolReserved();
         }
 
-        var trimmed = name?.Trim();
-        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > PoolRequestRefusals.NameMaxLength
-            || !NoControlCharacters.IsValid(trimmed))
+        if (!PoolNames.TryNormalise(name, out var trimmed))
         {
             throw PoolRequestRefusals.PoolNameInvalid();
         }
@@ -86,7 +84,7 @@ public sealed class PluginPoolService(
             throw PoolRequestRefusals.PoolExists(poolId);
         }
 
-        return new PluginPoolCreated(ViewOf(row.Id, row.Name), token.Raw);
+        return new PluginPoolCreated(ViewOf(row.Id, row.Name, []), token.Raw);
     }
 
     public async Task<string> RotateTokenAsync(
@@ -158,13 +156,82 @@ public sealed class PluginPoolService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
         var rows = await db.PluginPools.AsNoTracking().Select(pool => new { pool.Id, pool.Name }).ToListAsync(cancellationToken);
-        var views = new List<PluginPoolView> { ViewOf(PoolIds.Default, "Default") };
-        views.AddRange(rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => ViewOf(row.Id, row.Name)));
+        var assignments = await db.PluginPoolAssignments.AsNoTracking()
+            .Select(assignment => new { assignment.PluginTypeId, assignment.PoolId })
+            .ToListAsync(cancellationToken);
+        var types = await TypesByPoolAsync(assignments.ToDictionary(a => a.PluginTypeId, a => a.PoolId, StringComparer.Ordinal), cancellationToken);
+        var views = new List<PluginPoolView> { ViewOf(PoolIds.Default, "Default", TypesOf(types, PoolIds.Default)) };
+        views.AddRange(rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => ViewOf(row.Id, row.Name, TypesOf(types, row.Id))));
         return views;
+    }
+
+    private static IReadOnlyList<PluginPoolTypeView> TypesOf(Dictionary<string, List<PluginPoolTypeView>> types, string poolId) =>
+        types.TryGetValue(poolId, out var held) ? held : [];
+
+    private async Task<Dictionary<string, List<PluginPoolTypeView>>> TypesByPoolAsync(
+        Dictionary<string, string> assignments, CancellationToken cancellationToken)
+    {
+        var state = pluginTypeStateView.TryGet();
+        var pooled = PluginTypeState.OfferedFactories(pluginRegistry, state)
+            .OfType<PooledPluginFactory>()
+            .ToDictionary(factory => PluginTypeState.Fold(factory.PluginTypeId), StringComparer.Ordinal);
+
+        var typeIds = pooled.Values.Select(factory => factory.PluginTypeId).ToList();
+        var instances = (await db.PluginInstances.AsNoTracking()
+                .Where(instance => typeIds.Contains(instance.PluginTypeId))
+                .Select(instance => new { instance.Id, instance.PluginTypeId, instance.DisplayName, instance.IsEnabled })
+                .ToListAsync(cancellationToken))
+            .ToLookup(instance => PluginTypeState.Fold(instance.PluginTypeId), StringComparer.Ordinal);
+        var running = placements.RunningPools();
+
+        var byPool = new Dictionary<string, List<PluginPoolTypeView>>(StringComparer.Ordinal);
+        void Add(string poolId, PluginPoolTypeView type)
+        {
+            if (!byPool.TryGetValue(poolId, out var held))
+            {
+                byPool[poolId] = held = [];
+            }
+
+            held.Add(type);
+        }
+
+        foreach (var (folded, factory) in pooled)
+        {
+            var poolId = assignments.GetValueOrDefault(folded, PoolIds.Default);
+            var views = instances[folded]
+                .OrderBy(instance => instance.DisplayName, StringComparer.Ordinal)
+                .ThenBy(instance => instance.Id)
+                .Select(instance =>
+                {
+                    var runningIn = running.GetValueOrDefault(instance.Id);
+                    var refusal = runningIn is not null && !string.Equals(runningIn, poolId, StringComparison.Ordinal)
+                        ? placements.MoveRefusalOf(instance.Id, poolId)
+                        : null;
+                    return new PluginPoolInstanceView(instance.Id, instance.DisplayName, instance.IsEnabled, runningIn, refusal);
+                })
+                .ToList();
+            Add(poolId, new PluginPoolTypeView(factory.PluginTypeId, factory.DisplayName, views));
+        }
+
+        foreach (var (folded, poolId) in assignments)
+        {
+            if (!pooled.ContainsKey(folded))
+            {
+                Add(poolId, new PluginPoolTypeView(folded, null, []));
+            }
+        }
+
+        foreach (var held in byPool.Values)
+        {
+            held.Sort((left, right) => string.CompareOrdinal(left.PluginTypeId, right.PluginTypeId));
+        }
+
+        return byPool;
     }
 
     private async Task EnsureMayChangeAsync(Guid actorUserId, CapabilityCaller caller, string refusal, CancellationToken cancellationToken)
     {
+        poolsConfig.EnsureWritable();
         deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, caller, refusal);
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
     }
@@ -175,14 +242,14 @@ public sealed class PluginPoolService(
             : null)
         ?? throw PoolRequestRefusals.PoolUnknown(poolId);
 
-    private PluginPoolView ViewOf(string poolId, string name)
+    private PluginPoolView ViewOf(string poolId, string name, IReadOnlyList<PluginPoolTypeView> types)
     {
         var state = presence.Of(poolId);
         var connected = state.Replica is not null;
         return new PluginPoolView(
             poolId, name, PoolIds.ConnectsFromOutside(poolId), connected,
             state.EverPublished ? state.Since : null, state.Replica?.ReplicaId.Value,
-            connected ? PoolBuild.Current : null);
+            connected ? PoolBuild.Current : null, types);
     }
 
     private Domain.Entities.AuditEntry AuditEntryOf(Guid actorUserId, string eventType, object metadata) =>
@@ -220,6 +287,11 @@ public sealed class PluginPoolService(
         if (current == poolId)
         {
             return;
+        }
+
+        if (await factory.WouldRefuseForMissingProxyAddressAsync(poolId, cancellationToken))
+        {
+            throw PoolAssignmentRefusals.EgressProxyNotConfigured(typeId, poolId);
         }
 
         if (replicas.TryGetLocal(poolId) is not { } replica)
@@ -274,9 +346,14 @@ public sealed class PluginPoolService(
 
         var entry = pluginTypeStateView.TryGet()?.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
         var registered = pluginRegistry.FindRegistered(pluginTypeId);
-        if (registered is null || PluginTypeState.Uninstalled(entry) || !PluginTypeState.Offers(entry, registered))
+        if (PluginTypeState.Uninstalled(entry) || (entry is null && registered is null))
         {
             throw new PluginTypeNotFoundException(pluginTypeId.Trim());
+        }
+
+        if (registered is null || !PluginTypeState.Offers(entry, registered))
+        {
+            throw PoolAssignmentRefusals.TypeNotOffered(pluginTypeId.Trim(), entry!.InstalledVersion!);
         }
 
         return registered.Factory as PooledPluginFactory

@@ -923,6 +923,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPublications>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.PoolAbsenceRule>();
         services.AddSingleton(_ => new Reeve.Infrastructure.Plugins.Pools.PoolMetrics());
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.PoolSessionHost(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>(),
@@ -2085,7 +2086,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Reeve.Application.Plugins.IPluginMarketplaceService>(sp => sp.GetRequiredService<PluginMarketplaceService>());
         services.AddScoped<PluginMarketplaceService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPermissionsService, Reeve.Infrastructure.Plugins.PluginPermissionsService>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements, Reeve.Infrastructure.Plugins.Pools.PoolPlacements>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPoolService, Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
+        services.AddScoped<Reeve.Infrastructure.Plugins.Pools.ManagedPoolsApplier>();
         services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
 
         RegisterAutomationPlugins(services);

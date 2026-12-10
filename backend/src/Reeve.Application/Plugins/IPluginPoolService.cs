@@ -25,7 +25,11 @@ public interface IPluginPoolService
 
 public sealed record PluginPoolView(
     string Id, string Name, bool ConnectsFromOutside, bool Connected, DateTimeOffset? Since, Guid? ReplicaId,
-    string? Build);
+    string? Build, IReadOnlyList<PluginPoolTypeView> Types);
+
+public sealed record PluginPoolTypeView(string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances);
+
+public sealed record PluginPoolInstanceView(Guid InstanceId, string Name, bool Enabled, string? RunningPoolId, string? MoveRefusal);
 
 public sealed record PluginPoolCreated(PluginPoolView Pool, string Token)
 {

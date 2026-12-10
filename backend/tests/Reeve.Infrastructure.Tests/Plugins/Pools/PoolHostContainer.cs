@@ -189,19 +189,65 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         return process;
     }
 
+    public IExternalPoolSessions ExternalSessions => provider.GetRequiredService<ExternalPoolSessions>();
+
     public bool HoldsNoExternalToken(string text) =>
         !externalTokens.Any(token => text.Contains(token, StringComparison.Ordinal));
 
-    public Task<PoolReplica> ExternalReplicaAsync(string poolId) =>
-        PoolDirectory.WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(Guard);
+    public Task<PoolReplica> ExternalReplicaAsync(string poolId) => PublishedReplicaAsync(poolId);
 
-    public Task<PoolReplica> ReplicaAsync() =>
-        PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(Guard);
+    public Task<PoolReplica> ReplicaAsync() => PublishedReplicaAsync(PoolIds.Default);
+
+    private async Task<PoolReplica> PublishedReplicaAsync(string poolId)
+    {
+        try
+        {
+            return await PoolDirectory.WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(Guard);
+        }
+        catch (TimeoutException timeout)
+        {
+            throw new TimeoutException($"{timeout.Message}{Environment.NewLine}{EvidenceOrItsFailure(poolId)}", timeout);
+        }
+    }
+
+    private string EvidenceOrItsFailure(string poolId)
+    {
+        try
+        {
+            return EvidenceOfWait(poolId);
+        }
+        catch (Exception failure)
+        {
+            return $"The evidence of the wait could not be collected ({failure.GetType().Name}).";
+        }
+    }
+
+    private string EvidenceOfWait(string poolId)
+    {
+        var text = new System.Text.StringBuilder();
+        text.AppendLine($"No replica of pool '{poolId}' was published within {Guard.TotalSeconds:0} s.");
+        for (var index = 0; index < externalProcesses.Count; index++)
+        {
+            text.AppendLine($"External pool process #{index + 1}: {externalProcesses[index].ExitState}.");
+            text.AppendLine($"Its error output: {Printable(externalProcesses[index].ErrorText)}");
+        }
+
+        text.AppendLine("Backend log lines:");
+        foreach (var entry in Logs.Categorized)
+        {
+            text.AppendLine($"  {entry.Level} {entry.Category}: {Printable(entry.Message)}");
+        }
+
+        return text.ToString();
+    }
+
+    private string Printable(string text) =>
+        HoldsNoExternalToken(text) ? text : "[withheld: the text holds a token]";
 
     public PoolLossRecovery NewLossRecovery(IPluginInstanceManager manager, IPoolPublications? publications = null)
     {
         var recovery = new PoolLossRecovery(
-            publications ?? PoolDirectory, Bindings, manager, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
+            publications ?? PoolDirectory, Bindings, manager, ExternalSessions, provider.GetRequiredService<ILogger<PoolLossRecovery>>());
         recoveries.Add(recovery);
         return recovery;
     }

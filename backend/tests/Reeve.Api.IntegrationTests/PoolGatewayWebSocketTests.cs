@@ -73,14 +73,42 @@ public sealed class PoolGatewayWebSocketTests
     [Fact]
     public async Task A_host_that_began_to_stop_refuses_the_dial_with_503()
     {
-        await using var stopping = factory.WithWebHostBuilder(_ => { });
+        var hold = new StoppingHold();
+        await using var stopping = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services => services.AddSingleton<IHostedService>(hold)));
         var poolId = NewPoolId();
         var token = await InsertPoolAsync(stopping, poolId);
         stopping.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
 
-        var failure = await FailureOfAsync(stopping, poolId, token);
+        string failure;
+        try
+        {
+            failure = await FailureOfAsync(stopping, poolId, token);
+        }
+        finally
+        {
+            hold.Release();
+        }
 
         failure.Should().Contain("503");
+    }
+
+    private sealed class StoppingHold : IHostedLifecycleService
+    {
+        private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => released.TrySetResult();
+
+        public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StoppingAsync(CancellationToken cancellationToken) => released.Task;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     [Fact]
@@ -207,7 +235,7 @@ public sealed class PoolGatewayWebSocketTests
         await using var session = new PoolSession(stream, stream, new PoolSessionOptions(), TimeProvider.System, NullLogger.Instance);
         session.Handle(
             PoolTargets.Shutdown,
-            PoolProtocolJson.Default.PoolEmpty,
+            PoolProtocolJson.Default.PoolShutdown,
             PoolProtocolJson.Default.PoolEmpty,
             (_, _, _) =>
             {

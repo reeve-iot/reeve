@@ -88,12 +88,12 @@ public sealed partial class PluginInstanceManager(
 
     private readonly ConcurrentDictionary<string, string> installedVersionByPath = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)> faultedPlugins = new();
+    private readonly ConcurrentDictionary<Guid, StandingFault> faultedPlugins = new();
     private readonly PluginAbandonedCalls abandonedCalls = new();
     private readonly SecretReferenceWaitTracker secretWaits = new();
     private readonly PluginRecoveryBackoff recoveryBackoff = new();
 
-    private readonly ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)> faultsStandingDuringAttempt = new();
+    private readonly ConcurrentDictionary<Guid, StandingFault> faultsStandingDuringAttempt = new();
     private readonly object standingFaultsGate = new();
 
     private readonly ConcurrentDictionary<Guid, IReadOnlyCollection<string>> instanceGrantedCodes = new();
@@ -331,7 +331,7 @@ public sealed partial class PluginInstanceManager(
         }
 
         string? priorFaultMessage = null;
-        (string PluginTypeId, string ErrorMessage) priorFault = default;
+        StandingFault priorFault = default;
         InstanceRecord? priorFaultRecord = null;
 
         string pluginTypeId = "";
@@ -410,7 +410,7 @@ public sealed partial class PluginInstanceManager(
                             instanceId, pluginTypeId);
                     }
 
-                    faultedPlugins[instanceId] = (pluginTypeId, "reserved_plugin_type_id");
+                    faultedPlugins[instanceId] = new StandingFault(pluginTypeId, "reserved_plugin_type_id");
                     return Faulted(instanceId, pluginTypeId, recordVersion: null, occurrenceVersion: null, "reserved_plugin_type_id");
                 }
             }
@@ -422,7 +422,7 @@ public sealed partial class PluginInstanceManager(
             {
                 var (code, reason) = DescribeEntryRefusal(frameworkRefusal.Reason);
                 await AuditEntryRefusalAsync(instanceId, pluginTypeId, code, frameworkRefusal.Reason.RequiredRuntimeMajor, cancellationToken);
-                faultedPlugins[instanceId] = (pluginTypeId, reason);
+                faultedPlugins[instanceId] = new StandingFault(pluginTypeId, reason);
                 if (frameworkRefusal.Reason.UpgradeHostCures)
                     MarkHostUpgradeRequired(instanceId, reason);
                 return Faulted(instanceId, pluginTypeId, frameworkRefusal.Pin, frameworkRefusal.Pin, reason,
@@ -455,7 +455,7 @@ public sealed partial class PluginInstanceManager(
                 switch (SelectNativeType(instanceId, pluginTypeId, assemblyPath))
                 {
                     case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
-                        faultedPlugins[instanceId] = (pluginTypeId, typeRefusal.Problem);
+                        faultedPlugins[instanceId] = new StandingFault(pluginTypeId, typeRefusal.Problem);
                         if (typeRefusal.UpgradeHostCures)
                             MarkHostUpgradeRequired(instanceId, typeRefusal.Problem);
                         return FaultedByRefusal(instanceId, pluginTypeId, pin, typeRefusal);
@@ -471,7 +471,7 @@ public sealed partial class PluginInstanceManager(
                 {
                     var version = registered?.Version;
                     var missing = Catalogue.NativePluginRefusals.AssemblyMissingProblem(pluginTypeId, version);
-                    faultedPlugins[instanceId] = (pluginTypeId, missing);
+                    faultedPlugins[instanceId] = new StandingFault(pluginTypeId, missing);
                     return Faulted(instanceId, pluginTypeId, version, version, missing,
                         occurrenceReason: $"{Catalogue.NativePluginRefusals.AssemblyMissing}: {missing}");
                 }
@@ -578,7 +578,7 @@ public sealed partial class PluginInstanceManager(
                     {
                         var failure = secretWaits.RecordFailure(instanceId, failingReference, ex.Kind, systemClock.UtcNow);
                         var reason = failure.State.Reason;
-                        faultedPlugins[instanceId] = (pluginTypeId, reason);
+                        faultedPlugins[instanceId] = new StandingFault(pluginTypeId, reason);
                         if (failure.ReasonChanged)
                         {
                             var audit = secretResolver.ServiceProvider.GetRequiredService<Reeve.Application.Auditing.IAuditWriter>();
@@ -616,7 +616,7 @@ public sealed partial class PluginInstanceManager(
                     fixHint: "Re-enter the named secret fields, or restore the data-protection key ring that encrypted them.",
                     metadata: new Dictionary<string, object?> { ["fields"] = unreadableSecretFields.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToArray() },
                     cancellationToken: cancellationToken).ConfigureAwait(false);
-                faultedPlugins[instanceId] = (pluginTypeId, reason);
+                faultedPlugins[instanceId] = new StandingFault(pluginTypeId, reason);
                 return Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, reason);
             }
 
@@ -648,7 +648,7 @@ public sealed partial class PluginInstanceManager(
                         instanceId, pluginTypeId, loadedVersion, missingReason);
                 }
 
-                faultedPlugins[instanceId] = (pluginTypeId, missingReason);
+                faultedPlugins[instanceId] = new StandingFault(pluginTypeId, missingReason);
                 return Faulted(instanceId, pluginTypeId, recordVersion: loadedVersion, occurrenceVersion: loadedVersion, missingReason);
             }
 
@@ -795,10 +795,15 @@ public sealed partial class PluginInstanceManager(
 
             var refusal = StartRefusalOf(ex, compatibilityWarning);
             var failure = refusal.Failure;
-            var startFailureLevel = Pools.Pooled.PooledCallFailures.MetNoPool(ex) && !recoveryBackoff.ReportNoPool(instanceId)
+            var awayPoolId = (ex as Pools.Pooled.PooledPluginCallException)?.AwayPoolId;
+            var unsettledPoolId = (ex as Pools.Pooled.PooledPluginCallException)?.UnsettledPoolId;
+            var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || recoveryBackoff.ReportNoPool(instanceId);
+            var startFailureLevel = !firstOfStretch
                 ? LogLevel.Debug
-                : LogLevel.Error;
-            if (logger.IsEnabled(startFailureLevel))
+                : awayPoolId is null ? LogLevel.Error : LogLevel.Information;
+            if (startFailureLevel == LogLevel.Information)
+                LogStartWaitsForPool(logger, instanceId, pluginTypeId, awayPoolId!);
+            else if (logger.IsEnabled(startFailureLevel))
             {
                 if (compatibilityWarning is null)
                     logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}).", instanceId, pluginTypeId);
@@ -806,9 +811,9 @@ public sealed partial class PluginInstanceManager(
                     logger.Log(startFailureLevel, ex, "Failed to start plugin instance {InstanceId} ({PluginTypeId}): {Failure}", instanceId, pluginTypeId, failure);
             }
 
-            if (!string.IsNullOrEmpty(pluginTypeId))
+            if (!string.IsNullOrEmpty(pluginTypeId) && startFailureLevel == LogLevel.Error)
                 domainMetrics.RecordPluginError(pluginTypeId, ex.GetType().Name);
-            faultedPlugins[instanceId] = (pluginTypeId, failure);
+            faultedPlugins[instanceId] = new StandingFault(pluginTypeId, failure, awayPoolId);
             if (refusal.HostUpgradeCures)
                 MarkHostUpgradeRequired(instanceId, failure);
 
@@ -819,7 +824,7 @@ public sealed partial class PluginInstanceManager(
             var faulted = Faulted(
                 instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence,
                 repeatsOnBoot: (ex as Pools.Pooled.PooledPluginCallException)?.IsVerificationVerdict == true,
-                upgradeHostCures: refusal.HostUpgradeCures);
+                upgradeHostCures: refusal.HostUpgradeCures, awayPoolId: awayPoolId, unsettledPoolId: unsettledPoolId);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }
@@ -893,11 +898,16 @@ public sealed partial class PluginInstanceManager(
     }
 
     private CallExit Faulted(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
-        string reason, string? occurrenceReason = null, bool repeatsOnBoot = false, bool upgradeHostCures = false)
+        string reason, string? occurrenceReason = null, bool repeatsOnBoot = false, bool upgradeHostCures = false,
+        string? awayPoolId = null, string? unsettledPoolId = null)
     {
         RecordFault(instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason);
         return new CallExit(
-            new CallResult.Failed(reason, occurrenceVersion) { RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures }, null);
+            new CallResult.Failed(reason, occurrenceVersion)
+            {
+                RepeatsOnBoot = repeatsOnBoot, UpgradeHostCures = upgradeHostCures, AwayPoolId = awayPoolId,
+                UnsettledPoolId = unsettledPoolId,
+            }, null);
     }
 
     private void RecordFault(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion, string occurrenceReason)
@@ -1435,6 +1445,7 @@ public sealed partial class PluginInstanceManager(
         Guid instanceId, string pluginTypeId, InstanceLane lane, LaneOperation op)
     {
         var cancellationToken = op.StartToken;
+        var forMove = op.Kind == LaneRequestKind.ReloadForPool;
         await using var guarded = await (reloadGuard ?? IPluginReloadGuard.None)
             .BeginAsync(instanceId, op.StopToken).ConfigureAwait(false);
 
@@ -1446,7 +1457,8 @@ public sealed partial class PluginInstanceManager(
         {
             var (code, reason) = DescribeEntryRefusal(refused.Reason);
             await AuditEntryRefusalAsync(instanceId, pluginTypeId, code, refused.Reason.RequiredRuntimeMajor, cancellationToken);
-            return RefuseReload(instanceId, pluginTypeId, refused.Pin, reason, code, refused.Reason.UpgradeHostCures, repeatsOnBoot: true);
+            return RefuseReload(
+                instanceId, pluginTypeId, refused.Pin, reason, code, refused.Reason.UpgradeHostCures, repeatsOnBoot: true, forMove);
         }
         var targetEntry = target as PluginAssemblyPathSelection.Resolved;
         var pinReadFailed = targetEntry?.PinReadFailed
@@ -1457,7 +1469,7 @@ public sealed partial class PluginInstanceManager(
                 "the installed version could not be read; the newest version on disk was used");
         }
 
-        if (await JudgeReloadTargetAsync(instanceId, pluginTypeId, targetEntry, cancellationToken) is { } refusedTarget)
+        if (await JudgeReloadTargetAsync(instanceId, pluginTypeId, targetEntry, forMove, cancellationToken) is { } refusedTarget)
             return refusedTarget;
 
         CallExit started;
@@ -1507,18 +1519,23 @@ public sealed partial class PluginInstanceManager(
 
     private CallExit RefuseReload(
         Guid instanceId, string pluginTypeId, string? version, string reason, string occurrenceReason, bool hostUpgradeCures,
-        bool repeatsOnBoot)
+        bool repeatsOnBoot, bool forMove, bool carriesVersion = false)
     {
-        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
+        if (forMove)
+            runtimeRecords.RecordOccurrenceUnlessRepeated(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
+        else
+            runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), version, occurrenceReason);
         if (hostUpgradeCures)
             MarkHostUpgradeRequired(instanceId, reason);
+        var refusal = CallResult.Failed.Refusal(reason, version, repeatsOnBoot, hostUpgradeCures);
         return new CallExit(
-            CallResult.Failed.Refusal(reason, version, repeatsOnBoot, hostUpgradeCures),
+            carriesVersion ? refusal with { Version = version } : refusal,
             ExceptionDispatchInfo.Capture(new InvalidOperationException(reason)));
     }
 
     private async Task<CallExit?> JudgeReloadTargetAsync(
-        Guid instanceId, string pluginTypeId, PluginAssemblyPathSelection.Resolved? targetEntry, CancellationToken cancellationToken)
+        Guid instanceId, string pluginTypeId, PluginAssemblyPathSelection.Resolved? targetEntry, bool forMove,
+        CancellationToken cancellationToken)
     {
         var assemblyPath = targetEntry?.Path ?? "";
         var judgeAt = targetEntry?.Pin;
@@ -1532,8 +1549,24 @@ public sealed partial class PluginInstanceManager(
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Refused typeRefusal:
                 return RefuseReload(
                     instanceId, pluginTypeId, judgeAt, typeRefusal.Problem, typeRefusal.Occurrence, hostUpgradeCures: typeRefusal.UpgradeHostCures,
-                    repeatsOnBoot: typeRefusal.RepeatsOnBoot);
+                    repeatsOnBoot: typeRefusal.RepeatsOnBoot, forMove);
             case Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeSelection.Selected { Factory: Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled }:
+                try
+                {
+                    if (await pooled.WouldRefuseForMissingProxyAddressAsync(pooled.AssignedPool, cancellationToken).ConfigureAwait(false))
+                    {
+                        var missing = Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures
+                            .ProxyAddressMissing(pluginTypeId, pooled.AssignedPool).Message;
+                        return RefuseReload(
+                            instanceId, pluginTypeId, judgeAt, missing, missing, hostUpgradeCures: false,
+                            repeatsOnBoot: false, forMove, carriesVersion: true);
+                    }
+                }
+                catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
+                {
+                    LogReloadEgressAddressUnchecked(logger, ex, instanceId, pluginTypeId);
+                }
+
                 try
                 {
                     await pooled.VerifyAsync(cancellationToken).ConfigureAwait(false);
@@ -1542,7 +1575,7 @@ public sealed partial class PluginInstanceManager(
                 {
                     var refusal = StartRefusalOf(verdict, compatibilityWarning);
                     return RefuseReload(
-                        instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true);
+                        instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true, forMove);
                 }
                 catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
                 {
@@ -1841,6 +1874,20 @@ public sealed partial class PluginInstanceManager(
         return scheduled;
     }
 
+    IReadOnlyDictionary<Guid, string> IRunningPluginPools.RunningPools()
+    {
+        Dictionary<Guid, string> running = [];
+        foreach (var (instanceId, entry) in runningPlugins)
+        {
+            if (entry.Plugin is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPlugin { PoolId: { } poolId })
+            {
+                running[instanceId] = poolId;
+            }
+        }
+
+        return running;
+    }
+
     IReadOnlyList<MisplacedInstance> IRunningPluginPools.Misplaced()
     {
         List<MisplacedInstance> misplaced = [];
@@ -1871,9 +1918,14 @@ public sealed partial class PluginInstanceManager(
     IReadOnlyList<RunningInstanceRevision> IRunningPluginInstances.RunningRevisions() =>
         instanceRevisions.Values.ToArray();
 
-    IReadOnlyList<FaultedPluginStatus> IPluginFaultSnapshot.Faulted()
+    IReadOnlyList<FaultedPluginStatus> IPluginFaultSnapshot.Faulted() =>
+        CopyStandingFaults().Select(fault => new FaultedPluginStatus(fault.InstanceId, fault.PluginTypeId, fault.Message)).ToArray();
+
+    IReadOnlyList<StandingPluginFault> IPluginFaultSnapshot.StandingFaults() => CopyStandingFaults();
+
+    private StandingPluginFault[] CopyStandingFaults()
     {
-        Dictionary<Guid, (string PluginTypeId, string ErrorMessage)> standing;
+        Dictionary<Guid, StandingFault> standing;
         lock (standingFaultsGate)
         {
             standing = faultsStandingDuringAttempt.ToDictionary(entry => entry.Key, entry => entry.Value);
@@ -1882,7 +1934,7 @@ public sealed partial class PluginInstanceManager(
         }
 
         return standing.Where(entry => !secretWaits.TryGet(entry.Key, out _))
-            .Select(entry => new FaultedPluginStatus(entry.Key, entry.Value.PluginTypeId, entry.Value.ErrorMessage))
+            .Select(entry => new StandingPluginFault(entry.Key, entry.Value.PluginTypeId, entry.Value.ErrorMessage, entry.Value.AwayPoolId))
             .OrderBy(fault => fault.InstanceId).ToArray();
     }
 
@@ -2128,6 +2180,9 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} ended without starting.")]
     private static partial void LogRecoveryStartEndedWithoutStart(ILogger logger, Guid instanceId);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId}, which is not connected.")]
+    private static partial void LogStartWaitsForPool(ILogger logger, Guid instanceId, string pluginTypeId, string poolId);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.")]
     private static partial void LogRecoveryStartMetNoPool(ILogger logger, Exception exception, Guid instanceId);
 
@@ -2163,6 +2218,9 @@ public sealed partial class PluginInstanceManager(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} reloaded successfully.")]
     private static partial void LogPluginInstanceReloadedSuccessfully(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not check the egress proxy address of its target before the stop; the start checks it again.")]
+    private static partial void LogReloadEgressAddressUnchecked(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Reload of plugin instance {InstanceId} ({PluginTypeId}) could not verify its target before the stop; the start verifies it again.")]
     private static partial void LogReloadTargetUnverified(ILogger logger, Exception exception, Guid instanceId, string pluginTypeId);

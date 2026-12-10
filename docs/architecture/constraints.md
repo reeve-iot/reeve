@@ -317,13 +317,13 @@ a section with the SDK's strict reader and takes a new section schema by raising
 
 ### A pool retires a load context, it never only unloads it
 
-Pool code ends a `PluginLoadContext` (from `Reeve.PluginPackaging`) through `Retire`, which unloads the context and releases `System.Text.Json`'s
-type caches, never through `Unload` alone. This holds for the context of an instance and for a type context that the
-scopes of one plugin type and assembly share, which, while the session runs, is retired when it holds no claim (a
-scope's or a running construction's) and a newer assembly or a release has made it obsolete. A plugin type the
-serializer cached, for the pool or for the plugin, keeps its context loaded until the next retire of any context
-releases the caches, and a pool restarts instances far more often than it exits ([the pool runs plugin
-instances](plugins.md#the-pool-runs-plugin-instances), [type
+Pool code ends a `PluginLoadContext` (from `Reeve.PluginPackaging`) through `Retire`, which unloads the context and
+releases `System.Text.Json`'s type caches, never through `Unload` alone. This holds for the context of an instance and
+for a type context that the scopes of one build of a plugin type share, which, while the session runs, is retired when
+it holds no claim (a scope's or a running construction's) and an open of another build of the type or a release has made
+it obsolete. A plugin type the serializer cached, for the pool or for the plugin, keeps its context loaded until the
+next retire of any context releases the caches, and a pool restarts instances far more often than it exits ([the pool
+runs plugin instances](plugins.md#the-pool-runs-plugin-instances), [type
 scopes](plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). The release is not replaced by
 serializer options or a resolver that keep the pool's own calls out of the cache: the plugin's calls fill the same
 caches ([the release](plugins.md#the-pool-releases-the-json-serializers-type-caches-when-native-plugin-code-ends)).

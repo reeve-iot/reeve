@@ -9,6 +9,7 @@ export const featureKeys = {
   mediaPlane: 'media-plane',
   workloadProviders: 'workload-providers',
   workloadOrchestrator: 'workload-orchestrator',
+  pluginPools: 'plugin-pools',
 } as const
 
 export type FeatureKey = (typeof featureKeys)[keyof typeof featureKeys]

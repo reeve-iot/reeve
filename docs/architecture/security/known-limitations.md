@@ -25,7 +25,7 @@ trust](plugin-trust.md#the-two-lanes).
 
 A pool that connects from outside runs a plugin from its own copy of the build, which it fetches into
 `reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names, the temporary directory of its process
-when it is unset. Three limits follow
+when it is unset. Four limits follow
 ([the pool's directory](../plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)):
 
 - The pool holds a copy of every build it has run until its process starts again, and it empties the directory only
@@ -40,6 +40,22 @@ when it is unset. Three limits follow
 - The operating system maps a native library as executable, so a library of such a plugin fails to load from a file
   system mounted `noexec`, which a temporary directory often is; the plugin's call that needs it fails. Point
   `REEVE_POOL_FILES_DIR` at a directory that allows it.
+- A plugin writes nothing in the directory of its build, in any pool. A pool that connects from outside refuses the
+  next load of a build whose copy holds a file that is not listed. The check runs when the pool loads the build: a
+  start and a scope open that has to load it fail with a text that names the file and says to use a release that does
+  not write there. A scope open that finds the build's context already loaded is not checked, and a file that the
+  runtime reads after the build was loaded, a dependency or a native library it loads lazily, is not checked again;
+  neither is detected, and the rule holds all the same. A restart of the
+  pool does not end it, since the next start fetches a clean copy and the plugin writes the file again. The pool
+  neither removes the file nor tolerates it, because an unlisted file beside the assembly could be loaded.
+
+The default pool runs a build from the backend's own files and checks no copy. There the backend's signature check
+lists a signed build's directory again at its next start, and a file written beside the assembly fails it: the
+installation's signature status is rewritten and badged with `Plugins:RequireSignature` off, and the type is refused
+with it on. A file written in an outside pool's copy never reaches that check, because the backend does not see the
+copy. The backend does not detect the file for a build whose signature it does not verify: a build that is not signed,
+a build whose signer no configured key accepts, or any build on a platform that cannot verify signatures; the rule
+holds all the same.
 
 ### A native plugin's manifest is not signed
 
@@ -155,20 +171,23 @@ a hand-built pool host with stale host code runs against a backend of the same v
 released image has its own version, and hashing the host's sources into a project the host references would change the
 build order. Mitigation: run a pool from the image of the release, never from a hand-built host.
 
-### An update that keeps a pool's entry assembly runs the old dependencies in its scopes
+### The same version installed again in place keeps the default pool's context
 
-A pool keeps one load context for each plugin type and entry assembly SHA-256 and reuses it for every scope it opens
-([a type scope](../plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)). An update that leaves
-the entry assembly's bytes unchanged and changes another file of the build, a dependency, gives the build a new digest
-and no new entry hash, and the backend sends no release for an update. A scope opened before the update, and one
-opened after it, therefore uses the context loaded before it, with the dependency files it was loaded from, while the
-instances created after the update come from the new build. It lasts until another entry hash replaces the context,
-the type is released or the pool's session ends: a restart of the pool process, the stop of the backend or, for a pool
-that connects from outside, a rotation of its token. A run that started before the update and opens a scope after the
-pool was lost loads the context from the files of the old build when it is the first to open one. It is accepted because
-a release that changes a dependency and not the entry is rare and the instances run the new build. Mitigation: change
-the entry assembly with every release, or restart the pool, which for the default pool is a restart of the backend,
-once no run that started before the update is still going. With several replicas, restart every one.
+The default pool keeps one load context for each plugin type, entry assembly SHA-256 and assembly path, and reuses it
+for every scope it opens ([a type scope](../plugins.md#a-type-scope-is-the-pools-home-of-code-that-is-not-an-instance)).
+The path holds the version, so an update to another version loads its own context. The same version installed again in
+place with other bytes is a supported operation. For a `builds` list the install reports it as the anomaly
+`code_changed_same_version` ([update anomalies](../../reference/plugin-distribution.md#update)), which an auto-update
+waits on for approval; for a flat manifest the anomaly compares the entry's hash, so an unsigned installed version that
+is installed again unverified reports `unsigned_install`, which asks for confirmation as well, and a signed installed
+version whose new copy is not verified reports `signature_dropped`. When the entry assembly keeps its bytes, the path
+and the hash are the same, so the scopes the default pool opens afterwards use the context loaded before the install,
+with the dependencies it had already loaded (one it loads later is read from the directory, so from the new files),
+while the instances created after it come from the new files. The old context stays until an open of another build of
+the type replaces it, an uninstall releases the type, or the default pool's process is replaced, which a restart of the
+backend does. A pool that connects from outside is not affected, because it finds a context by the build's digest.
+Mitigation for the operator: restart the backend after approving such an install, once no run that started before it is
+still going. Mitigation for the publisher: publish the changed build under a new version.
 
 ### A plugin's own `ProcessExit` handler is not covered by the exit bound
 
@@ -553,3 +572,10 @@ These are not security boundaries, but an operator reading the figures they affe
   until the deadline, and the next update of that subscription takes the place again. The 8 subscriptions an instance
   may have cannot take all 16, but hung handlers of several instances can fill the 48 places of the pool replica's
   direction and delay the other instances' commands until the deadlines pass.
+- **A refusal kept for a pool that connects from outside outlives that pool's restart.** A native type that the pool
+  refused at its first use stays refused after the pool's process restarts, though the operator may have repaired
+  the pool's image or files directory. A refusal of the pool the type is assigned to withdraws the type's blocks,
+  triggers and alert subscribers, and only a registration or the backend's boot adds them again, so dropping it with
+  the pool's replica would bring the instances back without their parts. The refusal's text says what ends it: the
+  type installed again or the backend's restart. The default pool's refusal outlives its restart as well. Install the
+  type again, the same version included, or restart the backend.

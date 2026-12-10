@@ -214,7 +214,8 @@ public sealed class PluginBootPassHungStartTests : PluginInstanceManagerExitTest
             manager, _startup, Substitute.For<Reeve.Application.Secrets.ISecretProviderRegistry>(), new SecretProviderHealthSnapshot(),
             new SecretDiagnosticsSnapshot(), new HeldUnitKinds(),
             new Reeve.Infrastructure.Configuration.Managed.ManagedConfigurationReporter(TimeProvider.System),
-            new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]));
+            new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
+            new Reeve.Infrastructure.Plugins.PoolAbsenceRule(new Reeve.Infrastructure.Plugins.PluginRegistry(new Dictionary<string, Reeve.PluginAbstractions.IPluginFactory>(), new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])), new Reeve.Tests.Shared.FixedPoolAssignments(), NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(), TimeProvider.System));
         return section.Collect();
     }
 

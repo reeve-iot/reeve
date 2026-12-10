@@ -236,10 +236,13 @@ Matter bridge symptoms are in [the Matter bridge guide](matter-bridge.md#trouble
 The backend reads a native plugin's factory, workflow blocks, trigger types and alert subscribers from the `declared`
 section of its `reeve-plugin.json` and loads no assembly to do so; the pool describes the assembly at the first use of
 the type on each pool process and the backend compares the answer with the section. A type that is refused stays
-installed with its grant, consent, files and workloads, and only its code does not run. Each refusal has one code and
-one text. Every instance of the type reads `Faulted` with the text, the recovery retries it as it retries any start, the
-boot and the first-use refusals are audited as `plugin.load.rejected` with the code as `reason`, and an install or
-update refused at the gate answers 422 with the code. What to do for each:
+installed with its grant, consent, files and workloads, and only its code does not run. The stored refusal has one code
+and one text. Every instance of the type reads `Faulted` with that text. Only the text of a pool that connects from
+outside ends with a sentence saying the verdict is kept until the type is installed again or the backend restarts and
+that a restart of the pool does not clear it; the default pool's text has no such sentence, and a restart of a pool's
+process, the default pool's included, clears no refusal. The recovery retries it as it retries any start, the boot and
+the first-use refusals are audited as `plugin.load.rejected` with the code as `reason`, and an install or update refused
+at the gate answers 422 with the code. What to do for each:
 
 - `declaration_missing`: the plugin was packed before the declaration existed (the text says "was packed without its
   declaration" and names Reeve.PluginDev 1.3.0). Update the plugin to a release that carries one. An installed plugin
@@ -258,12 +261,14 @@ update refused at the gate answers 422 with the code. What to do for each:
 - `block_declaration_refused`: the release declares a workflow block this host's workflow library refuses. The text
   names the block ids and a fixed reason per block. The publisher builds against this host's workflow library.
 - `declaration_mismatch`: the assembly beside the manifest differs from the section. The text names the first differing
-  member path, for example `parts.blocks[1].inputs[0].type`, and no value, and ends with the pool that refused.
-  Reinstall the plugin or update it. A plugin whose declared text is built from its runtime environment can differ on
-  some hosts, so it is refused at the first use on those: the publisher builds declared texts from constants.
+  member path, for example `parts.blocks[1].inputs[0].type`, and no value. The stored text ends with the pool that
+  refused; for a pool that connects from outside an instance reads it followed by the sentence above. Reinstall the
+  plugin or update it. A plugin whose declared text is built from its runtime environment can differ on some hosts, so
+  it is refused at the first use on those: the publisher builds declared texts from constants.
 - `type_not_found`, `assembly_not_loadable`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`,
   `response_too_large`, `malformed_response`: the pool could not describe the assembly or the assembly does not export
-  the type. The text is the pool's, names a file, never a directory, and ends with the pool that refused; for
+  the type. The stored text is the pool's, names a file, never a directory, and ends with the pool that refused (for a
+  pool that connects from outside an instance reads it followed by the sentence above); for
   `preflight_host_type_missing` it names the host types the plugin lacks and needs a release built for this host.
   Reinstall or update the plugin.
 - `pool_not_running`: the pool was not up for the start or the verification. A start for the default pool waits up to

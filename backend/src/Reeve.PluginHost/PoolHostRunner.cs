@@ -10,7 +10,7 @@ using Reeve.PluginHost.Types;
 
 namespace Reeve.PluginHost;
 
-internal sealed record PoolHostRun(int ExitCode, bool SessionAccepted, string? Refusal, string? HostBuild = null);
+internal sealed record PoolHostRun(int ExitCode, bool SessionAccepted, string? Refusal, string? HostBuild = null, string? ShutdownReason = null);
 
 public sealed partial class PoolHostRunner
 {
@@ -94,12 +94,15 @@ public sealed partial class PoolHostRunner
             PoolProtocolJson.Default.PoolEmpty,
             PoolProtocolJson.Default.PoolPingResponse,
             (_, _, _) => Task.FromResult(new PoolPingResponse(Environment.ProcessId, PoolBuild.Current)));
+        string? shutdownReason = null;
         session.Handle(
             PoolTargets.Shutdown,
+            PoolProtocolJson.Default.PoolShutdown,
             PoolProtocolJson.Default.PoolEmpty,
-            PoolProtocolJson.Default.PoolEmpty,
-            (_, _, _) =>
+            (request, _, _) =>
             {
+                var printable = request.Reason is null ? null : PoolPrintable.Cut(request.Reason, PoolCallLimits.MaxShutdownReasonLength).Trim();
+                Volatile.Write(ref shutdownReason, string.IsNullOrEmpty(printable) ? null : printable);
                 Volatile.Write(ref shutdownRequested, true);
                 return Task.FromResult(new PoolEmpty());
             });
@@ -135,7 +138,7 @@ public sealed partial class PoolHostRunner
             LogSessionLost(logger, end);
         }
 
-        return new PoolHostRun(exitCode, true, null);
+        return new PoolHostRun(exitCode, true, null, ShutdownReason: Volatile.Read(ref shutdownReason));
     }
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The handshake failed with {Code}.")]

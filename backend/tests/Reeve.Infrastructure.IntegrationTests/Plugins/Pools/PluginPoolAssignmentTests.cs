@@ -16,7 +16,9 @@ using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Application.Configuration;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Onboarding;
@@ -31,7 +33,7 @@ using Xunit;
 namespace Reeve.Infrastructure.IntegrationTests.Plugins.Pools;
 
 [Collection("InfrastructureIntegration")]
-public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IDisposable
+public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClassFixture<ClusterCaptureWorld>, IAsyncDisposable
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
     private static readonly DateTimeOffset Moment = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
@@ -40,8 +42,18 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
     private readonly List<IDisposable> publications = [];
     private readonly string assemblyPath = Path.GetTempFileName();
 
-    public void Dispose()
+    private PooledStartIntegrationTests.StartedEgress? startedEgress;
+
+    private PoolEgressAccess Egress =>
+        (startedEgress ??= PooledStartIntegrationTests.NewStartedEgress(world.Services.GetRequiredService<IServiceScopeFactory>())).Access;
+
+    public async ValueTask DisposeAsync()
     {
+        if (startedEgress is not null)
+        {
+            await startedEgress.DisposeAsync();
+        }
+
         foreach (var publication in publications)
         {
             publication.Dispose();
@@ -164,7 +176,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                     new PoolCalls(() => owner.directory),
                     new PooledBindings(),
                     TimeProvider.System,
-                    null!,
+                    owner.Egress,
                     NullLoggerFactory.Instance,
                     Options.Create(new PluginsOptions()),
                     new PooledCallBudgets(Options.Create(new DeviceOnboardingServiceOptions()), Options.Create(new WorkloadObservationReplicationOptions())),
@@ -183,7 +195,8 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
             view.TryGet().Returns((PluginTypeState?)null);
             return new PluginPoolService(
                 db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All,
-                owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>());
+                owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
+                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>());
         }
     }
 }

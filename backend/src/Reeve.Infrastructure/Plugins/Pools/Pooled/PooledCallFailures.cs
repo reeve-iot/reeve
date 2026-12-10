@@ -33,7 +33,10 @@ internal static class PooledCallFailures
     public static PooledPluginCallException PoolNotConnectedForStart(string pluginTypeId, string poolId) =>
         new(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not connected ({PluginCallCodes.PoolNotRunning}).");
+            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not connected ({PluginCallCodes.PoolNotRunning}).")
+        {
+            AwayPoolId = poolId,
+        };
 
     public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, string poolId, TimeSpan waited) =>
         new(
@@ -49,9 +52,10 @@ internal static class PooledCallFailures
         new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId));
 
     public static PooledPluginCallException PoolNotRunningForVerification(string pluginTypeId, string poolId, string reason) =>
-        Verification(
+        PooledPluginCallException.OfVerification(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is {Absent(poolId)}: {reason}.");
+            $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is {Absent(poolId)}: {reason}.",
+            PoolIds.ConnectsFromOutside(poolId) ? poolId : null);
 
     public static string PoolNotRunningHealth(string poolId, PoolPresence presence)
     {
@@ -77,18 +81,22 @@ internal static class PooledCallFailures
     public static PooledPluginCallException DescribeOverran(string pluginTypeId, string poolId, TimeSpan budget) =>
         Verification(
             PoolCallCodes.DeadlineExceeded,
-            $"The plugin type '{pluginTypeId}' could not be verified: the pool '{poolId}' did not describe it within {budget.TotalSeconds:0} s.");
+            $"The plugin type '{pluginTypeId}' could not be verified: the pool '{poolId}' did not describe it within {budget.TotalSeconds:0} s.",
+            UnsettledOf(poolId));
 
     public static PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId, string poolId) =>
         Verification(
             PoolCallCodes.SessionEnded,
-            $"The plugin type '{pluginTypeId}' could not be verified: the {PoolNoun(poolId)} '{poolId}' ended while the type was described or, before that, while its build was listed.");
+            $"The plugin type '{pluginTypeId}' could not be verified: the {PoolNoun(poolId)} '{poolId}' ended while the type was described or, before that, while its build was listed.",
+            UnsettledOf(poolId));
 
-    public static PooledPluginCallException Verification(string code, string problem) =>
-        PooledPluginCallException.OfVerification(code, problem);
+    public static PooledPluginCallException Verification(string code, string problem, string? unsettledPoolId = null) =>
+        PooledPluginCallException.OfVerification(code, problem, unsettledPoolId: unsettledPoolId);
 
     public static PooledPluginCallException PoolNotRunning(string poolId) =>
-        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId));
+        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId)) { UnsettledPoolId = UnsettledOf(poolId) };
+
+    private static string? UnsettledOf(string poolId) => PoolIds.ConnectsFromOutside(poolId) ? poolId : null;
 
     private static string NotConnected(string poolId) => $"The pool '{poolId}' that runs this plugin is not connected.";
 

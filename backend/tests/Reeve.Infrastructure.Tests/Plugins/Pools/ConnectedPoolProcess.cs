@@ -47,6 +47,11 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
 
     public bool HasExited => process.HasExited;
 
+    public string ExitState =>
+        Volatile.Read(ref disposed) == 1 ? "disposed"
+        : process.HasExited ? $"exited with code {process.ExitCode}"
+        : "still running";
+
     public async Task WaitForErrorAsync(string fragment, int count = 1)
     {
         TaskCompletionSource seen;

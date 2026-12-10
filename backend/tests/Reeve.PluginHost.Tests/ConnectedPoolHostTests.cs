@@ -236,7 +236,7 @@ public sealed class ConnectedPoolHostTests
         var connection = await rig.Gateway.NextAsync();
         var accepted = await rig.AcceptAsync(connection, _ => null);
         await using var host = rig.StartServerSession(accepted.Stream);
-        await host.Session.CallAsync(PoolTargets.Shutdown, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await host.Session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(null), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
         await host.EndAsync();
 
         var exitCode = await rig.Run!.WaitAsync(HangGuard);
@@ -247,6 +247,50 @@ public sealed class ConnectedPoolHostTests
         lines.Count(line => line.Level == LogLevel.Information && line.Message.Contains("asked the pool garage to shut down", StringComparison.Ordinal)).Should().Be(1);
         rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("stop signal", StringComparison.Ordinal));
         rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task The_shutdown_line_names_the_reason_the_backend_gave()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Shutdown, new PoolShutdown("its token was rotated"), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await host.EndAsync();
+
+        var exitCode = await rig.Run!.WaitAsync(HangGuard);
+
+        rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+        exitCode.Should().Be(PoolHostExitCodes.Ok);
+        var line = rig.Logs.Entries.Single(entry => entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal) && entry.Message.Contains("asked the pool", StringComparison.Ordinal));
+        line.Level.Should().Be(LogLevel.Information);
+        line.Message.Should().Be("The backend asked the pool garage to shut down: its token was rotated. The pool ends with exit code 0.");
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_reason_longer_than_its_bound_or_with_control_characters_is_logged_bounded_and_printable()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var connection = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(connection, _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        var reason = "line one\r\nline\ttwo\u0007 " + new string('x', 400);
+        await host.Session.CallAsync(PoolTargets.Shutdown, new PoolShutdown(reason), PoolProtocolJson.Default.PoolShutdown, PoolProtocolJson.Default.PoolEmpty).WaitAsync(HangGuard);
+        await host.EndAsync();
+
+        await rig.Run!.WaitAsync(HangGuard);
+
+        rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
+        var line = rig.Logs.Entries.Single(entry => entry.Category.EndsWith(nameof(ConnectedPoolHost), StringComparison.Ordinal) && entry.Message.Contains("asked the pool", StringComparison.Ordinal));
+        line.Message.Should().StartWith("The backend asked the pool garage to shut down: ").And.EndWith(". The pool ends with exit code 0.");
+        var logged = line.Message["The backend asked the pool garage to shut down: ".Length..^". The pool ends with exit code 0.".Length];
+        logged.Length.Should().Be(200);
+        logged.Should().StartWith("line onelinetwo xxx");
+        logged.Any(char.IsControl).Should().BeFalse();
     }
 
     [Fact]

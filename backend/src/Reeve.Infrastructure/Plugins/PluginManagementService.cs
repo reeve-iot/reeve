@@ -102,11 +102,7 @@ public sealed partial class PluginManagementService(
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
         var pluginTypeState = pluginTypeStateView?.TryGet();
-        var factories = pluginRegistry.GetAll()
-            .Where(factory => PluginTypeState.Offers(
-                pluginTypeState?.Types.GetValueOrDefault(PluginTypeState.Fold(factory.PluginTypeId)),
-                pluginRegistry.FindRegistered(factory.PluginTypeId)))
-            .ToArray();
+        var factories = PluginTypeState.OfferedFactories(pluginRegistry, pluginTypeState).ToArray();
 
         var instanceSummaries = await dbContext.PluginInstances
             .GroupBy(pi => pi.PluginTypeId)
@@ -151,7 +147,8 @@ public sealed partial class PluginManagementService(
                     .Select(c => new RequestedPermissionDto(c, requiredCodes.Contains(c))).ToArray(),
                 RequestedDeviceTypes: requested.DeviceTypeNames.ToArray(),
                 RequestedHosts: requested.Hosts.ToArray(),
-                RequiresConsent: RequiresConsent(grants, grantRepositoryId, factory.PluginTypeId)));
+                RequiresConsent: RequiresConsent(grants, grantRepositoryId, factory.PluginTypeId),
+                PoolId: (factory as PooledPluginFactory)?.AssignedPool));
         }
         return responses;
     }

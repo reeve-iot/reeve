@@ -25,9 +25,16 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
 {
     private ScriptedRowStore _rows = null!;
     private string? _startDatabaseName;
+    private bool _auditOnly;
 
     protected override IServiceScopeFactory ScopeFactory(IServiceCollection services)
     {
+        if (_auditOnly)
+        {
+            services.AddScoped(_ => _audit);
+            return services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        }
+
         if (_startDatabaseName is null)
             return Substitute.For<IServiceScopeFactory>();
 
@@ -43,6 +50,34 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         => _rows ??= new ScriptedRowStore();
 
     private PluginInstanceManager Manager() => NewManager(new StubFactory());
+
+    private sealed class RefusingPaths : IPluginAssemblyPaths
+    {
+        public PluginAssemblyPathSelection Resolve(string pluginTypeId) =>
+            new PluginAssemblyPathSelection.Refused(
+                new Reeve.Application.Versioning.PluginEntry.Refused(
+                    Reeve.Application.Versioning.PluginEntryRefusal.SdkIncompatible,
+                    RequiredSdkVersion: null,
+                    Verdict: Reeve.PluginPackaging.SdkCompatibility.Judge(Reeve.Application.Versioning.LoadedSdkVersion.Current, null)),
+                "1.0.0");
+
+        public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
+    }
+
+    [Fact]
+    public async Task An_operators_reload_refused_twice_with_one_reason_records_two_occurrences()
+    {
+        _auditOnly = true;
+        AssemblyPathsOverride = new RefusingPaths();
+        var manager = Manager(); var id = Guid.NewGuid();
+        LaneHarness.RegisterRunning(manager, id, new BlockingPlugin(), 1);
+
+        (await manager.ReloadPluginInstanceWithResultAsync(id, default).WaitAsync(ScriptedRowStore.Guard)).Should().BeOfType<CallResult.Failed>();
+        (await manager.ReloadPluginInstanceWithResultAsync(id, default).WaitAsync(ScriptedRowStore.Guard)).Should().BeOfType<CallResult.Failed>();
+
+        var occurrence = Occurrences(TypeId).Should().ContainSingle(each => each.Key.Subject is FaultSubject.Instance).Subject;
+        occurrence.Count.Should().Be(2);
+    }
 
     [Fact]
     public async Task A_stale_check_of_a_copy_that_read_after_the_pass_leaves_its_record_alone()
@@ -665,9 +700,9 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
         _rows = new ScriptedRowStore { Cooperative = false };
         var manager = Manager(); var id = Guid.NewGuid();
         _records.SetFinal(id, TypeId, null, InstanceStatus.Faulted);
-        var faults = (ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)>)typeof(PluginInstanceManager)
+        var faults = (ConcurrentDictionary<Guid, StandingFault>)typeof(PluginInstanceManager)
             .GetField("faultedPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        faults[id] = (TypeId, "earlier failure");
+        faults[id] = new StandingFault(TypeId, "earlier failure");
         using var cts = new CancellationTokenSource();
         var start = manager.StartInstanceWithResultAsync(id, cts.Token);
         var read = await _rows.NextReadAsync();
@@ -681,9 +716,9 @@ public sealed class PluginInstanceLaneTests : PluginInstanceManagerExitTestBase
     public async Task A_stale_check_of_an_instance_this_replica_does_not_run_answers_not_applicable()
     {
         var manager = Manager(); var id = Guid.NewGuid();
-        var faults = (ConcurrentDictionary<Guid, (string PluginTypeId, string ErrorMessage)>)typeof(PluginInstanceManager)
+        var faults = (ConcurrentDictionary<Guid, StandingFault>)typeof(PluginInstanceManager)
             .GetField("faultedPlugins", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        faults[id] = (TypeId, "earlier failure");
+        faults[id] = new StandingFault(TypeId, "earlier failure");
         IRunningPluginInstances running = manager;
         running.TryRequestStopIfStale(id, running.NextReadSequence(), out var completion).Should().BeFalse();
         (await completion.WaitAsync(ScriptedRowStore.Guard)).Result.Should().BeOfType<CallResult.NotApplicable>();

@@ -41,10 +41,12 @@ public sealed class ReplicaStatusAlertReconcilerTests
         FaultedPluginStatus[]? faulted = null, SecretWaitStatus[]? waiting = null, SecretProviderStatus[]? providers = null,
         int? unresolved = 0, bool pluginsKnown = true, bool providersKnown = true, DateTimeOffset? scannedAt = null,
         ManagedConfigurationError[]? configuration = null, bool configurationKnown = true,
-        ManagedConfigurationError[]? awaitingRestart = null, bool awaitingRestartKnown = true) =>
+        ManagedConfigurationError[]? awaitingRestart = null, bool awaitingRestartKnown = true,
+        PoolNotConnectedStatus[]? pools = null, bool poolsKnown = true) =>
         new(replica, "1.0.0", T0, safeMode, safeReason, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
             unresolved, scannedAt ?? T0, T0, [], null, null, configurationKnown ? configuration ?? [] : null,
-            ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null);
+            ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null,
+            PoolsNotConnected: poolsKnown ? pools ?? [] : null);
 
     private static FaultedPluginStatus Fault(Guid id, string message = "boom") => new(id, "matter", message);
 
@@ -206,6 +208,67 @@ public sealed class ReplicaStatusAlertReconcilerTests
         alert.Severity.Should().Be(IssueSeverity.Error);
         alert.Payload.Message.Should().Be("'Matter' failed to start on reeve-0: no module.");
         alerts.OpenCount("plugin.load_fault").Should().Be(1);
+    }
+
+    private AlertRecord? PoolAlert(string poolId) => Alert("plugin.pool_not_connected", ("poolId", poolId));
+
+    [Fact]
+    public async Task A_pool_that_is_not_connected_raises_one_alert_naming_the_pool_the_time_and_the_waiting_instances()
+    {
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-5), 3)]));
+        reports.Set(Report("reeve-1", pools: [new PoolNotConnectedStatus("attic", null, 1)]));
+
+        await Pass();
+
+        var garage = PoolAlert("garage")!;
+        garage.State.Should().Be(AlertState.Open);
+        garage.Severity.Should().Be(IssueSeverity.Error);
+        garage.Payload.Message.Should().Be("The pool 'garage' is not connected: its last session ended at 2026-10-09 07:55:00Z. 3 plugin instances wait for it.");
+        garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"],"poolId":"garage"}""");
+        PoolAlert("attic")!.Payload.Message.Should().Be("The pool 'attic' is not connected: it has not connected since the backend started. 1 plugin instances wait for it.");
+        alerts.OpenCount("plugin.pool_not_connected").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task The_pool_alert_clears_at_the_first_pass_whose_report_no_longer_lists_the_pool()
+    {
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0, 2)]));
+        await Pass();
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
+
+        reports.Set(Report(Own));
+        await Pass();
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Fact]
+    public async Task The_pool_alert_stays_while_a_replica_is_silent()
+    {
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0, 2)]));
+        reports.Set(Report("reeve-1"));
+        await Pass();
+        reports.Expire("reeve-1");
+        reports.Set(Report(Own));
+
+        await PassFor(TimeSpan.FromMinutes(10));
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
+    }
+
+    [Fact]
+    public async Task A_report_without_the_member_raises_no_pool_alert_and_clears_none()
+    {
+        reports.Set(Report(Own, poolsKnown: false));
+        await Pass();
+        alerts.OpenCount("plugin.pool_not_connected").Should().Be(0);
+
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0, 2)]));
+        await Pass();
+        reports.Set(Report(Own, poolsKnown: false));
+        await Pass();
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
     }
 
     [Fact]

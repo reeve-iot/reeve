@@ -257,7 +257,7 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
     {
         created = false;
         var known = contexts.GetValueOrDefault(grant.PluginTypeId);
-        var found = known?.Find(context => string.Equals(context.AssemblySha256, grant.AssemblySha256, StringComparison.Ordinal));
+        var found = known?.Find(context => context.ServesBuildOf(grant));
         if (found is not null)
         {
             return found;
@@ -273,11 +273,11 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
                 assemblyPath = build.PathOf(grant.AssemblyPath);
             }
 
-            loadContext = PoolFactoryScan.Open(assemblyPath, $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}");
+            loadContext = PoolFactoryScan.Open(assemblyPath, ContextName(grant));
             ContextCreated?.Invoke(loadContext);
             var assembly = PoolFactoryScan.LoadAssembly(loadContext, assemblyPath);
             PoolFactoryScan.ReportPartialLoad(assembly, logger);
-            var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, assembly, loadContext, this);
+            var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, grant.FilesDigest, grant.AssemblyPath, assembly, loadContext, this);
             if (known is null)
             {
                 contexts.Add(grant.PluginTypeId, known = []);
@@ -298,6 +298,11 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
             throw;
         }
     }
+
+    private static string ContextName(ScopeGrant grant) =>
+        grant.FilesDigest is { } digest
+            ? $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}.{digest}"
+            : $"Plugin.{grant.PluginTypeId}.type.{grant.AssemblySha256}.{Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(grant.AssemblyPath)))}";
 
     private async Task CloseAsync(Guid bindingId, TeardownClock clock, CancellationToken cancellationToken)
     {

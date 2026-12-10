@@ -28,6 +28,7 @@ public sealed class PooledTypeVerificationTests
     private const string TypeId = "verified-type";
     private const string EchoId = "pool-fixture.echo";
     private const string Sha = "a1b2c3";
+    private const string KeptSentence = "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it.";
 
     private readonly PluginRuntimeRecords records = TestPluginRuntimeRecords.Create();
     private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
@@ -487,7 +488,7 @@ public sealed class PooledTypeVerificationTests
         var refused = await Assert.ThrowsAsync<PooledPluginCallException>(
             () => verification.EnsureAsync(pool.Publish(poolId: "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal");
 
-        refused.Message.Should().EndWith("Refused by the pool 'edge'.");
+        refused.Message.Should().EndWith($"Refused by the pool 'edge'. {KeptSentence}");
         refused.Message.Split("'edge'").Should().HaveCount(2);
         var line = log.At(LogLevel.Error).Should().ContainSingle().Subject;
         line.Should().Contain(PluginCallCodes.TypeNotFound).And.Contain(TypeId);
@@ -813,6 +814,78 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_refusal_of_a_pool_that_connects_from_outside_survives_the_loss_of_its_replica_and_says_what_ends_it()
+    {
+        var lost = new CancellationTokenSource();
+        pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
+        var first = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(lost.Token, "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the first refusal");
+        await lost.CancelAsync();
+
+        var again = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(poolId: "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal after the pool restarted");
+
+        pool.Requests.Should().ContainSingle();
+        first.Message.Should().EndWith(KeptSentence);
+        again.Message.Should().EndWith(KeptSentence);
+        again.Code.Should().Be(PluginCallCodes.TypeNotFound);
+    }
+
+    [Fact]
+    public async Task A_refusal_of_the_default_pool_keeps_its_text()
+    {
+        var replica = pool.Publish();
+        pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
+        var first = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the first refusal");
+
+        var again = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the kept refusal");
+
+        first.Message.Should().EndWith($"Refused by the pool '{PoolIds.Default}'.");
+        again.Message.Should().Be(first.Message);
+        again.VerificationProblem.Should().Be(raised.Single().Problem);
+        first.Message.Should().NotContain("kept until");
+    }
+
+    [Fact]
+    public async Task A_refusal_that_was_not_kept_because_its_replica_was_lost_does_not_claim_to_be_kept()
+    {
+        var lost = new CancellationTokenSource();
+        var replica = pool.Publish(lost.Token, "edge");
+        var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pool.AnswerWhen(answer.Task);
+        var verifying = verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        await pool.WaitForRequestAsync();
+
+        await lost.CancelAsync();
+        answer.SetException(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
+        var refused = await Assert.ThrowsAsync<PooledPluginCallException>(() => verifying).GuardedAsync("the answer of the lost replica");
+
+        refused.Message.Should().EndWith("Refused by the pool 'edge'.");
+        refused.Message.Should().NotContain("kept until");
+        raised.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Two_replicas_of_a_pool_that_connects_from_outside_each_describe_and_both_refusals_end_with_the_kept_sentence()
+    {
+        var answer = new TaskCompletionSource<PluginTypeDescriptor>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pool.AnswerWhen(answer.Task);
+        var first = verification.EnsureAsync(pool.Publish(poolId: "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        var second = verification.EnsureAsync(pool.Publish(poolId: "edge"), Source(PooledFactories.MinimalDeclaration), CancellationToken.None);
+        await pool.WaitForRequestsAsync(2);
+
+        answer.SetException(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
+        var refusedFirst = await Assert.ThrowsAsync<PooledPluginCallException>(() => first).GuardedAsync("the first replica's refusal");
+        var refusedSecond = await Assert.ThrowsAsync<PooledPluginCallException>(() => second).GuardedAsync("the second replica's refusal");
+
+        refusedFirst.Message.Should().EndWith(KeptSentence);
+        refusedSecond.Message.Should().EndWith(KeptSentence);
+        raised.Should().ContainSingle("the refusal is reported once, by the replica whose describe was kept");
+    }
+
+    [Fact]
     public async Task A_refusal_names_the_pool_in_what_it_raises_and_records()
     {
         var logs = new RecordingLoggerProvider();
@@ -869,6 +942,7 @@ public sealed class PooledTypeVerificationTests
     {
         private readonly Lock gate = new();
         private readonly List<DescribeTypeRequest> requests = [];
+        private readonly SemaphoreSlim arrived = new(0);
         private readonly TaskCompletionSource requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private CancellationTokenSource heldCall = new();
         private Func<Task<PluginTypeDescriptor>> next = () => throw new InvalidOperationException("The scripted pool has no answer.");
@@ -890,6 +964,16 @@ public sealed class PooledTypeVerificationTests
             Replicas.Add(new(poolId, PoolReplicaId.New(), Environment.ProcessId, this, lost));
 
         public Task WaitForRequestAsync() => requested.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        public async Task WaitForRequestsAsync(int count)
+        {
+            for (var seen = 0; seen < count; seen++)
+            {
+                Assert.True(
+                    await arrived.WaitAsync(TimeSpan.FromSeconds(60)),
+                    $"Request {seen + 1} of {count} did not arrive within 60 s.");
+            }
+        }
 
         public void Answer(PluginTypeDescriptor descriptor) => next = () => Task.FromResult(descriptor);
 
@@ -920,6 +1004,7 @@ public sealed class PooledTypeVerificationTests
             }
 
             requested.TrySetResult();
+            arrived.Release();
 
             heldCall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             return (TResponse)(object)await next().ConfigureAwait(false);

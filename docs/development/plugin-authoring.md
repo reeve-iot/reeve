@@ -509,6 +509,18 @@ What a plugin notices in a pool:
   plugins of the pool; a static field of your own assembly is per load context.
 - **Working directory.** The working directory is the pool host's, so a relative path resolves there and not where the
   backend runs. Use a path the host services or your configuration give you.
+- **The assembly's directory.** Write nothing in the directory of your build, in any pool: no cache, no log, no native
+  library unpacked at first use. The host offers a plugin no directory to write to. What it would have kept in a file
+  goes into `IObjectStorageAccess`, which keeps objects by key and is handed over with the `storage` permission, or
+  into `IPluginDistributedCache`, which keeps a string value by key for the time you give, at most 30 days, and is
+  handed over with the `cache` permission. A native library belongs in the build's own files, where it is listed and,
+  in a signed build, covered by the signature. What happens to a plugin that writes there: a pool that connects from
+  outside checks a copy of the build's files when it loads the build and refuses an unlisted file, so a start and a
+  scope open that has to load the build fail with a text that names the file. A restart of the pool fetches a clean copy
+  and the plugin writes the file again. Where the pool runs the build from the backend's own files, the default pool,
+  the backend's signature check of a build whose signature the backend verifies fails at its next start on the file: the
+  installation's signature status is rewritten and badged with `Plugins:RequireSignature` off, and the type is refused
+  with it on ([the pool's check](../architecture/plugins.md#the-pools-directory-for-plugin-files-and-its-fetch)).
 - **Environment.** The default pool process sees only the environment variables of
   [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
   `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_`

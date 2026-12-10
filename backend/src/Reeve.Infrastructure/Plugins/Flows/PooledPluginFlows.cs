@@ -68,7 +68,8 @@ internal sealed partial class PooledPluginFlows(
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ConfigSubmit, request, PoolPluginJson.Default.ConfigSubmitRequest, deadline, instanceKeyed: false, token),
-            cancellationToken);
+            cancellationToken,
+            onProxyAddressMissing: RefusedAnswer);
     }
 
     public Task ConfigEndedAsync(
@@ -134,7 +135,8 @@ internal sealed partial class PooledPluginFlows(
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.RepairSubmit, request, PoolPluginJson.Default.RepairSubmitRequest, deadline, instanceKeyed: false, token),
-            cancellationToken);
+            cancellationToken,
+            onProxyAddressMissing: RefusedAnswer);
     }
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId)
@@ -204,7 +206,8 @@ internal sealed partial class PooledPluginFlows(
             deadline,
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ActionSubmit, request, PoolPluginJson.Default.ActionSubmitRequest, deadline, instanceKeyed: true, token),
-            cancellationToken);
+            cancellationToken,
+            onProxyAddressMissing: RefusedAnswer);
     }
 
     public async Task ActionEndedAsync(
@@ -232,6 +235,9 @@ internal sealed partial class PooledPluginFlows(
 
     private static FlowAnswer<ConfigFlowResult> RetryAnswer() =>
         FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(RestartedMessage));
+
+    private static FlowAnswer<ConfigFlowResult> RefusedAnswer(string text) =>
+        FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(text));
 
     private static FlowLookup? LookupOf(PooledPluginCallException exception, bool instanceKeyed) =>
         exception.Code switch
@@ -288,7 +294,8 @@ internal sealed partial class PooledPluginFlows(
         TimeSpan deadline,
         Func<TResult>? onLoss,
         Func<PooledScope, CancellationToken, Task<TResult>> call,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, TResult>? onProxyAddressMissing = null)
     {
         using var expiry = new CancellationTokenSource(deadline, timeProvider);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
@@ -308,6 +315,10 @@ internal sealed partial class PooledPluginFlows(
         catch (PooledPluginCallException exception) when (onLoss is not null && exception.Code == PoolCallCodes.SessionEnded)
         {
             return onLoss();
+        }
+        catch (PooledPluginCallException exception) when (onProxyAddressMissing is not null && exception.Code == PooledCallFailures.EgressProxyNotConfigured)
+        {
+            return onProxyAddressMissing(exception.Message);
         }
 
         var answered = false;

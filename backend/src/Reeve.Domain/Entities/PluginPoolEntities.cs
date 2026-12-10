@@ -14,9 +14,7 @@ public sealed partial class PluginPool
     public PluginPool(string id, string name, string tokenHash, DateTimeOffset createdAtUtc)
     {
         Id = RequireRowId(id, nameof(id));
-        Name = string.IsNullOrWhiteSpace(name)
-            ? throw new ArgumentException("Pool name is required.", nameof(name))
-            : name.Trim();
+        Name = RequireName(name);
         TokenHash = RequireHash(tokenHash);
         CreatedAtUtc = createdAtUtc;
     }
@@ -31,6 +29,8 @@ public sealed partial class PluginPool
 
     public void ReplaceTokenHash(string tokenHash) => TokenHash = RequireHash(tokenHash);
 
+    public void Rename(string name) => Name = RequireName(name);
+
     public const string ShapeText = "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.";
 
     public static bool HasShape([NotNullWhen(true)] string? id) => id is not null && PoolIdPattern().IsMatch(id);
@@ -39,6 +39,11 @@ public sealed partial class PluginPool
         HasShape(id)
             ? id
             : throw new ArgumentException(ShapeText, parameterName);
+
+    private static string RequireName(string name) =>
+        string.IsNullOrWhiteSpace(name)
+            ? throw new ArgumentException("Pool name is required.", nameof(name))
+            : name.Trim();
 
     private static string RequireHash(string tokenHash) =>
         string.IsNullOrWhiteSpace(tokenHash)

@@ -135,6 +135,27 @@ describe('Alerts a line of a box stands for', () => {
     expect(screen.queryByTestId(`native-alert-${NATIVE_ALERT}`)).not.toBeInTheDocument()
   })
 
+  it('lists the alert of a pool that is not connected as a row beside the issue of its instance, which no line claims', async () => {
+    const message = "The pool 'garage' is not connected: it has not connected since the backend started. 1 plugin instances wait for it."
+    server.use(
+      filedAlerts([{ boxId: 'plugins', alert: wireAlert({ id: NATIVE_ALERT, kind: 'plugin.pool_not_connected', box: boxInfo('plugins').area, severity: 'Error', parameters: { poolId: 'garage' }, message }) }]),
+      http.get('/api/system/status', () => HttpResponse.json(statusResponse({
+        boxes: [wireBox('plugins', 'Attention', '1 item needs attention', {
+          faults: [],
+          waitingForSecrets: [],
+          unhealthy: [{ replicaId: null, instanceId: INSTANCE_A, healthStatus: 'Faulted', message: "The pool 'garage' that runs this plugin is not connected.", cause: 'Pool' }],
+        })],
+      }))),
+      http.get('/api/plugins/instances', () => HttpResponse.json([])),
+    )
+
+    await renderApp({ path: '/app/system/plugins', user: buildUser(PLUGINS, ['Operator']) })
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByText("The pool 'garage' that runs this plugin is not connected.")).toBeInTheDocument()
+    expect(screen.queryByTestId(`native-alert-${NATIVE_ALERT}`)).not.toBeInTheDocument()
+  })
+
   it('marks an alert once however many replicas report the same provider unhealthy', async () => {
     const report = (replicaId: string) => ({ replicaId, providerId: 'vault', status: 'Unhealthy', reason: 'token expired', checkedAtUtc: '2026-05-22T10:00:00Z' })
     server.use(

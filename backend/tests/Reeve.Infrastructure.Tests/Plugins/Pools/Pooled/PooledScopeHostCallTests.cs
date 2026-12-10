@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -146,7 +147,7 @@ public sealed class PooledScopeHostCallTests
         rig.Handles.Open(binding, counted, closeWhenIdle: false);
         rig.Handles.Count<object>(binding).Should().Be(2);
         var observed = new ObservedReplicas(rig.Supervisor.Replicas);
-        using var recovery = new PoolLossRecovery(observed, rig.Bindings, Substitute.For<IPluginInstanceManager>(), NullLogger<PoolLossRecovery>.Instance);
+        using var recovery = new PoolLossRecovery(observed, rig.Bindings, Substitute.For<IPluginInstanceManager>(), Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
 

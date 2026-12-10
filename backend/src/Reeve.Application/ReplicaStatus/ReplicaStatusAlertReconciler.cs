@@ -21,6 +21,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
     ILogger<ReplicaStatusAlertReconciler> logger)
 {
     private const string LoadFault = "plugin.load_fault";
+    private const string PoolNotConnected = "plugin.pool_not_connected";
     private const string ProviderUnhealthy = "secrets.provider_unhealthy";
     private const string ReferencesUnresolved = "secrets.references_unresolved";
     private const string SafeMode = "cluster.safe_mode";
@@ -33,7 +34,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
     private const int SingleReasonLength = 1000;
     private const int MessageLength = 1900;
 
-    private static readonly string[] Kinds = [LoadFault, ProviderUnhealthy, ReferencesUnresolved, SafeMode, StartRefused, ConfigurationInvalid, ConfigurationPending];
+    private static readonly string[] Kinds = [LoadFault, PoolNotConnected, ProviderUnhealthy, ReferencesUnresolved, SafeMode, StartRefused, ConfigurationInvalid, ConfigurationPending];
 
     private sealed record Desired(AlertKindDefinition Kind, AlertFingerprint Fingerprint, string Message, string MetadataJson, string? DocsUrl);
 
@@ -47,6 +48,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
         public bool MayClear(OpenAlertRef alert) => alert.Kind == StartRefused || (Silent.Count == 0 && alert.Kind switch
         {
             LoadFault => Reports.All(report => report.PluginFaultsKnown),
+            PoolNotConnected => Reports.All(report => report.PluginFaultsKnown && report.PoolsNotConnected is not null),
             ProviderUnhealthy => Reports.All(report => report.SecretProvidersKnown),
             ReferencesUnresolved => Reports.Count > 0 && Reports.All(report => report.UnresolvedSecretReferences is not null)
                 && RaisedAt(alert) is { } raised
@@ -161,6 +163,23 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     ["reason"] = reason,
                 }),
                 new PluginFaultAlertMetadata(replicas, group.First().Fault.PluginTypeId), ApplicationJsonContext.Default.PluginFaultAlertMetadata);
+        }
+
+        foreach (var group in reports.SelectMany(report => (report.PoolsNotConnected ?? []).Select(pool => (report.ReplicaId, Pool: pool)))
+                     .GroupBy(item => item.Pool.PoolId, StringComparer.Ordinal))
+        {
+            var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
+            var endedAt = group.Select(item => item.Pool.LastSessionEndedAtUtc).Max();
+            Add(PoolNotConnected, new() { ["poolId"] = group.Key },
+                kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
+                {
+                    ["pool"] = group.Key,
+                    ["since"] = endedAt is { } ended
+                        ? $"its last session ended at {ended:u}"
+                        : "it has not connected since the backend started",
+                    ["waiting"] = group.Max(item => item.Pool.WaitingInstances).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                }),
+                new PoolAlertMetadata(replicas, group.Key), ApplicationJsonContext.Default.PoolAlertMetadata);
         }
 
         foreach (var group in reports.SelectMany(report => report.SecretProviders.Where(p => p.IsUnhealthy).Select(p => (report.ReplicaId, Provider: p)))

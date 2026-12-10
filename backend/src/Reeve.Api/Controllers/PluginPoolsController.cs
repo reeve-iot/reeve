@@ -125,7 +125,12 @@ public sealed partial class PluginPoolsController(
     }
 
     private static PluginPoolResponse ToResponse(PluginPoolView view) =>
-        new(view.Id, view.Name, view.ConnectsFromOutside, view.Connected, view.Since, view.ReplicaId, view.Build);
+        new(
+            view.Id, view.Name, view.ConnectsFromOutside, view.Connected, view.Since, view.ReplicaId, view.Build,
+            [.. view.Types.Select(type => new PluginPoolTypeResponse(
+                type.PluginTypeId, type.DisplayName,
+                [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
+                    instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]))]);
 
     private ObjectResult Refused(PluginPoolRefusedException exception)
     {
@@ -146,9 +151,11 @@ public sealed partial class PluginPoolsController(
         var status = exception.Code switch
         {
             PoolAssignmentRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
-            PoolAssignmentRefusals.TypeNotPooledCode or PoolAssignmentRefusals.PoolNotConnectedCode
+            PoolAssignmentRefusals.TypeNotOfferedCode or PoolAssignmentRefusals.TypeNotPooledCode
+                or PoolAssignmentRefusals.PoolNotConnectedCode
                 or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
-                or PoolAssignmentRefusals.AssignmentChangedCode => StatusCodes.Status409Conflict,
+                or PoolAssignmentRefusals.AssignmentChangedCode
+                or PoolAssignmentRefusals.EgressProxyNotConfiguredCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

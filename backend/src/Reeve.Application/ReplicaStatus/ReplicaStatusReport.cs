@@ -4,6 +4,8 @@ namespace Reeve.Application.ReplicaStatus;
 
 public sealed record FaultedPluginStatus(Guid InstanceId, string PluginTypeId, string Message);
 
+public sealed record PoolNotConnectedStatus(string PoolId, DateTimeOffset? LastSessionEndedAtUtc, int WaitingInstances);
+
 public sealed record SecretWaitStatus(Guid InstanceId, string Reason);
 
 public sealed record PluginInstanceHealthStatus(Guid InstanceId, string Status, string? Message);
@@ -70,4 +72,5 @@ public sealed record ReplicaStatusReport(
     IReadOnlyList<PluginInstanceHealthStatus>? PluginHealth = null,
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationErrors = null,
     IReadOnlyList<DeclaredSnapshotStatus>? DeclaredSnapshots = null,
-    IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart = null);
+    IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart = null,
+    IReadOnlyList<PoolNotConnectedStatus>? PoolsNotConnected = null);

@@ -7,7 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence.SeedData;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginPackaging.Declarations;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
@@ -73,6 +77,22 @@ public sealed class PluginPoolsApiTests : IDisposable
         afterDelete.StatusCode.Should().Be(HttpStatusCode.NotFound);
         var remaining = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
         remaining!.Select(p => p.Id).Should().NotContain(poolId);
+    }
+
+    [Fact]
+    public async Task The_list_shows_a_created_pool_without_types_and_the_default_pool_first()
+    {
+        await ArrangeAdministratorAsync();
+        var poolId = NewPoolId();
+        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var list = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
+
+        list![0].Id.Should().Be("default");
+        list[0].Types.Should().NotBeNull();
+        var created = list.Single(pool => pool.Id == poolId);
+        created.Types.Should().NotBeNull().And.BeEmpty();
     }
 
     [Theory]
@@ -185,6 +205,22 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task An_assignment_of_an_installed_type_this_host_does_not_offer_answers_409_with_its_code()
+    {
+        await ArrangeAdministratorAsync();
+        const string typeId = "acme-installed-not-offered";
+        await PluginUninstallTypeApiTests.SeedInstallationAsync(factory, typeId, TestAuthHandler.UserId);
+        await factory.AwaitAppliedAsync();
+
+        using var response = await client.PutAsync($"/api/plugins/pools/{NewPoolId()}/types/{typeId}", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errorCode").GetString().Should().Be("type_not_offered");
+        problem.GetProperty("detail").GetString().Should().Contain(typeId).And.Contain("1.0.0");
+    }
+
+    [Fact]
     public async Task An_assignment_of_a_type_that_is_not_pooled_answers_409_with_its_code()
     {
         await ArrangeAdministratorAsync();
@@ -194,6 +230,32 @@ public sealed class PluginPoolsApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         problem.GetProperty("errorCode").GetString().Should().Be("type_not_pooled");
+    }
+
+    [Fact]
+    public async Task An_assignment_of_a_type_with_egress_to_an_outside_pool_without_the_section_answers_409_with_its_code()
+    {
+        await ArrangeAdministratorAsync();
+        var poolId = NewPoolId();
+        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        const string typeId = "acme-pooled-egress";
+        var declaration = new PluginDeclaration(
+            PluginDeclarationSchema.Current,
+            new PluginFactoryDescriptor("Egress fixture", "A fixture", PluginCategory.InputOutput, [], [], [PluginPermissions.HttpOutbound], [], [], false),
+            new PluginPartsDescriptor([], [], []));
+        factory.Services.GetRequiredService<PluginRegistry>().TryRegister(
+            factory.Services.GetRequiredService<PooledPluginFactories>().Create(typeId, "1.0.0", "egress-fixture.dll", declaration),
+            PluginFactoryOrigin.HotNativeInstall, "1.0.0").Should().BeTrue();
+
+        using var response = await client.PutAsync($"/api/plugins/pools/{poolId}/types/{typeId}", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        problem.GetProperty("errorCode").GetString().Should().Be("egress_proxy_not_configured");
+        problem.GetProperty("detail").GetString().Should().Contain(typeId).And.Contain(poolId).And.Contain("Plugins:Pools:EgressProxy");
+        var pools = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
+        pools!.Single(pool => pool.Id == poolId).Types.Should().BeEmpty("nothing was assigned");
     }
 
     private async Task ArrangeAdministratorAsync()

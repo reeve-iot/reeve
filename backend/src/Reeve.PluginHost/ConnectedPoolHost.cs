@@ -86,7 +86,14 @@ internal sealed partial class ConnectedPoolHost
         {
             if (run.ExitCode == PoolHostExitCodes.Ok && !cancellationToken.IsCancellationRequested)
             {
-                LogShutdownRequested(logger, settings.PoolId);
+                if (run.ShutdownReason is { } reason)
+                {
+                    LogShutdownRequestedWithReason(logger, settings.PoolId, reason);
+                }
+                else
+                {
+                    LogShutdownRequested(logger, settings.PoolId);
+                }
             }
 
             return new Attempt(run.ExitCode, null);
@@ -160,6 +167,9 @@ internal sealed partial class ConnectedPoolHost
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The backend asked the pool {PoolId} to shut down. The pool ends with exit code 0.")]
     private static partial void LogShutdownRequested(ILogger logger, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The backend asked the pool {PoolId} to shut down: {Reason}. The pool ends with exit code 0.")]
+    private static partial void LogShutdownRequestedWithReason(ILogger logger, string poolId, string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The backend accepted the handshake of the pool {PoolId} replica {ReplicaId}. The backend is build {BackendBuild}.")]
     private static partial void LogAccepted(ILogger logger, string poolId, Guid replicaId, string backendBuild);
