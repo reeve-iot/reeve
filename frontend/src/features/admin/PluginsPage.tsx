@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/PageHeader'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import Alert from '@mui/material/Alert'
@@ -361,6 +361,16 @@ export function PluginsPage() {
                             size="small"
                           />
                           <Chip label={pluginType.category} size="small" variant="outlined" />
+                          {pluginType.poolId && pluginType.poolId !== 'default' ? (
+                            <Chip
+                              component={RouterLink}
+                              to="/app/admin/plugin-pools"
+                              clickable
+                              label={`Pool: ${pluginType.poolId}`}
+                              size="small"
+                              variant="outlined"
+                            />
+                          ) : null}
                         </Stack>
                       </Box>
                       <Stack direction="row" spacing={3}>

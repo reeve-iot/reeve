@@ -5,6 +5,10 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import CircularProgress from '@mui/material/CircularProgress'
+import FormControl from '@mui/material/FormControl'
+import InputLabel from '@mui/material/InputLabel'
+import MenuItem from '@mui/material/MenuItem'
+import Select from '@mui/material/Select'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
@@ -22,7 +26,7 @@ import { ManagedFeatureNotice } from '../../components/ManagedFeatureNotice'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { featureKeys } from '../../contracts/featureKeys'
-import type { PluginPoolResponse } from '../../contracts/generated/plugins'
+import type { PluginPoolResponse, PluginPoolTypeResponse } from '../../contracts/generated/plugins'
 import { useIsCapabilityOn, useIsFeatureManaged, usePermissions } from '../auth/authStore'
 import { PageTabs } from '../layout/PageTabs'
 import { PLUGIN_TABS } from '../layout/pageTabsConfig'
@@ -73,6 +77,124 @@ function PoolState({ pool }: { pool: PluginPoolResponse }) {
         </Typography>
       )}
     </>
+  )
+}
+
+interface MoveTypeDialogProps {
+  type: PluginPoolTypeResponse
+  targets: PluginPoolResponse[]
+  onClose: () => void
+  onMoved: () => void
+}
+
+function MoveTypeDialog({ type, targets, onClose, onMoved }: MoveTypeDialogProps) {
+  const [target, setTarget] = useState('')
+  const typeName = type.displayName ?? type.pluginTypeId
+
+  const mutation = useMutation({
+    mutationFn: () => apiClient.pluginPools.assign(target, type.pluginTypeId),
+    onSuccess: onMoved,
+    onError: () => undefined,
+  })
+
+  const close = () => {
+    mutation.reset()
+    onClose()
+  }
+
+  return (
+    <Dialog open onClose={mutation.isPending ? undefined : close} maxWidth="sm" fullWidth aria-labelledby="move-type-title">
+      <DialogTitle id="move-type-title">Move {typeName}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <Typography variant="body2" color="textSecondary">
+            The type&apos;s instances are reloaded in the chosen pool. A version that was installed and not yet
+            reloaded becomes the running one.
+          </Typography>
+          <FormControl size="small" fullWidth>
+            <InputLabel id="move-type-target-label">Target pool</InputLabel>
+            <Select
+              labelId="move-type-target-label"
+              label="Target pool"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            >
+              {targets.map((pool) => (
+                <MenuItem key={pool.id} value={pool.id}>{pool.name} ({pool.id})</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          {mutation.isError && <Alert severity="error" role="alert">{mutation.error.message}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={close} variant="outlined" disabled={mutation.isPending}>Cancel</Button>
+        <Button onClick={() => mutation.mutate()} variant="contained" disabled={target === '' || mutation.isPending}>
+          Move
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+function PoolTypes({
+  pool,
+  canChange,
+  writeTitle,
+  onMove,
+}: {
+  pool: PluginPoolResponse
+  canChange: boolean
+  writeTitle: string | undefined
+  onMove: (type: PluginPoolTypeResponse) => void
+}) {
+  const types = pool.types ?? []
+  if (types.length === 0) return null
+  return (
+    <Stack spacing={1.5} sx={{ mt: 2 }}>
+      {types.map((type) => {
+        const typeName = type.displayName ?? type.pluginTypeId
+        return (
+          <Box key={type.pluginTypeId} data-testid={`type-${pool.id}-${type.pluginTypeId}`}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+              <Box>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>{typeName}</Typography>
+                <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+                  {type.pluginTypeId}
+                </Typography>
+              </Box>
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={!canChange}
+                title={writeTitle}
+                aria-label={`Move ${typeName}`}
+                onClick={() => onMove(type)}
+              >
+                Move
+              </Button>
+            </Stack>
+            <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', m: 0, mt: 0.5, p: 0, pl: 2 }}>
+              {type.instances.map((instance) => (
+                <li key={instance.instanceId} data-testid={`instance-${instance.instanceId}`}>
+                  <Typography variant="body2" component="span">{instance.name}</Typography>
+                  {instance.runningPoolId === null ? (
+                    <Typography variant="body2" color="textSecondary" component="span"> Not running</Typography>
+                  ) : instance.runningPoolId !== pool.id ? (
+                    <Typography variant="body2" color="warningText" component="span">
+                      {' '}Runs in {instance.runningPoolId}
+                    </Typography>
+                  ) : null}
+                  {instance.moveRefusal ? (
+                    <Typography variant="body2" color="textSecondary">{instance.moveRefusal}</Typography>
+                  ) : null}
+                </li>
+              ))}
+            </Stack>
+          </Box>
+        )
+      })}
+    </Stack>
   )
 }
 
@@ -158,6 +280,7 @@ export function PluginPoolsPage() {
   const [secret, setSecret] = useState<IssuedSecret | null>(null)
   const [rotateTarget, setRotateTarget] = useState<PluginPoolResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<PluginPoolResponse | null>(null)
+  const [moving, setMoving] = useState<{ type: PluginPoolTypeResponse; pool: PluginPoolResponse } | null>(null)
 
   const poolsQuery = useQuery({
     queryKey: queryKeys.pluginPools,
@@ -289,9 +412,28 @@ export function PluginPoolsPage() {
                 </Stack>
               )}
             </Stack>
+            <PoolTypes
+              pool={pool}
+              canChange={canChange}
+              writeTitle={writeTitle}
+              onMove={(type) => setMoving({ type, pool })}
+            />
           </Paper>
         ))}
       </Stack>
+
+      {moving && (
+        <MoveTypeDialog
+          type={moving.type}
+          targets={pools.filter((p) => p.id !== moving.pool.id)}
+          onClose={() => setMoving(null)}
+          onMoved={() => {
+            setMoving(null)
+            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPools })
+            void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
+          }}
+        />
+      )}
 
       <AddPoolDialog open={addOpen} onClose={() => setAddOpen(false)} onCreated={handleCreated} />
 

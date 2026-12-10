@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -54,6 +54,57 @@ const neverPool: PluginPoolResponse = {
   replicaId: null,
   build: null,
   types: [],
+}
+
+const bridgeInstanceId = '11111111-1111-4111-8111-111111111111'
+const lampInstanceId = '22222222-2222-4222-8222-222222222222'
+const idleInstanceId = '33333333-3333-4333-8333-333333333333'
+
+const startRefusal =
+  "The plugin type 'zigbee2mqtt' cannot start while the pool 'attic' is not connected (pool_not_running)."
+const defaultStartRefusal =
+  "The plugin type 'zigbee2mqtt' cannot start while the pool 'default' is not running (pool_not_running): the pool did not come up within 30 s."
+
+const poolWithTypes: PluginPoolResponse = {
+  ...connectedPool,
+  types: [
+    {
+      pluginTypeId: 'zigbee2mqtt',
+      displayName: 'Zigbee2MQTT',
+      instances: [
+        { instanceId: bridgeInstanceId, name: 'Zigbee bridge', enabled: true, runningPoolId: 'garage', moveRefusal: null },
+        { instanceId: lampInstanceId, name: 'Lamp bridge', enabled: true, runningPoolId: 'attic', moveRefusal: startRefusal },
+        { instanceId: idleInstanceId, name: 'Idle bridge', enabled: false, runningPoolId: null, moveRefusal: null },
+      ],
+    },
+  ],
+}
+
+const defaultWithRefusal: PluginPoolResponse = {
+  ...defaultPool,
+  types: [
+    {
+      pluginTypeId: 'matter',
+      displayName: 'Matter',
+      instances: [
+        { instanceId: bridgeInstanceId, name: 'Matter hub', enabled: true, runningPoolId: 'garage', moveRefusal: defaultStartRefusal },
+      ],
+    },
+  ],
+}
+
+async function openMoveDialog(typeName: string) {
+  await userEvent.click(await screen.findByRole('button', { name: new RegExp(`^move ${typeName}$`, 'i') }))
+  return screen.findByRole('dialog', { name: /move/i })
+}
+
+async function chooseTarget(dialog: HTMLElement, poolName: string) {
+  fireEvent.mouseDown(within(dialog).getByRole('combobox'))
+  await waitFor(() => expect(document.querySelectorAll('[role="option"]').length).toBeGreaterThan(0))
+  const option = Array.from(document.querySelectorAll('[role="option"]'))
+    .find((o) => o.textContent?.includes(poolName))
+  expect(option).toBeDefined()
+  await userEvent.click(option as HTMLElement)
 }
 
 function listPools(pools: PluginPoolResponse[]) {
@@ -345,5 +396,94 @@ describe('PluginPoolsPage', () => {
     expect(screen.getByRole('button', { name: /^add pool$/i })).toBeDisabled()
     expect(screen.getByRole('button', { name: /new token for garage pool/i })).toBeDisabled()
     expect(screen.getByRole('button', { name: /delete garage pool/i })).toBeDisabled()
+  })
+
+  it('lists a pool\'s types with their instances and where each instance runs', async () => {
+    listPools([defaultWithRefusal, poolWithTypes])
+
+    await renderApp({ path: PATH })
+
+    const garage = await screen.findByTestId('pool-garage')
+    expect(within(garage).getByText('Zigbee2MQTT')).toBeInTheDocument()
+    const bridge = within(garage).getByTestId(`instance-${bridgeInstanceId}`)
+    expect(within(bridge).getByText('Zigbee bridge')).toBeInTheDocument()
+    expect(within(bridge).queryByText(/runs in/i)).not.toBeInTheDocument()
+    const lamp = within(garage).getByTestId(`instance-${lampInstanceId}`)
+    expect(within(lamp).getByText('Runs in attic')).toBeInTheDocument()
+    expect(within(lamp).getByText(startRefusal)).toBeInTheDocument()
+    expect(within(garage).getByTestId(`instance-${idleInstanceId}`)).toHaveTextContent(/not running/i)
+
+    const hub = within(screen.getByTestId('pool-default')).getByTestId(`instance-${bridgeInstanceId}`)
+    expect(within(hub).getByText('Runs in garage')).toBeInTheDocument()
+    expect(within(hub).getByText(defaultStartRefusal)).toBeInTheDocument()
+  })
+
+  it('moves a type to the chosen pool and marks the list stale', async () => {
+    listPools([defaultPool, poolWithTypes, awayPool])
+    const moved = vi.fn()
+    server.use(http.put('/api/plugins/pools/:poolId/types/:typeId', ({ params }) => {
+      moved(params.poolId, params.typeId)
+      return new HttpResponse(null, { status: 204 })
+    }))
+
+    await renderApp({ path: PATH })
+    const dialog = await openMoveDialog('Zigbee2MQTT')
+    expect(within(dialog).getByText(
+      /the type's instances are reloaded in the chosen pool\. a version that was installed and not yet reloaded becomes the running one\./i,
+    )).toBeInTheDocument()
+    await chooseTarget(dialog, 'Attic pool')
+    await userEvent.click(within(dialog).getByRole('button', { name: /^move$/i }))
+
+    await waitFor(() => expect(moved).toHaveBeenCalledWith('attic', 'zigbee2mqtt'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /move/i })).not.toBeInTheDocument())
+  })
+
+  it.each([
+    [409, 'pool_not_connected', "The plugin type 'zigbee2mqtt' cannot be assigned to the pool 'attic': the pool is not connected. Start the pool and try again."],
+    [409, 'type_not_offered', "The plugin type 'zigbee2mqtt' is installed at version 2.0.0, but this host does not offer that release."],
+    [500, 'plugin_files_unreadable', "The files of the plugin type 'zigbee2mqtt' cannot be read."],
+  ])('shows the text of a %i answer with the code %s and keeps the move dialog', async (status, code, detail) => {
+    listPools([defaultPool, poolWithTypes, awayPool])
+    server.use(http.put('/api/plugins/pools/:poolId/types/:typeId', () => refusal(status, code, detail)))
+
+    await renderApp({ path: PATH })
+    const dialog = await openMoveDialog('Zigbee2MQTT')
+    await chooseTarget(dialog, 'Attic pool')
+    await userEvent.click(within(dialog).getByRole('button', { name: /^move$/i }))
+
+    expect(await within(dialog).findByText(detail)).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /move/i })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /^move$/i })).toBeEnabled()
+  })
+
+  it('shows the text of the answer without a code for a type that is gone and keeps the dialog', async () => {
+    listPools([defaultPool, poolWithTypes, awayPool])
+    server.use(http.put('/api/plugins/pools/:poolId/types/:typeId', () =>
+      HttpResponse.json({ title: 'Plugin type not found', status: 404 }, { status: 404 })))
+
+    await renderApp({ path: PATH })
+    const dialog = await openMoveDialog('Zigbee2MQTT')
+    await chooseTarget(dialog, 'Attic pool')
+    await userEvent.click(within(dialog).getByRole('button', { name: /^move$/i }))
+
+    expect(await within(dialog).findByText('Plugin type not found')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: /move/i })).toBeInTheDocument()
+  })
+
+  it('disables the move while the feature is managed and while plugin installation is switched off', async () => {
+    listPools([defaultPool, poolWithTypes])
+
+    await renderApp({
+      path: PATH,
+      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: ['plugin-pools'] }),
+    })
+    expect(await screen.findByRole('button', { name: /^move zigbee2mqtt$/i })).toBeDisabled()
+
+    cleanup()
+    await renderApp({
+      path: PATH,
+      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: [], pluginInstall: false }),
+    })
+    expect(await screen.findByRole('button', { name: /^move zigbee2mqtt$/i })).toBeDisabled()
   })
 })
