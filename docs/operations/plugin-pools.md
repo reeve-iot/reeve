@@ -17,8 +17,9 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 - **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
   ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
-  does not cover every source of the pool host, so run the released image and not a host you built by hand ([what the
-  build identity covers](../architecture/plugins.md#the-build-identity)).
+  does not cover every source of the pool host, so run the released image and not a host you built apart from its
+  backend ([what the build identity covers](../architecture/plugins.md#the-build-identity)). The Compose overlay runs
+  the pool from the very image Compose built for the backend of its stack, which makes the two one build.
 - **No readiness check.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves the replica
   ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
   ([what "not connected" means](#what-not-connected-means)).
@@ -54,7 +55,10 @@ delete it) shows the backend's text inside the dialog, which stays open. The tab
 ## Run it beside the backend's Compose stack
 
 The overlay `deploy/docker-compose.plugin-pool.yml` adds one pool to the stack. The dialog's first road gives it the
-pool's id and token:
+pool's id and token. Compose refuses the overlay while `REEVE_POOL_ID` is missing from `deploy/.env`, so start the
+stack and create the pool first, write the two values, and only then name the overlay in the command. Adding the
+overlay recreates the backend's container, which gains the pools' network and the proxy settings, so every plugin
+instance restarts once.
 
 1. Put the line `REEVE_POOL_ID=<the id>` in `deploy/.env`.
 2. Put the token, alone, in the file `deploy/secrets/plugin-pool-token`. The overlay reads it as a Compose secret
@@ -216,8 +220,13 @@ The request is refused before anything changes in these cases, each with a code 
 **A pending move.** An instance that still runs in the pool its type left shows "Runs in <pool>" under its type, with
 the reason of the last attempt when one failed. The backend repeats the reload after 15 seconds, then at doubling
 intervals up to 5 minutes, until the instance has moved or the assignment changes; an instance that is not running
-starts in the new pool at its next start. A refusal of the new pool keeps the instance running where it is. The
-reason lives in the memory of the backend, so after a restart it is empty until the next attempt.
+starts in the new pool at its next start. A refusal found before the old copy stops keeps the instance running where
+it is: the type's build is refused for this host's runtime or by the pool's verification, or a type with network egress
+meets `egress_proxy_not_configured`. The reason lives in the memory of the backend, so after a restart it is empty until
+the next attempt.
+
+A start that fails in the new pool, after the old copy stopped, leaves the instance stopped: its health carries the
+failure's text, the list shows no running pool and no move refusal, and it stays down until the cause is removed.
 
 During a move a block, an alert delivery and a flow call in flight in the old pool are cut: a block fails with the
 retryable `plugin-pool-lost`, an alert is dropped and a flow call is answered `Retry`.
@@ -282,8 +291,9 @@ backend started, and from the moment its session ends.
   the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected (pool_not_running).", and
   the instance starts when the pool connects or at the first sweep after. The backend logs one Information line per
   stretch, "Plugin instance <id> (<type>) waits for the pool <pool>, which is not connected.", where it logs an Error
-  for the default pool; the start pass after a boot and the restart after a lost session log it at Debug. The default
-  pool's start waits up to 20 seconds and keeps its text.
+  for the default pool. Whatever pass met the absent pool (the start pass after a boot, the restart after a lost session
+  or the sweep) writes that one line and no Warning, and the repeats of the stretch are Debug. The default pool's start
+  waits up to 20 seconds and keeps its text.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 - **The default pool.** For the default pool, which the supervisor launches again within seconds, the box shows the
@@ -299,7 +309,9 @@ The section, its fields and what a declaration does to the database are in
 - The declaration is the whole wanted state, applied once when the backend starts. A pool that is not declared is
   removed with its assignments, so an operator who adds the section with fewer pools than the database holds loses the
   others. A change to the section while the backend runs applies at the next restart and raises
-  `configuration.pending`.
+  `configuration.pending`; that report exists only for a change in a file of the managed directory
+  (`Managed:Directory`), since a declaration in the container's environment changes only by recreating the container,
+  which applies it.
 - A declared type is written without the checks of the assignment request: also for a pool that is not connected,
   for a type this host does not offer and, for a type with network egress, without `Plugins:Pools:EgressProxy`, whose
   starts then fail with `egress_proxy_not_configured` until you set the section and restart the backend.

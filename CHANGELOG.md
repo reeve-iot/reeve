@@ -100,9 +100,11 @@ Upgrading:
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
   the installed version), `type_not_pooled`, `pool_not_connected`, `egress_proxy_not_configured`,
   `verification_refused`, `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`.
-  The instances reload in the new pool and load the installed version of the type; an instance that cannot move stays
-  where it runs, and the list of pools shows the reason of the last attempt. `GET api/plugins/pools` answers each pool's
-  types and instances, and a plugin type answers `poolId`.
+  The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
+  before its old copy stops (the build refused for the host's runtime or by the pool's verification, or
+  `egress_proxy_not_configured`) stays where it runs and the list of pools shows the reason of the last attempt, while
+  one whose start fails in the new pool stays stopped with the failure as its health until the cause is removed.
+  `GET api/plugins/pools` answers each pool's types and instances, and a plugin type answers `poolId`.
 - **The pool's files.** A pool that connects from outside fetches the files of a plugin's build from the backend into
   its own directory and loads them from there. A file in that copy that the build does not list is refused with "The
   file '…' in this pool's copy of the plugin '…' is not one of the plugin's files; it was written there after the files
@@ -191,12 +193,12 @@ Upgrading:
   the number of waiting instances. Those instances raise no `plugin.load_fault` of their own; an instance with another
   fault keeps its own alert. The alert clears at the first pass after the pool connects.
 - A start for a pool that connects from outside and is not connected logs one Information line per stretch, "Plugin
-  instance … waits for the pool …, which is not connected."; the start pass after a boot and the walk after a lost pool
-  log it at Debug. `reeve_plugin_errors_total` is recorded only for a start logged at Error: for the default pool that
-  is the first start of a stretch that met no pool, not its quiet repeats, so a dashboard that counted every retry shows
-  fewer; for a start that waits for a pool that connects from outside it is never recorded, so a pool that is away
-  raises no `PluginUnhealthy` through its retries. A publication whose replica is lost when the boot finishes starts
-  nothing and logs nothing.
+  instance … waits for the pool …, which is not connected.", whatever pass met the absent pool, and no Warning for it.
+  `reeve_plugin_errors_total` is recorded only for a start logged at Error: for the default pool that is the first start
+  of a stretch that met no pool, not its quiet repeats, so a dashboard that counted every retry shows fewer; for a start
+  that waits for a pool that connects from outside it is never recorded, so a pool that is away raises no
+  `PluginUnhealthy` through its retries. A publication whose replica is lost when the boot finishes starts nothing and
+  logs nothing.
 - The lines of the egress proxy that name a listener now name its end point: "The egress proxy on <end point> is
   refusing connections: …" (both lines), "The egress proxy on <end point> stopped accepting connections", "The SOCKS5
   server on <end point> failed to accept a connection and tries again." and "A SOCKS5 client presented credentials that

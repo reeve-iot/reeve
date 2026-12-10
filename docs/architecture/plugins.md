@@ -2064,17 +2064,18 @@ start of a stretch of "met no pool" failures of an instance is logged at Error f
 for a pool that connects from outside, as "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId},
 which is not connected." (the failure carries the pool, `AwayPoolId`, which the two places that end a start with
 `pool_not_running` for such a pool set: the missing replica of the start, and the verification whose replica was lost
-before the describe). The boot pass's line and the loss walk's Warning for a restart that did not succeed are Debug for
-such a start, and the sweep's "re-attempting start" line, the repeated failure and the sweep's outcome line are Debug
-while the stretch lasts, for either kind of pool. `reeve_plugin_errors_total` is recorded only for a start logged at
-Error, so a start that waits for a pool that connects from outside is never counted. The stretch ends when a start of
-the instance succeeds or fails for another reason, when the instance is stopped or started explicitly, or when a plugin
-grant convergence resets the recovery backoffs of every instance; the next "met no pool" is logged again at its level. A
-pool that is away is told to the operator by [its alert](#a-pool-that-is-not-connected-raises-one-alert). The report has
-its own state in `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the instance. The
-rest of the start is the identity check, the sensitive fields and configuration, the host services, and the
-lifecycle-bounded start, in which `plugin.create` and `plugin.start` run in the pool. The backend holds no load context
-for the instance.
+before the describe). One Information line per instance and stretch is written whatever pass met the absent pool. The
+boot pass's line and the loss walk's Warning for a restart that did not succeed are Debug for such a start, the
+convergence's Warning for a start that did not take its row is not written for it, and the sweep's "re-attempting start"
+line, the repeated failure and the sweep's outcome line are Debug while the stretch lasts, for either kind of pool.
+`reeve_plugin_errors_total` is recorded only for a start logged at Error, so a start that waits for a pool that connects
+from outside is never counted. The stretch ends when a start of the instance succeeds or fails for another reason, when
+the instance is stopped or started explicitly, or, for the default pool, when a plugin grant convergence resets the
+recovery backoffs; the next "met no pool" is logged again at its level. A pool that is away is told to the operator
+by [its alert](#a-pool-that-is-not-connected-raises-one-alert). The report has its own state in `PluginRecoveryBackoff`
+and does not disturb the one-time compatibility warning of the instance. The rest of the start is the identity check,
+the sensitive fields and configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and
+`plugin.start` run in the pool. The backend holds no load context for the instance.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
 before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled
