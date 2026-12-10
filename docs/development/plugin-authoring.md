@@ -565,6 +565,7 @@ What a plugin notices in a pool:
   - A handler may be subscribed in the constructor, but an update published before the instance has been created is dropped, so the first update it sees can follow `StartAsync`.
 - Values in `object?` bags are JSON-shaped: a string, a boolean, a number, null or a `JsonElement`. That covers flow answers and `ConfigFlowResult.Finish`, trigger fire payloads, audit and issue metadata, diagnostics, discovery metadata and adapter message properties. The host already hands flow answers over as a string or a `JsonElement`, never as the CLR type a step's field suggests.
 - Only the SDK's own subtypes cross. Report `CanonicalDevice` and `TypedDiscoveredDevice` through the records `Reeve.Contracts` and the SDK define, never a subclass of your own. The host drops a state whose `CanonicalDevice` is not a `Reeve.Contracts` type and logs why. A discovered device of an unknown subtype is stored as `Unknown`.
+- A discovered device carries every feature its record requires, such as a light's `State`, a cover's `Position` or a lock's `LockState`. The host refuses a discovery that leaves one null, names the missing capability key in the error, and stores nothing for that device.
 - A completed `IDeviceEventSink` call means accepted, not stored. A state change completes once the host has buffered it. The host applies one source's states in order and, under ingest pressure, keeps the latest and may drop the ones before it. The other calls complete once applied today, but do not depend on that.
 
 ### Limits of a pooled instance

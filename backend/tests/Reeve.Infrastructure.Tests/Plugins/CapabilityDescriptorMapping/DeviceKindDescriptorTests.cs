@@ -155,6 +155,31 @@ public sealed class DeviceKindDescriptorTests
         descriptor.Capabilities.Select(c => c.Key).Should().Equal(Minimal[kind].RequiredKeys);
     }
 
+    public static TheoryData<string> DevicesMissingARequiredFeature() =>
+        new(MissingRequiredFeature.Keys);
+
+    private static readonly Dictionary<string, TypedDiscoveredDevice> MissingRequiredFeature = new()
+    {
+        ["light.isOn"] = new DiscoveredLightDevice("light", "Light", null, State: null!),
+        ["cover.position"] = new DiscoveredCoverDevice("cover", "Cover", null, null!),
+        ["lock.lockState"] = new DiscoveredLockDevice("lock", "Lock", null, LockState: null!),
+        ["fan.isOn"] = new DiscoveredFanDevice("fan", "Fan", null, State: null!),
+        ["valve.isOpen"] = new DiscoveredValveDevice("valve", "Valve", null, null!),
+        ["siren.isOn"] = new DiscoveredSirenDevice("siren", "Siren", null, null!),
+        ["humidifier.isOn"] = new DiscoveredHumidifierDevice("humidifier", "Humidifier", null, null!),
+        ["waterheater.isOn"] = new DiscoveredWaterHeaterDevice("waterheater", "Water heater", null, null!),
+        ["alarmcontrolpanel.state"] = new DiscoveredAlarmControlPanelDevice("alarmpanel", "Alarm", null, null!),
+    };
+
+    [Theory]
+    [MemberData(nameof(DevicesMissingARequiredFeature))]
+    public void A_device_missing_a_feature_its_kind_requires_is_refused_naming_that_feature(string requiredKey)
+    {
+        var build = () => DiscoveredDeviceDescriptors.Build(MissingRequiredFeature[requiredKey]);
+
+        build.Should().Throw<ArgumentException>().WithMessage($"*'{requiredKey}'*");
+    }
+
     [Fact]
     public void An_enum_whose_vendor_values_match_no_canonical_token_offers_the_whole_canonical_set()
     {

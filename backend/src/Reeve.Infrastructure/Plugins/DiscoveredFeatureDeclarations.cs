@@ -22,6 +22,15 @@ internal sealed class DiscoveredFeatureDeclarations(CanonicalDeviceType deviceTy
         return this;
     }
 
+    public DiscoveredFeatureDeclarations RequiredToggle(string key, DiscoveredToggleFeature? feature) =>
+        Toggle(key, Required(key, feature));
+
+    public DiscoveredFeatureDeclarations RequiredNumber(string key, DiscoveredNumericFeature? feature) =>
+        Number(key, Required(key, feature));
+
+    public DiscoveredFeatureDeclarations RequiredEnum(string key, DiscoveredEnumFeature? feature) =>
+        Enum(key, Required(key, feature));
+
     public DiscoveredFeatureDeclarations Number(string key, DiscoveredNumericFeature? feature) =>
         feature is null ? this : Number(key, feature, feature.IsControllable);
 
@@ -107,6 +116,11 @@ internal sealed class DiscoveredFeatureDeclarations(CanonicalDeviceType deviceTy
         builder.OpenEnum(key, controllable, feature.AllowedValues, feature.Options);
         return this;
     }
+
+    private T Required<T>(string key, T? feature) where T : class =>
+        feature ?? throw new ArgumentException(
+            $"The discovered {deviceType} device reports no '{key}' feature, which every {deviceType} must declare; the plugin has to report it.",
+            nameof(feature));
 
     private IReadOnlyList<string> NarrowedTokens(string key, DiscoveredEnumFeature feature)
     {

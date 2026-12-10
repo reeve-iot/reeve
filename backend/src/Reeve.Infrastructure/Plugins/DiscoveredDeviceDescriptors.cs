@@ -37,7 +37,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor Light(DiscoveredLightDevice light) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.Light)
-            .Toggle("light.isOn", light.State)
+            .RequiredToggle("light.isOn", light.State)
             .Number("light.brightness", light.Brightness)
             .Number("light.colorTemperature", light.ColorTemperature)
             .Color("light.color", light.Color)
@@ -143,7 +143,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor Cover(DiscoveredCoverDevice cover) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.Cover)
-            .Number("cover.position", cover.Position)
+            .RequiredNumber("cover.position", cover.Position)
             .Enum("cover.state", cover.StateControl)
             .Toggle("cover.moving", cover.Moving)
             .Number("cover.tiltAngle", cover.TiltAngle)
@@ -154,7 +154,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor Lock(DiscoveredLockDevice lockDev) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.Lock)
-            .Enum("lock.lockState", lockDev.LockState)
+            .RequiredEnum("lock.lockState", lockDev.LockState)
             .Number("lock.batteryLevel", lockDev.BatteryLevel)
             .Toggle("lock.batteryLow", lockDev.BatteryLow)
             .ReadOnlyEnum("lock.doorState", lockDev.DoorState)
@@ -163,7 +163,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor Fan(DiscoveredFanDevice fan) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.Fan)
-            .Toggle("fan.isOn", fan.State)
+            .RequiredToggle("fan.isOn", fan.State)
             .Enum("fan.fanMode", fan.FanMode)
             .Toggle("fan.oscillating", fan.Oscillating)
             .Toggle("fan.batteryLow", fan.BatteryLow)
@@ -203,7 +203,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor Valve(DiscoveredValveDevice valve) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.Valve)
-            .Toggle("valve.isOpen", valve.IsOpen)
+            .RequiredToggle("valve.isOpen", valve.IsOpen)
             .Enum("valve.state", valve.State)
             .Number("valve.position", valve.Position)
             .Toggle("valve.batteryLow", valve.BatteryLow)
@@ -211,7 +211,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor Siren(DiscoveredSirenDevice siren) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.Siren)
-            .Toggle("siren.isOn", siren.IsOn)
+            .RequiredToggle("siren.isOn", siren.IsOn)
             .OpenEnum("siren.tone", siren.Tone)
             .Number("siren.volume", siren.Volume)
             .Number("siren.duration", siren.Duration)
@@ -220,7 +220,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor Humidifier(DiscoveredHumidifierDevice humidifier) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.Humidifier)
-            .Toggle("humidifier.isOn", humidifier.IsOn)
+            .RequiredToggle("humidifier.isOn", humidifier.IsOn)
             .Number("humidifier.currentHumidity", humidifier.CurrentHumidity)
             .Number("humidifier.targetHumidity", humidifier.TargetHumidity)
             .OpenEnum("humidifier.mode", humidifier.Mode)
@@ -230,7 +230,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor WaterHeater(DiscoveredWaterHeaterDevice waterHeater) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.WaterHeater)
-            .Toggle("waterheater.isOn", waterHeater.IsOn)
+            .RequiredToggle("waterheater.isOn", waterHeater.IsOn)
             .Number("waterheater.currentTemperature", waterHeater.CurrentTemperature)
             .Number("waterheater.targetTemperature", waterHeater.TargetTemperature)
             .OpenEnum("waterheater.mode", waterHeater.Mode)
@@ -266,7 +266,7 @@ internal static class DiscoveredDeviceDescriptors
 
     private static CapabilityAvailabilityDescriptor AlarmControlPanel(DiscoveredAlarmControlPanelDevice alarmPanel) =>
         new DiscoveredFeatureDeclarations(CanonicalDeviceType.AlarmControlPanel)
-            .Enum("alarmcontrolpanel.state", alarmPanel.State)
+            .RequiredEnum("alarmcontrolpanel.state", alarmPanel.State)
             .Toggle("alarmcontrolpanel.batteryLow", alarmPanel.BatteryLow)
             .Build();
 
