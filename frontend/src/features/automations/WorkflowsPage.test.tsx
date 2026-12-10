@@ -8,6 +8,7 @@ import { buildUser } from '../../test/fixtures'
 import { findingEditorRoute } from '../alerts/findingLinks'
 import type { WorkflowResponse, WorkflowSummaryResponse } from '../../contracts/automationContracts'
 import type { AutomationFolderResponse, WorkflowSaveOutcome } from '../../contracts/generated/automations'
+import type { WorkflowSaveBody } from './workflowRequest'
 
 vi.mock('./workflow-editor/WorkflowEditor', () => ({
   WorkflowEditor: ({
@@ -16,20 +17,7 @@ vi.mock('./workflow-editor/WorkflowEditor', () => ({
     onClose,
   }: {
     workflow: WorkflowResponse
-    onSave: (
-      definition: string,
-      inputs: string,
-      outputs: string,
-      name: string,
-      description: string | null,
-      folderId: string | null,
-      concurrency: unknown,
-      executionTimeoutSeconds: number | null,
-      retryPolicyJson: string | null,
-      checkpointPolicyJson: string | null,
-      changeMessage: string | null,
-      autoPublish: boolean,
-    ) => Promise<unknown>
+    onSave: (body: WorkflowSaveBody) => Promise<unknown>
     onClose: () => void
   }) => (
     <div data-testid="mock-workflow-editor">
@@ -37,20 +25,20 @@ vi.mock('./workflow-editor/WorkflowEditor', () => ({
       <button
         data-testid="mock-save-publish"
         onClick={() =>
-          void onSave(
-            JSON.stringify({ nodes: [], edges: [] }),
-            '[]',
-            '[]',
-            workflow.name,
-            workflow.description ?? null,
-            workflow.hostMetadata?.folderId ?? null,
-            { mode: 'Single', maxConcurrentRuns: 1, maxQueuedRuns: 10, overflowBehavior: 'Drop' },
-            workflow.executionTimeoutSeconds ?? null,
-            workflow.retryPolicyJson ?? null,
-            workflow.checkpointPolicyJson ?? null,
-            null,
-            true,
-          ).catch(() => undefined)
+          void onSave({
+            definition: JSON.stringify({ nodes: [], edges: [] }),
+            inputs: '[]',
+            outputs: '[]',
+            name: workflow.name,
+            description: workflow.description ?? null,
+            folderId: workflow.hostMetadata?.folderId ?? null,
+            concurrency: { mode: 'Single', maxConcurrentRuns: 1, maxQueuedRuns: 10, overflowBehavior: 'Drop' },
+            executionTimeoutSeconds: workflow.executionTimeoutSeconds ?? null,
+            retryPolicyJson: workflow.retryPolicyJson ?? null,
+            checkpointPolicyJson: workflow.checkpointPolicyJson ?? null,
+            changeMessage: null,
+            autoPublish: true,
+          }).catch(() => undefined)
         }
       >
         publish
@@ -58,20 +46,20 @@ vi.mock('./workflow-editor/WorkflowEditor', () => ({
       <button
         data-testid="mock-save-without-folder"
         onClick={() =>
-          void onSave(
-            JSON.stringify({ nodes: [], edges: [] }),
-            '[]',
-            '[]',
-            workflow.name,
-            workflow.description ?? null,
-            null,
-            { mode: 'Single', maxConcurrentRuns: 1, maxQueuedRuns: 10, overflowBehavior: 'Drop' },
-            workflow.executionTimeoutSeconds ?? null,
-            workflow.retryPolicyJson ?? null,
-            workflow.checkpointPolicyJson ?? null,
-            null,
-            true,
-          ).catch(() => undefined)
+          void onSave({
+            definition: JSON.stringify({ nodes: [], edges: [] }),
+            inputs: '[]',
+            outputs: '[]',
+            name: workflow.name,
+            description: workflow.description ?? null,
+            folderId: null,
+            concurrency: { mode: 'Single', maxConcurrentRuns: 1, maxQueuedRuns: 10, overflowBehavior: 'Drop' },
+            executionTimeoutSeconds: workflow.executionTimeoutSeconds ?? null,
+            retryPolicyJson: workflow.retryPolicyJson ?? null,
+            checkpointPolicyJson: workflow.checkpointPolicyJson ?? null,
+            changeMessage: null,
+            autoPublish: true,
+          }).catch(() => undefined)
         }
       >
         clear folder

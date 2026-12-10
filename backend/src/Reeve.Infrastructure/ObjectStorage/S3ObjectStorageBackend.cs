@@ -161,7 +161,6 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         long writtenSize;
         Stream uploadStream;
         bool ownUploadStream = false;
-        HintedUploadStream? streamingUpload = null;
         if (sensitive)
         {
             var plaintext = await ReadCappedAsync(data, size, cap, ct).ConfigureAwait(false);
@@ -172,8 +171,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         }
         else if (size is { } hintForUpload && hintForUpload > 0 && hintForUpload <= cap)
         {
-            streamingUpload = new HintedUploadStream(data, cap, hintForUpload);
-            uploadStream = streamingUpload;
+            uploadStream = new HintedUploadStream(data, cap, hintForUpload);
             writtenSize = hintForUpload;
         }
         else
@@ -200,11 +198,11 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
         putRequest.Metadata.Add(ShortKeyCreatedUtc, createdUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
         putRequest.Metadata.Add(ShortKeyUpdatedUtc, now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
 
-        if (sensitive || ownUploadStream)
+        if (ownUploadStream)
         {
             putRequest.Headers.ContentLength = uploadStream.Length;
         }
-        else if (streamingUpload is not null)
+        else
         {
             putRequest.Headers.ContentLength = writtenSize;
         }
@@ -543,7 +541,7 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
                 if (_total > cap || _total > hint)
                 {
                     throw new ArgumentOutOfRangeException(
-                        nameof(read),
+                        nameof(buffer),
                         _total,
                         _total > cap
                             ? $"Object payload exceeds the maximum of {cap} bytes."

@@ -28,8 +28,8 @@ export function EmptyDashboardActions({ readOnly, onCreated }: EmptyDashboardAct
         definitionJson: JSON.stringify(buildRoomsDashboard(rooms ?? [])),
       }),
     onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal })
       onCreated(created.id)
     },
   })

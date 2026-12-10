@@ -123,9 +123,9 @@ public sealed class OnboardingApiClient : IOnboardingApiClient
             try
             {
                 var problem = await response.Content.ReadFromJsonAsync<ProblemDetailsPayload>(SerializerOptions, cancellationToken);
-                if (!string.IsNullOrWhiteSpace(problem?.Detail) || !string.IsNullOrWhiteSpace(problem?.Title))
+                if (problem is not null && (!string.IsNullOrWhiteSpace(problem.Detail) || !string.IsNullOrWhiteSpace(problem.Title)))
                 {
-                    message = problem?.Detail ?? problem?.Title ?? message;
+                    message = problem.Detail ?? problem.Title ?? message;
                 }
             }
             catch

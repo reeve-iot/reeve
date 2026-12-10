@@ -30,7 +30,7 @@ export const isReferenceableNodeId = (id: string): boolean => REFERENCEABLE_ID.t
 
 export function createReferenceableId(taken: (id: string) => boolean): string {
   for (;;) {
-    const id = `n${createDefaultId().replace(/-/g, '').slice(0, 12)}`
+    const id = `n${createDefaultId().replaceAll('-', '').slice(0, 12)}`
     if (!taken(id)) return id
   }
 }
@@ -129,7 +129,7 @@ export function previousReadProblem(body: string, upstream: readonly UpstreamNod
   for (const [, nodeRef = '', outputRef = ''] of body.matchAll(PREVIOUS_READ)) {
     const node = upstream.find((n) => n.id === nodeRef)
     if (!node) {
-      const named = upstream.find((n) => n.label === nodeRef)
+      const named = upstream.some((n) => n.label === nodeRef)
       return named
         ? `'${nodeRef}' is the block's name, not its id: pick its value from Insert value`
         : `'${nodeRef}' is not a block wired before this one: wire it before this block so it has run`

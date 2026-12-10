@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { json, newApiContext } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface StorageProvider {
   name: string
@@ -31,7 +32,7 @@ function providerName(prefix: string, retry: number): string {
 }
 
 test.describe('Admin · Object Storage', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run admin storage e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run admin storage e2e tests.')
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)

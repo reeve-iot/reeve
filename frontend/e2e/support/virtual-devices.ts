@@ -156,14 +156,12 @@ async function ensureDeviceSourceInstalled(api: APIRequestContext) {
   )
   let repository = repositories.find((repo) => repo.slug === reference)
 
-  if (!repository) {
-    repository = await json<{ id: string; slug: string }>(
-      await api.post('/api/plugins/repositories', {
-        data: { slug: reference, displayName: 'Virtual Devices (local mirror)', provider: 'Oci' },
-      }),
-      'add the virtual-devices OCI repository',
-    )
-  }
+  repository ??= await json<{ id: string; slug: string }>(
+    await api.post('/api/plugins/repositories', {
+      data: { slug: reference, displayName: 'Virtual Devices (local mirror)', provider: 'Oci' },
+    }),
+    'add the virtual-devices OCI repository',
+  )
 
   await expect(
     await api.post(`/api/plugins/repositories/${repository.id}/sync`),
@@ -249,9 +247,7 @@ export async function purgeOrphanedSimulators(api: APIRequestContext) {
   }
 
   const orphans = (await response.json()) as Array<{ instanceId: string; workloadId: string | null }>
-  for (const orphan of orphans) {
-    await api.delete(`/api/workloads/orphans/${orphan.instanceId}`)
-  }
+  await Promise.all(orphans.map((orphan) => api.delete(`/api/workloads/orphans/${orphan.instanceId}`)))
 }
 
 async function publishSimulatorPort(api: APIRequestContext, portWaitMs = 120_000) {

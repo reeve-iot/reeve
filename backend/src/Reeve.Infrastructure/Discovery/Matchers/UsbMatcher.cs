@@ -19,22 +19,16 @@ public static class UsbMatcher
             return false;
         }
 
-        if (criteria.TryGetValue(CriteriaVendor, out var vendor))
+        if (criteria.TryGetValue(CriteriaVendor, out var vendor) &&
+            (!candidate.Metadata.TryGetValue("vendor", out var actualVendor) || !string.Equals(actualVendor?.ToString(), vendor, StringComparison.OrdinalIgnoreCase)))
         {
-            if (!candidate.Metadata.TryGetValue("vendor", out var actualVendor) ||
-                !string.Equals(actualVendor?.ToString(), vendor, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+            return false;
         }
 
-        if (criteria.TryGetValue(CriteriaProduct, out var product))
+        if (criteria.TryGetValue(CriteriaProduct, out var product) &&
+            (!candidate.Metadata.TryGetValue("product", out var actualProduct) || !string.Equals(actualProduct?.ToString(), product, StringComparison.OrdinalIgnoreCase)))
         {
-            if (!candidate.Metadata.TryGetValue("product", out var actualProduct) ||
-                !string.Equals(actualProduct?.ToString(), product, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (criteria.TryGetValue(CriteriaSerialPattern, out var serialPattern))

@@ -41,7 +41,7 @@ function readU24(data: Uint8Array, at: number): number {
 }
 
 function readU32(data: Uint8Array, at: number): number {
-  return data[at]! * 0x100_0000 + ((data[at + 1]! << 16) | (data[at + 2]! << 8) | data[at + 3]!);
+  return data[at]! * 0x1_00_00_00 + ((data[at + 1]! << 16) | (data[at + 2]! << 8) | data[at + 3]!);
 }
 
 function readI32(data: Uint8Array, at: number): number {
@@ -49,11 +49,11 @@ function readI32(data: Uint8Array, at: number): number {
 }
 
 function readU64(data: Uint8Array, at: number): number {
-  return readU32(data, at) * 0x1_0000_0000 + readU32(data, at + 4);
+  return readU32(data, at) * 0x1_00_00_00_00 + readU32(data, at + 4);
 }
 
 function readFourCc(data: Uint8Array, at: number): string {
-  return String.fromCharCode(data[at]!, data[at + 1]!, data[at + 2]!, data[at + 3]!);
+  return String.fromCodePoint(data[at]!, data[at + 1]!, data[at + 2]!, data[at + 3]!);
 }
 
 interface BoxView {

@@ -1,14 +1,14 @@
-import { spawnSync } from 'child_process';
-import os from 'os';
-import { readFileSync, existsSync } from 'fs';
-import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
-import path from 'path';
+import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 function getUbuntuMajorVersion() {
   try {
     const content = readFileSync('/etc/os-release', 'utf8');
-    const match = content.match(/VERSION_ID="(\d+)\.\d+"/);
+    const match = /VERSION_ID="(\d+)\.\d+"/.exec(content);
     if (match) return Number.parseInt(match[1], 10);
   } catch {
   }

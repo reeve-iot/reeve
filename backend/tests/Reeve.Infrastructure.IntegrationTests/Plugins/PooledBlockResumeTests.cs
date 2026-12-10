@@ -175,7 +175,7 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
         executionGate: gate, suspensionService: Suspensions());
 
     private WorkflowSuspensionService Suspensions() => new(
-        scopeFactory, TestDomainMetrics.Create(), NullLogger<WorkflowSuspensionService>.Instance);
+        scopeFactory, TestDomainMetrics.Create());
 
     private sealed class SelectedPaths : IPluginAssemblyPaths
     {

@@ -288,8 +288,8 @@ export function UtilityMeterDialog({ open, onClose, onSave, initialData }: Utili
                   errors.sourceDeviceId?.message ||
                   errors.sourceProperty?.message ||
                   (matchingProperties.length === 0
-                    ? `No device property can meter ${utilityType}.${hiddenPropertyCount > 0 ? ` ${hiddenPropertyCount} unrelated ${hiddenPropertyCount === 1 ? 'property is' : 'properties are'} hidden.` : ''}`
-                    : `Showing properties that can meter ${utilityType}${hiddenPropertyCount > 0 ? ` — ${hiddenPropertyCount} unrelated hidden` : ''}.`)
+                    ? `No device property can meter ${utilityType}.${hiddenPropertyCount > 0 ? ' ' + hiddenPropertyCount + ' unrelated ' + (hiddenPropertyCount === 1 ? 'property is' : 'properties are') + ' hidden.' : ''}`
+                    : `Showing properties that can meter ${utilityType}${hiddenPropertyCount > 0 ? ' — ' + hiddenPropertyCount + ' unrelated hidden' : ''}.`)
                 }
               />
             )}

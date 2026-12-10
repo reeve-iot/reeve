@@ -43,7 +43,7 @@ export function BackupCodesLowPage() {
 
   function leave() {
     acknowledgeLowBackupCodes()
-    navigate(POST_AUTH_LANDING_PATH, { replace: true })
+    void navigate(POST_AUTH_LANDING_PATH, { replace: true })
   }
 
   const regenerateMutation = useMutation({

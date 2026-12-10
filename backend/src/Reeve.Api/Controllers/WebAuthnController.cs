@@ -12,6 +12,7 @@ namespace Reeve.Api.Controllers;
 /// <summary>WebAuthn (FIDO2) endpoints: <c>/api/users/me/2fa/webauthn/*</c> needs a session, <c>/api/auth/2fa/webauthn/*</c>
 /// (login) does not. The RP ID always comes from configuration, never the request Host header.</summary>
 [ApiController]
+[Route("api")]
 [NoResponseCompression]
 public sealed class WebAuthnController(
     IWebAuthnService webAuthnService,
@@ -33,7 +34,7 @@ public sealed class WebAuthnController(
 
     /// <summary>Begins a passkey enrolment. Requires a step-up token (<see cref="StepUpPurpose.AddFactor"/>) —
     /// without it a stolen session cookie could register the attacker's own passkey, surviving a password change.</summary>
-    [HttpPost("api/users/me/2fa/webauthn/begin-enrollment")]
+    [HttpPost("users/me/2fa/webauthn/begin-enrollment")]
     [SessionCookieOnly]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
     [EnableRateLimiting("2fa-webauthn-enroll-verify")]
@@ -81,7 +82,7 @@ public sealed class WebAuthnController(
 
     /// <summary>Finishes a passkey enrolment and writes the credential row — the half that MUTATES, so this
     /// is where the step-up token is REDEEMED. Gating only begin-enrolment would leave the hole open.</summary>
-    [HttpPost("api/users/me/2fa/webauthn/finish-enrollment")]
+    [HttpPost("users/me/2fa/webauthn/finish-enrollment")]
     [SessionCookieOnly]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
     [EnableRateLimiting("2fa-webauthn-enroll-verify")]
@@ -149,7 +150,7 @@ public sealed class WebAuthnController(
         }
     }
 
-    [HttpGet("api/users/me/2fa/webauthn/credentials")]
+    [HttpGet("users/me/2fa/webauthn/credentials")]
     [SessionCookieOnly]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
     [ProducesResponseType<IReadOnlyList<WebAuthnCredentialResponse>>(StatusCodes.Status200OK)]
@@ -171,7 +172,7 @@ public sealed class WebAuthnController(
             c.AaGuid)).ToList());
     }
 
-    [HttpPatch("api/users/me/2fa/webauthn/credentials/{credentialId:guid}")]
+    [HttpPatch("users/me/2fa/webauthn/credentials/{credentialId:guid}")]
     [SessionCookieOnly]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
     [ProducesResponseType<WebAuthnCredentialResponse>(StatusCodes.Status200OK)]
@@ -214,7 +215,7 @@ public sealed class WebAuthnController(
         }
     }
 
-    [HttpDelete("api/users/me/2fa/webauthn/credentials/{credentialId:guid}")]
+    [HttpDelete("users/me/2fa/webauthn/credentials/{credentialId:guid}")]
     [SessionCookieOnly]
     [EnableRateLimiting("password-change")]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
@@ -268,7 +269,7 @@ public sealed class WebAuthnController(
         }
     }
 
-    [HttpPost("api/auth/2fa/webauthn/begin-assertion")]
+    [HttpPost("auth/2fa/webauthn/begin-assertion")]
     [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-webauthn-verify")]
@@ -306,7 +307,7 @@ public sealed class WebAuthnController(
         }
     }
 
-    [HttpPost("api/auth/2fa/webauthn/verify-assertion")]
+    [HttpPost("auth/2fa/webauthn/verify-assertion")]
     [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-webauthn-verify")]

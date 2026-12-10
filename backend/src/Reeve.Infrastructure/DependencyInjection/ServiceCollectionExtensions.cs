@@ -854,7 +854,6 @@ public static class ServiceCollectionExtensions
                 dataProtectionProvider: sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
                 cacheFactory: () => new Reeve.Infrastructure.Plugins.PluginMemoryCache(cacheMaxEntries),
                 subFacadeWiring: sp.GetRequiredService<ISubFacadeWiring>(),
-                loggerFactory: sp.GetRequiredService<ILoggerFactory>(),
                 replicaIdentity: sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
                 knownSecretRegistry: sp.GetRequiredService<IKnownSecretRegistry>());
         });
@@ -2297,7 +2296,6 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<IDiscoveryProvider, MdnsDiscoveryProvider>();
 
-        services.AddSingleton<DiscoveryCandidateEnvelopeValidator>();
 
         services.AddSingleton<Reeve.Infrastructure.Discovery.SessionDiscoveryCandidateProvider>();
         services.AddSingleton<Reeve.Infrastructure.Workloads.Gateway.IWorkloadDiscoveryCandidateSink>(

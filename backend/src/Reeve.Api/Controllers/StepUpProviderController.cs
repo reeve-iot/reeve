@@ -12,6 +12,7 @@ namespace Reeve.Api.Controllers;
 /// <summary>Provider answer to a step-up challenge: a forced IdP login. Identity and freshness are both
 /// read only from the IdP assertion, never the caller, so a stolen session cookie can't mint a token by completing a real login as a different account.</summary>
 [ApiController]
+[Route("api")]
 [SessionCookieOnly]
 [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
 [NoResponseCompression]
@@ -42,7 +43,7 @@ public sealed class StepUpProviderController(
 
     /// <summary>Opens the round trip: returns the IdP authorization URL and sets the signed PKCE payload in
     /// an HttpOnly cookie. POST-only and verifier-bound, so the mint can't be triggered by the IdP's cross-site redirect alone (CSRF).</summary>
-    [HttpPost("api/users/me/step-up/provider/begin")]
+    [HttpPost("users/me/step-up/provider/begin")]
     [EnableRateLimiting("2fa-step-up")]
     [ProducesResponseType<StepUpProviderBeginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -96,7 +97,7 @@ public sealed class StepUpProviderController(
     }
 
     /// <summary>Completes the round trip and mints the token — but only for the account the IdP actually attested to.</summary>
-    [HttpPost("api/users/me/step-up/provider/callback")]
+    [HttpPost("users/me/step-up/provider/callback")]
     [EnableRateLimiting("2fa-step-up")]
     [ProducesResponseType<StepUpVerifyResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

@@ -27,7 +27,7 @@ export function stepUpRouteIdentity(returnTo: string): string {
   const queryAt = returnTo.indexOf('?')
   const pathname = queryAt < 0 ? returnTo : returnTo.slice(0, queryAt)
   const search = queryAt < 0 ? '' : returnTo.slice(queryAt + 1)
-  return `${pathname}${search === '' ? '' : `?${search}`}`
+  return `${pathname}${search === '' ? '' : '?' + search}`
 }
 
 function write(key: string, value: object): void {

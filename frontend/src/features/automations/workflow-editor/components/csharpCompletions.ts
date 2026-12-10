@@ -46,7 +46,7 @@ export function resolveCompletions(
     const quoteBefore = dict[1] === '"'
     const partial = dict[2] ?? ''
     const from = before.length - partial.length
-    const quoteAfter = /^"/.test(after)
+    const quoteAfter = after.startsWith('"')
     const bracketAfter = /^"?\s*\]/.test(after)
     const options: ResolvedOption[] = data.variables.map((v) => ({
       label: v.name,

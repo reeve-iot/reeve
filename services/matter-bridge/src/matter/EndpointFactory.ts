@@ -243,7 +243,7 @@ export class EndpointFactory {
           : {}),
       });
 
-      mapper.wireCommands(this.#wiringContext(endpoint, plan.member, device.availabilityDescriptor, translator));
+      mapper.wireCommands?.(this.#wiringContext(endpoint, plan.member, device.availabilityDescriptor, translator));
       await this.#trackDeviceTypeList(endpoint);
       built.push({ endpoint, member: plan.member });
     }

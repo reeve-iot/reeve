@@ -89,7 +89,7 @@ function ChannelRenameDialog({
     onError: (error) => setErrorMessage(error.message),
   })
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
+  function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (trimmed === initialName) return
     setErrorMessage(null)

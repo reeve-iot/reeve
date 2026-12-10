@@ -7,7 +7,6 @@ public sealed class WasmHttpEndpointProxy : IHttpEndpointPlugin, IPeerCallHandle
 {
     private readonly IWasmRuntime _runtime;
     private readonly IWasmModule _module;
-    private readonly string _pluginTypeId;
     private readonly bool _exposesPeerCall;
 
     private volatile bool _started;
@@ -18,7 +17,6 @@ public sealed class WasmHttpEndpointProxy : IHttpEndpointPlugin, IPeerCallHandle
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _module = module ?? throw new ArgumentNullException(nameof(module));
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginTypeId);
-        _pluginTypeId = pluginTypeId;
         _exposesPeerCall = exposesPeerCall;
     }
 

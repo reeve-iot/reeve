@@ -31,8 +31,8 @@ vi.mock('hls.js', () => {
     attachMedia = vi.fn()
     on = vi.fn()
     destroy = vi.fn()
-    static isSupported = vi.fn(() => false)
-    static Events = { ERROR: 'hlsError' }
+    static readonly isSupported = vi.fn(() => false)
+    static readonly Events = { ERROR: 'hlsError' }
   }
   return { default: MockHls }
 })
@@ -142,7 +142,7 @@ vi.mock('leaflet', () => ({
       distanceTo: (other: { lat: number; lng: number }) => {
         const dLat = (other.lat - lat) * 111_320
         const dLng = (other.lng - lng) * 111_320 * Math.cos((lat * Math.PI) / 180)
-        return Math.sqrt(dLat * dLat + dLng * dLng)
+        return Math.hypot(dLat, dLng)
       },
     }),
   },
@@ -353,7 +353,7 @@ function closeAbandonedSockets() {
   type NodeSocket = { destroyed?: boolean; setNoDelay?: unknown; _handle?: { close?: () => void } | null }
   const nodeProcess = (globalThis as { process?: { _getActiveHandles?: () => NodeSocket[] } }).process
   if (typeof nodeProcess?._getActiveHandles !== 'function') {
-    throw new Error('process._getActiveHandles is gone: abandoned sockets can no longer be closed, so every file would leak.')
+    throw new TypeError('process._getActiveHandles is gone: abandoned sockets can no longer be closed, so every file would leak.')
   }
   for (const socket of nodeProcess._getActiveHandles()) {
     if (!socket?.destroyed || typeof socket.setNoDelay !== 'function') continue

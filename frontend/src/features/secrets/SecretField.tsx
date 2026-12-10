@@ -32,7 +32,7 @@ function parseReference(value: string): SecretReferenceParts | null {
 }
 
 function formatReference(parts: SecretReferenceParts): string {
-  return `ref:${parts.provider}:${parts.path}#${parts.key}${parts.version ? `@${parts.version}` : ''}`
+  return `ref:${parts.provider}:${parts.path}#${parts.key}${parts.version ? '@' + parts.version : ''}`
 }
 
 export interface SecretFieldProps {
@@ -86,11 +86,11 @@ export function SecretField({ label, value, onChange, required, disabled = false
       defaultPinApplied.current = false
     }
     setParts(next); setTestResult(null)
-    const validKey = next.key.length > 0 && !/[#]|@$|@v\d+$|@\d+$/.test(next.key)
+    const validKey = next.key.length > 0 && !/#|@$|@v\d+$|@\d+$/.test(next.key)
     if (next.provider && next.path && !next.path.includes('#') && validKey) onChange(formatReference(next))
     else onChange(editing ? maskSentinel : '')
   }
-  const referenceText = parsed ? `${parsed.provider}: ${parsed.path}#${parsed.key}${parsed.version ? `@${parsed.version}` : ''}` : ''
+  const referenceText = parsed ? `${parsed.provider}: ${parsed.path}#${parsed.key}${parsed.version ? '@' + parsed.version : ''}` : ''
   useEffect(() => {
     const latest = versions.data?.[0]
     if (!defaultPinned || defaultPinApplied.current || !selected?.supportsVersions || !latest || !parts.key) return
@@ -126,7 +126,7 @@ export function SecretField({ label, value, onChange, required, disabled = false
       }}>{entry.endsWith('/') ? `Open ${entry}` : `Select ${entry}`}</Button>)}</Stack> : null}
       <TextField label="Key" size="small" value={parts.key} onChange={(event) => apply({ ...parts, key: event.target.value })} disabled={disabled} fullWidth />
       {pinVersion && selected?.supportsVersions && <FormControl size="small" fullWidth disabled={disabled}><InputLabel>Version</InputLabel><Select label="Version" value={parts.version} onChange={(event) => apply({ ...parts, version: event.target.value })}><MenuItem value="">Latest</MenuItem>{(versions.data ?? []).map((version) => <MenuItem key={version} value={version}>{version}</MenuItem>)}</Select></FormControl>}
-      <Button disabled={disabled || !parts.provider || !parts.path || !parts.key || parts.path.includes('#') || /[#]|@$|@v\d+$|@\d+$/.test(parts.key)} onClick={() => void apiClient.secrets.test(parts.provider, { path: parts.path, key: parts.key, ...(parts.version ? { version: parts.version } : {}) }).then((result) => setTestResult(result.resolved ? `Resolved (${result.length} characters)` : `Not resolved (${result.errorKind})`)).catch(() => setTestResult('Not resolved (Unavailable)'))}>Test reference</Button>
+      <Button disabled={disabled || !parts.provider || !parts.path || !parts.key || parts.path.includes('#') || /#|@$|@v\d+$|@\d+$/.test(parts.key)} onClick={() => void apiClient.secrets.test(parts.provider, { path: parts.path, key: parts.key, ...(parts.version ? { version: parts.version } : {}) }).then((result) => setTestResult(result.resolved ? `Resolved (${result.length} characters)` : `Not resolved (${result.errorKind})`)).catch(() => setTestResult('Not resolved (Unavailable)'))}>Test reference</Button>
       {testResult && <Typography variant="caption" color="textSecondary">{testResult}</Typography>}
     </>}
   </Stack>

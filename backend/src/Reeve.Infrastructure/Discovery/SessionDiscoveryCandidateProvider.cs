@@ -10,17 +10,13 @@ public sealed partial class SessionDiscoveryCandidateProvider : IWorkloadDiscove
 {
     private const int Capacity = 1000;
 
-    private readonly DiscoveryCandidateEnvelopeValidator _validator;
     private readonly ILogger<SessionDiscoveryCandidateProvider> _logger;
     private readonly Lock _gate = new();
     private Dictionary<(string Type, string Identifier), DiscoveryCandidateEnvelope> _latest = new();
     private long _droppedCount;
 
-    public SessionDiscoveryCandidateProvider(
-        DiscoveryCandidateEnvelopeValidator validator,
-        ILogger<SessionDiscoveryCandidateProvider> logger)
+    public SessionDiscoveryCandidateProvider(ILogger<SessionDiscoveryCandidateProvider> logger)
     {
-        _validator = validator;
         _logger = logger;
     }
 

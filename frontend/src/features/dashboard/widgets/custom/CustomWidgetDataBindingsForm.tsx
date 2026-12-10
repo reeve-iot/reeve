@@ -128,7 +128,7 @@ const BindingField: React.FC<BindingFieldProps> = ({
           >
             {selectableDevices.map((d) => (
               <MenuItem key={d.id} value={d.id}>
-                <Checkbox checked={selectedIds.indexOf(d.id) > -1} size="small" />
+                <Checkbox checked={selectedIds.includes(d.id)} size="small" />
                 <ListItemText primary={d.friendlyName} secondary={d.categoryName} />
               </MenuItem>
             ))}

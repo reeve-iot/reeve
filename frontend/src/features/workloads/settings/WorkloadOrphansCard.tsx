@@ -134,7 +134,7 @@ export function WorkloadOrphansCard() {
           </DialogContentText>
           <DialogContentText sx={{ mt: 2 }}>
             That happens in two very different situations. If this installation&apos;s identity changed — a
-            restore that did not include its settings, or a re-provision — then these are <em>your</em>
+            restore that did not include its settings, or a re-provision — then these are <em>your</em>{' '}
             containers and removing them is the repair. If another Reeve shares this Docker daemon, they belong
             to it and removing them will break it.
           </DialogContentText>

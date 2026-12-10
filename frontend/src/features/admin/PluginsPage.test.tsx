@@ -886,7 +886,7 @@ describe('PluginsPage navigation invalidation', () => {
       const settledCalls = getInstances.mock.calls.length
       expect(settledCalls).toBeGreaterThanOrEqual(3)
       await vi.advanceTimersByTimeAsync(20_000)
-      expect(getInstances.mock.calls.length).toBe(settledCalls)
+      expect(getInstances.mock.calls).toHaveLength(settledCalls)
     })
 
     it('stops once the start has failed', async () => {
@@ -900,7 +900,7 @@ describe('PluginsPage navigation invalidation', () => {
 
       const settledCalls = getInstances.mock.calls.length
       await vi.advanceTimersByTimeAsync(20_000)
-      expect(getInstances.mock.calls.length).toBe(settledCalls)
+      expect(getInstances.mock.calls).toHaveLength(settledCalls)
     })
 
     it('gives up on an instance that never starts after about 30 seconds', async () => {
@@ -911,7 +911,7 @@ describe('PluginsPage navigation invalidation', () => {
       const callsAtGiveUp = getInstances.mock.calls.length
       expect(callsAtGiveUp).toBeGreaterThan(5)
       await vi.advanceTimersByTimeAsync(20_000)
-      expect(getInstances.mock.calls.length).toBe(callsAtGiveUp)
+      expect(getInstances.mock.calls).toHaveLength(callsAtGiveUp)
     })
 
     it('polls again after a later enable of an instance that had been given up on', async () => {
@@ -922,7 +922,7 @@ describe('PluginsPage navigation invalidation', () => {
       await vi.advanceTimersByTimeAsync(40_000)
       const callsAtGiveUp = getInstances.mock.calls.length
       await vi.advanceTimersByTimeAsync(10_000)
-      expect(getInstances.mock.calls.length).toBe(callsAtGiveUp)
+      expect(getInstances.mock.calls).toHaveLength(callsAtGiveUp)
 
       await userEvent.click(screen.getByRole('switch', { name: /enabled|disabled/i }))
       await userEvent.click(screen.getByRole('button', { name: 'Disable' }))
@@ -939,7 +939,7 @@ describe('PluginsPage navigation invalidation', () => {
 
       const calls = getInstances.mock.calls.length
       await vi.advanceTimersByTimeAsync(10_000)
-      expect(getInstances.mock.calls.length).toBe(calls)
+      expect(getInstances.mock.calls).toHaveLength(calls)
     })
   })
 })

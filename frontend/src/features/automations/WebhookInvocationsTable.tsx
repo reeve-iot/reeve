@@ -45,7 +45,7 @@ export function WebhookInvocationsTable({ webhookId }: WebhookInvocationsTablePr
       })
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.webhookInvocations(webhookId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.webhookInvocations(webhookId) })
     },
     onError: () => {
       setLastError('Failed to replay invocation')

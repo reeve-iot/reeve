@@ -62,8 +62,8 @@ export function BlueprintInstallDialog({ open, detail, onClose, onInstalled }: P
         },
       ),
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.installedBlueprints })
-      queryClient.invalidateQueries({ queryKey: queryKeys.blueprintMarketplace() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.installedBlueprints })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.blueprintMarketplace() })
       if ((res.outcome === 'Published' || res.outcome === 'Unchanged') && res.droppedSecrets.length === 0) onInstalled(res.workflowId, res.workflowName)
       else setUnpublished(res)
     },

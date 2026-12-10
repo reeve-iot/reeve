@@ -172,7 +172,7 @@ public class CameraSignalCodecTests
     [Fact]
     public void Refuses_a_keepalive_from_the_client()
     {
-        CameraSignalCodec.Parse(CameraSignalCodec.FormatKeepAlive()).Should().BeNull();
+        CameraSignalCodec.Parse(CameraSignalCodec.KeepAlive).Should().BeNull();
     }
 
     [Fact]

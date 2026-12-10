@@ -34,7 +34,7 @@ export function TariffComponentsEditor({ plan }: TariffComponentsEditorProps) {
     mutationFn: (componentId: string) => apiClient.utility.tariffs.deleteComponent(plan.id, componentId),
     onSuccess: () => {
       setActionError(null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
     },
     onError: (e) => setActionError(`Could not delete the component: ${e instanceof Error ? e.message : String(e)}`),
   })

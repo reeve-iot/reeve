@@ -34,6 +34,11 @@ type PollingState = 'idle' | 'polling' | 'success' | 'failure' | 'unconfirmed'
 
 const MAX_POLL_SECONDS = 30
 
+function shortenSha(sha: string | null | undefined): string {
+  if (!sha) return 'unknown'
+  return sha.slice(0, 12)
+}
+
 export function PluginReloadModal({
   open,
   instance,
@@ -81,7 +86,7 @@ export function PluginReloadModal({
       pollingSecondsRef.current += 1
       setPollingSeconds(pollingSecondsRef.current)
 
-      void queryClient.fetchQuery({
+      void queryClient.query({
         queryKey: queryKeys.pluginInstance(instance.id),
         queryFn: () => apiClient.plugins.getInstance(instance.id),
         staleTime: 0,
@@ -157,11 +162,6 @@ export function PluginReloadModal({
   const preview = previewQuery.data
   const isPolling = pollingState === 'polling'
   const isReloading = reloadMutation.isPending || isPolling
-
-  function shortenSha(sha: string | null | undefined): string {
-    if (!sha) return 'unknown'
-    return sha.slice(0, 12)
-  }
 
   return (
     <Dialog

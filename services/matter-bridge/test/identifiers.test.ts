@@ -38,7 +38,7 @@ describe("identifier scheme", () => {
   });
 
   it("single uniqueId is exactly 32 chars (at the ecosystem limit)", () => {
-    expect(uniqueIdFor(singleRef(GUID)).length).toBe(MATTER_UNIQUE_ID_MAX_LEN);
+    expect(uniqueIdFor(singleRef(GUID))).toHaveLength(MATTER_UNIQUE_ID_MAX_LEN);
   });
 
   it("single uniqueId != serialNumber for a full GUID (matter.js warns if equal)", () => {

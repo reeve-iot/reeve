@@ -32,8 +32,11 @@ RUN --mount=type=bind,from=repo,source=tools/third-party-notices,target=/tmp/not
     OS_PACKAGES_ALPINE_LICENSES=/tmp/notices/alpine-licenses OS_PACKAGES_ALPINE_PACKAGES=/tmp/notices/alpine-packages \
     sh /tmp/notices/os-packages.sh /usr/share/doc/reeve/OS-PACKAGES.md
 COPY --from=build /app/dist /usr/share/nginx/html
-RUN printf '\n\nOperating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in /usr/share/doc/reeve/OS-PACKAGES.md.\n' >> /usr/share/nginx/html/third-party-notices.txt
-RUN install -d -m 0755 /etc/nginx/templates
+RUN printf '\n\nOperating system packages\n\n%s %s %s\n' \
+      'The operating system packages of this image, with their licences' \
+      'and the written offer for their source code, are listed in' \
+      '/usr/share/doc/reeve/OS-PACKAGES.md.' >> /usr/share/nginx/html/third-party-notices.txt \
+    && install -d -m 0755 /etc/nginx/templates
 COPY --chmod=0644 nginx.conf /etc/nginx/templates/default.conf.template
 ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     NGINX_ENVSUBST_OUTPUT_DIR=/var/cache/nginx \

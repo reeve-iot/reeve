@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD } from '../support/env'
 import { newApiContext } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 test.describe('Personal Access Token — scoped lifecycle', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run scoped PAT E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run scoped PAT E2E tests.')
 
   test('create scoped token, in-scope 200, out-of-scope 403, revoke, 401', async ({ page, request: baseRequest }) => {
     const api = await newApiContext(baseRequest)

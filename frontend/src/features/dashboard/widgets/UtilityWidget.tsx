@@ -60,11 +60,11 @@ function monthDay(day: string, monthsLater: number, dayOfMonth: number): string 
 function calculatePeriodDates(
   now: Date,
   periodMode: 'month' | 'billingCycle',
-  billingCycleDay: number = 1,
+  billingCycleDay: number | undefined,
   timeZone: string,
 ): { start: Date; end: Date; periodEnd: Date; prevStart: Date; prevEnd: Date } {
   const today = dayInZone(now, timeZone)
-  const cycleDay = periodMode === 'billingCycle' ? Math.max(1, Math.min(28, billingCycleDay)) : 1
+  const cycleDay = periodMode === 'billingCycle' ? Math.max(1, Math.min(28, billingCycleDay ?? 1)) : 1
   const thisMonths = monthDay(today, 0, cycleDay)
   const startDay = thisMonths > today ? monthDay(today, -1, cycleDay) : thisMonths
   const midnight = (day: string) => startOfDayInZone(day, timeZone) ?? now
@@ -129,7 +129,7 @@ function projectEndOfPeriod(
     return { projectedCost: currentTotal + remainingFixedCost, projectionLine: [] }
   }
 
-  const lastBucket = new Date(validSeries[validSeries.length - 1].bucket)
+  const lastBucket = new Date(validSeries.at(-1)!.bucket)
   const { fn: projectionFn } = linearProjection(closed.map((p, i) => ({ x: i, y: p.estimatedCost })))
 
   const projectionLine: Array<{ bucket: string; actual: number | null; projected: number }> = validSeries.map((p, i) => ({

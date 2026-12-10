@@ -106,7 +106,7 @@ export function CircularSlider({
     const onMouseMove = (e: MouseEvent) => {
       if (isDragging) handleUpdate(e.clientX, e.clientY)
     }
-    const onMouseUp = () => {
+    const onRelease = () => {
       if (isDragging) {
         setIsDragging(false)
         onChangeCommitted(value)
@@ -118,25 +118,19 @@ export function CircularSlider({
         handleUpdate(e.touches[0].clientX, e.touches[0].clientY)
       }
     }
-    const onTouchEnd = () => {
-      if (isDragging) {
-        setIsDragging(false)
-        onChangeCommitted(value)
-      }
-    }
 
     if (isDragging) {
       window.addEventListener('mousemove', onMouseMove)
-      window.addEventListener('mouseup', onMouseUp)
+      window.addEventListener('mouseup', onRelease)
       window.addEventListener('touchmove', onTouchMove, { passive: false })
-      window.addEventListener('touchend', onTouchEnd)
+      window.addEventListener('touchend', onRelease)
     }
 
     return () => {
       window.removeEventListener('mousemove', onMouseMove)
-      window.removeEventListener('mouseup', onMouseUp)
+      window.removeEventListener('mouseup', onRelease)
       window.removeEventListener('touchmove', onTouchMove)
-      window.removeEventListener('touchend', onTouchEnd)
+      window.removeEventListener('touchend', onRelease)
     }
   }, [isDragging, value, handleUpdate, onChangeCommitted])
 
@@ -183,6 +177,7 @@ export function CircularSlider({
     >
       <svg
         ref={svgRef}
+        aria-hidden="true"
         width={size}
         height={size}
         onMouseDown={onMouseDown}

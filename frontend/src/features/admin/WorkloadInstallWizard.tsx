@@ -83,7 +83,7 @@ const STEP_LABELS: Record<WorkloadWizardStepId, string> = {
   deploy: 'Deploy',
 }
 
-const PARAMETER_DEPENDENT_STEPS: WorkloadWizardStepId[] = ['parameters', 'prerequisites', 'deploy']
+const PARAMETER_DEPENDENT_STEPS: ReadonlySet<WorkloadWizardStepId> = new Set(['parameters', 'prerequisites', 'deploy'])
 
 const INSTANCE_WARNING_ANCHOR = { vertical: 'top', horizontal: 'center' } as const
 
@@ -400,7 +400,7 @@ export function WorkloadInstallWizard({
   const isLast = activeStepIndex === steps.length - 1
 
   const updateParamsPending = isUpdate && currentWorkloadsQuery.data === undefined
-  const updateParamsGated = updateParamsPending && PARAMETER_DEPENDENT_STEPS.includes(activeStepId)
+  const updateParamsGated = updateParamsPending && PARAMETER_DEPENDENT_STEPS.has(activeStepId)
   const deployBusy = installMutation.isPending || createInstanceMutation.isPending
   const sendsConfig = installIdentity().includeConfig || createsFirstInstance
   const configHostInvalid = sendsConfig && Object.keys(configHostFieldErrors(requestedHosts, config)).length > 0

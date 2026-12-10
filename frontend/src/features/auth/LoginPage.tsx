@@ -52,14 +52,14 @@ export function LoginPage() {
     onSuccess: (response) => {
       if (response.requiresPasswordChange) {
         setPendingPasswordChange()
-        navigate('/change-password', { replace: true })
+        void navigate('/change-password', { replace: true })
         return
       }
 
       if (response.user && response.lowBackupCodes) {
         setAuthenticated(response.user)
         flagLowBackupCodes()
-        navigate('/backup-codes-low', { replace: true })
+        void navigate('/backup-codes-low', { replace: true })
         return
       }
 
@@ -70,7 +70,7 @@ export function LoginPage() {
 
       if (response.user) {
         setAuthenticated(response.user)
-        navigate(POST_AUTH_LANDING_PATH, { replace: true })
+        void navigate(POST_AUTH_LANDING_PATH, { replace: true })
       }
     },
   })
@@ -85,7 +85,7 @@ export function LoginPage() {
     },
   })
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     loginMutation.mutate({ ...credentials, bindingVerifier: mintBindingVerifier() })
   }

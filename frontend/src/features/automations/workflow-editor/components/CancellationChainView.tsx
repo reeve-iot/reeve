@@ -3,8 +3,6 @@ import { Alert, AlertTitle, Typography, Link } from '@mui/material'
 
 interface CancellationChainViewProps {
   supersededByExecutionId?: string | null
-  workflowId?: string
-
   onNavigateToExecution?: (executionId: string) => void
 }
 

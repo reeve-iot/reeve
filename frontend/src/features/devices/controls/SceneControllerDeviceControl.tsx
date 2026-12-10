@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useReducer, useRef, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Box from '@mui/material/Box'
 import Stack from '@mui/material/Stack'
@@ -135,7 +135,7 @@ export function SceneControllerDeviceControl({
     [liveEventByButton, storedEvents],
   )
   const noEventLabel = !compact && storedEventsQuery.isPending ? '' : 'No recent events'
-  const [, setTick] = useState(0)
+  const [, rerender] = useReducer((count: number) => count + 1, 0)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
@@ -151,7 +151,7 @@ export function SceneControllerDeviceControl({
 
   useEffect(() => {
     if (Object.keys(lastEventByButton).length === 0) return
-    timerRef.current = setInterval(() => setTick((t) => t + 1), 10_000)
+    timerRef.current = setInterval(rerender, 10_000)
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }

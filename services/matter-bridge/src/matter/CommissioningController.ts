@@ -81,9 +81,6 @@ export class CommissioningController {
             this.republishFabricList();
           }),
       }),
-    );
-
-    this.#unsubscribers.push(
       this.#server.onFabricsChanged((fabricIndex, action) =>
         this.#safe("fabricsChanged", () => this.#onFabricsChanged(fabricIndex, action)),
       ),

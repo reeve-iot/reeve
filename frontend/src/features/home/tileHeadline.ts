@@ -172,7 +172,7 @@ export function isChannelGang(key: string): boolean {
 
 export function capabilityName(key: string): string {
   const segments = key.split('.')
-  return segments[segments.length - 1] ?? key
+  return segments.at(-1) ?? key
 }
 
 function headlineShape(key: string): string {
@@ -325,12 +325,11 @@ export function climateActivityOf(entries: readonly CapabilityModelEntry[]): Cli
   })
 }
 
-export function describeClimate(
-  activity: ClimateActivity,
+function spokenReader(
   entries: readonly CapabilityModelEntry[],
   speak: (entry: CapabilityModelEntry) => string | null,
-): string {
-  const spoken = (keys: readonly string[]) => {
+): (keys: readonly string[]) => string | null {
+  return (keys) => {
     for (const key of keys) {
       const entry = entries.find((candidate) => candidate.key === key)
       const text = entry === undefined ? null : speak(entry)
@@ -338,6 +337,14 @@ export function describeClimate(
     }
     return null
   }
+}
+
+export function describeClimate(
+  activity: ClimateActivity,
+  entries: readonly CapabilityModelEntry[],
+  speak: (entry: CapabilityModelEntry) => string | null,
+): string {
+  const spoken = spokenReader(entries, speak)
   if (activity === 'off') return 'Off'
   if (activity === 'idle') {
     const current = spoken(['climate.currentTemperature'])
@@ -359,14 +366,7 @@ export function describeClimateMode(
   const modeValue = entries.find((entry) => entry.key === 'climate.mode')?.value
   const mode = modeValue?.kind === CapabilityKind.Enum ? modeValue.text : null
   if (mode === null || mode === '') return null
-  const spoken = (keys: readonly string[]) => {
-    for (const key of keys) {
-      const entry = entries.find((candidate) => candidate.key === key)
-      const text = entry === undefined ? null : speak(entry)
-      if (text !== null && text !== '') return text
-    }
-    return null
-  }
+  const spoken = spokenReader(entries, speak)
   let setpoint: string | null = null
   if (mode === 'heat' || mode === 'cool') {
     const single = spoken(setpointKeys(mode))

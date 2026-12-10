@@ -20,7 +20,7 @@ export function hasAnyAsks(asks: UpdateAsksDelta): boolean {
 }
 
 function isPreviewClean(preview: WorkloadUpdateDiffResponse | null | undefined): boolean {
-  if (!preview || !preview.ok) return false
+  if (!preview?.ok) return false
   if (preview.requiresApprove) return false
   if (preview.addedWorkloadIds.length > 0) return false
   if (preview.anyNewRequiredParameters) return false

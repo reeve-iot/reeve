@@ -29,7 +29,7 @@ const keysByUnit: ReadonlyMap<string, ReadonlySet<string>> = (() => {
 
 export function capabilityKeysMatching(capability: string): ReadonlySet<string> {
   const descriptor = descriptorsByKey.get(capability)
-  if (!descriptor || descriptor.kind !== CapabilityKind.Number || !descriptor.unit) {
+  if (descriptor?.kind !== CapabilityKind.Number || !descriptor.unit) {
     return new Set([capability])
   }
   return new Set([capability, ...(keysByUnit.get(descriptor.unit) ?? [])])

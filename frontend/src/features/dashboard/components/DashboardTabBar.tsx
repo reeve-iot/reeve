@@ -249,8 +249,8 @@ export const DashboardTabBar: React.FC<DashboardTabBarProps> = ({
         }),
       }),
     onSuccess: (newDashboard) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal })
       onTabChange(newDashboard.id)
       setCreateDialogOpen(false)
       setNewDashboardName('')
@@ -270,21 +270,21 @@ export const DashboardTabBar: React.FC<DashboardTabBarProps> = ({
         })),
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
     },
   })
 
   const deletePersonalMutation = useMutation({
     mutationFn: (id: string) => apiClient.dashboards.deletePersonal(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
     },
   })
 
   const unpinSharedMutation = useMutation({
     mutationFn: (sharedDashboardId: string) => apiClient.dashboards.unpinShared(sharedDashboardId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
     },
   })
 
@@ -302,8 +302,8 @@ export const DashboardTabBar: React.FC<DashboardTabBarProps> = ({
     mutationFn: ({ id, name, definitionJson, sortOrder }: { id: string; name: string; definitionJson: string; sortOrder: number }) =>
       apiClient.dashboards.updatePersonal(id, { name, definitionJson, sortOrder }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal })
     },
   })
 

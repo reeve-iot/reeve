@@ -33,14 +33,14 @@ export const SharedDashboardBrowser: React.FC<SharedDashboardBrowserProps> = ({ 
   const pinMutation = useMutation({
     mutationFn: (sharedDashboardId: string) => apiClient.dashboards.pinShared({ sharedDashboardId }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
     },
   })
 
   const unpinMutation = useMutation({
     mutationFn: (sharedDashboardId: string) => apiClient.dashboards.unpinShared(sharedDashboardId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.tabs })
     },
   })
 

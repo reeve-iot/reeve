@@ -43,8 +43,8 @@ export default function TariffPlanDetailPage() {
   const updateMutation = useMutation({
     mutationFn: (data: CreateTariffPlanRequest) => apiClient.utility.tariffs.update(id!, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(id ?? '') })
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(id ?? '') })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
       setEditing(false)
     },
   })

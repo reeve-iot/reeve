@@ -82,8 +82,8 @@ function equalsVidPid(a: VidPid, b: VidPid): boolean {
 export function buildProductionCertification(
   creds: ProductionCredentials,
 ): { definition: DeviceCertification.Definition; vidPid: VidPid } {
-  const dacDer = pemToDer(creds.dacPem, "CERTIFICATE");
-  const paiDer = pemToDer(creds.paiPem, "CERTIFICATE");
+  const dacDer = pemToDer(creds.dacPem);
+  const paiDer = pemToDer(creds.paiPem);
   const cdDer = Bytes.fromHex(
     creds.cdDer.trim().startsWith("0x")
       ? creds.cdDer.trim().slice(2)

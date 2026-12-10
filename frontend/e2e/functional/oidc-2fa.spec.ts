@@ -1,11 +1,12 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, APP_BASE_URL, RUN_ID, SESSION_COOKIE_NAME, TWO_FA_BINDING_STORAGE_KEY } from '../support/env'
+import { APP_BASE_URL, RUN_ID, SESSION_COOKIE_NAME, TWO_FA_BINDING_STORAGE_KEY } from '../support/env'
 import { createRole, createUser, newApiContext, resetDatabase } from '../support/api'
 import { POST_LOGIN_LANDING_URL } from '../support/ui'
 import { stepUpWithPassword } from '../support/step-up'
 import { resyncServerClock } from '../support/test-clock'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 function base32Decode(base32: string): Buffer {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
@@ -140,7 +141,7 @@ async function enrolAndChallenge(
 }
 
 test.describe('OIDC sign-in with a second factor', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the OIDC + 2FA e2e test.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run the OIDC + 2FA e2e test.')
 
   let testCounter = 0
   let testUserName: string

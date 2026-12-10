@@ -43,7 +43,7 @@ function zone(rest: number, setpoint: (step: number) => number, first: number) {
   return (step: number) => round(path[step] + (rest - path[24]) * (step / 24) ** 2, 1)
 }
 
-const bySteps = (...bands: Array<[from: number, value: number]>) => (step: number) => bands.filter(([from]) => step >= from).at(-1)![1]
+const bySteps = (...bands: Array<[from: number, value: number]>) => (step: number) => bands.findLast(([from]) => step >= from)![1]
 
 const livingSetpoint = bySteps([0, 21], [10, 18], [SCENE_STEP, 22])
 const bedroomSetpoint = bySteps([0, 20], [10, 17], [SCENE_STEP, 19])

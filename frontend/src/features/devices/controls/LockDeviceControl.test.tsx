@@ -418,31 +418,17 @@ describe('LockDeviceControl (HAP-E: lock property gaps)', () => {
       expect(screen.getByTestId('door-state-chip')).toBeInTheDocument()
     })
 
-    it('door-state chip shows human-readable label for "closed"', () => {
+    it.each([
+      ['closed', 'Door closed'],
+      ['open', 'Door open'],
+      ['ajar', 'Door ajar'],
+    ])('door-state chip shows human-readable label for "%s"', (doorState, label) => {
       const device = canonicalLock([lockStateCap, doorStateCap], {
         'lock.lockState': { kind: CapabilityKind.Enum, text: 'locked' },
-        'lock.doorState': { kind: CapabilityKind.Enum, text: 'closed' },
+        'lock.doorState': { kind: CapabilityKind.Enum, text: doorState },
       })
       render(<LockDeviceControl device={device} canControl />, { wrapper: createWrapper() })
-      expect(screen.getByText('Door closed')).toBeInTheDocument()
-    })
-
-    it('door-state chip shows human-readable label for "open"', () => {
-      const device = canonicalLock([lockStateCap, doorStateCap], {
-        'lock.lockState': { kind: CapabilityKind.Enum, text: 'locked' },
-        'lock.doorState': { kind: CapabilityKind.Enum, text: 'open' },
-      })
-      render(<LockDeviceControl device={device} canControl />, { wrapper: createWrapper() })
-      expect(screen.getByText('Door open')).toBeInTheDocument()
-    })
-
-    it('door-state chip shows human-readable label for "ajar"', () => {
-      const device = canonicalLock([lockStateCap, doorStateCap], {
-        'lock.lockState': { kind: CapabilityKind.Enum, text: 'locked' },
-        'lock.doorState': { kind: CapabilityKind.Enum, text: 'ajar' },
-      })
-      render(<LockDeviceControl device={device} canControl />, { wrapper: createWrapper() })
-      expect(screen.getByText('Door ajar')).toBeInTheDocument()
+      expect(screen.getByText(label)).toBeInTheDocument()
     })
 
     it('door-state chip is NOT rendered when descriptor declares lock.doorState but state is null', () => {

@@ -1,7 +1,6 @@
 import type { EndpointFactory } from "../matter/EndpointFactory.js";
 import type { CommissioningController } from "../matter/CommissioningController.js";
-import { SessionProtocol } from "@reeve-iot/workload-client";
-import { SessionDataKind } from "@reeve-iot/workload-client";
+import { SessionDataKind, SessionProtocol } from "@reeve-iot/workload-client";
 import { MatterBridgeCommandKinds, MatterBridgeDataKinds } from "../session/frames.js";
 import type { SessionPublisher } from "../session/SessionBridgeClient.js";
 import type {
@@ -113,20 +112,20 @@ export class BridgeWorker {
     }
   }
 
-  async publishHealth(message: AdapterHealthMessage): Promise<void> {
-    this.#publish(SessionProtocol.createData(message, SessionDataKind.Health));
+  publishHealth(message: AdapterHealthMessage): Promise<void> {
+    return this.#publishDeferringFailure(SessionProtocol.createData(message, SessionDataKind.Health));
   }
 
-  async publishCommissioningState(state: MatterBridgeCommissioningState): Promise<void> {
-    this.#publish(SessionProtocol.createData(state, MatterBridgeDataKinds.Commissioning));
+  publishCommissioningState(state: MatterBridgeCommissioningState): Promise<void> {
+    return this.#publishDeferringFailure(SessionProtocol.createData(state, MatterBridgeDataKinds.Commissioning));
   }
 
-  async publishFabricList(list: MatterBridgeFabricList): Promise<void> {
-    this.#publish(SessionProtocol.createData(list, MatterBridgeDataKinds.FabricList));
+  publishFabricList(list: MatterBridgeFabricList): Promise<void> {
+    return this.#publishDeferringFailure(SessionProtocol.createData(list, MatterBridgeDataKinds.FabricList));
   }
 
-  async publishFabricEvent(event: MatterBridgeFabricEvent): Promise<void> {
-    this.#publish(SessionProtocol.createData(event, MatterBridgeDataKinds.FabricEvent));
+  publishFabricEvent(event: MatterBridgeFabricEvent): Promise<void> {
+    return this.#publishDeferringFailure(SessionProtocol.createData(event, MatterBridgeDataKinds.FabricEvent));
   }
 
   async emitReconnectSnapshot(): Promise<void> {
@@ -312,6 +311,13 @@ export class BridgeWorker {
       throw new Error("empty command payload");
     }
     return JSON.parse(payloadJson) as T;
+  }
+
+  #publishDeferringFailure(envelope: ReturnType<typeof SessionProtocol.createData>): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.#publish(envelope);
+      resolve();
+    });
   }
 
   #publish(envelope: ReturnType<typeof SessionProtocol.createData>): void {

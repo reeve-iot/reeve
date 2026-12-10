@@ -68,13 +68,14 @@ export function NextStepsChecklistCard({ defaultCollapsed = false }: NextStepsCh
     mutationKey: FAVOURITES_MUTATION_KEY,
     scope: FAVOURITES_MUTATION_SCOPE,
     mutationFn: async () => {
-      const baseline = await queryClient.ensureQueryData({
+      const baseline = await queryClient.query({
         queryKey: queryKeys.userPreferences.me,
         queryFn: ({ signal }) => apiClient.users.getMyPreferences(signal),
+        staleTime: 'static',
       })
       return apiClient.users.updateMyPreferences({
         favoriteDeviceIds: baseline.favoriteDeviceIds,
-        customProperties: { ...(baseline.customProperties ?? {}), [CHECKLIST_DISMISSED_KEY]: true },
+        customProperties: { ...baseline.customProperties, [CHECKLIST_DISMISSED_KEY]: true },
       })
     },
     onMutate: async () => {
@@ -83,7 +84,7 @@ export function NextStepsChecklistCard({ defaultCollapsed = false }: NextStepsCh
       if (previous) {
         queryClient.setQueryData(queryKeys.userPreferences.me, {
           ...previous,
-          customProperties: { ...(previous.customProperties ?? {}), [CHECKLIST_DISMISSED_KEY]: true },
+          customProperties: { ...previous.customProperties, [CHECKLIST_DISMISSED_KEY]: true },
         })
       }
       return { previous, sessionGeneration: currentSessionGeneration() }

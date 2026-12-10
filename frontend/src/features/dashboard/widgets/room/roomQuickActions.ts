@@ -83,22 +83,26 @@ export function buildRoomQuickActions(devices: TypedDeviceSummary[]): RoomQuickA
   const lightsOff = lights.flatMap((d) => lightCommand(d, false) ?? [])
   const lightsOn = lights.flatMap((d) => lightCommand(d, true) ?? [])
   if (lightsOff.length > 0) {
-    actions.push({ id: 'lights-off', label: 'All lights off', commands: lightsOff })
-    actions.push({ id: 'lights-on', label: 'All lights on', commands: lightsOn })
+    actions.push(
+      { id: 'lights-off', label: 'All lights off', commands: lightsOff },
+      { id: 'lights-on', label: 'All lights on', commands: lightsOn },
+    )
   }
 
   const covers = controllable(devices, DeviceCategory.Cover)
   if (covers.length > 0) {
-    actions.push({
-      id: 'covers-open',
-      label: 'Open covers',
-      commands: covers.map((d) => ({ deviceId: d.id, command: { deviceType: CanonicalDeviceType.Cover, values: [canonicalEnum('cover.state', 'open')] } })),
-    })
-    actions.push({
-      id: 'covers-close',
-      label: 'Close covers',
-      commands: covers.map((d) => ({ deviceId: d.id, command: { deviceType: CanonicalDeviceType.Cover, values: [canonicalEnum('cover.state', 'close')] } })),
-    })
+    actions.push(
+      {
+        id: 'covers-open',
+        label: 'Open covers',
+        commands: covers.map((d) => ({ deviceId: d.id, command: { deviceType: CanonicalDeviceType.Cover, values: [canonicalEnum('cover.state', 'open')] } })),
+      },
+      {
+        id: 'covers-close',
+        label: 'Close covers',
+        commands: covers.map((d) => ({ deviceId: d.id, command: { deviceType: CanonicalDeviceType.Cover, values: [canonicalEnum('cover.state', 'close')] } })),
+      },
+    )
   }
 
   const heatables = devices.filter((d) => {

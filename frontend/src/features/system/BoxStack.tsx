@@ -28,7 +28,7 @@ export interface BoxEntry {
 export function SystemTab({ tabId, children }: { tabId: string; children: ReactNode }) {
   const permissions = useAuthStore((state) => state.user?.permissions ?? EMPTY_PERMISSIONS)
   const tab = SYSTEM_TABS.find((item) => item.id === tabId)
-  if (!tab || !tab.permissions.some((code) => permissions.includes(code))) return <Navigate to={SYSTEM_BASE_PATH} replace />
+  if (!tab?.permissions.some((code) => permissions.includes(code))) return <Navigate to={SYSTEM_BASE_PATH} replace />
   return <>{children}</>
 }
 

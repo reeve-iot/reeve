@@ -1,11 +1,12 @@
 import { expect, test, request as playwrightRequest } from '@playwright/test'
-import { ADMIN_PASSWORD, API_BASE_URL, RUN_ID } from '../support/env'
+import { API_BASE_URL, RUN_ID } from '../support/env'
 import { newApiContext, createUser } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 test.describe('Personal Access Token Lifecycle', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run PAT E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run PAT E2E tests.')
 
   test('PAT creation, usage, and revocation flow', async ({ page, request: baseRequest, context }, testInfo) => {
     const api = await newApiContext(baseRequest)
@@ -52,7 +53,7 @@ test.describe('Personal Access Token Lifecycle', () => {
     const rawToken = (await tokenDisplay.inputValue()).trim()
 
     expect(rawToken).toMatch(/^pat_/)
-    expect(rawToken.length).toBe(47)
+    expect(rawToken).toHaveLength(47)
 
     const copyButton = page.getByRole('button', { name: /copy/i })
     if (await copyButton.isVisible()) {

@@ -6,7 +6,6 @@ namespace Reeve.Infrastructure.Tests.Discovery;
 
 public sealed class DiscoveryCandidateEnvelopeValidatorTests
 {
-    private readonly DiscoveryCandidateEnvelopeValidator _validator = new();
 
     [Theory]
     [InlineData("ssdp")]

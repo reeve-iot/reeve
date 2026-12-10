@@ -28,7 +28,7 @@ export function NetworkModeField({
   required,
   testIdSuffix,
 }: NetworkModeFieldProps) {
-  const testId = `param-field-${name}${testIdSuffix ? `-${testIdSuffix}` : ''}`
+  const testId = `param-field-${name}${testIdSuffix ? '-' + testIdSuffix : ''}`
 
   return (
     <FormControl data-testid={testId} required={required}>

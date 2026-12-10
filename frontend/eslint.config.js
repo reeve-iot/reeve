@@ -13,7 +13,7 @@ const NEAR_WHITE = '/^#(fff|ffffff|fafafa|f5f5f5|f8f9fa|f5f7fa|f0f0f0|eeeeee|eee
 const NEAR_WHITE_MESSAGE =
   'Hard-coded near-white background: invisible in dark mode. Use a `theme.vars.palette.*` token, or add an eslint-disable naming the reason it must stay white in both schemes.'
 
-const WHITE_INK = '/^(white|common\\.white|#fff(fff)?|rgba?\\(255[, ]+255[, ]+255\\b.*)$/i'
+const WHITE_INK = String.raw`/^(white|common\.white|#fff(fff)?|rgba?\(255[, ]+255[, ]+255\b.*)$/i`
 
 const WHITE_INK_MESSAGE =
   'White ink: a tone or primary `main` fill is a light pastel in dark, so white on it is about 2.3:1. Use the fill\'s `<tone>.contrastText`; or, for ink over a picture or a switch knob, add an eslint-disable naming why white is right in both schemes.'
@@ -58,7 +58,7 @@ const typographyColourSelectors = [
   `${TYPOGRAPHY_SLOT_PROP} > TemplateLiteral`,
 ].map((selector) => ({ selector, message: TYPOGRAPHY_COLOUR_MESSAGE }))
 
-const COLOUR_LITERAL = '/#[0-9a-fA-F]{3,8}\\b|\\b(rgba?|hsla?|color-mix)\\s*\\(/'
+const COLOUR_LITERAL = String.raw`/#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|color-mix)\s*\(/`
 
 const COLOUR_LITERAL_MESSAGE =
   'Hard-coded colour: it looks right in one scheme and is unreadable in the other, and no render assertion sees it. Use a `theme.vars.palette.*` token.'
@@ -116,7 +116,7 @@ const rawHtmlSinkSelectors = [
 
 const PERCENT_TEXT_MESSAGE =
   "Hand-built percentage text: use formatNumber(value, 'percent') from lib/formatNumber so every surface rounds and spaces it the same way."
-const PERCENT_QUASI = '/^[\\s\\u00a0]*%/'
+const PERCENT_QUASI = String.raw`/^[\s\u00a0]*%/`
 const PERCENT_TEXT_SCOPES = [
   'JSXAttribute[name.name=/^(label|aria-label|title|valueLabelFormat|primary|secondary|helperText|placeholder)$/]',
   'Property[key.name=/^(label|text|title|caption|tooltip|ariaLabel|description)$/]',

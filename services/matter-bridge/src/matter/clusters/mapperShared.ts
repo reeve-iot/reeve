@@ -27,7 +27,7 @@ export function capabilityOf(
 
 export function readToggle(state: CanonicalStateFrame, key: string): boolean | undefined {
   const v = state[key];
-  if (v && v.kind === "Toggle" && typeof v.toggle === "boolean") {
+  if (v?.kind === "Toggle" && typeof v.toggle === "boolean") {
     return v.toggle;
   }
   return undefined;
@@ -35,7 +35,7 @@ export function readToggle(state: CanonicalStateFrame, key: string): boolean | u
 
 export function readNumber(state: CanonicalStateFrame, key: string): number | undefined {
   const v = state[key];
-  if (v && v.kind === "Number" && typeof v.number === "number") {
+  if (v?.kind === "Number" && typeof v.number === "number") {
     return v.number;
   }
   return undefined;
@@ -51,7 +51,7 @@ export function readText(state: CanonicalStateFrame, key: string): string | unde
 
 export function readTokens(state: CanonicalStateFrame, key: string): readonly string[] | undefined {
   const v = state[key];
-  if (v && v.kind === "TokenSet" && Array.isArray(v.tokens)) {
+  if (v?.kind === "TokenSet" && Array.isArray(v.tokens)) {
     return v.tokens;
   }
   return undefined;
@@ -59,7 +59,7 @@ export function readTokens(state: CanonicalStateFrame, key: string): readonly st
 
 export function readColor(state: CanonicalStateFrame, key: string): CanonicalCapabilityStateValue["color"] | undefined {
   const v = state[key];
-  if (v && v.kind === "Color" && v.color) {
+  if (v?.kind === "Color" && v.color) {
     return v.color;
   }
   return undefined;

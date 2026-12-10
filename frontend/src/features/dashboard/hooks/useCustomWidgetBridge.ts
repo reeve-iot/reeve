@@ -22,7 +22,7 @@ export function buildCanonicalCommandValues(action: string, params?: unknown): R
     const map = params as Record<string, unknown>;
     return Object.keys(map).length > 0 ? map : { [action]: true };
   }
-  return { [action]: params === undefined || params === null ? true : params };
+  return { [action]: params ?? true };
 }
 
 export function normalizeHistoryRange(range: unknown): DeviceHistoryRange | undefined {
@@ -112,7 +112,7 @@ export function useCustomWidgetBridge(
   useEffect(() => {
     const readCriticalScope = async (deviceId: string): Promise<CriticalScope> => {
       try {
-        const device = await queryClient.fetchQuery({
+        const device = await queryClient.query({
           queryKey: queryKeys.typedDevice(deviceId),
           queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
           staleTime: 30_000,
@@ -151,7 +151,7 @@ export function useCustomWidgetBridge(
           }
           subscriptions.current.add(`${deviceId}:${capability}`);
           try {
-            await queryClient.fetchQuery({
+            await queryClient.query({
               queryKey: queryKeys.typedDevice(deviceId),
               queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
               staleTime: 30_000,

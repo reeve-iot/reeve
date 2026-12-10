@@ -95,7 +95,7 @@ export function UnitHistoryChart({
       rowsByTime.set(t, row)
     }
     const stopsEarly = series.heldUntilMs != null && axis.toMs - series.heldUntilMs > (axis.toMs - axis.fromMs) * 0.02
-    const tail = (series.step || stopsEarly) && drawn.length > 1 ? drawn[drawn.length - 1] : undefined
+    const tail = (series.step || stopsEarly) && drawn.length > 1 ? drawn.at(-1) : undefined
     return { series, key: series.key, single: drawn.length === 1, tail }
   })
   const rows = [...rowsByTime.values()].sort((a, b) => a.t - b.t)

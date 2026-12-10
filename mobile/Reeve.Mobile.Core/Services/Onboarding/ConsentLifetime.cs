@@ -59,7 +59,7 @@ public sealed class ConsentLifetime<TData>(int codeBase, int codeMask = 0xFF)
                 return null;
             }
 
-            current?.Source.TrySetCanceled();
+            current?.Source.TrySetCanceled(CancellationToken.None);
             current?.Registration.Unregister();
 
             var source = new TaskCompletionSource<ConsentAnswer<TData>>(TaskCreationOptions.RunContinuationsAsynchronously);
