@@ -94,9 +94,11 @@ The backend's egress proxy listens on every address of the backend, on the port 
 admits a dial. The stack's own services on the default network can reach the port as well
 ([network egress](#network-egress-of-a-pool)).
 
-A plugin of such a pool that needs the network without the proxy, such as a device on the LAN, cannot reach it: the
-network has no route out. Remove `internal` or add a network to the `plugin-pool` service if you need that, and read
-first the known limitation [a plugin reaches the network through the proxy only by its vended client][proxy-limit].
+A plugin of such a pool that needs the network without the proxy, such as a device on the LAN or its own workload
+dialled with its own socket, cannot reach it: the network has no route out. Calls to the workload through the vended
+client still work, because the backend dials them. Remove `internal` or add a network to the `plugin-pool` service if
+you need that, and read first the known limitation [a plugin reaches the network through the proxy only by its vended
+client][proxy-limit].
 
 ## Run it on another machine of the site
 
@@ -205,6 +207,9 @@ operator's Reload runs. Two things follow. The dialog states the first; this pag
   becomes the running one with the move.
 - The request for a move does not reset an instance's recovery back-off at once, where an operator's own reload
   does; the move's reload resets it when the old copy stops.
+
+An uninstall of a type, or the removal of the last instance of a type that does not stay installed, returns the type
+to `default`, so after installing it again the move is repeated.
 
 A type's card on the Available plugins tab shows a chip with its pool when that is not `default`, which leads to the
 tab.

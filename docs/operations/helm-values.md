@@ -826,8 +826,9 @@ carries the port under the same number. A plugin that needs the network in a poo
 admits only the credentials of a live grant. Without `networkPolicy.enabled` the port is open to every pod that can
 reach the backend Service, which is the chart's default; with `service.backend.type` `LoadBalancer` or `NodePort`
 the port is published with the Service, and only a live grant's credentials admit a dial. With the policy, only the pool
-pods are admitted to the port. A plugin in a chart-run pool that needs the network without the proxy cannot reach it, by
-the policy.
+pods are admitted to the port. A plugin in a chart-run pool that needs the network without the proxy, such as a device
+on the LAN or its own workload dialled with its own socket, cannot reach it, by the policy; calls to the workload
+through the vended client still work, because the backend dials them.
 
 ## Plugin storage across replicas
 

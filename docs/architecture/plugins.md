@@ -3686,6 +3686,7 @@ The backend gives the default pool, its child, things it cannot give a process i
 | The `DOTNET_` variables | Every one of the backend's, with the allowlist of the child's environment | The container's own, so a heap limit can differ from the backend's |
 | The assembly it loads | `Reeve.PluginHost.dll` beside the backend | The image's `/app/Reeve.PluginHost.dll` |
 | Plugin files | The backend's path, read as it is | The pool's own fetched copy of a build ([the pool's directory](#the-pools-directory-for-plugin-files-and-its-fetch)) |
+| The network | The backend's own, so a plugin's socket reaches a device on the LAN and its own workload | Where the pool's container runs: a pool on a closed network reaches neither with its own socket, while the backend dials calls through the vended client |
 
 In its container the pool host is the first process and reaps no orphaned child, and the image starts no init
 process (see [what an external pool does not do](#what-an-external-pool-does-not-do)).
