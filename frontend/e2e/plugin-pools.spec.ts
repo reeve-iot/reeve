@@ -140,38 +140,49 @@ async function createPoolInPanel(page: Page, poolId: string) {
   const addDialog = page.getByRole('dialog')
   await addDialog.getByLabel('Pool id').fill(poolId)
   await addDialog.getByLabel('Pool name').fill(`E2E pool ${poolId}`)
-  await addDialog.getByRole('button', { name: 'Add', exact: true }).click()
 
-  const tokenField = page.getByTestId('pool-token')
+  const secretDialog = page.getByRole('dialog', { name: `Pool ${poolId} created` })
   try {
-    await tokenField.waitFor({ state: 'visible', timeout: DIALOG_TIMEOUT_MS })
-    const token = await tokenField.inputValue()
+    await addDialog.getByRole('button', { name: 'Add', exact: true }).click({ timeout: DIALOG_TIMEOUT_MS })
+    await secretDialog.waitFor({ state: 'visible', timeout: DIALOG_TIMEOUT_MS })
+    const token = await secretDialog.getByTestId('pool-token').inputValue({ timeout: DIALOG_TIMEOUT_MS })
     if (token === '') {
       throw new Error('The dialog of the new pool showed an empty token.')
     }
-    const secretDialog = page.getByRole('dialog')
     await secretDialog.getByLabel('I have saved the token').check({ timeout: DIALOG_TIMEOUT_MS })
     await secretDialog.getByRole('button', { name: 'Done' }).click({ timeout: DIALOG_TIMEOUT_MS })
-    await tokenField.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS })
+    await secretDialog.waitFor({ state: 'detached', timeout: DIALOG_TIMEOUT_MS })
     return token
   } catch (error) {
-    await page.goto('about:blank')
-    throw error
+    await page.goto('about:blank').catch(() => undefined)
+    throw withoutTokens(error)
   }
+}
+
+function withoutTokens(error: unknown) {
+  const original = error instanceof Error ? error : new Error(String(error))
+  const redacted = new Error(redactTokens(original.message))
+  redacted.name = original.name
+  redacted.stack = redactTokens(original.stack ?? redacted.message)
+  return redacted
+}
+
+function redactTokens(text: string) {
+  return text.replace(/rpt_[A-Za-z0-9_-]+/g, 'rpt_[redacted]')
 }
 
 async function openMoveDialog(page: Page, fromPoolId: string, targetPoolId: string) {
   const type = page.getByTestId(`type-${fromPoolId}-${POOLED_TYPE}`)
-  await type.getByRole('button', { name: /^Move / }).click()
+  await type.getByRole('button', { name: /^Move / }).click({ timeout: POLL_TIMEOUT_MS })
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('combobox', { name: 'Target pool' }).click()
-  await page.getByRole('option', { name: new RegExp(`\\(${targetPoolId}\\)$`) }).click()
+  await dialog.getByRole('combobox', { name: 'Target pool' }).click({ timeout: POLL_TIMEOUT_MS })
+  await page.getByRole('option', { name: new RegExp(`\\(${targetPoolId}\\)$`) }).click({ timeout: POLL_TIMEOUT_MS })
   return dialog
 }
 
 async function moveTypeInPanel(page: Page, fromPoolId: string, targetPoolId: string) {
   const dialog = await openMoveDialog(page, fromPoolId, targetPoolId)
-  await dialog.getByRole('button', { name: 'Move', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click({ timeout: POLL_TIMEOUT_MS })
   await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: POLL_TIMEOUT_MS })
   await expect(page.getByTestId(`type-${targetPoolId}-${POOLED_TYPE}`)).toBeVisible({ timeout: POLL_TIMEOUT_MS })
 }
@@ -179,16 +190,18 @@ async function moveTypeInPanel(page: Page, fromPoolId: string, targetPoolId: str
 async function requestMoveInPanel(page: Page, fromPoolId: string, targetPoolId: string) {
   const dialog = await openMoveDialog(page, fromPoolId, targetPoolId)
   const answered = page.waitForResponse((response) =>
-    response.request().method() === 'PUT' && response.url().includes(`${POOL_API}/${targetPoolId}/types/`))
-  await dialog.getByRole('button', { name: 'Move', exact: true }).click()
+    response.request().method() === 'PUT' && response.url().includes(`${POOL_API}/${targetPoolId}/types/`),
+    { timeout: POLL_TIMEOUT_MS })
+  await dialog.getByRole('button', { name: 'Move', exact: true }).click({ timeout: POLL_TIMEOUT_MS })
   return readAnswer(await answered)
 }
 
 async function requestDeleteInPanel(page: Page, poolId: string) {
-  await page.getByTestId(`pool-${poolId}`).getByRole('button', { name: /^Delete / }).click()
+  await page.getByTestId(`pool-${poolId}`).getByRole('button', { name: /^Delete / }).click({ timeout: POLL_TIMEOUT_MS })
   const answered = page.waitForResponse((response) =>
-    response.request().method() === 'DELETE' && response.url().endsWith(`${POOL_API}/${poolId}`))
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+    response.request().method() === 'DELETE' && response.url().endsWith(`${POOL_API}/${poolId}`),
+    { timeout: POLL_TIMEOUT_MS })
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click({ timeout: POLL_TIMEOUT_MS })
   return readAnswer(await answered)
 }
 

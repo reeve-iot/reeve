@@ -188,15 +188,17 @@ move's walk produces. The spec needs from the stack:
   carries the label `reeve.e2e.pool=<prefix>`.
 
 The token is never an argument of `docker run`: the command names the variable and the spawned process carries the
-value. The spec switches off the trace, the screenshot and the video, and it keeps the dialog that shows the token out
-of every other record: a test that fails while the dialog is open leaves the page for `about:blank` before it rethrows,
-and the teardown does the same, so the ARIA snapshot Playwright writes to `error-context.md` and to the HTML report
-holds no token. Each test removes the containers that carry the label before it resets the database and after it ends,
-because a reset does not end the session of a pool that is still connected; the suite's global setup removes the ones a
-run that died left behind. Such a container is attached to the stack's network and carries no Compose label, so
-`docker compose down` leaves it and cannot remove the network until the next suite's global setup or a `docker rm`
-removes it. Each test sets its own timeout, and every wait for the stack inside it is bounded below that. The spec moves
-`virtual-devices`, the pooled type the stack installs.
+value. The spec switches off the trace, the screenshot and the video. From the click on `Add` until the dialog that
+shows the token is gone, it waits and clicks only through that dialog by its role and name, which carries no token in
+the description Playwright prints of it, and reads the token field only for its value. An error thrown in that window
+leaves the page for `about:blank`, and is rethrown as a new error, without the original as its cause, whose message and
+stack have every value starting `rpt_` replaced; the teardown also leaves the page first. So no error text, ARIA
+snapshot, `error-context.md` or HTML report holds a token. Each test removes the containers that carry the label before
+it resets the database and after it ends, because a reset does not end the session of a pool that is still connected;
+the suite's global setup removes the ones a run that died left behind. Such a container is attached to the stack's
+network and carries no Compose label, so `docker compose down` leaves it and cannot remove the network until the next
+suite's global setup or a `docker rm` removes it. Each test sets its own timeout, and every poll, response wait and
+dialog click inside it has a bound below that. The spec moves `virtual-devices`, the pooled type the stack installs.
 
 ### In GitHub Actions
 
