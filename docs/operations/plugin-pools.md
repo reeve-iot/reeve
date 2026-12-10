@@ -111,14 +111,8 @@ dialog prefills with the origin the panel is published at.
   for the panel is also where a pool connects. A reverse proxy in front of it must pass WebSocket upgrades on
   `/ws/pools` and keep its read timeout above the session's heartbeats ([requirements](requirements.md#network)).
 - **A site's own certificate authority.** The pool trusts the image's certificate store only. When the panel is
-  published over `https` with a certificate from the site's own CA, either give the service `plugin-pool-<id>` that CA
-  or point `REEVE_POOL_URL` at the backend over `http` on the site's network. To give it the CA, make one file that
-  holds the image's bundle followed by the CA: take the bundle out of the image with
-  `docker run --rm --entrypoint cat <image> /etc/ssl/certs/ca-certificates.crt > ./secrets/pool-ca.crt`, then append the
-  CA with `cat site-ca.crt >> ./secrets/pool-ca.crt`. Mount the file read-only under the service's `volumes`
-  (`./secrets/pool-ca.crt:/etc/ssl/pool-ca.crt:ro`) and name it in its `environment` with
-  `SSL_CERT_FILE: /etc/ssl/pool-ca.crt`. The variable replaces the image's store, so the file must hold the bundle too,
-  or a plugin's own TLS in the pool loses the public CAs.
+  published over `https` with a certificate from the site's own CA, point `REEVE_POOL_URL` at the backend over `http` on
+  the site's network.
 - **The image is a placeholder.** Put the image and tag the backend runs there: the pool runs exactly that build.
 - **The token file** is kept as above, beside the Compose file. On another machine, keep it in a directory only the
   operator can read, with the file at mode 0644.
