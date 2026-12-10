@@ -9,9 +9,6 @@ public sealed class PoolHandshakeRateLimiter(IWorkloadClock clock, IOptions<Work
 {
     private readonly WorkloadHandshakeRateLimiter limiter = new(clock, options, loggerFactory.CreateLogger<WorkloadHandshakeRateLimiter>());
 
-    public Task<bool> TryAcquireAsync(string? source, CancellationToken cancellationToken = default) =>
-        limiter.TryAcquireAsync(source, cancellationToken);
-
     public Task<HandshakeVerdict> AcquireAsync(string? source, CancellationToken cancellationToken = default) =>
         limiter.AcquireAsync(source, cancellationToken);
 

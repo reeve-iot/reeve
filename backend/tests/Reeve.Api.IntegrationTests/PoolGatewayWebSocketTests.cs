@@ -127,12 +127,13 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
-    public async Task Handshakes_past_the_limit_write_one_warning_for_the_first_refusal_of_the_window()
+    public async Task Handshakes_past_the_limit_write_one_warning_when_the_source_passes_the_limit()
     {
         var logs = new CapturedLogEvents();
         await using var limited = factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", "1");
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
             builder.ConfigureServices(services => services.AddSingleton<ILogEventSink>(logs));
         });
         var poolId = NewPoolId();

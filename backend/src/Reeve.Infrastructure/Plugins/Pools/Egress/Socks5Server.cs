@@ -30,7 +30,7 @@ internal sealed partial class Socks5Server(
     private bool startRequested;
     private bool stopRequested;
     private readonly PendingHandshakes pending = new(maxPendingHandshakes, maxPendingPerSource);
-    private long lastRefusalLogged = long.MinValue;
+    private readonly LogThrottle refusalThrottle = new(timeProvider, Socks5WrongCredentialsLog.Interval);
     private int disposed;
 
     public IPEndPoint EndPoint =>
@@ -174,24 +174,6 @@ internal sealed partial class Socks5Server(
         }
     }
 
-    private bool RefusalLineDue()
-    {
-        while (true)
-        {
-            var last = Interlocked.Read(ref lastRefusalLogged);
-            var now = timeProvider.GetTimestamp();
-            if (last != long.MinValue && timeProvider.GetElapsedTime(last, now) < Socks5WrongCredentialsLog.Interval)
-            {
-                return false;
-            }
-
-            if (Interlocked.CompareExchange(ref lastRefusalLogged, now, last) == last)
-            {
-                return true;
-            }
-        }
-    }
-
     private void TryLogRefusing(PendingAdmission admission, IPAddress? source)
     {
         try
@@ -280,7 +262,7 @@ internal sealed partial class Socks5Server(
         var admission = pending.TryTake(source);
         if (admission != PendingAdmission.Admitted)
         {
-            if (RefusalLineDue())
+            if (refusalThrottle.Due())
             {
                 TryLogRefusing(admission, source);
             }

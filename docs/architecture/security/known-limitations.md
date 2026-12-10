@@ -119,14 +119,10 @@ Further consequences an operator should know:
 - The 128 handshakes that may be pending are one pool for every binding of a listener and are counted before
   authentication. Any local process that holds 128 silent connections to the loopback listener delays the new
   connections of every binding of the default pool until its connections time out (10 s each); established relays and
-  dials in progress are unaffected. The network listener counts the places per source address as well: a source holds
-  at most 64 of them, an IPv6 source by its /64 prefix, and a connection past its source's places is closed at once,
-  not delayed. A peer without credentials on the pools' network therefore holds its own 64 places and no more, and the
-  pools that connect from other addresses are still admitted; pools behind one address share its 64 places. The
-  listener's 128 places stay as its outer bound, which a few sources together can still fill. The network listener has
-  no limit on authentication attempts, since a password is 32 random bytes. The backend warns at most once per minute
-  for a listener, whatever the number of refusals, and names the session when authenticated connections hold the
-  places or the source address that holds its own. The default pool's places are not affected.
+  dials in progress are unaffected. The network listener also counts the places per source address, and the refusing
+  Warning is throttled ([the limits](network-egress.md#limits), [the log](network-egress.md#what-the-log-holds)). The
+  network listener has no limit on authentication attempts, since a password is 32 random bytes. The default pool's
+  places are not affected.
 - The network listener is open to whoever can reach its port. The port is to be reachable from the pools' network only:
   a network policy, a firewall rule or a Compose network that admits the pool containers and nothing else.
 - The network listener is not started in safe mode, and a clustered host refuses the section at start, so no listener

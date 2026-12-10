@@ -4,9 +4,9 @@ using Reeve.Api.Http;
 using Reeve.Api.Workloads;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
-using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
+using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginHost.Protocol;
 using PluginPool = Reeve.Domain.Entities.PluginPool;
 

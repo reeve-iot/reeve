@@ -205,14 +205,14 @@ that tops out at 30 seconds.
   the two settings the workload gateway uses (`Workloads:Gateway:HandshakeRateLimitPermits`, 20, and
   `HandshakeRateLimitWindowSeconds`, 60; [workloads configuration](workloads-configuration.md#the-workload-gateway)).
   An attempt past the limit is answered 429 before its credential is read, and an accepted handshake gives its
-  attempt back. The Warning is written for the first refusal of a source's window only, so a pool that retries in a
-  loop writes one line per window and not one per attempt. The address counted is the one the forwarded header names when the peer is inside
-  `ForwardedHeaders:TrustedNetworks`, and with that list empty every private range is trusted. Code in a container that
-  dials the backend directly, such as a pool of the overlay or plugin code in the default pool over loopback, can then
-  name the address that the handshake limit and the sign-in lockout count. An operator who runs code they do not trust
-  in a pool narrows `TRUST_SUBNETS` of the Compose stack to the network of the frontend's proxy, or
-  `forwardedHeaders.trustedNetworks` of the chart to the ingress controller's network ([forwarded
-  headers](configuration.md#forwarded-headers-and-the-counted-client-address), [the trusted-network
+  attempt back. The Warning is written each time a source passes its limit, and not for the refusals that follow, so a
+  pool that retries in a loop does not write one line per attempt. The address counted is the one the forwarded header
+  names when the peer is inside `ForwardedHeaders:TrustedNetworks`, and with that list empty every private range is
+  trusted. Code in a container that dials the backend directly, such as a pool of the overlay or plugin code in the
+  default pool over loopback, can then name the address that the handshake limit and the sign-in lockout count. An
+  operator who runs code they do not trust in a pool narrows `TRUST_SUBNETS` of the Compose stack to the network of
+  the frontend's proxy, or `forwardedHeaders.trustedNetworks` of the chart to the ingress controller's network
+  ([forwarded headers](configuration.md#forwarded-headers-and-the-counted-client-address), [the trusted-network
   default][trusted-default]). Pools behind a NAT, or behind a second proxy that is not counted, share one counted
   address.
 - **One session per pool.** A second process that presents the same pool's token is refused with

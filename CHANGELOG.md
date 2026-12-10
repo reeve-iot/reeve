@@ -126,10 +126,10 @@ Upgrading:
   and such a pool is told to dial the advertised host and the listen port. A partial or invalid section stops the
   backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host
   refuses the section, and safe mode does not start the listener. A credential is valid on the listener of its pool
-  only. The listener keeps at most 64 of its 128 pending handshakes for each source address, so a peer that holds its
-  own places does not delay the pools that connect from other addresses, and its refusing Warning is written at most
-  once a minute. [Configuration](docs/operations/configuration.md#the-default-pool-process) has the keys, and the port
-  is to be reachable from the pools' network only. A plugin of a pool that connects from outside that holds `http.outbound`
+  only. The listener counts its pending handshakes per source address and throttles its refusing Warning
+  ([the limits](docs/architecture/security/network-egress.md#limits)).
+  [Configuration](docs/operations/configuration.md#the-default-pool-process) has the keys, and the port is to be
+  reachable from the pools' network only. A plugin of a pool that connects from outside that holds `http.outbound`
   fails its start with `egress_proxy_not_configured` while the backend has no such section: the backend's log and the
   instance's health show its text and not the code. The same code refuses the assignment of such a type to the pool, the
   reload of an instance of it (which leaves the instance on its previous version, and the install reports no restart

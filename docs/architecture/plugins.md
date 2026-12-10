@@ -3537,14 +3537,14 @@ decides after it, in this order:
 | A pool id of another shape than a pool id, or `default` | 404 | nothing | HTTP 404 |
 | A clustered host | 409, "Extra pools are not available on a clustered host." | nothing | HTTP 409 |
 | The host began to stop | 503 | nothing | HTTP 503 |
-| The pool gateway's handshake limiter has no permit for the source | 429 | Warning for the first refusal of the source's window, none for the others: the pool and the source | HTTP 429 |
+| The pool gateway's handshake limiter has no permit for the source | 429 | Warning each time the source passes its limit, none for the refusals that follow: the pool and the source | HTTP 429 |
 | No bearer in the `Authorization` header | 401, "Missing pool gateway credential." | Warning: the pool | HTTP 401 |
 | A token that does not parse, or whose hash matches no pool | 401, "Invalid pool gateway credential." | Warning: the pool | HTTP 401 |
 | The token of another pool | 401, the same text | Warning: the pool and the pool the token belongs to | HTTP 401 |
 | The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
 | The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
 | The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control, line and paragraph separator and format characters removed, cut to 128 characters) and the backend's build | the code, and in the connect mode both builds |
-| The host began to stop after the upgrade, or while the handshake waited for the hello | `backend_stopping`; the stop signal ends the wait at once and the acknowledgement is written before the connection closes | Warning: the pool and the code | the code |
+| The host began to stop after the upgrade, or while the handshake waited for the hello | `backend_stopping`; the stop signal ends the wait at once and the acknowledgement is written before the connection closes; no line is written | none | the code |
 | The hello names another pool than the route, or the pool was closed after the close stamp the gateway took | `pool_unexpected` | Warning: the pool and the code | the code |
 | The replica id the hello names belongs to a replica published now or to a slot the backend holds, one in its grace or one still in its handshake | `replica_unexpected` | Warning: the pool and the code | the code |
 | The pool's slot is taken, also during the grace below | `pool_already_connected` | Warning: the pool and the code | the code |
