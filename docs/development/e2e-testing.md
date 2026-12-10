@@ -188,8 +188,9 @@ move's walk produces. The spec needs from the stack:
   carries the label `reeve.e2e.pool=<prefix>`.
 
 The token is never an argument of `docker run`: the command names the variable and the spawned process carries the
-value. It is a throwaway of the suite's own stack: the stack and its database are destroyed after the run, and the pool
-it opens serves nothing else. The spec switches off the trace, the screenshot and the video. From the click on `Add`
+value. It is a throwaway of the suite's own stack: in CI the stack and its volumes are removed after the run, locally
+`down` keeps the database volume, and each test's reset deletes the pools a run left. The pool it opens
+serves nothing else. The spec switches off the trace, the screenshot and the video. From the click on `Add`
 until the dialog that shows the token is gone, it waits and clicks the token dialog by its role and name, which carries
 no token in the description Playwright prints of it, and reads the token field only for its value. An error thrown in
 that window leaves the page for `about:blank`, and is rethrown as a new error, without the original as its cause, whose
@@ -200,8 +201,8 @@ that carry the label before it resets the database and after it ends, because a 
 pool that is still connected; the suite's global setup removes the ones a run that died left behind. Such a container
 is attached to the stack's network and carries no Compose label, so `docker compose down` leaves it and cannot remove
 the network until the next suite's global setup or a `docker rm` removes it. Each test sets its own timeout, and every
-poll, every response wait and the clicks that confirm a move or a delete have a bound below that; the other clicks and
-fills have none of their own. The spec moves `virtual-devices`, the pooled type the stack installs.
+poll, every response wait and every click but `Add pool` and `Cancel` have a bound below that; `Add pool`, `Cancel` and
+the fills have none of their own. The spec moves `virtual-devices`, the pooled type the stack installs.
 
 ### In GitHub Actions
 

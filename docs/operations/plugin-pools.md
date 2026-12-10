@@ -345,6 +345,6 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 
 [clustered]: running-multiple-replicas.md#extra-plugin-pools
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
-[proxy-limit]: ../architecture/security/known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client
+[proxy-limit]: ../architecture/security/known-limitations.md
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds
 [ingress-path]: upgrading.md#the-ingress-sends-the-pool-gateway-to-the-backend
