@@ -63,8 +63,10 @@ public sealed class DistributedExecutionTests : IDisposable
         return (await response.Content.ReadCreatedWorkflowAsync())!;
     }
 
+    private const string LiveReplicaId = "it-replica-running-the-seeded-run";
+
     private async Task<Guid> SeedRunningExecutionAsync(Guid workflowId, int workflowVersion = 1,
-        string variablesJson = "{}", string? ownedByReplicaId = null)
+        string variablesJson = "{}", string? ownedByReplicaId = LiveReplicaId)
     {
         var stateStore = factory.Services.GetRequiredService<IWorkflowExecutionStateStore>();
         return await stateStore.BeginAsync(workflowId, workflowVersion, variablesJson,
