@@ -132,6 +132,35 @@ public sealed class InfrastructureDeviceEventSinkTypedSnapshotTests
         snapshot.Properties.Keys.Should().ContainSingle().Which.Should().Be("state");
     }
 
+    [Fact]
+    public void An_outlet_snapshot_carries_declared_channels_and_falls_back_to_the_first_channel_reading_power()
+    {
+        var device = new OutletDevice(Guid.NewGuid(), "outlet-1", "Plug", Online: true, At,
+            [new OutletChannel(0, true), new OutletChannel(1, false, new PowerSpec(12.5, 3, 230, null))]);
+        var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Outlet,
+        [new CapabilityAvailability("outlet.channels", CapabilityKind.Channel, true, "Channels") { Channels = [new ChannelDeclaration(0, "first", "First")] }]);
+
+        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+            Guid.NewGuid(), "outlet-1", "Outlet", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At, descriptor);
+
+        snapshot.Properties.Keys.Should().BeEquivalentTo(["state", "power", "energy", "voltage"]);
+        snapshot.Properties["state"].ValueKind.Should().Be(JsonValueKind.True);
+        snapshot.Properties["power"].GetDouble().Should().Be(12.5);
+    }
+
+    [Fact]
+    public void An_outlet_snapshot_prefers_the_device_power_reading_over_a_channel_one()
+    {
+        var device = new OutletDevice(Guid.NewGuid(), "outlet-2", "Plug", Online: true, At,
+            [new OutletChannel(0, true, new PowerSpec(1, null, null, null))], new PowerSpec(40, null, null, 0.2));
+
+        var snapshot = InfrastructureDeviceEventSink.BuildTypedSnapshot(
+            Guid.NewGuid(), "outlet-2", "Outlet", DeviceAvailability.Online, CanonicalDeviceStateReader.From(device), At);
+
+        snapshot.Properties.Keys.Should().BeEquivalentTo(["power", "current"]);
+        snapshot.Properties["power"].GetDouble().Should().Be(40);
+    }
+
     public static TheoryData<CanonicalDevice, string> ReportedStateOfEveryActuatorType => new()
     {
         {
