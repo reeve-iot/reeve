@@ -1214,6 +1214,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.matter-bridge-secrets.yml` | Reads the bridge token from `secrets/matter-bridge-workload-token` instead of `.env`, for both `MatterBridge__WorkloadToken_FILE` and the bridge's `REEVE_WORKLOAD_TOKEN_FILE` |
 | `docker-compose.matter-dac-key-secrets.yml` | Supplies the bridge's production attestation key as `MATTER_DAC_KEY_FILE` |
 | `docker-compose.media-plane-secrets.yml` | Reads the plane password and ingest secret from files (`Cameras__MediaPlane__Password_FILE`, `IngestSecret_FILE`). MediaMTX itself takes no `_FILE` form, so the plane's own copy stays an environment value |
+| `docker-compose.plugin-pool.yml` | Opt-in. One extra plugin pool beside the backend, on a network of its own (`plugin-pools`, internal) that the backend joins, with the backend's egress proxy listening on it (`REEVE_POOL_EGRESS_PORT`, default 1080). Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Not for the multi-replica overlay |
 | `docker-compose.multi.yml` | Three backend replicas behind a balancer; see [running multiple replicas](running-multiple-replicas.md) |
 | `docker-compose.multi.profile-secrets.yml` | The bridge token and media-plane secret files for `backend2` and `backend3` of the multi-replica overlay |
 | `docker-compose.secret-providers.yml` | Declares one Vault or OpenBao provider and moves the start-up secrets to references. AppRole by default; the token method is `Auth__Method=token` with `Auth__Token__File` |

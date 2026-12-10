@@ -466,6 +466,11 @@ Backup codes exist in plaintext only in the response that mints them.
 - A plugin pool's token is shown once in a sheet of the same kind (no close by Escape or backdrop, Done after an
   acknowledgement). The mutation's function hands the token to the dialog's state and returns at most the pool, so
   neither the query cache nor the mutation cache holds it; the sheet's own copy controls report a failed copy.
+  The token is shown in the sheet's token field and nowhere else: no snippet carries it, and neither road puts it in
+  a variable. The two roads name the pool's id as the `.env` line `REEVE_POOL_ID` (beside the backend's Compose stack,
+  with the token pasted into `deploy/secrets/plugin-pool-token`, the file the overlay reads) or as the one-service
+  snippet (with the token pasted into `secrets/reeve-pool-token-<id>` beside it). Compose refuses an
+  environment-sourced secret in a read-only service, so both read the token as a file-sourced secret.
 - The low-codes interstitial offers "Later".
 - Setting a first password drops every session including the current one, and unlinking an identity revokes the target's sessions. The UI says so first.
 

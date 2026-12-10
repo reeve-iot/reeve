@@ -10,7 +10,7 @@ export const POOL_URL_HINT =
 
 export const POOL_OVERLAY_FILE = 'deploy/docker-compose.plugin-pool.yml'
 
-export const POOL_TOKEN_VARIABLE = 'REEVE_POOL_TOKEN_VALUE'
+export const POOL_OVERLAY_TOKEN_FILE = 'deploy/secrets/plugin-pool-token'
 
 interface PoolSnippetInput {
   poolId: string
@@ -18,16 +18,16 @@ interface PoolSnippetInput {
   url: string
 }
 
+export function composeTokenFile(poolId: string): string {
+  return `secrets/reeve-pool-token-${poolId}`
+}
+
 function quoted(value: string): string {
   return JSON.stringify(value)
 }
 
-export function overlayEnvLines({ poolId, token }: Pick<PoolSnippetInput, 'poolId' | 'token'>): string {
-  return [`REEVE_POOL_ID=${poolId}`, `REEVE_POOL_TOKEN=${token}`, ''].join('\n')
-}
-
-export function composeEnvLine(token: string): string {
-  return `${POOL_TOKEN_VARIABLE}=${token}\n`
+export function overlayEnvLines({ poolId }: Pick<PoolSnippetInput, 'poolId'>): string {
+  return `REEVE_POOL_ID=${poolId}\n`
 }
 
 export function composeSnippet({ poolId, url }: Omit<PoolSnippetInput, 'token'>): string {
@@ -58,7 +58,7 @@ export function composeSnippet({ poolId, url }: Omit<PoolSnippetInput, 'token'>)
     '    read_only: true',
     '    cap_drop:',
     '      - ALL',
-    '    # The one writable place the runtime and plugins get besides the files directory, kept in memory.',
+    '    # Temporary files, kept in memory: the rest of the root is read-only.',
     '    tmpfs:',
     '      - /tmp',
     '    volumes:',
@@ -68,7 +68,7 @@ export function composeSnippet({ poolId, url }: Omit<PoolSnippetInput, 'token'>)
     `  ${volume}:`,
     'secrets:',
     `  ${secret}:`,
-    `    environment: ${POOL_TOKEN_VARIABLE}`,
+    `    file: ./${composeTokenFile(poolId)}`,
     '',
   ].join('\n')
 }

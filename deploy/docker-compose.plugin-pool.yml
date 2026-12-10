@@ -1,7 +1,8 @@
-# One extra plugin pool beside the backend. Create the pool in the panel (the Pools tab), then put the two
-# lines the panel shows, REEVE_POOL_ID and REEVE_POOL_TOKEN, in the .env file beside this stack. A second pool is a
-# copy of the plugin-pool service with its own id, token secret and volume. Do not combine this overlay with
-# docker-compose.multi.yml: a backend with several replicas refuses every extra pool at boot.
+# One extra plugin pool beside the backend. Create the pool in the panel (the Pools tab), then put the line
+# REEVE_POOL_ID the panel shows in the .env file beside this stack and the pool's token, alone, in the file
+# secrets/plugin-pool-token. A second pool is a copy of the plugin-pool service with its own id, token secret and
+# volume. Do not combine this overlay with docker-compose.multi.yml: a backend with several replicas refuses every
+# extra pool at boot.
 services:
   backend:
     # The backend joins the pools' network beside the stack's own, so it keeps the database and Redis.
@@ -37,7 +38,12 @@ services:
     # The image's files cannot be changed by anything that runs in the pool.
     read_only: true
     cap_drop: [ALL]
-    # Scratch space of the runtime, kept in memory.
+    security_opt: [no-new-privileges:true]
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    # Temporary files, kept in memory: the rest of the root is read-only.
     tmpfs:
       - /tmp
     volumes:
@@ -63,5 +69,6 @@ networks:
     internal: true
 
 secrets:
+  # A file, not an environment variable: Compose refuses any other source for a secret in a read-only service.
   plugin_pool_token:
-    environment: REEVE_POOL_TOKEN
+    file: ./secrets/plugin-pool-token

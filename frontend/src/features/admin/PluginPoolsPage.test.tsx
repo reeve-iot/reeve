@@ -201,7 +201,8 @@ describe('PluginPoolsPage', () => {
     const compose = screen.getByTestId('pool-compose-snippet').textContent ?? ''
     const helm = screen.getByTestId('pool-helm-snippet').textContent ?? ''
     const origin = window.location.origin
-    const composeEnv = screen.getByTestId('pool-compose-env').textContent ?? ''
+    const composeTokenFile = screen.getByTestId('pool-compose-token-file').textContent ?? ''
+    const overlayTokenFile = screen.getByTestId('pool-overlay-token-file').textContent ?? ''
     const overlayEnv = screen.getByTestId('pool-overlay-env').textContent ?? ''
     for (const snippet of [compose, helm]) {
       expect(snippet.includes('shed')).toBe(true)
@@ -209,15 +210,21 @@ describe('PluginPoolsPage', () => {
     }
     expect(compose.includes(TOKEN)).toBe(false)
     expect(helm.includes(TOKEN)).toBe(true)
-    expect(composeEnv.includes(TOKEN)).toBe(true)
     expect(compose.includes('REEVE_POOL_ID: "shed"')).toBe(true)
     expect(compose.includes('plugin-pool-shed:')).toBe(true)
-    expect(compose.includes('environment: REEVE_POOL_TOKEN_VALUE')).toBe(true)
+    expect(compose.includes('    file: ./secrets/reeve-pool-token-shed')).toBe(true)
+    expect(compose.includes('environment: REEVE')).toBe(false)
     expect(compose.includes('content:')).toBe(false)
-    expect(composeEnv.startsWith('REEVE_POOL_TOKEN_VALUE=')).toBe(true)
+    expect(compose.includes('The one writable place')).toBe(false)
+    expect(compose.includes('# Temporary files, kept in memory: the rest of the root is read-only.')).toBe(true)
+    expect(composeTokenFile.includes('secrets/reeve-pool-token-shed')).toBe(true)
+    expect(composeTokenFile.includes(TOKEN)).toBe(false)
+    expect(overlayTokenFile.includes('deploy/secrets/plugin-pool-token')).toBe(true)
+    expect(overlayTokenFile.includes(TOKEN)).toBe(false)
+    expect(/REEVE_POOL_TOKEN(?!_FILE)/.test(document.body.textContent ?? '')).toBe(false)
     expect(helm.includes('- id: "shed"')).toBe(true)
     expect(overlayEnv.includes('REEVE_POOL_ID=shed')).toBe(true)
-    expect(overlayEnv.includes(`REEVE_POOL_TOKEN=${TOKEN}`)).toBe(true)
+    expect(overlayEnv === 'REEVE_POOL_ID=shed\n').toBe(true)
     expect(screen.getByText(/docker-compose\.plugin-pool\.yml/)).toBeInTheDocument()
     expect(screen.getByText(/on another machine of the site/i)).toBeInTheDocument()
     expect(document.body.textContent?.includes('http://backend:8080')).toBe(false)

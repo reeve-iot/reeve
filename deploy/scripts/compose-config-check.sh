@@ -109,11 +109,18 @@ if "build" not in services["backend"] or any(image != built for image in replica
 '
 
 printf 'Checking the plugin pool overlay refuses an unset REEVE_POOL_ID\n'
-if env -u REEVE_POOL_ID docker compose --env-file .env.example -f docker-compose.yml \
-  -f docker-compose.plugin-pool.yml config --quiet 2>/dev/null; then
+if pool_refusal=$(env -u REEVE_POOL_ID docker compose --env-file .env.example -f docker-compose.yml \
+  -f docker-compose.plugin-pool.yml config --quiet 2>&1); then
   echo 'the plugin pool overlay rendered without REEVE_POOL_ID' >&2
   exit 1
 fi
+case $pool_refusal in
+  *REEVE_POOL_ID*) ;;
+  *)
+    echo 'the plugin pool overlay failed without naming REEVE_POOL_ID' >&2
+    exit 1
+    ;;
+esac
 
 printf 'Checking the plugin pool overlay runs the backend image on a network of its own, under any project name\n'
 docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
