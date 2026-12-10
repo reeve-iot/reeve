@@ -159,7 +159,7 @@ export async function setWorkloadGatewayUrls(
     last = await saveWorkloadProviderEntry(
       api,
       provider,
-      { ...(current.workloadProviders.providers[provider] ?? {}), [key]: value },
+      { ...current.workloadProviders.providers[provider], [key]: value },
       `${label} (${provider})`,
     )
   }
@@ -188,7 +188,8 @@ export async function waitFor<T>(
     await new Promise((resolve) => setTimeout(resolve, intervalMs))
   }
 
-  throw new Error(`Timed out waiting for ${description}${lastError ? `: ${String(lastError)}` : ''}`)
+  const reason = lastError === undefined ? '' : `: ${lastError instanceof Error ? lastError.message : JSON.stringify(lastError)}`
+  throw new Error(`Timed out waiting for ${description}${reason}`)
 }
 
 async function hasAuthenticatedSession(api: APIRequestContext) {

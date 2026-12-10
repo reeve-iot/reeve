@@ -322,7 +322,7 @@ public sealed class SessionSurfaceCoordinator : IDisposable
                 return;
             }
 
-            timeoutSource.Cancel();
+            await timeoutSource.CancelAsync().ConfigureAwait(false);
         }
 
         try

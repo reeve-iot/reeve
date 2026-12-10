@@ -15,7 +15,6 @@ internal sealed class ObjectStorageMigrationHostedService : BackgroundService
     private readonly ObjectStorageMigrationJob _job;
     private readonly ILogger<ObjectStorageMigrationHostedService> _logger;
     private readonly IClusterBus _clusterBus;
-    private IDisposable? _triggerSubscription;
     private readonly SemaphoreSlim _trigger = new(initialCount: 0, maxCount: 1);
 
     private string? _lastActiveBackend;
@@ -52,7 +51,7 @@ internal sealed class ObjectStorageMigrationHostedService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation("ObjectStorageMigrationHostedService starting.");
-        _triggerSubscription = _clusterBus.Subscribe<ClusterSignal>(
+        using var triggerSubscription = _clusterBus.Subscribe<ClusterSignal>(
             ClusterChannels.ObjectStorageMigrationTriggered,
             (_, _) => { SignalLocalTrigger(); return Task.CompletedTask; });
 
@@ -87,8 +86,6 @@ internal sealed class ObjectStorageMigrationHostedService : BackgroundService
         }
 
         _logger.LogInformation("ObjectStorageMigrationHostedService stopping.");
-        _triggerSubscription?.Dispose();
-        _triggerSubscription = null;
     }
 
     private void SignalLocalTrigger()

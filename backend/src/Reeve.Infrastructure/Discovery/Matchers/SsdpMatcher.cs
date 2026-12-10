@@ -18,13 +18,10 @@ public static class SsdpMatcher
             return false;
         }
 
-        if (criteria.TryGetValue(CriteriaServiceType, out var expectedSt))
+        if (criteria.TryGetValue(CriteriaServiceType, out var expectedSt) &&
+            (!candidate.Metadata.TryGetValue("st", out var actualSt) || !string.Equals(actualSt?.ToString(), expectedSt, StringComparison.OrdinalIgnoreCase)))
         {
-            if (!candidate.Metadata.TryGetValue("st", out var actualSt) ||
-                !string.Equals(actualSt?.ToString(), expectedSt, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (criteria.TryGetValue(CriteriaServerPattern, out var serverPattern))

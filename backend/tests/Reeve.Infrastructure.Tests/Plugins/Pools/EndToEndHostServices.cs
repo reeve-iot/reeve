@@ -84,7 +84,6 @@ internal static class EndToEndHostServices
             new EphemeralDataProtectionProvider(),
             () => new MemoryCache(new MemoryCacheOptions()),
             wiring,
-            NullLoggerFactory.Instance,
             new ReplicaIdentity(envReplicaId: "backend-replica", configuredReplicaId: null),
             new Reeve.Infrastructure.Observability.KnownSecretRegistry());
     }

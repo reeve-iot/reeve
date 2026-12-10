@@ -32,7 +32,6 @@ public sealed class PluginEnforcementGateTests
             dataProtectionProvider: new EphemeralDataProtectionProvider(),
             cacheFactory: () => new MemoryCache(new MemoryCacheOptions()),
             subFacadeWiring: new FacadeMapWiring(),
-            loggerFactory: NullLoggerFactory.Instance,
             replicaIdentity: new Reeve.Infrastructure.Cluster.ReplicaIdentity(
                 envReplicaId: "reeve-backend-0", configuredReplicaId: null),
             knownSecretRegistry: new Reeve.Infrastructure.Observability.KnownSecretRegistry());

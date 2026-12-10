@@ -201,8 +201,6 @@ public sealed class GitHubPluginProvider(
         public string? TagName { get; set; }
         public DateTimeOffset? PublishedAt { get; set; }
         public DateTimeOffset? CreatedAt { get; set; }
-        public bool Draft { get; set; }
-        public bool Prerelease { get; set; }
         public List<GitHubReleaseAsset> Assets { get; set; } = new();
     }
 
@@ -210,6 +208,5 @@ public sealed class GitHubPluginProvider(
     {
         public string Name { get; set; } = "";
         public string Url { get; set; } = "";
-        public long Size { get; set; }
     }
 }

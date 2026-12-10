@@ -10,7 +10,7 @@ import type {
   OidcProviderSummaryResponse,
   LoginOptions,
 } from '../contracts/generated/identity'
-import type { DeviceHistoryResponse } from '../contracts/generated/devices'
+import type { DeviceHistoryResponse, LogicalDevice, MergeSuggestion } from '../contracts/generated/devices'
 import type { Category, GeofenceResponse, Room } from '../contracts/generated/home'
 import type { IntegrationsResponse, PluginInstanceResponse } from '../contracts/generated/plugins'
 import type { AutomationSummaryResponse, WorkflowSummaryResponse } from '../contracts/automationContracts'
@@ -34,7 +34,6 @@ import type {
   TypedOutletDevice,
   TypedSensorDevice,
 } from '../contracts/typedDeviceContracts'
-import type { LogicalDevice, MergeSuggestion } from '../contracts/generated/devices'
 import type {
   PhysicalDeviceDetailResponse,
   PhysicalDeviceSummaryResponse,

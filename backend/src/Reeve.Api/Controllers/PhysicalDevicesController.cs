@@ -95,7 +95,7 @@ public sealed class PhysicalDevicesController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
-    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommand(Guid sourceId, [FromBody] CanonicalDeviceCommandRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommand(Guid sourceId, [FromBody] CanonicalDeviceCommandRequest request, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -104,7 +104,6 @@ public sealed class PhysicalDevicesController(
 
         try
         {
-            var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
             return DeviceCommandResult(await commandDispatcher.SendCanonicalCommandToSourceAsync(userId, sourceId, request, idempotencyKey, cancellationToken));
         }
         catch (TypedCommandsNotSupportedException exception)
@@ -138,7 +137,7 @@ public sealed class PhysicalDevicesController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
-    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommandByValue(Guid sourceId, [FromBody] CanonicalCommandByValueRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SendCanonicalCommandByValue(Guid sourceId, [FromBody] CanonicalCommandByValueRequest request, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -147,7 +146,6 @@ public sealed class PhysicalDevicesController(
 
         try
         {
-            var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
             return DeviceCommandResult(await commandDispatcher.SendCanonicalCommandFromValuesToSourceAsync(userId, sourceId, request.Values, idempotencyKey, cancellationToken));
         }
         catch (TypedCommandsNotSupportedException exception)
@@ -180,7 +178,7 @@ public sealed class PhysicalDevicesController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
-    public async Task<ActionResult<DeviceCommandResponse>> SetRawProperties(Guid sourceId, [FromBody] RawPropertyWriteRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<DeviceCommandResponse>> SetRawProperties(Guid sourceId, [FromBody] RawPropertyWriteRequest request, [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
@@ -189,7 +187,6 @@ public sealed class PhysicalDevicesController(
 
         try
         {
-            var idempotencyKey = Request.Headers.TryGetValue("Idempotency-Key", out var ik) ? ik.FirstOrDefault() : null;
             return DeviceCommandResult(await commandDispatcher.SetRawPropertiesOnSourceAsync(userId, sourceId, request.Properties, idempotencyKey, cancellationToken));
         }
         catch (InvalidDeviceCommandException exception)

@@ -201,7 +201,7 @@ const tolerantWidgetsSchema = z.array(z.unknown()).transform((items) =>
   items.flatMap((item): z.infer<typeof widgetSchema>[] => {
     const result = widgetSchema.safeParse(item)
     if (result.success) return [result.data]
-    console.warn('[dashboard] Dropping malformed widget (schema validation failed):', result.error.flatten())
+    console.warn('[dashboard] Dropping malformed widget (schema validation failed):', z.flattenError(result.error))
     return []
   })
 )

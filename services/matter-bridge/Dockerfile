@@ -5,7 +5,7 @@ FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c
 WORKDIR /src
 ENV REEVE_BASE_DIR=/opt/reeve-base
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
-      cmake g++ make git ca-certificates libssl-dev pkg-config python3 \
+      ca-certificates cmake g++ git libssl-dev make pkg-config python3 \
  && rm -rf /var/lib/apt/lists/*
 
 FROM toolchain AS build
@@ -49,7 +49,8 @@ COPY --from=build --chown=node:node /src/services/matter-bridge/node_modules ./n
 RUN set -eu; \
     BIN=/app/node_modules/node-datachannel/build/Release/node_datachannel.node; \
     test -f "$BIN" || { echo "FATAL: node-datachannel was not built from source"; exit 1; }; \
-    test ! -d /app/node_modules/@node-datachannel || { echo "FATAL: a prebuilt platform package is in the image"; exit 1; }; \
+    test ! -d /app/node_modules/@node-datachannel || { \
+      echo "FATAL: a prebuilt platform package is in the image"; exit 1; }; \
     ! grep -rlq "OpenSSL 1\." /app/node_modules 2>/dev/null || { \
       echo "FATAL: an OpenSSL 1.x is present in the shipped node_modules:"; \
       grep -rl "OpenSSL 1\." /app/node_modules 2>/dev/null | head -5; exit 1; }; \
@@ -59,7 +60,10 @@ RUN set -eu; \
 COPY --from=build --chown=node:node /src/services/matter-bridge/dist ./dist
 COPY --chown=node:node services/matter-bridge/package.json ./
 COPY --from=build --chown=node:node /src/services/matter-bridge/THIRD-PARTY-NOTICES.md ./
-RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
+RUN printf '\n## Operating system packages\n\n%s %s %s\n' \
+      'The operating system packages of this image, with their licences' \
+      'and the written offer for their source code, are listed in' \
+      '`/usr/share/doc/reeve/OS-PACKAGES.md`.' >> /app/THIRD-PARTY-NOTICES.md
 
 EXPOSE 5540/udp
 EXPOSE 5353/udp

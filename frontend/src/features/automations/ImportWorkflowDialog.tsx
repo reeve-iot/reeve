@@ -125,7 +125,7 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
       })
     },
     onSuccess: (answer) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       if (answer.outcome === 'Published' && answer.droppedSecrets.length === 0) {
         onImported(answer.workflow.id)
         handleClose()
@@ -141,7 +141,7 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
     onError: (error) => {
       const refusal = readWorkflowSaveRefusal(error)
       if (refusal.kind !== 'publishOwed') return
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       const { workflow, versionNumber } = refusal.stored
       setImportedAnswers({
         openWorkflowId: workflow.id,
@@ -170,7 +170,7 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
       })
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       const firstId = result.workflowIds[0]
       if (firstId !== undefined && result.workflows.some((entry) => entry.outcome !== 'Published' || entry.droppedSecrets.length > 0)) {
         setImportedAnswers({
@@ -222,12 +222,7 @@ export function ImportWorkflowDialog({ open, onClose, onImported, folders }: Pro
     setParseError(null)
 
     if (!isZip) {
-      const reader = new FileReader()
-      reader.onload = (ev) => {
-        const text = ev.target?.result as string
-        setRawJson(text)
-      }
-      reader.readAsText(selectedFile)
+      selectedFile.text().then(setRawJson, () => setParseError('The file could not be read.'))
     } else {
       setRawJson('')
     }

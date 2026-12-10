@@ -1,4 +1,4 @@
-import type { MatterBridgeCommandResponse, MatterBridgeSceneActivate } from "../protocol/index.js";
+import type { MatterBridgeSceneActivate } from "../protocol/index.js";
 
 export interface SceneSink {
   activate(sceneId: string, fabricIndex: number): void;
@@ -12,4 +12,4 @@ export function buildSceneActivate(
   return { correlationId, sceneId, fabricIndex };
 }
 
-export type { MatterBridgeCommandResponse };
+export type { MatterBridgeCommandResponse } from "../protocol/index.js";

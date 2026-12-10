@@ -208,6 +208,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
     partial void OnSearchTextChanged(string value)
     {
         searchDebounce?.Cancel();
+        searchDebounce?.Dispose();
         searchDebounce = new CancellationTokenSource();
         _ = ApplyFiltersWithDebounceAsync(searchDebounce.Token);
     }

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -89,6 +90,7 @@ public sealed class TestController : ControllerBase
     }
 
     [HttpPost("time/advance")]
+    [ProducesResponseType<TimeAdvancedResponse>(StatusCodes.Status200OK)]
     public IActionResult AdvanceTime([FromQuery] int? seconds, [FromBody] AdvanceTimeRequest? request)
     {
         var amount = seconds ?? request?.Seconds ?? 0;
@@ -96,7 +98,7 @@ public sealed class TestController : ControllerBase
             return BadRequest("seconds must be non-negative.");
 
         _clock.AdvanceTime(TimeSpan.FromSeconds(amount));
-        return Ok(new { nowUtc = _clock.UtcNow });
+        return Ok(new TimeAdvancedResponse(_clock.UtcNow));
     }
 
     [HttpPost("reset")]
@@ -269,6 +271,7 @@ public sealed class TestController : ControllerBase
     }
 
     [HttpGet("webhooks/received")]
+    [ProducesResponseType<ReceivedWebhooksResponse>(StatusCodes.Status200OK)]
     public IActionResult GetReceivedWebhooks([FromQuery] int since = 0)
     {
         var items = _webhookReceipts.ToArray()
@@ -276,7 +279,7 @@ public sealed class TestController : ControllerBase
             .OrderBy(r => r.Id)
             .ToArray();
 
-        return Ok(new { count = items.Length, items });
+        return Ok(new ReceivedWebhooksResponse(items.Length, items));
     }
 
     [HttpDelete("webhooks/received")]
@@ -626,6 +629,8 @@ public sealed class TestController : ControllerBase
 
 public record SetClockRequest(DateTimeOffset NowUtc);
 public record AdvanceTimeRequest(int Seconds);
+public record TimeAdvancedResponse(DateTimeOffset NowUtc);
+public record ReceivedWebhooksResponse(int Count, WebhookReceipt[] Items);
 public record SeedRepairsIssueRequest(
     string PluginTypeId,
     string PluginDisplayName,

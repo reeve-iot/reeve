@@ -774,7 +774,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
                 }
 
                 completion.SetResult(result);
-            });
+            }, CancellationToken.None);
 
             return completion.Task;
         }
@@ -822,7 +822,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         }
         finally
         {
-            timeoutCts.Cancel();
+            await timeoutCts.CancelAsync().ConfigureAwait(false);
         }
 
         var detail = await readTask.ConfigureAwait(false);
@@ -889,7 +889,7 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         {
             try
             {
-                load.Cancel();
+                await load.CancelAsync().ConfigureAwait(false);
             }
             catch (ObjectDisposedException)
             {

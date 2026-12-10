@@ -37,8 +37,8 @@ export function RecordedUsagePreview({ plan }: RecordedUsagePreviewProps) {
   })
   const timeZone = usableTimeZone(homeQuery.data?.timeZoneId)
   const today = dayInZone(new Date(), timeZone)
-  const [pickedFrom, setFromDay] = useState<string | null>(null)
-  const [pickedTo, setToDay] = useState<string | null>(null)
+  const [pickedFrom, setPickedFrom] = useState<string | null>(null)
+  const [pickedTo, setPickedTo] = useState<string | null>(null)
   const fromDay = pickedFrom ?? addDays(today, -DEFAULT_PERIOD_DAYS)
   const toDay = pickedTo ?? today
 
@@ -69,7 +69,7 @@ export function RecordedUsagePreview({ plan }: RecordedUsagePreviewProps) {
             type="date"
             size="small"
             value={fromDay}
-            onChange={(e) => setFromDay(e.target.value)}
+            onChange={(e) => setPickedFrom(e.target.value)}
             slotProps={{ inputLabel: { shrink: true } }}
           />
           <TextField
@@ -77,7 +77,7 @@ export function RecordedUsagePreview({ plan }: RecordedUsagePreviewProps) {
             type="date"
             size="small"
             value={toDay}
-            onChange={(e) => setToDay(e.target.value)}
+            onChange={(e) => setPickedTo(e.target.value)}
             error={!period}
             helperText={period ? undefined : 'Pick a period that starts before it ends and before now'}
             slotProps={{ inputLabel: { shrink: true } }}

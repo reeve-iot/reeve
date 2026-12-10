@@ -71,8 +71,7 @@ function buildPoints(geofences: GeofenceResponse[], draft?: MapDraft | null): Ov
   }))
 
   if (
-    !draft
-    || draft.latitude === null
+    draft?.latitude == null
     || draft.longitude === null
     || Number.isNaN(draft.latitude)
     || Number.isNaN(draft.longitude)
@@ -330,7 +329,7 @@ export function GeofenceMap({
         >
           <Chip label={`Zoom ${zoom}`} size="small" />
           {isEditable ? <Chip label={`${geofences.length} saved`} size="small" /> : null}
-          {draft && draft.latitude !== null && draft.longitude !== null ? (
+          {draft?.latitude != null && draft.longitude !== null ? (
             <Chip label="Draft preview" size="small" color="warning" variant="outlined" />
           ) : null}
         </Stack>

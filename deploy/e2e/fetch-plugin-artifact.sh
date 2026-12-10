@@ -59,14 +59,14 @@ if [[ -z "${FORCE:-}" ]] && [[ -f "${STAMP}" ]] && [[ "$(cat "${STAMP}")" = "${M
   exit 0
 fi
 
-curl -sfL -H "Authorization: Bearer ${BEARER}" \
+curl -sfL --proto '=https' --proto-redir '=https' -H "Authorization: Bearer ${BEARER}" \
   "https://${REGISTRY}/v2/${PLUGIN_REPO}/blobs/${LAYER_DIGEST}" -o "${TMP}/layer.tar" \
   || fail "could not download layer ${LAYER_DIGEST}"
 
 mkdir -p "${TMP}/unpacked"
 tar -xf "${TMP}/layer.tar" -C "${TMP}/unpacked"
 
-curl -sfL -H "Authorization: Bearer ${BEARER}" \
+curl -sfL --proto '=https' --proto-redir '=https' -H "Authorization: Bearer ${BEARER}" \
   "https://${REGISTRY}/v2/${PLUGIN_REPO}/blobs/${CONFIG_DIGEST}" -o "${TMP}/unpacked/reeve-plugin.json" \
   || fail "could not download config ${CONFIG_DIGEST}"
 
@@ -84,13 +84,13 @@ dotnet tool install Reeve.PluginDev --version "${SDK_VERSION}" --tool-path "${TM
 BEFORE_DECLARE="$(jq -cS . "${TMP}/unpacked/reeve-plugin.json")"
 "${TMP}/plugindev/reeve-plugindev" declare --manifest "${TMP}/unpacked/reeve-plugin.json" \
   || fail "declare refused ${PLUGIN_REPO}:${PLUGIN_VERSION}"
-if [ "$(jq -cS . "${TMP}/unpacked/reeve-plugin.json")" != "${BEFORE_DECLARE}" ] \
+if [[ "$(jq -cS . "${TMP}/unpacked/reeve-plugin.json")" != "${BEFORE_DECLARE}" ]] \
   && jq -e '[.. | objects | .signature? | strings] | length > 0' "${TMP}/unpacked/reeve-plugin.json" >/dev/null; then
   fail "declare changed the signed manifest of ${PLUGIN_REPO}:${PLUGIN_VERSION}; the signature covers the manifest, so the release must already carry its declared block"
 fi
 
 SCHEMA_VERSION="$(jq -r '.declared.schemaVersion // empty' "${TMP}/unpacked/reeve-plugin.json")"
-[ -n "${SCHEMA_VERSION}" ] || fail "declare left no declared.schemaVersion in the manifest of ${PLUGIN_REPO}:${PLUGIN_VERSION}"
+[[ -n "${SCHEMA_VERSION}" ]] || fail "declare left no declared.schemaVersion in the manifest of ${PLUGIN_REPO}:${PLUGIN_VERSION}"
 jq -c '{declared: {schemaVersion: .declared.schemaVersion}}' "${TMP}/unpacked/reeve-plugin.json"
 
 rm -rf "${TARGET_DIR}"

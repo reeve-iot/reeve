@@ -185,7 +185,7 @@ export function WidgetGalleryPage() {
         </Box>
       )}
 
-      {!galleryQuery.isLoading && gallery && gallery.items.length === 0 && (
+      {!galleryQuery.isLoading && gallery?.items.length === 0 && (
         <Box sx={{ textAlign: 'center', py: 6 }}>
           <Typography variant="body1" color="textSecondary">
             No widgets found

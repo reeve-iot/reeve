@@ -47,7 +47,7 @@ export const kubernetesProviderSettingsSchema = z.object({
   imagePullSecretName: z.string().nullable().optional(),
   allowUnsupportedOverrides: z.boolean().optional(),
   gatewayUrl: z.string().nullable().optional(),
-}).passthrough()
+}).loose()
 export type KubernetesProviderSettings = z.infer<typeof kubernetesProviderSettingsSchema>
 
 export const registryCredentialSchema = z.object({
@@ -55,7 +55,7 @@ export const registryCredentialSchema = z.object({
   username: z.string(),
   token: z.string(),
   authType: z.string().optional(),
-}).passthrough()
+}).loose()
 export type RegistryCredential = z.infer<typeof registryCredentialSchema>
 
 export const dockerProviderSettingsSchema = z.object({
@@ -64,12 +64,12 @@ export const dockerProviderSettingsSchema = z.object({
   volumeNamePrefix: z.string().nullable().optional(),
   gatewayUrl: z.string().nullable().optional(),
   registryCredentials: z.array(registryCredentialSchema).optional(),
-}).passthrough()
+}).loose()
 export type DockerProviderSettings = z.infer<typeof dockerProviderSettingsSchema>
 
 export const manualProviderSettingsSchema = z.object({
   externalGatewayUrl: z.string().nullable().optional(),
-}).passthrough()
+}).loose()
 export type ManualProviderSettings = z.infer<typeof manualProviderSettingsSchema>
 
 export const workloadOrchestratorSettingsWritableSchema = z.object({
@@ -85,7 +85,7 @@ export const workloadOrchestratorSettingsWritableSchema = z.object({
     })
     .catchall(z.unknown())
     .optional(),
-}).passthrough()
+}).loose()
 export type WorkloadOrchestratorSettingsWritable = z.infer<typeof workloadOrchestratorSettingsWritableSchema>
 
 export type WorkloadProviderEntry = Record<string, unknown>
@@ -105,7 +105,7 @@ export const adoptableResourceSchema = z.object({
   instanceLabel: z.string().optional(),
   installationLabel: z.string().nullable().optional(),
   isOperatorManaged: z.boolean().optional(),
-}).passthrough()
+}).loose()
 export type AdoptableResource = z.infer<typeof adoptableResourceSchema>
 
 export const adoptionCandidateSchema = z.object({
@@ -113,7 +113,7 @@ export const adoptionCandidateSchema = z.object({
   class: wireEnum,
   installationLabel: z.string().nullable().optional(),
   resources: z.array(adoptableResourceSchema),
-}).passthrough()
+}).loose()
 export type AdoptionCandidate = z.infer<typeof adoptionCandidateSchema>
 
 export const adoptionResultSchema = z.object({
@@ -122,10 +122,10 @@ export const adoptionResultSchema = z.object({
   adoptedPvcNames: z.array(z.string()).optional(),
   failures: z.array(z.string()).optional(),
   message: z.string().nullable().optional(),
-}).passthrough()
+}).loose()
 export type AdoptionResult = z.infer<typeof adoptionResultSchema>
 
-export function adoptionClassName(value: number | string): 'ForeignInstallation' | 'ManualManaged' | string {
+export function adoptionClassName(value: number | string): string {
   if (value === 0 || value === 'ForeignInstallation') return 'ForeignInstallation'
   if (value === 1 || value === 'ManualManaged') return 'ManualManaged'
   return String(value)
@@ -133,7 +133,7 @@ export function adoptionClassName(value: number | string): 'ForeignInstallation'
 
 export function adoptionOutcomeName(
   value: number | string,
-): 'Adopted' | 'EvidenceNotVerified' | 'ProviderUnreachable' | 'Error' | string {
+): string {
   if (value === 0 || value === 'Adopted') return 'Adopted'
   if (value === 1 || value === 'EvidenceNotVerified') return 'EvidenceNotVerified'
   if (value === 2 || value === 'ProviderUnreachable') return 'ProviderUnreachable'

@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { createRole, createUser, newApiContext, resetDatabase } from '../support/api'
 import { loginThroughUi, POST_LOGIN_LANDING_URL } from '../support/ui'
 import { satisfyStepUpDialog, stepUpWithBackupCode, stepUpWithPassword } from '../support/step-up'
@@ -104,6 +104,7 @@ async function freshTotp(secret: string): Promise<string> {
 }
 
 import type { Page } from '@playwright/test'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 async function selectTwoFactorMethod(page: Page, method: 'totp' | 'backup_code'): Promise<void> {
   const heading = page.getByRole('heading', { name: /choose how to verify your identity/i })
@@ -122,7 +123,7 @@ async function selectTwoFactorMethod(page: Page, method: 'totp' | 'backup_code')
 test.describe('TOTP 2FA flows', () => {
   test.describe.configure({ timeout: 120_000 })
 
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run auth-2fa E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run auth-2fa E2E tests.')
 
   let testUserName: string
   let testUserPassword: string
@@ -174,7 +175,7 @@ test.describe('TOTP 2FA flows', () => {
     await page.getByRole('button', { name: /next: verify code/i }).click()
     await expect(page.getByLabel(/verification code/i)).toBeVisible()
 
-    expect(await page.getByText(/save your backup codes/i).count()).toBe(0)
+    await expect(page.getByText(/save your backup codes/i)).toHaveCount(0)
   })
 
   test('login requires 2FA after enrollment and succeeds with valid TOTP code', async ({ page, request: baseRequest }) => {

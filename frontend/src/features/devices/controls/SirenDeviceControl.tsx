@@ -164,7 +164,7 @@ export function SirenDeviceControl({
               {isOn ? 'Active' : 'Inactive'}
             </Typography>
             <Typography variant="body2" color="textSecondary">
-              {tone ? tone : 'No tone set'}
+              {tone || 'No tone set'}
             </Typography>
           </Box>
         </Stack>

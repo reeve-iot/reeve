@@ -13,7 +13,7 @@ export function startingRefetchDelay(
   now: number,
 ): number | false {
   const starting = new Set((instances ?? []).filter(isStartingInstance).map((instance) => instance.id))
-  for (const id of [...firstSeen.keys()]) {
+  for (const id of firstSeen.keys()) {
     if (!starting.has(id)) firstSeen.delete(id)
   }
   let watching = false

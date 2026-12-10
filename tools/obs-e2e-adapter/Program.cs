@@ -42,7 +42,7 @@ internal static class Program
         }
         catch (InvalidOperationException exception)
         {
-            Console.Error.WriteLine(exception.Message);
+            await Console.Error.WriteLineAsync(exception.Message);
             return 2;
         }
 
@@ -90,7 +90,7 @@ internal sealed class FixtureAdapter(WorkloadSessionOptions template) : IWorkloa
                 break;
 
             case "discover" when parts.Length >= 2:
-                Report(_client?.PublishAsync(DiscoveredOf(parts[1])) == true, $"discover {parts[1]}", 1, 1);
+                Report(_client?.PublishAsync(DiscoveredOf(parts[1]), CancellationToken.None) == true, $"discover {parts[1]}", 1, 1);
                 break;
 
             case "state" when parts.Length >= 3 && long.TryParse(parts[2], CultureInfo.InvariantCulture, out var value):
@@ -119,7 +119,7 @@ internal sealed class FixtureAdapter(WorkloadSessionOptions template) : IWorkloa
     public async Task ConnectAsync(Uri gatewayUrl)
     {
         await DisconnectAsync();
-        await _sessionGate.WaitAsync();
+        await _sessionGate.WaitAsync(CancellationToken.None);
         try
         {
             var options = Rebind(gatewayUrl);
@@ -135,13 +135,13 @@ internal sealed class FixtureAdapter(WorkloadSessionOptions template) : IWorkloa
         }
 
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
-        while (!_established && DateTime.UtcNow < deadline) await Task.Delay(100);
+        while (!_established && DateTime.UtcNow < deadline) await Task.Delay(100, CancellationToken.None);
         Console.WriteLine(_established ? $"ok connect {gatewayUrl}" : $"error connect-timeout {gatewayUrl}");
     }
 
     public async Task DisconnectAsync()
     {
-        await _sessionGate.WaitAsync();
+        await _sessionGate.WaitAsync(CancellationToken.None);
         try
         {
             if (_cts is null) return;
@@ -183,7 +183,7 @@ internal sealed class FixtureAdapter(WorkloadSessionOptions template) : IWorkloa
     private bool Publish(string externalId, long value)
     {
         _states[externalId] = value;
-        return _client?.PublishAsync(StateOf(externalId, value)) == true;
+        return _client?.PublishAsync(StateOf(externalId, value), CancellationToken.None) == true;
     }
 
     private static DeviceStateMessage StateOf(string externalId, long value) =>

@@ -5,7 +5,7 @@ export const MATTER_SERIAL_NUMBER_MAX_LEN = 32;
 const MEMBER_DIGEST_LEN = 16;
 
 export function stripDashes(guid: string): string {
-  return guid.replace(/-/g, "").toLowerCase();
+  return guid.replaceAll("-", "").toLowerCase();
 }
 
 export type MemberKind = "single" | "channel" | "button";

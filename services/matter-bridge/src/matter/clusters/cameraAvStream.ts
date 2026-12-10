@@ -157,6 +157,7 @@ export class ReeveSnapshotCameraServer extends CameraAvStreamManagementServer.wi
   }
 
   override snapshotStreamDeallocate(): void {
+    return;
   }
 
   override captureSnapshot(
@@ -180,6 +181,7 @@ export class ReeveFullCameraServer extends CameraAvStreamManagementServer.with("
   }
 
   override snapshotStreamDeallocate(): void {
+    return;
   }
 
   override captureSnapshot(

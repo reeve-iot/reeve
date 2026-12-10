@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { getDevice, json, newApiContext, requirePluginType } from '../support/api'
 import { publishMqttMessage, publishDeviceOnline, waitForMqttMessage } from '../support/mqtt'
 import { loginThroughUi, gotoPhysicalDeviceInventory } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface DeviceSummary {
   id: string
@@ -18,7 +19,7 @@ interface AuditEntry {
 }
 
 test.describe('Suite 1: MQTT Device Control Roundtrip', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run MQTT control E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run MQTT control E2E tests.')
 
   test('@smoke: UI switch command roundtrips through API and MQTT into backend state', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)

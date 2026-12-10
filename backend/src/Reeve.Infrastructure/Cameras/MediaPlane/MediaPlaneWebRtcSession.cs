@@ -141,7 +141,7 @@ internal sealed partial class MediaPlaneWebRtcSession(
         _answerSdp = answered.Sdp;
         foreach (var address in viewerSrflxAddresses)
         {
-            TryCollectViewerSrflx(address);
+            CollectViewerSrflx(address);
         }
         var answer = new CameraSignal(CameraSignalKind.Answer, Sdp: answered.Sdp)
         {
@@ -183,7 +183,7 @@ internal sealed partial class MediaPlaneWebRtcSession(
 
         if (type == "srflx")
         {
-            TryCollectViewerSrflx(address!);
+            CollectViewerSrflx(address!);
         }
 
         if (!await whep.PatchCandidateAsync(resource, fragment, cancellationToken).ConfigureAwait(false))
@@ -231,16 +231,16 @@ internal sealed partial class MediaPlaneWebRtcSession(
         return viewerSrflxAddresses;
     }
 
-    private bool TryCollectViewerSrflx(IPAddress address)
+    private void CollectViewerSrflx(IPAddress address)
     {
         lock (gate)
         {
             if (!_viewerIceConfigured || _fellBackTo is not null || _disposed || _viewerSrflxAddresses.Count >= 50)
             {
-                return false;
+                return;
             }
 
-            return _viewerSrflxAddresses.Add(address);
+            _viewerSrflxAddresses.Add(address);
         }
     }
 

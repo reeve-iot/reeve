@@ -25,7 +25,6 @@ public sealed class PluginBaselineIsolationTests
             dataProtectionProvider: new EphemeralDataProtectionProvider(),
             cacheFactory: () => new MemoryCache(new MemoryCacheOptions()),
             subFacadeWiring: new EmptyWiring(),
-            loggerFactory: NullLoggerFactory.Instance,
             replicaIdentity: new ReplicaIdentity(envReplicaId: "reeve-backend-0", configuredReplicaId: null),
             knownSecretRegistry: new Reeve.Infrastructure.Observability.KnownSecretRegistry());
     }
@@ -65,7 +64,7 @@ public sealed class PluginBaselineIsolationTests
         var sp = services.BuildServiceProvider();
         var factory = new PluginHostServicesFactory(
             new NoGrantStore(), sp.GetRequiredService<IServiceScopeFactory>(), provider,
-            () => new MemoryCache(new MemoryCacheOptions()), new EmptyWiring(), NullLoggerFactory.Instance,
+            () => new MemoryCache(new MemoryCacheOptions()), new EmptyWiring(),
             new ReplicaIdentity(envReplicaId: "reeve-backend-0", configuredReplicaId: null),
             new Reeve.Infrastructure.Observability.KnownSecretRegistry());
 

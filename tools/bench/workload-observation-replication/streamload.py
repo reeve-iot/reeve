@@ -88,7 +88,7 @@ def reader(n_instances, size, seconds, poll_ms, q):
 
 def info(r, section):
     raw = r.send([('INFO', section)])[0].decode()
-    return dict(l.split(':', 1) for l in raw.split('\r\n') if ':' in l)
+    return {key: value for key, value in (l.split(':', 1) for l in raw.split('\r\n') if ':' in l)}
 
 def admin_resp():
     if PORT == 6379 and os.environ.get('OBS_BENCH_FLUSH_OK') != '1':
@@ -139,15 +139,15 @@ def run(instances, rate, size, seconds, readers=2, poll_ms=250, batch_ms=20, bud
     w = [x for x in res if x[0] == 'writer']; rd = [x for x in res if x[0] == 'reader']
     cpu = (float(c1['used_cpu_sys']) + float(c1['used_cpu_user']) - float(c0['used_cpu_sys']) - float(c0['used_cpu_user']))
     written = sum(x[2] for x in w)
-    out = dict(redis=v, instances=instances, rate_per_instance=rate, frame_bytes=size, budget_mib=budget_mib,
-               readers=readers, poll_ms=poll_ms, seconds=round(wall, 1), written=written,
-               written_per_s=round(written / seconds), redis_cpu_pct=round(100 * cpu / wall, 1),
-               xadd_batch_ms_p50=round(statistics.median(x[3] for x in w), 2),
-               xadd_batch_ms_p99=round(max(x[4] for x in w), 2),
-               stream_mib_peak_one=round(peak_stream_one / 2**20, 2), stream_mib_peak_all=round(peak_stream / 2**20, 2),
-               used_memory_delta_mib_peak=round((peak_used - m_base) / 2**20, 2),
-               read_per_reader=[x[1] for x in rd], seq_gaps=[x[2] for x in rd],
-               reader_lag_ms_p50=round(max(x[3] or 0 for x in rd)), reader_lag_ms_p99=round(max(x[4] or 0 for x in rd)))
+    out = {'redis': v, 'instances': instances, 'rate_per_instance': rate, 'frame_bytes': size, 'budget_mib': budget_mib,
+               'readers': readers, 'poll_ms': poll_ms, 'seconds': round(wall, 1), 'written': written,
+               'written_per_s': round(written / seconds), 'redis_cpu_pct': round(100 * cpu / wall, 1),
+               'xadd_batch_ms_p50': round(statistics.median(x[3] for x in w), 2),
+               'xadd_batch_ms_p99': round(max(x[4] for x in w), 2),
+               'stream_mib_peak_one': round(peak_stream_one / 2**20, 2), 'stream_mib_peak_all': round(peak_stream / 2**20, 2),
+               'used_memory_delta_mib_peak': round((peak_used - m_base) / 2**20, 2),
+               'read_per_reader': [x[1] for x in rd], 'seq_gaps': [x[2] for x in rd],
+               'reader_lag_ms_p50': round(max(x[3] or 0 for x in rd)), 'reader_lag_ms_p99': round(max(x[4] or 0 for x in rd))}
     print(json.dumps(out), flush=True)
 
 def real_keys(hexes):
@@ -275,41 +275,41 @@ def run_real(instances, rate, size, seconds, readers, poll_ms, budget_mib, dotne
     attach_allowance = 2 * rate * instances
     failed = conditions(w, rd, instances, written, appended, attach_allowance, bool(lag_ms or consumer_delay_ms))
     if not bound_ok: failed.insert(0, f'the bound broke at {stream_ratio} per stream and {total_ratio} across streams')
-    out = dict(engine='real', redis=v, instances=instances, rate_per_instance=rate, frame_bytes=size,
-               reader_mode=rd[0]['reader_mode'],
-               budget_mib=budget_mib, readers=readers, poll_ms=poll_ms, lag_ms=lag_ms,
-               consumer_delay_ms=consumer_delay_ms, dispatch_ms=dispatch_ms, seconds=round(wall, 1),
-               written=written, written_per_s=round(written / seconds),
-               redis_cpu_pct=round(100 * cpu / wall, 1),
-               stream_mib_peak_one=round(peak_stream_one / 2**20, 2), stream_mib_peak_all=round(peak_stream / 2**20, 2),
-               used_memory_delta_mib_peak=round((peak_used - m_base) / 2**20, 2),
-               share_bytes=share, total_bytes=total, share_instances=w['share_instances'],
-               stream_ratio_peak=stream_ratio, total_ratio_peak=total_ratio,
-               bound_ok=bound_ok, row_ok=not failed, failed=failed,
-               appended=appended, completed=w['completed'], checkpoints_accepted=w['checkpoints_accepted'],
-               observed_per_reader=[r['observations'] for r in rd],
-               delivered_per_reader=[r['advances'] for r in rd],
-               attached_late_per_reader=[r['skipped_before_first'] for r in rd],
-               reached_per_reader=[r['highest_sum'] for r in rd],
-               restored_past_per_reader=[r['skipped_forward'] for r in rd],
-               restored_past_covered_per_reader=[r['skipped_forward_covered'] for r in rd],
-               restored_past_uncovered_per_reader=[r['skipped_forward_uncovered'] for r in rd],
-               uncovered_samples_per_reader=[r['uncovered_samples'] for r in rd],
-               restores_per_reader=[r['restores'] for r in rd],
-               restores_verified_per_reader=[r['restores_verified'] for r in rd],
-               restores_unverified_per_reader=[r['restores_unverified'] for r in rd],
-               rounds_per_reader=[r['rounds'] for r in rd],
-               round_failures_per_reader=[r['round_failures'] for r in rd],
-               complete_per_reader=[f"{r['complete']}/{r['followed']}" for r in rd],
-               gaps_per_reader=[r['gaps'] for r in rd], gaps=gaps,
-               reader_lag_ms_p50=round(max(r['reader_lag_ms_p50'] or 0 for r in rd)),
-               reader_lag_ms_p99=round(max(r['reader_lag_ms_p99'] or 0 for r in rd)),
-               host_cpu_pct=dict(writer=w['host_cpu_pct'], readers=[r['host_cpu_pct'] for r in rd]),
-               writers_paused=w['writers_paused'], writer_states=w['writer_states'])
+    out = {'engine': 'real', 'redis': v, 'instances': instances, 'rate_per_instance': rate, 'frame_bytes': size,
+               'reader_mode': rd[0]['reader_mode'],
+               'budget_mib': budget_mib, 'readers': readers, 'poll_ms': poll_ms, 'lag_ms': lag_ms,
+               'consumer_delay_ms': consumer_delay_ms, 'dispatch_ms': dispatch_ms, 'seconds': round(wall, 1),
+               'written': written, 'written_per_s': round(written / seconds),
+               'redis_cpu_pct': round(100 * cpu / wall, 1),
+               'stream_mib_peak_one': round(peak_stream_one / 2**20, 2), 'stream_mib_peak_all': round(peak_stream / 2**20, 2),
+               'used_memory_delta_mib_peak': round((peak_used - m_base) / 2**20, 2),
+               'share_bytes': share, 'total_bytes': total, 'share_instances': w['share_instances'],
+               'stream_ratio_peak': stream_ratio, 'total_ratio_peak': total_ratio,
+               'bound_ok': bound_ok, 'row_ok': not failed, 'failed': failed,
+               'appended': appended, 'completed': w['completed'], 'checkpoints_accepted': w['checkpoints_accepted'],
+               'observed_per_reader': [r['observations'] for r in rd],
+               'delivered_per_reader': [r['advances'] for r in rd],
+               'attached_late_per_reader': [r['skipped_before_first'] for r in rd],
+               'reached_per_reader': [r['highest_sum'] for r in rd],
+               'restored_past_per_reader': [r['skipped_forward'] for r in rd],
+               'restored_past_covered_per_reader': [r['skipped_forward_covered'] for r in rd],
+               'restored_past_uncovered_per_reader': [r['skipped_forward_uncovered'] for r in rd],
+               'uncovered_samples_per_reader': [r['uncovered_samples'] for r in rd],
+               'restores_per_reader': [r['restores'] for r in rd],
+               'restores_verified_per_reader': [r['restores_verified'] for r in rd],
+               'restores_unverified_per_reader': [r['restores_unverified'] for r in rd],
+               'rounds_per_reader': [r['rounds'] for r in rd],
+               'round_failures_per_reader': [r['round_failures'] for r in rd],
+               'complete_per_reader': [f"{r['complete']}/{r['followed']}" for r in rd],
+               'gaps_per_reader': [r['gaps'] for r in rd], 'gaps': gaps,
+               'reader_lag_ms_p50': round(max(r['reader_lag_ms_p50'] or 0 for r in rd)),
+               'reader_lag_ms_p99': round(max(r['reader_lag_ms_p99'] or 0 for r in rd)),
+               'host_cpu_pct': {'writer': w['host_cpu_pct'], 'readers': [r['host_cpu_pct'] for r in rd]},
+               'writers_paused': w['writers_paused'], 'writer_states': w['writer_states']}
     print(json.dumps(out), flush=True)
 
 def pairs(spec):
-    return [p.split('=', 1) for p in re.split(r',(?=[A-Za-z_][A-Za-z0-9_]*=)', spec)]
+    return [p.split('=', 1) for p in re.split(r',(?=[A-Za-z_]\w*=)', spec, flags=re.ASCII)]
 
 def scalar(v):
     if v.isdigit(): return int(v)

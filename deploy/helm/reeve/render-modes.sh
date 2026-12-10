@@ -24,6 +24,31 @@ pools:
 POOLS
 POOL_SETS=(-f "$TMP/pools.yaml")
 
+K_REDIS_PASSWORD_ITEM='- name: redis-password$'
+K_REDIS_PASSWORD_FILE_ENV='name: Redis__Password_FILE'
+K_RE_REDIS='^redis$'
+K_AWK_TARGET_NAME='/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}'
+K_RE_GET_LIST='"get".*"list"'
+K_MOBILE_ASSETLINKS="MOBILE/ASSETLINKS"
+K_RE_MEDIA_REMUX_CONFIG='-media-remux-config$'
+K_ENCODER_HARDWARE_KEY='Cameras__MediaPlane__EncoderHardware'
+K_OBS1_DEFAULTS="(obs-1) defaults"
+K_OBS3_OVERRIDE="(obs-3) override"
+K_REDIS_MAXMEMORY_KEY="redis.builtin.maxmemory"
+K_ABSENT="<absent>"
+K_RE_FRONTEND='-frontend$'
+K_RE_MEDIA_PLANE_CONFIG='-media-plane-config$'
+K_STUN_URL_ERROR="must be a stun: URL"
+K_RE_MEDIA_PLANE='-media-plane$'
+K_STUN_URLS_SET='cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478}'
+K_RE_BACKEND='-backend$'
+K_RE_DB_MIGRATE='-db-migrate$'
+K_REPLICA_ID_NAME='name: REPLICA_ID'
+K_FIELD_PATH_NAME='fieldPath: metadata.name'
+K_STRATEGY_RECREATE='type: Recreate'
+K_RE_REL_BACKEND='^rel-reeve-backend$'
+K_RE_REL_CLUSTER_ASK='^rel-reeve-cluster-ask$'
+
 pass=0 fail=0
 ok()   { echo "  PASS: $1"; pass=$((pass+1)); }
 bad()  { echo "  FAIL: $1"; fail=$((fail+1)); }
@@ -197,13 +222,14 @@ helm() {
   for a in "$@"; do
     [[ "$a" = "-s" ]] || [[ "$a" = "--show-only" ]] && partial=1
     case "$prev" in
-      --set) case "$a" in *[Ss]ecret=*|*[Ss]ecret.name=*|*secretName=*) allowed="$allowed,${a#*=}" ;; esac ;;
+      --set) case "$a" in *[Ss]ecret=*|*[Ss]ecret.name=*|*secretName=*) allowed="$allowed,${a#*=}" ;; *) ;; esac ;;
       --set-json)
         while [[ "$a" =~ \"existingSecret\"[[:space:]]*:[[:space:]]*\{[[:space:]]*\"name\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; do
           allowed="$allowed,${BASH_REMATCH[1]}"
           a="${a#*${BASH_REMATCH[1]}}"
         done
         ;;
+      *) ;;
     esac
     prev="$a"
   done
@@ -224,6 +250,7 @@ aux_source_case() {
       MATTER_DAC_KEY:*dacKeySource.value=*) value_source="${arg#*dacKeySource.value=}" ;;
       Cameras__MediaPlane__Password:*auth.passwordSource.value=*) value_source="${arg#*auth.passwordSource.value=}" ;;
       Cameras__MediaPlane__IngestSecret:*ingest.secretSource.value=*) value_source="${arg#*ingest.secretSource.value=}" ;;
+      *) ;;
     esac
   done
   if [[ -n "$value_source" ]]; then
@@ -232,6 +259,7 @@ aux_source_case() {
       REEVE_WORKLOAD_TOKEN|MATTER_DAC_KEY) value_secret_key="$env_name" ;;
       Cameras__MediaPlane__Password) value_secret_key="password" ;;
       Cameras__MediaPlane__IngestSecret) value_secret_key="ingest-secret" ;;
+      *) ;;
     esac
   fi
   if [[ "$rc" -eq 0 ]] && grep -q "name: ${env_name}_FILE" <<<"$rendered" \
@@ -269,19 +297,21 @@ aux_source_case() {
         active && target && $1 == "name:" && $2 == wanted { print resource; exit }
       ' <<<"$rendered")"
       external_doc="$(doc "$rendered" ExternalSecret "^${extname}$")"
-      target="$(awk '/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}' <<<"$external_doc")"
+      target="$(awk "$K_AWK_TARGET_NAME" <<<"$external_doc")"
       for arg in "$@"; do
         case "$env_name:$arg" in
           REEVE_WORKLOAD_TOKEN:*workloadTokenSource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
           MATTER_DAC_KEY:*dacKeySource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
           Cameras__MediaPlane__Password:*auth.passwordSource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
           Cameras__MediaPlane__IngestSecret:*ingest.secretSource.externalSecret.remoteRef.key=*) remote_expected="${arg#*remoteRef.key=}" ;;
+          *) ;;
         esac
       done
       case "$env_name" in
         REEVE_WORKLOAD_TOKEN|MATTER_DAC_KEY) target_key_expected="$env_name" ;;
         Cameras__MediaPlane__Password) target_key_expected="password" ;;
         Cameras__MediaPlane__IngestSecret) target_key_expected="ingest-secret" ;;
+        *) ;;
       esac
       if ! grep -qF "secretName: $target" <<<"$rendered" \
         || ! grep -Fxq "    - secretKey: $target_key_expected" <<<"$external_doc" \
@@ -353,7 +383,7 @@ if want rm; then
   redis_secret_default="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
     --set redis.external.enabled=true --set redis.external.host=redis.example.com \
     --set redis.external.existingSecret=redis-credentials 2>&1)"
-  if grep -A2 'name: Redis__Password_FILE' <<<"$redis_secret_default" | grep -q '/run/reeve-secrets/redis/password' \
+  if grep -A2 "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_secret_default" | grep -q '/run/reeve-secrets/redis/password' \
     && grep -A2 'name: Redis__ConnectionString' <<<"$redis_secret_default" | grep -q 'redis.example.com:6379' \
     && grep -q 'secretName: redis-credentials' <<<"$redis_secret_default" \
     && grep -q 'key: password' <<<"$redis_secret_default" \
@@ -380,7 +410,7 @@ if want rm; then
   fi
   redis_inline="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
     --set redis.external.enabled=true --set redis.external.host=redis.example.com --set redis.external.password=secret 2>&1)"
-  if grep -q 'name: Redis__Password_FILE' <<<"$redis_inline" && ! grep -q 'name: REDIS_PASSWORD' <<<"$redis_inline"; then
+  if grep -q "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_inline" && ! grep -q 'name: REDIS_PASSWORD' <<<"$redis_inline"; then
     ok "external Redis inline password is mounted as a file, not an environment value"
   else
     bad "external Redis inline password reference follows its declaration"
@@ -390,9 +420,9 @@ if want rm; then
     --set redis.external.passwordSource.externalSecret.storeRef.name=vault \
     --set redis.external.passwordSource.externalSecret.remoteRef.key=reeve/redis 2>&1)"
   redis_es_doc="$(doc "$redis_source_external" ExternalSecret 'rel-reeve-redis-password')"
-  redis_es_target="$(awk '/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}' <<<"$redis_es_doc")"
+  redis_es_target="$(awk "$K_AWK_TARGET_NAME" <<<"$redis_es_doc")"
   if [[ -n "$redis_es_target" ]] && grep -q "secretName: $redis_es_target" <<<"$redis_source_external" \
-    && grep -q 'name: Redis__Password_FILE' <<<"$redis_source_external"; then
+    && grep -q "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_source_external"; then
     ok "Redis externalSecret source creates the exact Secret mounted by the backend"
   else
     bad "Redis externalSecret must create and mount the same target Secret"
@@ -401,7 +431,7 @@ if want rm; then
     --set metrics.bearerTokenSource.externalSecret.storeRef.name=vault \
     --set metrics.bearerTokenSource.externalSecret.remoteRef.key=reeve/metrics 2>&1)"
   metrics_es_doc="$(doc "$metrics_source_external" ExternalSecret 'rel-reeve-metrics-token')"
-  metrics_es_target="$(awk '/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}' <<<"$metrics_es_doc")"
+  metrics_es_target="$(awk "$K_AWK_TARGET_NAME" <<<"$metrics_es_doc")"
   if [[ -n "$metrics_es_target" ]] && grep -q "secretName: $metrics_es_target" <<<"$metrics_source_external" \
     && grep -q 'name: Metrics__BearerToken_FILE' <<<"$metrics_source_external"; then
     ok "metrics externalSecret target matches the backend-mounted Secret"
@@ -411,7 +441,7 @@ if want rm; then
   redis_source_file="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.enabled=false \
     --set redis.external.enabled=true --set redis.external.host=redis.example.com \
     --set redis.external.passwordSource.file=/run/csi/redis-password 2>&1)"
-  if grep -A2 'name: Redis__Password_FILE' <<<"$redis_source_file" | grep -q '/run/csi/redis-password' \
+  if grep -A2 "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_source_file" | grep -q '/run/csi/redis-password' \
     && ! grep -q 'name: redis-password' <<<"$redis_source_file"; then
     ok "Redis file source points at the externally mounted file"
   else
@@ -433,7 +463,7 @@ if want rm; then
   wait_secret="$(initc "$redis_secret_default" wait-for-redis)"
   if envis REDIS_HOST "$wait_secret" redis.example.com \
     && envis REDIS_AUTH_FILE "$wait_secret" /run/reeve-secrets/redis/password \
-    && grep -A1 -- '- name: redis-password$' <<<"$wait_secret" | grep -q 'mountPath: /run/reeve-secrets/redis' \
+    && grep -A1 -- "$K_REDIS_PASSWORD_ITEM" <<<"$wait_secret" | grep -q 'mountPath: /run/reeve-secrets/redis' \
     && file_env_mounts_ok "$redis_secret_default"; then
     ok "external Redis with a Secret password: wait-for-redis authenticates from the backend's own mounted Secret"
   else
@@ -461,18 +491,18 @@ if want rm; then
   fi
 
   echo "== (rm) the built-in Redis takes an optional password; without one it renders as before =="
-  rb_sts_off="$(doc "$redis_builtin" StatefulSet '^redis$')"
+  rb_sts_off="$(doc "$redis_builtin" StatefulSet "$K_RE_REDIS")"
   if grep -qF 'command: ["redis-server", "/etc/redis/redis.conf"]' <<<"$rb_sts_off" \
     && [[ "$(grep -cF '"/bin/sh", "-c", "redis-cli ping | grep PONG"' <<<"$rb_sts_off")" -eq 2 ]] \
     && ! grep -q 'requirepass\|name: redis-password\|REDISCLI_AUTH' <<<"$rb_sts_off" \
-    && ! grep -q 'name: Redis__Password_FILE' <<<"$redis_builtin" \
+    && ! grep -q "$K_REDIS_PASSWORD_FILE_ENV" <<<"$redis_builtin" \
     && empty "$(doc "$redis_builtin" Secret '^rel-reeve-redis$')"; then
     ok "built-in Redis without a password: no requirepass, unauthenticated probes, no Secret and no backend password file"
   else
     bad "built-in Redis without a password must render the unauthenticated server it rendered before"
   fi
   rb_pw="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.passwordSource.value=Builtin-R3dis-pw 2>&1)"
-  rb_sts="$(doc "$rb_pw" StatefulSet '^redis$')"
+  rb_sts="$(doc "$rb_pw" StatefulSet "$K_RE_REDIS")"
   rb_cm="$(doc "$rb_pw" ConfigMap 'redis-conf$')"
   rb_secret="$(doc "$rb_pw" Secret '^rel-reeve-redis$')"
   if grep -q 'exec redis-server /etc/redis/redis.conf - <<EOF' <<<"$rb_sts" \
@@ -480,8 +510,8 @@ if want rm; then
     && grep -qF 'password="$(cat /run/reeve-secrets/redis/password && printf x)"' <<<"$rb_sts" \
     && ! grep -q 'requirepass' <<<"$rb_cm" \
     && ! grep -q 'Builtin-R3dis-pw' <<<"$rb_sts$rb_cm" \
-    && grep -A1 -- '- name: redis-password$' <<<"$rb_sts" | grep -q 'mountPath: /run/reeve-secrets/redis' \
-    && grep -A2 -- '- name: redis-password$' <<<"$rb_sts" | grep -q 'secretName: rel-reeve-redis' \
+    && grep -A1 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_sts" | grep -q 'mountPath: /run/reeve-secrets/redis' \
+    && grep -A2 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_sts" | grep -q 'secretName: rel-reeve-redis' \
     && grep -q '^stringData:$' <<<"$rb_secret" && grep -qF '  password: "Builtin-R3dis-pw"' <<<"$rb_secret"; then
     ok "built-in Redis password: the server reads requirepass from its mounted Secret on stdin, never from the ConfigMap or argv"
   else
@@ -501,7 +531,7 @@ if want rm; then
   else
     bad "built-in Redis password: requirepass \"\" would run the server unauthenticated"
   fi
-  rb_sum() { awk '$1 == "checksum/redis-password:" { print $2 }' <<<"$(doc "$1" StatefulSet '^redis$')"; }
+  rb_sum() { awk '$1 == "checksum/redis-password:" { print $2 }' <<<"$(doc "$1" StatefulSet "$K_RE_REDIS")"; }
   rb_sum_a="$(rb_sum "$rb_pw")"
   rb_sum_b="$(rb_sum "$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.passwordSource.value=Builtin-R3dis-pw-2 2>&1)")"
   if [[ -n "$rb_sum_a" ]] && [[ -n "$rb_sum_b" ]] && [[ "$rb_sum_a" != "$rb_sum_b" ]] && [[ -z "$(rb_sum "$redis_builtin")" ]]; then
@@ -513,7 +543,7 @@ if want rm; then
   if envis Redis__Password_FILE "$rb_pw" /run/reeve-secrets/redis/password \
     && envis Redis__ConnectionString "$rb_pw" 'redis:6379,abortConnect=false' \
     && envis REDIS_AUTH_FILE "$rb_wait" /run/reeve-secrets/redis/password \
-    && grep -A1 -- '- name: redis-password$' <<<"$rb_wait" | grep -q 'mountPath: /run/reeve-secrets/redis' \
+    && grep -A1 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_wait" | grep -q 'mountPath: /run/reeve-secrets/redis' \
     && file_env_mounts_ok "$rb_pw"; then
     ok "built-in Redis password: the backend and wait-for-redis read it from the same file the external password uses"
   else
@@ -521,12 +551,12 @@ if want rm; then
   fi
   rb_existing="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.passwordSource.existingSecret.name=redis-creds \
     --set redis.builtin.passwordSource.existingSecret.key=auth-token 2>&1)"
-  rb_existing_sts="$(doc "$rb_existing" StatefulSet '^redis$')"
+  rb_existing_sts="$(doc "$rb_existing" StatefulSet "$K_RE_REDIS")"
   rb_existing_be="$(doc "$rb_existing" Deployment 'rel-reeve-backend$')"
-  if grep -A4 -- '- name: redis-password$' <<<"$rb_existing_sts" | grep -q 'secretName: redis-creds' \
-    && grep -A6 -- '- name: redis-password$' <<<"$rb_existing_sts" | grep -q 'key: auth-token' \
-    && grep -A4 -- '- name: redis-password$' <<<"$rb_existing_be" | grep -q 'secretName: redis-creds' \
-    && grep -A6 -- '- name: redis-password$' <<<"$rb_existing_be" | grep -q 'key: auth-token' \
+  if grep -A4 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_sts" | grep -q 'secretName: redis-creds' \
+    && grep -A6 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_sts" | grep -q 'key: auth-token' \
+    && grep -A4 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_be" | grep -q 'secretName: redis-creds' \
+    && grep -A6 -- "$K_REDIS_PASSWORD_ITEM" <<<"$rb_existing_be" | grep -q 'key: auth-token' \
     && empty "$(doc "$rb_existing" Secret '^rel-reeve-redis$')"; then
     ok "built-in Redis existingSecret: the server and the backend mount the same operator Secret and key"
   else
@@ -535,10 +565,10 @@ if want rm; then
   rb_external="$(helm template rel "$CHART" "${SETS[@]}" \
     --set redis.builtin.passwordSource.externalSecret.storeRef.name=vault \
     --set redis.builtin.passwordSource.externalSecret.remoteRef.key=reeve/redis 2>&1)"
-  rb_es_target="$(awk '/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}' <<<"$(doc "$rb_external" ExternalSecret 'rel-reeve-redis-password')")"
+  rb_es_target="$(awk "$K_AWK_TARGET_NAME" <<<"$(doc "$rb_external" ExternalSecret 'rel-reeve-redis-password')")"
   if [[ -n "$rb_es_target" ]] \
-    && grep -A2 -- '- name: redis-password$' <<<"$(doc "$rb_external" StatefulSet '^redis$')" | grep -q "secretName: $rb_es_target" \
-    && grep -q 'name: Redis__Password_FILE' <<<"$rb_external"; then
+    && grep -A2 -- "$K_REDIS_PASSWORD_ITEM" <<<"$(doc "$rb_external" StatefulSet "$K_RE_REDIS")" | grep -q "secretName: $rb_es_target" \
+    && grep -q "$K_REDIS_PASSWORD_FILE_ENV" <<<"$rb_external"; then
     ok "built-in Redis externalSecret: the ExternalSecret target is the Secret the Redis pod mounts"
   else
     bad "built-in Redis externalSecret must create the Secret the Redis pod and the backend mount"
@@ -553,7 +583,7 @@ if want rm; then
   rb_default="$(helm template rel "$CHART" "${SETS[@]}" --set redis.builtin.allowNoPassword=false 2>&1)"
   rb_default_secret="$(doc "$rb_default" Secret '^rel-reeve-redis$')"
   if grep -qE '^  password: "[A-Za-z0-9]{48}"$' <<<"$rb_default_secret" \
-    && grep -qF 'requirepass "$escaped"' <<<"$(doc "$rb_default" StatefulSet '^redis$')" \
+    && grep -qF 'requirepass "$escaped"' <<<"$(doc "$rb_default" StatefulSet "$K_RE_REDIS")" \
     && envis Redis__Password_FILE "$rb_default" /run/reeve-secrets/redis/password; then
     ok "built-in Redis default: a generated 48-character password in rel-reeve-redis, required by the server and read by the backend"
   else
@@ -671,7 +701,7 @@ if want rm; then
   fi
   source_database="$(helm template rel "$CHART" "${SETS[@]}" --set database.password.externalSecret.storeRef.name=vault --set database.password.externalSecret.remoteRef.key=reeve/db 2>&1)"
   db_ext_doc="$(doc "$source_database" ExternalSecret 'rel-reeve-database-password')"
-  db_target="$(awk '/^  target:/{t=1;next} t&&/^    name:/{print $2;exit}' <<<"$db_ext_doc")"
+  db_target="$(awk "$K_AWK_TARGET_NAME" <<<"$db_ext_doc")"
   if [[ -n "$db_target" ]] && grep -q "secretName: $db_target" <<<"$source_database" \
     && grep -q 'name: Database__Password_FILE' <<<"$source_database" && env_order_ok "$source_database" \
     && secret_refs_ok "$source_database" reeve-db-app; then
@@ -893,16 +923,16 @@ done
 echo "$WL_RBAC" | grep -q 'resources: \["jobs"\]' && ok "Role grants batch jobs (scan-per-node)" || bad "Role should grant batch jobs"
 echo "$WL_RBAC" | awk '/resources: \["jobs"\]/{getline; print}' | grep -q '"patch"' && ok "jobs rule includes patch (SSA-create needs it)" || bad "jobs rule MUST include patch (SSA apply-PATCH 403s without it)"
 echo "$WL_RBAC" | awk '/resources: \["jobs"\]/{getline; print}' | grep -Eq '"get".*"list".*"watch".*"create".*"patch".*"delete"' && ok "jobs verbs = get/list/watch/create/patch/delete" || bad "jobs verbs should be get/list/watch/create/patch/delete"
-echo "$WL_RBAC" | awk '/resources: \["pods"\]/{getline; print}' | grep -Eq '"get".*"list"' && ok "pods is get/list (read-only)" || bad "pods should be get/list"
+echo "$WL_RBAC" | awk '/resources: \["pods"\]/{getline; print}' | grep -Eq "$K_RE_GET_LIST" && ok "pods is get/list (read-only)" || bad "pods should be get/list"
 echo "$WL_RBAC" | grep -q 'resources: \["pods/log"\]' && ok "Role grants pods/log (log tailing)" || bad "Role should grant pods/log"
 echo "$WL_RBAC" | awk '/resources: \["pods\/log"\]/{getline; print}' | grep -q '"get"' && ok "pods/log is get" || bad "pods/log should be get"
-echo "$WL_RBAC" | awk '/resources: \["events"\]/{getline; print}' | grep -Eq '"get".*"list"' && ok "events is get/list (read-only)" || bad "events should be get/list"
+echo "$WL_RBAC" | awk '/resources: \["events"\]/{getline; print}' | grep -Eq "$K_RE_GET_LIST" && ok "events is get/list (read-only)" || bad "events should be get/list"
 CR_NAMES="$(echo "$WL_RBAC" | awk '/^kind: ClusterRole(Binding)?$/{k=1; next} k&&/^  name:/{print $2; k=0}')"
 echo "$CR_NAMES" | grep -qE -- '-workloads$' && bad "probe -workloads ClusterRole must NOT render without clusterRole.enabled" || ok "no opt-in probe -workloads ClusterRole without clusterRole.enabled"
 echo "$WL_RBAC" | awk '/^kind: ClusterRole$/{k=1;next} /^kind: /{k=0} k&&/^  name: .*-workloads-nodes$/{print "CR"; exit}' | grep -q "CR" && ok "always-on -workloads-nodes ClusterRole renders" || bad "always-on -workloads-nodes ClusterRole should render even without clusterRole.enabled"
 echo "$WL_RBAC" | awk '/^kind: ClusterRoleBinding$/{k=1;next} /^kind: /{k=0} k&&/^  name: .*-workloads-nodes$/{print "CRB"; exit}' | grep -q "CRB" && ok "always-on -workloads-nodes ClusterRoleBinding renders" || bad "always-on -workloads-nodes ClusterRoleBinding should render even without clusterRole.enabled"
 echo "$WL_RBAC" | grep -q 'resources: \["nodes"\]' && ok "always-on ClusterRole grants nodes (default install can list nodes)" || bad "always-on ClusterRole should grant nodes"
-echo "$WL_RBAC" | awk '/resources: \["nodes"\]/{getline; print}' | grep -Eq '"get".*"list"' && ok "nodes is get/list (read-only) on default install" || bad "nodes should be get/list"
+echo "$WL_RBAC" | awk '/resources: \["nodes"\]/{getline; print}' | grep -Eq "$K_RE_GET_LIST" && ok "nodes is get/list (read-only) on default install" || bad "nodes should be get/list"
 echo "$WL_RBAC" | awk '/^kind: ClusterRoleBinding$/{b=1} b&&/namespace:/{print; exit}' | grep -q "namespace: reeve-rel" && ok "nodes ClusterRoleBinding subject SA lives in the release namespace" || bad "nodes ClusterRoleBinding subject SA should be in the release namespace"
 echo "$WL_RBAC" | awk '/^kind: Role$/{r=1} r&&/namespace:/{print; exit}' | grep -q "namespace: reeve-rel" && ok "Role namespace defaults to release namespace" || bad "Role should default to release namespace"
 NP_ON="$(tmpl networkpolicy.yaml --set networkPolicy.enabled=true "${WLSET[@]}")"
@@ -928,9 +958,9 @@ echo "$WL_DN" | grep -q 'resources: \["persistentvolumes"\]' && ok "ClusterRole 
 echo "$WL_DN" | awk '/resources: \["persistentvolumes"\]/{getline; print}' | grep -q '"get"' && ok "persistentvolumes is get (read-only)" || bad "persistentvolumes should be get"
 echo "$WL_DN" | grep -q 'resources: \["namespaces"\]' && ok "ClusterRole still grants namespaces get" || bad "ClusterRole should still grant namespaces get"
 echo "$WL_DN" | grep -q 'resources: \["nodes"\]' && ok "ClusterRole grants nodes" || bad "ClusterRole should grant nodes"
-echo "$WL_DN" | awk '/resources: \["nodes"\]/{getline; print}' | grep -Eq '"get".*"list"' && ok "nodes is get/list (read-only)" || bad "nodes should be get/list"
+echo "$WL_DN" | awk '/resources: \["nodes"\]/{getline; print}' | grep -Eq "$K_RE_GET_LIST" && ok "nodes is get/list (read-only)" || bad "nodes should be get/list"
 echo "$WL_DN" | grep -q 'resources: \["storageclasses"\]' && ok "ClusterRole grants storageclasses" || bad "ClusterRole should grant storageclasses"
-echo "$WL_DN" | awk '/resources: \["storageclasses"\]/{getline; print}' | grep -Eq '"get".*"list"' && ok "storageclasses is get/list (read-only)" || bad "storageclasses should be get/list"
+echo "$WL_DN" | awk '/resources: \["storageclasses"\]/{getline; print}' | grep -Eq "$K_RE_GET_LIST" && ok "storageclasses is get/list (read-only)" || bad "storageclasses should be get/list"
 echo "$WL_DN" | awk '/resources: \["namespaces"\]/{getline; print}' | grep -q '^ *verbs: \["get"\]$' && ok "namespaces is get-only" || bad "namespaces should be get-only"
 echo "$WL_DN" | awk '/^kind: ClusterRole$/{c=1} /^kind: ClusterRoleBinding$/{c=0} c' | grep -Eq '"create"|"patch"|"update"|"delete"|"watch"' && bad "ClusterRole must be strictly read-only" || ok "ClusterRole is strictly read-only (get/list only)"
 
@@ -1022,39 +1052,39 @@ fi
 if helm template "$CHART" "${SETS[@]}" --set assetlinks.releaseFingerprint=deadbeef >/dev/null 2>"$TMP"/al-malformed.txt; then
   bad "(s-3) malformed fingerprint 'deadbeef' should FAIL the render"
 else
-  grep -q "MOBILE/ASSETLINKS" "$TMP"/al-malformed.txt && grep -qi "malformed" "$TMP"/al-malformed.txt && ok "(s-3) malformed fingerprint refused with the correct reason" || bad "(s-3) render failed but without the expected malformed-fingerprint message"
+  grep -q "$K_MOBILE_ASSETLINKS" "$TMP"/al-malformed.txt && grep -qi "malformed" "$TMP"/al-malformed.txt && ok "(s-3) malformed fingerprint refused with the correct reason" || bad "(s-3) render failed but without the expected malformed-fingerprint message"
 fi
 
 APKSIGNER_FORM="4ac9ad19281eb8e9902d9c9030d692916efa8f4772890fef07260f8f5a6f77aefc9f"
 if helm template "$CHART" "${SETS[@]}" --set assetlinks.releaseFingerprint="$APKSIGNER_FORM" >/dev/null 2>"$TMP"/al-apksigner.txt; then
   bad "(s-4) apksigner-form (lowercase, unseparated) fingerprint should FAIL the render"
 else
-  grep -q "MOBILE/ASSETLINKS" "$TMP"/al-apksigner.txt && ok "(s-4) apksigner-form fingerprint refused (must be colon-separated UPPERCASE hex)" || bad "(s-4) render failed but without the MOBILE/ASSETLINKS message"
+  grep -q "$K_MOBILE_ASSETLINKS" "$TMP"/al-apksigner.txt && ok "(s-4) apksigner-form fingerprint refused (must be colon-separated UPPERCASE hex)" || bad "(s-4) render failed but without the MOBILE/ASSETLINKS message"
 fi
 
 EXTRA_FP="AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
 if helm template "$CHART" "${SETS[@]}" --set "assetlinks.extraFingerprints={$EXTRA_FP}" >/dev/null 2>"$TMP"/al-unack.txt; then
   bad "(s-5) unacknowledged extraFingerprints should FAIL the render"
 else
-  grep -q "MOBILE/ASSETLINKS" "$TMP"/al-unack.txt && grep -qi "acknowledgeExtraSigningKeys" "$TMP"/al-unack.txt && ok "(s-5) unacknowledged extraFingerprints refused with the acknowledgement message" || bad "(s-5) render failed but without the acknowledgement message"
+  grep -q "$K_MOBILE_ASSETLINKS" "$TMP"/al-unack.txt && grep -qi "acknowledgeExtraSigningKeys" "$TMP"/al-unack.txt && ok "(s-5) unacknowledged extraFingerprints refused with the acknowledgement message" || bad "(s-5) render failed but without the acknowledgement message"
 fi
 
 if helm template "$CHART" "${SETS[@]}" --set ingress.enabled=true --set "ingress.hosts[0].host=reeve.example.com" --set "assetlinks.extraFingerprints={$EXTRA_FP}" --set assetlinks.acknowledgeExtraSigningKeys=true >/dev/null 2>"$TMP"/al-notls.txt; then
   bad "(s-6) extraFingerprints + empty ingress.tls should FAIL the render"
 else
-  grep -q "MOBILE/ASSETLINKS" "$TMP"/al-notls.txt && grep -qi "ingress.tls is empty" "$TMP"/al-notls.txt && ok "(s-6) empty ingress.tls refused (Android's verifier rejects plaintext/self-signed)" || bad "(s-6) render failed but without the ingress.tls message"
+  grep -q "$K_MOBILE_ASSETLINKS" "$TMP"/al-notls.txt && grep -qi "ingress.tls is empty" "$TMP"/al-notls.txt && ok "(s-6) empty ingress.tls refused (Android's verifier rejects plaintext/self-signed)" || bad "(s-6) render failed but without the ingress.tls message"
 fi
 
 if helm template "$CHART" "${SETS[@]}" --set ingress.enabled=true --set "assetlinks.extraFingerprints={$EXTRA_FP}" --set assetlinks.acknowledgeExtraSigningKeys=true --set "ingress.tls[0].secretName=t" --set "ingress.tls[0].hosts[0]=reeve.local" >/dev/null 2>"$TMP"/al-local.txt; then
   bad "(s-7) ingress host reeve.local (default) + extraFingerprints should FAIL the render"
 else
-  grep -q "MOBILE/ASSETLINKS" "$TMP"/al-local.txt && grep -qi "not a publicly resolvable domain" "$TMP"/al-local.txt && ok "(s-7) .local ingress host refused when a signing key is trusted" || bad "(s-7) render failed but without the not-publicly-resolvable message"
+  grep -q "$K_MOBILE_ASSETLINKS" "$TMP"/al-local.txt && grep -qi "not a publicly resolvable domain" "$TMP"/al-local.txt && ok "(s-7) .local ingress host refused when a signing key is trusted" || bad "(s-7) render failed but without the not-publicly-resolvable message"
 fi
 
 if helm template "$CHART" "${SETS[@]}" --set ingress.enabled=true --set 'ingress.annotations.nginx\.ingress\.kubernetes\.io/rewrite-target=/' >/dev/null 2>"$TMP"/al-rewrite.txt; then
   bad "(s-8) rewrite-target annotation should FAIL the render even with no extraFingerprints set"
 else
-  grep -q "MOBILE/ASSETLINKS" "$TMP"/al-rewrite.txt && grep -qi "rewrite" "$TMP"/al-rewrite.txt && ok "(s-8) rewrite-target annotation refused with NO fingerprints set (the critical unconditional-guard fix)" || bad "(s-8) render failed but without the rewrite-target message"
+  grep -q "$K_MOBILE_ASSETLINKS" "$TMP"/al-rewrite.txt && grep -qi "rewrite" "$TMP"/al-rewrite.txt && ok "(s-8) rewrite-target annotation refused with NO fingerprints set (the critical unconditional-guard fix)" || bad "(s-8) render failed but without the rewrite-target message"
 fi
 
 OK_SET=("${SETS[@]}" --set ingress.enabled=true --set "ingress.hosts[0].host=reeve.example.com" --set "assetlinks.extraFingerprints={$EXTRA_FP}" --set assetlinks.acknowledgeExtraSigningKeys=true --set "ingress.tls[0].secretName=t" --set "ingress.tls[0].hosts[0]=reeve.example.com")
@@ -1399,8 +1429,8 @@ printf '%s\n' "$rung_on" | grep -q "^Error:" \
   && bad "(y-0) the chart does not render with the plane enabled" \
   || ok "(y-0) the chart renders with the plane enabled"
 
-rung_cfg="$(doc "$rung_on" ConfigMap '-media-plane-config$')"
-rung_pod="$(doc "$rung_on" Deployment '-media-plane$')"
+rung_cfg="$(doc "$rung_on" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")"
+rung_pod="$(doc "$rung_on" Deployment "$K_RE_MEDIA_PLANE")"
 
 printf '%s\n' "$rung_cfg" | grep -qE '^ *rtsp: yes' \
   && ok "(y-1) the plane serves RTSP while the remux is enabled" \
@@ -1430,7 +1460,7 @@ printf '%s\n' "$rung_pod" | grep -A 2 'mountPath: /config' | grep -q 'readOnly: 
   && bad "(y-6b) the remux config is mounted read-only — go2rtc cannot persist the stream it just took" \
   || ok "(y-6b) and it is not mounted read-only"
 
-rung_remux_cfg="$(doc "$rung_on" ConfigMap '-media-remux-config$')"
+rung_remux_cfg="$(doc "$rung_on" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")"
 empty "$rung_remux_cfg" \
   && bad "(y-7) no remux seed config is rendered — (y-8) below would pass on an empty string" \
   || ok "(y-7) a remux seed config is rendered"
@@ -1484,19 +1514,19 @@ printf '%s\n' "$rung_on" | grep -A 1 'Cameras__MediaPlane__RtspAddress' | grep -
 
 rung_off="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
   --set cameras.mediaPlane.remux.enabled=false 2>&1)"
-printf '%s\n' "$(doc "$rung_off" ConfigMap '-media-plane-config$')" | grep -qE '^ *rtsp: no' \
+printf '%s\n' "$(doc "$rung_off" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")" | grep -qE '^ *rtsp: no' \
   && ok "(y-13) with the remux off the plane is WebRTC-only again" \
   || bad "(y-13) RTSP is served with nothing to read it"
-printf '%s\n' "$(doc "$rung_off" Deployment '-media-plane$')" | grep -q 'name: go2rtc' \
+printf '%s\n' "$(doc "$rung_off" Deployment "$K_RE_MEDIA_PLANE")" | grep -q 'name: go2rtc' \
   && bad "(y-14) the remux container is there while disabled" \
   || ok "(y-14) and carries no remux container"
-printf '%s\n' "$(doc "$rung_off" ConfigMap '-media-plane-config$')" | grep -q 'user: any' \
+printf '%s\n' "$(doc "$rung_off" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")" | grep -q 'user: any' \
   && bad "(y-14b) an anonymous reader is left behind with nothing to read" \
   || ok "(y-14b) and no anonymous reader"
 
 rung_np="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
   --set networkPolicy.enabled=true -s templates/networkpolicy.yaml 2>&1)"
-printf '%s\n' "$(doc "$rung_np" NetworkPolicy '-media-plane$')" | grep -qE "port: ${rung_api}\b" \
+printf '%s\n' "$(doc "$rung_np" NetworkPolicy "$K_RE_MEDIA_PLANE")" | grep -qE "port: ${rung_api}\b" \
   && ok "(y-15) the plane's policy admits the backend on the remux API port" \
   || bad "(y-15) the remux API is denied to the backend under a policy"
 empty "$(doc "$rung_np" NetworkPolicy '-media-remux$')" \
@@ -1514,7 +1544,7 @@ PLUG_ON=("${PLANE_ON[@]}" --set cameras.mediaPlane.remux.gpu.enabled=true
   --set cameras.mediaPlane.remux.resources.limits.memory=512Mi
   --set 'cameras.mediaPlane.remux.resources.limits.gpu\.intel\.com/i915=1')
 plug_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLUG_ON[@]}" 2>&1)"
-plug_pod="$(doc "$plug_on" Deployment '-media-plane$')"
+plug_pod="$(doc "$plug_on" Deployment "$K_RE_MEDIA_PLANE")"
 empty "$plug_pod" \
   && bad "(z-0) no media-plane Deployment rendered: $(printf '%s' "$plug_on" | head -2)" \
   || ok "(z-0) the plane renders with a card asked for as a resource"
@@ -1529,10 +1559,10 @@ printf '%s\n' "$plug_pod" | grep -q 'supplementalGroups\|gpu-render\|privileged:
   && bad "(z-3) a resource-passed card still drags in a mount, a group or a privilege" \
   || ok "(z-3) and carries no mount, no group and no privilege"
 
-printf '%s\n' "$plug_on" | grep -A 1 'Cameras__MediaPlane__EncoderHardware' | grep -q 'vaapi' \
+printf '%s\n' "$plug_on" | grep -A 1 "$K_ENCODER_HARDWARE_KEY" | grep -q 'vaapi' \
   && ok "(z-4) the backend is told which encoder to ask for" \
   || bad "(z-4) a card is bound and the backend is never told — it would only ever ask for software"
-printf '%s\n' "$(doc "$plug_on" ConfigMap '-media-remux-config$')" | grep -q 'init_hw_device' \
+printf '%s\n' "$(doc "$plug_on" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")" | grep -q 'init_hw_device' \
   && ok "(z-5) and the seed names the device to it" \
   || bad "(z-5) nothing names a device to the encoder — go2rtc's own template carries no reference"
 
@@ -1543,10 +1573,10 @@ cuda_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
   --set cameras.mediaPlane.remux.resources.limits.cpu=1000m \
   --set cameras.mediaPlane.remux.resources.limits.memory=512Mi \
   --set 'cameras.mediaPlane.remux.resources.limits.nvidia\.com/gpu=1' 2>&1)"
-printf '%s\n' "$cuda_on" | grep -A 1 'Cameras__MediaPlane__EncoderHardware' | grep -q 'cuda' \
+printf '%s\n' "$cuda_on" | grep -A 1 "$K_ENCODER_HARDWARE_KEY" | grep -q 'cuda' \
   && ok "(z-6) a non-vaapi encoder reaches the backend by name" \
   || bad "(z-6) the encoder name is not passed through — the chart is wired to one vendor"
-cuda_cfg="$(doc "$cuda_on" ConfigMap '-media-remux-config$')"
+cuda_cfg="$(doc "$cuda_on" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")"
 printf '%s\n' "$cuda_cfg" | grep -q 'h264_nvenc' \
   && ok "(z-7) and its own ffmpeg entry is seeded" \
   || bad "(z-7) the operator's ffmpeg entry never reached the seed"
@@ -1559,7 +1589,7 @@ HP_ON=("${PLANE_ON[@]}" --set cameras.mediaPlane.remux.gpu.enabled=true
   --set cameras.mediaPlane.remux.gpu.hostPath.privileged=true
   --set cameras.mediaPlane.remux.gpu.hostPath.renderGroupId=991)
 hp_on="$(helm template rel "$CHART" "${SETS[@]}" "${HP_ON[@]}" 2>&1)"
-hp_pod="$(doc "$hp_on" Deployment '-media-plane$')"
+hp_pod="$(doc "$hp_on" Deployment "$K_RE_MEDIA_PLANE")"
 empty "$hp_pod" \
   && bad "(z-9) no media-plane Deployment rendered with a mounted device: $(printf '%s' "$hp_on" | head -2)" \
   || ok "(z-9) the plane renders with the device bind-mounted"
@@ -1606,7 +1636,7 @@ refuses "(z-19) an encoder the chart cannot seed for, with no entry of its own, 
   --set cameras.mediaPlane.remux.gpu.hostPath.renderGroupId=991
 
 gpu_off="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" 2>&1)"
-gpu_off_pod="$(doc "$gpu_off" Deployment '-media-plane$')"
+gpu_off_pod="$(doc "$gpu_off" Deployment "$K_RE_MEDIA_PLANE")"
 printf '%s\n' "$gpu_off_pod" | grep -q 'supplementalGroups\|gpu-render\|/dev/dri\|privileged: true' \
   && bad "(z-21) hardware encoding is off and the pod still carries a device, a group or a privilege" \
   || ok "(z-21) with it off the pod carries none of it"
@@ -1616,8 +1646,8 @@ if want t2; then
 echo
 echo "== (t2) the remux can transcode at all: its own RTSP leg, on loopback and nowhere else =="
 t2_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" 2>&1)"
-t2_cfg="$(doc "$t2_on" ConfigMap '-media-remux-config$')"
-t2_pod="$(doc "$t2_on" Deployment '-media-plane$')"
+t2_cfg="$(doc "$t2_on" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")"
+t2_pod="$(doc "$t2_on" Deployment "$K_RE_MEDIA_PLANE")"
 
 printf '%s\n' "$t2_cfg" | grep -A 1 '^ *rtsp:' | grep -q 'listen: ""' \
   && bad "(t2-1) the remux has no RTSP leg — every transcoding source is refused, software included" \
@@ -1627,7 +1657,7 @@ case "$t2_listen" in
   127.0.0.1:*) ok "(t2-2) bound to loopback only ($t2_listen), reachable from inside this pod and nowhere else" ;;
   *) bad "(t2-2) the remux RTSP leg listens on '$t2_listen' — anything but loopback is a second way into every stream" ;;
 esac
-t2_plane_rtsp="$(printf '%s\n' "$(doc "$t2_on" ConfigMap '-media-plane-config$')" | grep 'rtspAddress:' | sed -E 's/.*:([0-9]+) *$/\1/')"
+t2_plane_rtsp="$(printf '%s\n' "$(doc "$t2_on" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")" | grep 'rtspAddress:' | sed -E 's/.*:([0-9]+) *$/\1/')"
 t2_remux_rtsp="${t2_listen##*:}"
 [[ -n "$t2_remux_rtsp" ]] && [[ "$t2_remux_rtsp" != "$t2_plane_rtsp" ]] \
   && ok "(t2-3) on a different port from the plane's own ($t2_remux_rtsp vs $t2_plane_rtsp)" \
@@ -1644,17 +1674,17 @@ t2_gpu="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
   --set cameras.mediaPlane.remux.resources.limits.cpu=1000m \
   --set cameras.mediaPlane.remux.resources.limits.memory=512Mi \
   --set 'cameras.mediaPlane.remux.resources.limits.gpu\.intel\.com/i915=1' 2>&1)"
-printf '%s\n' "$(doc "$t2_gpu" ConfigMap '-media-remux-config$')" | grep -q 'init_hw_device' \
+printf '%s\n' "$(doc "$t2_gpu" ConfigMap "$K_RE_MEDIA_REMUX_CONFIG")" | grep -q 'init_hw_device' \
   && ok "(t2-6) with a card bound, the remux is told which device to encode on" \
   || bad "(t2-6) a card is bound but no ffmpeg entry names it — go2rtc inserts hwupload with no device and ffmpeg refuses"
 printf '%s\n' "$t2_cfg" | grep -q 'init_hw_device' \
   && bad "(t2-7) an encoder device is named with no card bound" \
   || ok "(t2-7) and nothing names a device when no card is bound"
 
-printf '%s\n' "$t2_gpu" | grep -A 1 'Cameras__MediaPlane__EncoderHardware' | grep -q 'vaapi' \
+printf '%s\n' "$t2_gpu" | grep -A 1 "$K_ENCODER_HARDWARE_KEY" | grep -q 'vaapi' \
   && ok "(t2-8) and the backend is told a card is there, so it can ask for it" \
   || bad "(t2-8) a card is bound but the backend is never told — it would only ever ask for software"
-printf '%s\n' "$t2_on" | grep -q 'Cameras__MediaPlane__EncoderHardware' \
+printf '%s\n' "$t2_on" | grep -q "$K_ENCODER_HARDWARE_KEY" \
   && bad "(t2-9) the backend is told of a card with none bound — every re-encode would dial a dark tile" \
   || ok "(t2-9) and never told of one that is not there"
 t2_norem="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
@@ -1663,7 +1693,7 @@ t2_norem="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
   --set cameras.mediaPlane.remux.resources.limits.cpu=1000m \
   --set cameras.mediaPlane.remux.resources.limits.memory=512Mi \
   --set 'cameras.mediaPlane.remux.resources.limits.gpu\.intel\.com/i915=1' 2>&1)"
-printf '%s\n' "$t2_norem" | grep -q 'Cameras__MediaPlane__EncoderHardware' \
+printf '%s\n' "$t2_norem" | grep -q "$K_ENCODER_HARDWARE_KEY" \
   && bad "(t2-10) a card alone renders the variable with no remux deployed — the guards have drifted apart" \
   || ok "(t2-10) and a card without a remux renders nothing at all"
 fi
@@ -1672,10 +1702,10 @@ if want obs; then
 echo
 echo "== (obs) observation replication: the knobs, their defaults, and Redis maxmemory in bytes =="
 obsenv() {
-  awk -v n="Workloads__ObservationReplication__$2" '
+  awk -v n="Workloads__ObservationReplication__$2" -v absent="$K_ABSENT" '
     $1 == "-" && $2 == "name:" { hit = ($3 == n); next }
     hit && $1 == "value:" { v = $2; gsub(/"/, "", v); print v; found = 1; exit }
-    END { if (!found) print "<absent>" }
+    END { if (!found) print absent }
   ' <<<"$1"
 }
 obsis() {
@@ -1686,23 +1716,23 @@ obsrender() { tmpl backend-deployment.yaml "$@"; }
 
 o_def="$(obsrender --set redis.builtin.enabled=false --set redis.external.enabled=true \
   --set redis.external.host=redis.example.com)"
-obsis "(obs-1) defaults, the backend decides" "$o_def" Enabled "<absent>"
-obsis "(obs-1) defaults" "$o_def" PerStreamBudgetBytes 8388608
-obsis "(obs-1) defaults" "$o_def" TotalBudgetPercentOfMaxmemory 20
-obsis "(obs-1) defaults" "$o_def" HandoverGraceMilliseconds 5000
-obsis "(obs-1) defaults" "$o_def" PollIntervalMilliseconds 250
-obsis "(obs-1) defaults" "$o_def" IdlePollIntervalMilliseconds 5000
-obsis "(obs-1) defaults, the backend chooses the reader mode" "$o_def" ReaderMode "<absent>"
-obsis "(obs-1) defaults" "$o_def" CheckpointIntervalSeconds 60
-obsis "(obs-1) defaults" "$o_def" DormantAfterHours 24
-obsis "(obs-1) defaults, a null total is not rendered" "$o_def" TotalBudgetBytes "<absent>"
-obsis "(obs-1) defaults, external Redis maxmemory unknown" "$o_def" RedisMaxmemoryBytes "<absent>"
+obsis "(obs-1) defaults, the backend decides" "$o_def" Enabled "$K_ABSENT"
+obsis "$K_OBS1_DEFAULTS" "$o_def" PerStreamBudgetBytes 8388608
+obsis "$K_OBS1_DEFAULTS" "$o_def" TotalBudgetPercentOfMaxmemory 20
+obsis "$K_OBS1_DEFAULTS" "$o_def" HandoverGraceMilliseconds 5000
+obsis "$K_OBS1_DEFAULTS" "$o_def" PollIntervalMilliseconds 250
+obsis "$K_OBS1_DEFAULTS" "$o_def" IdlePollIntervalMilliseconds 5000
+obsis "(obs-1) defaults, the backend chooses the reader mode" "$o_def" ReaderMode "$K_ABSENT"
+obsis "$K_OBS1_DEFAULTS" "$o_def" CheckpointIntervalSeconds 60
+obsis "$K_OBS1_DEFAULTS" "$o_def" DormantAfterHours 24
+obsis "(obs-1) defaults, a null total is not rendered" "$o_def" TotalBudgetBytes "$K_ABSENT"
+obsis "(obs-1) defaults, external Redis maxmemory unknown" "$o_def" RedisMaxmemoryBytes "$K_ABSENT"
 printf '%s\n' "$o_def" | grep -A1 'Workloads__ObservationReplication__' | grep -Eq 'value: ("")?$|value: "?(null|<nil>)"?$' \
   && bad "(obs-1) an unset knob rendered as an empty or null value" \
   || ok "(obs-1) no knob renders as an empty or null value"
 
 o_one="$(obsrender)"
-obsis "(obs-10) default one-replica enablement remains absent" "$o_one" Enabled "<absent>"
+obsis "(obs-10) default one-replica enablement remains absent" "$o_one" Enabled "$K_ABSENT"
 envis Coordination__Clustered "$o_one" false \
   && ok "(obs-10) one replica resolves replication off by default" \
   || bad "(obs-10) single replica should disable coordination"
@@ -1744,24 +1774,24 @@ o_ovr="$(obsrender --set workloads.observationReplication.perStreamBudgetBytes=1
   --set workloads.observationReplication.dormantAfterHours=72 \
   --set workloads.observationReplication.readerMode=Adaptive \
   --set workloads.observationReplication.idlePollIntervalMilliseconds=8000)"
-obsis "(obs-3) override" "$o_ovr" PerStreamBudgetBytes 16777216
-obsis "(obs-3) override" "$o_ovr" TotalBudgetBytes 134217728
-obsis "(obs-3) override" "$o_ovr" TotalBudgetPercentOfMaxmemory 35
-obsis "(obs-3) override" "$o_ovr" HandoverGraceMilliseconds 8000
-obsis "(obs-3) override" "$o_ovr" PollIntervalMilliseconds 500
-obsis "(obs-3) override" "$o_ovr" CheckpointIntervalSeconds 120
-obsis "(obs-3) override" "$o_ovr" DormantAfterHours 72
-obsis "(obs-3) override" "$o_ovr" ReaderMode Adaptive
-obsis "(obs-3) override" "$o_ovr" IdlePollIntervalMilliseconds 8000
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" PerStreamBudgetBytes 16777216
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" TotalBudgetBytes 134217728
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" TotalBudgetPercentOfMaxmemory 35
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" HandoverGraceMilliseconds 8000
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" PollIntervalMilliseconds 500
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" CheckpointIntervalSeconds 120
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" DormantAfterHours 72
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" ReaderMode Adaptive
+obsis "$K_OBS3_OVERRIDE" "$o_ovr" IdlePollIntervalMilliseconds 8000
 o_null="$(obsrender --set workloads.observationReplication.perStreamBudgetBytes=null)"
-obsis "(obs-3) a knob set to null is left to the backend default" "$o_null" PerStreamBudgetBytes "<absent>"
+obsis "(obs-3) a knob set to null is left to the backend default" "$o_null" PerStreamBudgetBytes "$K_ABSENT"
 
 EXT=(--set workloads.observationReplication.enabled=true \
   --set redis.builtin.enabled=false \
   --set redis.external.enabled=true --set redis.external.host=redis.example.com)
 o_ext="$(obsrender "${EXT[@]}")"
 obsis "(obs-4) external Redis" "$o_ext" Enabled true
-obsis "(obs-4) external Redis, maxmemory unknown" "$o_ext" RedisMaxmemoryBytes "<absent>"
+obsis "(obs-4) external Redis, maxmemory unknown" "$o_ext" RedisMaxmemoryBytes "$K_ABSENT"
 o_ext_mm="$(obsrender "${EXT[@]}" --set workloads.observationReplication.redisMaxmemoryBytes=4294967296)"
 obsis "(obs-4) external Redis, maxmemory stated" "$o_ext_mm" RedisMaxmemoryBytes 4294967296
 o_bi_mm="$(obsrender --set redis.builtin.enabled=true --set redis.builtin.maxmemory=1gb --set workloads.observationReplication.redisMaxmemoryBytes=1000)"
@@ -1779,9 +1809,9 @@ printf '%s\n' "$(tmpl redis-builtin.yaml --set redis.builtin.enabled=true --set 
   && ok "(obs-5) the built-in Redis is given the same value the backend is told of" \
   || bad "(obs-5) redis.conf no longer carries redis.builtin.maxmemory as given"
 
-refuses "(obs-6) a maxmemory Redis would reject is refused" "redis.builtin.maxmemory" \
+refuses "(obs-6) a maxmemory Redis would reject is refused" "$K_REDIS_MAXMEMORY_KEY" \
   "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=1.5gb
-refuses "(obs-6) an unknown maxmemory unit is refused" "redis.builtin.maxmemory" \
+refuses "(obs-6) an unknown maxmemory unit is refused" "$K_REDIS_MAXMEMORY_KEY" \
   "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=12x
 refuses "(obs-6) a knob that is not a whole number is refused" "pollIntervalMilliseconds" \
   "${SETS[@]}" --set-string workloads.observationReplication.pollIntervalMilliseconds=fast
@@ -1815,16 +1845,16 @@ for case in perStreamBudgetBytes:1024 totalBudgetPercentOfMaxmemory:100 handover
   obsis "(obs-8) $knob at the edge of its range renders" \
     "$(obsrender --set "workloads.observationReplication.$knob=$value")" "$key" "$value"
 done
-refuses "(obs-8) a built-in maxmemory above what the backend accepts is refused" "redis.builtin.maxmemory" \
+refuses "(obs-8) a built-in maxmemory above what the backend accepts is refused" "$K_REDIS_MAXMEMORY_KEY" \
   "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=1025gb
 
 for v in 99999999999999999999 18446744073709551616; do
   refuses "(obs-9) a redisMaxmemoryBytes of $v, too large for 64 bits, is refused" "redisMaxmemoryBytes" \
     "${SETS[@]}" --set-string "workloads.observationReplication.redisMaxmemoryBytes=$v"
-  refuses "(obs-9) a built-in maxmemory of $v, too large for 64 bits, is refused" "redis.builtin.maxmemory" \
+  refuses "(obs-9) a built-in maxmemory of $v, too large for 64 bits, is refused" "$K_REDIS_MAXMEMORY_KEY" \
     "${SETS[@]}" --set redis.builtin.enabled=true --set-string "redis.builtin.maxmemory=$v"
 done
-refuses "(obs-9) a built-in maxmemory whose bytes overflow 64 bits is refused" "redis.builtin.maxmemory" \
+refuses "(obs-9) a built-in maxmemory whose bytes overflow 64 bits is refused" "$K_REDIS_MAXMEMORY_KEY" \
   "${SETS[@]}" --set redis.builtin.enabled=true --set-string redis.builtin.maxmemory=9000000000gb
 
 refuses "(obs-11) an unknown reader mode is refused" "readerMode" \
@@ -1993,7 +2023,7 @@ gwcase() {
   if ! out="$(helm template rel "$CHART" "${SETS[@]}" "$@" 2>&1)"; then
     bad "$label: the render failed, so it proves nothing"; return
   fi
-  wl="$(doc "$out" "$kind" '-backend$')"
+  wl="$(doc "$out" "$kind" "$K_RE_BACKEND")"
   vals="$(gwenv "$wl")"
   if [[ -z "$wl" ]]; then bad "$label: no backend $kind rendered"; return; fi
   if [[ "$(printf '%s\n' "$vals" | grep -c .)" -ne 1 ]]; then
@@ -2013,11 +2043,11 @@ gwcase "(gw-2) fullnameOverride, a release not named reeve" Deployment --set ful
 gwcase "(gw-3) nameOverride" Deployment --set nameOverride=home
 gwcase "(gw-4) perReplica StatefulSet" StatefulSet --set fullnameOverride=custom \
   --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica --set replicaCount=2
-ca_inline="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-string 'tls.trustedCaCertificates=-----BEGIN CERTIFICATE-----\\nYWJj\\n-----END CERTIFICATE-----' 2>&1)" Deployment '-backend$')"
+ca_inline="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-string 'tls.trustedCaCertificates=-----BEGIN CERTIFICATE-----\\nYWJj\\n-----END CERTIFICATE-----' 2>&1)" Deployment "$K_RE_BACKEND")"
 grep -A1 'name: Tls__TrustedCaCertificates' <<<"$ca_inline" | grep -Fq 'value: "-----BEGIN CERTIFICATE-----\\nYWJj\\n-----END CERTIFICATE-----"' \
   && ok "(gw-6) inline trusted CA is quoted and remains a single-line escaped PEM" \
   || bad "(gw-6) inline trusted CA was not emitted as a quoted single-line value"
-ca_configmap="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set tls.trustedCaCertificatesFrom.configMap=trusted-roots --set tls.trustedCaCertificatesFrom.key=bundle 2>&1)" Deployment '-backend$')"
+ca_configmap="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set tls.trustedCaCertificatesFrom.configMap=trusted-roots --set tls.trustedCaCertificatesFrom.key=bundle 2>&1)" Deployment "$K_RE_BACKEND")"
 grep -A4 'name: Tls__TrustedCaCertificates' <<<"$ca_configmap" | grep -q 'name: "trusted-roots"' \
   && grep -A4 'name: Tls__TrustedCaCertificates' <<<"$ca_configmap" | grep -q 'key: "bundle"' \
   && ok "(gw-7) ConfigMap trusted CA uses valueFrom" \
@@ -2027,7 +2057,7 @@ grep -Fq 'set either tls.trustedCaCertificates or tls.trustedCaCertificatesFrom,
   && ok "(gw-9) the inline and ConfigMap trusted CA forms are mutually exclusive" \
   || bad "(gw-9) setting both trusted CA forms should fail the render"
 gw_extra="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set 'backend.extraEnv[0].name=Workloads__GatewayEndpoint__BackendServiceName' \
-  --set 'backend.extraEnv[0].value=proxy' 2>&1)" Deployment '-backend$')"
+  --set 'backend.extraEnv[0].value=proxy' 2>&1)" Deployment "$K_RE_BACKEND")"
 [[ "$(gwenv "$gw_extra" | tail -n1)" = "proxy" ]] \
   && ok "(gw-5) backend.extraEnv still overrides the derived Service name" \
   || bad "(gw-5) backend.extraEnv should win over the chart's Service name, got [$(gwenv "$gw_extra" | tr '\n' ' ')]"
@@ -2037,10 +2067,10 @@ if want fh; then
 echo
 echo "== (fh) forwarded headers: trusted by default behind the ingress, and the operator's networks override it =="
 fhenv() {
-  awk -v n="ForwardedHeaders__$2" '
+  awk -v n="ForwardedHeaders__$2" -v absent="$K_ABSENT" '
     $1 == "-" && $2 == "name:" { hit = ($3 == n); next }
     hit && $1 == "value:" { v = $2; gsub(/"/, "", v); last = v; found = 1; hit = 0 }
-    END { print (found ? last : "<absent>") }
+    END { print (found ? last : absent) }
   ' <<<"$1"
 }
 fhis() {
@@ -2049,7 +2079,7 @@ fhis() {
 }
 fh_def="$(tmpl backend-deployment.yaml)"
 fhis "(fh-1) default: honoured" "$fh_def" Enabled true
-fhis "(fh-1) default: the backend's own trust list, loopback plus the private ranges" "$fh_def" TrustedNetworks "<absent>"
+fhis "(fh-1) default: the backend's own trust list, loopback plus the private ranges" "$fh_def" TrustedNetworks "$K_ABSENT"
 fhis "(fh-1) default: the ingress is the one hop" "$fh_def" ForwardLimit 1
 fh_set="$(tmpl backend-deployment.yaml --set 'forwardedHeaders.trustedNetworks={10.42.0.0/16,192.0.2.4}')"
 fhis "(fh-2) a list is handed over whole" "$fh_set" TrustedNetworks "10.42.0.0/16,192.0.2.4"
@@ -2057,7 +2087,7 @@ fh_str="$(tmpl backend-deployment.yaml --set 'forwardedHeaders.trustedNetworks=1
 fhis "(fh-3) a single string is handed over as written" "$fh_str" TrustedNetworks "10.42.0.0/16"
 fh_off="$(tmpl backend-deployment.yaml --set forwardedHeaders.enabled=false --set 'forwardedHeaders.trustedNetworks={10.42.0.0/16}')"
 fhis "(fh-4) turned off, it says so" "$fh_off" Enabled false
-fhis "(fh-4) turned off, no trust list renders" "$fh_off" TrustedNetworks "<absent>"
+fhis "(fh-4) turned off, no trust list renders" "$fh_off" TrustedNetworks "$K_ABSENT"
 fh_two="$(tmpl backend-deployment.yaml --set forwardedHeaders.forwardLimit=2)"
 fhis "(fh-5) a further proxy in front adds a hop" "$fh_two" ForwardLimit 2
 refuses "(fh-6) a hop count of 0 is refused, not rendered" "forwardedHeaders.forwardLimit" "${SETS[@]}" --set forwardedHeaders.forwardLimit=0
@@ -2066,7 +2096,7 @@ fhis "(fh-7) backend.extraEnv still has the last word" "$fh_extra" Enabled false
 fhis "(fh-8) default: the client address is read from X-Forwarded-For" "$fh_def" ForwardedForHeaderName X-Forwarded-For
 fh_cdn="$(tmpl backend-deployment.yaml --set forwardedHeaders.forwardedForHeader=CF-Connecting-IP)"
 fhis "(fh-8) a CDN's header is handed over" "$fh_cdn" ForwardedForHeaderName CF-Connecting-IP
-fhis "(fh-8) turned off, no header name renders" "$fh_off" ForwardedForHeaderName "<absent>"
+fhis "(fh-8) turned off, no header name renders" "$fh_off" ForwardedForHeaderName "$K_ABSENT"
 refuses "(fh-9) an empty header name is refused" "forwardedHeaders.forwardedForHeader" "${SETS[@]}" --set forwardedHeaders.forwardedForHeader=
 refuses "(fh-9) a header name with a colon is refused" "forwardedHeaders.forwardedForHeader" "${SETS[@]}" --set 'forwardedHeaders.forwardedForHeader=X-Real-IP: 1'
 refuses "(fh-9) X-Original-For is refused: the middleware strips it before it could be read" "X-Original-For" "${SETS[@]}" --set forwardedHeaders.forwardedForHeader=X-Original-For
@@ -2076,7 +2106,7 @@ fi
 echo "== (na) media-plane camera NIC: requested on the plane's pod, and on no other =="
 na_on="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
   --set cameras.mediaPlane.networkAttachment=cameras-lan 2>&1)"
-na_plane="$(doc "$na_on" Deployment '-media-plane$')"
+na_plane="$(doc "$na_on" Deployment "$K_RE_MEDIA_PLANE")"
 printf '%s\n' "$na_plane" | grep -q 'k8s.v1.cni.cncf.io/networks: "cameras-lan"' \
   && ok "(na-1) the attachment is requested on the media-plane pod" \
   || bad "(na-1) the attachment annotation never rendered — the plane would dial cameras through the router"
@@ -2130,7 +2160,7 @@ doc "$(tmpl mediamtx.yaml "${PLANE_ON[@]}" --set cameras.mediaPlane.externalTraf
 
 if want fe; then
 echo "== (fe) frontend replicas and independent scheduling affinity =="
-fe_default="$(doc "$(helm template rel "$CHART" "${SETS[@]}" 2>&1)" Deployment '-frontend$')"
+fe_default="$(doc "$(helm template rel "$CHART" "${SETS[@]}" 2>&1)" Deployment "$K_RE_FRONTEND")"
 printf '%s\n' "$fe_default" | grep -q '^  replicas: 1$' \
   && ok "(fe-1) frontend defaults to replicaCount" || bad "(fe-1) frontend default replica count differs"
 printf '%s\n' "$fe_default" | grep -q 'topologyKey: kubernetes.io/hostname' \
@@ -2138,23 +2168,23 @@ printf '%s\n' "$fe_default" | grep -q 'topologyKey: kubernetes.io/hostname' \
   && ok "(fe-2) default anti-affinity targets frontend pods by hostname" \
   || bad "(fe-2) default frontend anti-affinity is missing or targets the wrong pods"
 fe_two="$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 2>&1)"
-doc "$fe_two" Deployment '-backend$' | grep -q '^  replicas: 2$' \
+doc "$fe_two" Deployment "$K_RE_BACKEND" | grep -q '^  replicas: 2$' \
   && ok "(fe-3) backend Deployment follows replicaCount" || bad "(fe-3) backend Deployment does not follow replicaCount"
-doc "$fe_two" Deployment '-frontend$' | grep -q '^  replicas: 2$' \
+doc "$fe_two" Deployment "$K_RE_FRONTEND" | grep -q '^  replicas: 2$' \
   && ok "(fe-3) frontend defaults to replicaCount=2" || bad "(fe-3) frontend did not follow replicaCount=2"
 fe_three="$(helm template rel "$CHART" "${SETS[@]}" --set replicaCount=2 --set frontend.replicaCount=3 2>&1)"
-doc "$fe_three" Deployment '-frontend$' | grep -q '^  replicas: 3$' \
+doc "$fe_three" Deployment "$K_RE_FRONTEND" | grep -q '^  replicas: 3$' \
   && ok "(fe-4) frontend replica override is independent" || bad "(fe-4) frontend replica override was ignored"
-doc "$fe_three" Deployment '-backend$' | grep -q '^  replicas: 2$' \
+doc "$fe_three" Deployment "$K_RE_BACKEND" | grep -q '^  replicas: 2$' \
   && ok "(fe-4) backend replica count ignores frontend override" || bad "(fe-4) frontend override changed backend replicas"
-doc "$(helm template rel "$CHART" "${SETS[@]}" --set frontend.replicaCount=0 2>&1)" Deployment '-frontend$' \
+doc "$(helm template rel "$CHART" "${SETS[@]}" --set frontend.replicaCount=0 2>&1)" Deployment "$K_RE_FRONTEND" \
   | grep -q '^  replicas: 0$' \
   && ok "(fe-4) explicit zero frontend replicas is preserved" || bad "(fe-4) explicit zero frontend replicas was ignored"
-fe_none="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-json 'frontend.affinity={}' 2>&1)" Deployment '-frontend$')"
+fe_none="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-json 'frontend.affinity={}' 2>&1)" Deployment "$K_RE_FRONTEND")"
 printf '%s\n' "$fe_none" | grep -q '^      affinity:' \
   && bad "(fe-5) empty frontend affinity still rendered affinity" \
   || ok "(fe-5) empty frontend affinity disables affinity"
-fe_custom="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set frontend.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key=disktype --set frontend.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].operator=In --set frontend.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].values[0]=ssd 2>&1)" Deployment '-frontend$')"
+fe_custom="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set frontend.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key=disktype --set frontend.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].operator=In --set frontend.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].values[0]=ssd 2>&1)" Deployment "$K_RE_FRONTEND")"
 printf '%s\n' "$fe_custom" | grep -q 'key: disktype' \
   && ok "(fe-6) custom frontend affinity replaces the default" \
   || bad "(fe-6) custom frontend affinity did not render"
@@ -2162,7 +2192,7 @@ fe_upstream() { printf '%s\n' "$1" | grep -A1 'name: REEVE_BACKEND_UPSTREAM$' | 
 [[ "$(fe_upstream "$fe_default")" = '"rel-reeve-backend.default.svc.cluster.local:80"' ]] \
   && ok "(fe-7) frontend proxies to the backend Service's fully qualified name and port" \
   || bad "(fe-7) frontend REEVE_BACKEND_UPSTREAM is $(fe_upstream "$fe_default")"
-fe_domain="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --namespace home --set clusterDomain=corp.internal --set service.backend.port=8080 2>&1)" Deployment '-frontend$')"
+fe_domain="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --namespace home --set clusterDomain=corp.internal --set service.backend.port=8080 2>&1)" Deployment "$K_RE_FRONTEND")"
 [[ "$(fe_upstream "$fe_domain")" = '"rel-reeve-backend.home.svc.corp.internal:8080"' ]] \
   && ok "(fe-7) the upstream follows the namespace, clusterDomain and the backend Service port" \
   || bad "(fe-7) frontend REEVE_BACKEND_UPSTREAM is $(fe_upstream "$fe_domain")"
@@ -2176,11 +2206,11 @@ fi
 if want stun; then
 echo "== (stun) STUN for the media plane: the plane's list, the browser's list, the gather timeout =="
 stun_render() { helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" "$@" 2>&1; }
-stun_cfg() { doc "$1" ConfigMap '-media-plane-config$'; }
-stun_env() { doc "$1" Deployment '-backend$' | grep -A1 "name: Cameras__MediaPlane__ViewerStunUrls__$2\$" | tail -1 | sed 's/^ *value: //'; }
+stun_cfg() { doc "$1" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG"; }
+stun_env() { doc "$1" Deployment "$K_RE_BACKEND" | grep -A1 "name: Cameras__MediaPlane__ViewerStunUrls__$2\$" | tail -1 | sed 's/^ *value: //'; }
 
 stun_off="$(stun_render)"
-if [[ -z "$(stun_cfg "$stun_off")" ]] || [[ -z "$(doc "$stun_off" Deployment '-backend$')" ]]; then
+if [[ -z "$(stun_cfg "$stun_off")" ]] || [[ -z "$(doc "$stun_off" Deployment "$K_RE_BACKEND")" ]]; then
   bad "(stun-1) the render with nothing configured produced no plane config or backend Deployment"
 elif stun_cfg "$stun_off" | grep -qE 'webrtcICEServers2|webrtcSTUNGatherTimeout' \
     || printf '%s\n' "$stun_off" | grep -q 'ViewerStunUrls'; then
@@ -2198,7 +2228,7 @@ if printf '%s\n' "$stun_c" | grep -q -- '- url: "stun:192.0.2.1:3478"' \
 else
   bad "(stun-2) stunUrls did not render both entries and the 2s timeout"
 fi
-stun_backend="$(doc "$stun_on" Deployment '-backend$')"
+stun_backend="$(doc "$stun_on" Deployment "$K_RE_BACKEND")"
 if [[ -z "$stun_backend" ]]; then
   bad "(stun-3) the render with stunUrls alone produced no backend Deployment"
 elif ! printf '%s\n' "$stun_backend" | grep -q 'ViewerStunUrls'; then
@@ -2206,11 +2236,11 @@ elif ! printf '%s\n' "$stun_backend" | grep -q 'ViewerStunUrls'; then
 else
   bad "(stun-3) stunUrls alone leaked into the backend's ViewerStunUrls"
 fi
-stun_t="$(stun_cfg "$(stun_render --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478}' --set cameras.mediaPlane.stunGatherTimeout=4s)")"
+stun_t="$(stun_cfg "$(stun_render --set "$K_STUN_URLS_SET" --set cameras.mediaPlane.stunGatherTimeout=4s)")"
 printf '%s\n' "$stun_t" | grep -q 'webrtcSTUNGatherTimeout: "4s"' \
   && ok "(stun-4) the gather timeout is configurable" || bad "(stun-4) stunGatherTimeout was ignored"
 
-stun_ov="$(stun_render --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478}' --set 'cameras.mediaPlane.viewerStunUrls={stun:stun.example.org:3478,stun:[2001:db8::1]:3478}')"
+stun_ov="$(stun_render --set "$K_STUN_URLS_SET" --set 'cameras.mediaPlane.viewerStunUrls={stun:stun.example.org:3478,stun:[2001:db8::1]:3478}')"
 if [[ "$(stun_env "$stun_ov" 0)" = '"stun:stun.example.org:3478"' ]] && [[ "$(stun_env "$stun_ov" 1)" = '"stun:[2001:db8::1]:3478"' ]] \
     && [[ -z "$(stun_env "$stun_ov" 2)" ]] \
     && stun_cfg "$stun_ov" | grep -q -- '- url: "stun:192.0.2.1:3478"' \
@@ -2226,7 +2256,7 @@ else
   bad "(stun-6) viewerStunUrls alone changed MediaMTX or did not reach the backend"
 fi
 
-stun_both="$(stun_cfg "$(stun_render --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478}' --set cameras.mediaPlane.publicHost=cameras.example.org --set cameras.mediaPlane.lanHost=192.0.2.10)")"
+stun_both="$(stun_cfg "$(stun_render --set "$K_STUN_URLS_SET" --set cameras.mediaPlane.publicHost=cameras.example.org --set cameras.mediaPlane.lanHost=192.0.2.10)")"
 if printf '%s\n' "$stun_both" | grep -q 'webrtcAdditionalHosts: \["192.0.2.10", "cameras.example.org"\]' \
     && printf '%s\n' "$stun_both" | grep -q -- '- url: "stun:192.0.2.1:3478"'; then
   ok "(stun-7) stunUrls with publicHost renders both and refuses neither"
@@ -2234,12 +2264,12 @@ else
   bad "(stun-7) stunUrls together with publicHost did not render both"
 fi
 
-refuses "(stun-8) a turn: entry in stunUrls is refused" "must be a stun: URL" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478,turn:192.0.2.9:3478}'
-refuses "(stun-8) a stuns: entry in stunUrls is refused" "must be a stun: URL" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stuns:192.0.2.1:5349}'
-refuses "(stun-8) a stuns: entry in viewerStunUrls is refused too" "must be a stun: URL" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.viewerStunUrls={stuns:192.0.2.1:5349}'
+refuses "(stun-8) a turn: entry in stunUrls is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478,turn:192.0.2.9:3478}'
+refuses "(stun-8) a stuns: entry in stunUrls is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stuns:192.0.2.1:5349}'
+refuses "(stun-8) a stuns: entry in viewerStunUrls is refused too" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.viewerStunUrls={stuns:192.0.2.1:5349}'
 for stun_bad in 'stun://192.0.2.1:3478' 'stun:user@192.0.2.1:3478' 'stun:192.0.2.1:3478/path' 'stun:192.0.2.1:3478?transport=udp' 'stun:192.0.2.1:port' 'stun:[2001:db8::1'; do
-  refuses "(stun-8) \"$stun_bad\" is refused in stunUrls" "must be a stun: URL" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.stunUrls[0]=$stun_bad"
-  refuses "(stun-8) \"$stun_bad\" is refused in viewerStunUrls" "must be a stun: URL" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.viewerStunUrls[0]=$stun_bad"
+  refuses "(stun-8) \"$stun_bad\" is refused in stunUrls" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.stunUrls[0]=$stun_bad"
+  refuses "(stun-8) \"$stun_bad\" is refused in viewerStunUrls" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.viewerStunUrls[0]=$stun_bad"
 done
 for stun_port in 0 65536 99999; do
   refuses "(stun-8) port $stun_port is refused in viewerStunUrls" "must be 1 to 65535" "${SETS[@]}" "${PLANE_ON[@]}" --set-string "cameras.mediaPlane.viewerStunUrls[0]=stun:192.0.2.1:$stun_port"
@@ -2248,17 +2278,17 @@ refuses "(stun-8) port 0 after an IPv6 literal is refused in stunUrls" "must be 
 stun_p="$(stun_render --set-string 'cameras.mediaPlane.viewerStunUrls[0]=stun:192.0.2.1:65535' --set-string 'cameras.mediaPlane.viewerStunUrls[1]=stun:[2001:db8::1]')"
 [[ "$(stun_env "$stun_p" 0)" = '"stun:192.0.2.1:65535"' ]] && [[ "$(stun_env "$stun_p" 1)" = '"stun:[2001:db8::1]"' ]] \
   && ok "(stun-8) port 65535 and a portless IPv6 literal render" || bad "(stun-8) a valid port or portless IPv6 entry was refused"
-refuses "(stun-8) a bare scheme is refused" "must be a stun: URL" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stun:}'
-refuses "(stun-8) an https URL is refused" "must be a stun: URL" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={https://stun.example.org}'
+refuses "(stun-8) a bare scheme is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={stun:}'
+refuses "(stun-8) an https URL is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.stunUrls={https://stun.example.org}'
 refuses "(stun-8) a scalar instead of a list is refused" "not a list" "${SETS[@]}" "${PLANE_ON[@]}" --set-string 'cameras.mediaPlane.stunUrls=stun:192.0.2.1:3478'
-refuses "(stun-8) a turn: entry in viewerStunUrls is refused" "must be a stun: URL" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.viewerStunUrls={turn:192.0.2.9:3478}'
+refuses "(stun-8) a turn: entry in viewerStunUrls is refused" "$K_STUN_URL_ERROR" "${SETS[@]}" "${PLANE_ON[@]}" --set 'cameras.mediaPlane.viewerStunUrls={turn:192.0.2.9:3478}'
 refuses "(stun-8) a malformed gather timeout is refused" "stunGatherTimeout" "${SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.stunGatherTimeout=2
 refuses "(stun-8) a gather timeout the 8s retry deadline has no room for is refused" "above the 6s" "${SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.stunGatherTimeout=7s
-stun_c6="$(stun_cfg "$(stun_render --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478}' --set cameras.mediaPlane.stunGatherTimeout=6s)")"
+stun_c6="$(stun_cfg "$(stun_render --set "$K_STUN_URLS_SET" --set cameras.mediaPlane.stunGatherTimeout=6s)")"
 printf '%s\n' "$stun_c6" | grep -q 'webrtcSTUNGatherTimeout: "6s"' \
   && ok "(stun-8) the largest allowed gather timeout renders" || bad "(stun-8) 6s was refused or not rendered"
 
-stun_np="$(doc "$(stun_render --set networkPolicy.enabled=true --set 'cameras.mediaPlane.stunUrls={stun:192.0.2.1:3478}')" NetworkPolicy '-media-plane$')"
+stun_np="$(doc "$(stun_render --set networkPolicy.enabled=true --set "$K_STUN_URLS_SET")" NetworkPolicy "$K_RE_MEDIA_PLANE")"
 if [[ -n "$stun_np" ]] && ! printf '%s\n' "$stun_np" | grep -q 'Egress' \
     && printf '%s\n' "$stun_np" | grep -A1 'protocol: UDP' | grep -q 'port: 8189'; then
   ok "(stun-9) the plane's policy leaves egress unrestricted and admits the media port with STUN on"
@@ -2274,16 +2304,16 @@ coord_override_off="$(tmpl backend-deployment.yaml --set replicaCount=3 --set co
 coord_override_on="$(tmpl backend-deployment.yaml --set replicaCount=1 --set coordination.clustered=true)"
 coord_prod="$(tmpl backend-deployment.yaml --set replicaCount=2 --set coordination.clustered=true --set workloads.pluginRoll.fleetSize=2)"
 envis Coordination__Clustered "$coord_one" false && ok "(coord) one replica disables coordination by default" || bad "(coord) one replica should disable coordination"
-if grep -q 'name: REPLICA_ID' <<<"$coord_one" && grep -A4 'name: REPLICA_ID' <<<"$coord_one" | grep -q 'fieldPath: metadata.name'; then ok "(coord) one replica derives REPLICA_ID from pod name"; else bad "(coord) one replica must derive REPLICA_ID from pod name"; fi
-if grep -q 'name: REPLICA_ID' <<<"$coord_two" && grep -A4 'name: REPLICA_ID' <<<"$coord_two" | grep -q 'fieldPath: metadata.name'; then ok "(coord) clustered Deployment derives REPLICA_ID from pod name"; else bad "(coord) clustered Deployment must derive REPLICA_ID from pod name"; fi
-if grep -q 'name: REPLICA_ID' <<<"$coord_override_off" && grep -A4 'name: REPLICA_ID' <<<"$coord_override_off" | grep -q 'fieldPath: metadata.name'; then ok "(coord) explicit unclustered mode still derives REPLICA_ID from pod name"; else bad "(coord) explicit unclustered mode must derive REPLICA_ID from pod name"; fi
+if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_one" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_one" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) one replica derives REPLICA_ID from pod name"; else bad "(coord) one replica must derive REPLICA_ID from pod name"; fi
+if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_two" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_two" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) clustered Deployment derives REPLICA_ID from pod name"; else bad "(coord) clustered Deployment must derive REPLICA_ID from pod name"; fi
+if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_override_off" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_override_off" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) explicit unclustered mode still derives REPLICA_ID from pod name"; else bad "(coord) explicit unclustered mode must derive REPLICA_ID from pod name"; fi
 coord_stateful="$(tmpl backend-statefulset.yaml --set replicaCount=2 --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)"
-if grep -q 'kind: StatefulSet' <<<"$coord_stateful" && grep -q 'name: REPLICA_ID' <<<"$coord_stateful" && grep -A4 'name: REPLICA_ID' <<<"$coord_stateful" | grep -q 'fieldPath: metadata.name'; then ok "(coord) clustered StatefulSet derives REPLICA_ID from pod name"; else bad "(coord) clustered StatefulSet must derive REPLICA_ID from pod name"; fi
-echo "$coord_one" | grep -q 'type: Recreate' && ok "(coord) non-clustered Deployment prevents backend overlap" || bad "(coord) non-clustered Deployment must use Recreate"
+if grep -q 'kind: StatefulSet' <<<"$coord_stateful" && grep -q "$K_REPLICA_ID_NAME" <<<"$coord_stateful" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_stateful" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) clustered StatefulSet derives REPLICA_ID from pod name"; else bad "(coord) clustered StatefulSet must derive REPLICA_ID from pod name"; fi
+echo "$coord_one" | grep -q "$K_STRATEGY_RECREATE" && ok "(coord) non-clustered Deployment prevents backend overlap" || bad "(coord) non-clustered Deployment must use Recreate"
 envis Coordination__Clustered "$coord_two" true && ok "(coord) two replicas enable coordination by default" || bad "(coord) two replicas should enable coordination"
 envis Coordination__Clustered "$coord_override_off" false && ok "(coord) explicit false wins at three replicas" || bad "(coord) explicit false should win"
 envis Coordination__Clustered "$coord_override_on" true && ok "(coord) explicit true wins at one replica" || bad "(coord) explicit true should win"
-if grep -q 'name: REPLICA_ID' <<<"$coord_override_on" && grep -A4 'name: REPLICA_ID' <<<"$coord_override_on" | grep -q 'fieldPath: metadata.name'; then ok "(coord) explicitly clustered single replica gets REPLICA_ID"; else bad "(coord) explicitly clustered single replica must get REPLICA_ID"; fi
+if grep -q "$K_REPLICA_ID_NAME" <<<"$coord_override_on" && grep -A4 "$K_REPLICA_ID_NAME" <<<"$coord_override_on" | grep -q "$K_FIELD_PATH_NAME"; then ok "(coord) explicitly clustered single replica gets REPLICA_ID"; else bad "(coord) explicitly clustered single replica must get REPLICA_ID"; fi
 envis Coordination__Clustered "$coord_prod" true && envis Workloads__PluginRoll__FleetSize "$coord_prod" 2 && ! rlstorage "$coord_prod" \
   && ok "(coord) replicaCount=2 with clustering and a fleet of two renders clustered, fleet of two, no storage key" \
   || bad "(coord) the production-shaped values should render clustered, fleet of two, no storage key"
@@ -2309,8 +2339,8 @@ mig_case() {
   local label="$1"; shift
   local full backend job drift serving
   full="$(helm template rel "$CHART" "${SETS[@]}" "$@" 2>&1)"
-  backend="$(doc "$full" StatefulSet '-backend$')"; [[ -n "$backend" ]] || backend="$(doc "$full" Deployment '-backend$')"
-  job="$(doc "$full" Job '-db-migrate$')"
+  backend="$(doc "$full" StatefulSet "$K_RE_BACKEND")"; [[ -n "$backend" ]] || backend="$(doc "$full" Deployment "$K_RE_BACKEND")"
+  job="$(doc "$full" Job "$K_RE_DB_MIGRATE")"
   if [[ -z "$backend" ]] || [[ -z "$job" ]]; then bad "$label (no backend workload or no db-migrate Job rendered)"; return; fi
   drift="$(mig_drift "$backend" "$job")"
   serving="$(file_env_map "$job" | grep -E '^Authentication__' | tr '\n' ' ')"
@@ -2340,14 +2370,14 @@ mig_case "(mig-kek-2) KEK file sources reach migration Job" \
   --set dataProtection.kek.file=/run/ext/current --set dataProtection.kekPrevious.file=/run/ext/previous \
   --set-json 'backend.extraVolumes=[{"name":"ext","emptyDir":{}}]' --set-json 'backend.extraVolumeMounts=[{"name":"ext","mountPath":"/run/ext"}]'
 mig_ref="$(helm template rel "$CHART" "${SETS[@]}" --set dataProtection.kek.ref=vault:dp#current --set dataProtection.kekPrevious.ref=vault:dp#previous 2>&1)"
-mig_ref_job="$(doc "$mig_ref" Job '-db-migrate$')"
+mig_ref_job="$(doc "$mig_ref" Job "$K_RE_DB_MIGRATE")"
 if grep -q 'DataProtection__Kek_REF' <<<"$mig_ref_job" && grep -q 'DataProtection__KekPrevious_REF' <<<"$mig_ref_job"; then ok "(mig-kek-3) provider references reach migration Job"; else bad "(mig-kek-3) provider references are missing from migration Job"; fi
 ref_job_render="$(helm template rel "$CHART" "${SETS[@]}" --set argocd.enabled=true --set databaseMigration.enabled=true --set databaseMigration.serviceAccountName=provider-migrate --set serviceAccount.name=provider-auth 2>&1)"
-ref_job="$(doc "$ref_job_render" Job '-db-migrate$')"
+ref_job="$(doc "$ref_job_render" Job "$K_RE_DB_MIGRATE")"
 ref_sa="$(doc "$ref_job_render" ServiceAccount '^provider-auth$')"
-ref_migration_sa="$(doc "$ref_job_render" ServiceAccount '-db-migrate$')"
+ref_migration_sa="$(doc "$ref_job_render" ServiceAccount "$K_RE_DB_MIGRATE")"
 if grep -q 'serviceAccountName: provider-migrate' <<<"$ref_job" \
-  && grep -q 'serviceAccountName: provider-auth' <<<"$(doc "$ref_job_render" Deployment '-backend$')$(doc "$ref_job_render" StatefulSet '-backend$')" \
+  && grep -q 'serviceAccountName: provider-auth' <<<"$(doc "$ref_job_render" Deployment "$K_RE_BACKEND")$(doc "$ref_job_render" StatefulSet "$K_RE_BACKEND")" \
   && ! grep -Eq 'helm.sh/hook|argocd.argoproj.io/hook' <<<"$ref_sa" \
   && [[ -z "$ref_migration_sa" ]]; then
   ok "(mig-6) existing migration identity is operator-owned and release identity remains an ordinary resource"
@@ -2355,7 +2385,7 @@ else
   bad "(mig-6) existing migration identity or release ServiceAccount lifecycle is wrong"
 fi
 default_job_render="$(helm template rel "$CHART" "${SETS[@]}" --set argocd.enabled=true --set databaseMigration.enabled=true 2>&1)"
-default_job="$(doc "$default_job_render" Job '-db-migrate$')"
+default_job="$(doc "$default_job_render" Job "$K_RE_DB_MIGRATE")"
 default_backend_sa="$(doc "$default_job_render" ServiceAccount '^rel-reeve$')"
 default_migration_sa="$(doc "$default_job_render" ServiceAccount '^rel-reeve-db-migrate$')"
 if grep -q 'serviceAccountName: rel-reeve-db-migrate' <<<"$default_job" \
@@ -2368,7 +2398,7 @@ if grep -q 'serviceAccountName: rel-reeve-db-migrate' <<<"$default_job" \
 else
   bad "(mig-6) default Job identity, credential ownership, or hook ordering is wrong"
 fi
-extra_env_job="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Authentication__Jwt__SigningKey_REF","value":"home:reeve/jwt#key"},{"name":"SecretProviders__0__Id","value":"home"}]' 2>&1)" Job '-db-migrate$')"
+extra_env_job="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Authentication__Jwt__SigningKey_REF","value":"home:reeve/jwt#key"},{"name":"SecretProviders__0__Id","value":"home"}]' 2>&1)" Job "$K_RE_DB_MIGRATE")"
 if ! grep -Eq 'Authentication__Jwt__SigningKey(_FILE|_REF)?' <<<"$extra_env_job" && grep -q 'SecretProviders__0__Id' <<<"$extra_env_job"; then
   ok "(mig-9) extra serving-secret refs are filtered while provider configuration reaches the Job"
 else
@@ -2392,7 +2422,7 @@ else
   bad "(mig-13) chart rejected or failed to render a no-ref configuration with a small enabled probe budget"
 fi
 db_copy_render="$(helm template rel "$CHART" "${SETS[@]}" --set databaseMigration.enabled=true --set database.password.value=render-db-copy-secret 2>&1)"
-db_copy_job="$(doc "$db_copy_render" Job '-db-migrate$')"
+db_copy_job="$(doc "$db_copy_render" Job "$K_RE_DB_MIGRATE")"
 db_copy_release_secret="$(doc "$db_copy_render" Secret '^rel-reeve-postgresql-secret$')"
 db_copy_migration_secret="$(doc "$db_copy_render" Secret '^rel-reeve-db-migrate-database$')"
 if grep -q 'secretName: rel-reeve-db-migrate-database' <<<"$db_copy_job" \
@@ -2455,8 +2485,8 @@ startup_ref_config_case "extraEnv _REF supplied through valueFrom" \
 startup_ref_config_case "lower-case extraEnv _ref setting" \
   --set-json 'backend.extraEnv=[{"name":"Database__Password_ref","value":"home:reeve/db#password"}]'
 pg_wait_render="$(helm template rel "$CHART" "${SETS[@]}" --set databaseMigration.enabled=true --set backend.postgresStartupWaitSeconds=45 2>&1)"
-if grep -A1 'name: Database__StartupWaitSeconds' <<<"$(doc "$pg_wait_render" Deployment '-backend$')" | grep -q 'value: "45"' \
-  && grep -A1 'name: Database__StartupWaitSeconds' <<<"$(doc "$pg_wait_render" Job '-db-migrate$')" | grep -q 'value: "45"'; then
+if grep -A1 'name: Database__StartupWaitSeconds' <<<"$(doc "$pg_wait_render" Deployment "$K_RE_BACKEND")" | grep -q 'value: "45"' \
+  && grep -A1 'name: Database__StartupWaitSeconds' <<<"$(doc "$pg_wait_render" Job "$K_RE_DB_MIGRATE")" | grep -q 'value: "45"'; then
   ok "(mig-19) the Postgres start-up wait reaches the backend and the migration Job"
 else
   bad "(mig-19) Database__StartupWaitSeconds is missing from the backend or the migration Job"
@@ -2470,8 +2500,8 @@ refuses "(mig-19) the Postgres wait is range-checked" "between 0 and 600" \
 refuses "(mig-19) extraEnv cannot bypass the Postgres wait's budget check" "use backend.postgresStartupWaitSeconds" \
   "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"Database__StartupWaitSeconds","value":"9999"}]'
 mig_full="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
-mig_job="$(doc "$mig_full" Job '-db-migrate$')"
-mig_backend="$(doc "$mig_full" StatefulSet '-backend$')"; [[ -n "$mig_backend" ]] || mig_backend="$(doc "$mig_full" Deployment '-backend$')"
+mig_job="$(doc "$mig_full" Job "$K_RE_DB_MIGRATE")"
+mig_backend="$(doc "$mig_full" StatefulSet "$K_RE_BACKEND")"; [[ -n "$mig_backend" ]] || mig_backend="$(doc "$mig_full" Deployment "$K_RE_BACKEND")"
 mig_stripped="$(grep -v 'BootstrapAdmin__InitialPassword_FILE' <<<"$mig_job")"
 mig_drift "$mig_backend" "$mig_stripped" | grep -q 'BootstrapAdmin__InitialPassword_FILE' \
   && ok "(mig-14) a migrate Job without a secret --migrate-only needs is reported" \
@@ -2543,8 +2573,8 @@ provider_np_cidr="$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.
 grep -q '192.0.2.10/32' <<<"$provider_np_cidr" && grep -q 'port: 8443' <<<"$provider_np_cidr" \
   && ok "(providers-np-3) explicit provider CIDR and port are allowed" \
   || bad "(providers-np-3) explicit provider CIDR/port rule is missing"
-provider_kube_job="$(doc "$provider_kube" Job '-db-migrate$')"
-provider_kube_backend="$(doc "$provider_kube" StatefulSet '-backend$')"; [[ -n "$provider_kube_backend" ]] || provider_kube_backend="$(doc "$provider_kube" Deployment '-backend$')"
+provider_kube_job="$(doc "$provider_kube" Job "$K_RE_DB_MIGRATE")"
+provider_kube_backend="$(doc "$provider_kube" StatefulSet "$K_RE_BACKEND")"; [[ -n "$provider_kube_backend" ]] || provider_kube_backend="$(doc "$provider_kube" Deployment "$K_RE_BACKEND")"
 if grep -q 'SecretProviders__0__Parameters__Auth__Kubernetes__ServiceAccountTokenFile' <<<"$provider_kube_backend" \
   && grep -q 'audience:.*openbao' <<<"$provider_kube_backend" \
   && grep -q 'expirationSeconds: 7200' <<<"$provider_kube_backend" \
@@ -2557,8 +2587,8 @@ else
   bad "kubernetes provider configuration or migration pod projection is missing"
 fi
 provider_vault="$(helm template rel "$CHART" "${SETS[@]}" -f "$CHART/tests/values-secret-providers-vault.yaml" 2>&1)"
-provider_vault_backend="$(doc "$provider_vault" StatefulSet '-backend$')"; [[ -n "$provider_vault_backend" ]] || provider_vault_backend="$(doc "$provider_vault" Deployment '-backend$')"
-provider_vault_job="$(doc "$provider_vault" Job '-db-migrate$')"
+provider_vault_backend="$(doc "$provider_vault" StatefulSet "$K_RE_BACKEND")"; [[ -n "$provider_vault_backend" ]] || provider_vault_backend="$(doc "$provider_vault" Deployment "$K_RE_BACKEND")"
+provider_vault_job="$(doc "$provider_vault" Job "$K_RE_DB_MIGRATE")"
 if grep -q 'SecretProviders__0__Parameters__Address' <<<"$provider_vault_backend" \
   && grep -q 'https://bao.example:8200' <<<"$provider_vault_backend" \
   && grep -q 'SecretProviders__0__Parameters__Auth__Kubernetes__Role' <<<"$provider_vault_backend" \
@@ -2641,7 +2671,7 @@ if want cl; then
 echo "== (cl) the cluster library: replica id, timings, full-stop upgrade, drain budget, ingress retries =="
 clenv() { printf '%s\n' "$1" | grep -A1 "name: $2\$" | sed -n 's/^ *value: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | head -n1; }
 clsecs() { IFS=: read -r h m x <<<"$1"; echo $((10#$h * 3600 + 10#$m * 60 + 10#$x)); }
-clreplica() { grep -A4 'name: REPLICA_ID' <<<"$1" | grep -q 'fieldPath: metadata.name'; }
+clreplica() { grep -A4 "$K_REPLICA_ID_NAME" <<<"$1" | grep -q "$K_FIELD_PATH_NAME"; }
 
 cl_one="$(tmpl backend-deployment.yaml --set replicaCount=1)"
 cl_three="$(tmpl backend-deployment.yaml --set replicaCount=3)"
@@ -2659,10 +2689,10 @@ fi
 
 cl_three_stop="$(tmpl backend-deployment.yaml --set replicaCount=3 --set cluster.fullStopUpgrade=true)"
 clroll() { grep -q 'type: RollingUpdate' <<<"$1" && grep -q 'maxSurge: 0' <<<"$1" && grep -q 'maxUnavailable: 1' <<<"$1"; }
-clroll "$cl_three" && ! grep -q 'type: Recreate' <<<"$cl_three" \
+clroll "$cl_three" && ! grep -q "$K_STRATEGY_RECREATE" <<<"$cl_three" \
   && ok "(cl-3) by default a clustered Deployment rolls one pod at a time with no spare" \
   || bad "(cl-3) a clustered Deployment must render RollingUpdate with maxSurge 0 and maxUnavailable 1 by default"
-grep -q 'type: Recreate' <<<"$cl_three_stop" && ! grep -q 'type: RollingUpdate' <<<"$cl_three_stop" \
+grep -q "$K_STRATEGY_RECREATE" <<<"$cl_three_stop" && ! grep -q 'type: RollingUpdate' <<<"$cl_three_stop" \
   && ok "(cl-3) with fullStopUpgrade on a clustered Deployment stops every replica before the new release starts" \
   || bad "(cl-3) fullStopUpgrade=true must render a clustered Deployment as Recreate"
 cl_roll="$(tmpl backend-deployment.yaml --set replicaCount=3 --set cluster.fullStopUpgrade=false)"
@@ -2670,7 +2700,7 @@ clroll "$cl_roll" \
   && ok "(cl-3) an explicit fullStopUpgrade=false renders the same strategy as the default" \
   || bad "(cl-3) fullStopUpgrade=false must render RollingUpdate with maxSurge 0 and maxUnavailable 1"
 cl_roll_one="$(tmpl backend-deployment.yaml --set replicaCount=1 --set cluster.fullStopUpgrade=false)"
-grep -q 'type: Recreate' <<<"$cl_roll_one" && ! grep -q 'type: RollingUpdate' <<<"$cl_roll_one" \
+grep -q "$K_STRATEGY_RECREATE" <<<"$cl_roll_one" && ! grep -q 'type: RollingUpdate' <<<"$cl_roll_one" \
   && ok "(cl-3) a single replica still never overlaps its replacement" \
   || bad "(cl-3) an unclustered Deployment must stay Recreate whatever fullStopUpgrade says"
 
@@ -2691,7 +2721,7 @@ cl_sts_roll="$(tmpl backend-statefulset.yaml --set replicaCount=3 --set persiste
 [[ "$(clstrategy "$cl_sts_roll")" = RollingUpdate ]] \
   && ok "(cl-3) an explicit fullStopUpgrade=false renders a StatefulSet RollingUpdate, as the default does" \
   || bad "(cl-3) fullStopUpgrade=false must render a StatefulSet updateStrategy RollingUpdate"
-grep -q 'type: Recreate' <<<"$cl_three_stop" && [[ "$(clstrategy "$cl_sts_stop")" = OnDelete ]] \
+grep -q "$K_STRATEGY_RECREATE" <<<"$cl_three_stop" && [[ "$(clstrategy "$cl_sts_stop")" = OnDelete ]] \
   && ok "(cl-3) the same value stops the Deployment (Recreate) and the StatefulSet (OnDelete)" \
   || bad "(cl-3) fullStopUpgrade must drive both workload kinds"
 
@@ -2851,8 +2881,8 @@ hasenv() { grep -q "name: $1\$" <<<"$2"; }
 askvol() { grep -A4 -- "- name: secret-$2\$" <<<"$1"; }
 
 ask_default="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" 2>&1)"
-ask_default_backend="$(doc "$ask_default" Deployment '^rel-reeve-backend$')"
-if grep -qE '^  key: "[A-Za-z0-9]{64}"$' <<<"$(doc "$ask_default" Secret '^rel-reeve-cluster-ask$')" \
+ask_default_backend="$(doc "$ask_default" Deployment "$K_RE_REL_BACKEND")"
+if grep -qE '^  key: "[A-Za-z0-9]{64}"$' <<<"$(doc "$ask_default" Secret "$K_RE_REL_CLUSTER_ASK")" \
   && [[ "$(askenv Cluster__Redis__AskAuthenticationKey_FILE "$ask_default_backend")" = /run/reeve-secrets/cluster-ask/key ]] \
   && grep -q 'secretName: rel-reeve-cluster-ask$' <<<"$(askvol "$ask_default_backend" cluster-ask)" \
   && grep -q 'mountPath: /run/reeve-secrets/cluster-ask$' <<<"$ask_default_backend" \
@@ -2866,8 +2896,8 @@ refuses "(ask) under ArgoCD with no keySource the render is refused, naming the 
   "cannot keep a generated key across syncs" "${SETS[@]}" "${ASK_NONE[@]}" --set argocd.enabled=true
 ask_argocd="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set argocd.enabled=true \
   --set cluster.ask.keySource.existingSecret.name=rel-reeve-cluster-ask-auth --set cluster.ask.keySource.existingSecret.key=key 2>&1)"
-if grep -q 'secretName: rel-reeve-cluster-ask-auth$' <<<"$(askvol "$(doc "$ask_argocd" Deployment '^rel-reeve-backend$')" cluster-ask)" \
-  && [[ -z "$(doc "$ask_argocd" Secret '^rel-reeve-cluster-ask$')" ]]; then
+if grep -q 'secretName: rel-reeve-cluster-ask-auth$' <<<"$(askvol "$(doc "$ask_argocd" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
+  && [[ -z "$(doc "$ask_argocd" Secret "$K_RE_REL_CLUSTER_ASK")" ]]; then
   ok "(ask) under ArgoCD an out-of-band existingSecret renders and the chart creates no key of its own"
 else
   bad "(ask) under ArgoCD an existingSecret keySource must render and replace the generated Secret"
@@ -2880,21 +2910,21 @@ ask_value_backend="$(tmpl backend-deployment.yaml)"
   || bad "(ask) a keySource.value must be stored in rel-reeve-cluster-ask and read through the mounted file"
 
 ask_existing="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.existingSecret.name=ask-auth --set cluster.ask.keySource.existingSecret.key=k 2>&1)"
-ask_existing_vol="$(askvol "$(doc "$ask_existing" Deployment '^rel-reeve-backend$')" cluster-ask)"
+ask_existing_vol="$(askvol "$(doc "$ask_existing" Deployment "$K_RE_REL_BACKEND")" cluster-ask)"
 grep -q 'secretName: ask-auth$' <<<"$ask_existing_vol" && grep -q 'key: k$' <<<"$ask_existing_vol" \
-  && [[ -z "$(doc "$ask_existing" Secret '^rel-reeve-cluster-ask$')" ]] \
+  && [[ -z "$(doc "$ask_existing" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
   && ok "(ask) an existingSecret keySource mounts the named Secret and key" \
   || bad "(ask) an existingSecret keySource must mount ask-auth/k and render no generated Secret"
 ask_existing_string="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.existingSecret=ask-auth-plain 2>&1)"
-grep -q 'secretName: ask-auth-plain$' <<<"$(askvol "$(doc "$ask_existing_string" Deployment '^rel-reeve-backend$')" cluster-ask)" \
+grep -q 'secretName: ask-auth-plain$' <<<"$(askvol "$(doc "$ask_existing_string" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
   && ok "(ask) the string form of existingSecret names the Secret with the default key" \
   || bad "(ask) existingSecret as a string must name the mounted Secret"
 
 ask_external="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.keySource.externalSecret.storeRef.name=vault --set cluster.ask.keySource.externalSecret.remoteRef.key=reeve/cluster-ask 2>&1)"
-ask_external_doc="$(doc "$ask_external" ExternalSecret '^rel-reeve-cluster-ask$')"
+ask_external_doc="$(doc "$ask_external" ExternalSecret "$K_RE_REL_CLUSTER_ASK")"
 grep -q 'key: "reeve/cluster-ask"' <<<"$ask_external_doc" && grep -q 'secretKey: key$' <<<"$ask_external_doc" \
-  && grep -q 'secretName: rel-reeve-cluster-ask$' <<<"$(askvol "$(doc "$ask_external" Deployment '^rel-reeve-backend$')" cluster-ask)" \
-  && [[ -z "$(doc "$ask_external" Secret '^rel-reeve-cluster-ask$')" ]] \
+  && grep -q 'secretName: rel-reeve-cluster-ask$' <<<"$(askvol "$(doc "$ask_external" Deployment "$K_RE_REL_BACKEND")" cluster-ask)" \
+  && [[ -z "$(doc "$ask_external" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
   && ok "(ask) an externalSecret keySource renders the ExternalSecret the backend mounts" \
   || bad "(ask) an externalSecret keySource must render rel-reeve-cluster-ask as an ExternalSecret and mount it"
 
@@ -2912,7 +2942,7 @@ refuses "(ask) two sources for the key are refused" "cluster.ask.keySource has m
   "${SETS[@]}" --set cluster.ask.keySource.file=/run/csi/ask-key
 
 ask_rotate="$(helm template rel "$CHART" "${SETS[@]}" --set cluster.ask.previousKeySource.value=render-modes-previous-cluster-ask-key-48-chars-x 2>&1)"
-ask_rotate_backend="$(doc "$ask_rotate" Deployment '^rel-reeve-backend$')"
+ask_rotate_backend="$(doc "$ask_rotate" Deployment "$K_RE_REL_BACKEND")"
 [[ "$(askenv Cluster__Redis__AskAuthenticationPreviousKey_FILE "$ask_rotate_backend")" = /run/reeve-secrets/cluster-ask-previous/key ]] \
   && grep -q 'secretName: rel-reeve-cluster-ask-previous$' <<<"$(askvol "$ask_rotate_backend" cluster-ask-previous)" \
   && grep -q 'key: "render-modes-previous-cluster-ask-key-48-chars-x"' <<<"$(doc "$ask_rotate" Secret '^rel-reeve-cluster-ask-previous$')" \
@@ -2927,10 +2957,10 @@ ask_intro="$(tmpl backend-deployment.yaml --set cluster.ask.acceptUnauthenticate
   || bad "(ask) acceptUnauthenticated=true must render Cluster__Redis__AcceptUnauthenticatedAsks=true beside the key"
 
 ask_open="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true 2>&1)"
-ask_open_backend="$(doc "$ask_open" Deployment '^rel-reeve-backend$')"
+ask_open_backend="$(doc "$ask_open" Deployment "$K_RE_REL_BACKEND")"
 [[ "$(askenv Cluster__Redis__AllowNoAskAuthenticationKey "$ask_open_backend")" = true ]] \
   && ! grep -q 'AskAuthenticationKey_' <<<"$ask_open_backend" \
-  && [[ -z "$(doc "$ask_open" Secret '^rel-reeve-cluster-ask$')" ]] \
+  && [[ -z "$(doc "$ask_open" Secret "$K_RE_REL_CLUSTER_ASK")" ]] \
   && ok "(ask) allowNoKey runs the relay unauthenticated, says so to the backend and generates nothing" \
   || bad "(ask) allowNoKey=true must render Cluster__Redis__AllowNoAskAuthenticationKey=true and no key"
 ask_open_argocd="$(helm template rel "$CHART" "${SETS[@]}" "${ASK_NONE[@]}" --set cluster.ask.allowNoKey=true --set argocd.enabled=true 2>&1)" \

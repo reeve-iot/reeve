@@ -147,7 +147,7 @@ export function InstallBlueprintDialog({
             variant="outlined"
             fullWidth
             onClick={() => {
-              navigate(findingEditorRoute({ objectType: 'workflow', objectId: installed.workflowId }))
+              void navigate(findingEditorRoute({ objectType: 'workflow', objectId: installed.workflowId }))
               onInstalled()
             }}
           >

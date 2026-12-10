@@ -33,6 +33,14 @@ export interface NodeFailedEvent {
   durationMs: number
 }
 
+function withHighlight(previous: RuntimeHighlight[], next: RuntimeHighlight): RuntimeHighlight[] {
+  return [...previous.filter((highlight) => highlight.nodeId !== next.nodeId), next]
+}
+
+function inputsText(inputs: Record<string, unknown> | null | undefined): string | null {
+  return inputs ? JSON.stringify(inputs, null, 2) : null
+}
+
 export function useExecutionStream(workflowId: string | undefined, enabled: boolean = true) {
   const [highlights, setHighlights] = useState<RuntimeHighlight[]>([])
 
@@ -65,39 +73,30 @@ export function useExecutionStream(workflowId: string | undefined, enabled: bool
 
       hub.on('NodeStarted', (event: NodeStartedEvent) => {
         if (!isMounted) return
-        setHighlights(prev => {
-          const filtered = prev.filter(h => h.nodeId !== event.nodeId)
-          return [...filtered, {
-            nodeId: event.nodeId,
-            status: 'running',
-            inputsJson: event.inputs ? JSON.stringify(event.inputs, null, 2) : null
-          }]
-        })
+        setHighlights(prev => withHighlight(prev, {
+          nodeId: event.nodeId,
+          status: 'running',
+          inputsJson: inputsText(event.inputs),
+        }))
       })
 
       hub.on('NodeCompleted', (event: NodeCompletedEvent) => {
         if (!isMounted) return
-        setHighlights(prev => {
-          const filtered = prev.filter(h => h.nodeId !== event.nodeId)
-          return [...filtered, {
-            nodeId: event.nodeId,
-            status: 'success',
-            inputsJson: event.inputs ? JSON.stringify(event.inputs, null, 2) : null,
-            outputsJson: event.outputs ? JSON.stringify(event.outputs, null, 2) : null
-          }]
-        })
+        setHighlights(prev => withHighlight(prev, {
+          nodeId: event.nodeId,
+          status: 'success',
+          inputsJson: inputsText(event.inputs),
+          outputsJson: inputsText(event.outputs),
+        }))
       })
 
       hub.on('NodeFailed', (event: NodeFailedEvent) => {
         if (!isMounted) return
-        setHighlights(prev => {
-          const filtered = prev.filter(h => h.nodeId !== event.nodeId)
-          return [...filtered, {
-            nodeId: event.nodeId,
-            status: 'error',
-            inputsJson: event.inputs ? JSON.stringify(event.inputs, null, 2) : null
-          }]
-        })
+        setHighlights(prev => withHighlight(prev, {
+          nodeId: event.nodeId,
+          status: 'error',
+          inputsJson: inputsText(event.inputs),
+        }))
       })
 
       hub.onreconnected(() => {

@@ -54,7 +54,7 @@ function uninstallText(uninstall: PluginReplicaBlockUninstallResponse): { label:
         label: 'Kept until restart',
         tone: 'warning',
         detail: uninstall.reason
-          ?? `${uninstall.runCount === 1 ? 'One live run used' : `${uninstall.runCount} live runs used`} them at the uninstall; new starts are refused until the restart.`,
+          ?? `${uninstall.runCount === 1 ? 'One live run used' : uninstall.runCount + ' live runs used'} them at the uninstall; new starts are refused until the restart.`,
       }
     case 'ended':
       return { label: 'Retirement ended', tone: 'default', detail: uninstall.reason }

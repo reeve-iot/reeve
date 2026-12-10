@@ -188,7 +188,6 @@ public sealed class PluginFacadeLifetimeTests
             dataProtectionProvider: new EphemeralDataProtectionProvider(),
             cacheFactory: cacheFactory,
             subFacadeWiring: wiring,
-            loggerFactory: NullLoggerFactory.Instance,
             replicaIdentity: new ReplicaIdentity(envReplicaId: "reeve-backend-0", configuredReplicaId: null),
             knownSecretRegistry: new Reeve.Infrastructure.Observability.KnownSecretRegistry());
     }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { json, newApiContext, newVirtualDevicesContext, waitFor } from '../support/api'
 import {
   createVirtualDevice,
@@ -10,6 +10,7 @@ import {
 } from '../support/virtual-devices'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface MergeSuggestionDto {
   id: string
@@ -21,7 +22,7 @@ interface MergeSuggestionDto {
 }
 
 test.describe('Logical devices · Merge Suggestions', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run merge suggestions e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run merge suggestions e2e tests.')
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)

@@ -71,11 +71,9 @@ const OPERATOR_LABELS: Record<StateChangeOperator, string> = {
   lte: 'is at most (≤)',
 }
 
-const NUMERIC_OPERATORS: readonly StateChangeOperator[] = ['gt', 'gte', 'lt', 'lte']
+const NUMERIC_OPERATORS: ReadonlySet<StateChangeOperator> = new Set(['gt', 'gte', 'lt', 'lte'])
 
-function operatorsFor(comparesNumbers: boolean): readonly StateChangeOperator[] {
-  return comparesNumbers ? OPERATORS : OPERATORS.filter((o) => !NUMERIC_OPERATORS.includes(o))
-}
+const EQUALITY_OPERATORS: readonly StateChangeOperator[] = OPERATORS.filter((o) => !NUMERIC_OPERATORS.has(o))
 
 function parseOperator(raw: unknown): StateChangeOperator {
   return OPERATORS.includes(raw as StateChangeOperator) ? (raw as StateChangeOperator) : 'eq'
@@ -216,7 +214,7 @@ export function StateChangeTriggerForm({
     ? helperKind === 'number' || helperKind === 'instant'
     : selectedCanonicalCapability?.kind === CapabilityKind.Number
   const valueChoices = onHelper ? helperValueChoices(helperKind) : canonicalValueChoices(selectedCanonicalCapability)
-  const operatorChoices = withStoredOperator(operatorsFor(comparesNumbers), config.operator)
+  const operatorChoices = withStoredOperator(comparesNumbers ? OPERATORS : EQUALITY_OPERATORS, config.operator)
   const storedChoiceLabel = (stored: string): string => {
     const toggle = TOGGLE_CHOICES.find((choice) => choice.value === stored)
     if (toggle) return toggle.label
@@ -276,7 +274,7 @@ export function StateChangeTriggerForm({
             <Select
               labelId="state-change-from-label"
               id="state-change-from-select"
-              value={config.fromValue === null ? ANY_FROM : config.fromValue}
+              value={config.fromValue ?? ANY_FROM}
               label="From state"
               onChange={(e) =>
                 setConfig((prev) => ({ ...prev, fromValue: e.target.value === ANY_FROM ? null : e.target.value }))

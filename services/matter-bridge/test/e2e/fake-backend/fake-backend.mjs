@@ -147,6 +147,20 @@ const ack = (ackedMessageId) => frame("ack", { ackedMessageId });
  * @param {number} [options.heartbeatSeconds] Negotiated heartbeat cadence sent in HELLO_ACK.
  * @returns {Promise<import("./fake-backend.d.mts").FakeBackend>}
  */
+function readBody(request) {
+  return new Promise((resolve) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk));
+    request.on("end", () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
 export async function startFakeBackend(options) {
   const instanceId = options.instanceId;
   const token = options.token;
@@ -360,9 +374,10 @@ export async function startFakeBackend(options) {
   wsHttp.on("upgrade", (request, socket, head) => {
     const authorization = request.headers["authorization"];
     const path = (request.url ?? "").split("?")[0];
-    if (authorization !== `Bearer ${token}` || path !== expectedPath) {
+    const authorized = authorization === `Bearer ${token}`;
+    if (!authorized || path !== expectedPath) {
       rejectedConnections += 1;
-      log(`rejected upgrade path=${path} authorized=${authorization === `Bearer ${token}`}`);
+      log(`rejected upgrade path=${path} authorized=${authorized}`);
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
@@ -507,20 +522,6 @@ export async function startFakeBackend(options) {
     response.on("close", () => finish("client-closed"));
     response.on("error", () => finish("socket-error"));
     log(`media stream opened device=${grant.logicalDeviceId}`);
-  }
-
-  function readBody(request) {
-    return new Promise((resolve) => {
-      let body = "";
-      request.on("data", (chunk) => (body += chunk));
-      request.on("end", () => {
-        try {
-          resolve(body ? JSON.parse(body) : {});
-        } catch {
-          resolve({});
-        }
-      });
-    });
   }
 
   const controlHttp = createServer(async (request, response) => {

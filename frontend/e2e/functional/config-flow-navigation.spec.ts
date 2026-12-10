@@ -1,15 +1,15 @@
 import { expect, test, type Route } from '@playwright/test'
-import { ADMIN_PASSWORD } from '../support/env'
 import { newApiContext } from '../support/api'
 import { resetDatabase } from '../support/seed'
 import { loginThroughUi } from '../support/ui'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 const FLOW_PLUGIN_TYPE_ID = 'e2e-multistep-nav'
 const FLOW_ID_FIRST = 'e2e-nav-flow-1'
 const FLOW_ID_SECOND = 'e2e-nav-flow-2'
 
 test.describe('Suite: Config-flow multi-step navigation integrity', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run config-flow navigation e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run config-flow navigation e2e tests.')
 
   test.beforeEach(async ({ request: baseRequest }) => {
     const api = await newApiContext(baseRequest)

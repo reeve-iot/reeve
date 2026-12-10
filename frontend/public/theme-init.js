@@ -1,7 +1,7 @@
 ;(function () {
   try {
-    var mode = localStorage.getItem('mui-mode') || 'light'
-    var scheme =
+    const mode = localStorage.getItem('mui-mode') || 'light'
+    const scheme =
       mode === 'system'
         ? matchMedia('(prefers-color-scheme: dark)').matches
           ? localStorage.getItem('mui-color-scheme-dark') || 'dark'
@@ -9,8 +9,8 @@
         : mode === 'light'
           ? localStorage.getItem('mui-color-scheme-light') || 'light'
           : localStorage.getItem('mui-color-scheme-dark') || 'dark'
-    document.documentElement.setAttribute('data-theme', scheme)
-  } catch (e) {
-    document.documentElement.setAttribute('data-theme', 'light')
+    document.documentElement.dataset.theme = scheme
+  } catch {
+    document.documentElement.dataset.theme = 'light'
   }
 })()

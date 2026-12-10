@@ -123,7 +123,7 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
           <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
             {workloadHealth ? (
               <Tooltip
-                title={`${workloadHealth.message ? `${workloadHealth.message} ` : ''}Health: ${instance.healthStatus}; open Deployment for its workloads.`}
+                title={`${workloadHealth.message ? workloadHealth.message + ' ' : ''}Health: ${instance.healthStatus}; open Deployment for its workloads.`}
                 placement="top"
               >
                 <Chip

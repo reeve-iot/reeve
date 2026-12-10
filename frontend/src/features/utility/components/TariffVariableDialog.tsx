@@ -33,12 +33,12 @@ import {
   variableKindLabel,
 } from '../tariffVariableKinds'
 
-const KINDS_WITH_VALUE: string[] = ['Constant', 'ScheduledCoefficient']
+const KINDS_WITH_VALUE: ReadonlySet<string> = new Set(['Constant', 'ScheduledCoefficient'])
 
 const variableFormSchema = upsertTariffVariableRequestSchema
   .extend({ constantValue: z.union([z.number(), z.nan()]).nullable() })
   .superRefine((data, ctx) => {
-    if (KINDS_WITH_VALUE.includes(data.kind) && (data.constantValue === null || Number.isNaN(data.constantValue))) {
+    if (KINDS_WITH_VALUE.has(data.kind) && (data.constantValue === null || Number.isNaN(data.constantValue))) {
       const message = data.constantValue === null ? 'Enter a value' : DECIMAL_INVALID_MESSAGE
       ctx.addIssue({ code: 'custom', path: ['constantValue'], message })
     }
@@ -88,7 +88,7 @@ export function TariffVariableDialog({ open, onClose, planId, utilityType, initi
       apiClient.utility.tariffs.upsertVariable(planId, initialData?.id ?? null, data),
     onSuccess: () => {
       setSaveError(null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
       onClose()
       reset()
     },

@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { json, newApiContext } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface BlueprintServer {
   url: string
@@ -95,7 +96,7 @@ async function addAndSyncRepository(api: APIRequestContext, server: BlueprintSer
 }
 
 test.describe('Blueprint Marketplace', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run blueprint marketplace e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run blueprint marketplace e2e tests.')
 
   test('marketplace page shows blueprint card with name, version and tags after repository sync', async ({
     page,

@@ -1,13 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { json, newApiContext, requirePluginType } from './support/api'
 import { loginThroughUi, gotoPhysicalDeviceInventory } from './support/ui'
 import { resetDatabase } from './support/seed'
 import { publishDeviceOnline, publishDeviceState, publishHaDiscovery, publishMqttMessage } from './support/mqtt'
 import { ensureVirtualDevicesPlugin } from './support/virtual-devices'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Plugins', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run plugin E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run plugin E2E tests.')
 
   test('List available plugins', async ({ page, request: baseRequest }) => {
     const api = await newApiContext(baseRequest)

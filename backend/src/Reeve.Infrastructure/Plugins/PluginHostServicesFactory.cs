@@ -16,7 +16,6 @@ internal sealed partial class PluginHostServicesFactory : IPluginHostServicesFac
     private readonly IDataProtectionProvider dataProtectionProvider;
     private readonly Func<IMemoryCache> cacheFactory;
     private readonly ISubFacadeWiring subFacadeWiring;
-    private readonly ILoggerFactory loggerFactory;
     private readonly IReplicaIdentity replicaIdentity;
     private readonly IKnownSecretRegistry knownSecretRegistry;
 
@@ -26,7 +25,6 @@ internal sealed partial class PluginHostServicesFactory : IPluginHostServicesFac
         IDataProtectionProvider dataProtectionProvider,
         Func<IMemoryCache> cacheFactory,
         ISubFacadeWiring subFacadeWiring,
-        ILoggerFactory loggerFactory,
         IReplicaIdentity replicaIdentity,
         IKnownSecretRegistry knownSecretRegistry)
     {
@@ -35,7 +33,6 @@ internal sealed partial class PluginHostServicesFactory : IPluginHostServicesFac
         this.dataProtectionProvider = dataProtectionProvider;
         this.cacheFactory = cacheFactory;
         this.subFacadeWiring = subFacadeWiring;
-        this.loggerFactory = loggerFactory;
         this.replicaIdentity = replicaIdentity;
         this.knownSecretRegistry = knownSecretRegistry;
     }

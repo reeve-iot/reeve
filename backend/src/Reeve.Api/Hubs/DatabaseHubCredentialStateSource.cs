@@ -23,7 +23,7 @@ public sealed class DatabaseHubCredentialStateSource(ReeveDbContext db, ISession
         var now = clock.UtcNow;
         var rows = await db.Users.AsNoTracking().Where(user => userIds.Contains(user.Id))
             .SelectMany(user => db.PersonalAccessTokens.Where(token => token.UserId == user.Id && patIdSet.Contains(token.Id)).DefaultIfEmpty(),
-                (user, token) => new { user.Id, user.Status, PatId = (Guid?)token!.Id, token!.RevokedAtUtc, token.ExpiresAtUtc })
+                (user, token) => new { user.Id, user.Status, PatId = (Guid?)token!.Id, token.RevokedAtUtc, token.ExpiresAtUtc })
             .ToListAsync(cancellationToken);
         var activeUsers = rows.Where(row => row.Status == UserStatus.Active).Select(row => row.Id).ToHashSet();
         var activePats = rows.Where(row => row.PatId != null && row.RevokedAtUtc == null && (row.ExpiresAtUtc == null || row.ExpiresAtUtc > now))

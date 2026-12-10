@@ -66,7 +66,7 @@ export function measurementKindOptionsFor(
   utilityType: UtilityType,
   currentKind?: MeasurementKind | null,
 ): MeasurementKindInfo[] {
-  if (!VOLUME_UTILITY_TYPES.includes(utilityType)) return measurementKindOptions
+  if (!VOLUME_UTILITY_TYPES.has(utilityType)) return measurementKindOptions
 
   const offered = measurementKindOptions.filter((option) => option.value !== 'InstantaneousPower')
   const carried = measurementKindOptions.find(
@@ -91,7 +91,7 @@ const ENERGY_UNITS = ['Wh', 'kWh']
 const VOLUME_UNITS = ['m3', 'L']
 const POWER_UNITS = ['W']
 
-const VOLUME_UTILITY_TYPES: UtilityType[] = ['Water', 'Gas', 'Sewage']
+const VOLUME_UTILITY_TYPES: ReadonlySet<UtilityType> = new Set(['Water', 'Gas', 'Sewage'])
 
 export function unitOptionsFor(
   utilityType: UtilityType,
@@ -101,7 +101,7 @@ export function unitOptionsFor(
   const offered =
     measurementKind === 'InstantaneousPower'
       ? POWER_UNITS
-      : VOLUME_UTILITY_TYPES.includes(utilityType)
+      : VOLUME_UTILITY_TYPES.has(utilityType)
         ? VOLUME_UNITS
         : ENERGY_UNITS
 
@@ -158,7 +158,7 @@ export function canonicalizeUnit(unit: string | null | undefined): string {
   const trimmed = (unit ?? '').trim()
   if (trimmed.length === 0) return ''
 
-  const folded = trimmed.replace(/³/g, '3')
+  const folded = trimmed.replaceAll('³', '3')
   return CANONICAL_SPELLING[folded.toLowerCase()] ?? trimmed
 }
 
@@ -212,7 +212,7 @@ export function unitWarningFor(
   const normalized = unit.trim().toLowerCase()
   if (normalized.length === 0) return null
 
-  const expectsVolume = VOLUME_UTILITY_TYPES.includes(utilityType)
+  const expectsVolume = VOLUME_UTILITY_TYPES.has(utilityType)
 
   if (measurementKind === 'InstantaneousPower') {
     if (expectsVolume) {

@@ -55,7 +55,7 @@ export function WorkloadConsentStep({
       canAdvance: false,
       blockingReason: 'Could not load the deployment consent preview. Installation is blocked until it succeeds.',
     }
-  } else if (!preview || !preview.ok) {
+  } else if (!preview?.ok) {
     validity = {
       canAdvance: false,
       blockingReason:
@@ -103,7 +103,7 @@ export function WorkloadConsentStep({
     )
   }
 
-  if (!preview || !preview.ok) {
+  if (!preview?.ok) {
     return (
       <Alert severity="error" data-testid="consent-blocked">
         {preview?.error ?? 'The deployment consent preview could not be built. Installation is blocked.'}

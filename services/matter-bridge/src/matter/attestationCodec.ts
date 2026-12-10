@@ -142,15 +142,12 @@ export function vidPidFromCertificationDeclaration(cdBytes: ArrayBufferLike | Ar
   return { vendorId, productId };
 }
 
-export function pemToDer(pem: string, label: string | RegExp): Uint8Array {
-  const labelRe = typeof label === "string" ? new RegExp(label) : label;
+export function pemToDer(pem: string): Uint8Array {
   const body = pem
     .split(/\r?\n/)
     .filter((line) => !line.includes("-----BEGIN") && !line.includes("-----END") && line.trim() !== "")
     .join("");
   if (body === "") {
-    const matched = labelRe;
-    void matched;
     throw new Error("PEM body is empty after stripping armor.");
   }
   return Uint8Array.from(Buffer.from(body, "base64"));

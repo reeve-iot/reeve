@@ -531,7 +531,7 @@ jobs:
       - if: ${{ env.SONAR_TOKEN != '' }}
         run: |
           set -euo pipefail
-          mapfile -t projects < <(find backend/tests tools -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
+          mapfile -t projects < <(find backend mobile services tools -name '*.Tests.csproj' ! -name '*IntegrationTests*' | sort)
           dotnet new sln -n unit-tests --format slnx
           dotnet sln unit-tests.slnx add --in-root --include-references false "${projects[@]}"
           dotnet test unit-tests.slnx --verbosity=minimal --collect "XPlat Code Coverage;Format=opencover"
@@ -540,6 +540,12 @@ jobs:
         run: npm ci --ignore-scripts
       - if: ${{ env.SONAR_TOKEN != '' }}
         working-directory: frontend
+        run: npm test -- --coverage
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        working-directory: services/matter-bridge
+        run: npm ci --ignore-scripts
+      - if: ${{ env.SONAR_TOKEN != '' }}
+        working-directory: services/matter-bridge
         run: npm test -- --coverage
       - if: ${{ success() && env.SONAR_TOKEN != '' }}
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"

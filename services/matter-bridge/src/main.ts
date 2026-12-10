@@ -1,7 +1,6 @@
 import { networkInterfaces } from "node:os";
 
 import "@matter/nodejs";
-import { Environment } from "@matter/main";
 
 import { loadConfig, type MatterBridgeOptions } from "./config.js";
 import { closeAllWebRtcSessions } from "./matter/clusters/cameraWebRtc.js";
@@ -98,7 +97,6 @@ export async function runBridge(env: NodeJS.ProcessEnv = process.env): Promise<R
       `vendorId=0x${config.vendorId.toString(16)} productId=0x${config.productId.toString(16)}`,
   );
 
-  let sessionRef: SessionBridgeClient | undefined;
   let sessionConnectedRef = false;
   let serverRef: MatterServer | undefined;
   let factoryRef: EndpointFactory | undefined;
@@ -159,7 +157,6 @@ export async function runBridge(env: NodeJS.ProcessEnv = process.env): Promise<R
       },
     },
   });
-  sessionRef = session;
 
   const commandSink = new SessionCommandSink({ publisher: session });
   const sceneSink = new SessionSceneSink({ publisher: session });
@@ -194,7 +191,7 @@ export async function runBridge(env: NodeJS.ProcessEnv = process.env): Promise<R
     sink: commandSink,
     sceneSink,
     snapshotSource,
-    ...(mediaPlane ?? {}),
+    ...mediaPlane,
   });
   factoryRef = factory;
   const stateFeed = new StateFeed({
@@ -284,7 +281,6 @@ export async function runBridge(env: NodeJS.ProcessEnv = process.env): Promise<R
     console.log("[matter-bridge] shutdown complete.");
   };
 
-  void sessionRef;
   return { server, worker, commissioning, config, health, shutdown };
 }
 
@@ -298,7 +294,7 @@ async function drainInFlight(sink: SessionCommandSink, timeoutMs: number): Promi
   }
 }
 
-export async function bootstrap(env: NodeJS.ProcessEnv = process.env): Promise<MatterBridgeOptions> {
+export function bootstrap(env: NodeJS.ProcessEnv = process.env): MatterBridgeOptions {
   const config = loadConfig(env);
   const preflight = checkIpv6();
   if (!preflight.ok) {
@@ -306,36 +302,34 @@ export async function bootstrap(env: NodeJS.ProcessEnv = process.env): Promise<M
     throw new Ipv6PreflightError(preflight.message);
   }
   console.log(`[matter-bridge] ${preflight.message}`);
-  void Environment.default;
   return config;
 }
 
 const isDirectRun = process.argv[1] !== undefined && import.meta.url === `file://${process.argv[1]}`;
 
 if (isDirectRun) {
-  runBridge()
-    .then((bridge) => {
-      const onSignal = (signal: string): void => {
-        console.log(`[matter-bridge] received ${signal}.`);
-        bridge
-          .shutdown()
-          .then(() => process.exit(0))
-          .catch((error: unknown) => {
-            console.error("[matter-bridge] shutdown failed:", error);
-            process.exit(1);
-          });
-      };
-      process.on("SIGTERM", () => onSignal("SIGTERM"));
-      process.on("SIGINT", () => onSignal("SIGINT"));
-    })
-    .catch((error: unknown) => {
-      let exitCode = 1;
-      if (error instanceof Ipv6PreflightError || error instanceof NetworkInterfaceError) {
-        exitCode = error.exitCode;
-        console.error(`[matter-bridge] fatal: ${error.message}`);
-      } else {
-        console.error("[matter-bridge] fatal:", error);
-      }
-      process.exit(exitCode);
-    });
+  try {
+    const bridge = await runBridge();
+    const onSignal = (signal: string): void => {
+      console.log(`[matter-bridge] received ${signal}.`);
+      bridge
+        .shutdown()
+        .then(() => process.exit(0))
+        .catch((error: unknown) => {
+          console.error("[matter-bridge] shutdown failed:", error);
+          process.exit(1);
+        });
+    };
+    process.on("SIGTERM", () => onSignal("SIGTERM"));
+    process.on("SIGINT", () => onSignal("SIGINT"));
+  } catch (error: unknown) {
+    let exitCode = 1;
+    if (error instanceof Ipv6PreflightError || error instanceof NetworkInterfaceError) {
+      exitCode = error.exitCode;
+      console.error(`[matter-bridge] fatal: ${error.message}`);
+    } else {
+      console.error("[matter-bridge] fatal:", error);
+    }
+    process.exit(exitCode);
+  }
 }

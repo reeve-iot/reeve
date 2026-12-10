@@ -2,7 +2,6 @@ import { BridgedNodeEndpoint } from "@matter/main/endpoints/bridged-node";
 
 import type { CapabilityAvailabilityDescriptor, MatterBridgeExposeDevice } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -56,9 +55,6 @@ export class CoordinatorMapper implements DeviceMapper {
       }
     }
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

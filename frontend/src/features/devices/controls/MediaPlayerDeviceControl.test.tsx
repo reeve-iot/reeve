@@ -146,53 +146,23 @@ describe('MediaPlayerDeviceControl (transport — mediaplayer.command Enum)', ()
     expect(screen.queryByRole('button', { name: 'Play' })).toBeNull()
   })
 
-  it('pressing Play while paused commits a canonical play command', async () => {
+  it.each([
+    ['paused', 'Play', 'play'],
+    ['playing', 'Pause', 'pause'],
+    ['playing', 'Next', 'next'],
+  ])('while %s, pressing %s commits the canonical %s command', async (state, button, token) => {
     const user = setupUser()
     const device = canonicalMedia([stateCap, commandCap], {
-      'mediaplayer.state': { kind: CapabilityKind.Enum, text: 'paused' },
+      'mediaplayer.state': { kind: CapabilityKind.Enum, text: state },
     })
     render(<MediaPlayerDeviceControl device={device} canControl />, { wrapper: createWrapper() })
 
-    await user.click(screen.getByRole('button', { name: 'Play' }))
+    await user.click(screen.getByRole('button', { name: button }))
 
     await waitFor(() => {
       expect(vi.mocked(apiClient.devices.sendCanonicalCommand)).toHaveBeenCalledWith('test-media', {
         deviceType: CanonicalDeviceType.MediaPlayer,
-        values: [{ key: 'mediaplayer.command', kind: CapabilityKind.Enum, tokenValue: 'play' }],
-      })
-    })
-  })
-
-  it('the central button shows Pause and commits pause while playing', async () => {
-    const user = setupUser()
-    const device = canonicalMedia([stateCap, commandCap], {
-      'mediaplayer.state': { kind: CapabilityKind.Enum, text: 'playing' },
-    })
-    render(<MediaPlayerDeviceControl device={device} canControl />, { wrapper: createWrapper() })
-
-    await user.click(screen.getByRole('button', { name: 'Pause' }))
-
-    await waitFor(() => {
-      expect(vi.mocked(apiClient.devices.sendCanonicalCommand)).toHaveBeenCalledWith('test-media', {
-        deviceType: CanonicalDeviceType.MediaPlayer,
-        values: [{ key: 'mediaplayer.command', kind: CapabilityKind.Enum, tokenValue: 'pause' }],
-      })
-    })
-  })
-
-  it('pressing Next commits a canonical next command', async () => {
-    const user = setupUser()
-    const device = canonicalMedia([stateCap, commandCap], {
-      'mediaplayer.state': { kind: CapabilityKind.Enum, text: 'playing' },
-    })
-    render(<MediaPlayerDeviceControl device={device} canControl />, { wrapper: createWrapper() })
-
-    await user.click(screen.getByRole('button', { name: 'Next' }))
-
-    await waitFor(() => {
-      expect(vi.mocked(apiClient.devices.sendCanonicalCommand)).toHaveBeenCalledWith('test-media', {
-        deviceType: CanonicalDeviceType.MediaPlayer,
-        values: [{ key: 'mediaplayer.command', kind: CapabilityKind.Enum, tokenValue: 'next' }],
+        values: [{ key: 'mediaplayer.command', kind: CapabilityKind.Enum, tokenValue: token }],
       })
     })
   })

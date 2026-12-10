@@ -1,11 +1,11 @@
 import { type APIRequestContext, expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD } from '../support/env'
 import { json, newApiContext } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 test.describe('Widget Gallery', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run widget gallery E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run widget gallery E2E tests.')
 
   let api: APIRequestContext
 

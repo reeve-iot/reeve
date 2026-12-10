@@ -1,4 +1,3 @@
-import { Endpoint } from "@matter/main";
 import { Status, StatusResponseError } from "@matter/main/types";
 import { WindowCoveringServer } from "@matter/main/behaviors/window-covering";
 import { WindowCovering } from "@matter/main/clusters/window-covering";
@@ -13,7 +12,6 @@ import type {
   MatterBridgeExposeDevice,
 } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -206,10 +204,6 @@ export class CoverMapper implements DeviceMapper {
     }
 
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
-    void Endpoint;
   }
 }
 

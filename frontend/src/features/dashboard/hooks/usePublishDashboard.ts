@@ -8,7 +8,7 @@ export function usePublishDashboard() {
   const mutation = useMutation({
     mutationFn: (dashboardId: string) => apiClient.dashboards.publishPersonal(dashboardId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.shared })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.shared })
     },
   })
 

@@ -35,7 +35,7 @@ function resolveCapability(
 }
 
 function unitOf(capability: CapabilityAvailability | undefined): string | null {
-  return capability !== undefined && capability.kind === CapabilityKind.Number ? capability.unit ?? null : null
+  return capability?.kind === CapabilityKind.Number ? capability.unit ?? null : null
 }
 
 function formatTypedValue(value: DeviceCommandValue, unit: string | null): string {

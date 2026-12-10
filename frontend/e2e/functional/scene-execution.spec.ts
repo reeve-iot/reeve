@@ -73,7 +73,7 @@ test.describe('Suite 4: Scene Execution', () => {
   })
 
   test('Build a canonical scene through the UI editor, activate it, and verify canonical target state', async ({ page, request: baseRequest }, testInfo) => {
-    test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the UI scene-editor round-trip.')
+    testInfo.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the UI scene-editor round-trip.')
 
     const api = await newApiContext(baseRequest)
     const virtual = await newVirtualDevicesContext(baseRequest)

@@ -67,22 +67,55 @@ interface LocalTimeWindow {
   endTime: string
 }
 
-function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: TimeWindowsDialogProps) {
+interface NewTimeWindow {
+  dayOfWeek: string
+  startTime: string
+  endTime: string
+}
+
+function useTimeWindowEdits<T extends { id: string }>(serverWindows: readonly T[] | undefined, defaults: NewTimeWindow) {
   const [deletedIds, setDeletedIds] = useState(() => new Set<string>())
   const [addedWindows, setAddedWindows] = useState<LocalTimeWindow[]>([])
-  const [newWindow, setNewWindow] = useState({ dayOfWeek: 'Monday', startTime: '08:00', endTime: '18:00' })
+  const [newWindow, setNewWindow] = useState(defaults)
   const [addError, setAddError] = useState<string | null>(null)
 
+  const localWindows: (T | LocalTimeWindow)[] = useMemo(() => {
+    const remaining = (serverWindows ?? []).filter((w) => !deletedIds.has(w.id))
+    return [...remaining, ...addedWindows]
+  }, [serverWindows, deletedIds, addedWindows])
+
+  const handleAdd = () => {
+    if (newWindow.startTime === newWindow.endTime) {
+      setAddError('Start and end time must differ.')
+      return
+    }
+    setAddError(null)
+    setAddedWindows((prev) => [...prev, { id: crypto.randomUUID(), ...newWindow }])
+    setNewWindow(defaults)
+  }
+
+  const handleDelete = (id: string) => {
+    if (addedWindows.some((w) => w.id === id)) {
+      setAddedWindows((prev) => prev.filter((w) => w.id !== id))
+    } else {
+      setDeletedIds((prev) => new Set([...prev, id]))
+    }
+  }
+
+  return { localWindows, newWindow, setNewWindow, addError, handleAdd, handleDelete }
+}
+
+function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: TimeWindowsDialogProps) {
   const timeWindowsQuery = useQuery({
     queryKey: queryKeys.userDeviceTimeWindows(userId, deviceId),
     queryFn: () => apiClient.admin.getUserDeviceTimeWindows(userId, deviceId),
     enabled: open,
   })
 
-  const localWindows = useMemo(() => {
-    const serverWindows = (timeWindowsQuery.data ?? []).filter((w) => !deletedIds.has(w.id))
-    return [...serverWindows, ...addedWindows]
-  }, [timeWindowsQuery.data, deletedIds, addedWindows])
+  const { localWindows, newWindow, setNewWindow, addError, handleAdd, handleDelete } = useTimeWindowEdits(
+    timeWindowsQuery.data,
+    { dayOfWeek: 'Monday', startTime: '08:00', endTime: '18:00' },
+  )
 
   const saveMutation = useMutation({
     mutationFn: () =>
@@ -97,24 +130,6 @@ function TimeWindowsDialog({ open, onClose, userId, deviceId, deviceName }: Time
       onClose()
     },
   })
-
-  const handleAdd = () => {
-    if (newWindow.startTime === newWindow.endTime) {
-      setAddError('Start and end time must differ.')
-      return
-    }
-    setAddError(null)
-    setAddedWindows((prev) => [...prev, { id: crypto.randomUUID(), ...newWindow }])
-    setNewWindow({ dayOfWeek: 'Monday', startTime: '08:00', endTime: '18:00' })
-  }
-
-  const handleDelete = (id: string) => {
-    if (addedWindows.some((w) => w.id === id)) {
-      setAddedWindows((prev) => prev.filter((w) => w.id !== id))
-    } else {
-      setDeletedIds((prev) => new Set([...prev, id]))
-    }
-  }
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
@@ -317,21 +332,16 @@ interface SceneTimeWindowsDialogProps {
 }
 
 function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: SceneTimeWindowsDialogProps) {
-  const [deletedIds, setDeletedIds] = useState(() => new Set<string>())
-  const [addedWindows, setAddedWindows] = useState<LocalTimeWindow[]>([])
-  const [newWindow, setNewWindow] = useState({ dayOfWeek: 'Saturday', startTime: '18:00', endTime: '22:00' })
-  const [addError, setAddError] = useState<string | null>(null)
-
   const timeWindowsQuery = useQuery({
     queryKey: queryKeys.userSceneTimeWindows(userId, sceneId),
     queryFn: () => apiClient.admin.getUserSceneTimeWindows(userId, sceneId),
     enabled: open,
   })
 
-  const localWindows = useMemo(() => {
-    const serverWindows = (timeWindowsQuery.data ?? []).filter((w) => !deletedIds.has(w.id))
-    return [...serverWindows, ...addedWindows]
-  }, [timeWindowsQuery.data, deletedIds, addedWindows])
+  const { localWindows, newWindow, setNewWindow, addError, handleAdd, handleDelete } = useTimeWindowEdits(
+    timeWindowsQuery.data,
+    { dayOfWeek: 'Saturday', startTime: '18:00', endTime: '22:00' },
+  )
 
   const saveMutation = useMutation({
     mutationFn: () =>
@@ -346,24 +356,6 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
       onClose()
     },
   })
-
-  const handleAdd = () => {
-    if (newWindow.startTime === newWindow.endTime) {
-      setAddError('Start and end time must differ.')
-      return
-    }
-    setAddError(null)
-    setAddedWindows((prev) => [...prev, { id: crypto.randomUUID(), ...newWindow }])
-    setNewWindow({ dayOfWeek: 'Saturday', startTime: '18:00', endTime: '22:00' })
-  }
-
-  const handleDelete = (id: string) => {
-    if (addedWindows.some((w) => w.id === id)) {
-      setAddedWindows((prev) => prev.filter((w) => w.id !== id))
-    } else {
-      setDeletedIds((prev) => new Set([...prev, id]))
-    }
-  }
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>

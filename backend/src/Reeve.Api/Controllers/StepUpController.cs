@@ -11,6 +11,7 @@ namespace Reeve.Api.Controllers;
 /// <summary>Re-proves a second factor from an already-authenticated session for a token good for
 /// five minutes, one use, one action — gates disabling 2FA, revoking a passkey, and regenerating backup codes.</summary>
 [ApiController]
+[Route("api")]
 [SessionCookieOnly]
 [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
 [NoResponseCompression]
@@ -36,7 +37,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
         };
 
     /// <summary>Opens a step-up challenge for one purpose and reports the factors that can answer it.</summary>
-    [HttpPost("api/users/me/step-up/begin")]
+    [HttpPost("users/me/step-up/begin")]
     [EnableRateLimiting("2fa-step-up")]
     [ProducesResponseType<StepUpBeginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -71,7 +72,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
 
     /// <summary>Answers a step-up challenge with a TOTP code or a backup code, minting the step-up token.
     /// The WebAuthn factor answers through the assertion endpoints instead.</summary>
-    [HttpPost("api/users/me/step-up/verify")]
+    [HttpPost("users/me/step-up/verify")]
     [EnableRateLimiting("2fa-step-up")]
     [ProducesResponseType<StepUpVerifyResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -113,7 +114,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
 
     /// <summary>Answers a step-up challenge with the account password — the floor for an account with no
     /// second factor (refused for one that has one). Its own route, not a branch of <see cref="Verify"/>: ASP.NET Core rate-limits per endpoint, and a password check needs a tighter budget.</summary>
-    [HttpPost("api/users/me/step-up/verify-password")]
+    [HttpPost("users/me/step-up/verify-password")]
     [EnableRateLimiting("step-up-password")]
     [ProducesResponseType<StepUpVerifyResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -152,7 +153,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
 
     /// <summary>Fetches the WebAuthn assertion options for a step-up challenge — answered here rather
     /// than at <c>verify</c> because the ceremony needs two round trips.</summary>
-    [HttpPost("api/users/me/step-up/webauthn/begin-assertion")]
+    [HttpPost("users/me/step-up/webauthn/begin-assertion")]
     [EnableRateLimiting("2fa-step-up")]
     [ProducesResponseType<WebAuthnBeginAssertionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -204,7 +205,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
 
     /// <summary>Answers a step-up challenge with a WebAuthn assertion, minting the step-up token.
     /// Issues no session — this proves a factor for one action, it does not sign anybody in.</summary>
-    [HttpPost("api/users/me/step-up/webauthn/verify-assertion")]
+    [HttpPost("users/me/step-up/webauthn/verify-assertion")]
     [EnableRateLimiting("2fa-step-up")]
     [ProducesResponseType<StepUpVerifyResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

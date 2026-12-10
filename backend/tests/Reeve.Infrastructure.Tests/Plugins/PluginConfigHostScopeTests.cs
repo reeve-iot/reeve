@@ -246,7 +246,6 @@ public sealed class PluginConfigHostScopeTests
             dataProtectionProvider: new EphemeralDataProtectionProvider(),
             cacheFactory: () => new MemoryCache(new MemoryCacheOptions()),
             subFacadeWiring: wiring,
-            loggerFactory: NullLoggerFactory.Instance,
             replicaIdentity: new ReplicaIdentity(envReplicaId: "reeve-backend-0", configuredReplicaId: null),
             knownSecretRegistry: new Reeve.Infrastructure.Observability.KnownSecretRegistry());
         return (factory, wiring);

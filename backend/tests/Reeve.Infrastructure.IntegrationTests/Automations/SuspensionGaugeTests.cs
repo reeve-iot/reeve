@@ -176,8 +176,7 @@ public sealed class SuspensionGaugeTests : IDisposable
         probe.ScrapeActive().Should().BeEmpty("before StartAsync there is no provider, and /metrics is already up");
 
         var service = new WorkflowSuspensionService(
-            scopeFactory, metrics,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkflowSuspensionService>.Instance);
+            scopeFactory, metrics);
 
         new SuspensionGaugeInitializer(metrics, scopeFactory,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<SuspensionGaugeInitializer>.Instance)

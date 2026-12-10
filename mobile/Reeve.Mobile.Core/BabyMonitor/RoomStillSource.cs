@@ -40,7 +40,7 @@ public sealed class RoomStillSource(HttpClient httpClient, ISessionManager sessi
                     return null;
                 }
 
-                picture.Write(chunk, 0, read);
+                await picture.WriteAsync(chunk.AsMemory(0, read), linked.Token).ConfigureAwait(false);
             }
 
             return picture.Length > 0 ? picture.ToArray() : null;

@@ -236,7 +236,7 @@ export function createDefaultHandlers() {
         suggestedCurrency: state.onboarding.suggestedCurrency,
       }),
     ),
-    http.post('/api/users/me/onboarding/complete', async () => {
+    http.post('/api/users/me/onboarding/complete', () => {
       state.onboarding.completed = true
       state.onboarding.shouldShow = false
       return new HttpResponse(null, { status: 204 })
@@ -371,7 +371,7 @@ export function createDefaultHandlers() {
       }
 
       const trimmed = body.friendlyName?.trim()
-      const friendlyName = trimmed ? trimmed : null
+      const friendlyName = trimmed || null
 
       detail.friendlyName = friendlyName
       detail.displayName = resolvePhysicalDisplayName(detail)
@@ -1073,8 +1073,7 @@ export function createDefaultHandlers() {
     }),
     http.post('/api/dashboards/tabs/pin', async ({ request }) => {
       const body = (await request.json()) as { sharedDashboardId: string }
-      const d = state.sharedDashboards.find(x => x.id === body.sharedDashboardId)
-      if (!d) return new HttpResponse(null, { status: 404 })
+      if (!state.sharedDashboards.some(x => x.id === body.sharedDashboardId)) return new HttpResponse(null, { status: 404 })
       if (!state.tabs.some((x) => x.dashboardId === body.sharedDashboardId)) {
         state.tabs.push({ dashboardId: body.sharedDashboardId, dashboardType: 'shared', sortOrder: state.tabs.length })
       }

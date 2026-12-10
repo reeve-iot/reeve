@@ -178,7 +178,8 @@ internal sealed partial class ObservationCheckpointer : IDisposable
             var unproven = Volatile.Read(ref _unproven) != 0;
             if (await AskPluginAsync(ct).ConfigureAwait(false) is not { } checkpoint) return;
             var incomplete = unproven || before != 0 || Interlocked.Read(ref _ownerIncomplete) != 0;
-            if (_position() is var (sinceQ, sinceResume) && sinceQ < q) (q, resumeId) = (sinceQ, sinceResume);
+            var (sinceQ, sinceResume) = _position();
+            if (sinceQ < q) (q, resumeId) = (sinceQ, sinceResume);
             var share = await _shares.GetShareAsync(ct).ConfigureAwait(false);
             var status = await _store.CheckpointAsync(_instance.InstanceId, _sessionId, q, resumeId ?? cursor.OpenId,
                 checkpoint.Complete && !incomplete, checkpoint.Json, share, ct).ConfigureAwait(false);

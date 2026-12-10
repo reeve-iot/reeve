@@ -118,7 +118,7 @@ function locationOf(provider: ObjectStorageProvider): string {
   if (provider.kind === 'filesystem') return provider.rootPath ?? ''
   if (provider.kind === 's3') {
     const prefix = provider.prefix ? `/${provider.prefix}` : ''
-    return `${provider.bucket ?? ''}${prefix}${provider.endpoint ? ` @ ${provider.endpoint}` : ''}`
+    return `${provider.bucket ?? ''}${prefix}${provider.endpoint ? ' @ ' + provider.endpoint : ''}`
   }
   return 'Built in'
 }
@@ -147,7 +147,7 @@ export function StoragePage() {
     enabled: canManage,
     refetchInterval: (query) => {
       const data = query.state.data
-      if (data && data.status && data.status !== 'done' && data.status !== 'failed') {
+      if (data?.status && data.status !== 'done' && data.status !== 'failed') {
         return 1500
       }
       return 10_000
@@ -163,8 +163,8 @@ export function StoragePage() {
   const [confirmAbort, setConfirmAbort] = useState(false)
 
   const refreshStorage = () => {
-    queryClient.invalidateQueries({ queryKey: queryKeys.storage.migration })
-    queryClient.invalidateQueries({ queryKey: queryKeys.storage.backend })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.storage.migration })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.storage.backend })
   }
 
   const saveMutation = useMutation({
@@ -221,7 +221,7 @@ export function StoragePage() {
   const purgeMutation = useMutation({
     mutationFn: () => apiClient.storage.purgeOldBackend(),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.storage.backend })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.storage.backend })
     },
   })
 
@@ -257,7 +257,7 @@ export function StoragePage() {
   const backend = backendQuery.data
   const migration = migrationQuery.data
   const isMigrationActive = Boolean(
-    migration && migration.status && migration.status !== 'done' && migration.status !== 'failed',
+    migration?.status && migration.status !== 'done' && migration.status !== 'failed',
   )
   const canPurge =
     migration?.status === 'done' &&
@@ -405,7 +405,7 @@ export function StoragePage() {
               <CircularProgress size={24} />
             ) : migrationQuery.isError ? (
               <Alert severity="error">Failed to load migration state.</Alert>
-            ) : migration && migration.status ? (
+            ) : migration?.status ? (
               <Stack spacing={2}>
                 <Box>
                   <Chip

@@ -106,7 +106,7 @@ describe("attestationCodec — VID/PID extraction", () => {
 
   it("pemToDer strips armor and base64-decodes", () => {
     const der = syntheticDacDer(0xfff1, 0x8001);
-    expect([...pemToDer(toPem(der, "CERTIFICATE"), "CERTIFICATE")]).toEqual([...der]);
+    expect([...pemToDer(toPem(der, "CERTIFICATE"))]).toEqual([...der]);
   });
 
   it("anchors the VID/PID scan to the CMS eContent OCTET STRING (FIX 3 — ignores stray signer bytes)", () => {
