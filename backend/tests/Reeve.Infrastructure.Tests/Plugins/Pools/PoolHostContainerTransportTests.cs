@@ -58,7 +58,6 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         await probe.WaitForLineAsync($"started {process.ProcessId}");
 
         container.Launcher.Launched.Should().BeEmpty("a backend that launches no default pool starts no child process");
-        container.PoolId.Should().Be(PoolIds.Default);
         replica.PoolId.Should().Be(PoolIds.Default);
         replica.ProcessId.Should().Be(process.ProcessId);
         PoolOfRunning().Should().Be(PoolIds.Default);

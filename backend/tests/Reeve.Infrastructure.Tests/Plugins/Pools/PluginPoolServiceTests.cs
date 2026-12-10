@@ -874,6 +874,22 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task The_default_pool_has_no_token_to_rotate_and_no_row_to_delete_with_either_launch()
+    {
+        var rotated = await RefusedAsync(() => Sut().RotateTokenAsync(actor, PoolIds.Default));
+        var rotatedWhenItConnects = await RefusedAsync(() => Sut(launches: TestPoolLaunches.None()).RotateTokenAsync(actor, PoolIds.Default));
+        var deletedWhenItConnects = await RefusedAsync(() => Sut(launches: TestPoolLaunches.None()).DeleteAsync(actor, PoolIds.Default));
+
+        foreach (var refused in new[] { rotated, rotatedWhenItConnects, deletedWhenItConnects })
+        {
+            refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
+            refused.Message.Should().Be("The pool 'default' does not exist.");
+        }
+
+        sessions.Closes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Delete_names_the_assigned_types()
     {
         foreach (var id in new[] { "type-b", "type-a", "type-k", "type-c", "type-d", "type-e", "type-f", "type-g", "type-h", "type-i", "type-j", "type-l" })

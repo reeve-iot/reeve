@@ -134,7 +134,7 @@ public abstract class PooledBlockResumeTests(PoolTransport transport) : IAsyncLi
 
     private protected static string EchoedOutputs => """[{"name":"echoed","type":"String"}]""";
 
-    private protected static string ProcessOutputs => """[{"name":"process","type":"Number"}]""";
+    private protected static string ProcessOutputs => """[{"name":"process","type":"Int"}]""";
 
     private protected static string CountingDefinitionJson() => JsonSerializer.Serialize(new
     {
@@ -231,6 +231,6 @@ public sealed class PooledBlockResumeTestsOverWebSocket() : PooledBlockResumeTes
     {
         var outputs = await ResumeParkedRunAsync(CountingDefinitionJson(), ProcessOutputs, nameof(A_resumed_run_executes_its_block_in_the_connecting_process));
 
-        outputs["process"].GetDouble().Should().Be(container.ConnectedProcess!.ProcessId);
+        outputs["process"].GetInt64().Should().Be((long)container.ConnectedProcess!.ProcessId);
     }
 }

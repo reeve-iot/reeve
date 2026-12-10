@@ -56,10 +56,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         Launcher = launcher;
         Logs = logs;
         Options = options;
-        PoolId = PoolIds.Default;
     }
-
-    public string PoolId { get; }
 
     public ConnectedPoolProcess? ConnectedProcess { get; private set; }
 
@@ -229,7 +226,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public Task<PoolReplica> ExternalReplicaAsync(string poolId) => PublishedReplicaAsync(poolId);
 
-    public Task<PoolReplica> ReplicaAsync() => PublishedReplicaAsync(PoolId);
+    public Task<PoolReplica> ReplicaAsync() => PublishedReplicaAsync(PoolIds.Default);
 
     private async Task<PoolReplica> PublishedReplicaAsync(string poolId)
     {
