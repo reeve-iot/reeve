@@ -225,7 +225,7 @@ function ActionValueInput({
       <DecimalField
         fullWidth
         size="small"
-        label={`Command Value${unit ? ` (${unit})` : ''}`}
+        label={`Command Value${unit ? ' (' + unit + ')' : ''}`}
         value={config.numberValue}
         onChange={(next) => onChange({ ...config, numberValue: next })}
         min={capability.min}
@@ -366,7 +366,7 @@ export function SimpleAutomationWizard({ onCancel, onSuccess }: { onCancel: () =
     } catch (err: unknown) {
       const refusal = readWorkflowSaveRefusal(err)
       const owed = requestToRepeat({ door: 'create' }, refusal)
-      if (refusal.kind !== 'publishOwed' || owed === null || owed.door !== 'publish') throw err
+      if (refusal.kind !== 'publishOwed' || owed?.door !== 'publish') throw err
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, (refusal.retryAfterSeconds ?? 0) * 1000)
         endWait.current = () => {

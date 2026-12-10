@@ -116,7 +116,7 @@ const initialRevokeState: RevokeDialogState = {
 
 function parseIdCsv(value: string): string[] {
   return value
-    .split(/[\s,\n]+/)
+    .split(/[\s,]+/)
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0)
 }
@@ -198,9 +198,7 @@ function describeScope(token: PersonalAccessToken): { permissions: string; devic
   const ipList = token.ipAllowlist ?? null
 
   let permissions = 'All permissions'
-  if (scope && scope.permissions.length === 1 && scope.permissions[0] === '*') {
-    permissions = 'All permissions'
-  } else if (scope) {
+  if (scope && !(scope.permissions.length === 1 && scope.permissions[0] === '*')) {
     permissions = `${scope.permissions.length} permission${scope.permissions.length === 1 ? '' : 's'}`
   }
 
@@ -277,7 +275,7 @@ export function TokensPage() {
     },
   })
 
-  function handleSubmitCreate(event: React.FormEvent<HTMLFormElement>) {
+  function handleSubmitCreate(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const { payload, error } = buildCreatePayload(createState)
     if (error || !payload) {

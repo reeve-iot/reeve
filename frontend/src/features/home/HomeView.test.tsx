@@ -979,17 +979,17 @@ describe('drawer dismissal + history contract', () => {
       const backdrop = document.querySelector('.MuiBackdrop-root')
       expect(backdrop, 'the drawer rendered no backdrop to dismiss').not.toBeNull()
       fireEvent.click(backdrop as Element)
-      expect(screen.queryByRole('dialog')).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
       fireEvent.click(backdrop as Element)
     }],
     ['a held Escape key', async (user: ReturnType<typeof setupUser>) => {
       await user.keyboard('{Escape}')
-      expect(screen.queryByRole('dialog')).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
       await user.keyboard('{Escape}')
     }],
     ['a double-clicked close control', async (user: ReturnType<typeof setupUser>) => {
       await user.click(screen.getByRole('button', { name: 'Close' }))
-      expect(screen.queryByRole('dialog')).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
       const second = screen.queryByRole('button', { name: 'Close' })
       if (second) await user.click(second)
     }],

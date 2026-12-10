@@ -196,8 +196,8 @@ export function LogicalDeviceDetailPage() {
   const renameMutation = useMutation({
     mutationFn: (friendlyName: string) => apiClient.logicalDevices.rename(id!, { friendlyName }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
+      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
       setRenameOpen(false)
     },
     onError: handleMutationError,
@@ -206,8 +206,8 @@ export function LogicalDeviceDetailPage() {
   const assignRoomMutation = useMutation({
     mutationFn: (roomId: string | null) => apiClient.logicalDevices.assignRoom(id!, { roomId }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
+      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
       setRoomOpen(false)
     },
     onError: handleMutationError,
@@ -222,7 +222,7 @@ export function LogicalDeviceDetailPage() {
   const mergeMutation = useMutation({
     mutationFn: (sourceLogicalDeviceId: string) => apiClient.logicalDevices.merge(id!, sourceLogicalDeviceId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       setMergeOpen(false)
     },
     onError: handleMutationError,
@@ -232,9 +232,9 @@ export function LogicalDeviceDetailPage() {
     mutationFn: () => apiClient.logicalDevices.remove(id!),
     onSuccess: () => {
       setRemoveConfirmOpen(false)
-      queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-      queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-      navigate('/app/logical-devices')
+      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
+      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+      void navigate('/app/logical-devices')
     },
     onError: (error: Error) => {
       setRemoveConfirmOpen(false)

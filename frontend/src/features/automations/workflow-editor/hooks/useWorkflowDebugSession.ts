@@ -54,7 +54,7 @@ export class DebugCommandRefusedError extends Error {
     super(
       answer.outcome === 'Unconfirmed'
         ? 'The debugger could not confirm the command. It may have landed: read the session.'
-        : `The debugger did not apply the command: ${answer.outcome}${answer.status ? ` while ${answer.status}` : ''}.`,
+        : `The debugger did not apply the command: ${answer.outcome}${answer.status ? ' while ' + answer.status : ''}.`,
     )
     this.name = 'DebugCommandRefusedError'
     this.answer = answer
@@ -170,24 +170,24 @@ export function useWorkflowDebugSession({
           const parsed = JSON.parse(snapshotJsonStr) as DebugSnapshotResponse
           setCurrentPauseNodeId(parsed.nodeId ?? null)
           setLatestSnapshot(parsed)
-          queryClient.invalidateQueries({ queryKey: debugKeys.snapshots(sessionId) })
+          void queryClient.invalidateQueries({ queryKey: debugKeys.snapshots(sessionId) })
         } catch {
         }
-        queryClient.invalidateQueries({ queryKey: debugKeys.session(sessionId) })
+        void queryClient.invalidateQueries({ queryKey: debugKeys.session(sessionId) })
       })
 
       connection.on('Resumed', () => {
         if (!isMounted) return
         setIsPaused(false)
         setCurrentPauseNodeId(null)
-        queryClient.invalidateQueries({ queryKey: debugKeys.session(sessionId) })
+        void queryClient.invalidateQueries({ queryKey: debugKeys.session(sessionId) })
       })
 
       connection.on('Completed', () => {
         if (!isMounted) return
         setIsPaused(false)
         setCurrentPauseNodeId(null)
-        queryClient.invalidateQueries({ queryKey: debugKeys.session(sessionId) })
+        void queryClient.invalidateQueries({ queryKey: debugKeys.session(sessionId) })
       })
 
       connection.on('SnapshotCaptured', (snapshotJsonStr: string) => {
@@ -197,7 +197,7 @@ export function useWorkflowDebugSession({
           setLatestSnapshot(parsed)
         } catch {
         }
-        queryClient.invalidateQueries({ queryKey: debugKeys.snapshots(sessionId) })
+        void queryClient.invalidateQueries({ queryKey: debugKeys.snapshots(sessionId) })
       })
 
       connection.onreconnected(() => {
@@ -262,14 +262,14 @@ export function useWorkflowDebugSession({
     mutationFn: ({ sid, inputParametersJson }: { sid: string; inputParametersJson?: string | null }) =>
       api.workflowDebug.executeSession(sid, inputParametersJson),
     onSuccess: (_data, { sid }) => {
-      queryClient.invalidateQueries({ queryKey: debugKeys.session(sid) })
+      void queryClient.invalidateQueries({ queryKey: debugKeys.session(sid) })
     },
   })
 
   function failHubCall(connection: signalR.HubConnection, sid: string, error: unknown): never {
     stopOnClusterRefusal(connection, error)
     if (isHubWriteUnconfirmed(error)) {
-      queryClient.invalidateQueries({ queryKey: debugKeys.session(sid) })
+      void queryClient.invalidateQueries({ queryKey: debugKeys.session(sid) })
       throw new Error(WRITE_UNCONFIRMED_NOTICE)
     }
     throw error
@@ -277,7 +277,7 @@ export function useWorkflowDebugSession({
 
   async function sendCommand(connection: signalR.HubConnection, command: string, sid: string): Promise<void> {
     const answer = await connection.invoke<DebugCommandAnswer>(command, sid).catch((error: unknown) => failHubCall(connection, sid, error))
-    if (answer.outcome === 'Unconfirmed') queryClient.invalidateQueries({ queryKey: debugKeys.session(sid) })
+    if (answer.outcome === 'Unconfirmed') void queryClient.invalidateQueries({ queryKey: debugKeys.session(sid) })
     if (answer.outcome !== 'Applied') throw new DebugCommandRefusedError(answer)
   }
 

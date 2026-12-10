@@ -284,12 +284,10 @@ export function AppLayout() {
     setIsLoggingOut(true)
 
     try {
-      await apiClient.auth.logout()
-    } catch (error) {
-      void error
+      await apiClient.auth.logout().catch(() => undefined)
     } finally {
       endSession()
-      navigate('/login', { replace: true })
+      void navigate('/login', { replace: true })
       setIsLoggingOut(false)
     }
   }

@@ -176,16 +176,16 @@ export function PhysicalDeviceDetailPage() {
 
       if (result.removedLogicalDeviceId) {
         void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
-        navigate('/app/devices')
+        void navigate('/app/devices')
         return
       }
 
       if (!logicalDeviceId) {
-        navigate('/app/devices')
+        void navigate('/app/devices')
         return
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.logicalDevices.detail(logicalDeviceId) })
-      navigate(`/app/logical-devices/${logicalDeviceId}`)
+      void navigate(`/app/logical-devices/${logicalDeviceId}`)
     },
     onError: (error) => {
       setRemoveConfirmOpen(false)
@@ -268,7 +268,7 @@ export function PhysicalDeviceDetailPage() {
     { label: 'Access resolved by', value: toTitleCase(detail.effectiveAccess.resolutionSource), copyable: false },
   ]
 
-  function submitCommand(event: React.FormEvent<HTMLFormElement>) {
+  function submitCommand(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!resolvedCapability) {
       setCommandFeedback('Choose a controllable capability before sending a command.')

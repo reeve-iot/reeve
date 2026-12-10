@@ -71,7 +71,7 @@ export function PageTabs({ tabs, ariaLabel = 'Page sections' }: PageTabsProps) {
             key={tab.to}
             label={tab.label}
             onClick={() => {
-              if (location.pathname !== tab.to) navigate(tab.to)
+              if (location.pathname !== tab.to) void navigate(tab.to)
             }}
           />
         ))}

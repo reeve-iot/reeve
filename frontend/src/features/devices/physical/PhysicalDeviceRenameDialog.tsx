@@ -42,7 +42,7 @@ export function PhysicalDeviceRenameDialog({
 
   const providerFallbackName = device.reportedName?.trim() || device.externalId
 
-  function submit(event: React.FormEvent<HTMLFormElement>) {
+  function submit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     setErrorMessage(null)
     const trimmed = name.trim()

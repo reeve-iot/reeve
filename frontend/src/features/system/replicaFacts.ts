@@ -15,7 +15,7 @@ export function replicaFailure(replica: SystemStatusReplica, threshold = 0): Rep
   const count = replica.consecutiveFailures
   const ofThreshold = threshold >= count
   const headline = count > 0
-    ? `${ofThreshold && threshold > 0 ? `${count} of ${threshold}` : count} failed ${count === 1 && !ofThreshold ? 'boot' : 'boots'}, last failure${when}`
+    ? `${ofThreshold && threshold > 0 ? count + ' of ' + threshold : count} failed ${count === 1 && !ofThreshold ? 'boot' : 'boots'}, last failure${when}`
     : `Last boot failure${when}`
   return { headline, reason: replica.lastFailureReason }
 }

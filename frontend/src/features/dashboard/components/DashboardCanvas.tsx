@@ -22,6 +22,15 @@ interface DashboardCanvasProps {
   removedTargets?: RemovedTargetsByWidget
 }
 
+function findContainer(container: Container, id: string): Container | null {
+  if (container.id === id) return container
+  for (const child of container.children) {
+    const found = findContainer(child, id)
+    if (found) return found
+  }
+  return null
+}
+
 export const DashboardCanvas: React.FC<DashboardCanvasProps> = ({
   definition,
   isEditMode,
@@ -70,15 +79,6 @@ export const DashboardCanvas: React.FC<DashboardCanvasProps> = ({
         moveWidget(srcContainerId, dstContainerId, widgetId, toIndex)
       }
     }
-  }
-
-  function findContainer(container: Container, id: string): Container | null {
-    if (container.id === id) return container
-    for (const child of container.children) {
-      const found = findContainer(child, id)
-      if (found) return found
-    }
-    return null
   }
 
   return (

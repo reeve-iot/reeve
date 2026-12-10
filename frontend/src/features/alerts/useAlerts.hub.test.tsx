@@ -80,7 +80,7 @@ describe('useAlerts and the admin hub', () => {
     act(() => hub.onConnected[0]({ firstStart: true }))
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
 
-    expect(list.mock.calls.length).toBe(fetched)
+    expect(list.mock.calls).toHaveLength(fetched)
   })
 
   it('fetches the list again when a restart, not the first start, connects the hub after the fetch', async () => {
@@ -89,7 +89,7 @@ describe('useAlerts and the admin hub', () => {
 
     act(() => hub.onConnected[0]({ firstStart: false }))
 
-    await waitFor(() => expect(list.mock.calls.length).toBe(fetched + 1))
+    await waitFor(() => expect(list.mock.calls).toHaveLength(fetched + 1))
   })
 
   it('asks once when the list mounts while the hub is already connected', async () => {
@@ -117,10 +117,10 @@ describe('useAlerts and the admin hub', () => {
     const fetched = list.mock.calls.length
 
     act(() => hub.onConnected[0]({ firstStart: false }))
-    await waitFor(() => expect(list.mock.calls.length).toBe(fetched + 1))
+    await waitFor(() => expect(list.mock.calls).toHaveLength(fetched + 1))
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
     act(() => hub.onEvent[0]({}))
 
-    await waitFor(() => expect(list.mock.calls.length).toBe(fetched + 2))
+    await waitFor(() => expect(list.mock.calls).toHaveLength(fetched + 2))
   })
 })

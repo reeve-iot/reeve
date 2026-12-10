@@ -122,7 +122,7 @@ export function HomeView() {
   const staleSelection = devicesQuery.isSuccess && selectedDeviceId !== null && selectedDevice === null
   useEffect(() => {
     if (!staleSelection) return
-    navigate(`${location.pathname}${location.search}${location.hash}`, {
+    void navigate(`${location.pathname}${location.search}${location.hash}`, {
       replace: true,
       state: withoutDrawerDeviceId(locationState),
     })
@@ -135,7 +135,7 @@ export function HomeView() {
       const reusing = ownedToken !== null && ownedToken === pushedTokenRef.current
       const token = reusing ? ownedToken : mintDrawerToken()
       pushedTokenRef.current = token
-      navigate(latestUrlRef.current, {
+      void navigate(latestUrlRef.current, {
         replace: reusing,
         state: {
           ...asStateObject(latestStateRef.current),
@@ -157,7 +157,7 @@ export function HomeView() {
     if (popPendingRef.current) return
     popPendingRef.current = true
     setShieldActive(true)
-    navigate(`${location.pathname}${location.search}${location.hash}`, {
+    void navigate(`${location.pathname}${location.search}${location.hash}`, {
       replace: true,
       state: withoutDrawerDeviceId(locationState),
     })

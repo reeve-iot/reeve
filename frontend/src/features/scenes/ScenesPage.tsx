@@ -67,7 +67,7 @@ export function ScenesPage() {
     onMutate: () => setActivationOutcome(null),
     onSuccess: (result, sceneId) => {
       setActivationOutcome({ sceneId, notice: describeSceneActivation(result, 'operator') })
-      queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
     },
     onError: (error: unknown, sceneId) => {
       const message = error instanceof Error ? error.message : String(error)
@@ -79,7 +79,7 @@ export function ScenesPage() {
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       apiClient.scenes.setEnabled(id, enabled),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
     }
   })
 
@@ -87,7 +87,7 @@ export function ScenesPage() {
     mutationFn: apiClient.scenes.create,
     onSuccess: () => {
       setSnackbar({ open: true, message: 'Scene created successfully', severity: 'success' })
-      queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
       closeForm()
     },
     onError: (error: unknown) => {
@@ -101,8 +101,8 @@ export function ScenesPage() {
       apiClient.scenes.update(editingSceneId!, payload),
     onSuccess: () => {
       setSnackbar({ open: true, message: 'Scene updated successfully', severity: 'success' })
-      queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
-      queryClient.invalidateQueries({ queryKey: queryKeys.scene(editingSceneId!) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.scene(editingSceneId!) })
       closeForm()
     },
     onError: (error: unknown) => {
@@ -115,7 +115,7 @@ export function ScenesPage() {
     mutationFn: apiClient.scenes.delete,
     onSuccess: () => {
       setSnackbar({ open: true, message: 'Scene deleted successfully', severity: 'success' })
-      queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
     },
     onError: (error: unknown) => {
       const message = error instanceof Error ? error.message : String(error)

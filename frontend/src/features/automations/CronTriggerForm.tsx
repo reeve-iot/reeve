@@ -133,7 +133,7 @@ export function CronTriggerForm({ configurationJson, onChange, disabled }: CronT
           >
             {DAYS_OF_WEEK.map((day) => (
               <MenuItem key={day.value} value={day.value}>
-                <Checkbox checked={days.indexOf(day.value) > -1} />
+                <Checkbox checked={days.includes(day.value)} />
                 <ListItemText primary={day.label} />
               </MenuItem>
             ))}

@@ -43,7 +43,7 @@ export function WebhooksPage() {
 
   const toggleExpand = (webhookId: string) => {
     setExpandedRows((prev) => {
-      const exists = prev.find((r) => r.webhookId === webhookId)
+      const exists = prev.some((r) => r.webhookId === webhookId)
       if (exists) {
         return prev.filter((r) => r.webhookId !== webhookId)
       }

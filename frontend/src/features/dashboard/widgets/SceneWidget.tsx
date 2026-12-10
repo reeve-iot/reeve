@@ -36,7 +36,7 @@ export function SceneWidget({ widget }: SceneWidgetProps) {
   const { mutate: applyScene, isPending } = useMutation({
     mutationFn: () => apiClient.scenes.activate(widget.sceneId),
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true, refetchType: 'none' })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices, exact: true, refetchType: 'none' })
       setSnackbar({ open: true, ...describeSceneActivation(result, 'operator') })
     },
     onError: (error: unknown) => {

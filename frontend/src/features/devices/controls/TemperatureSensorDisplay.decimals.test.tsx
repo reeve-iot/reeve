@@ -187,28 +187,12 @@ describe('TemperatureSensorDisplay — temp-only descriptor', () => {
     expect(screen.getByTestId('sensor-temperature')).toBeInTheDocument()
   })
 
-  it('no co2 tile when sensor.co2 is not in the descriptor', () => {
+  it.each(['co2', 'leakDetected', 'occupancyDetected'])('no %s tile when its sensor is not in the descriptor', (key) => {
     const device = canonicalSensor([tempCap], {
       'sensor.temperature': { kind: CapabilityKind.Number, number: 22.0 },
     })
     render(<TemperatureSensorDisplay device={device} />)
-    expect(screen.queryByTestId('sensor-co2')).toBeNull()
-  })
-
-  it('no leak tile when sensor.leakDetected is not in the descriptor', () => {
-    const device = canonicalSensor([tempCap], {
-      'sensor.temperature': { kind: CapabilityKind.Number, number: 22.0 },
-    })
-    render(<TemperatureSensorDisplay device={device} />)
-    expect(screen.queryByTestId('sensor-leakDetected')).toBeNull()
-  })
-
-  it('no occupancy tile when sensor.occupancyDetected is not in the descriptor', () => {
-    const device = canonicalSensor([tempCap], {
-      'sensor.temperature': { kind: CapabilityKind.Number, number: 22.0 },
-    })
-    render(<TemperatureSensorDisplay device={device} />)
-    expect(screen.queryByTestId('sensor-occupancyDetected')).toBeNull()
+    expect(screen.queryByTestId(`sensor-${key}`)).toBeNull()
   })
 
   it('no humidity tile when sensor.humidity is not in the descriptor (stray state value is ignored)', () => {

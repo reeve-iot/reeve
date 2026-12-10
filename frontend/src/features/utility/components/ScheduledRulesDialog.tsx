@@ -44,7 +44,7 @@ export function ScheduledRulesDialog({ open, onClose, planId, variable }: Schedu
     mutationFn: (ruleId: string) => apiClient.utility.tariffs.deleteRule(planId, variable.id, ruleId),
     onSuccess: () => {
       setActionError(null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
     },
     onError: (e) => setActionError(`Could not delete the rule: ${e instanceof Error ? e.message : String(e)}`),
   })
@@ -73,7 +73,7 @@ export function ScheduledRulesDialog({ open, onClose, planId, variable }: Schedu
       apiClient.utility.tariffs.upsertRule(planId, variable.id, editingRule?.id ?? null, data),
     onSuccess: () => {
       setActionError(null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(planId) })
       setIsRuleDialogOpen(false)
     },
     onError: (e) => setActionError(`Could not save the rule: ${e instanceof Error ? e.message : String(e)}`),
@@ -104,7 +104,7 @@ export function ScheduledRulesDialog({ open, onClose, planId, variable }: Schedu
             </TableRow>
           </TableHead>
           <TableBody>
-            {variable.rules.sort((a, b) => b.priority - a.priority).map((rule) => (
+            {variable.rules.toSorted((a, b) => b.priority - a.priority).map((rule) => (
               <TableRow key={rule.id}>
                 <TableCell>{rule.priority}</TableCell>
                 <TableCell>{rule.daysOfWeek || 'Every day'}</TableCell>

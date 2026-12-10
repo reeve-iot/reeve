@@ -22,7 +22,7 @@ function RollState({ roll }: { roll: PluginRollResponse }) {
   const reason = roll.haltedReason ?? roll.outcomeReason
   let chip: ReactNode
   if (roll.givenUp) chip = <Chip size="small" variant="outlined" label={<>Given up{roll.givenUpAtUtc ? <> <Timestamp value={roll.givenUpAtUtc} /></> : ''}</>} />
-  else if (roll.halted) chip = <Chip size="small" color="error" variant="outlined" label={`Halted${roll.haltedReplicaId ? ` on ${roll.haltedReplicaId}` : ''}`} />
+  else if (roll.halted) chip = <Chip size="small" color="error" variant="outlined" label={`Halted${roll.haltedReplicaId ? ' on ' + roll.haltedReplicaId : ''}`} />
   else if (roll.outcome) chip = <Chip size="small" color={/fail/i.test(roll.outcome) ? 'error' : 'default'} variant="outlined" label={roll.outcome} />
   else chip = <Chip size="small" color="warning" variant="outlined" label="Waiting" />
   return (

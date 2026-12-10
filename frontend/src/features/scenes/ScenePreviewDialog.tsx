@@ -194,7 +194,8 @@ export function ScenePreviewDialog({ open, scene, onClose }: ScenePreviewDialogP
     if (value === null || value === undefined) return 'Not set'
     if (typeof value === 'boolean') return value ? 'On' : 'Off'
     if (typeof value === 'object') return JSON.stringify(value)
-    return String(value)
+    if (typeof value === 'number' || typeof value === 'string' || typeof value === 'bigint') return String(value)
+    return 'Not set'
   }
 
   if (devicesQuery.isLoading) {

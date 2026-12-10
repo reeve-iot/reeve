@@ -723,7 +723,7 @@ describe('MatterBridgeEcosystemsPage', () => {
     await user.click(within(screen.getByTestId('matter-fabric-1')).getByRole('button', { name: /unpair/i }))
 
     expect(await screen.findByText('The link holder is busy.')).toBeInTheDocument()
-    expect(statusSpy.mock.calls.length).toBe(callsBefore)
+    expect(statusSpy.mock.calls).toHaveLength(callsBefore)
   })
 })
 

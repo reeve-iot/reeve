@@ -123,7 +123,7 @@ export function TariffComponentDialog({ open, onClose, plan, initialData }: Tari
       apiClient.utility.tariffs.upsertComponent(plan.id, initialData?.id ?? null, data),
     onSuccess: () => {
       setSaveError(null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariff(plan.id) })
       onClose()
       reset()
     },

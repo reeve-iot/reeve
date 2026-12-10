@@ -43,7 +43,7 @@ export function FolderList({ selectedFolderId, onFilterChange }: FolderListProps
   const createMutation = useMutation({
     mutationFn: (payload: CreateAutomationFolderRequest) => apiClient.automationFolders.create(payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.automationFolders })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.automationFolders })
       handleClose()
     }
   })
@@ -52,7 +52,7 @@ export function FolderList({ selectedFolderId, onFilterChange }: FolderListProps
     mutationFn: ({ id, payload }: { id: string, payload: CreateAutomationFolderRequest }) =>
       apiClient.automationFolders.update(id, payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.automationFolders })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.automationFolders })
       handleClose()
     }
   })
@@ -60,9 +60,9 @@ export function FolderList({ selectedFolderId, onFilterChange }: FolderListProps
   const deleteMutation = useMutation({
     mutationFn: apiClient.automationFolders.delete,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.automationFolders })
-      queryClient.invalidateQueries({ queryKey: queryKeys.automations })
-      queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.automationFolders })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       setDeleteConfirmId(null)
     }
   })

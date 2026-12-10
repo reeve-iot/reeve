@@ -45,7 +45,7 @@ export default function TariffPlansPage() {
   const createMutation = useMutation({
     mutationFn: (data: CreateTariffPlanRequest) => apiClient.utility.tariffs.create(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
       setIsDialogOpen(false)
     },
   })
@@ -53,14 +53,14 @@ export default function TariffPlansPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.tariffs.delete(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
     },
   })
 
   const duplicateMutation = useMutation({
     mutationFn: (id: string) => apiClient.utility.tariffs.duplicate(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.utility.tariffs })
     },
   })
 

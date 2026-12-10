@@ -20,7 +20,7 @@ export function rootCanvasNodes(
     const branch = { nodes: childNodes, edges: childEdges }
     childNodes = frame.nodes.map((node) =>
       node.id === frame.parentNodeId
-        ? { ...node, subCanvases: { ...(node.subCanvases ?? {}), [frame.subCanvasName]: branch } }
+        ? { ...node, subCanvases: { ...node.subCanvases, [frame.subCanvasName]: branch } }
         : node,
     )
     childEdges = frame.edges
@@ -77,11 +77,11 @@ export function allNodeIds(root: readonly WorkflowNode[]): string[] {
 }
 
 function escapeReferencePart(text: string): string {
-  return text.replace(/[%:#>/]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`)
+  return text.replace(/[%:#>/]/g, (character) => `%${character.codePointAt(0)!.toString(16).toUpperCase().padStart(2, '0')}`)
 }
 
 function unescapeReferencePart(text: string): string {
-  return text.replace(/%(25|3A|23|3E|2F)/g, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)))
+  return text.replace(/%(25|3A|23|3E|2F)/g, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
 }
 
 export function findingBlockId(reference: string, knownIds: readonly string[] = []): string | null {

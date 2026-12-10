@@ -163,7 +163,7 @@ describe.each(surfaces)('$name — a warning survives a stray click', (surface) 
     await screen.findByTestId('install-host-upgrade-snackbar')
 
     await clickThenLetAnyExitTransitionFinish(somethingUnrelated())
-    expect(screen.queryByTestId('install-host-upgrade-snackbar')).toBeInTheDocument()
+    expect(screen.getByTestId('install-host-upgrade-snackbar')).toBeInTheDocument()
   })
 
   it('shows the rejection instead of the restart snackbar', async () => {
@@ -180,7 +180,7 @@ describe.each(surfaces)('$name — a warning survives a stray click', (surface) 
     await screen.findByTestId(surface.notCreatedTestId)
 
     await clickThenLetAnyExitTransitionFinish(somethingUnrelated())
-    expect(screen.queryByTestId(surface.notCreatedTestId)).toBeInTheDocument()
+    expect(screen.getByTestId(surface.notCreatedTestId)).toBeInTheDocument()
   })
 
   it('still closes the host-upgrade error on its own close button', async () => {
@@ -205,7 +205,7 @@ describe('single-stage install dialog — the add-an-instance call-to-action', (
     await screen.findByTestId('install-configure-instance-snackbar')
 
     await clickThenLetAnyExitTransitionFinish(somethingUnrelated())
-    expect(screen.queryByTestId('install-configure-instance-snackbar')).toBeInTheDocument()
+    expect(screen.getByTestId('install-configure-instance-snackbar')).toBeInTheDocument()
   })
 
   it.each([

@@ -126,7 +126,7 @@ describe('MapWidget', () => {
 
     await waitFor(() => {
       const circles = screen.getAllByTestId('map-circle')
-      expect(circles.length).toBe(geofencesFixture.length)
+      expect(circles).toHaveLength(geofencesFixture.length)
     })
 
     const circles = screen.getAllByTestId('map-circle')
@@ -206,7 +206,7 @@ describe('MapWidget', () => {
       expect(screen.getAllByTestId('map-marker').length).toBeGreaterThan(0)
     })
 
-    expect(screen.getAllByTestId('map-marker').length).toBe(1)
+    expect(screen.getAllByTestId('map-marker')).toHaveLength(1)
   })
 
   it('renders both handsets of one user, named', async () => {
@@ -229,7 +229,7 @@ describe('MapWidget', () => {
     renderWithProviders(<MapWidget widget={{ ...baseWidget, showLocations: true }} />)
 
     await waitFor(() => {
-      expect(screen.getAllByTestId('map-marker').length).toBe(2)
+      expect(screen.getAllByTestId('map-marker')).toHaveLength(2)
     })
     expect(screen.getByText('Alex — Pixel 8')).toBeInTheDocument()
     expect(screen.getByText('Alex — Pixel 10')).toBeInTheDocument()
@@ -354,7 +354,7 @@ describe('MapWidget (non-admin user without home.manage)', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getAllByTestId('map-marker').length).toBe(1)
+      expect(screen.getAllByTestId('map-marker')).toHaveLength(1)
     })
   })
 
@@ -397,7 +397,7 @@ describe('MapWidget (non-admin user without home.manage)', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getAllByTestId('map-circle').length).toBe(geofencesFixture.length)
+      expect(screen.getAllByTestId('map-circle')).toHaveLength(geofencesFixture.length)
     })
   })
 })
