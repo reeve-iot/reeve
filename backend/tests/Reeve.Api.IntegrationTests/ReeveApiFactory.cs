@@ -926,6 +926,7 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Workloads.Reconciling.WorkloadSettingsReconciler.Type),
                 new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Integrations.MatterBridge.Reconciling.MatterBridgeReconciler.Type),
                 new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Repositories.Reconciling.IndexesReconciler.Type),
+                new Reeve.Cluster.ChangeEntry(Reeve.Infrastructure.Plugins.Cluster.PluginPoolAssignmentState.AggregateType),
             ]);
             await transaction.CommitAsync();
         }

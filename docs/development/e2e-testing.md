@@ -171,6 +171,28 @@ Other settings in `frontend/playwright.config.ts`:
 With `CI` set, `forbidOnly` is on. The browsers need their system libraries. `npm run e2e:install` runs `playwright
 install --with-deps`.
 
+### The pool spec
+
+`frontend/e2e/plugin-pools.spec.ts` creates a pool in the panel, reads the token from the dialog that shows it once, and
+starts a container of the stack's own backend image as that pool with `docker run` from
+`frontend/e2e/support/pool-container.ts`. It proves each step at the API, polling for the state a session's end or a
+move's walk produces. The spec needs from the stack:
+
+- the Docker CLI and a daemon the runner reaches, as the other specs that run `docker`;
+- the backend image, `E2E_BACKEND_IMAGE` (default `reeve-e2e-backend:local`), which holds `Reeve.PluginHost.dll`; the
+  container runs `dotnet /app/Reeve.PluginHost.dll` with `--init`;
+- the stack's network, `E2E_COMPOSE_NETWORK` (default `reeve-e2e_default`; a project name other than `reeve-e2e` makes
+  it `<project>_default`), on which the pool dials the backend by its container name, `E2E_BACKEND_CONTAINER` (default
+  `<E2E_STACK_PREFIX>-backend`), on port 8080;
+- the stack prefix, `E2E_STACK_PREFIX` (default `reeve-e2e`): a pool container is named `<prefix>-pool-<pool id>` and
+  carries the label `reeve.e2e.pool=<prefix>`.
+
+The token is never an argument of `docker run`: the command names the variable and the spawned process carries the
+value. The spec switches off the trace, the screenshot and the video, which would record the dialog. Each test removes
+the containers that carry the label before it resets the database and after it ends, because a reset does not end the
+session of a pool that is still connected; the suite's global setup removes the ones a run that died left behind. The
+spec moves `virtual-devices`, the pooled type the stack installs.
+
 ### In GitHub Actions
 
 `.github/workflows/e2e.yml` runs the same steps. CI calls it every night, and on a pull request or a push to `main`

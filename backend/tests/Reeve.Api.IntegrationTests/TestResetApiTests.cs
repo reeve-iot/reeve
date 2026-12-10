@@ -14,6 +14,7 @@ using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginAbstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -150,6 +151,64 @@ public sealed class TestResetApiTests
         var status = await response.Content.ReadFromJsonAsync<RecoveryStatusResponse>(
             new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         status!.ConsecutiveFailures.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_assignment_does_not_outlive_a_reset()
+    {
+        var typeId = $"reset.assigned.{Guid.NewGuid():N}";
+        var poolId = $"reset-pool-{Guid.NewGuid():N}"[..24];
+        await SeedPoolAssignmentAsync(factory.Services, typeId, poolId);
+        await factory.AwaitAppliedAsync();
+        var assignments = factory.Services.GetRequiredService<IPoolAssignments>();
+        assignments.PoolOf(typeId).Should().Be(poolId, "the assignment reaches the running generation before the reset");
+
+        await factory.ResetDatabaseAsync();
+
+        assignments.PoolOf(typeId).Should().Be(PoolIds.Default, "a reset truncates the row, so the generation must not keep it");
+    }
+
+    [Fact]
+    public async Task An_assignment_does_not_outlive_the_test_endpoint_reset()
+    {
+        using var e2eFactory = factory.WithWebHostBuilder(builder => builder.UseEnvironment("E2E"));
+        using var client = e2eFactory.CreateClient();
+        var typeId = $"reset.assigned.{Guid.NewGuid():N}";
+        var poolId = $"reset-pool-{Guid.NewGuid():N}"[..24];
+        await SeedPoolAssignmentAsync(e2eFactory.Services, typeId, poolId);
+        await AwaitAppliedAsync(e2eFactory.Services);
+        var assignments = e2eFactory.Services.GetRequiredService<IPoolAssignments>();
+        assignments.PoolOf(typeId).Should().Be(poolId, "the assignment reaches the running generation before the reset");
+
+        (await client.PostAsync("/api/test/reset", null)).EnsureSuccessStatusCode();
+
+        assignments.PoolOf(typeId).Should().Be(PoolIds.Default, "a reset truncates the row, so the generation must not keep it");
+    }
+
+    private static async Task SeedPoolAssignmentAsync(IServiceProvider services, string typeId, string poolId)
+    {
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.Add(new PluginPool(poolId, "Reset pool", "hash", DateTimeOffset.UtcNow));
+        db.Add(new PluginPoolAssignment(typeId, poolId, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task AwaitAppliedAsync(IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var ack = scope.ServiceProvider.GetRequiredService<Reeve.Cluster.IChangeAck>();
+        long seq;
+        await using (var connection = new NpgsqlConnection(factory.PostgresConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand("SELECT COALESCE(max(seq), 0) FROM reeve_cluster.change_log", connection);
+            seq = Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var outcome = await ack.WaitAppliedAsync(seq, bound.Token);
+        outcome.Should().BeOfType<Reeve.Cluster.AckOutcome.Acknowledged>();
     }
 
     [Fact]
