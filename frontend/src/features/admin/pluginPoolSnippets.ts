@@ -3,9 +3,14 @@ export const POOL_IMAGE_PLACEHOLDER = '<the backend image and tag>'
 export const POOL_IMAGE_NOTE =
   'The pool runs exactly the image and tag of the backend: the handshake refuses any other build.'
 
+export const POOL_URL_PLACEHOLDER = '<the URL the pool dials>'
+
 export const POOL_URL_HINT =
-  'A container cannot reach a loopback address. Use the origin this panel is published at, or '
-  + 'http://backend:8080 inside the backend’s own Compose project.'
+  'A container cannot reach a loopback address. Use the origin this panel is published at.'
+
+export const POOL_OVERLAY_FILE = 'deploy/docker-compose.plugin-pool.yml'
+
+export const POOL_TOKEN_VARIABLE = 'REEVE_POOL_TOKEN_VALUE'
 
 interface PoolSnippetInput {
   poolId: string
@@ -13,11 +18,25 @@ interface PoolSnippetInput {
   url: string
 }
 
-export function composeSnippet({ poolId, token, url }: PoolSnippetInput): string {
+function quoted(value: string): string {
+  return JSON.stringify(value)
+}
+
+export function overlayEnvLines({ poolId, token }: Pick<PoolSnippetInput, 'poolId' | 'token'>): string {
+  return [`REEVE_POOL_ID=${poolId}`, `REEVE_POOL_TOKEN=${token}`, ''].join('\n')
+}
+
+export function composeEnvLine(token: string): string {
+  return `${POOL_TOKEN_VARIABLE}=${token}\n`
+}
+
+export function composeSnippet({ poolId, url }: Omit<PoolSnippetInput, 'token'>): string {
+  const secret = `reeve_pool_token_${poolId}`
+  const volume = `pool-files-${poolId}`
   return [
     '# ' + POOL_IMAGE_NOTE,
     'services:',
-    '  plugin-pool:',
+    `  plugin-pool-${poolId}:`,
     `    image: ${POOL_IMAGE_PLACEHOLDER}`,
     '    # The pool host is not the image’s default program.',
     '    entrypoint: ["dotnet", "/app/Reeve.PluginHost.dll"]',
@@ -28,28 +47,28 @@ export function composeSnippet({ poolId, token, url }: PoolSnippetInput): string
     '    # Time for a shutdown request to end the plugins it runs.',
     '    stop_grace_period: 30s',
     '    environment:',
-    `      REEVE_POOL_ID: ${poolId}`,
-    `      REEVE_POOL_URL: ${url}`,
-    '      REEVE_POOL_TOKEN_FILE: /run/secrets/reeve_pool_token',
+    `      REEVE_POOL_ID: ${quoted(poolId)}`,
+    `      REEVE_POOL_URL: ${quoted(url)}`,
+    `      REEVE_POOL_TOKEN_FILE: /run/secrets/${secret}`,
     '      # Plugin files the pool fetches go here.',
     '      REEVE_POOL_FILES_DIR: /var/lib/reeve',
     '    secrets:',
-    '      - reeve_pool_token',
-    '    # Nothing in the image is written to.',
+    `      - ${secret}`,
+    '    # A plugin cannot change the image’s files, so nothing it runs can alter what the pool is made of.',
     '    read_only: true',
     '    cap_drop:',
     '      - ALL',
+    '    # The one writable place the runtime and plugins get besides the files directory, kept in memory.',
     '    tmpfs:',
     '      - /tmp',
     '    volumes:',
     '      # Mounted at the directory the image made for its user, so the volume takes that owner.',
-    '      - pool-files:/var/lib/reeve',
+    `      - ${volume}:/var/lib/reeve`,
     'volumes:',
-    '  pool-files:',
-    '# Docker Compose 2.23.1 or later reads inline secret content.',
+    `  ${volume}:`,
     'secrets:',
-    '  reeve_pool_token:',
-    `    content: ${token}`,
+    `  ${secret}:`,
+    `    environment: ${POOL_TOKEN_VARIABLE}`,
     '',
   ].join('\n')
 }
@@ -59,8 +78,8 @@ export function helmSnippet({ poolId, token, url }: PoolSnippetInput): string {
     '# ' + POOL_IMAGE_NOTE + ' The chart uses the backend’s own image and tag.',
     `# A pool started from the chart connects to the backend at its Service; ${url} is for a pool run elsewhere.`,
     'pools:',
-    `  - id: ${poolId}`,
-    `    token: ${token}`,
+    `  - id: ${quoted(poolId)}`,
+    `    token: ${quoted(token)}`,
     '',
   ].join('\n')
 }

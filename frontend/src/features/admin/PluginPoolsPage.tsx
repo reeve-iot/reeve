@@ -53,33 +53,26 @@ function sortedPools(pools: PluginPoolResponse[]): PluginPoolResponse[] {
 }
 
 function PoolState({ pool }: { pool: PluginPoolResponse }) {
-  if (!pool.connectsFromOutside) {
-    return (
-      <Typography variant="body2" color="textSecondary">
-        The backend runs this pool.
-        {pool.connected && pool.build ? <> Build {pool.build}.</> : null}
-      </Typography>
-    )
-  }
-  if (pool.connected) {
-    return (
-      <Typography variant="body2" color="textSecondary">
-        Connected since <Timestamp value={pool.since} />
-        {pool.build ? <>. Build {pool.build}.</> : null}
-      </Typography>
-    )
-  }
-  if (pool.since) {
-    return (
-      <Typography variant="body2" color="textSecondary">
-        Not connected since <Timestamp value={pool.since} />
-      </Typography>
-    )
-  }
   return (
-    <Typography variant="body2" color="textSecondary">
-      Has not connected since the backend started
-    </Typography>
+    <>
+      {!pool.connectsFromOutside && (
+        <Typography variant="body2" color="textSecondary">The backend runs this pool.</Typography>
+      )}
+      {pool.connected ? (
+        <Typography variant="body2" color="textSecondary">
+          Connected since <Timestamp value={pool.since} />
+          {pool.build ? <>. Build {pool.build}.</> : null}
+        </Typography>
+      ) : pool.since ? (
+        <Typography variant="body2" color="textSecondary">
+          Not connected since <Timestamp value={pool.since} />
+        </Typography>
+      ) : (
+        <Typography variant="body2" color="textSecondary">
+          Has not connected since the backend started
+        </Typography>
+      )}
+    </>
   )
 }
 
@@ -102,6 +95,7 @@ function AddPoolDialog({ open, onClose, onCreated }: AddPoolDialogProps) {
     onSuccess: () => {
       setId('')
       setName('')
+      mutation.reset()
     },
     onError: () => undefined,
   })
@@ -265,9 +259,7 @@ export function PluginPoolsPage() {
               <Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{pool.name}</Typography>
-                  {pool.connectsFromOutside
-                    ? <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : 'Not connected'} color={pool.connected ? 'success' : 'warning'} />
-                    : <Chip size="small" variant="outlined" label="Run by the backend" />}
+                  <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : 'Not connected'} color={pool.connected ? 'success' : 'warning'} />
                 </Stack>
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{pool.id}</Typography>
                 <PoolState pool={pool} />

@@ -12,7 +12,16 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { copyToClipboard } from '../../lib/clipboard'
-import { composeSnippet, helmSnippet, POOL_IMAGE_NOTE, POOL_URL_HINT } from './pluginPoolSnippets'
+import {
+  composeEnvLine,
+  composeSnippet,
+  helmSnippet,
+  overlayEnvLines,
+  POOL_IMAGE_NOTE,
+  POOL_OVERLAY_FILE,
+  POOL_URL_HINT,
+  POOL_URL_PLACEHOLDER,
+} from './pluginPoolSnippets'
 
 interface PoolSecretDialogProps {
   poolId: string
@@ -28,8 +37,10 @@ export function PoolSecretDialog({ poolId, token, rotated, onDone }: PoolSecretD
   const [acknowledged, setAcknowledged] = useState(false)
   const [copyOutcome, setCopyOutcome] = useState<CopyOutcome>(null)
 
-  const input = { poolId, token, url: url.trim() === '' ? '<the URL the pool dials>' : url.trim() }
+  const input = { poolId, token, url: url.trim() === '' ? POOL_URL_PLACEHOLDER : url.trim() }
+  const overlayEnv = overlayEnvLines(input)
   const compose = composeSnippet(input)
+  const composeEnv = composeEnvLine(token)
   const helm = helmSnippet(input)
 
   const copy = (what: string, text: string) => {
@@ -59,6 +70,17 @@ export function PoolSecretDialog({ poolId, token, rotated, onDone }: PoolSecretD
           <Button variant="outlined" size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => copy('Token', token)}>
             Copy token
           </Button>
+          <Typography variant="subtitle2">Beside the backend’s own Compose stack</Typography>
+          <Typography variant="body2" color="textSecondary">
+            Run the overlay {POOL_OVERLAY_FILE} with these two lines in the .env file beside the stack.
+          </Typography>
+          <Paper variant="outlined" sx={{ p: 1.5, overflowX: 'auto' }}>
+            <pre data-testid="pool-overlay-env" style={{ margin: 0, fontSize: 12 }}>{overlayEnv}</pre>
+          </Paper>
+          <Button variant="outlined" size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => copy('Overlay variables', overlayEnv)}>
+            Copy overlay variables
+          </Button>
+          <Typography variant="subtitle2">On another machine of the site</Typography>
           <TextField
             label="URL the pool dials"
             size="small"
@@ -74,6 +96,15 @@ export function PoolSecretDialog({ poolId, token, rotated, onDone }: PoolSecretD
           </Paper>
           <Button variant="outlined" size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => copy('Compose snippet', compose)}>
             Copy Compose snippet
+          </Button>
+          <Typography variant="body2" color="textSecondary">
+            The token goes in the project’s .env file, beside the Compose file:
+          </Typography>
+          <Paper variant="outlined" sx={{ p: 1.5, overflowX: 'auto' }}>
+            <pre data-testid="pool-compose-env" style={{ margin: 0, fontSize: 12 }}>{composeEnv}</pre>
+          </Paper>
+          <Button variant="outlined" size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => copy('.env line', composeEnv)}>
+            Copy .env line
           </Button>
           <Typography variant="subtitle2">Helm values</Typography>
           <Paper variant="outlined" sx={{ p: 1.5, overflowX: 'auto' }}>

@@ -114,7 +114,7 @@ describe('PluginPoolsPage', () => {
   })
 
   it('lists the default pool first and words each state', async () => {
-    listPools([neverPool, awayPool, connectedPool, defaultPool])
+    listPools([neverPool, awayPool, connectedPool, { ...defaultPool, connected: false }])
 
     await renderApp({ path: PATH })
 
@@ -122,6 +122,8 @@ describe('PluginPoolsPage', () => {
     const order = screen.getAllByTestId(/^pool-/).map((card) => card.getAttribute('data-testid'))
     expect(order).toEqual(['pool-default', 'pool-attic', 'pool-cellar', 'pool-garage'])
     expect(within(screen.getByTestId('pool-default')).getByText(/the backend runs this pool/i)).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-default')).getByText(/not connected since/i)).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-default')).getByText('Not connected')).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-garage')).getByText(/connected since/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-garage')).getByText(/build 1\.0\.0/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-attic')).getByText(/not connected since/i)).toBeInTheDocument()
@@ -148,13 +150,26 @@ describe('PluginPoolsPage', () => {
     const compose = screen.getByTestId('pool-compose-snippet').textContent ?? ''
     const helm = screen.getByTestId('pool-helm-snippet').textContent ?? ''
     const origin = window.location.origin
+    const composeEnv = screen.getByTestId('pool-compose-env').textContent ?? ''
+    const overlayEnv = screen.getByTestId('pool-overlay-env').textContent ?? ''
     for (const snippet of [compose, helm]) {
       expect(snippet.includes('shed')).toBe(true)
-      expect(snippet.includes(TOKEN)).toBe(true)
       expect(snippet.includes(origin)).toBe(true)
     }
-    expect(compose).toContain('REEVE_POOL_ID: shed')
-    expect(helm).toContain('- id: shed')
+    expect(compose.includes(TOKEN)).toBe(false)
+    expect(helm.includes(TOKEN)).toBe(true)
+    expect(composeEnv.includes(TOKEN)).toBe(true)
+    expect(compose.includes('REEVE_POOL_ID: "shed"')).toBe(true)
+    expect(compose.includes('plugin-pool-shed:')).toBe(true)
+    expect(compose.includes('environment: REEVE_POOL_TOKEN_VALUE')).toBe(true)
+    expect(compose.includes('content:')).toBe(false)
+    expect(composeEnv.startsWith('REEVE_POOL_TOKEN_VALUE=')).toBe(true)
+    expect(helm.includes('- id: "shed"')).toBe(true)
+    expect(overlayEnv.includes('REEVE_POOL_ID=shed')).toBe(true)
+    expect(overlayEnv.includes(`REEVE_POOL_TOKEN=${TOKEN}`)).toBe(true)
+    expect(screen.getByText(/docker-compose\.plugin-pool\.yml/)).toBeInTheDocument()
+    expect(screen.getByText(/on another machine of the site/i)).toBeInTheDocument()
+    expect(document.body.textContent?.includes('http://backend:8080')).toBe(false)
   })
 
   it('changes both snippets with the URL field', async () => {
@@ -167,10 +182,10 @@ describe('PluginPoolsPage', () => {
 
     const url = await screen.findByLabelText(/url the pool dials/i)
     await userEvent.clear(url)
-    await userEvent.type(url, 'http://backend:8080')
+    await userEvent.type(url, 'http://pool-host.example:8080')
 
-    expect(screen.getByTestId('pool-compose-snippet').textContent).toContain('REEVE_POOL_URL: http://backend:8080')
-    expect(screen.getByTestId('pool-helm-snippet').textContent).toContain('http://backend:8080')
+    expect(screen.getByTestId('pool-compose-snippet').textContent?.includes('REEVE_POOL_URL: "http://pool-host.example:8080"')).toBe(true)
+    expect(screen.getByTestId('pool-helm-snippet').textContent?.includes('http://pool-host.example:8080')).toBe(true)
   })
 
   it('does not close the token dialog on Escape and closes it only after the acknowledgement', async () => {
@@ -266,7 +281,7 @@ describe('PluginPoolsPage', () => {
     const field = await screen.findByTestId('pool-token')
     expect((field as HTMLInputElement).value === NEW_TOKEN).toBe(true)
     expect(rotations).toBe(1)
-    expect(screen.getByTestId('pool-compose-snippet').textContent).toContain('REEVE_POOL_ID: garage')
+    expect(screen.getByTestId('pool-compose-snippet').textContent?.includes('REEVE_POOL_ID: "garage"')).toBe(true)
 
     await userEvent.click(screen.getByRole('checkbox', { name: /i have saved the token/i }))
     await userEvent.click(screen.getByRole('button', { name: /^done$/i }))
