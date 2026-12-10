@@ -11,20 +11,22 @@ public static class ExtraPoolsBootCheck
     public static async Task EnforceAsync(IServiceProvider services, CancellationToken cancellationToken = default)
     {
         var pools = services.GetRequiredService<IOptions<PluginPoolsOptions>>().Value;
+        var launches = services.GetRequiredService<PoolLaunches>();
         if (services.GetRequiredService<IOwnershipCoordinationMode>().IsClustered)
         {
-            await EnforceClusteredAsync(services, pools, cancellationToken);
+            await EnforceClusteredAsync(services, pools, launches, cancellationToken);
         }
 
-        if (pools.Default.Launch == DefaultPoolLaunch.None && pools.Default.Token is { } token)
+        if (!launches.LaunchesDefault && pools.Default.Token is { } token)
         {
             await EnforceDefaultTokenAsync(services, token, cancellationToken);
         }
     }
 
-    private static async Task EnforceClusteredAsync(IServiceProvider services, PluginPoolsOptions pools, CancellationToken cancellationToken)
+    private static async Task EnforceClusteredAsync(
+        IServiceProvider services, PluginPoolsOptions pools, PoolLaunches launches, CancellationToken cancellationToken)
     {
-        if (pools.Default.Launch == DefaultPoolLaunch.None)
+        if (!launches.LaunchesDefault)
         {
             throw new InvalidOperationException(
                 "This host is clustered and Plugins:Pools:Default:Launch is None. A clustered host launches its own default pool on every replica: "
@@ -64,9 +66,7 @@ public static class ExtraPoolsBootCheck
             .FirstOrDefaultAsync(cancellationToken);
         if (shared is not null)
         {
-            throw new InvalidOperationException(
-                $"Plugins:Pools:Default:Token is the token of the pool '{shared}'. Every pool has a token of its own: "
-                + "give the default pool a token of its own, or rotate the token of that pool.");
+            throw new InvalidOperationException(PoolTokens.SharedWithDefault($"The pool '{shared}'"));
         }
     }
 }

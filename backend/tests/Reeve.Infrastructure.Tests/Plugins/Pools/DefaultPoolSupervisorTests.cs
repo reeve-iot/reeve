@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using AwesomeAssertions;
 using NSubstitute;
@@ -15,14 +16,45 @@ public sealed class DefaultPoolSupervisorTests
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     [Fact]
-    public async Task With_no_launch_the_supervisor_asks_the_launcher_for_nothing_and_its_run_ends()
+    public async Task With_no_launch_the_supervisor_asks_the_launcher_for_nothing_publishes_nothing_and_counts_no_restart()
     {
         await using var rig = new SupervisorRig(DefaultPoolLaunch.None);
+        var restarts = new List<string>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscribed) =>
+        {
+            if (instrument.Name == "reeve_pool_restarts_total" && ReferenceEquals(instrument.Meter.Scope, rig.Metrics))
+            {
+                subscribed.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (tag.Key == "pool_id")
+                {
+                    lock (restarts)
+                    {
+                        restarts.Add(tag.Value as string ?? string.Empty);
+                    }
+                }
+            }
+        });
+        listener.Start();
 
         await rig.StartAsync();
         await rig.Supervisor.ExecuteTask!.WaitAsync(HangGuard);
 
         rig.Launcher.Requests.Should().BeEmpty();
+        rig.Replicas.Published.Should().BeEmpty();
+        rig.Replicas.TryGetLocal(PoolIds.Default).Should().BeNull();
+        lock (restarts)
+        {
+            restarts.Should().BeEmpty();
+            rig.Metrics.Restarted("probe");
+            restarts.Should().Equal("probe");
+        }
     }
 
     [Fact]

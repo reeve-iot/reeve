@@ -767,10 +767,10 @@ process described here, and `None` launches nothing. With `None` the supervisor 
 launcher for nothing, counts no restart and does not retire the default pool, so a wait for the default pool stays
 pending until a replica of it is published, as for any pool that connects. A pool process that connects as the pool
 `default` with the token of `Plugins:Pools:Default:Token` is then the default pool. The default pool never has a row, so
-that token is the one credential no row holds; `Plugins:Pools:Default:Token` is refused when it equals the token of a
-pool with a row or of a declared pool. A clustered host refuses `None` at boot, because each replica launches its own
-default pool. A change of the token needs a restart of the backend. Whether the backend launches a pool is asked of
-`PoolLaunches`, and of nothing else.
+that token is the one credential no row holds; the backend refuses the start when it equals the token of a pool with a
+row, and a declared pool whose token equals it is refused. A clustered host refuses `None` at boot, because each replica
+launches its own default pool. A change of the token needs a restart of the backend. Whether the backend launches a pool
+is asked of `PoolLaunches`, and of nothing else.
 
 One class, `PoolSessionHost`, holds what happens to a session once the pool has been accepted, whoever launched the
 pool: it builds the session with a liveness timeout of the heartbeat times `PoolLiveness.Multiple` (3), registers the
@@ -3535,12 +3535,12 @@ after ([the order at a backend stop](#the-order-at-a-backend-stop)).
 ## A pool that connects from outside
 
 A pool other than `default`, and the default pool when `Plugins:Pools:Default:Launch` is `None`, is a pool process that
-an operator runs, in a container of its own, and that connects to the backend with a token ([the operator's guide](../operations/plugin-pools.md)). The backend neither launches, supervises
-nor kills it. Whether a pool is launched by the backend or connects from outside is asked of
-`PoolLaunches.Connects`, and of nothing else. What the sections above say of a session, its calls, its instances,
-the verification of a type and the assignment holds for both kinds of pool; this section says what differs, from the
-route to the order of a stop. The session is the same hello, acknowledgement and frames, over a WebSocket instead of two
-pipes, and runs through `PoolSessionHost`.
+an operator runs, in a container of its own, and that connects to the backend with a token ([the operator's
+guide](../operations/plugin-pools.md)). The backend neither launches, supervises nor kills it. Whether a pool is
+launched by the backend or connects from outside is asked of `PoolLaunches.Connects`, and of nothing else. What the
+sections above say of a session, its calls, its instances, the verification of a type and the assignment holds for both
+kinds of pool; this section says what differs, from the route to the order of a stop. The session is the same hello,
+acknowledgement and frames, over a WebSocket instead of two pipes, and runs through `PoolSessionHost`.
 
 ### The route and the order of its refusals
 
@@ -3568,18 +3568,18 @@ decides after it, in this order:
 | The pool's slot is taken, also during the grace below | `pool_already_connected` | Warning: the pool and the code | the code |
 | None of the above | the acknowledgement admits, with the heartbeat of 5 s | Information: the pool and the replica id | the session starts |
 
-The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it
-was. A caller who needs no credential can tell the launch mode from the route `default`: it answers 404 while the
-backend launches the default pool and 401 once `Plugins:Pools:Default:Launch` is `None`. That reveals the deployment's
-shape and nothing else, and is left so. The five refusals before the limiter (safe mode, a request that is not a WebSocket, a pool id that is not one, a
-clustered host and a host that began to stop) log nothing: anyone can reach them without a bound, so a line each would
-let an anonymous caller fill the log, the workload gateway logs none of its own, a stopping backend says so itself,
-and the pool's own log carries the status of every failed dial. A request without a bearer is bounded by the limiter,
-and is what a proxy that drops the `Authorization` header produces. An operator who points a pool at a clustered host
-reads the 409 in the pool's log and its meaning here, and finds no line in the backend's log. The limiter is a second
-`WorkloadHandshakeRateLimiter` with a window table of its own and the two limits of `Workloads:Gateway`; an accepted
-handshake refunds its permit. The gateway takes the pool's close stamp before it reads the token's hash, and hands it
-to `AcceptAsync`, which refuses the hello when the stamp has moved since.
+The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it was. A
+caller who needs no credential can tell the launch mode from the route `default`: it answers 404 while the backend
+launches the default pool and 401 once `Plugins:Pools:Default:Launch` is `None`. That reveals the deployment's shape and
+nothing else, and is left so. The five refusals before the limiter (safe mode, a request that is not a WebSocket, a pool
+id that is not one, a clustered host and a host that began to stop) log nothing: anyone can reach them without a bound,
+so a line each would let an anonymous caller fill the log, the workload gateway logs none of its own, a stopping backend
+says so itself, and the pool's own log carries the status of every failed dial. A request without a bearer is bounded by
+the limiter, and is what a proxy that drops the `Authorization` header produces. An operator who points a pool at a
+clustered host reads the 409 in the pool's log and its meaning here, and finds no line in the backend's log. The limiter
+is a second `WorkloadHandshakeRateLimiter` with a window table of its own and the two limits of `Workloads:Gateway`; an
+accepted handshake refunds its permit. The gateway takes the pool's close stamp before it reads the token's hash, and
+hands it to `AcceptAsync`, which refuses the hello when the stamp has moved since.
 
 ### The token
 
@@ -3643,14 +3643,15 @@ shipped rule `PluginPoolRestarting` fires for a pool that keeps losing its sessi
 ### The order at a backend stop
 
 The default pool follows this order when it connects (`Plugins:Pools:Default:Launch` set to `None`): its session is
-closed from `ApplicationStopping` like that of every pool that connects. On `ApplicationStopping` `ExternalPoolSessions` admits no hello, sends `pool.shutdown` to every pool whose session is
-live (one call each, bounded by `ExternalPoolSessions.ShutdownBound`, 5 s) and ends every session whether or not the
-pool answered, which unpublishes the replica; it counts no restart and logs at Information. The pool stops its own
-copies when its session ends. The instances are stopped after, by `PluginHostedService`, and a stop of an instance
-whose session has ended is an ordinary stop. `ExternalPoolSessions.StopAsync` runs after the stop of the instances:
-hosted services stop in the reverse of their registration, and `ExternalPoolSessions` is registered directly after
-`DefaultPoolSupervisor`, so it stops after `PoolPublishRecovery`, `PoolLossRecovery` and `PluginHostedService` and
-before the supervisor. It cancels every grace and so every `Lost` before it returns.
+closed from `ApplicationStopping` like that of every pool that connects. On `ApplicationStopping` `ExternalPoolSessions`
+admits no hello, sends `pool.shutdown` to every pool whose session is live (one call each, bounded by
+`ExternalPoolSessions.ShutdownBound`, 5 s) and ends every session whether or not the pool answered, which unpublishes
+the replica; it counts no restart and logs at Information. The pool stops its own copies when its session ends. The
+instances are stopped after, by `PluginHostedService`, and a stop of an instance whose session has ended is an ordinary
+stop. `ExternalPoolSessions.StopAsync` runs after the stop of the instances: hosted services stop in the reverse of
+their registration, and `ExternalPoolSessions` is registered directly after `DefaultPoolSupervisor`, so it stops after
+`PoolPublishRecovery`, `PoolLossRecovery` and `PluginHostedService` and before the supervisor. It cancels every grace
+and so every `Lost` before it returns.
 
 The order is the reverse of the default pool's ([stopping the backend stops the
 pool](#stopping-the-backend-stops-the-pool)), whose instances are stopped while the pool still runs. Kestrel waits

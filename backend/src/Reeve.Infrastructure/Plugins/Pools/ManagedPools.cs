@@ -171,7 +171,7 @@ public static class ManagedPools
         }
         else if (defaultToken is not null && PoolTokens.Same(pool.Token, defaultToken))
         {
-            problems.Add($"{at}:Token is the token of {PluginPoolsOptions.SectionName}:Default:Token; every pool has a token of its own: give the default pool a token of its own");
+            problems.Add(PoolTokens.SharedWithDefault($"The pool declared at {at}"));
         }
         else if (!tokens.TryAdd(pool.Token, position))
         {

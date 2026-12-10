@@ -347,7 +347,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         var result = new PluginPoolsOptionsValidator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token").And.Contain("rpt_").And.NotContain(token + " ").And.NotContain(token + ".");
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token").And.Contain("rpt_").And.NotContain(token);
     }
 
     [Fact]

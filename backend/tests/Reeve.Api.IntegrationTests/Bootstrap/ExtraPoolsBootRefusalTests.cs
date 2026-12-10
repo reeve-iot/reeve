@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Providers.Manual;
@@ -59,5 +60,29 @@ public sealed class ExtraPoolsBootRefusalTests(ReeveApiFactory factory) : IAsync
         var start = () => clustered.CreateClient();
 
         start.Should().Throw<Exception>().Where(e => e.ToString().Contains($"has extra plugin pools ({PoolId})"));
+    }
+
+    [Fact]
+    public async Task A_default_token_that_is_the_token_of_a_pool_fails_the_boot_naming_the_pool_and_never_the_token()
+    {
+        var shared = PoolTokens.Generate();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            db.PluginPools.Add(new PluginPool(PoolId, "Boot refusal", shared.Hash, DateTimeOffset.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        using var launchless = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Plugins:Pools:Default:Launch", "None");
+            builder.UseSetting("Plugins:Pools:Default:Token", shared.Raw);
+        });
+
+        var start = () => launchless.CreateClient();
+
+        var failure = start.Should().Throw<Exception>().Which.ToString();
+        failure.Should().Contain($"The pool '{PoolId}' has the token of Plugins:Pools:Default:Token")
+            .And.NotContain(shared.Raw).And.NotContain(shared.Hash);
     }
 }

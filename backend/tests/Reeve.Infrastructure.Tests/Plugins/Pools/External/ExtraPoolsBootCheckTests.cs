@@ -36,7 +36,9 @@ public sealed class ExtraPoolsBootCheckTests
         coordination.IsClustered.Returns(clustered);
         var services = new ServiceCollection();
         services.AddSingleton(coordination);
-        services.AddSingleton(Options.Create(poolsOptions));
+        var optionsInstance = Options.Create(poolsOptions);
+        services.AddSingleton(optionsInstance);
+        services.AddSingleton(new PoolLaunches(optionsInstance));
         services.AddScoped(_ => new ReeveDbContext(options));
         await using var provider = services.BuildServiceProvider();
 
@@ -134,7 +136,7 @@ public sealed class ExtraPoolsBootCheckTests
         var message = (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message;
 
         message.Should().Contain("'garage'").And.NotContain("'alpha'")
-            .And.Contain("Plugins:Pools:Default:Token").And.Contain("give the default pool a token of its own")
+            .And.Contain("Plugins:Pools:Default:Token").And.Contain("give the default pool a token of its own").And.NotContain("rotate")
             .And.NotContain(shared).And.NotContain(PoolTokens.Hash(shared));
     }
 

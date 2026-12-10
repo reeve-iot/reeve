@@ -255,7 +255,9 @@ public sealed class ManagedPoolsTests
             clustered: false,
             defaultToken: shared);
 
-        problems.Should().ContainSingle().Which.Should().StartWith("Pools:1:Token").And.Contain("give the default pool a token of its own");
+        problems.Should().ContainSingle().Which.Should().Be(
+            "The pool declared at Pools:1 has the token of Plugins:Pools:Default:Token. "
+            + "Every pool has a token of its own: give the default pool a token of its own.");
         AssertNoTokenIn(problems, shared);
     }
 

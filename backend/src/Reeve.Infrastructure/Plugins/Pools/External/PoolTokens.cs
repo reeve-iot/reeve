@@ -31,6 +31,10 @@ public static class PoolTokens
     public static string Hash(string raw) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
 
+    public static string SharedWithDefault(string holder) =>
+        $"{holder} has the token of {PluginPoolsOptions.SectionName}:Default:Token. "
+        + "Every pool has a token of its own: give the default pool a token of its own.";
+
     public static bool Same(string first, string second) =>
         CryptographicOperations.FixedTimeEquals(
             Convert.FromHexString(Hash(first)),
