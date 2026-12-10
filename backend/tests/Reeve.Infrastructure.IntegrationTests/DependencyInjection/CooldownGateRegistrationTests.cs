@@ -21,7 +21,11 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 public sealed class CooldownGateRegistrationTests
 {
     internal static ServiceProvider BuildProvider(
-        bool clustered, IRedisClaims claims, IHostApplicationLifetime? lifetime = null, TimeProvider? time = null)
+        bool clustered, IRedisClaims claims, IHostApplicationLifetime? lifetime = null) =>
+        BuildServices(clustered, claims, lifetime).BuildServiceProvider();
+
+    internal static ServiceCollection BuildServices(
+        bool clustered, IRedisClaims claims, IHostApplicationLifetime? lifetime = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -40,15 +44,13 @@ public sealed class CooldownGateRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton(lifetime ?? Substitute.For<IHostApplicationLifetime>());
-        if (time is not null)
-            services.AddSingleton(time);
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterCapture(configuration);
         services.AddSingleton(claims);
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
-        return services.BuildServiceProvider();
+        return services;
     }
 
     internal static IRedisClaims UnreachableRedis() =>

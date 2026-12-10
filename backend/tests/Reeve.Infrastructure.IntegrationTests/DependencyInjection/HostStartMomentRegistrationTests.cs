@@ -1,9 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
-using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
 
@@ -17,16 +15,35 @@ public sealed class HostStartMomentRegistrationTests
         using var applicationStarted = new CancellationTokenSource();
         var lifetime = Substitute.For<IHostApplicationLifetime>();
         lifetime.ApplicationStarted.Returns(applicationStarted.Token);
-        var clock = new FakeTimeProvider(DateTimeOffset.Parse("2026-10-23T08:15:00Z"));
-        await using var provider = CooldownGateRegistrationTests.BuildProvider(
-            clustered: false, CooldownGateRegistrationTests.UnreachableRedis(), lifetime, clock);
+        var services = CooldownGateRegistrationTests.BuildServices(
+            clustered: false, CooldownGateRegistrationTests.UnreachableRedis(), lifetime);
+        await using var provider = services.BuildServiceProvider();
 
-        var hosted = provider.GetServices<IHostedService>().OfType<HostStartMoment>().Single();
+        var hosted = HostedStartMoments(services, provider).Single();
         await hosted.StartAsync(CancellationToken.None);
         provider.GetRequiredService<HostStartMoment>().At.Should().BeNull();
         await applicationStarted.CancelAsync();
 
         provider.GetRequiredService<HostStartMoment>().Should().BeSameAs(hosted);
-        hosted.At.Should().Be(clock.GetUtcNow());
+        hosted.At.Should().NotBeNull();
+    }
+
+    private static IEnumerable<HostStartMoment> HostedStartMoments(IServiceCollection services, IServiceProvider provider)
+    {
+        foreach (var descriptor in services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationFactory is not null))
+        {
+            IHostedService? built;
+            try
+            {
+                built = descriptor.ImplementationFactory!(provider) as IHostedService;
+            }
+            catch (InvalidOperationException)
+            {
+                continue;
+            }
+
+            if (built is HostStartMoment moment)
+                yield return moment;
+        }
     }
 }

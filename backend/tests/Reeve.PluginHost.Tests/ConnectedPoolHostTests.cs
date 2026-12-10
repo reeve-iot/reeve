@@ -181,7 +181,7 @@ public sealed class ConnectedPoolHostTests
         rig.Run!.IsCompleted.Should().BeFalse("the peer holds the dial and the deadline has not passed");
 
         rig.Time.Advance(PoolHandshake.Timeout);
-        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("did not answer the connection or the upgrade within 10 s", StringComparison.Ordinal) && entry.Message.Contains("250 ms", StringComparison.Ordinal)).WaitAsync(HangGuard);
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains($"did not answer the connection or the upgrade within {PoolHandshake.Timeout.TotalSeconds:0} s", StringComparison.Ordinal) && entry.Message.Contains("250 ms", StringComparison.Ordinal)).WaitAsync(HangGuard);
         await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
         silent.Release();
         rig.Time.Advance(Rig.FirstDelay);
