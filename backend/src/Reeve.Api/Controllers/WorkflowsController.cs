@@ -34,6 +34,8 @@ public sealed class WorkflowsController(
     Reeve.Application.Workflows.IWorkflowExecutionStateStore stateStore,
     Reeve.Infrastructure.Workflows.WorkflowRunCanceller canceller) : ReeveControllerBase
 {
+    private const string WorkflowNotFoundMessage = "Workflow not found";
+
     private readonly WorkflowService workflowService = workflowService;
     private readonly IWorkflowBundleService bundleService = bundleService;
     private readonly AppAuthorizationService authorizationService = authorizationService;
@@ -97,7 +99,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
     }
 
@@ -133,7 +135,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
     }
 
@@ -158,7 +160,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
         catch (ArgumentException exception)
         {
@@ -182,7 +184,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
         catch (WorkflowInUseException exception)
         {
@@ -214,7 +216,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
 
         var rows = await stateStore.ListAsync(
@@ -240,7 +242,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
 
         return WorkflowExecutionsController.CancelOutcome(await canceller.CancelAsync(executionId, id, cancellationToken));
@@ -261,7 +263,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
     }
 
@@ -317,7 +319,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
         catch (WorkflowVersionNotFoundException)
         {
@@ -349,7 +351,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
 
         try
@@ -363,7 +365,7 @@ public sealed class WorkflowsController(
         }
         catch (WorkflowNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Workflow not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, WorkflowNotFoundMessage));
         }
     }
 

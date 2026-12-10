@@ -500,7 +500,7 @@ internal sealed class BlueprintMarketplaceService(
 
         var published = (await draftPublisher.PublishAsync(userId, [workflow.Id]))[0];
 
-        var rollbackSnapshot = new MarketplaceInstallSnapshot(contentSnapshotJson, priorSnapshot!.InputBindingsJson ?? "{}");
+        var rollbackSnapshot = new MarketplaceInstallSnapshot(contentSnapshotJson, priorSnapshot.InputBindingsJson ?? "{}");
         await BlueprintInstallHistory.WriteSnapshotAsync(MarketplaceStorage, rollbackInstall, rollbackSnapshot, CancellationToken.None);
 
         await PruneOldInstallsAsync(repoId, blueprintSlug, userId, CancellationToken.None);

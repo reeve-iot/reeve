@@ -24,6 +24,30 @@ internal static class FlowWireMapping
             _ => throw Unmirrored("step mode", mode),
         };
 
+    public static FlowEndReason ToWire(ConfigFlowEndReason reason) =>
+        reason switch
+        {
+            ConfigFlowEndReason.Aborted => FlowEndReason.Aborted,
+            ConfigFlowEndReason.TimedOut => FlowEndReason.TimedOut,
+            ConfigFlowEndReason.Expired => FlowEndReason.Expired,
+            ConfigFlowEndReason.Failed => FlowEndReason.Failed,
+            _ => throw Unmirrored("end reason", reason),
+        };
+
+    public static ConfigFlowContextWire ToWire(ConfigFlowContext context) =>
+        new(
+            context.FlowId,
+            context.UserId,
+            Prior(context.PriorStepAnswers),
+            context.OAuth is { } oauth ? new OAuthWire(oauth.AccessToken, oauth.RefreshToken, oauth.ExpiresAtUtc, oauth.Scope) : null,
+            context.PendingPluginInstanceId);
+
+    public static RepairFlowContextWire ToWire(RepairFlowContext context) =>
+        new(context.FlowId, context.UserId, context.PluginInstanceId, context.IssueId, Prior(context.PriorStepAnswers));
+
+    public static ActionContextWire ToWire(InstanceActionContext context) =>
+        new(context.FlowId, context.UserId, Prior(context.PriorStepAnswers));
+
     public static ConfigFlowStepMode ToSdk(FlowStepMode mode) =>
         mode switch
         {
@@ -34,16 +58,6 @@ internal static class FlowWireMapping
             FlowStepMode.Validate => ConfigFlowStepMode.Validate,
             FlowStepMode.ClientValue => ConfigFlowStepMode.ClientValue,
             _ => throw Unmirrored("step mode", mode),
-        };
-
-    public static FlowEndReason ToWire(ConfigFlowEndReason reason) =>
-        reason switch
-        {
-            ConfigFlowEndReason.Aborted => FlowEndReason.Aborted,
-            ConfigFlowEndReason.TimedOut => FlowEndReason.TimedOut,
-            ConfigFlowEndReason.Expired => FlowEndReason.Expired,
-            ConfigFlowEndReason.Failed => FlowEndReason.Failed,
-            _ => throw Unmirrored("end reason", reason),
         };
 
     public static ConfigFlowEndReason ToSdk(FlowEndReason reason) =>
@@ -85,19 +99,15 @@ internal static class FlowWireMapping
             _ => throw Unmirrored("result kind", result.Kind),
         };
 
-    public static ConfigFlowContextWire ToWire(ConfigFlowContext context) =>
+    private static OAuth2StepDefinition ToSdk(OAuth2Wire wire) =>
         new(
-            context.FlowId,
-            context.UserId,
-            Prior(context.PriorStepAnswers),
-            context.OAuth is { } oauth ? new OAuthWire(oauth.AccessToken, oauth.RefreshToken, oauth.ExpiresAtUtc, oauth.Scope) : null,
-            context.PendingPluginInstanceId);
-
-    public static RepairFlowContextWire ToWire(RepairFlowContext context) =>
-        new(context.FlowId, context.UserId, context.PluginInstanceId, context.IssueId, Prior(context.PriorStepAnswers));
-
-    public static ActionContextWire ToWire(InstanceActionContext context) =>
-        new(context.FlowId, context.UserId, Prior(context.PriorStepAnswers));
+            Absolute(wire.AuthorizationEndpoint, nameof(wire.AuthorizationEndpoint)),
+            Absolute(wire.TokenEndpoint, nameof(wire.TokenEndpoint)),
+            wire.ClientId,
+            wire.ClientSecret,
+            wire.Scopes,
+            wire.Pkce,
+            wire.AdditionalAuthParams);
 
     public static IReadOnlyDictionary<string, JsonElement> Answers(IReadOnlyDictionary<string, object?> answers)
     {
@@ -120,16 +130,6 @@ internal static class FlowWireMapping
     private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, JsonElement>> Prior(
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> steps) =>
         steps.ToDictionary(step => step.Key, step => Answers(step.Value), StringComparer.Ordinal);
-
-    private static OAuth2StepDefinition ToSdk(OAuth2Wire wire) =>
-        new(
-            Absolute(wire.AuthorizationEndpoint, nameof(wire.AuthorizationEndpoint)),
-            Absolute(wire.TokenEndpoint, nameof(wire.TokenEndpoint)),
-            wire.ClientId,
-            wire.ClientSecret,
-            wire.Scopes,
-            wire.Pkce,
-            wire.AdditionalAuthParams);
 
     private static Uri Absolute(string value, string member) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)

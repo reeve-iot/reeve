@@ -15,13 +15,13 @@ public sealed class SendNotificationBlock : IWorkflowBlockPlugin
         {
             throw new ArgumentException("Title is required.");
         }
-        var title = (string)titleObj!;
+        var title = (string)titleObj;
 
         if (!inputs.TryGetValue("Message", out var messageObj) || messageObj is not string)
         {
             throw new ArgumentException("Message is required.");
         }
-        var message = (string)messageObj!;
+        var message = (string)messageObj;
 
         var level = inputs.TryGetValue("Level", out var levelObj) && levelObj is string levelStr
             && levelStr.Trim().Length > 0
@@ -38,6 +38,9 @@ public sealed class SendNotificationBlock : IWorkflowBlockPlugin
 
 public sealed class SendNotificationBlockFactory : IWorkflowBlockFactory
 {
+    private const string MessageField = "Message";
+    private const string TitleField = "Title";
+
     public string BlockTypeId => "SendNotification";
     public string DisplayName => "Send Notification";
     public string Description => "Sends a real-time notification to the automation owner.";
@@ -46,8 +49,8 @@ public sealed class SendNotificationBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockPortDefinition> Inputs => new[]
     {
-        new BlockPortDefinition("Title", "Title", PortValueType.String, true),
-        new BlockPortDefinition("Message", "Message", PortValueType.String, true),
+        new BlockPortDefinition(TitleField, TitleField, PortValueType.String, true),
+        new BlockPortDefinition(MessageField, MessageField, PortValueType.String, true),
         new BlockPortDefinition("Level", "Level (info, warning, error)", PortValueType.String, false)
     };
 
@@ -55,9 +58,9 @@ public sealed class SendNotificationBlockFactory : IWorkflowBlockFactory
 
     public IReadOnlyCollection<BlockConfigFieldDefinition> ConfigurationSchema => new[]
     {
-        new BlockConfigFieldDefinition("Title", "Title", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(TitleField, TitleField, ConfigFieldType.String, Required: false,
             Description: "The notification title. Type it here, or wire it from an upstream block's output."),
-        new BlockConfigFieldDefinition("Message", "Message", ConfigFieldType.String, Required: false,
+        new BlockConfigFieldDefinition(MessageField, MessageField, ConfigFieldType.String, Required: false,
             Description: "The notification body."),
         new BlockConfigFieldDefinition("Level", "Level", ConfigFieldType.String, Required: false, DefaultValue: "info",
             Description: "Severity: info, warning or error. Defaults to info when left blank.")

@@ -23,7 +23,7 @@ internal sealed class PoolHttpEgress : IHttpEgress, IAsyncDisposable
     private readonly bool connectsFromOutside;
     private readonly Func<SocketsHttpHandler, HttpMessageHandler> transport;
     private readonly AdmittedEndpoints admitted = new();
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private HttpMessageHandler? shared;
     private bool disposed;
 

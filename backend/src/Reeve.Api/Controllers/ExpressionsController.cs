@@ -18,6 +18,8 @@ public sealed class ExpressionsController(
     Reeve.Application.Helpers.IHelperExpressionSchemaProvider helperSchemaProvider,
     IAuthorizationService authorizationService) : ReeveControllerBase
 {
+    private const string NamespaceKey = "namespace";
+
     /// <summary>Scope naming a helper expression rather than a workflow one: its context has no trigger,
     /// parameters or previous run, so offering those namespaces would suggest paths that resolve to null.</summary>
     public const string HelperScope = "helper";
@@ -58,11 +60,11 @@ public sealed class ExpressionsController(
 
         var roots = new List<ExpressionContextSchemaNode>
         {
-            new("trigger", "namespace", triggerLeaves),
+            new("trigger", NamespaceKey, triggerLeaves),
             ClockExpressionSchema.Now,
-            new("parameter", "namespace", null),
-            new("previous", "namespace", null),
-            new("helper", "namespace", null),
+            new("parameter", NamespaceKey, null),
+            new("previous", NamespaceKey, null),
+            new("helper", NamespaceKey, null),
         };
         return Ok(new ExpressionContextSchemaResponse(roots));
     }

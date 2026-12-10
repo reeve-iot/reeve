@@ -19,7 +19,7 @@ public sealed class WorkloadHandshakeRateLimiter(
     [SingleNodeState("Failed handshakes per source on this replica; the limit protects this replica's own token and crypto work.")]
     private readonly Dictionary<string, Window> _windows = new(StringComparer.Ordinal);
     private readonly LinkedList<(string Key, DateTimeOffset ExpiresAt)> _expiryOrder = new();
-    private readonly object _windowsGate = new();
+    private readonly Lock _windowsGate = new();
     internal int TrackedSourceCount { get { lock (_windowsGate) return _windows.Count; } }
 
     private static string Partition(string? source)

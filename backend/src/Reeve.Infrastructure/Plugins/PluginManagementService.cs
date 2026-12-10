@@ -81,6 +81,8 @@ public sealed partial class PluginManagementService(
     Pools.Pooled.IPooledTypeRelease? pooledTypeRelease = null)
     : IPluginManagementService
 {
+    private const string PluginInstanceEntityType = "PluginInstance";
+
     private readonly ILogger<PluginManagementService> logger = logger ?? NullLogger<PluginManagementService>.Instance;
 
     private readonly IPluginInstanceLifecycleWriter lifecycleWriter = lifecycleWriter ?? new PluginInstanceLifecycleWriter(dbContext, changeLog);
@@ -578,12 +580,12 @@ public sealed partial class PluginManagementService(
         {
             if (change.Change.PreviousReference is { } previous)
             {
-                await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId, "secrets.unbind", "PluginInstance", instanceId,
+                await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId, "secrets.unbind", PluginInstanceEntityType, instanceId,
                     new { workload = change.WorkloadId, field = change.Change.Field, reference = previous }), cancellationToken).ConfigureAwait(false);
             }
             if (change.Change.CurrentReference is { } current)
             {
-                await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId, "secrets.bind", "PluginInstance", instanceId,
+                await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId, "secrets.bind", PluginInstanceEntityType, instanceId,
                     new { workload = change.WorkloadId, field = change.Change.Field, reference = current }), cancellationToken).ConfigureAwait(false);
             }
         }
@@ -929,7 +931,7 @@ public sealed partial class PluginManagementService(
         if (cacheJanitor is not null)
             await cacheJanitor.ForgetInstanceAsync(instanceId, afterTeardown);
         await auditWriter.WriteAsync(
-            new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", "PluginInstance", instanceId), afterTeardown);
+            new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
     }
 
     private async Task<IReadOnlyList<string>> MeterNamesOfRefusalAsync(Guid instanceId, Exception exception)
@@ -1092,7 +1094,7 @@ public sealed partial class PluginManagementService(
             throw new PluginTypeNotFoundException(trimmedTypeId);
         }
 
-        var freedArtifacts = await FreedArtifactsAsync(installations, trimmedTypeId, ct);
+        var freedArtifacts = await FreedArtifactsAsync(installations, ct);
 
         dbContext.PluginInstallations.RemoveRange(installations);
         var foldedTypeId = trimmedTypeId.ToLowerInvariant();
@@ -1184,7 +1186,7 @@ public sealed partial class PluginManagementService(
         };
 
     private async Task<List<(string Digest, Guid RepositoryId, string PluginTypeId)>> FreedArtifactsAsync(
-        IReadOnlyCollection<PluginInstallation> installations, string trimmedTypeId, CancellationToken ct)
+        IReadOnlyCollection<PluginInstallation> installations, CancellationToken ct)
     {
         var freed = new List<(string Digest, Guid RepositoryId, string PluginTypeId)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -1398,7 +1400,7 @@ public sealed partial class PluginManagementService(
         await auditWriter.WriteAsync(new ApplicationAuditEntry(
             actorUserId,
             "plugin.reload.requested",
-            "PluginInstance",
+            PluginInstanceEntityType,
             instanceId,
             new
             {
@@ -1423,7 +1425,7 @@ public sealed partial class PluginManagementService(
             await auditWriter.WriteAsync(new ApplicationAuditEntry(
                 actorUserId,
                 "plugin.reload.failed",
-                "PluginInstance",
+                PluginInstanceEntityType,
                 instanceId,
                 new { instanceId, reason = $"Plugin instance '{instanceId}' is not running." }), ct);
 
@@ -1438,7 +1440,7 @@ public sealed partial class PluginManagementService(
             await auditWriter.WriteAsync(new ApplicationAuditEntry(
                 actorUserId,
                 "plugin.reload.failed",
-                "PluginInstance",
+                PluginInstanceEntityType,
                 instanceId,
                 new { instanceId, reason = ex.Message }), ct);
             throw;
@@ -1451,7 +1453,7 @@ public sealed partial class PluginManagementService(
             await auditWriter.WriteAsync(new ApplicationAuditEntry(
                 actorUserId,
                 "plugin.reload.failed",
-                "PluginInstance",
+                PluginInstanceEntityType,
                 instanceId,
                 new { instanceId, reason = $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded." }), ct);
 
@@ -1466,7 +1468,7 @@ public sealed partial class PluginManagementService(
         await auditWriter.WriteAsync(new ApplicationAuditEntry(
             actorUserId,
             "plugin.reload.completed",
-            "PluginInstance",
+            PluginInstanceEntityType,
             instanceId,
             new { instanceId, durationMs = stopwatch.ElapsedMilliseconds, newSha }), ct);
 
@@ -1482,7 +1484,7 @@ public sealed partial class PluginManagementService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        var instance = await RequireManageableInstanceAsync(instanceId, ct);
+        await RequireManageableInstanceAsync(instanceId, ct);
 
         var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
         var assemblyPath = snapshot.AssemblyPath;
@@ -1677,9 +1679,9 @@ public sealed partial class PluginManagementService(
             incoming.TryGetValue(key, out var newValue);
             if (string.Equals(oldValue, newValue, StringComparison.Ordinal)) continue;
             if (SecretReferenceParser.IsReference(oldValue))
-                await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId, "secrets.unbind", "PluginInstance", instanceId, new { field = key, reference = oldValue }), ct);
+                await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId, "secrets.unbind", PluginInstanceEntityType, instanceId, new { field = key, reference = oldValue }), ct);
             if (SecretReferenceParser.IsReference(newValue))
-                await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId, "secrets.bind", "PluginInstance", instanceId, new { field = key, reference = newValue }), ct);
+                await auditWriter.WriteAsync(new ApplicationAuditEntry(actorUserId, "secrets.bind", PluginInstanceEntityType, instanceId, new { field = key, reference = newValue }), ct);
         }
     }
 

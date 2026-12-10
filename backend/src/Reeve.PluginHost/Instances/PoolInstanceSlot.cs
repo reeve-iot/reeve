@@ -8,7 +8,7 @@ internal sealed class PoolInstanceSlot(Guid instanceId, Action<PoolInstanceSlot>
 {
     private static readonly IReadOnlyList<LifecycleCall> NoCalls = [];
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly List<LifecycleCall> calls = [];
     private readonly TaskCompletionSource creation = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);

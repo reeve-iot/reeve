@@ -327,11 +327,6 @@ public static class PinnedShortcutScrub
             .Select(copy => copy.Id)
             .ToList();
 
-    private static string ControlId(Guid deviceId, int? channelIndex) =>
-        channelIndex is int index
-            ? DeviceControlGangs.FormatControlId(deviceId, index)
-            : deviceId.ToString();
-
     private sealed class RestoreIndex
     {
         private readonly Dictionary<string, PinnedShortcutRestore> byId;
@@ -344,6 +339,11 @@ public static class PinnedShortcutScrub
             this.byId = byId;
             this.byDevice = byDevice;
         }
+
+        private static string ControlId(Guid deviceId, int? channelIndex) =>
+            channelIndex is int index
+                ? DeviceControlGangs.FormatControlId(deviceId, index)
+                : deviceId.ToString();
 
         public static RestoreIndex? Build(IReadOnlyList<ShortcutEntry>? visible)
         {

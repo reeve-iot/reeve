@@ -19,13 +19,6 @@ public static class FeatureConfigServiceCollectionExtensions
         return services;
     }
 
-    public static IServiceCollection AddTableBackedFeatureConfig<TConfig>(this IServiceCollection services, string feature)
-        where TConfig : class
-    {
-        services.AddSingleton<IFeatureConfig<TConfig>>(_ => new TableBackedFeatureConfig<TConfig>(feature));
-        return services;
-    }
-
     public static IServiceCollection AddFeatureConfig<TSection, TConfig>(
         this IServiceCollection services,
         string feature,
@@ -38,6 +31,13 @@ public static class FeatureConfigServiceCollectionExtensions
             return services.AddFeatureConfig<TConfig>(feature);
 
         return services.AddManagedFeatureConfig(feature, configuration, binding);
+    }
+
+    public static IServiceCollection AddTableBackedFeatureConfig<TConfig>(this IServiceCollection services, string feature)
+        where TConfig : class
+    {
+        services.AddSingleton<IFeatureConfig<TConfig>>(_ => new TableBackedFeatureConfig<TConfig>(feature));
+        return services;
     }
 
     internal static IServiceCollection AddManagedFeatureConfig<TSection, TConfig>(

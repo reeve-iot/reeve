@@ -8,22 +8,24 @@ namespace Reeve.Infrastructure.Cluster;
 
 public static class ClusterCaptureMapping
 {
+    private const string AccessCaptureGroup = "access";
+
     public static void Declare(IClusterMappingBuilder map)
     {
         ArgumentNullException.ThrowIfNull(map);
 
-        map.Entity<Role>("access").NoKey().AllColumns();
-        map.Entity<RolePermission>("access").NoKey().AllColumns();
-        map.Entity<UserRole>("access").Key(e => e.UserId.ToString()).AllColumns();
-        map.Entity<User>("access").Key(e => e.Id.ToString()).Columns(e => e.Status, e => e.IsBuiltInAdministrator);
-        map.Entity<PersonalAccessToken>("access").Key(e => e.UserId.ToString())
+        map.Entity<Role>(AccessCaptureGroup).NoKey().AllColumns();
+        map.Entity<RolePermission>(AccessCaptureGroup).NoKey().AllColumns();
+        map.Entity<UserRole>(AccessCaptureGroup).Key(e => e.UserId.ToString()).AllColumns();
+        map.Entity<User>(AccessCaptureGroup).Key(e => e.Id.ToString()).Columns(e => e.Status, e => e.IsBuiltInAdministrator);
+        map.Entity<PersonalAccessToken>(AccessCaptureGroup).Key(e => e.UserId.ToString())
             .Columns(e => e.ScopesJson, e => e.ExpiresAtUtc, e => e.RevokedAtUtc);
-        map.Entity<DeviceAccessOverride>("access").Key(e => e.UserId.ToString()).AllColumns();
-        map.Entity<DeviceAccessTimeWindow>("access").Key(e => e.UserId.ToString()).AllColumns();
-        map.Entity<SceneAccessOverride>("access").Key(e => e.UserId.ToString()).AllColumns();
-        map.Entity<SceneAccessTimeWindow>("access").Key(e => e.UserId.ToString()).AllColumns();
-        map.Entity<Home>("access").NoKey().Columns(e => e.TimeZoneId);
-        map.Entity<UserPresenceDevice>("access").Key(e => e.UserId.ToString()).AllColumns();
+        map.Entity<DeviceAccessOverride>(AccessCaptureGroup).Key(e => e.UserId.ToString()).AllColumns();
+        map.Entity<DeviceAccessTimeWindow>(AccessCaptureGroup).Key(e => e.UserId.ToString()).AllColumns();
+        map.Entity<SceneAccessOverride>(AccessCaptureGroup).Key(e => e.UserId.ToString()).AllColumns();
+        map.Entity<SceneAccessTimeWindow>(AccessCaptureGroup).Key(e => e.UserId.ToString()).AllColumns();
+        map.Entity<Home>(AccessCaptureGroup).NoKey().Columns(e => e.TimeZoneId);
+        map.Entity<UserPresenceDevice>(AccessCaptureGroup).Key(e => e.UserId.ToString()).AllColumns();
 
         map.Entity<PluginInstallation>("plugin_type").Key(e => e.PluginTypeId.ToLowerInvariant())
             .Columns(e => e.RepositoryId, e => e.PluginTypeId, e => e.InstalledVersion, e => e.ArtifactSha256, e => e.ArtifactManifestJson);

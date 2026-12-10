@@ -163,13 +163,11 @@ public sealed partial class VacuumSheetViewModel : ObservableObject
         try
         {
             var chosen = SelectedTokens().ToArray();
-            if (Sheet.AreasSelectable && (Sheet.DeviceSelection is null || !chosen.ToHashSet().SetEquals(Sheet.DeviceSelection)))
+            if (Sheet.AreasSelectable && (Sheet.DeviceSelection is null || !chosen.ToHashSet().SetEquals(Sheet.DeviceSelection))
+                && !await send(DeviceCommandValue.TokenSet(AreaNaming.SelectedAreasKey, chosen)))
             {
-                if (!await send(DeviceCommandValue.TokenSet(AreaNaming.SelectedAreasKey, chosen)))
-                {
-                    ShowDeviceState();
-                    return;
-                }
+                ShowDeviceState();
+                return;
             }
 
             await send(DeviceCommandValue.Enum(VacuumSheet.CommandKey, VacuumCommandTokens.Start));

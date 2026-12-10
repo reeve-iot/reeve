@@ -109,6 +109,8 @@ public sealed class CameraPlateRecognizedTriggerPluginFactory(
     IDeviceEventFeed eventFeed,
     ILogger<CameraPlateRecognizedTriggerPlugin>? logger = null) : ITriggerPluginFactory
 {
+    private const string StringFieldType = "String";
+
     public string TriggerTypeId => "CameraPlateRecognized";
     public string DisplayName => "Camera — plate recognised";
 
@@ -142,19 +144,19 @@ public sealed class CameraPlateRecognizedTriggerPluginFactory(
 
     public IReadOnlyCollection<TriggerPayloadField> FirePayloadSchema => new[]
     {
-        new TriggerPayloadField("deviceId", "String", "The camera that read it."),
-        new TriggerPayloadField("eventType", "String", "Always camera.plateRecognized."),
+        new TriggerPayloadField("deviceId", StringFieldType, "The camera that read it."),
+        new TriggerPayloadField("eventType", StringFieldType, "Always camera.plateRecognized."),
         new TriggerPayloadField(
-            "eventId", "String",
+            "eventId", StringFieldType,
             "The camera's own id for the detection this plate belongs to. Feed it to the Get Camera Media "
             + "URL block to link the picture. Empty when the camera reports no id."),
         new TriggerPayloadField(
-            "plate", "String", "The registration number exactly as the camera read it."),
+            "plate", StringFieldType, "The registration number exactly as the camera read it."),
         new TriggerPayloadField(
             "plateScore", "Number",
             "How sure the reader is, between 0 and 1. Empty when the camera reports none."),
         new TriggerPayloadField(
-            "zone", "String",
+            "zone", StringFieldType,
             "The first zone the camera reported for the vehicle. Empty when the camera has no zones."),
         new TriggerPayloadField(
             "matched", "Boolean",

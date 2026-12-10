@@ -118,12 +118,11 @@ internal sealed class CameraMotionGate : ICameraMotionGate
             return candidate.Mode == MotionStretchMode.Counted ? candidate : null;
         }
 
-        if (unopened.TryGetValue(cameraId, out var pending))
+        if (unopened.TryGetValue(cameraId, out var pending)
+            && unopened.TryRemove(new KeyValuePair<Guid, MotionStretchRecord>(cameraId, pending))
+            && pending.StretchId == running.StretchId)
         {
-            if (unopened.TryRemove(new KeyValuePair<Guid, MotionStretchRecord>(cameraId, pending)) && pending.StretchId == running.StretchId)
-            {
-                return pending;
-            }
+            return pending;
         }
 
         if (MotionGateDecision.Decide(true, observedAtUtc, arrival, window, running.Mode) == HeartbeatDecision.ExtendCounted)

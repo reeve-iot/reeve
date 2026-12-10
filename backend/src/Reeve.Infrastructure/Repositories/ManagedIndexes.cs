@@ -37,7 +37,7 @@ public sealed class ManagedIndexOptions
 
 public sealed class ManagedIndexesSignal
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private TaskCompletionSource next = NewSource();
 
     public Task Next

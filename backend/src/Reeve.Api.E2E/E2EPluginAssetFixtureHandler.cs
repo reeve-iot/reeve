@@ -16,7 +16,7 @@ internal sealed partial class E2EPluginAssetFixtureHandler(ILogger<E2EPluginAsse
         {
             LogStubBinaryReturned(logger, E2EPluginFixture.StubBinary.Length, uri);
 
-            var content = new ByteArrayContent(E2EPluginFixture.StubBinary);
+            var content = new ByteArrayContent([.. E2EPluginFixture.StubBinary]);
             content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             content.Headers.ContentLength = E2EPluginFixture.StubBinary.Length;
 

@@ -105,7 +105,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             }
 
             aggregate = found;
-            source = foundSource!;
+            source = foundSource;
 
             if (request.DescriptorFollows && !createdDeviceSource && source.DeviceType != deviceType && aggregate.DeviceType == "Unknown" && aggregate.Sources.Count == 1)
             {

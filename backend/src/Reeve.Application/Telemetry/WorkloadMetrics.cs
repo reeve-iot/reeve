@@ -14,14 +14,13 @@ public sealed class WorkloadMetrics : IDisposable
         Enum.GetValues<WorkloadInstanceState>();
 
     private readonly Meter meter;
-    private readonly ObservableGauge<int> instancesByState;
     private Func<IReadOnlyDictionary<WorkloadInstanceState, int>>? countProvider;
 
     public WorkloadMetrics(IMeterFactory meterFactory)
     {
         meter = meterFactory.Create(MeterName);
 
-        instancesByState = meter.CreateObservableGauge(
+        meter.CreateObservableGauge(
             InstancesByStateGauge,
             ObserveInstancesByState,
             description: "Live count of managed workload instances by lifecycle state. Label: state (the WorkloadInstanceState enum name).");

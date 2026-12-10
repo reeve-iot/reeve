@@ -22,9 +22,10 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
         var seen = new HashSet<string>();
         string? unknown = null;
         string? duplicate = null;
-        for (var index = 0; index < args.Count; index++)
+        var index = 0;
+        while (index < args.Count)
         {
-            var option = args[index];
+            var option = args[index++];
             if (!Options.Contains(option))
             {
                 unknown ??= option;
@@ -37,9 +38,9 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
             }
 
             seen.Add(option);
-            if (index + 1 < args.Count)
+            if (index < args.Count)
             {
-                values.TryAdd(option, args[++index]);
+                values.TryAdd(option, args[index++]);
             }
         }
 

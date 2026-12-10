@@ -89,7 +89,12 @@ public static class CollapsePlanner
                 ignored.Add($"{replacement.OldSourceId}: new channel {replacement.NewChannelNumber} is not declared by '{newDevice.ExternalId}'.");
                 continue;
             }
-            var list = mappings.TryGetValue(source.DeviceId, out var existing) ? existing : mappings[source.DeviceId] = [];
+            if (!mappings.TryGetValue(source.DeviceId, out var list))
+            {
+                list = [];
+                mappings[source.DeviceId] = list;
+            }
+
             if (list.Any(item => item.OldChannelNumber == oldNumber))
             {
                 ignored.Add($"{replacement.OldSourceId}: old channel {oldNumber?.ToString() ?? "(whole device)"} is already mapped.");

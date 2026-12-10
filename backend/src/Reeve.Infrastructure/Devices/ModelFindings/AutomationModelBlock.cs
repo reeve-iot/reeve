@@ -8,12 +8,15 @@ namespace Reeve.Infrastructure.Devices.ModelFindings;
 
 public static class AutomationModelBlock
 {
+    private const string WorkflowObjectType = "workflow";
+    private const string AutomationObjectType = "automation";
+
     private static IQueryable<Guid> OpenWarnings(ReeveDbContext db) =>
         db.Automations.SelectMany(
             automation => db.DeviceModelFindings.Where(finding => finding.ClearedAtUtc == null
                 && finding.Severity == FindingSeverity.Warning
-                && ((finding.ObjectType == "automation" && finding.ObjectId == automation.Id)
-                    || (finding.ObjectType == "workflow" && finding.ObjectId == automation.WorkflowId))),
+                && ((finding.ObjectType == AutomationObjectType && finding.ObjectId == automation.Id)
+                    || (finding.ObjectType == WorkflowObjectType && finding.ObjectId == automation.WorkflowId))),
             (automation, _) => automation.Id);
 
     public static async Task<bool> IsBlockedAsync(ReeveDbContext db, Guid automationId, CancellationToken cancellationToken) =>
@@ -39,13 +42,13 @@ public static class AutomationModelBlock
         var open = await db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ClearedAtUtc == null
                 && finding.Severity == FindingSeverity.Error
                 && (deviceId == null || finding.DeviceId == deviceId)
-                && ((finding.ObjectType == "automation" && automationIds.Contains(finding.ObjectId))
-                    || (finding.ObjectType == "workflow" && workflowIds.Contains(finding.ObjectId))))
+                && ((finding.ObjectType == AutomationObjectType && automationIds.Contains(finding.ObjectId))
+                    || (finding.ObjectType == WorkflowObjectType && workflowIds.Contains(finding.ObjectId))))
             .GroupBy(finding => new { finding.ObjectType, finding.ObjectId })
             .Select(group => new { group.Key.ObjectType, group.Key.ObjectId, Count = group.Count() })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var onAutomation = open.Where(item => item.ObjectType == "automation").ToDictionary(item => item.ObjectId, item => item.Count);
-        var onWorkflow = open.Where(item => item.ObjectType == "workflow").ToDictionary(item => item.ObjectId, item => item.Count);
+        var onAutomation = open.Where(item => item.ObjectType == AutomationObjectType).ToDictionary(item => item.ObjectId, item => item.Count);
+        var onWorkflow = open.Where(item => item.ObjectType == WorkflowObjectType).ToDictionary(item => item.ObjectId, item => item.Count);
         var counts = new Dictionary<Guid, int>();
         foreach (var (id, closure) in closureOf)
         {
@@ -75,15 +78,15 @@ public static class AutomationModelBlock
         var (closureOf, workflowIds) = await ClosuresOfAsync(db, automationIds, loaded, cancellationToken).ConfigureAwait(false);
         var open = await db.DeviceModelFindings.AsNoTracking().Where(finding => finding.ClearedAtUtc == null
                 && finding.Severity == FindingSeverity.Error
-                && ((finding.ObjectType == "automation" && automationIds.Contains(finding.ObjectId))
-                    || (finding.ObjectType == "workflow" && workflowIds.Contains(finding.ObjectId))))
+                && ((finding.ObjectType == AutomationObjectType && automationIds.Contains(finding.ObjectId))
+                    || (finding.ObjectType == WorkflowObjectType && workflowIds.Contains(finding.ObjectId))))
             .OrderBy(finding => finding.CreatedAtUtc).ThenBy(finding => finding.Id)
             .Select(finding => new { finding.ObjectType, finding.ObjectId, finding.Message })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var (id, closure) in closureOf)
         {
-            var own = open.Where(finding => finding.ObjectId == id && finding.ObjectType == "automation"
-                || finding.ObjectType == "workflow" && closure.Contains(finding.ObjectId)).ToArray();
+            var own = open.Where(finding => finding.ObjectId == id && finding.ObjectType == AutomationObjectType
+                || finding.ObjectType == WorkflowObjectType && closure.Contains(finding.ObjectId)).ToArray();
             if (own.Length == 0) continue;
             causes[id] = own.Length == 1 ? own[0].Message : $"{own[0].Message.TrimEnd('.')} (and {own.Length - 1} more).";
         }

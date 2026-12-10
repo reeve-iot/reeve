@@ -6,7 +6,7 @@ public sealed class InstalledPluginManifestCache
 {
     private static readonly TimeSpan DirectorySettleWindow = TimeSpan.FromSeconds(2);
 
-    private readonly object gate = new();
+    private readonly System.Threading.Lock gate = new();
     private readonly Dictionary<string, RootSnapshot> roots = new(StringComparer.Ordinal);
     private readonly Func<string, InstalledPluginManifest?> read;
     private readonly Func<string, ScanResult> scan;
@@ -186,8 +186,6 @@ public sealed class InstalledPluginManifestCache
         }
         return true;
     }
-
-    private static ScanResult Walk(string root) => Walk(root, afterListing: null);
 
     private static readonly DateTime UnreadableStamp = DateTime.MinValue;
 

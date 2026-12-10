@@ -142,7 +142,7 @@ internal sealed class PooledTypeVerification(
         {
             refusal = new PooledTypeRefusal(
                 replica.PoolId, source.PluginTypeId, source.Version, source.AssemblyPath, exception.Code,
-                PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(exception.Message)!, replica.PoolId));
+                PooledCallFailures.RefusedInPool(PoolCallLimits.CutMessage(exception.Message), replica.PoolId));
         }
         catch (Exception exception)
         {

@@ -280,7 +280,8 @@ public sealed partial class PoolTypeHost : IAsyncDisposable, IPoolTypeClaims
             var context = new PoolTypeContext(grant.PluginTypeId, grant.AssemblySha256, grant.FilesDigest, grant.AssemblyPath, assembly, loadContext, this);
             if (known is null)
             {
-                contexts.Add(grant.PluginTypeId, known = []);
+                known = [];
+                contexts.Add(grant.PluginTypeId, known);
             }
 
             known.Add(context);

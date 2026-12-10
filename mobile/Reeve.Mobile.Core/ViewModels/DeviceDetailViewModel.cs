@@ -1708,16 +1708,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             .Concat(ControlRows.OfType<ChannelControlRow>().SelectMany(channel => channel.Gangs))
             .Where(row => string.Equals(row.Key, capabilityKey, StringComparison.OrdinalIgnoreCase));
 
-    public void ResetConfirm()
-    {
-        var armed = PendingConfirmKey;
-        criticalConfirmation.Reset();
-        Disarm();
-        if (armed is not null)
-        {
-            RevertUnsent(armed);
-        }
-    }
+    public void ResetConfirm() => Withdraw();
 
     private void ArmConfirmExpiry()
     {
@@ -1844,7 +1835,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        var metric = ChartMetricName!;
+        var metric = ChartMetricName;
         var now = timeProvider.GetUtcNow();
 
         try
@@ -1877,7 +1868,7 @@ public sealed partial class DeviceDetailViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        var metric = HumidityMetricName!;
+        var metric = HumidityMetricName;
         var now = timeProvider.GetUtcNow();
 
         try

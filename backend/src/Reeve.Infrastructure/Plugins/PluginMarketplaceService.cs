@@ -30,7 +30,7 @@ public sealed class PluginMarketplaceService(
     IFeatureConfig<IndexesConfig> indexes,
     IDeploymentCapabilities deploymentCapabilities) : IPluginMarketplaceService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private const string AutoUpdateSubscriptionEntityType = "PluginAutoUpdateSubscription";
 
     public async Task<PluginMarketplaceSearchResponse> SearchAsync(
         Guid actorUserId,
@@ -449,7 +449,7 @@ public sealed class PluginMarketplaceService(
             : "plugin.autoupdate.subscribed";
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, action, "PluginAutoUpdateSubscription", sub.Id, new
+            new AuditEntry(actorUserId, action, AutoUpdateSubscriptionEntityType, sub.Id, new
             {
                 sub.PluginTypeId,
                 mode = sub.Mode.ToString(),
@@ -540,7 +540,7 @@ public sealed class PluginMarketplaceService(
         await db.SaveChangesAsync(cancellationToken);
 
         await auditWriter.WriteAsync(new AuditEntry(actorUserId, "plugin.autoupdate.approved",
-            "PluginAutoUpdateSubscription", sub.Id,
+            AutoUpdateSubscriptionEntityType, sub.Id,
             new { sub.PluginTypeId, approvedVersion = parkedVersion, acknowledged = ackCodes }),
             cancellationToken);
 
@@ -614,7 +614,7 @@ public sealed class PluginMarketplaceService(
                 {
                     await auditWriter.WriteAsync(
                         new AuditEntry(actorUserId, "plugin.autoupdate.approve.new_required_parameters",
-                            "PluginAutoUpdateSubscription", sub.Id,
+                            AutoUpdateSubscriptionEntityType, sub.Id,
                             new { sub.PluginTypeId, candidateVersion = parkedVersion, reason = "new_required_parameters" }),
                         cancellationToken);
                     throw new PluginInstallFailedException(
@@ -639,7 +639,7 @@ public sealed class PluginMarketplaceService(
         await auditWriter.WriteAsync(
             new AuditEntry(actorUserId,
                 holdsApprove ? "plugin.autoupdate.approve.escalation" : "plugin.autoupdate.approve.forbidden",
-                "PluginAutoUpdateSubscription", sub.Id,
+                AutoUpdateSubscriptionEntityType, sub.Id,
                 new { sub.PluginTypeId, candidateVersion = parkedVersion, reason = decisionReason, requiresApprove = true, holdsApprove }),
             cancellationToken);
 
@@ -673,7 +673,7 @@ public sealed class PluginMarketplaceService(
         await db.SaveChangesAsync(cancellationToken);
 
         await auditWriter.WriteAsync(new AuditEntry(actorUserId, "plugin.autoupdate.rejected",
-            "PluginAutoUpdateSubscription", sub.Id, new { sub.PluginTypeId, rejectedVersion = rejected }),
+            AutoUpdateSubscriptionEntityType, sub.Id, new { sub.PluginTypeId, rejectedVersion = rejected }),
             cancellationToken);
 
         return ToDto(sub);

@@ -12,13 +12,13 @@ public static class ReplicaRunning
         _ => true,
     };
 
+    public static bool IsRunning(ClusterStatusRead roster, string replicaId) =>
+        IsRunning(roster.Members.FirstOrDefault(member => string.Equals(member.ReplicaId, replicaId, StringComparison.Ordinal)));
+
     public static readonly TimeSpan FencedAgreementGrace = TimeSpan.FromMinutes(5);
 
     public static bool CountsForAgreement(ClusterMemberStatus? member, DateTimeOffset readAt) =>
         IsRunning(member) && !(member is { State: "fenced" } && readAt - member.LeaseExpiresAt > FencedAgreementGrace);
-
-    public static bool IsRunning(ClusterStatusRead roster, string replicaId) =>
-        IsRunning(roster.Members.FirstOrDefault(member => string.Equals(member.ReplicaId, replicaId, StringComparison.Ordinal)));
 
     public static IReadOnlyList<string> RunningPeers(ClusterStatusRead roster, string localReplicaId) =>
         roster.Members

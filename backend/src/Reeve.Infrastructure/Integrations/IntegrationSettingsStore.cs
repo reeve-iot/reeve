@@ -20,6 +20,7 @@ namespace Reeve.Infrastructure.Integrations;
 
 public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInstanceConfigReader, IInstanceConfigWriter
 {
+    private const string SettingsKey = "settings";
     private const string ProtectedPrefix = OidcSettingsResolver.ProtectedPrefix;
     private const string UnreadableSecretSentinel = "***";
     private static readonly ConcurrentDictionary<(Guid InstanceId, string FieldName), byte> WarnedUnreadableFields = new();
@@ -66,7 +67,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
 
     internal async Task<StoredOidcSettings> GetOidcAsync(CancellationToken cancellationToken = default)
     {
-        var value = await oidcSettingsPersistence.GetAsync<StoredOidcSettings>("oidc", "settings", cancellationToken);
+        var value = await oidcSettingsPersistence.GetAsync<StoredOidcSettings>("oidc", SettingsKey, cancellationToken);
         if (value is null)
         {
             return new StoredOidcSettings(false, false, []);
@@ -84,7 +85,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
 
     internal async Task SaveOidcAsync(UpdateOidcSettingsRequest request, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken = default)
     {
-        var rawExisting = await oidcSettingsPersistence.GetAsync<StoredOidcSettings>("oidc", "settings", cancellationToken);
+        var rawExisting = await oidcSettingsPersistence.GetAsync<StoredOidcSettings>("oidc", SettingsKey, cancellationToken);
         var existing = await GetOidcAsync(cancellationToken);
         var submittedProviders = request.Providers.Select(provider => (Provider: provider, Id: provider.Id ?? Guid.NewGuid())).ToArray();
         var existingById = existing.Providers.ToDictionary(entity => entity.Id);
@@ -122,7 +123,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
 
         var updated = new StoredOidcSettings(request.Enabled, request.DisableLocalLogin, providers);
         if (rawExisting is null || JsonSerializer.Serialize(rawExisting, SerializerOptions) != JsonSerializer.Serialize(updated, SerializerOptions))
-            await oidcSettingsPersistence.SaveAsync("oidc", "settings", updated, updatedAtUtc, cancellationToken);
+            await oidcSettingsPersistence.SaveAsync("oidc", SettingsKey, updated, updatedAtUtc, cancellationToken);
     }
 
     internal interface IOidcSettingsPersistence
@@ -170,7 +171,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
 
     public async Task<IReadOnlyDictionary<string, string>> GetRawInstanceConfigAsync(Guid instanceId, CancellationToken cancellationToken = default)
     {
-        var value = await GetValueAsync<Dictionary<string, string>>(instanceId.ToString("N"), "settings", cancellationToken).ConfigureAwait(false);
+        var value = await GetValueAsync<Dictionary<string, string>>(instanceId.ToString("N"), SettingsKey, cancellationToken).ConfigureAwait(false);
         return value is null
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, string>(value, StringComparer.OrdinalIgnoreCase);
@@ -185,7 +186,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
         await writeCoordinator.ExecuteAsync(instanceId, async (_, ct) =>
         {
             var row = await dbContext.IntegrationSettings.AsNoTracking().SingleOrDefaultAsync(
-                setting => setting.IntegrationKey == key && setting.SettingKey == "settings", ct).ConfigureAwait(false);
+                setting => setting.IntegrationKey == key && setting.SettingKey == SettingsKey, ct).ConfigureAwait(false);
             if (row is null) return;
 
             var storedValues = JsonSerializer.Deserialize<Dictionary<string, string>>(row.ValueJson, SerializerOptions);
@@ -255,7 +256,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
 
     public async Task<InstanceConfigReadResult> ReadInstanceConfigAsync(Guid instanceId, CancellationToken cancellationToken = default)
     {
-        var value = await GetValueAsync<Dictionary<string, string>>(instanceId.ToString("N"), "settings", cancellationToken)
+        var value = await GetValueAsync<Dictionary<string, string>>(instanceId.ToString("N"), SettingsKey, cancellationToken)
             .ConfigureAwait(false);
         var config = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var unreadable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -303,7 +304,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
             sensitiveKeys.UnionWith(persistedSensitiveNames);
 
             var existing = await dbContext.IntegrationSettings.AsNoTracking().SingleOrDefaultAsync(
-                setting => setting.IntegrationKey == instanceId.ToString("N") && setting.SettingKey == "settings",
+                setting => setting.IntegrationKey == instanceId.ToString("N") && setting.SettingKey == SettingsKey,
                 ct);
             var prior = existing is null
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -362,7 +363,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
     {
         var key = instanceId.ToString("N");
         var entity = await dbContext.IntegrationSettings.SingleOrDefaultAsync(
-            setting => setting.IntegrationKey == key && setting.SettingKey == "settings",
+            setting => setting.IntegrationKey == key && setting.SettingKey == SettingsKey,
             cancellationToken);
 
         if (entity is not null)
@@ -382,7 +383,7 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
         var json = JsonSerializer.Serialize(value, SerializerOptions);
         if (persisted is null)
         {
-            dbContext.IntegrationSettings.Add(new IntegrationSetting(Guid.NewGuid(), integrationKey, "settings", json, updatedAtUtc));
+            dbContext.IntegrationSettings.Add(new IntegrationSetting(Guid.NewGuid(), integrationKey, SettingsKey, json, updatedAtUtc));
             await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return;
         }

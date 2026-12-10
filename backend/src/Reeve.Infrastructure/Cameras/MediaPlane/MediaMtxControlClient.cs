@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -281,7 +282,7 @@ public sealed partial class MediaMtxControlClient(
 
         DateTimeOffset? readySince = item.TryGetProperty("readyTime", out var readyTime)
             && readyTime.ValueKind == JsonValueKind.String
-            && DateTimeOffset.TryParse(readyTime.GetString(), out var parsed)
+            && DateTimeOffset.TryParse(readyTime.GetString(), CultureInfo.InvariantCulture, out var parsed)
                 ? parsed
                 : null;
 

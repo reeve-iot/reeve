@@ -1,5 +1,6 @@
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
+using OpenQA.Selenium.Support.UI;
 
 namespace Reeve.Mobile.UiTests;
 
@@ -16,22 +17,12 @@ public sealed class ShellSmokeTests(AppiumFixture fixture) : IClassFixture<Appiu
         {
             driver.FindElement(MobileBy.Id(tab)).Click();
 
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            var selected = false;
-            while (DateTime.UtcNow < deadline)
+            var wait = new WebDriverWait(driver, TimeSpan.FromSeconds(10))
             {
-                if (driver.FindElements(MobileBy.Id($"{tab}Pill")).Count > 0)
-                {
-                    selected = true;
-                    break;
-                }
-
-                Thread.Sleep(250);
-            }
-
-            Assert.True(
-                selected,
-                $"tapping '{tab}' should select it — the selection pill for {tab} never appeared");
+                PollingInterval = TimeSpan.FromMilliseconds(250),
+                Message = $"tapping '{tab}' should select it — the selection pill for {tab} never appeared",
+            };
+            wait.Until(d => d.FindElements(MobileBy.Id($"{tab}Pill")).Count > 0);
         }
     }
 

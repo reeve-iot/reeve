@@ -62,13 +62,13 @@ public static class BabyMonitorHealthMachine
         if (seen == BabyMonitorVerdict.Failing)
         {
             signal = signal with { FailingSince = signal.FailingSince ?? now, OkSince = null };
-            return !signal.Raised && now - signal.FailingSince!.Value >= timings.FailingFor
+            return !signal.Raised && now - signal.FailingSince.Value >= timings.FailingFor
                 ? (signal with { Raised = true }, true)
                 : (signal, false);
         }
 
         signal = signal with { OkSince = signal.OkSince ?? now };
-        return (signal.Raised || signal.FailingSince is not null) && now - signal.OkSince!.Value >= timings.ClearAfter
+        return (signal.Raised || signal.FailingSince is not null) && now - signal.OkSince.Value >= timings.ClearAfter
             ? (signal with { Raised = false, FailingSince = null }, false)
             : (signal, false);
     }

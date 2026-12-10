@@ -46,13 +46,13 @@ public sealed class MediaPlaneWebRtcSessionOpener(
     public async Task<CameraWebRtcOpening> OpenAsync(
         Guid pluginInstanceId,
         string deviceSourceId,
-        CameraWebRtcSessionOptions options_,
+        CameraWebRtcSessionOptions options,
         ICameraSignalSink sink,
         CancellationToken cancellationToken)
     {
         if (!(await switches.CurrentAsync(cancellationToken).ConfigureAwait(false)).WebRtc)
         {
-            return await inner.OpenAsync(pluginInstanceId, deviceSourceId, options_, sink, cancellationToken)
+            return await inner.OpenAsync(pluginInstanceId, deviceSourceId, options, sink, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -63,8 +63,8 @@ public sealed class MediaPlaneWebRtcSessionOpener(
         {
             return await paths.HeldElsewhereForReadingAsync(ingest, name, cancellationToken).ConfigureAwait(false)
                 ? CameraWebRtcOpening.Open(
-                    PlaneSession(name, sink, pluginInstanceId, deviceSourceId, options_))
-                : await inner.OpenAsync(pluginInstanceId, deviceSourceId, options_, sink, cancellationToken)
+                    PlaneSession(name, sink, pluginInstanceId, deviceSourceId, options))
+                : await inner.OpenAsync(pluginInstanceId, deviceSourceId, options, sink, cancellationToken)
                     .ConfigureAwait(false);
         }
 
@@ -72,11 +72,11 @@ public sealed class MediaPlaneWebRtcSessionOpener(
             .ConfigureAwait(false);
         if (path is null)
         {
-            return await inner.OpenAsync(pluginInstanceId, deviceSourceId, options_, sink, cancellationToken)
+            return await inner.OpenAsync(pluginInstanceId, deviceSourceId, options, sink, cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        return CameraWebRtcOpening.Open(PlaneSession(path, sink, pluginInstanceId, deviceSourceId, options_));
+        return CameraWebRtcOpening.Open(PlaneSession(path, sink, pluginInstanceId, deviceSourceId, options));
     }
 
     private MediaPlaneWebRtcSession PlaneSession(
@@ -84,12 +84,12 @@ public sealed class MediaPlaneWebRtcSessionOpener(
         ICameraSignalSink sink,
         Guid pluginInstanceId,
         string deviceSourceId,
-        CameraWebRtcSessionOptions options_) =>
+        CameraWebRtcSessionOptions options) =>
         new(path, whep, sink, logger,
             probeCt => held.Holds(pluginInstanceId, deviceSourceId)
                 ? Task.FromResult(false)
                 : inner.CanNegotiateAsync(pluginInstanceId, deviceSourceId, probeCt),
-            fallbackCt => inner.OpenAsync(pluginInstanceId, deviceSourceId, options_, sink, fallbackCt),
+            fallbackCt => inner.OpenAsync(pluginInstanceId, deviceSourceId, options, sink, fallbackCt),
             recorder,
             clock);
 }

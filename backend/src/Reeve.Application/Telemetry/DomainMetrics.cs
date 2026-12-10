@@ -23,7 +23,6 @@ public sealed class DomainMetrics : IDisposable
     private readonly Histogram<double> workflowDebugPauseDuration;
     private readonly Counter<long> workflowSuspensionsTotal;
     private readonly Histogram<double> workflowSuspensionDuration;
-    private readonly ObservableGauge<int> activeSuspensions;
     private readonly Counter<long> workflowSuspensionWakes;
     private Func<IReadOnlyDictionary<string, int>?>? suspensionCountProvider;
     private readonly Histogram<int> workflowRecoveryClaimedRows;
@@ -108,7 +107,7 @@ public sealed class DomainMetrics : IDisposable
             "reeve_workflow_suspension_duration_seconds",
             unit: "s",
             description: "Duration of workflow suspensions from suspend to resume. Labels: kind.");
-        activeSuspensions = meter.CreateObservableGauge(
+        meter.CreateObservableGauge(
             "reeve_workflow_active_suspensions",
             ObserveActiveSuspensions,
             description: "Suspension rows currently Suspended, read from the store once per scrape. Labels: kind (trigger|template|sleep).");

@@ -30,6 +30,6 @@ internal sealed class ConfigSchemaFactory : IPluginFactory
             Description: "Required field — the operator cannot configure the plugin without it."),
     ];
 
-    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
+    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => throw new NotSupportedException("Fixture only.");
 }

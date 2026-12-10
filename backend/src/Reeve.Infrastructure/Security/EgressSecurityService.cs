@@ -24,6 +24,8 @@ public sealed class EgressSecurityService(
     ISystemClock clock,
     ILogger<EgressSecurityService> logger) : IEgressSecurityService
 {
+    private const string EgressAuditEntity = "egress";
+
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly IAuthorizationService authorizationService = authorizationService;
     private readonly IAuditWriter auditWriter = auditWriter;
@@ -77,7 +79,7 @@ public sealed class EgressSecurityService(
             await dbContext.SaveChangesAsync(cancellationToken);
             foreach (var e in added)
                 await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "egress.allowlist.added", "egress", e.Id, new { Kind = e.Kind.ToString(), e.Pattern }),
+                    new AuditEntry(actorUserId, "egress.allowlist.added", EgressAuditEntity, e.Id, new { Kind = e.Kind.ToString(), e.Pattern }),
                     cancellationToken);
         }
 
@@ -114,7 +116,7 @@ public sealed class EgressSecurityService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "egress.allowlist.toggled", "egress", entity.Id, new { entity.Enabled, entity.Note }),
+            new AuditEntry(actorUserId, "egress.allowlist.toggled", EgressAuditEntity, entity.Id, new { entity.Enabled, entity.Note }),
             cancellationToken);
 
         return DbResponse(entity);
@@ -131,7 +133,7 @@ public sealed class EgressSecurityService(
             dbContext.EgressAllowlistEntries.Remove(entity);
             await dbContext.SaveChangesAsync(cancellationToken);
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "egress.allowlist.removed", "egress", entity.Id, new { Kind = entity.Kind.ToString(), entity.Pattern }),
+                new AuditEntry(actorUserId, "egress.allowlist.removed", EgressAuditEntity, entity.Id, new { Kind = entity.Kind.ToString(), entity.Pattern }),
                 cancellationToken);
             return DeleteEgressResult.Deleted;
         }
@@ -195,7 +197,7 @@ public sealed class EgressSecurityService(
         }
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "egress.allowlist.unblocked", "egress", entity.Id,
+            new AuditEntry(actorUserId, "egress.allowlist.unblocked", EgressAuditEntity, entity.Id,
                 new { kind = kind.ToString(), pattern, evt.Reason, elevated, sourceBlockedEventId = evt.Id }),
             cancellationToken);
         if (elevated)

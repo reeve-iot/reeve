@@ -1,6 +1,6 @@
 namespace Reeve.Application.Configuration;
 
-public interface IFeatureConfig<TConfig> where TConfig : class
+public interface IFeatureConfig<out TConfig> where TConfig : class
 {
     string Feature { get; }
 

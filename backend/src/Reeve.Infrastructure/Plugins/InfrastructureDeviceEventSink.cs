@@ -68,6 +68,9 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private readonly DeviceIngestOptions deviceIngest;
     private readonly Reeve.Application.Telemetry.DomainMetrics? metrics;
     private readonly DeviceReportRejectionAlerts reportRejections;
+    private const string StateKey = "state";
+    private const string BatteryLowKey = "batteryLow";
+    private const string BatteryLevelKey = "batteryLevel";
     private const int MaxStateBatchSize = 50;
 
     private const int MaxDeviceStateJsonDepth = 24;
@@ -524,10 +527,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         using var scope = serviceScopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var runtimeService = scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>();
-        var systemClock = scope.ServiceProvider.GetRequiredService<ISystemClock>();
+        var scopedClock = scope.ServiceProvider.GetRequiredService<ISystemClock>();
         var realtimeNotifier = scope.ServiceProvider.GetRequiredService<IDeviceRealtimeNotifier>();
 
-        var now = systemClock.UtcNow;
+        var now = scopedClock.UtcNow;
         var sourceTopic = NormalizeSourceUniqueKey(device.SourceTopic, device.SourceId);
         var deviceType = GetDeviceType(device);
         var friendlyName = string.IsNullOrWhiteSpace(device.FriendlyName) ? sourceTopic : device.FriendlyName.Trim();
@@ -586,7 +589,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                         : await gate.ApplyAsync(registration.DeviceSourceId, origin, descriptor, cancellationToken).ConfigureAwait(false);
                     if (redescribeJobId is not null) redescribeResult = appliedResult;
                     if (appliedResult.Collapse is { } collapsed)
-                        await AfterCollapseAsync(runtimeService, scope.ServiceProvider, collapsed, cancellationToken).ConfigureAwait(false);
+                        await AfterCollapseAsync(runtimeService, collapsed, cancellationToken).ConfigureAwait(false);
                     if (appliedResult.CollapseDeferred is { } deferred && logger.IsEnabled(LogLevel.Information))
                     {
                         var replacedSources = string.Join(", ", deferred.ReplacedSourceIds);
@@ -650,7 +653,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         return redescribeResult;
     }
 
-    private async Task AfterCollapseAsync(IPluginDeviceRuntimeService runtimeService, IServiceProvider services,
+    private async Task AfterCollapseAsync(IPluginDeviceRuntimeService runtimeService,
         DeviceModelCollapseResult collapsed, CancellationToken cancellationToken)
     {
         if (logger.IsEnabled(LogLevel.Information))
@@ -698,12 +701,24 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         return Task.CompletedTask;
     }
 
+    public Task DeviceStateChangedAsync(string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (RefusedAfterDispose(nameof(DeviceStateChangedAsync))) return Task.CompletedTask;
+        LogPluginInstanceBufferingCanonicalState(logger, instanceId, deviceSourceId);
+
+        var now = systemClock.UtcNow;
+        Enqueue(new DeviceStateUpdate(deviceSourceId, rawVendorPayload ?? string.Empty, now, state, state.LastUpdateUtc));
+
+        return Task.CompletedTask;
+    }
+
     private void Enqueue(DeviceStateUpdate update)
     {
         var bytes = Encoding.UTF8.GetByteCount(update.StateJson) + deviceIngest.QueueItemOverheadBytes;
         if (bytes > deviceIngest.SinkQueueByteBudget)
         {
-            RecordQueueDrop("state", "oversized");
+            RecordQueueDrop(StateKey, "oversized");
             return;
         }
         lock (_stateQueueGate)
@@ -719,7 +734,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 if (!DropOldestQueuedItem())
                 {
                     Interlocked.Decrement(ref _pendingStateUpdates);
-                    RecordQueueDrop("state", "budget");
+                    RecordQueueDrop(StateKey, "budget");
                     SlotState(queued);
                     return;
                 }
@@ -758,7 +773,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     {
         ReleaseState(dropped);
         Interlocked.Decrement(ref _pendingStateUpdates);
-        RecordQueueDrop("state", "evicted");
+        RecordQueueDrop(StateKey, "evicted");
         var isLatest = _latestStateSequences.TryGetValue(dropped.Update.DeviceSourceId, out var sequence)
             && sequence == dropped.Sequence;
         if (isLatest) SlotState(dropped);
@@ -779,18 +794,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             DropFeedPublish(droppedFeed);
         }
         return true;
-    }
-
-    public Task DeviceStateChangedAsync(string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        if (RefusedAfterDispose(nameof(DeviceStateChangedAsync))) return Task.CompletedTask;
-        LogPluginInstanceBufferingCanonicalState(logger, instanceId, deviceSourceId);
-
-        var now = systemClock.UtcNow;
-        Enqueue(new DeviceStateUpdate(deviceSourceId, rawVendorPayload ?? string.Empty, now, state, state.LastUpdateUtc));
-
-        return Task.CompletedTask;
     }
 
     public async Task DeviceCapabilitiesChangedAsync(string deviceSourceId, CapabilityAvailabilityDescriptor descriptor, CancellationToken cancellationToken)
@@ -1242,7 +1245,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 if (poisonFailures[source] > MaxPoisonStateRetries)
                 {
                     poisonFailures.Remove(source);
-                    RecordQueueDrop("state", "failed");
+                    RecordQueueDrop(StateKey, "failed");
                     continue;
                 }
             }
@@ -1431,6 +1434,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 _latestFeedSequences[publish.Key] = publish.Sequence;
                 _latestDroppedFeedPublishes.TryRemove(publish.Key, out _);
                 Interlocked.Increment(ref _pendingFeedPublishes);
+                var dropped = false;
                 while (_feedMirrorChannel.Reader.Count >= FeedMirrorCapacity
                     || Interlocked.Read(ref _queuedStateBytes) + Interlocked.Read(ref _queuedFeedBytes) + publish.Bytes > deviceIngest.SinkQueueByteBudget
                     || !_queueBudget.TryReserve(publish.Bytes, deviceIngest.ProcessQueueByteBudget))
@@ -1441,9 +1445,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                         RecordQueueDrop("feed", "budget");
                         _latestDroppedFeedPublishes[publish.Key] = publish;
                         _feedWakeSignal.Writer.TryWrite(true);
-                        goto NextPublish;
+                        dropped = true;
+                        break;
                     }
                 }
+                if (dropped) continue;
                 Interlocked.Add(ref _queuedFeedBytes, publish.Bytes);
                 publish.Reserved = 1;
                 if (_feedMirrorChannel.Writer.TryWrite(publish))
@@ -1453,7 +1459,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                     ReleaseFeedPublish(publish);
                     Interlocked.Decrement(ref _pendingFeedPublishes);
                 }
-            NextPublish:;
             }
         }
     }
@@ -2103,7 +2108,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 Add("illuminance", sensor.Illuminance);
                 Add("pressure", sensor.Pressure);
                 Add("motion", sensor.MotionDetected);
-                Add("batteryLow", sensor.BatteryLow);
+                Add(BatteryLowKey, sensor.BatteryLow);
                 Add("battery", sensor.BatteryLevel);
                 Add("contactOpen", sensor.ContactOpen);
                 Add("co2", sensor.Co2);
@@ -2132,30 +2137,30 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 Add("targetTemperature", climate.TargetTemperature);
                 Add("mode", climate.Mode);
                 Add("runningState", climate.RunningState);
-                Add("batteryLow", climate.BatteryLow);
-                Add("batteryLevel", climate.BatteryLevel);
+                Add(BatteryLowKey, climate.BatteryLow);
+                Add(BatteryLevelKey, climate.BatteryLevel);
                 break;
             case Reeve.Contracts.Devices.Canonical.ValveDevice valve:
                 Add("isOpen", valve.IsOpen);
-                Add("state", valve.State);
+                Add(StateKey, valve.State);
                 Add("position", valve.Position);
-                Add("batteryLow", valve.BatteryLow);
+                Add(BatteryLowKey, valve.BatteryLow);
                 break;
             case Reeve.Contracts.Devices.Canonical.CoverDevice coverSnap:
                 Add("position", coverSnap.Position);
-                Add("state", coverSnap.State);
+                Add(StateKey, coverSnap.State);
                 Add("moving", coverSnap.Moving);
                 Add("tiltAngle", coverSnap.TiltAngle);
                 Add("tiltPercent", coverSnap.TiltPercent);
                 Add("deviceClass", coverSnap.DeviceClass);
-                Add("batteryLow", coverSnap.BatteryLow);
+                Add(BatteryLowKey, coverSnap.BatteryLow);
                 break;
             case Reeve.Contracts.Devices.Canonical.LockDevice lockSnap:
                 Add("lockState", lockSnap.LockState);
                 Add("doorState", lockSnap.DoorState);
                 Add("changedBy", lockSnap.ChangedBy);
-                Add("batteryLevel", lockSnap.BatteryLevel);
-                Add("batteryLow", lockSnap.BatteryLow);
+                Add(BatteryLevelKey, lockSnap.BatteryLevel);
+                Add(BatteryLowKey, lockSnap.BatteryLow);
                 break;
             case Reeve.Contracts.Devices.Canonical.FanDevice fanSnap:
                 Add("on", fanSnap.IsOn);
@@ -2164,7 +2169,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 Add("presetMode", fanSnap.PresetMode);
                 Add("oscillating", fanSnap.Oscillating);
                 Add("direction", fanSnap.Direction);
-                Add("batteryLow", fanSnap.BatteryLow);
+                Add(BatteryLowKey, fanSnap.BatteryLow);
                 break;
             case Reeve.Contracts.Devices.Canonical.SmokeCoDetectorDevice detectorSnap:
                 Add("endOfLife", detectorSnap.EndOfLife);
@@ -2177,7 +2182,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 Add("gasDetected", gasSnap.GasDetected);
                 Add("gasConcentration", gasSnap.GasConcentration);
                 Add("testMode", gasSnap.TestMode);
-                Add("batteryLow", gasSnap.BatteryLow);
+                Add(BatteryLowKey, gasSnap.BatteryLow);
                 Add("endOfLife", gasSnap.EndOfLife);
                 Add("faultDetected", gasSnap.FaultDetected);
                 Add("muted", gasSnap.Muted);
@@ -2197,7 +2202,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 Add("targetHumidity", humidifierSnap.TargetHumidity);
                 Add("mode", humidifierSnap.Mode);
                 Add("deviceClass", humidifierSnap.DeviceClass);
-                Add("batteryLow", humidifierSnap.BatteryLow);
+                Add(BatteryLowKey, humidifierSnap.BatteryLow);
                 break;
             case Reeve.Contracts.Devices.Canonical.WaterHeaterDevice waterHeaterSnap:
                 Add("on", waterHeaterSnap.IsOn);
@@ -2209,10 +2214,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             case Reeve.Contracts.Devices.Canonical.VacuumDevice vacuumSnap:
                 Add("activity", vacuumSnap.Activity);
                 Add("fanSpeed", vacuumSnap.FanSpeed);
-                Add("batteryLevel", vacuumSnap.BatteryLevel);
+                Add(BatteryLevelKey, vacuumSnap.BatteryLevel);
                 break;
             case Reeve.Contracts.Devices.Canonical.MediaPlayerDevice mediaSnap:
-                Add("state", mediaSnap.State);
+                Add(StateKey, mediaSnap.State);
                 Add("volume", mediaSnap.Volume);
                 Add("muted", mediaSnap.IsMuted);
                 Add("source", mediaSnap.Source);
@@ -2223,12 +2228,12 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 Add("duration", mediaSnap.Duration);
                 break;
             case Reeve.Contracts.Devices.Canonical.AlarmControlPanelDevice alarmPanelSnap:
-                Add("state", alarmPanelSnap.State);
-                Add("batteryLow", alarmPanelSnap.BatteryLow);
+                Add(StateKey, alarmPanelSnap.State);
+                Add(BatteryLowKey, alarmPanelSnap.BatteryLow);
                 break;
             case Reeve.Contracts.Devices.Canonical.SceneControllerDevice sceneControllerSnap:
-                Add("batteryLevel", sceneControllerSnap.BatteryLevel);
-                Add("batteryLow", sceneControllerSnap.BatteryLow);
+                Add(BatteryLevelKey, sceneControllerSnap.BatteryLevel);
+                Add(BatteryLowKey, sceneControllerSnap.BatteryLow);
                 break;
             case Reeve.Contracts.Devices.Canonical.CameraDevice cameraSnap:
                 Add("streamState", cameraSnap.StreamState);
@@ -2349,7 +2354,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         descriptor is null ? string.Empty : JsonSerializer.Serialize(descriptor,
             Reeve.Contracts.Devices.Canonical.CapabilityDescriptorSerialization.Options);
 
-    private static string ChannelStateKey(int index) => index <= 0 ? "state" : $"state_l{index + 1}";
+    private static string ChannelStateKey(int index) => index <= 0 ? StateKey : $"state_l{index + 1}";
 
     private const string BacklightStateKey = "backlight_mode";
 
@@ -2738,9 +2743,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private static string NormalizeMetricName(string name) =>
         name.Trim().ToLowerInvariant().Replace(' ', '_');
-
-    private static string BuildDisplayName(string metricName) =>
-        System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(metricName.Replace('_', ' '));
 
     internal static string ComputeFreshness(DeviceAvailability availability, DateTimeOffset now, DateTimeOffset? observedAtUtc, TimeSpan labelTtl)
         => DeviceFreshnessLabel.Compute(availability, observedAtUtc, now, labelTtl);
@@ -3205,15 +3207,15 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private static bool HasUnstorableEscape(string json)
     {
-        for (var i = 0; i < json.Length; i++)
+        var i = 0;
+        while (i < json.Length)
         {
-            if (json[i] != '\\') continue;
-            if (!TryReadUnicodeEscape(json, i, out var code)) { i++; continue; }
+            if (json[i] != '\\') { i++; continue; }
+            if (!TryReadUnicodeEscape(json, i, out var code)) { i += 2; continue; }
             if (code == 0 || char.IsLowSurrogate((char)code)) return true;
-            i += 5;
-            if (!char.IsHighSurrogate((char)code)) continue;
-            if (!TryReadUnicodeEscape(json, i + 1, out var low) || !char.IsLowSurrogate((char)low)) return true;
-            i += 6;
+            if (!char.IsHighSurrogate((char)code)) { i += 6; continue; }
+            if (!TryReadUnicodeEscape(json, i + 6, out var low) || !char.IsLowSurrogate((char)low)) return true;
+            i += 12;
         }
         return false;
     }

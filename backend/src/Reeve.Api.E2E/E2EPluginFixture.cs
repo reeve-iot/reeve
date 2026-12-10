@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -8,7 +9,7 @@ namespace Reeve.Api.E2E;
 
 public static partial class E2EPluginFixture
 {
-    public static readonly byte[] StubBinary = BuildStubAssembly();
+    public static readonly ImmutableArray<byte> StubBinary = [.. BuildStubAssembly()];
 
     private static byte[] BuildStubAssembly()
     {
@@ -24,7 +25,7 @@ public static partial class E2EPluginFixture
     }
 
     public static readonly string StubBinarySha256Hex =
-        Convert.ToHexString(SHA256.HashData(StubBinary)).ToLowerInvariant();
+        Convert.ToHexString(SHA256.HashData(StubBinary.AsSpan())).ToLowerInvariant();
 
     [GeneratedRegex(@"^https://github\.com/[^/]+/[^/]+/releases/download/v[^/]+/[^/]+\.dll$", RegexOptions.IgnoreCase, "en-US")]
     public static partial Regex AssetUrlPattern { get; }

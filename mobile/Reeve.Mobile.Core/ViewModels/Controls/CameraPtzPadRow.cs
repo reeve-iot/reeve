@@ -61,7 +61,7 @@ public sealed partial class CameraPtzPadRow : DeviceControlRow
     private readonly Func<IReadOnlyList<DeviceCommandValue>, Task>? send;
     private readonly TimeProvider timeProvider;
     private readonly Action<Action> dispatch;
-    private readonly object gate = new();
+    private readonly Lock gate = new();
 
     private double? pendingPan;
     private double? pendingTilt;

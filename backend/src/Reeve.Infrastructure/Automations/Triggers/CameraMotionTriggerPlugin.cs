@@ -148,6 +148,8 @@ public sealed class CameraMotionTriggerPluginFactory(
     ICooldownGate cooldownGate,
     ILogger<CameraMotionTriggerPlugin>? logger = null) : ITriggerPluginFactory
 {
+    private const string StringFieldType = "String";
+
     public string TriggerTypeId => "CameraMotion";
     public string DisplayName => "Camera — motion";
 
@@ -174,14 +176,14 @@ public sealed class CameraMotionTriggerPluginFactory(
 
     public IReadOnlyCollection<TriggerPayloadField> FirePayloadSchema => new[]
     {
-        new TriggerPayloadField("deviceId", "String", "The camera that saw the motion."),
-        new TriggerPayloadField("eventType", "String", "camera.motionStarted or camera.motionStopped."),
-        new TriggerPayloadField("eventId", "String", "The stretch id; the same as stretchId."),
+        new TriggerPayloadField("deviceId", StringFieldType, "The camera that saw the motion."),
+        new TriggerPayloadField("eventType", StringFieldType, "camera.motionStarted or camera.motionStopped."),
+        new TriggerPayloadField("eventId", StringFieldType, "The stretch id; the same as stretchId."),
         new TriggerPayloadField(
-            "stretchId", "String",
+            "stretchId", StringFieldType,
             "Identifies one stretch of motion. The start and the stop of a stretch carry the same id, so a "
             + "workflow can pair them."),
-        new TriggerPayloadField("edge", "String", "started or stopped, as this trigger is configured."),
+        new TriggerPayloadField("edge", StringFieldType, "started or stopped, as this trigger is configured."),
     };
 
     public ITriggerPlugin Create(IReadOnlyDictionary<string, string> config)

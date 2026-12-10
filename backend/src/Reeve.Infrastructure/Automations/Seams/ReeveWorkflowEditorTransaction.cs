@@ -19,6 +19,25 @@ public sealed class ReeveWorkflowEditorTransaction(
     public Task<IWorkflowEditorTransactionScope> BeginAsync(CancellationToken cancellationToken = default) =>
         BeginAsync(workflowId: null, cancellationToken);
 
+    public async Task<IWorkflowEditorTransactionScope> BeginAsync(WorkflowWriteIntent intent, CancellationToken cancellationToken = default)
+    {
+        var scope = await BeginAsync(intent.WorkflowId, cancellationToken).ConfigureAwait(false);
+        if (WorkflowFolderMetadata.FolderOf(intent.HostMetadata) is not { } folder)
+            return scope;
+
+        try
+        {
+            await AutomationFolderLock.TakeForWorkflowWriteAsync(workflowDb, folder, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await scope.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return scope;
+    }
+
     private async Task<IWorkflowEditorTransactionScope> BeginAsync(Guid? workflowId, CancellationToken cancellationToken)
     {
         var outer = hostDb.Database.CurrentTransaction;
@@ -78,25 +97,6 @@ public sealed class ReeveWorkflowEditorTransaction(
     {
         context.Database.SetDbConnection(null, contextOwnsConnection: true);
         context.Database.SetConnectionString(connectionString);
-    }
-
-    public async Task<IWorkflowEditorTransactionScope> BeginAsync(WorkflowWriteIntent intent, CancellationToken cancellationToken = default)
-    {
-        var scope = await BeginAsync(intent.WorkflowId, cancellationToken).ConfigureAwait(false);
-        if (WorkflowFolderMetadata.FolderOf(intent.HostMetadata) is not { } folder)
-            return scope;
-
-        try
-        {
-            await AutomationFolderLock.TakeForWorkflowWriteAsync(workflowDb, folder, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            await scope.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-
-        return scope;
     }
 
     private sealed class OwnedScope(WorkflowDbContext context, IDbContextTransaction transaction, IWorkflowWriteLog log, Guid? workflowId)

@@ -2,7 +2,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
 
-public sealed class SsdpMatcher
+public static class SsdpMatcher
 {
     private const string CriteriaServiceType = "serviceType";
     private const string CriteriaServerPattern = "serverPattern";

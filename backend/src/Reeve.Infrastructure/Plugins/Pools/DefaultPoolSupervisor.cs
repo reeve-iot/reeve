@@ -107,7 +107,7 @@ internal sealed partial class DefaultPoolSupervisor(
                 {
                     if (logger.IsEnabled(LogLevel.Information))
                     {
-                        var loggedLine = LogValue.Safe(line)!;
+                        var loggedLine = LogValue.Safe(line);
                         LogOutput(logger, PoolIds.Default, loggedLine);
                     }
                 });

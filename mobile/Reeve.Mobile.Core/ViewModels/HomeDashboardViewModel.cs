@@ -70,7 +70,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
     private readonly HashSet<Guid> runningScenes = [];
     private IReadOnlyList<SceneChip> allScenes = [];
     private IReadOnlyList<BabyMonitorMyProfileResponse> babyMonitorMine = [];
-    private readonly object offerGate = new();
+    private readonly Lock offerGate = new();
     private bool babyMonitorResolved;
     private bool? reportedOffer;
 
@@ -795,25 +795,7 @@ public sealed partial class HomeDashboardViewModel : ObservableObject, IDisposab
 
     private static async Task ObserveAsync(Task task)
     {
-        try
-        {
-            await task;
-        }
-        catch
-        {
-        }
-    }
-
-    private static async Task<IReadOnlyList<Guid>> ObserveAsync(Task<IReadOnlyList<Guid>> task)
-    {
-        try
-        {
-            return await task;
-        }
-        catch
-        {
-            return [];
-        }
+        await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private DateTimeOffset ToLocal(DateTimeOffset utc) => TimeZoneInfo.ConvertTime(utc, timeProvider.LocalTimeZone);

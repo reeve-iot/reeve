@@ -6,9 +6,6 @@ internal sealed class FormulaEngine : IFormulaEngine
 {
     public const int MaxExpressionLength = 4096;
 
-    private static readonly HashSet<string> AllowedFunctions =
-        new(StringComparer.OrdinalIgnoreCase) { "min", "max", "round", "ceil", "floor", "abs" };
-
     public FormulaParseResult Parse(string expression)
     {
         ArgumentNullException.ThrowIfNull(expression);
@@ -171,6 +168,8 @@ internal static class Lexer
 
 internal sealed class Parser(List<Token> tokens)
 {
+    private const string NestingTooDeepMessage = "Expression nesting too deep.";
+
     public const int MaxRecursionDepth = 64;
 
     public const int MaxNodes = 512;
@@ -193,11 +192,11 @@ internal sealed class Parser(List<Token> tokens)
         return t;
     }
 
-    private Token Expect(TokenKind kind)
+    private void Expect(TokenKind kind)
     {
         if (Current.Kind != kind)
             throw new FormulaParseException($"Expected {kind} but got '{Current.Text}'.");
-        return Consume();
+        Consume();
     }
 
     public void ExpectEnd()
@@ -210,7 +209,7 @@ internal sealed class Parser(List<Token> tokens)
 
     private AstNode ParseAdditive()
     {
-        if (++_depth > MaxRecursionDepth) throw new FormulaParseException("Expression nesting too deep.");
+        if (++_depth > MaxRecursionDepth) throw new FormulaParseException(NestingTooDeepMessage);
         try
         {
             var left = ParseMultiplicative();
@@ -228,7 +227,7 @@ internal sealed class Parser(List<Token> tokens)
 
     private AstNode ParseMultiplicative()
     {
-        if (++_depth > MaxRecursionDepth) throw new FormulaParseException("Expression nesting too deep.");
+        if (++_depth > MaxRecursionDepth) throw new FormulaParseException(NestingTooDeepMessage);
         try
         {
             var left = ParseUnary();
@@ -246,7 +245,7 @@ internal sealed class Parser(List<Token> tokens)
 
     private AstNode ParseUnary()
     {
-        if (++_depth > MaxRecursionDepth) throw new FormulaParseException("Expression nesting too deep.");
+        if (++_depth > MaxRecursionDepth) throw new FormulaParseException(NestingTooDeepMessage);
         try
         {
             if (Current.Kind == TokenKind.Minus)
@@ -261,7 +260,7 @@ internal sealed class Parser(List<Token> tokens)
 
     private AstNode ParsePrimary()
     {
-        if (++_depth > MaxRecursionDepth) throw new FormulaParseException("Expression nesting too deep.");
+        if (++_depth > MaxRecursionDepth) throw new FormulaParseException(NestingTooDeepMessage);
         try
         {
             if (Current.Kind == TokenKind.Number)

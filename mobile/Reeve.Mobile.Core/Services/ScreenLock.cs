@@ -40,7 +40,7 @@ public sealed class ScreenLock
     private readonly ISessionService session;
     private readonly ISettingsService settings;
     private readonly IBiometricAuthenticator authenticator;
-    private readonly object gate = new();
+    private readonly Lock gate = new();
 
     private ScreenLockState state = ScreenLockState.Locked;
     private TaskCompletionSource<bool> waiters = NewWaiters();

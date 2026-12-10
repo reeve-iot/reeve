@@ -125,6 +125,8 @@ namespace Reeve.Infrastructure.DependencyInjection;
 
 public static class ServiceCollectionExtensions
 {
+    private const string CommandTimeoutConfigKey = "Database:CommandTimeoutSeconds";
+
     public static IServiceCollection AddCoordinationOptions(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton(configuration);
@@ -462,7 +464,7 @@ public static class ServiceCollectionExtensions
         {
             options.UseNpgsql(connection, npgsqlOptions =>
             {
-                npgsqlOptions.CommandTimeout(configuration.GetValue<int?>("Database:CommandTimeoutSeconds") ?? 30);
+                npgsqlOptions.CommandTimeout(configuration.GetValue<int?>(CommandTimeoutConfigKey) ?? 30);
                 npgsqlOptions.MigrationsAssembly(typeof(ReeveDbContext).Assembly.FullName);
             }).UseTimescaleDb()
             .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, Persistence.ReeveModelCacheKeyFactory>()
@@ -507,7 +509,7 @@ public static class ServiceCollectionExtensions
             workflows.Defaults.Tracing.ActivitySourceName =
                 Reeve.Application.Abstractions.WorkflowTelemetryNames.ActivitySource;
             workflows.ConfigureDbContext(options => options.UseNpgsql(boundConnectionString, npgsqlOptions =>
-                npgsqlOptions.CommandTimeout(configuration.GetValue<int?>("Database:CommandTimeoutSeconds") ?? 30)));
+                npgsqlOptions.CommandTimeout(configuration.GetValue<int?>(CommandTimeoutConfigKey) ?? 30)));
 
             workflows.Seams.Metrics.Use<Automations.Seams.ReeveWorkflowMetrics>();
             workflows.Seams.NodeObserver.Use(
@@ -630,7 +632,7 @@ public static class ServiceCollectionExtensions
         {
             options.UseNpgsql(readConnectionString, npgsqlOptions =>
             {
-                npgsqlOptions.CommandTimeout(configuration.GetValue<int?>("Database:CommandTimeoutSeconds") ?? 30);
+                npgsqlOptions.CommandTimeout(configuration.GetValue<int?>(CommandTimeoutConfigKey) ?? 30);
             }).UseTimescaleDb()
             .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCacheKeyFactory, Persistence.ReeveModelCacheKeyFactory>()
             .UseQueryTrackingBehavior(Microsoft.EntityFrameworkCore.QueryTrackingBehavior.NoTracking)
@@ -1166,7 +1168,7 @@ public static class ServiceCollectionExtensions
             .AddEngine()
             .AddEntityFrameworkStores(options => options.UseNpgsql(
                 boundConnectionString,
-                npgsql => npgsql.CommandTimeout(configuration.GetValue<int?>("Database:CommandTimeoutSeconds") ?? 30)))
+                npgsql => npgsql.CommandTimeout(configuration.GetValue<int?>(CommandTimeoutConfigKey) ?? 30)))
             .AddDockerProvider()
             .AddKubernetesProvider()
             .AddManualProvider();

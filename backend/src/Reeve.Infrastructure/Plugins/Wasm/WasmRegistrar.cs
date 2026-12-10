@@ -47,6 +47,8 @@ internal sealed partial class WasmRegistrar(
     PluginRuntimeRecords runtimeRecords,
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime) : IWasmRegistrar
 {
+    private const string IdHeldByNonWasmFactoryCode = "id_held_by_non_wasm_factory";
+
     private readonly PluginsOptions _options = pluginsOptions.Value;
 
     public Task<IReadOnlyList<PluginConfigHostFault>> ConfigHostFaultsAsync(
@@ -83,7 +85,7 @@ internal sealed partial class WasmRegistrar(
                     lock (_writeLock)
                         committed = Commit(prepared);
                 });
-                outcome = ran && committed is not null ? committed : Superseded(manifest, prepared.Descriptor!.Kind);
+                outcome = ran && committed is not null ? committed : Superseded(manifest, prepared.Descriptor.Kind);
             }
         }
         finally
@@ -321,7 +323,7 @@ internal sealed partial class WasmRegistrar(
             logger.LogWarning(
                 "Refusing to hot-register WASM plugin '{PluginTypeId}': a non-WASM (native/built-in) factory with that id is already registered; not shadowing it.",
                 manifest.PluginTypeId);
-            return Decline(manifest, descriptor.Kind, "id_held_by_non_wasm_factory", version: null, repeatsOnBoot: false);
+            return Decline(manifest, descriptor.Kind, IdHeldByNonWasmFactoryCode, version: null, repeatsOnBoot: false);
         }
 
         if (!pluginRegistry.TryRegister(factory, PluginFactoryOrigin.HotWasm, version))
@@ -329,7 +331,7 @@ internal sealed partial class WasmRegistrar(
             logger.LogWarning(
                 "WASM plugin '{PluginTypeId}' could not be registered (id is held by a non-WASM factory); skipping.",
                 manifest.PluginTypeId);
-            return Decline(manifest, descriptor.Kind, "id_held_by_non_wasm_factory", version: null, repeatsOnBoot: false);
+            return Decline(manifest, descriptor.Kind, IdHeldByNonWasmFactoryCode, version: null, repeatsOnBoot: false);
         }
 
         pluginRegistry.ClearInstanceless(manifest.PluginTypeId);
@@ -354,7 +356,7 @@ internal sealed partial class WasmRegistrar(
             logger.LogWarning(
                 "Refusing to hot-register WASM trigger '{PluginTypeId}': a non-WASM (native/built-in) trigger with that id is already registered; not shadowing it.",
                 manifest.PluginTypeId);
-            return Decline(manifest, WasmPluginKind.Trigger, "id_held_by_non_wasm_factory", version: null, repeatsOnBoot: false);
+            return Decline(manifest, WasmPluginKind.Trigger, IdHeldByNonWasmFactoryCode, version: null, repeatsOnBoot: false);
         }
 
         triggerPluginRegistry.Register(factory);
@@ -381,7 +383,7 @@ internal sealed partial class WasmRegistrar(
                 logger.LogWarning(
                     "Refusing to hot-register WASM block '{BlockTypeId}' (plugin '{PluginTypeId}'): a non-WASM (native/built-in) block with that id is already registered; not shadowing it.",
                     blockFactory.BlockTypeId, manifest.PluginTypeId);
-                return Decline(manifest, WasmPluginKind.Block, "id_held_by_non_wasm_factory", version: null, repeatsOnBoot: false);
+                return Decline(manifest, WasmPluginKind.Block, IdHeldByNonWasmFactoryCode, version: null, repeatsOnBoot: false);
             }
 
             if (incumbent is not null && workflowBlockRegistry.OwnerOf(blockFactory.BlockTypeId) is { } holder

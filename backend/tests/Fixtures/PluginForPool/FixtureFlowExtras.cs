@@ -17,6 +17,7 @@ public static class FixtureFlowStatics
 
 internal static class FixtureFlowExtras
 {
+    private const string ProbeAnswer = "probe";
     private static readonly DateTimeOffset Stamp = new(2026, 5, 6, 7, 8, 9, TimeSpan.Zero);
 
     public static async Task<ConfigFlowResult?> RunAsync(
@@ -57,21 +58,21 @@ internal static class FixtureFlowExtras
             case "lease-and-feed":
                 return new ConfigFlowResult.Retry($"ownership:{(host.TryGet<IPluginConnectionOwnership>() is null ? "none" : "present")};feed:{SubscribeFeed(host)}");
             case "park":
-                FixtureProbe.Write((string)answers["probe"]!, "parked");
+                FixtureProbe.Write((string)answers[ProbeAnswer]!, "parked");
                 FixtureGates.WaitForFile((string)answers["gate"]!, FixtureGates.Bound, CancellationToken.None);
                 return new ConfigFlowResult.Retry("released");
             case "park-then-write":
                 var settings = host.TryGet<ISettingsStoreAccess>()!;
-                FixtureProbe.Write((string)answers["probe"]!, "parked");
+                FixtureProbe.Write((string)answers[ProbeAnswer]!, "parked");
                 FixtureGates.WaitForFile((string)answers["gate"]!, FixtureGates.Bound, CancellationToken.None);
                 try
                 {
                     await WriteAsync(settings, "late", "late", CancellationToken.None);
-                    FixtureProbe.Write((string)answers["probe"]!, "late-write:worked");
+                    FixtureProbe.Write((string)answers[ProbeAnswer]!, "late-write:worked");
                 }
                 catch (Exception exception)
                 {
-                    FixtureProbe.Write((string)answers["probe"]!, $"late-write:{exception.GetType().Name}");
+                    FixtureProbe.Write((string)answers[ProbeAnswer]!, $"late-write:{exception.GetType().Name}");
                 }
 
                 return new ConfigFlowResult.Retry("late");

@@ -7,7 +7,7 @@ internal sealed class WalkedReferences(string objectType, Guid objectId, Func<Gu
 {
     private readonly Dictionary<(string Reference, Guid DeviceId), DeviceReference> references = new();
 
-    public IReadOnlyList<DeviceReference> Result => references.Values.ToArray();
+    public IReadOnlyList<DeviceReference> Result() => references.Values.ToArray();
 
     public void Add(BlockUse use, Func<string, string?, string> nameOf)
     {

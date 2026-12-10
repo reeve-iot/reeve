@@ -28,6 +28,9 @@ public sealed class TwoFactorController(
     ISignInMethodReader signInMethodReader,
     ReeveDbContext dbContext) : ReeveControllerBase
 {
+    private const string UnauthenticatedValue = "Unauthenticated";
+    private const string StepUpRequiredKey = "step_up_required";
+
     private readonly ITotpService totpService = totpService;
     private readonly IAuthService authService = authService;
     private readonly ISessionStore sessionStore = sessionStore;
@@ -55,14 +58,14 @@ public sealed class TwoFactorController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request?.StepUpToken)
             || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
-                CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
+                CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
         }
 
         try
@@ -91,14 +94,14 @@ public sealed class TwoFactorController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
             || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.AddFactor))
         {
             return StatusCode(StatusCodes.Status403Forbidden,
-                CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
+                CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
         }
 
         try
@@ -113,7 +116,7 @@ public sealed class TwoFactorController(
         catch (StepUpRequiredException)
         {
             return StatusCode(StatusCodes.Status403Forbidden,
-                CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
+                CreateProblem(StatusCodes.Status403Forbidden, StepUpRequiredKey));
         }
         catch (TotpAlreadyEnrolledException exception)
         {
@@ -138,7 +141,7 @@ public sealed class TwoFactorController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         var status = await totpService.GetStatusAsync(userId, cancellationToken);
@@ -171,13 +174,13 @@ public sealed class TwoFactorController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
             || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.DisableTwoFactor))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "step_up_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
 
         var signInMethods = await signInMethodReader.ReadAsync(userId, cancellationToken);
@@ -201,7 +204,7 @@ public sealed class TwoFactorController(
         }
         catch (StepUpRequiredException)
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "step_up_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
     }
 
@@ -221,13 +224,13 @@ public sealed class TwoFactorController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.StepUpToken)
             || !stepUpService.TryPeek(request.StepUpToken, userId, StepUpPurpose.RegenerateBackupCodes))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "step_up_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
 
         var signInMethods = await signInMethodReader.ReadAsync(userId, cancellationToken);
@@ -254,7 +257,7 @@ public sealed class TwoFactorController(
         }
         catch (StepUpRequiredException)
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "step_up_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, StepUpRequiredKey));
         }
         catch (NoConfirmedSecondFactorException)
         {

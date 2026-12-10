@@ -16,6 +16,8 @@ namespace Reeve.Api.Controllers;
 [NoResponseCompression]
 public sealed class AutomationsController(IAutomationService automationService) : ReeveControllerBase
 {
+    private const string AutomationNotFoundMessage = "Automation not found";
+
     private readonly IAutomationService automationService = automationService;
 
     [HttpGet]
@@ -44,7 +46,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
     }
 
@@ -102,7 +104,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
         catch (WorkflowNotFoundException)
         {
@@ -129,7 +131,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
     }
 
@@ -148,7 +150,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
     }
 
@@ -167,7 +169,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
     }
 
@@ -187,7 +189,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
         catch (InvalidTriggerTypeException exception)
         {
@@ -211,7 +213,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
         catch (AutomationTriggerNotFoundException)
         {
@@ -238,7 +240,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
         catch (AutomationTriggerNotFoundException)
         {
@@ -269,7 +271,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
     }
 
@@ -288,7 +290,7 @@ public sealed class AutomationsController(IAutomationService automationService) 
         }
         catch (AutomationNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Automation not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, AutomationNotFoundMessage));
         }
         catch (WorkflowExecutionNotFoundException)
         {

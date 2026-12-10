@@ -17,7 +17,7 @@ internal sealed class BackendCapReader
     private readonly IServiceScopeFactory? _scopeFactory;
     private readonly ILogger<BackendCapReader>? _logger;
     private readonly ConcurrentDictionary<string, long> _defaults;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private volatile Snapshot? _snapshot;
 
     public BackendCapReader(IServiceScopeFactory scopeFactory, ILogger<BackendCapReader> logger)

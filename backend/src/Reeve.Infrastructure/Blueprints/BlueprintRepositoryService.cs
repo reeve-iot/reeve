@@ -72,6 +72,12 @@ internal sealed class BlueprintRepositoryService(
     IOptions<BlueprintMarketplaceOptions> marketplaceOptions,
     Microsoft.Extensions.Logging.ILogger<BlueprintRepositoryService> logger) : IBlueprintRepositoryService
 {
+    private const string GitHubHost = "github.com";
+    private const string InstallationAuditEntity = "BlueprintInstallation";
+    private const string RepositoryAuditEntity = "BlueprintRepository";
+    private const string PathPlaceholder = "{path}";
+    private const string BranchPlaceholder = "{branch}";
+
     private static readonly JsonSerializerOptions CaseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
 
     private int MaxManifestSizeBytes => options.Value.EffectiveMaxManifestSizeBytes;
@@ -108,8 +114,8 @@ internal sealed class BlueprintRepositoryService(
         else
         {
             var resolvedTemplate = request.RawUrlTemplate
-                .Replace("{branch}", "main", StringComparison.Ordinal)
-                .Replace("{path}", "reeve-blueprints.json", StringComparison.Ordinal);
+                .Replace(BranchPlaceholder, "main", StringComparison.Ordinal)
+                .Replace(PathPlaceholder, "reeve-blueprints.json", StringComparison.Ordinal);
             try { ssrfGuard.ValidateUrl(resolvedTemplate); }
             catch (SsrfBlockedException ex)
             {
@@ -140,7 +146,7 @@ internal sealed class BlueprintRepositoryService(
         db.BlueprintRepositories.Add(repo);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.created", "BlueprintRepository", repo.Id, new { repo.Name }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.created", RepositoryAuditEntity, repo.Id, new { repo.Name }), cancellationToken);
 
         return MapToDto(repo);
     }
@@ -168,7 +174,7 @@ internal sealed class BlueprintRepositoryService(
         var snapshotKeys = await BlueprintRepositoryRemoval.StageAsync(db, repo, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.deleted", "BlueprintRepository", repo.Id, metadata), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.deleted", RepositoryAuditEntity, repo.Id, metadata), cancellationToken);
         await BlueprintRepositoryRemoval.DeleteSnapshotsAsync(objectStorageProvider, snapshotKeys, logger);
     }
 
@@ -185,7 +191,7 @@ internal sealed class BlueprintRepositoryService(
         repo.UpdateSettings(request.Name, request.Branch, request.Path, request.RawUrlTemplate, request.Enabled);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.updated", "BlueprintRepository", repo.Id, new { repo.Name, repo.Url, repo.Branch, repo.Enabled }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.updated", RepositoryAuditEntity, repo.Id, new { repo.Name, repo.Url, repo.Branch, repo.Enabled }), cancellationToken);
 
         return MapToDto(repo);
     }
@@ -207,7 +213,7 @@ internal sealed class BlueprintRepositoryService(
         {
             if (!await RecordSyncFailureAsync(repo.Id, ex, cancellationToken))
                 throw new BlueprintRepositoryNotFoundException(repo.Id);
-            await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.synced", "BlueprintRepository", repo.Id, new { repo.Name, LastSyncStatus = BlueprintSyncStatus.Error, repo.LastCommitSha, LastSyncError = ex.Message }), cancellationToken);
+            await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.synced", RepositoryAuditEntity, repo.Id, new { repo.Name, LastSyncStatus = BlueprintSyncStatus.Error, repo.LastCommitSha, LastSyncError = ex.Message }), cancellationToken);
             throw;
         }
     }
@@ -609,7 +615,7 @@ internal sealed class BlueprintRepositoryService(
         var published = (await draftPublisher.PublishAsync(userId, [workflow.Id]))[0];
 
         await auditWriter.WriteAsync(
-            new AuditEntry(userId, "blueprint.installation.created", "BlueprintInstallation", installation.Id,
+            new AuditEntry(userId, "blueprint.installation.created", InstallationAuditEntity, installation.Id,
                 new { blueprintId, repoId, version = installation.InstalledVersion }),
             CancellationToken.None);
         return new InstallBlueprintResponse(workflow.Id, workflow.Name, hasCSharp, scriptNodeIds,
@@ -758,7 +764,7 @@ internal sealed class BlueprintRepositoryService(
             : new { installation.BlueprintId, version = entry.Version };
 
         await auditWriter.WriteAsync(
-            new AuditEntry(userId, "blueprint.installation.updated", "BlueprintInstallation", installation.Id, auditMeta),
+            new AuditEntry(userId, "blueprint.installation.updated", InstallationAuditEntity, installation.Id, auditMeta),
             cancellationToken);
 
         await PruneHistoryAsync(historyRow, installation);
@@ -916,7 +922,7 @@ internal sealed class BlueprintRepositoryService(
         }
 
         await auditWriter.WriteAsync(
-            new AuditEntry(userId, "blueprint.installation.repaired", "BlueprintInstallation", installation.Id,
+            new AuditEntry(userId, "blueprint.installation.repaired", InstallationAuditEntity, installation.Id,
                 droppedInputs.Count > 0
                     ? (object)new { installation.BlueprintId, version = entry.Version, previousVersion = versionBefore, droppedInputs }
                     : new { installation.BlueprintId, version = entry.Version, previousVersion = versionBefore }),
@@ -995,7 +1001,7 @@ internal sealed class BlueprintRepositoryService(
                 var firstError = validationResult.Errors.Count > 0 ? validationResult.Errors[0] : default;
                 pendingAuditEntries.Add(
                     new AuditEntry(userId, "blueprint.installation.binding-error-detected",
-                        "BlueprintInstallation", installation.Id,
+                        InstallationAuditEntity, installation.Id,
                         new
                         {
                             installation.BlueprintId,
@@ -1543,13 +1549,13 @@ internal sealed class BlueprintRepositoryService(
         if (string.IsNullOrWhiteSpace(rawUrlTemplate))
             return;
 
-        if (!rawUrlTemplate.Contains("{branch}", StringComparison.Ordinal) ||
-            !rawUrlTemplate.Contains("{path}", StringComparison.Ordinal))
+        if (!rawUrlTemplate.Contains(BranchPlaceholder, StringComparison.Ordinal) ||
+            !rawUrlTemplate.Contains(PathPlaceholder, StringComparison.Ordinal))
         {
             throw new InvalidBlueprintRepositoryUrlException(url);
         }
 
-        if (!Uri.TryCreate(rawUrlTemplate.Replace("{branch}", "main").Replace("{path}", "reeve-blueprints.json"), UriKind.Absolute, out _))
+        if (!Uri.TryCreate(rawUrlTemplate.Replace(BranchPlaceholder, "main").Replace(PathPlaceholder, "reeve-blueprints.json"), UriKind.Absolute, out _))
             throw new InvalidBlueprintRepositoryUrlException(url);
     }
 
@@ -1592,7 +1598,7 @@ internal sealed class BlueprintRepositoryService(
             if (!Uri.TryCreate(repo.Url, UriKind.Absolute, out var uri))
                 return null;
 
-            if (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+            if (uri.Host.Equals(GitHubHost, StringComparison.OrdinalIgnoreCase))
             {
                 var segments = uri.AbsolutePath.Trim('/').Split('/');
                 if (segments.Length < 2)
@@ -1650,8 +1656,8 @@ internal sealed class BlueprintRepositoryService(
         {
             var path = repo.Path.TrimEnd('/') + "/reeve-blueprints.json";
             return repo.RawUrlTemplate
-                .Replace("{branch}", repo.EffectiveRef)
-                .Replace("{path}", path.TrimStart('/'));
+                .Replace(BranchPlaceholder, repo.EffectiveRef)
+                .Replace(PathPlaceholder, path.TrimStart('/'));
         }
 
         if (!Uri.TryCreate(repo.Url, UriKind.Absolute, out var uri))
@@ -1666,7 +1672,7 @@ internal sealed class BlueprintRepositoryService(
         var pathPart = repo.Path.Trim('/');
         var filePath = string.IsNullOrWhiteSpace(pathPart) ? "reeve-blueprints.json" : $"{pathPart}/reeve-blueprints.json";
 
-        if (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        if (uri.Host.Equals(GitHubHost, StringComparison.OrdinalIgnoreCase))
             return $"https://raw.githubusercontent.com/{owner}/{repoName}/{repo.EffectiveRef}/{filePath}";
         else if (uri.Host.Equals("gitlab.com", StringComparison.OrdinalIgnoreCase))
             return $"https://gitlab.com/{owner}/{repoName}/-/raw/{repo.EffectiveRef}/{filePath}";
@@ -1681,8 +1687,8 @@ internal sealed class BlueprintRepositoryService(
         if (!string.IsNullOrWhiteSpace(repo.RawUrlTemplate))
         {
             return repo.RawUrlTemplate
-                .Replace("{branch}", repo.EffectiveRef)
-                .Replace("{path}", file.TrimStart('/'));
+                .Replace(BranchPlaceholder, repo.EffectiveRef)
+                .Replace(PathPlaceholder, file.TrimStart('/'));
         }
 
         if (!Uri.TryCreate(repo.Url, UriKind.Absolute, out var uri))
@@ -1696,7 +1702,7 @@ internal sealed class BlueprintRepositoryService(
         var repoName = segments[1];
         var filePath = file.TrimStart('/');
 
-        if (uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        if (uri.Host.Equals(GitHubHost, StringComparison.OrdinalIgnoreCase))
             return $"https://raw.githubusercontent.com/{owner}/{repoName}/{repo.EffectiveRef}/{filePath}";
         else if (uri.Host.Equals("gitlab.com", StringComparison.OrdinalIgnoreCase))
             return $"https://gitlab.com/{owner}/{repoName}/-/raw/{repo.EffectiveRef}/{filePath}";
@@ -1707,7 +1713,7 @@ internal sealed class BlueprintRepositoryService(
     }
 
     private static bool IsSelfHostedGitLab(Uri uri) =>
-        !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
+        !uri.Host.Equals(GitHubHost, StringComparison.OrdinalIgnoreCase)
         && !uri.Host.Equals("gitlab.com", StringComparison.OrdinalIgnoreCase)
         && uri.Host.Contains("gitlab", StringComparison.OrdinalIgnoreCase);
 

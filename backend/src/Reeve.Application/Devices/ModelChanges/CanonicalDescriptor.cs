@@ -95,7 +95,13 @@ public static class CanonicalDescriptor
         }
         else if (element.ValueKind == JsonValueKind.Array)
         {
-            writer.WriteStartArray(); foreach (var item in element.EnumerateArray()) WriteSorted(item, writer); writer.WriteEndArray();
+            writer.WriteStartArray();
+            foreach (var item in element.EnumerateArray())
+            {
+                WriteSorted(item, writer);
+            }
+
+            writer.WriteEndArray();
         }
         else element.WriteTo(writer);
     }

@@ -124,14 +124,12 @@ public static class CSharpScriptHostSurface
             return rendered;
         }
 
-        {
-            var rendered = KeywordAlias(type) ?? type.Name;
+        var plain = KeywordAlias(type) ?? type.Name;
 
-            if (nullInfo is not null && !type.IsValueType && nullInfo.ReadState == NullabilityState.Nullable)
-                rendered += "?";
+        if (nullInfo is not null && !type.IsValueType && nullInfo.ReadState == NullabilityState.Nullable)
+            plain += "?";
 
-            return rendered;
-        }
+        return plain;
     }
 
     private static string? KeywordAlias(Type type) => Type.GetTypeCode(type) switch

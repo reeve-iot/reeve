@@ -48,12 +48,12 @@ public sealed partial class PluginOAuthCallbackController(
             if (pendingState is null)
             {
                 logger.LogInformation("OAuth callback carried a provider error for no pending state; ignored.");
-                return RenderErrorPage(error!, errorDescription, null);
+                return RenderErrorPage(error, errorDescription, null);
             }
             logger.LogWarning("OAuth provider returned error {Error} for flow {FlowId}.", LogValue.Safe(Bounded(error)), LogValue.Safe(pendingState.FlowId));
             await EmitAuditAsync("plugin.oauth.callback_provider_error", null,
                 new { flowId = pendingState.FlowId, error = Bounded(error), errorDescription = Bounded(errorDescription) }, cancellationToken);
-            return RenderErrorPage(error!, errorDescription, pendingState);
+            return RenderErrorPage(error, errorDescription, pendingState);
         }
 
         if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(state))

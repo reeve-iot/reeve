@@ -377,7 +377,7 @@ public sealed class PluginPoolService(
         }
         catch (PooledPluginCallException failure)
         {
-            throw PoolAssignmentRefusals.PoolNotAnswering(pluginTypeId, poolId, PoolCallLimits.CutMessage(failure.VerificationProblem ?? failure.Message)!);
+            throw PoolAssignmentRefusals.PoolNotAnswering(pluginTypeId, poolId, PoolCallLimits.CutMessage(failure.VerificationProblem ?? failure.Message));
         }
     }
 }

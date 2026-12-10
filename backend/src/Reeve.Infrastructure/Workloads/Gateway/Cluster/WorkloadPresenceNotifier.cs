@@ -13,7 +13,7 @@ public sealed class WorkloadPresenceNotifier : IWorkloadPresenceNotifier, IDispo
     private readonly ILogger<WorkloadPresenceNotifier> _logger;
 
     private readonly ConcurrentDictionary<Guid, Func<WorkloadPresenceEvent, CancellationToken, Task>> _observers = new();
-    private readonly object _busGate = new();
+    private readonly Lock _busGate = new();
     private IDisposable? _busSubscription;
 
     public WorkloadPresenceNotifier(

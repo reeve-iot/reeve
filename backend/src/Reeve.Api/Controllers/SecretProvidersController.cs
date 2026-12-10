@@ -23,6 +23,8 @@ public sealed class SecretProvidersController(
     SecretProviderHealthSnapshot healthSnapshot,
     IDeploymentCapabilities deploymentCapabilities) : ReeveControllerBase
 {
+    private const string SecretProviderRequestFailedMessage = "Secret provider request failed.";
+
     [HttpGet("~/api/secrets/policy")]
     public IActionResult Policy(CancellationToken ct)
     {
@@ -83,9 +85,9 @@ public sealed class SecretProvidersController(
         if (!providers.TryGet(id, out var provider)) return NotFound();
         if (!provider.SupportsListing) return BadRequest();
         try { _ = SecretResolver.ValidateProviderReference(providers, new SecretReference(id, path, "browse")); }
-        catch (SecretProviderException ex) { return Problem(statusCode: ex.Kind == SecretProviderFailureKind.Forbidden ? 403 : 400, title: "Secret provider request failed."); }
+        catch (SecretProviderException ex) { return Problem(statusCode: ex.Kind == SecretProviderFailureKind.Forbidden ? 403 : 400, title: SecretProviderRequestFailedMessage); }
         try { return Ok(await provider.ListAsync(path ?? string.Empty, ct)); }
-        catch (SecretProviderException ex) { return Problem(statusCode: ex.Kind == SecretProviderFailureKind.Forbidden ? 403 : 400, title: "Secret provider request failed."); }
+        catch (SecretProviderException ex) { return Problem(statusCode: ex.Kind == SecretProviderFailureKind.Forbidden ? 403 : 400, title: SecretProviderRequestFailedMessage); }
     }
 
     [HttpGet("{id}/versions")]
@@ -98,9 +100,9 @@ public sealed class SecretProvidersController(
         if (!providers.TryGet(id, out var provider)) return NotFound();
         if (!provider.SupportsVersions) return BadRequest();
         try { _ = SecretResolver.ValidateProviderReference(providers, new SecretReference(id, path, "versions")); }
-        catch (SecretProviderException ex) { return Problem(statusCode: ex.Kind == SecretProviderFailureKind.Forbidden ? 403 : 400, title: "Secret provider request failed."); }
+        catch (SecretProviderException ex) { return Problem(statusCode: ex.Kind == SecretProviderFailureKind.Forbidden ? 403 : 400, title: SecretProviderRequestFailedMessage); }
         try { return Ok(await provider.GetVersionsAsync(path, ct)); }
-        catch (SecretProviderException ex) { return Problem(statusCode: ex.Kind == SecretProviderFailureKind.Forbidden ? 403 : 400, title: "Secret provider request failed."); }
+        catch (SecretProviderException ex) { return Problem(statusCode: ex.Kind == SecretProviderFailureKind.Forbidden ? 403 : 400, title: SecretProviderRequestFailedMessage); }
     }
 
     [HttpPost("{id}/test")]
