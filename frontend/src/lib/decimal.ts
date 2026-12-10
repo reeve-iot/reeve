@@ -29,7 +29,7 @@ export function decimalTextProblem(raw: string, locale?: string): string | null 
   if (!DECIMAL_TEXT.test(normalized)) return DECIMAL_INVALID_MESSAGE
   const group = localeSeparator(locale, 'group')
   const thousands = /^([+-]?)([1-9]\d{0,2})([.,])(\d{3})$/.exec(text)
-  if (thousands && thousands[3] === group) {
+  if (thousands?.[3] === group) {
     const [, sign, head, , tail] = thousands
     const asDecimal = `${sign}${head}${decimal}${tail.replace(/0+$/, '') || '0'}`
     return `"${text}" is ambiguous: type ${sign}${head}${tail} for the whole number, or ${asDecimal}`

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { createRole, createUser, expectStatus, json, newApiContext, newVirtualDevicesContext } from './support/api'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { loginThroughUi, START_GREETING } from './support/ui'
 import {
   createVirtualLight,
@@ -10,6 +10,7 @@ import {
   resyncVirtualDevices,
   waitForDeviceBySourceId,
 } from './support/virtual-devices'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 const FRESHNESS_TOKEN_PATTERN = /\b(fresh|stale|unknown)\b/i
 
@@ -24,7 +25,7 @@ async function createBasicResident(api: APIRequestContext, suffix: string) {
 }
 
 test.describe('Basic device drawer — browser history', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the Basic drawer E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run the Basic drawer E2E tests.')
 
   test('browser Back dismisses the drawer, single Back leaves Start', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)

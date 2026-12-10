@@ -4,7 +4,7 @@ import { guidSchema } from './primitives'
 export const diagnosticsViewDescriptorSchema = z.object({
   componentKind: z.string(),
   payload: z.string(),
-}).passthrough()
+}).loose()
 
 export type DiagnosticsViewDescriptor = z.infer<typeof diagnosticsViewDescriptorSchema>
 
@@ -16,6 +16,6 @@ export const pluginDiagnosticsResponseSchema = z.object({
   currentHealth: z.string(),
   faultedReason: z.string().nullable().optional(),
   view: diagnosticsViewDescriptorSchema.nullable().optional(),
-}).passthrough()
+}).loose()
 
 export type PluginDiagnosticsResponse = z.infer<typeof pluginDiagnosticsResponseSchema>

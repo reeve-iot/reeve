@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { json, newApiContext } from '../support/api'
+import { json, newApiContext, waitFor } from '../support/api'
 import { loginAsAdmin, resetDatabase } from '../support/functional-fixtures'
 
 test.describe('Dashboard Map Widget (UI-driven geofence edit)', () => {
@@ -94,15 +94,18 @@ test.describe('Dashboard Map Widget (UI-driven geofence edit)', () => {
       await radiusField.fill('1500')
       await page.getByRole('button', { name: /Save changes/i }).click()
 
-      const updateDeadline = Date.now() + 10_000
-      while (Date.now() < updateDeadline) {
-        const fresh = await json<{ radiusMeters: number }>(
-          await api.get(`/api/geofences/${geofence.id}`),
-          'verify radius',
-        )
-        if (fresh.radiusMeters === 1500) break
-        await page.waitForTimeout(250)
-      }
+      await waitFor(
+        'the geofence radius to be saved',
+        async () => {
+          const fresh = await json<{ radiusMeters: number }>(
+            await api.get(`/api/geofences/${geofence.id}`),
+            'verify radius',
+          )
+          return fresh.radiusMeters === 1500
+        },
+        10_000,
+        250,
+      )
 
       await openDashboard(page, dashboardName)
       const updatedMapRoot = page.getByTestId('map-widget-root')

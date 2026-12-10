@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { json, newApiContext, newVirtualDevicesContext, waitFor } from '../support/api'
 import {
   createVirtualLight,
@@ -10,6 +10,7 @@ import {
 } from '../support/virtual-devices'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface LogicalDeviceDto {
   id: string
@@ -35,7 +36,7 @@ async function waitForLogicalDevice(api: Awaited<ReturnType<typeof newApiContext
 }
 
 test.describe('Logical devices · list + detail', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run logical devices e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run logical devices e2e tests.')
 
   test('discovered virtual device renders as a LogicalDevice card with primary source chip and Online health', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(120_000)

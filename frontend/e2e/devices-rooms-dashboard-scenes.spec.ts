@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { createSharedDashboard, json, newApiContext, newVirtualDevicesContext } from './support/api'
 import {
   createVirtualLight,
@@ -17,9 +17,10 @@ import {
   loginThroughUi,
   switchToAdvancedView,
 } from './support/ui'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe.serial('UI devices, rooms, dashboards and scenes', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run UI E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run UI E2E tests.')
 
   test('manages a virtual device through the UI and verifies friendly name in devices, dashboard and scenes', async ({ page, request }, testInfo) => {
     test.setTimeout(180_000)

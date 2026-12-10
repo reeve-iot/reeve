@@ -1,11 +1,9 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
-import { createdWorkflow, json, portList, setPropertyLiterals, setPropertyNode, saveWorkloadProviderEntry, saveWorkloadSelection, setWorkloadGatewayUrls, waitFor, login as apiLogin, resetDatabase as apiResetDatabase, newApiContext as apiNewApiContext } from './api'
-import { ADMIN_USERNAME, ADMIN_PASSWORD } from './env'
+import { createdWorkflow, json, portList, setPropertyLiterals, setPropertyNode, saveWorkloadProviderEntry, saveWorkloadSelection, setWorkloadGatewayUrls, waitFor, login as apiLogin, resetDatabase as apiResetDatabase, newApiContext as apiNewApiContext, newVirtualDevicesContext } from './api'
+import { ADMIN_USERNAME, ADMIN_PASSWORD, VIRTUAL_DEVICES_BASE_URL } from './env'
 import { loginThroughUi } from './ui'
 import { createVirtualDevice, ensureVirtualDevicesPlugin, patchVirtualState, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './virtual-devices'
 import { request as playwrightRequest } from '@playwright/test'
-import { VIRTUAL_DEVICES_BASE_URL } from './env'
-import { newVirtualDevicesContext } from './api'
 
 export async function loginAsAdmin(page: Page) {
   return loginThroughUi(page, ADMIN_USERNAME, ADMIN_PASSWORD)
@@ -532,10 +530,11 @@ export async function seedDeploymentBearingRelease(
 
   const match = releases.find((release) => release.version === version && release.isYanked !== true)
   if (!match) {
+    const seenReleases = releases.map((r) => r.version + (r.isYanked ? ' [yanked]' : '')).join(', ') || '<none>'
     throw new Error(
       `seedDeploymentBearingRelease(${body.slug}): the seed returned repository ${seeded.repositoryId} but no ` +
       `non-yanked release ${version} came back from GET /api/plugins/repositories/${seeded.repositoryId}/releases ` +
-      `(saw: ${releases.map((r) => `${r.version}${r.isYanked ? ' [yanked]' : ''}`).join(', ') || '<none>'}).`,
+      `(saw: ${seenReleases}).`,
     )
   }
 

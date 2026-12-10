@@ -55,8 +55,25 @@ import {
   rawPropertyWriteRequestSchema,
   canonicalCommandByValueRequestSchema,
   deviceCommandResponseSchema,
+  deviceEventLogResponseSchema,
+  cameraStreamInfoResponseSchema,
+  type basicTilePreferencesSchema,
+  logicalDeviceSchema,
+  logicalDevicePagedResultSchema,
+  mergeSuggestionSchema,
+  detachedLogicalDeviceSchema,
+  sourceRemovalNoticeSchema,
+  type LogicalDeviceListFilter,
+  type RenameLogicalDeviceRequest,
+  type AssignRoomRequest,
+  type SetFailoverPolicyRequest,
+  type ReorderPrioritiesRequest,
+  rediscoveryJobResponseSchema,
+  type RediscoverRequest,
+  removePhysicalDeviceResponseSchema,
+  type RenamePhysicalDeviceRequest,
+  type RenamePhysicalChannelsRequest,
 } from '../contracts/generated/devices'
-import { deviceEventLogResponseSchema } from '../contracts/generated/devices'
 import {
   type AddPluginRepositoryRequest,
   autoUpdateSubscriptionSchema,
@@ -221,7 +238,6 @@ import {
 } from '../contracts/generated/configFlow'
 import { type CreateHelperRequest, helperSchema, type UpdateHelperRequest } from '../contracts/helperContracts'
 import { typedDeviceSummarySchema, typedDeviceDetailSchema } from '../contracts/typedDeviceContracts'
-import { cameraStreamInfoResponseSchema, type basicTilePreferencesSchema } from '../contracts/generated/devices'
 import {
   canonicalDeviceCommandRequestSchema,
   type CanonicalDeviceCommandRequest,
@@ -241,19 +257,44 @@ import {
   type PinSharedDashboardRequest,
   type HistoricalChartRequest,
   type StatisticsRequest,
+  userPreferencesResponseSchema,
+  updateUserPreferencesRequestSchema,
+  type UpdateUserPreferencesRequest,
+  type WidgetRepository,
+  type AddWidgetRepositoryRequest,
+  type UpdateWidgetRepositoryRequest,
+  type WidgetSummary,
+  type WidgetDetails,
+  type WidgetInstallation,
+  type WidgetUpdateAvailable,
+  type WidgetPreviewSession,
+  type WidgetGalleryPage,
+  type WidgetGalleryDetail,
+  type WidgetGalleryUpdateCheck,
+  type WidgetGalleryInstalled,
+  installedWidgetChoiceSchema,
+  utilityMeterResponseSchema,
+  mainMeterDevicesResponseSchema,
+  availableMeterPropertyResponseSchema,
+  tariffPlanSummaryResponseSchema,
+  tariffPlanResponseSchema,
+  tariffVariableResponseSchema,
+  tariffFormulaResponseSchema,
+  tariffComponentResponseSchema,
+  scheduledCoefficientRuleResponseSchema,
+  validateFormulaResponseSchema,
+  manualFormulaPreviewResponseSchema,
+  historicalSensorPreviewResponseSchema,
+  utilityAggregationResponseSchema,
+  type CreateUtilityMeterRequest,
+  type UpdateUtilityMeterRequest,
+  type UpsertTariffFormulaRequest,
+  type ValidateFormulaRequest,
+  type UpsertScheduledCoefficientRuleRequest,
+  type ManualFormulaPreviewRequest,
+  type HistoricalSensorPreviewRequest,
+  type UtilityAggregationRequest,
 } from '../contracts/generated/dashboards'
-import {
-  logicalDeviceSchema,
-  logicalDevicePagedResultSchema,
-  mergeSuggestionSchema,
-  detachedLogicalDeviceSchema,
-  sourceRemovalNoticeSchema,
-  type LogicalDeviceListFilter,
-  type RenameLogicalDeviceRequest,
-  type AssignRoomRequest,
-  type SetFailoverPolicyRequest,
-  type ReorderPrioritiesRequest,
-} from '../contracts/generated/devices'
 import {
   alertDeliveryResponseSchema,
   alertListResponseSchema,
@@ -280,14 +321,8 @@ import {
   systemReplicaLogsResponseSchema,
 } from '../contracts/generated/ops'
 import { systemStatusResponseSchema } from '../contracts/systemStatusContracts'
-import { rediscoveryJobResponseSchema, type RediscoverRequest } from '../contracts/generated/devices'
 import { deviceModelEventListSchema } from '../contracts/deviceModelEventContracts'
 import { physicalDeviceSummaryResponseSchema, physicalDeviceDetailResponseSchema } from '../contracts/physicalDevices'
-import {
-  removePhysicalDeviceResponseSchema,
-  type RenamePhysicalDeviceRequest,
-  type RenamePhysicalChannelsRequest,
-} from '../contracts/generated/devices'
 import {
   babyMonitorCandidateSchema,
   babyMonitorLiveSessionSchema,
@@ -307,55 +342,12 @@ import {
 } from '../contracts/generated/home'
 import type { BabyMonitorProfileRequest } from '../contracts/babyMonitorContracts'
 import { UNLABELLED_REPORTER } from '../contracts/locationContracts'
-import {
-  userPreferencesResponseSchema,
-  updateUserPreferencesRequestSchema,
-  type UpdateUserPreferencesRequest,
-} from '../contracts/generated/dashboards'
-import type {
-  WidgetRepository,
-  AddWidgetRepositoryRequest,
-  UpdateWidgetRepositoryRequest,
-  WidgetSummary,
-  WidgetDetails,
-  WidgetInstallation,
-  WidgetUpdateAvailable,
-  WidgetPreviewSession,
-  WidgetGalleryPage,
-  WidgetGalleryDetail,
-  WidgetGalleryUpdateCheck,
-  WidgetGalleryInstalled,
-} from '../contracts/generated/dashboards'
-import { installedWidgetChoiceSchema } from '../contracts/generated/dashboards'
 import type {
   CreateTariffPlanRequest,
   UpdateTariffPlanRequest,
   UpsertTariffComponentRequest,
   UpsertTariffVariableRequest,
 } from '../contracts/utilityContracts'
-import {
-  utilityMeterResponseSchema,
-  mainMeterDevicesResponseSchema,
-  availableMeterPropertyResponseSchema,
-  tariffPlanSummaryResponseSchema,
-  tariffPlanResponseSchema,
-  tariffVariableResponseSchema,
-  tariffFormulaResponseSchema,
-  tariffComponentResponseSchema,
-  scheduledCoefficientRuleResponseSchema,
-  validateFormulaResponseSchema,
-  manualFormulaPreviewResponseSchema,
-  historicalSensorPreviewResponseSchema,
-  utilityAggregationResponseSchema,
-  type CreateUtilityMeterRequest,
-  type UpdateUtilityMeterRequest,
-  type UpsertTariffFormulaRequest,
-  type ValidateFormulaRequest,
-  type UpsertScheduledCoefficientRuleRequest,
-  type ManualFormulaPreviewRequest,
-  type HistoricalSensorPreviewRequest,
-  type UtilityAggregationRequest,
-} from '../contracts/generated/dashboards'
 import {
   saveObjectStorageProviderRequestSchema,
   type SaveObjectStorageProviderRequest,
@@ -413,6 +405,14 @@ import {
 } from '../contracts/generated/workloads'
 import { api as axiosInstance, apiRequest, apiRequestWithHeader } from './http'
 import { submitWhileFlowUnavailable } from './flowSubmitRetry'
+
+function withQuery(path: string, query: string | null | undefined): string {
+  return query ? `${path}?${query}` : path
+}
+
+function withSegment(path: string, segment: string | null | undefined): string {
+  return segment ? `${path}/${segment}` : path
+}
 
 const LOCATION_HISTORY_LIMIT = 500
 
@@ -564,7 +564,7 @@ export const apiClient = {
       a.download = `blocked-egress_${new Date().toISOString().replace(/[:.]/g, '')}.csv`
       document.body.appendChild(a)
       a.click()
-      document.body.removeChild(a)
+      a.remove()
       setTimeout(() => URL.revokeObjectURL(objectUrl), 100)
     },
   },
@@ -1035,7 +1035,7 @@ export const apiClient = {
       return apiRequest(
         {
           method: 'GET',
-          url: `/api/devices/${encodeURIComponent(deviceId)}/history${searchParams.size > 0 ? `?${searchParams.toString()}` : ''}`,
+          url: withQuery(`/api/devices/${encodeURIComponent(deviceId)}/history`, searchParams.toString()),
         },
         deviceHistoryResponseSchema,
         signal,
@@ -1421,7 +1421,7 @@ export const apiClient = {
       a.download = `audit-log_${new Date().toISOString().replace(/[:.]/g, '')}.csv`
       document.body.appendChild(a)
       a.click()
-      document.body.removeChild(a)
+      a.remove()
       setTimeout(() => URL.revokeObjectURL(objectUrl), 100)
     },
     deleteUser: (userId: string) =>
@@ -2081,7 +2081,7 @@ export const apiClient = {
         apiRequest(
           {
             method: 'GET',
-            url: `/api/automations/webhooks/${webhookId}/invocations${limit ? `?limit=${limit}` : ''}`,
+            url: withQuery(`/api/automations/webhooks/${webhookId}/invocations`, limit ? `limit=${limit}` : ''),
           },
           z.array(webhookInvocationResponseSchema),
           signal,
@@ -3062,7 +3062,7 @@ export const apiClient = {
         apiRequest(
           {
             method: 'PUT',
-            url: `/api/utility/tariffs/${planId}/variables${variableId ? `/${variableId}` : ''}`,
+            url: withSegment(`/api/utility/tariffs/${planId}/variables`, variableId),
             data: payload,
           },
           tariffVariableResponseSchema,
@@ -3088,7 +3088,7 @@ export const apiClient = {
         apiRequest(
           {
             method: componentId ? 'PUT' : 'POST',
-            url: `/api/utility/tariffs/${planId}/components${componentId ? `/${componentId}` : ''}`,
+            url: withSegment(`/api/utility/tariffs/${planId}/components`, componentId),
             data: payload,
           },
           tariffComponentResponseSchema,
@@ -3105,7 +3105,7 @@ export const apiClient = {
         apiRequest(
           {
             method: ruleId ? 'PUT' : 'POST',
-            url: `/api/utility/tariffs/${planId}/variables/${variableId}/rules${ruleId ? `/${ruleId}` : ''}`,
+            url: withSegment(`/api/utility/tariffs/${planId}/variables/${variableId}/rules`, ruleId),
             data: payload,
           },
           scheduledCoefficientRuleResponseSchema,
@@ -3241,7 +3241,7 @@ export const apiClient = {
       if (params?.search) qs.set('search', params.search)
       const query = qs.toString()
       return apiRequest(
-        { method: 'GET', url: `/api/blueprints${query ? `?${query}` : ''}` },
+        { method: 'GET', url: withQuery('/api/blueprints', query) },
         z.array(blueprintSummarySchema),
         signal,
       )
@@ -3318,7 +3318,7 @@ export const apiClient = {
       if (params.pageSize != null) q.set('pageSize', String(params.pageSize))
       const qs = q.toString()
       return apiRequest(
-        { method: 'GET', url: `/api/blueprints/marketplace${qs ? `?${qs}` : ''}` },
+        { method: 'GET', url: withQuery('/api/blueprints/marketplace', qs) },
         blueprintMarketplaceListSchema,
         signal,
       )
@@ -3399,7 +3399,7 @@ export const apiClient = {
       if (params?.search) qs.set('search', params.search)
       const query = qs.toString()
       return apiRequest(
-        { method: 'GET', url: `/api/widgets/catalog${query ? `?${query}` : ''}` },
+        { method: 'GET', url: withQuery('/api/widgets/catalog', query) },
         z.array(z.unknown()).transform((arr) => arr as WidgetSummary[]),
         signal,
       )
@@ -3445,7 +3445,7 @@ export const apiClient = {
       if (params?.pageSize) qs.set('pageSize', String(params.pageSize))
       const query = qs.toString()
       return apiRequest(
-        { method: 'GET', url: `/api/widgets/gallery${query ? `?${query}` : ''}` },
+        { method: 'GET', url: withQuery('/api/widgets/gallery', query) },
         z.unknown().transform((v) => v as WidgetGalleryPage),
         signal,
       )
@@ -3605,7 +3605,7 @@ export const apiClient = {
       apiRequest(
         {
           method: 'GET',
-          url: `/api/workloads/node-inventory${node ? `?node=${encodeURIComponent(node)}` : ''}`,
+          url: withQuery('/api/workloads/node-inventory', node ? `node=${encodeURIComponent(node)}` : ''),
         },
         workloadNodeInventoryResponseSchema,
         signal,
@@ -3715,7 +3715,7 @@ export const apiClient = {
       apiRequest(
         {
           method: 'GET',
-          url: `/api/workloads${moduleInstanceId ? `?pluginInstanceId=${encodeURIComponent(moduleInstanceId)}` : ''}`,
+          url: withQuery('/api/workloads', moduleInstanceId ? `pluginInstanceId=${encodeURIComponent(moduleInstanceId)}` : ''),
         },
         workloadInstanceListResponseSchema,
         signal,
@@ -3742,7 +3742,7 @@ export const apiClient = {
       if (options?.previous !== undefined) search.set('previous', String(options.previous))
       const qs = search.toString()
       return apiRequest(
-        { method: 'GET', url: `/api/workloads/${id}/logs${qs ? `?${qs}` : ''}` },
+        { method: 'GET', url: withQuery(`/api/workloads/${id}/logs`, qs) },
         workloadLogsResponseSchema,
         signal,
       )
@@ -3948,7 +3948,7 @@ export const apiClient = {
       if (params.pageSize) search.set('pageSize', params.pageSize.toString())
       const qs = search.toString()
       return apiRequest(
-        { method: 'GET', url: `/api/plugins/marketplace/search${qs ? `?${qs}` : ''}` },
+        { method: 'GET', url: withQuery('/api/plugins/marketplace/search', qs) },
         pluginMarketplaceSearchResponseSchema,
         signal,
       )
@@ -4005,7 +4005,7 @@ export const apiClient = {
       apiRequest(
         {
           method: 'GET',
-          url: `/api/expressions/context-schema${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`,
+          url: withQuery('/api/expressions/context-schema', scope ? `scope=${encodeURIComponent(scope)}` : ''),
         },
         expressionContextSchemaResponseSchema,
         signal,
@@ -4020,7 +4020,7 @@ export const apiClient = {
       return apiRequest(
         {
           method: 'GET',
-          url: `/api/discovery/candidates${query ? `?${query}` : ''}`,
+          url: withQuery('/api/discovery/candidates', query),
         },
         z.array(discoveryCandidateResponseSchema),
         signal,

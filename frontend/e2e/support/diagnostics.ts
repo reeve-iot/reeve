@@ -30,7 +30,8 @@ export async function fetchServerLogs(
     params.set('maxLines', String(opts.maxLines))
   }
   const query = params.toString()
-  const path = `/api/admin/diagnostics/logs${query.length > 0 ? `?${query}` : ''}`
+  const querySuffix = query.length > 0 ? `?${query}` : ''
+  const path = `/api/admin/diagnostics/logs${querySuffix}`
 
   const response = await api.get(path)
   await expect(response, `fetch server logs from ${path}`).toBeOK()
@@ -43,7 +44,7 @@ export function grepServerLogs(dump: ServerLogDump, needle: string): ServerLogEn
       return true
     }
     for (const value of Object.values(entry.properties)) {
-      if (value !== null && value.includes(needle)) {
+      if (value?.includes(needle)) {
         return true
       }
     }

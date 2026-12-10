@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { newApiContext, newVirtualDevicesContext } from '../support/api'
 import { ensureVirtualDevicesPlugin } from '../support/virtual-devices'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 test.describe('Admin · Plugin Diagnostics', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run plugin diagnostics e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run plugin diagnostics e2e tests.')
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)

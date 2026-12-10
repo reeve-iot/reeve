@@ -28,7 +28,7 @@ export function formatJson(value: unknown) {
     }
   }
 
-  return String(value)
+  return String(value as number | boolean | bigint)
 }
 
 export function isFreshnessStale(freshness: string) {

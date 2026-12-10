@@ -1,11 +1,12 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { createAutomation, createWorkflow, json, newApiContext, portList, waitFor } from './support/api'
 import { loginThroughUi, switchToAdvancedView } from './support/ui'
 import { resetDatabase } from './support/seed'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Geofences', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run geofence E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run geofence E2E tests.')
 
   test('Create geofence on map page', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)

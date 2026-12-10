@@ -1,4 +1,4 @@
-import './env.ts'
+import { API, SIMULATOR } from './env.ts'
 import { request, type APIRequestContext } from '@playwright/test'
 import { createScene, createUser, json, login, newApiContext, waitFor } from '../../support/api'
 import { ADMIN_PASSWORD, ADMIN_USERNAME } from '../../support/env'
@@ -6,7 +6,6 @@ import { resetDatabase } from '../../support/seed'
 import { resyncVirtualDevices } from '../../support/virtual-devices'
 import { createAutomationFixture } from './content'
 import { DEVICES, HISTORY_HOURS, NOW, ROOMS, SCENE_STEP, type SimDevice } from './household'
-import { API, SIMULATOR } from './env.ts'
 import { PASSWORD, USERS, seedId, type SeedStamp } from './world.ts'
 
 const hour = 3_600_000
@@ -169,7 +168,8 @@ export async function prepareStack(): Promise<void> {
   }
   const known = await waitFor('every demo device to be discovered', async () => {
     const found = await sourceRows(api)
-    return DEVICES.every((d) => found.some((f) => f.externalId === d.id)) ? found : null
+    const foundIds = new Set(found.map((f) => f.externalId))
+    return DEVICES.every((d) => foundIds.has(d.id)) ? found : null
   }, 120_000, 1_000)
   const sources = new Map(known.map((d) => [d.externalId, d.deviceSourceId]))
   for (const device of DEVICES) await heard(api, sources, device, start)

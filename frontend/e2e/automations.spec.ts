@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import {
   createAutomation,
   createWorkflow,
@@ -13,9 +13,10 @@ import { expectVirtualDeviceState, driveFeedTriggerUntil } from './support/funct
 import { loginThroughUi } from './support/ui'
 import { resetDatabase } from './support/seed'
 import { buildAndPublishSetPropertyWorkflow } from './support/workflow-build'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Automations & Workflows', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run automation E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run automation E2E tests.')
 
   test('Simple automation: trigger on device state, execute workflow', async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(120_000)
