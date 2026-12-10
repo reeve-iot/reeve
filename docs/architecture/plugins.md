@@ -3592,9 +3592,9 @@ a trace or a metric tag, and the class that carries a generated token does not p
 The default pool has no row. When `Launch` is `None` the gateway does not read the table for `default`: it compares the
 hash of the presented token with the hash of `Plugins:Pools:Default:Token` in constant time (`PoolTokens.Same`) and
 refuses a mismatch with the same 401 and a Warning that names the pool `default`. That token is the operator's to
-change, by changing the secret and restarting the backend and the pool; there is no rotation for it. It admits only the
-route `default`: the configured token dialled at the route of a pool with a row is refused as a token that matches no
-pool.
+change, by changing the secret ([the default pool process](../operations/configuration.md#the-default-pool-process) says
+what a change needs); there is no rotation for it. It admits only the route `default`: the configured token dialled at
+the route of a pool with a row is refused as a token that matches no pool.
 
 A rotation replaces the hash and a deletion removes the row; each commits and then closes the pool's session
 (`IExternalPoolSessions.CloseAsync`). The commit comes first: the gateway takes the close stamp before it reads the
@@ -3763,6 +3763,9 @@ list needs the permission only. The codes and texts of a refused request live in
 | `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 200, the new `token` (`PluginPoolTokenResponse`) | replaces the hash and writes `plugin.pool.token-rotated` in one save, then closes the pool's session | `pool_unknown` |
 | `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204 | removes the row and writes `plugin.pool.deleted` in one save, then closes the pool's session | `pool_unknown`, `pool_has_types` (the type ids sorted, ten named and the count of the rest) |
 | `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers `default` first and then the rows by id, with the presence of each pool from `IPoolPresence` and the types it holds | none |
+
+The default pool has no row, so whatever `Launch` is, rotating or deleting `default` answers `pool_unknown` and creating
+a pool with that id answers `pool_reserved`.
 
 The assignment of a type, `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, has no body and no contract record and is
 described under [moving a type](#moving-a-type). The records are in `Reeve.Api.Contracts`. A refused request is answered

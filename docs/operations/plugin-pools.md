@@ -6,9 +6,8 @@ elsewhere. An extra pool is a pool you run as a container of your own, which con
 gives a plugin type a process and a container limit of its own, and on another machine hardware of its own. How the
 session works inside is in [a pool that connects from
 outside](../architecture/plugins.md#a-pool-that-connects-from-outside). With `Plugins:Pools:Default:Launch` at `None`
-the backend starts no pool and the default pool is one you run as well: it follows this page wherever the page speaks of
-a pool that connects, has no row, and takes its token from the backend's configuration
-([configuration](configuration.md#the-default-pool-process)).
+the backend starts no pool and the default pool is a pool that connects as well, which has no row and takes its token
+from the backend's configuration ([configuration](configuration.md#the-default-pool-process)).
 
 An extra pool is meant to run on the network of the site the backend manages, which is at most one complex of
 buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.
@@ -47,12 +46,12 @@ creating a pool and moving a type need the capability `PluginInstall`; rotating 
 ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). It lists the default pool and
 every extra pool with whether it is connected, since when, and the plugin types it holds with their instances.
 
-The default pool has no row, so its card has no New token and no Delete. With `Plugins:Pools:Default:Launch` at
-`Child` the card says the backend runs the pool. With `None` the card words the pool's connection as it does for every
-pool that connects and says its token comes from the backend's configuration: that token is
-`Plugins:Pools:Default:Token` ([configuration](configuration.md#the-default-pool-process)), and rotating it means
-changing the secret and restarting the backend and the pool. A request to rotate or delete `default`, or to create a
-pool with that id, is refused either way.
+The default pool has no row, so its card has no New token and no Delete, and a request to rotate or delete it or to
+create a pool with its id is refused ([what a pool request
+answers](../architecture/plugins.md#what-a-pool-request-answers)). With `Plugins:Pools:Default:Launch` at `Child` the
+card says the backend runs the pool. With `None` the card does not say so and says instead that the pool's token is
+`Plugins:Pools:Default:Token`; changing it is described under [the default pool
+process](configuration.md#the-default-pool-process).
 
 1. Choose Add pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
    letter or digit (`default` is reserved) and the name is 1 to 100 characters. The id is what the pool presents when

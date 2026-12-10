@@ -12,7 +12,7 @@ and [secrets and audit](secrets-and-audit.md).
 
 A native plugin is a .NET assembly that runs in the pool process of its type: the default pool, which the backend
 launches as a child in its container unless `Plugins:Pools:Default:Launch` is `None`, or a pool the operator runs in a
-container of its own (the default pool with `None`, any other pool when the type is assigned to it). A pool the backend
+container of its own, a [pool that connects](../plugins.md#a-pool-that-connects-from-outside). A pool the backend
 launches shares the backend's operating-system user, files and network. The backend does not launch a pool that connects
 from outside, so it decides none of its user, files or network: they are those its operator gives its container, and the
 image's default user is `app`. An operator who places such a pool in the backend's pod or network namespace gives it the
@@ -86,7 +86,7 @@ try to intercept such calls in the application. Mitigation: a Kubernetes network
 
 A plugin sends its vended HTTP client's requests through the backend's SOCKS5 proxy, where the grant and the address
 rule apply: in a pool the backend launches (the [default pool process](../plugins.md#the-default-pool-process)) through
-the loopback listener, and in a pool that connects from outside, the default pool with `None` included, through the
+the loopback listener, and in a [pool that connects](../plugins.md#a-pool-that-connects-from-outside) through the
 network listener, which exists when `Plugins:Pools:EgressProxy` is set. Its own sockets do not pass the proxy. A pool
 the backend launches is a child of the backend with the backend's network, so a raw socket or a client the plugin builds
 itself reaches any address the container reaches, and the backend sees nothing of it. A pool that connects from outside

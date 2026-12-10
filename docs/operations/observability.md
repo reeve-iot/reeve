@@ -82,12 +82,11 @@ replica whose launched pool does not start stays ready; its signals are the `Fau
 `Coordination:Clustered` unset, or a clustered host whose roster read fails, the system status line of each pooled
 instance with the cause `Pool`, linking to the Pools tab), the Error entry `Pool default replica … ended` (or `Pool
 default could not be run.` when the launch itself throws, with no `ended` entry after it) and `PluginPoolRestarting`.
-For a [pool that connects](plugin-pools.md) (an extra pool, or the default pool with `Plugins:Pools:Default:Launch` at
-`None`) that is not connected, the signals are the same instances, the alert `plugin.pool_not_connected` while an
-instance waits for it (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means) has
-passed) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus rules
-do not see a pool that never connected, since it has no lost session and no error count; the alert
-`plugin.pool_not_connected` and the health cause `Pool` do.
+For a [pool that connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is not connected, the
+signals are the same instances, the alert `plugin.pool_not_connected` while an instance waits for it (after a backend
+start, once [the first-dial window](plugin-pools.md#what-not-connected-means) has passed) and the Warning "Pool … is not
+connected: its session ended" of the backend's log. The shipped Prometheus rules do not see a pool that never connected,
+since it has no lost session and no error count; the alert `plugin.pool_not_connected` and the health cause `Pool` do.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older
@@ -342,7 +341,7 @@ advises.
 | Login attempts | Result | Authentication health |
 | Analytics routing | Source (`raw` or `hourly`) | Which store analytics queries land on; a ratio near zero or one means the routing threshold is mistuned for the workload |
 | Database activity and query timing | — | Connection pressure and slow queries |
-| Pool restarts | `pool_id` | A pool process the backend launches, launched again after it ended or failed to start, and a session of a pool that connects (an extra pool, or the default pool with `Plugins:Pools:Default:Launch` at `None`) that ended without the backend's request. The backend counts each relaunch it schedules and each such lost session, so a rate that stays above zero for a pool that nobody stopped is a crash loop or a pool that cannot hold its session; the Error entry `Pool default replica … ended`, or `Pool default could not be run.` when the launch throws, names the cause for a pool the backend launches, and the pool's own log and the Warning "Pool … is not connected: its session ended" for a pool that connects |
+| Pool restarts | `pool_id` | A pool process the backend launches, launched again after it ended or failed to start, and a session of a [pool that connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that ended without the backend's request. The backend counts each relaunch it schedules and each such lost session, so a rate that stays above zero for a pool that nobody stopped is a crash loop or a pool that cannot hold its session; the Error entry `Pool default replica … ended`, or `Pool default could not be run.` when the launch throws, names the cause for a pool the backend launches, and the pool's own log and the Warning "Pool … is not connected: its session ended" for a pool that connects |
 | Observation replication | Workload id, plus kind, reason, outcome, side or path | Traffic replicated per workload, stream bytes against their share, gaps by reason, how far replicas trail the owner, handovers by outcome, paused writers and the budget report |
 
 To compare the query plan and timing of a changed statement against the current one on a scaled copy of production

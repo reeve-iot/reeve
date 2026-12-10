@@ -173,7 +173,7 @@ Each replica runs one proxy, started with the host, with up to two listeners. Th
 listens on `127.0.0.1` on a port the system chooses and serves a pool the backend launches, whose process shares the
 backend's loopback; with `Plugins:Pools:Default:Launch` at `None` it starts and serves no pool. The network listener
 exists only when the section `Plugins:Pools:EgressProxy` is set and the host is not in safe mode. It listens on the
-configured address and port and serves the pools that connect from outside, the default pool with `None` included. Both
+configured address and port and serves the [pools that connect](../plugins.md#a-pool-that-connects-from-outside). Both
 speak SOCKS5 `CONNECT` only and have the same limits, but each has its own pending-handshake places and its own
 connections. Each offers username and password authentication only and never selects "no authentication", even when a
 client offers nothing else. Another command is answered `CommandNotSupported`.
