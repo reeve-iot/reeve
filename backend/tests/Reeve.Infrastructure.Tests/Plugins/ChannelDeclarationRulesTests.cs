@@ -5,10 +5,10 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
 
-public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTests
+public sealed class ChannelDeclarationRulesTests
 {
     [Fact]
-    public void HasInvalidChannelDeclaration_rejects_channel_capability_with_no_declarations()
+    public void HasInvalidDeclaration_rejects_channel_capability_with_no_declarations()
     {
         var descriptor = new CapabilityAvailabilityDescriptor(
             DeviceType: DeviceType.Switch,
@@ -23,7 +23,7 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
             ]
         );
 
-        var isInvalid = InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(
+        var isInvalid = ChannelDeclarationRules.HasInvalidDeclaration(
             descriptor, out var capabilityKey, out var reason);
 
         isInvalid.Should().BeTrue("channel capability with no declarations must be rejected");
@@ -32,7 +32,7 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
     }
 
     [Fact]
-    public void HasInvalidChannelDeclaration_accepts_channel_labels_as_declarations()
+    public void HasInvalidDeclaration_accepts_channel_labels_as_declarations()
     {
         var descriptor = new CapabilityAvailabilityDescriptor(
             DeviceType: DeviceType.Switch,
@@ -47,14 +47,14 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
             ]
         );
 
-        var isInvalid = InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(
+        var isInvalid = ChannelDeclarationRules.HasInvalidDeclaration(
             descriptor, out _, out _);
 
         isInvalid.Should().BeFalse("channel labels declare channel membership");
     }
 
     [Fact]
-    public void HasInvalidChannelDeclaration_accepts_channel_capability_with_channel_declarations()
+    public void HasInvalidDeclaration_accepts_channel_capability_with_channel_declarations()
     {
         var descriptor = new CapabilityAvailabilityDescriptor(
             DeviceType: DeviceType.Switch,
@@ -72,14 +72,14 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
             ]
         );
 
-        var isInvalid = InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(
+        var isInvalid = ChannelDeclarationRules.HasInvalidDeclaration(
             descriptor, out _, out _);
 
         isInvalid.Should().BeFalse("channel capability with Channels must be accepted");
     }
 
     [Fact]
-    public void HasInvalidChannelDeclaration_rejects_empty_channel_declarations_array()
+    public void HasInvalidDeclaration_rejects_empty_channel_declarations_array()
     {
         var descriptor = new CapabilityAvailabilityDescriptor(
             DeviceType: DeviceType.Switch,
@@ -97,7 +97,7 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
             ]
         );
 
-        var isInvalid = InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(
+        var isInvalid = ChannelDeclarationRules.HasInvalidDeclaration(
             descriptor, out var capabilityKey, out var reason);
 
         isInvalid.Should().BeTrue("empty Channels array must be rejected");
@@ -106,19 +106,19 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
     }
 
     [Fact]
-    public void HasInvalidChannelDeclaration_rejects_duplicate_keys_and_numbers_across_capabilities()
+    public void HasInvalidDeclaration_rejects_duplicate_keys_and_numbers_across_capabilities()
     {
         var duplicateKey = new CapabilityAvailabilityDescriptor(DeviceType.Switch,
         [new("same", CapabilityKind.Toggle, true, "A"), new("same", CapabilityKind.Toggle, true, "B")]);
         var duplicateNumber = new CapabilityAvailabilityDescriptor(DeviceType.Switch,
         [Channel("a", 0, "id-a"), Channel("b", 0, "id-b")]);
 
-        InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(duplicateKey, out _, out _).Should().BeTrue();
-        InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(duplicateNumber, out _, out _).Should().BeTrue();
+        ChannelDeclarationRules.HasInvalidDeclaration(duplicateKey, out _, out _).Should().BeTrue();
+        ChannelDeclarationRules.HasInvalidDeclaration(duplicateNumber, out _, out _).Should().BeTrue();
     }
 
     [Fact]
-    public void HasInvalidChannelDeclaration_rejects_a_channel_identity_used_twice_within_one_capability()
+    public void HasInvalidDeclaration_rejects_a_channel_identity_used_twice_within_one_capability()
     {
         var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Switch,
         [
@@ -126,17 +126,17 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
             { Channels = [new ChannelDeclaration(0, "same-id", "One"), new ChannelDeclaration(1, "same-id", "Two")] },
         ]);
 
-        InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(descriptor, out var capabilityKey, out _).Should().BeTrue();
+        ChannelDeclarationRules.HasInvalidDeclaration(descriptor, out var capabilityKey, out _).Should().BeTrue();
         capabilityKey.Should().Be("a");
     }
 
     [Fact]
-    public void HasInvalidChannelDeclaration_accepts_one_channel_identity_in_two_capabilities_of_a_device()
+    public void HasInvalidDeclaration_accepts_one_channel_identity_in_two_capabilities_of_a_device()
     {
         var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Switch,
         [Channel("a", 0, "shared-id"), Channel("b", 1, "shared-id")]);
 
-        InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(descriptor, out _, out _).Should().BeFalse();
+        ChannelDeclarationRules.HasInvalidDeclaration(descriptor, out _, out _).Should().BeFalse();
     }
 
     public static TheoryData<string, CapabilityAvailabilityDescriptor, string, string> RefusedDeclarations => new()
@@ -183,10 +183,10 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
 
     [Theory]
     [MemberData(nameof(RefusedDeclarations))]
-    public void HasInvalidChannelDeclaration_names_the_capability_and_the_reason_it_refuses(
+    public void HasInvalidDeclaration_names_the_capability_and_the_reason_it_refuses(
         string scenario, CapabilityAvailabilityDescriptor descriptor, string expectedKey, string expectedReason)
     {
-        var isInvalid = InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(descriptor, out var capabilityKey, out var reason);
+        var isInvalid = ChannelDeclarationRules.HasInvalidDeclaration(descriptor, out var capabilityKey, out var reason);
 
         isInvalid.Should().BeTrue(scenario);
         capabilityKey.Should().Be(expectedKey, scenario);
@@ -194,7 +194,7 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
     }
 
     [Fact]
-    public void HasInvalidChannelDeclaration_accepts_labels_and_declarations_on_distinct_numbers_and_ignores_other_kinds()
+    public void HasInvalidDeclaration_accepts_labels_and_declarations_on_distinct_numbers_and_ignores_other_kinds()
     {
         var descriptor = new CapabilityAvailabilityDescriptor(DeviceType.Switch,
         [
@@ -203,7 +203,7 @@ public sealed class InfrastructureDeviceEventSinkChannelDeclarationValidationTes
             new("b", CapabilityKind.Channel, true, "b", ChannelLabels: [new ChannelLabel(1, "One"), new ChannelLabel(2, "Two")]),
         ]);
 
-        InfrastructureDeviceEventSink.HasInvalidChannelDeclaration(descriptor, out var capabilityKey, out var reason).Should().BeFalse();
+        ChannelDeclarationRules.HasInvalidDeclaration(descriptor, out var capabilityKey, out var reason).Should().BeFalse();
         capabilityKey.Should().BeEmpty();
         reason.Should().BeEmpty();
     }

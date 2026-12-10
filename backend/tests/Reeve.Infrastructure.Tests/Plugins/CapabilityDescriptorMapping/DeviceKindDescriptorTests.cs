@@ -136,7 +136,7 @@ public sealed class DeviceKindDescriptorTests
     [MemberData(nameof(EveryDeviceKind))]
     public void A_device_reporting_every_feature_declares_each_one_with_its_kind_and_controllability(string kind, bool controllable)
     {
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(FullyFeatured(kind, controllable));
+        var descriptor = DiscoveredDeviceDescriptors.Build(FullyFeatured(kind, controllable));
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(Minimal[kind].Type);
@@ -148,7 +148,7 @@ public sealed class DeviceKindDescriptorTests
     [MemberData(nameof(EveryDeviceKind))]
     public void A_device_reporting_only_its_required_features_declares_nothing_else(string kind, bool controllable)
     {
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(Bare(kind, controllable));
+        var descriptor = DiscoveredDeviceDescriptors.Build(Bare(kind, controllable));
 
         descriptor.Should().NotBeNull();
         descriptor!.DeviceType.Should().Be(Minimal[kind].Type);
@@ -162,9 +162,9 @@ public sealed class DeviceKindDescriptorTests
             State: new DiscoveredEnumFeature("state", "State", true, ["closing", "vendor-only"]));
         var unmatched = new DiscoveredValveDevice("v", "Valve", null, Toggle(true), State: Enum(true));
 
-        var narrowedTokens = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(narrowed)!
+        var narrowedTokens = DiscoveredDeviceDescriptors.Build(narrowed)!
             .Capabilities.Single(c => c.Key == "valve.state").AllowedTokens;
-        var fullTokens = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(unmatched)!
+        var fullTokens = DiscoveredDeviceDescriptors.Build(unmatched)!
             .Capabilities.Single(c => c.Key == "valve.state").AllowedTokens;
 
         narrowedTokens.Should().Equal("closing");

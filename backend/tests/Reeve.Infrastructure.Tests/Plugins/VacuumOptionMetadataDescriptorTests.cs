@@ -23,7 +23,7 @@ public sealed class VacuumOptionMetadataDescriptorTests
     [Fact]
     public void All_three_option_lists_ride_through()
     {
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(
+        var descriptor = DiscoveredDeviceDescriptors.Build(
             Vacuum(new("Vacuum", "1", ["vacuum"]), new("Mop", "7", ["mop"])))!;
 
         descriptor.Capabilities.Single(c => c.Key == "vacuum.selectedAreas").Options.Should().BeEquivalentTo(RoomOptions);
@@ -36,7 +36,7 @@ public sealed class VacuumOptionMetadataDescriptorTests
     {
         var drops = new List<string>();
 
-        InfrastructureDeviceEventSink.BuildCapabilityDescriptor(Vacuum(new CapabilityOption("Vacuum", "1", ["turbo"])), drops);
+        DiscoveredDeviceDescriptors.Build(Vacuum(new CapabilityOption("Vacuum", "1", ["turbo"])), drops);
 
         drops.Should().ContainSingle().Which.Should().StartWith("vacuum.fanSpeed:");
     }
@@ -50,7 +50,7 @@ public sealed class VacuumOptionMetadataDescriptorTests
             Effect = new DiscoveredEnumFeature("effect", "Effect", true, new[] { "blink" }) { Options = [new("blink", "1")] },
         };
 
-        var descriptor = InfrastructureDeviceEventSink.BuildCapabilityDescriptor(light)!;
+        var descriptor = DiscoveredDeviceDescriptors.Build(light)!;
 
         descriptor.Capabilities.Single(c => c.Key == "light.effect").Options.Should().BeNull();
     }
