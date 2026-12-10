@@ -225,7 +225,7 @@ public sealed class ExternalPoolSessionsTests
         await using var rig = new Rig();
         var dial = await rig.ConnectAsync("garage");
         var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
-        var lost = rig.WhenCancelled(replica.Lost);
+        var lost = Rig.WhenCancelled(replica.Lost);
         rig.Sessions.IsInGrace("garage").Should().BeFalse("the session is live");
         rig.Sessions.IsInGrace("other").Should().BeFalse("no session of that pool exists");
 
