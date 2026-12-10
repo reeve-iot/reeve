@@ -63,20 +63,26 @@ public abstract class PooledScopeEndToEndTests(PoolTransport transport) : Pooled
         }
         finally
         {
-            await container.DisposeAsync();
-            foreach (var probe in probes)
+            try
             {
-                probe.Dispose();
+                await container.DisposeAsync();
             }
-
-            foreach (var file in files)
+            finally
             {
-                File.Delete(file);
-            }
+                foreach (var probe in probes)
+                {
+                    probe.Dispose();
+                }
 
-            foreach (var directory in stagedDirectories)
-            {
-                Directory.Delete(directory, recursive: true);
+                foreach (var file in files)
+                {
+                    File.Delete(file);
+                }
+
+                foreach (var directory in stagedDirectories)
+                {
+                    Directory.Delete(directory, recursive: true);
+                }
             }
         }
     }
@@ -314,7 +320,7 @@ public sealed class PooledScopeEndToEndTestsOverPipes() : PooledScopeEndToEndTes
 public sealed class PooledScopeEndToEndTestsOverWebSocket() : PooledScopeEndToEndTests(PoolTransport.WebSocket)
 {
     [Fact]
-    public async Task A_scope_and_an_instance_are_served_by_the_connecting_process()
+    public async Task A_scope_opened_and_an_instance_started_through_the_manager_run_in_the_connecting_process()
     {
         var replica = await container.ReplicaAsync();
         var probe = NewProbe();

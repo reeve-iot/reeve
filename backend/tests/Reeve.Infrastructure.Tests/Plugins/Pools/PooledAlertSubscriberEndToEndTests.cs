@@ -188,6 +188,9 @@ public sealed class PooledAlertSubscriberEndToEndTestsOverWebSocket() : PooledAl
 
         await rig.Live!.Bus.PublishAsync(PooledAlertRig.Alert("process"));
 
-        await rig.Audit.WaitForAsync($"subscriber.process-{rig.Container.ConnectedProcess!.ProcessId}");
+        await rig.Audit.WaitForAsync(action => action.StartsWith("subscriber.process-", StringComparison.Ordinal));
+
+        rig.Audit.Actions.Where(action => action.StartsWith("subscriber.process-", StringComparison.Ordinal)).Should()
+            .ContainSingle().Which.Should().Be($"subscriber.process-{rig.Container.ConnectedProcess!.ProcessId}");
     }
 }

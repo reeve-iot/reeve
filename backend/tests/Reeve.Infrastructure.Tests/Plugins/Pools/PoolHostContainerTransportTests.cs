@@ -115,14 +115,17 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
         var flow = PooledBlockEngineRig.Flow()
             .Block("echo", "pool-fixture.echo", new Dictionary<string, object?> { ["Text"] = "hello" }, new { Mode = "Plain" })
-            .Capture("echoed", "echo", new Take("Echoed", "Echoed"));
+            .Capture("echoed", "echo", new Take("Echoed", "Echoed"))
+            .Block("count", "pool-fixture.counting")
+            .Capture("counted", "count", new Take("Process", "Process"));
 
         await rig.RunAsync(flow);
 
         rig.Capture.Of("echoed")["Echoed"].Should().Be("hello");
+        rig.Capture.Of("counted")["Process"].Should().Be((long)rig.Container.ConnectedProcess!.ProcessId);
         var replica = await rig.Container.ReplicaAsync();
         replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
-        replica.ProcessId.Should().Be(rig.Container.ConnectedProcess!.ProcessId);
+        replica.ProcessId.Should().Be(rig.Container.ConnectedProcess.ProcessId);
     }
 
     [Fact]

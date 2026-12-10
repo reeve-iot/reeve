@@ -37,8 +37,8 @@ public abstract class PooledEgressEndToEndTests(PoolTransport transport) : Poole
     private const string SourceId = "fixture-1";
     private protected static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private protected readonly PoolHostFakes host = PoolHostFakes.Create();
-    private protected readonly RecordingBlockedEgress blocked = new();
+    private readonly PoolHostFakes host = PoolHostFakes.Create();
+    private readonly RecordingBlockedEgress blocked = new();
     private readonly List<ProbeFile> probes = [];
     private protected LoopbackTarget target = null!;
     private protected PoolHostContainer container = null!;
@@ -291,8 +291,9 @@ public sealed class PooledEgressEndToEndTestsOverWebSocket() : PooledEgressEndTo
         var replica = await StartInstanceAsync(probe);
         await FetchAsync();
 
-        await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}");
+        probe.Lines().Should().Contain($"started {container.ConnectedProcess!.ProcessId}");
         replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.ProcessId.Should().Be(container.ConnectedProcess.ProcessId);
         probe.Lines().Should().Contain("fetch 200");
         container.Creates.Created.Count.Should().Be(1);
         var egress = container.Creates.Created[0].Grant.Egress!;

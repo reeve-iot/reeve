@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -296,13 +297,38 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await ReleaseAsync();
-        if (Options.Transport == PoolTransport.WebSocket && Creates.TargetsCalledOn(PoolIds.Default).Where(target => target != ScopeTargets.Release).ToList() is { Count: > 0 } served)
+        Exception? release = null;
+        try
         {
-            throw new InvalidOperationException(
-                $"The child pool '{PoolIds.Default}' served calls in a run over the WebSocket, where only pool '{ConnectingPoolId}' may serve plugin work: {string.Join(", ", served.Distinct())}.");
+            await ReleaseAsync();
+        }
+        catch (Exception exception)
+        {
+            release = exception;
+        }
+
+        var refusal = ChildServedRefusal();
+        if (release is not null && refusal is not null)
+        {
+            throw new AggregateException(release, refusal);
+        }
+
+        if (release is not null)
+        {
+            ExceptionDispatchInfo.Capture(release).Throw();
+        }
+
+        if (refusal is not null)
+        {
+            throw refusal;
         }
     }
+
+    private InvalidOperationException? ChildServedRefusal() =>
+        Options.Transport == PoolTransport.WebSocket && Creates.TargetsCalledOn(PoolIds.Default).Where(target => target != ScopeTargets.Release).ToList() is { Count: > 0 } served
+            ? new InvalidOperationException(
+                $"The child pool '{PoolIds.Default}' served calls in a run over the WebSocket, where only pool '{ConnectingPoolId}' may serve plugin work: {string.Join(", ", served.Distinct())}.")
+            : null;
 
     private async Task ReleaseAsync()
     {

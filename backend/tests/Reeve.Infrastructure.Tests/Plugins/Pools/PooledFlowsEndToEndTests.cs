@@ -97,10 +97,16 @@ public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : Pooled
         }
         finally
         {
-            await container.DisposeAsync();
-            foreach (var probe in probes)
+            try
             {
-                probe.Dispose();
+                await container.DisposeAsync();
+            }
+            finally
+            {
+                foreach (var probe in probes)
+                {
+                    probe.Dispose();
+                }
             }
         }
     }

@@ -74,10 +74,16 @@ public abstract class PooledCameraEndToEndTests(PoolTransport transport) : Poole
         finally
         {
             scope.Dispose();
-            await container.DisposeAsync();
-            foreach (var probe in probes)
+            try
             {
-                probe.Dispose();
+                await container.DisposeAsync();
+            }
+            finally
+            {
+                foreach (var probe in probes)
+                {
+                    probe.Dispose();
+                }
             }
         }
     }
@@ -216,9 +222,10 @@ public abstract class PooledCameraEndToEndTests(PoolTransport transport) : Poole
     {
         var probe = new ProbeFile();
         probes.Add(probe);
-        await container.ReplicaAsync();
+        var replica = await container.ReplicaAsync().GuardedAsync("the pool replica");
         SetConfig([("probe", probe.Path), .. config]);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).GuardedAsync("the instance to start"));
+        await probe.WaitForLineAsync($"started {replica.ProcessId}").GuardedAsync("the plugin to start in the pool");
         return probe;
     }
 }
@@ -281,13 +288,12 @@ public sealed class PooledCameraEndToEndTestsOverPipes() : PooledCameraEndToEndT
 public sealed class PooledCameraEndToEndTestsOverWebSocket() : PooledCameraEndToEndTests(PoolTransport.WebSocket)
 {
     [Fact]
-    public async Task The_camera_sessions_are_served_by_the_connecting_process()
+    public async Task The_camera_plugin_started_through_the_manager_runs_in_the_connecting_process()
     {
-        var probe = await StartAsync();
+        _ = await StartAsync();
 
         var replica = await container.ReplicaAsync().GuardedAsync("the connecting pool replica");
-        await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}").GuardedAsync("the plugin to start in the connecting process");
         replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
-        replica.ProcessId.Should().Be(container.ConnectedProcess.ProcessId);
+        replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
     }
 }

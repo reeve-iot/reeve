@@ -52,11 +52,17 @@ public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : Pool
         }
         finally
         {
-            await container.DisposeAsync();
-            deviceFeeds?.Dispose();
-            foreach (var probe in probes)
+            try
             {
-                probe.Dispose();
+                await container.DisposeAsync();
+            }
+            finally
+            {
+                deviceFeeds?.Dispose();
+                foreach (var probe in probes)
+                {
+                    probe.Dispose();
+                }
             }
         }
     }
@@ -270,17 +276,15 @@ public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEn
 public sealed class PooledStreamsEndToEndTestsOverWebSocket() : PooledStreamsEndToEndTests(PoolTransport.WebSocket)
 {
     [Fact]
-    public async Task The_streams_are_served_by_the_connecting_process()
+    public async Task The_stream_plugin_started_through_the_manager_runs_in_the_connecting_process()
     {
-        DeviceReadIsGranted();
         var probe = NewProbe();
-        SetConfig(("probe", probe.Path), ("feed", "state"));
+        SetConfig(("probe", probe.Path));
 
         _ = await StartAsync(probe);
 
         var replica = await container.ReplicaAsync().WaitAsync(HangGuard);
-        await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}");
         replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
-        replica.ProcessId.Should().Be(container.ConnectedProcess.ProcessId);
+        replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
     }
 }

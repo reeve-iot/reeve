@@ -46,13 +46,19 @@ public abstract class PooledBindingEndToEndTests(PoolTransport transport) : Pool
         }
         finally
         {
-            await container.DisposeAsync();
-            foreach (var probe in probes)
+            try
             {
-                probe.Dispose();
+                await container.DisposeAsync();
             }
+            finally
+            {
+                foreach (var probe in probes)
+                {
+                    probe.Dispose();
+                }
 
-            Directory.Delete(gateDirectory, true);
+                Directory.Delete(gateDirectory, true);
+            }
         }
     }
 
