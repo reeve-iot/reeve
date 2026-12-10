@@ -207,8 +207,8 @@ that tops out at 30 seconds.
   `ForwardedHeaders:TrustedNetworks`, and with that list empty every private range is trusted. Code in a container that
   dials the backend directly, such as a pool of the overlay or plugin code in the default pool over loopback, can then
   name the address that the handshake limit and the sign-in lockout count. An operator who runs code they do not trust
-  in a pool sets `TRUST_SUBNETS` of the Compose stack, or `forwardedHeaders.trustedNetworks` of the chart, to the
-  network of the frontend's proxy only ([forwarded
+  in a pool narrows `TRUST_SUBNETS` of the Compose stack to the network of the frontend's proxy, or
+  `forwardedHeaders.trustedNetworks` of the chart to the ingress controller's network ([forwarded
   headers](configuration.md#forwarded-headers-and-the-counted-client-address), [the trusted-network
   default][trusted-default]). Pools behind a NAT, or behind a second proxy that is not counted, share one counted
   address.
