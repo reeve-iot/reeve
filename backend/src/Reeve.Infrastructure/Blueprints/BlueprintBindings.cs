@@ -25,7 +25,7 @@ internal static class BlueprintBindings
     }
 
     public static Dictionary<string, object?> ReadStored(string inputBindingsJson) =>
-        Copy(JsonSerializer.Deserialize<Dictionary<string, object?>>(inputBindingsJson, BlueprintCacheBlobs.CaseInsensitiveJson));
+        Copy(JsonSerializer.Deserialize<Dictionary<string, object?>>(inputBindingsJson, BlueprintJson.CaseInsensitive));
 
     public static Dictionary<string, object?> Copy(IReadOnlyDictionary<string, object?>? source)
     {

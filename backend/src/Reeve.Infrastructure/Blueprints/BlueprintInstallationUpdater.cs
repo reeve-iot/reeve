@@ -55,7 +55,7 @@ internal sealed class BlueprintInstallationUpdater(
             : new { installation.BlueprintId, version };
 
         await auditWriter.WriteAsync(
-            new AuditEntry(userId, "blueprint.installation.updated", BlueprintInstaller.InstallationAuditEntity, installation.Id, auditMeta),
+            new AuditEntry(userId, "blueprint.installation.updated", BlueprintAuditEntities.Installation, installation.Id, auditMeta),
             cancellationToken);
 
         await history.PruneAsync(historyRow, installation);
@@ -89,7 +89,7 @@ internal sealed class BlueprintInstallationUpdater(
         var historyRow = await RerenderAsync(change, inputDefinitions, newBindings, discardDraft, cancellationToken);
 
         await auditWriter.WriteAsync(
-            new AuditEntry(userId, "blueprint.installation.repaired", BlueprintInstaller.InstallationAuditEntity, installation.Id,
+            new AuditEntry(userId, "blueprint.installation.repaired", BlueprintAuditEntities.Installation, installation.Id,
                 droppedInputs.Count > 0
                     ? (object)new { installation.BlueprintId, version, previousVersion, droppedInputs }
                     : new { installation.BlueprintId, version, previousVersion }),

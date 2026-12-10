@@ -48,7 +48,7 @@ internal sealed class BlueprintRepositoryStaging(
 
             var currentSha = await BlueprintRevisionProbe.GetCurrentCommitShaAsync(source.Client, repo, source.Token, cancellationToken);
 
-            if (await IsUnchangedAsync(dbContext, repo, currentSha, fetchWhenRevisionUnknown, cancellationToken))
+            if (await SettleUnchangedAsync(dbContext, repo, currentSha, fetchWhenRevisionUnknown, cancellationToken))
                 return new BlueprintStagingSyncResult(BlueprintStagingSyncOutcome.Unchanged, repo.LastCommitSha);
 
             var blueprints = await ReadManifestBlueprintsAsync(source, cancellationToken);
@@ -81,7 +81,7 @@ internal sealed class BlueprintRepositoryStaging(
             ? await credentialStore.GetTokenAsync(credId, cancellationToken)
             : null;
 
-    private async Task<bool> IsUnchangedAsync(
+    private async Task<bool> SettleUnchangedAsync(
         ReeveDbContext dbContext, BlueprintRepository repo, string? currentSha, bool fetchWhenRevisionUnknown,
         CancellationToken cancellationToken)
     {
@@ -164,7 +164,7 @@ internal sealed class BlueprintRepositoryStaging(
         try
         {
             manifestEntry = JsonSerializer.Deserialize<BlueprintManifestEntry>(blueprintEl.GetRawText(),
-                BlueprintCacheBlobs.CaseInsensitiveJson);
+                BlueprintJson.CaseInsensitive);
         }
         catch (JsonException ex)
         {

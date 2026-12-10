@@ -115,7 +115,7 @@ internal sealed class BlueprintInstallationValidation(
     {
         var firstError = validationResult.Errors.Count > 0 ? validationResult.Errors[0] : default;
         return new AuditEntry(userId, "blueprint.installation.binding-error-detected",
-            BlueprintInstaller.InstallationAuditEntity, installation.Id,
+            BlueprintAuditEntities.Installation, installation.Id,
             new
             {
                 installation.BlueprintId,

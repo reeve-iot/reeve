@@ -8,8 +8,6 @@ namespace Reeve.Infrastructure.Blueprints;
 
 internal sealed class BlueprintCacheBlobs(IObjectStorageProvider objectStorageProvider)
 {
-    public static readonly JsonSerializerOptions CaseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
-
     public IObjectStorage Storage => objectStorageProvider.ForCore("blueprint-cache");
 
     public async Task<string?> ReadAsync(string key, CancellationToken cancellationToken)
@@ -34,7 +32,7 @@ internal sealed class BlueprintCacheBlobs(IObjectStorageProvider objectStoragePr
     {
         try
         {
-            return JsonSerializer.Deserialize<BlueprintManifestEntry>(manifestJson, CaseInsensitiveJson);
+            return JsonSerializer.Deserialize<BlueprintManifestEntry>(manifestJson, BlueprintJson.CaseInsensitive);
         }
         catch
         {

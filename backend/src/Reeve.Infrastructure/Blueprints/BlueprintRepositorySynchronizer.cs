@@ -36,7 +36,7 @@ internal sealed class BlueprintRepositorySynchronizer(
         {
             if (!await RecordSyncFailureAsync(repo.Id, ex, cancellationToken))
                 throw new BlueprintRepositoryNotFoundException(repo.Id);
-            await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.synced", BlueprintRepositoryAdministration.RepositoryAuditEntity, repo.Id, new { repo.Name, LastSyncStatus = BlueprintSyncStatus.Error, repo.LastCommitSha, LastSyncError = ex.Message }), cancellationToken);
+            await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.synced", BlueprintAuditEntities.Repository, repo.Id, new { repo.Name, LastSyncStatus = BlueprintSyncStatus.Error, repo.LastCommitSha, LastSyncError = ex.Message }), cancellationToken);
             throw;
         }
     }

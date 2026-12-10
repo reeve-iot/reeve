@@ -14,8 +14,6 @@ internal sealed class BlueprintInstaller(
     WorkflowDraftPublisher draftPublisher,
     IAuditWriter auditWriter)
 {
-    public const string InstallationAuditEntity = "BlueprintInstallation";
-
     public async Task<InstallBlueprintResponse> InstallAsync(
         Guid userId, Guid homeId, Guid repoId, string blueprintId,
         InstallBlueprintWithInputsRequest request, bool approveScripts,
@@ -68,7 +66,7 @@ internal sealed class BlueprintInstaller(
         var published = (await draftPublisher.PublishAsync(userId, [workflow.Id]))[0];
 
         await auditWriter.WriteAsync(
-            new AuditEntry(userId, "blueprint.installation.created", InstallationAuditEntity, installation.Id,
+            new AuditEntry(userId, "blueprint.installation.created", BlueprintAuditEntities.Installation, installation.Id,
                 new { blueprintId, repoId, version = installation.InstalledVersion }),
             CancellationToken.None);
         return new InstallBlueprintResponse(workflow.Id, workflow.Name, hasCSharp, scriptNodeIds,

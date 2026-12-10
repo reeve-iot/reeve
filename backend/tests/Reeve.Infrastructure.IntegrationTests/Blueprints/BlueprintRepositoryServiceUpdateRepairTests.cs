@@ -204,6 +204,48 @@ public sealed class BlueprintRepositoryServiceUpdateRepairTests
     }
 
     [Fact]
+    public async Task Install_and_an_update_that_drops_a_stored_binding_are_audited_with_their_versions_and_the_dropped_input()
+    {
+        using var db = await TestDbContextFactory.CreateAsync(nameof(Install_and_an_update_that_drops_a_stored_binding_are_audited_with_their_versions_and_the_dropped_input));
+        using var storageDb = OpenSecondContext(db);
+        var provider = BuildProvider(storageDb);
+        var repo = await SeedRepositoryAsync(db);
+        var entry = await SeedCacheEntryAsync(db, provider, repo.Id, "audit-bp", "1.0.0", BlueprintContentWithThreshold("v1-node", "1.0.0"));
+        var audit = Substitute.For<IAuditWriter>();
+        audit.WriteAsync(Arg.Any<AuditEntry>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        var service = BuildService(db, provider, audit);
+        AuditEntry Audited(string action) => audit.ReceivedCalls().Select(c => c.GetArguments()[0]).OfType<AuditEntry>()
+            .Should().ContainSingle(a => a.Action == action).Subject;
+
+        await service.InstallBlueprintAsync(
+            OwnerUserId, Guid.Empty, repo.Id, "audit-bp",
+            new InstallBlueprintWithInputsRequest("1.0.0", new Dictionary<string, object?> { ["threshold"] = 10L }, NewName: null, FolderId: null),
+            approveScripts: false);
+        var installation = await db.BlueprintInstallations.SingleAsync(i => i.RepositoryId == repo.Id);
+        installation.UpdateBindings("""{"threshold":10,"retired":"kept from an older version"}""", installation.SourceVersion);
+        await db.SaveChangesAsync();
+        db.ClearBoth();
+        await UpdateCacheEntryAsync(db, provider, entry, "2.0.0", BlueprintContentWithThreshold("v2-node", "2.0.0"));
+
+        await service.UpdateInstallationAsync(OwnerUserId, Guid.Empty, installation.Id);
+
+        var installed = Audited("blueprint.installation.created");
+        installed.ActorUserId.Should().Be(OwnerUserId);
+        installed.EntityType.Should().Be("BlueprintInstallation");
+        installed.EntityId.Should().Be(installation.Id);
+        JsonSerializer.Serialize(installed.Metadata).Should().Be(
+            $$"""{"blueprintId":"audit-bp","repoId":"{{repo.Id}}","version":"1.0.0"}""");
+        var updated = Audited("blueprint.installation.updated");
+        updated.EntityType.Should().Be("BlueprintInstallation");
+        updated.EntityId.Should().Be(installation.Id);
+        JsonSerializer.Serialize(updated.Metadata).Should().Be(
+            """{"BlueprintId":"audit-bp","version":"2.0.0","droppedInputs":["retired"]}""");
+        db.ClearBoth();
+        (await db.BlueprintInstallations.AsNoTracking().SingleAsync(i => i.Id == installation.Id)).InputBindingsJson
+            .Should().NotContain("retired");
+    }
+
+    [Fact]
     public async Task An_install_into_a_folder_keeps_the_workflow_there_through_an_update()
     {
         using var db = await TestDbContextFactory.CreateAsync(nameof(An_install_into_a_folder_keeps_the_workflow_there_through_an_update));

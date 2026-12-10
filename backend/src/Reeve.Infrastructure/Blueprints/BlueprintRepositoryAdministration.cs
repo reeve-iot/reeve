@@ -19,8 +19,6 @@ internal sealed class BlueprintRepositoryAdministration(
     IFeatureConfig<IndexesConfig> indexesConfig,
     BlueprintRepositoryUrlAdmission urlAdmission)
 {
-    public const string RepositoryAuditEntity = "BlueprintRepository";
-
     public async Task<BlueprintRepositoryDto> AddAsync(Guid userId, AddBlueprintRepositoryRequest request, CapabilityCaller caller, CancellationToken cancellationToken)
     {
         capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Adding a blueprint repository is refused.");
@@ -46,7 +44,7 @@ internal sealed class BlueprintRepositoryAdministration(
         db.BlueprintRepositories.Add(repo);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.created", RepositoryAuditEntity, repo.Id, new { repo.Name }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.created", BlueprintAuditEntities.Repository, repo.Id, new { repo.Name }), cancellationToken);
 
         return BlueprintDtos.ToDto(repo);
     }
@@ -74,7 +72,7 @@ internal sealed class BlueprintRepositoryAdministration(
         var snapshotKeys = await BlueprintRepositoryRemoval.StageAsync(db, repo, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.deleted", RepositoryAuditEntity, repo.Id, metadata), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.deleted", BlueprintAuditEntities.Repository, repo.Id, metadata), cancellationToken);
         return snapshotKeys;
     }
 
@@ -91,7 +89,7 @@ internal sealed class BlueprintRepositoryAdministration(
         repo.UpdateSettings(request.Name, request.Branch, request.Path, request.RawUrlTemplate, request.Enabled);
         await db.SaveChangesAsync(cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.updated", RepositoryAuditEntity, repo.Id, new { repo.Name, repo.Url, repo.Branch, repo.Enabled }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "blueprint_repository.updated", BlueprintAuditEntities.Repository, repo.Id, new { repo.Name, repo.Url, repo.Branch, repo.Enabled }), cancellationToken);
 
         return BlueprintDtos.ToDto(repo);
     }

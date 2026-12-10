@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Xunit;
+using AuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Tests.Blueprints;
 
@@ -29,6 +30,7 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
     private readonly ReeveDbContext db;
     private readonly IObjectStorageProvider storage = TestObjectStorageHelpers.CreateProvider(new InMemoryObjectStorageBackend());
     private readonly RecordingHandler handler = new();
+    private readonly IAuditWriter audit = Substitute.For<IAuditWriter>();
 
     public BlueprintRepositoryServiceSourceTests() => db = NewContext();
 
@@ -56,7 +58,7 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
         clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
         return new(
             db: context, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
-            draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
+            draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: audit,
             clock: clock, httpClientFactory: factory,
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
             authorizationService: null!, hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
@@ -192,8 +194,32 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
         (await db.BlueprintCacheEntries.AsNoTracking().SingleAsync(e => e.RepositoryId == repo.Id)).IsTampered.Should().Be(tampered);
     }
 
+    [Fact]
+    public async Task A_failed_sync_is_recorded_on_the_repository_and_audited_with_the_error()
+    {
+        handler.FailManifest = true;
+        var repo = await SeedAsync("https://github.com/acme/bp");
+        var actor = Guid.NewGuid();
+
+        var failure = (await FluentActions.Awaiting(() => CreateService(db).SyncRepositoryAsync(actor, repo.Id))
+            .Should().ThrowAsync<HttpRequestException>()).Which;
+
+        var stored = await db.BlueprintRepositories.AsNoTracking().SingleAsync(r => r.Id == repo.Id);
+        stored.LastSyncStatus.Should().Be(BlueprintSyncStatus.Error);
+        stored.LastSyncError.Should().Be(failure.Message);
+        var entry = (AuditEntry)audit.ReceivedCalls().Single().GetArguments()[0]!;
+        entry.ActorUserId.Should().Be(actor);
+        entry.Action.Should().Be("blueprint_repository.synced");
+        entry.EntityType.Should().Be("BlueprintRepository");
+        entry.EntityId.Should().Be(repo.Id);
+        System.Text.Json.JsonSerializer.Serialize(entry.Metadata).Should().Be(
+            $$"""{"Name":"source","LastSyncStatus":1,"LastCommitSha":null,"LastSyncError":{{System.Text.Json.JsonSerializer.Serialize(failure.Message)}}}""");
+    }
+
     private sealed class RecordingHandler : HttpMessageHandler
     {
+        public bool FailManifest { get; set; }
+
         public List<string> Requests { get; } = [];
 
         public List<string> ShaRequestHeaders { get; } = [];
@@ -215,6 +241,8 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
             }
             else if (url.Contains("/repository/commits/", StringComparison.Ordinal))
                 body = """{"id":"gitlab-sha"}""";
+            else if (FailManifest && url.Contains("reeve-blueprints.json", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
             else if (url.Contains("reeve-blueprints.json", StringComparison.Ordinal) || url == "https://git.example.com/acme/bp")
                 body = Manifest;
             else
