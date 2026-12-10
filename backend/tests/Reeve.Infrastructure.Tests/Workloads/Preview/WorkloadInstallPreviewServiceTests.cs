@@ -652,8 +652,8 @@ public sealed class WorkloadInstallPreviewServiceTests
 
         result.Ok.Should().BeTrue();
         var codes = result.Workloads.Should().ContainSingle().Subject.Privileges.Select(p => p.Code).ToList();
-        codes.Should().NotContain(ConsentPrivilegeCatalog.Codes.NetworkModeOperatorNetwork);
-        codes.Should().NotContain(ConsentPrivilegeCatalog.Codes.NetworkUnfiltered);
+        codes.Should().NotContain(ConsentPrivilegeCodes.NetworkModeOperatorNetwork);
+        codes.Should().NotContain(ConsentPrivilegeCodes.NetworkUnfiltered);
     }
 
     private static async Task<WorkloadConsentPreviewResponse> ConsentFor(INetworkAttachmentEnumerationService enumeration)

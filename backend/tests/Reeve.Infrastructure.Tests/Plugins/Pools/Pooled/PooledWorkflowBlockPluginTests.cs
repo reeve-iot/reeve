@@ -16,11 +16,9 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
-public sealed class PooledWorkflowBlockPluginTests
+public sealed partial class PooledWorkflowBlockPluginTests
 {
     private static readonly TimeSpan HangGuard = PooledBlockRig.HangGuard;
-
-    private static readonly Regex OffsetText = new(@"(Z|[+-]\d\d:\d\d)$", RegexOptions.CultureInvariant);
 
     internal static IReadOnlyDictionary<string, object?> Inputs(params (string Name, object? Value)[] items) =>
         items.ToDictionary(item => item.Name, item => item.Value);
@@ -319,7 +317,7 @@ public sealed class PooledWorkflowBlockPluginTests
         var sent = rig.Scopes.Executed.Single();
         sent.BlockTypeId.Should().Be(PooledBlockRig.EchoId);
         sent.Inputs["Text"].GetString().Should().Be("hi");
-        OffsetText.IsMatch(sent.Inputs["When"].GetString()!).Should().BeTrue("a date crosses with its offset");
+        OffsetText().IsMatch(sent.Inputs["When"].GetString()!).Should().BeTrue("a date crosses with its offset");
         DateTimeOffset.Parse(sent.Inputs["When"].GetString()!, System.Globalization.CultureInfo.InvariantCulture).Should().Be(when);
         sent.Inputs["Items"].EnumerateArray().Select(item => item.GetInt64()).Should().Equal(1, 2);
         sent.Inputs["Mode"].GetString().Should().Be("fast");
@@ -872,4 +870,7 @@ public sealed class PooledWorkflowBlockPluginTests
         rig.Scopes.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
         second.Calls.CountOf(BlockTargets.Execute).Should().Be(1);
     }
+
+    [GeneratedRegex(@"(Z|[+-]\d\d:\d\d)$", RegexOptions.CultureInvariant)]
+    private static partial Regex OffsetText();
 }

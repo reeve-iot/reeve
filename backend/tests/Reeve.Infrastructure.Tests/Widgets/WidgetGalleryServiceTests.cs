@@ -46,7 +46,7 @@ public sealed class WidgetGalleryServiceTests : IDisposable
         public FakeAppVersion(string version)
         {
             InformationalVersion = version;
-            Reeve.PluginPackaging.SemVer.TryParse(version, out var v);
+            var v = Reeve.PluginPackaging.SemVer.TryParse(version, out var parsedV) ? parsedV : default;
             Version = v;
         }
 

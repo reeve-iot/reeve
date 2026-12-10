@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -10,7 +11,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Cameras.MediaPlane;
 
-public class MediaMtxControlClientTests
+public partial class MediaMtxControlClientTests
 {
     private sealed record Call(HttpMethod Method, string Path, string Body, string? Credential);
 
@@ -42,9 +43,8 @@ public class MediaMtxControlClientTests
 
         private string Shown(string source) => !HidesCredentials
             ? source
-            : System.Text.RegularExpressions.Regex.Replace(
+            : CredentialedUrl().Replace(
                 source,
-                "^([a-z]+://)[^:@/]*(:([^@/]*))?@",
                 match => match.Groups[1].Value + "<redacted>"
                     + (match.Groups[2].Success ? ":" + (match.Groups[3].Value.Length > 0 ? "<redacted>" : string.Empty) : string.Empty)
                     + "@");
@@ -1349,4 +1349,7 @@ public class MediaMtxControlClientTests
         await FluentActions.Awaiting(() => client.HoldsPathAsync("cam-1", caller.Token))
             .Should().ThrowAsync<OperationCanceledException>();
     }
+
+    [GeneratedRegex("^([a-z]+://)[^:@/]*(:([^@/]*))?@")]
+    private static partial Regex CredentialedUrl();
 }

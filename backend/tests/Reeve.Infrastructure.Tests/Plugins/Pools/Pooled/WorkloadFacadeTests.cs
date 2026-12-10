@@ -125,7 +125,7 @@ public sealed class WorkloadFacadeTests
             pending.TrySetCanceled();
         }
 
-        var outcome = FacadeOutcome.Of(probe).Last();
+        var outcome = FacadeOutcome.Of(probe)[^1];
         outcome.Failed.Should().BeFalse("the probe holds: {0}", string.Join(" | ", probe.Lines()));
         outcome.Json.Should().Be(JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
     }
@@ -152,7 +152,7 @@ public sealed class WorkloadFacadeTests
             pending.TrySetCanceled();
         }
 
-        var outcome = FacadeOutcome.Of(probe).Last();
+        var outcome = FacadeOutcome.Of(probe)[^1];
         outcome.Failed.Should().BeTrue();
         outcome.Field("type").Should().Be(nameof(TimeoutException));
     }
@@ -181,7 +181,7 @@ public sealed class WorkloadFacadeTests
             pending.TrySetCanceled();
         }
 
-        var outcome = FacadeOutcome.Of(probe).Last();
+        var outcome = FacadeOutcome.Of(probe)[^1];
         outcome.Failed.Should().BeFalse("the probe holds: {0}", string.Join(" | ", probe.Lines()));
         outcome.Json.Should().Be(JsonSerializer.Serialize(caught, JsonSerializerOptions.Web));
     }
@@ -208,7 +208,7 @@ public sealed class WorkloadFacadeTests
             pending.TrySetCanceled();
         }
 
-        var outcome = FacadeOutcome.Of(probe).Last();
+        var outcome = FacadeOutcome.Of(probe)[^1];
         outcome.Failed.Should().BeTrue();
         outcome.Field("type").Should().Be(nameof(TimeoutException));
     }

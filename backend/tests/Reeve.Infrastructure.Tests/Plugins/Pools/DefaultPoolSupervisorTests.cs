@@ -735,7 +735,7 @@ public sealed class DefaultPoolSupervisorTests
         await rig.StartAsync();
 
         var (_, pool, _) = await rig.PublishAsync(1);
-        var answer = await pool.CallHostAsync("test.echo", JsonDocument.Parse("{\"a\":7}").RootElement).WaitAsync(HangGuard);
+        var answer = await pool.CallHostAsync("test.echo", JsonElement.Parse("{\"a\":7}")).WaitAsync(HangGuard);
 
         answer.GetProperty("a").GetInt32().Should().Be(7);
         endpoints.Registered.Should().ContainSingle().Which.Should().Be(rig.Launcher.Requests[0].ReplicaId);

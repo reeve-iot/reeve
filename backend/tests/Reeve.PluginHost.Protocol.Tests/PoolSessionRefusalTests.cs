@@ -27,7 +27,7 @@ public sealed class PoolSessionRefusalTests
         {
             var frame = PoolProtocolJson.ToFrame(
                 PoolFrameKind.Request,
-                new PoolRequest(id, "unknown", JsonDocument.Parse("null").RootElement, null, null),
+                new PoolRequest(id, "unknown", JsonElement.Parse("null"), null, null),
                 PoolProtocolJson.Default.PoolRequest);
             total += frame.Payload.Length + 5;
             await PoolFrameCodec.WriteAsync(streams.BOutput, frame, CancellationToken.None);

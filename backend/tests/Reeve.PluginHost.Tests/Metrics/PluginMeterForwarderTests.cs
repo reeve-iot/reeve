@@ -707,10 +707,10 @@ public sealed class PluginMeterForwarderTests
 
         builder.Record(declaredState, 1, default);
         var flush = builder.Take();
-        flush.Answered(flush.NextReport()!);
+        MeterFlush.Answered(flush.NextReport()!);
         builder.Complete(declaredState);
         flush = builder.Take();
-        flush.Answered(flush.NextReport()!);
+        MeterFlush.Answered(flush.NextReport()!);
         builder.Record(lateState, 1, default);
         builder.Complete(lateState);
         var report = builder.Take().NextReport()!.Wire;
@@ -729,7 +729,7 @@ public sealed class PluginMeterForwarderTests
         var firstState = builder.Admit(first).State!;
         builder.Record(firstState, 1, default);
         var warmup = builder.Take();
-        warmup.Answered(warmup.NextReport()!);
+        MeterFlush.Answered(warmup.NextReport()!);
         var secondState = builder.Admit(second).State!;
         builder.Record(secondState, 1, default);
         builder.Complete(firstState);
@@ -755,7 +755,7 @@ public sealed class PluginMeterForwarderTests
         var second = builder.Admit(meter.CreateCounter<int>("second")).State!;
         builder.Record(first, 1, default);
         var flush = builder.Take();
-        flush.Answered(flush.NextReport()!);
+        MeterFlush.Answered(flush.NextReport()!);
         builder.Record(first, 1, default);
         builder.Record(second, 1, default);
 

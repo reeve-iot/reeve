@@ -24,7 +24,7 @@ internal static class PluginValues
     {
         try
         {
-            return JsonSerializer.SerializeToElement(value, typeof(TValue), JsonSerializerOptions.Web);
+            return JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
         }
         catch (Exception exception) when (exception is NotSupportedException or JsonException or InvalidOperationException)
         {

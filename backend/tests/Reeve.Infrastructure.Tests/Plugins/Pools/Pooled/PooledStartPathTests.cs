@@ -745,7 +745,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         await completion.WaitAsync(HangGuard);
     }
 
-    private IPooledPluginTypes TypesWhoseStartFails(Exception failure)
+    private static IPooledPluginTypes TypesWhoseStartFails(Exception failure)
     {
         var plugin = Substitute.For<IReevePlugin>();
         plugin.StartAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(failure));

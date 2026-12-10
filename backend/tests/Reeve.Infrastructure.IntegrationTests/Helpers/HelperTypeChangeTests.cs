@@ -698,7 +698,7 @@ public sealed class HelperTypeChangeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_state_change_trigger_whose_configuration_cannot_be_parsed_refuses_the_change_instead_of_failing()
+    public async Task A_state_change_trigger_whose_configuration_cannot_be_parsedRefuses_the_change_instead_of_failing()
     {
         var vacation = await ValueHelperAsync(HelperType.Boolean, "vacation", "false");
         var workflow = await WorkflowAsync("Away mode", SeededWorkflow.StartOnly);

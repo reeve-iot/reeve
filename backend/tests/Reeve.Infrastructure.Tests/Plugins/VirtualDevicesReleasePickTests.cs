@@ -28,8 +28,8 @@ public sealed class VirtualDevicesReleasePickTests
 
     private static Func<PluginRepositoryRelease, string?> Host(CompatibilityEnforcementMode mode)
     {
-        SemVer.TryParse("8.4.1", out var version);
-        SemVer.TryParse(HostSdkVersion, out var sdk);
+        var version = SemVer.TryParse("8.4.1", out var parsedVersion) ? parsedVersion : default;
+        var sdk = SemVer.TryParse(HostSdkVersion, out var parsedSdk) ? parsedSdk : default;
         var host = new HostRuntimeVersion(10, version, WarnOnFloor: mode == CompatibilityEnforcementMode.Warn) { SdkVersion = sdk };
         return release => VirtualDevicesRelease.HostRefusal(release, host);
     }
@@ -54,7 +54,7 @@ public sealed class VirtualDevicesReleasePickTests
 
         pick.Version.Should().BeNull();
         pick.RepositoryId.Should().Be(RepositoryId);
-        pick.HostRefusal.Should().Contain("1.5.0").And.Contain($"SDK {HostSdkVersion}");
+        pick.Refusal.Should().Contain("1.5.0").And.Contain($"SDK {HostSdkVersion}");
     }
 
     [Fact]

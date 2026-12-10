@@ -105,7 +105,7 @@ public sealed class PoolSessionEndTests
         await using var session = new PoolSession(streams.AInput, new BrokenOutputStream(), new PoolSessionOptions(), new FakeTimeProvider(), NullLogger.Instance);
         var run = session.RunAsync(CancellationToken.None);
 
-        var call = () => session.CallAsync("target", JsonDocument.Parse("null").RootElement.Clone()).WaitAsync(HangGuard);
+        var call = () => session.CallAsync("target", JsonElement.Parse("null")).WaitAsync(HangGuard);
 
         var thrown = await call.Should().ThrowAsync<PoolCallException>();
         thrown.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -142,7 +142,7 @@ public sealed class PoolSessionEndTests
             var never = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
             cancellationToken.Register(() =>
             {
-                var call = Session!.CallAsync("target", JsonDocument.Parse("null").RootElement.Clone());
+                var call = Session!.CallAsync("target", JsonElement.Parse("null"));
                 var code = call.Exception?.InnerException is PoolCallException exception ? exception.Code : "none";
                 Observed.TrySetResult(new Observation(code, Session.Ended.IsCancellationRequested));
                 never.TrySetCanceled(cancellationToken);

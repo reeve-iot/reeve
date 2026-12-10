@@ -209,7 +209,7 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
         }
 
         await HolderCallAsync((ownership, resource) => ownership.SendDeviceCommandToHolderAsync(resource, deviceSourceId, command, cancellationToken));
-        var isOn = command.Values.FirstOrDefault()?.BoolValue ?? false;
+        var isOn = command.Values is [{ } firstValue, ..] && (firstValue.BoolValue ?? false);
         await _host.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, SwitchState(deviceSourceId, isOn), null, cancellationToken);
     }
 
@@ -355,7 +355,15 @@ public sealed partial class PoolFixturePlugin : IInputPlugin, INotificationSink
             case "protect":
                 var plain = new byte[] { 1, 2, 3 };
                 var restored = _host.DataProtector.Unprotect(_host.DataProtector.Protect(plain));
-                _host.Logger.LogInformation(restored.AsSpan().SequenceEqual(plain) ? "protect round trip ok" : "protect round trip mismatch");
+                if (restored.AsSpan().SequenceEqual(plain))
+                {
+                    _host.Logger.LogInformation("protect round trip ok");
+                }
+                else
+                {
+                    _host.Logger.LogInformation("protect round trip mismatch");
+                }
+
                 break;
             case "huge-state":
                 try

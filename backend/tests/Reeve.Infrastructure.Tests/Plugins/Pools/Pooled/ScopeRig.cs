@@ -228,7 +228,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         return scope;
     }
 
-    public Task CloseAsync(PooledScope scope) => scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
+    public static Task CloseAsync(PooledScope scope) => scope.DisposeAsync().AsTask().WaitAsync(HangGuard);
 
     public Task<JsonElement> HostCallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> info, Guid bindingId) =>
         Pool.CallHostAsync(target, JsonSerializer.SerializeToElement(request, info), BindingMeta.Of(bindingId)).WaitAsync(HangGuard);

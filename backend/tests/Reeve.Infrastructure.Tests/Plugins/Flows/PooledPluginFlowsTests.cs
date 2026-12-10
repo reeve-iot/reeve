@@ -989,7 +989,7 @@ public sealed class PooledPluginFlowsTests
             ConfigFlowContext context, Guid? subject = null, TimeSpan? bound = null, CancellationToken cancellationToken = default) =>
             Flows.ConfigSubmitAsync(Type, "step", Answers, context, subject ?? Guid.NewGuid(), bound ?? TimeSpan.FromSeconds(30), cancellationToken);
 
-        public PooledPlugin UnstartedPlugin(Guid instanceId, string assemblyPath = "/plugins/fixture.dll")
+        public static PooledPlugin UnstartedPlugin(Guid instanceId, string assemblyPath = "/plugins/fixture.dll")
         {
             var replicas = Substitute.For<IPoolReplicas>();
             return new PooledPlugin(

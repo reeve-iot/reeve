@@ -81,7 +81,7 @@ public sealed class PoolInstanceCommandsTests
 
         var recorded = rig.Recorded<DeviceEventRequest>().Single();
         recorded.DeviceSourceId.Should().Be("notifications");
-        JsonDocument.Parse(recorded.StateJson!).RootElement.GetProperty("title").GetString().Should().Be("Hello");
+        JsonElement.Parse(recorded.StateJson!).GetProperty("title").GetString().Should().Be("Hello");
     }
 
     [Fact]

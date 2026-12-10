@@ -132,7 +132,7 @@ public sealed class PoolLogForwarderTests
         await using var rig = await PoolRig.StartAsync();
         await using var services = TestIdentity.Services(rig.CreateRequest(Guid.NewGuid()), rig.Caller, rig.HostTime, rig.Logs);
 
-        services.Logger.LogError(new InvalidOperationException(new string('x', 2 * 1024 * 1024)), new string('m', 2 * 1024 * 1024));
+        services.Logger.LogError(new InvalidOperationException(new string('x', 2 * 1024 * 1024)), "{Text}", new string('m', 2 * 1024 * 1024));
         services.Logger.LogInformation("after");
         await rig.WaitForLogAsync("after");
 
@@ -194,7 +194,7 @@ public sealed class PoolLogForwarderTests
         await hold.Entered.WaitAsync(HangGuard);
         for (var number = 0; number < 100; number++)
         {
-            services.Logger.LogError(new InvalidOperationException(text), text);
+            services.Logger.LogError(new InvalidOperationException(text), "{Text}", text);
         }
 
         hold.Release();

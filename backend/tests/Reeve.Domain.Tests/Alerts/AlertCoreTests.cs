@@ -7,7 +7,7 @@ using Reeve.Domain.Entities;
 
 namespace Reeve.Domain.Tests.Alerts;
 
-public sealed class AlertCoreTests
+public sealed partial class AlertCoreTests
 {
     private const string Cond = "workload.diagnostic";
     private const string WarnEvent = "workflow.scripting_switched_off";
@@ -123,7 +123,7 @@ public sealed class AlertCoreTests
     {
         foreach (var kind in AlertKindCatalog.All.Values)
         {
-            var placeholders = Regex.Matches(kind.FixRoute ?? "", "{(\\w+)}").Select(match => match.Groups[1].Value);
+            var placeholders = RoutePlaceholder().Matches(kind.FixRoute ?? "").Select(match => match.Groups[1].Value);
             var subject = kind.SubjectAccessParameter is null ? [] : new[] { kind.SubjectAccessParameter };
             kind.OptionalFingerprintParameters.Concat(subject).Concat(placeholders).Except(kind.FingerprintParameters)
                 .Should().BeEmpty(kind.Code);
@@ -689,4 +689,7 @@ public sealed class AlertCoreTests
         return AlertTransition.Raise(kind, Fp(code), current, Guid.NewGuid(), severity ?? kind.Severity ?? IssueSeverity.Warning,
             Payload(message), delta, now, suppressions ?? []);
     }
+
+    [GeneratedRegex("{(\\w+)}")]
+    private static partial Regex RoutePlaceholder();
 }

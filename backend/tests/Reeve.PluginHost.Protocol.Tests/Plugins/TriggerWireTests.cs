@@ -9,7 +9,7 @@ public sealed class TriggerWireTests
 {
     private const string Value = "recognisable-trigger-value-7c2e";
 
-    private static JsonElement Text(string text) => JsonDocument.Parse(JsonSerializer.Serialize(text)).RootElement.Clone();
+    private static JsonElement Text(string text) => JsonElement.Parse(JsonSerializer.Serialize(text));
 
     [Fact]
     public void No_trigger_record_prints_a_configuration_value_or_a_payload_value()

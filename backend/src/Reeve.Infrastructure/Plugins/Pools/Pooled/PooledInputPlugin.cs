@@ -51,6 +51,6 @@ internal sealed class PooledInputPlugin(PooledPlugin owner, IReadOnlySet<string>
         };
     }
 
-    private Task CallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, CancellationToken cancellationToken) =>
+    private Task<PoolEmpty> CallAsync<TRequest>(string target, TRequest request, JsonTypeInfo<TRequest> requestInfo, CancellationToken cancellationToken) =>
         Owner.CallAsync(target, request, requestInfo, PoolProtocolJson.Default.PoolEmpty, PoolDeadlines.Call, cancellationToken);
 }

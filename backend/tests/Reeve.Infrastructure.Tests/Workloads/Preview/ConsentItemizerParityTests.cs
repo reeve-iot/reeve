@@ -81,10 +81,10 @@ public sealed class ConsentItemizerParityTests
     {
         var previewCodes = await PreviewCodesAsync();
 
-        previewCodes.Should().Contain(ConsentPrivilegeCatalog.Codes.HostPath);
-        previewCodes.Should().Contain(ConsentPrivilegeCatalog.Codes.CallsBackendRest);
-        previewCodes.Should().Contain(ConsentPrivilegeCatalog.Codes.Mdns);
-        previewCodes.Should().Contain(ConsentPrivilegeCatalog.Codes.Ipv6Required);
+        previewCodes.Should().Contain(ConsentPrivilegeCodes.HostPath);
+        previewCodes.Should().Contain(ConsentPrivilegeCodes.CallsBackendRest);
+        previewCodes.Should().Contain(ConsentPrivilegeCodes.Mdns);
+        previewCodes.Should().Contain(ConsentPrivilegeCodes.Ipv6Required);
     }
 
     private static (WorkloadPrivilegeRequirements Profile, IReadOnlyDictionary<string, string?> ResolvedParameters)

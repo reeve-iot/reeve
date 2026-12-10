@@ -28,15 +28,15 @@ public sealed class PrivilegedWideningJudgeTests
 
     public static TheoryData<string> WideningCodes() => new()
     {
-        ConsentPrivilegeCatalog.Codes.Privileged,
-        ConsentPrivilegeCatalog.Codes.HostNetwork,
-        ConsentPrivilegeCatalog.Codes.HostDbus,
-        ConsentPrivilegeCatalog.Codes.TunDevice,
-        ConsentPrivilegeCatalog.Codes.Device,
-        ConsentPrivilegeCatalog.Codes.DeviceGroup,
-        ConsentPrivilegeCatalog.Codes.HostPath,
-        ConsentPrivilegeCatalog.Codes.NetworkModeOperatorNetwork,
-        ConsentPrivilegeCatalog.Codes.NetworkUnfiltered,
+        ConsentPrivilegeCodes.Privileged,
+        ConsentPrivilegeCodes.HostNetwork,
+        ConsentPrivilegeCodes.HostDbus,
+        ConsentPrivilegeCodes.TunDevice,
+        ConsentPrivilegeCodes.Device,
+        ConsentPrivilegeCodes.DeviceGroup,
+        ConsentPrivilegeCodes.HostPath,
+        ConsentPrivilegeCodes.NetworkModeOperatorNetwork,
+        ConsentPrivilegeCodes.NetworkUnfiltered,
     };
 
     public static TheoryData<string> CapabilityCodes() => new()
@@ -49,12 +49,12 @@ public sealed class PrivilegedWideningJudgeTests
 
     public static TheoryData<string> BaselineCodes() => new()
     {
-        ConsentPrivilegeCatalog.Codes.RunAsRoot,
-        ConsentPrivilegeCatalog.Codes.CallsBackendRest,
-        ConsentPrivilegeCatalog.Codes.FsGroup,
-        ConsentPrivilegeCatalog.Codes.NodeLocalState,
-        ConsentPrivilegeCatalog.Codes.Mdns,
-        ConsentPrivilegeCatalog.Codes.Ipv6Required,
+        ConsentPrivilegeCodes.RunAsRoot,
+        ConsentPrivilegeCodes.CallsBackendRest,
+        ConsentPrivilegeCodes.FsGroup,
+        ConsentPrivilegeCodes.NodeLocalState,
+        ConsentPrivilegeCodes.Mdns,
+        ConsentPrivilegeCodes.Ipv6Required,
         "capability",
         "capabilities.NET_ADMIN",
         "somethingNew",

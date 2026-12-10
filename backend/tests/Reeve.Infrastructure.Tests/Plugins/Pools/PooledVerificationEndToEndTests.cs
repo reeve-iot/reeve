@@ -57,7 +57,7 @@ public sealed class PooledVerificationEndToEndTests
         swap.Blocks!.Complete([], null, rig.Registrar.CommitMakingCurrent(mismatching, RegistryCommits.Immediate));
         rig.Registry.Find(CountingBlockId).Should().BeOfType<PooledWorkflowBlockFactory>();
 
-        await rig.RunAsync(rig.Flow()
+        await rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("count", CountingBlockId, new Dictionary<string, object?> { ["Count"] = 1 }, new { }, new { policy = "EmitError" })
             .Capture("failed", "count", new Take("Message", "_error", "$.message")));
         await rig.Registrar.Withdrawn(FixtureTypeId).WaitAsync(Guard);

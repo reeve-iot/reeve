@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public sealed class PooledBlockEndToEndTests
+public sealed partial class PooledBlockEndToEndTests
 {
     private const string FixtureTypeId = PooledBlockEngineRig.FixtureTypeId;
     private const string CachedValue = "cached-value";
@@ -52,7 +52,7 @@ public sealed class PooledBlockEndToEndTests
     {
         await using var rig = await PooledBlockEngineRig.StartAsync();
         rig.Registry.Find("pool-fixture.echo").Should().BeOfType<PooledWorkflowBlockFactory>();
-        var flow = rig.Flow()
+        var flow = PooledBlockEngineRig.Flow()
             .Block("echo", "pool-fixture.echo", Literals(("Text", "hello")), EchoConfiguration)
             .Capture("echoed", "echo", new Take("Echoed", "Echoed"), new Take("Length", "Length"))
             .Block("probe", "pool-fixture.probe", Literals(("Text", "t"), ("Number", 1.5), ("Count", 3), ("Flag", true), ("When", "2026-03-05T10:00:00+01:00")))
@@ -92,7 +92,7 @@ public sealed class PooledBlockEndToEndTests
         await using var rig = await PooledBlockEngineRig.StartAsync();
         var cache = CacheAnswering();
         rig.Host = () => HostGranting(cache);
-        var flow = rig.Flow()
+        var flow = PooledBlockEngineRig.Flow()
             .Block("facades", "pool-fixture.facades")
             .Capture("seen", "facades", new Take("Cached", "Cached"), new Take("Settings", "Settings"));
 
@@ -127,11 +127,11 @@ public sealed class PooledBlockEndToEndTests
 
             return host;
         };
-        await rig.RunAsync(rig.Flow()
+        await rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("keep", "pool-fixture.facades", Literals(("Mode", "keep")))
             .Capture("kept", "keep", new Take("Outcome", "Outcome")));
 
-        await rig.RunAsync(rig.Flow()
+        await rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("use", "pool-fixture.facades", Literals(("Mode", "use-kept")))
             .Capture("used", "use", new Take("Outcome", "Outcome"), new Take("Cached", "Cached")));
 
@@ -150,7 +150,7 @@ public sealed class PooledBlockEndToEndTests
         await using var rig = await PooledBlockEngineRig.StartAsync();
         foreach (var run in new[] { "first", "second" })
         {
-            await rig.RunAsync(rig.Flow()
+            await rig.RunAsync(PooledBlockEngineRig.Flow()
                 .Block($"count-{run}", "pool-fixture.counting")
                 .Capture(run, $"count-{run}", new Take("Factory", "Factory"), new Take("Block", "Block")));
         }
@@ -170,7 +170,7 @@ public sealed class PooledBlockEndToEndTests
         var probe = rig.NewProbe();
         var gate = rig.NewGate();
         var first = await rig.Container.ReplicaAsync();
-        var run = await rig.StartRunAsync(rig.Flow()
+        var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
             .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path), ("Gate", gate)), Retrying)
             .Capture("parked", "park", new Take("Done", "Done")));
         await probe.WaitForLineAsync("entered");
@@ -191,7 +191,7 @@ public sealed class PooledBlockEndToEndTests
         await using var rig = await PooledBlockEngineRig.StartAsync();
         var probe = rig.NewProbe();
         var first = await rig.Container.ReplicaAsync();
-        var run = await rig.StartRunAsync(rig.Flow()
+        var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
             .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path)), NoRetry, EmitError)
             .Capture("failed", "park", new Take("Code", "_error", "$.code"), new Take("Type", "_error", "$.exceptionType")));
         await probe.WaitForLineAsync("entered");
@@ -207,11 +207,11 @@ public sealed class PooledBlockEndToEndTests
     public async Task A_block_that_returns_five_megabytes_fails_the_node_and_leaves_the_pool_serving()
     {
         await using var rig = await PooledBlockEngineRig.StartAsync();
-        await rig.RunAsync(rig.Flow()
+        await rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("big", "pool-fixture.outputs", Literals(("Mode", "big")), errorPolicy: EmitError)
             .Capture("refused", "big", new Take("Code", "_error", "$.code"), new Take("Message", "_error", "$.message")));
 
-        await rig.RunAsync(rig.Flow()
+        await rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("echo", "pool-fixture.echo", Literals(("Text", "after")), EchoConfiguration)
             .Capture("after", "echo", new Take("Echoed", "Echoed")));
 
@@ -249,7 +249,7 @@ public sealed class PooledBlockEndToEndTests
         var gate = rig.NewGate();
         await rig.RunAsync(CountingFlow(rig, "before"));
         await rig.RunAsync(CountingFlow(rig, "earlier"));
-        var running = await rig.StartRunAsync(rig.Flow()
+        var running = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
             .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path), ("Gate", gate)))
             .Block("count-running", "pool-fixture.counting", after: "park")
             .Capture("running", "count-running", new Take("Factory", "Factory"), new Take("Block", "Block")));
@@ -279,7 +279,7 @@ public sealed class PooledBlockEndToEndTests
         });
         var probe = rig.NewProbe();
         var gate = rig.NewGate();
-        var running = await rig.StartRunAsync(rig.Flow()
+        var running = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
             .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path), ("Gate", gate)))
             .Block("echo", "pool-fixture.echo", Literals(("Text", "hello"), ("Case", "Upper")), EchoConfiguration, EmitError, after: "park")
             .Capture("echoed", "echo", new Take("Echoed", "Echoed"), new Take("Code", "_error", "$.code"), new Take("Message", "_error", "$.message")));
@@ -307,7 +307,7 @@ public sealed class PooledBlockEndToEndTests
         });
         await rig.InstallAsync(newer);
 
-        var run = () => rig.RunAsync(rig.Flow()
+        var run = () => rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("echo", "pool-fixture.echo", Literals(("Text", "hello"), ("Case", "Upper")), EchoConfiguration, EmitError)
             .Capture("echoed", "echo", new Take("Echoed", "Echoed")));
 
@@ -321,7 +321,7 @@ public sealed class PooledBlockEndToEndTests
         await using var rig = await PooledBlockEngineRig.StartAsync((PooledBlockEngineRig.BlocksOnlyTypeId, PooledBlockEngineRig.BlocksOnlyPath));
         rig.Registry.Find("blocks-only.counting").Should().BeOfType<PooledWorkflowBlockFactory>();
 
-        await rig.RunAsync(rig.Flow()
+        await rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("count", "blocks-only.counting", Literals(("Count", 21)))
             .Capture("after", "count"));
 
@@ -334,13 +334,13 @@ public sealed class PooledBlockEndToEndTests
     {
         var factory = (PooledWorkflowBlockFactory)rig.Registry.Find(blockTypeId)!;
         await using var run = rig.NewRun();
-        var sandbox = (await rig.SandboxAsync(factory, run))!;
+        var sandbox = (await PooledBlockEngineRig.SandboxAsync(factory, run))!;
         var context = PooledBlockRig.Context(sandbox, factory, secrets: secrets);
         return await factory.Create().ExecuteAsync(Literals(inputs), context, CancellationToken.None).WaitAsync(Guard);
     }
 
     private static FlowBuilder CountingFlow(PooledBlockEngineRig rig, string name) =>
-        rig.Flow()
+        PooledBlockEngineRig.Flow()
             .Block($"count-{name}", "pool-fixture.counting")
             .Capture(name, $"count-{name}", new Take("Factory", "Factory"), new Take("Block", "Block"));
 
@@ -363,7 +363,7 @@ public sealed class PooledBlockEndToEndTests
         return fakes.Events.ReceivedCalls()
             .Where(call => call.GetMethodInfo().Name == nameof(IDeviceEventSink.DeviceStateChangedAsync) && (string?)call.GetArguments()[0] == "fixture-1")
             .Select(call => (string)call.GetArguments()[1]!)
-            .Single(payload => Regex.IsMatch(payload, "^\"\\d+:\\d+\"$"));
+            .Single(payload => QuotedPair().IsMatch(payload));
     }
 
     private sealed class RecordingSecrets : IWorkflowBlockSecrets
@@ -377,4 +377,7 @@ public sealed class PooledBlockEndToEndTests
             return ValueTask.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string> { ["Authorization"] = "revealed" });
         }
     }
+
+    [GeneratedRegex("^\"\\d+:\\d+\"$")]
+    private static partial Regex QuotedPair();
 }

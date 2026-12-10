@@ -79,7 +79,7 @@ public sealed class PooledAlertSubscriberTests
         activation.SubscriberType.Should().Be(PooledAlertRig.SubscriberName);
         activatedBinding.Should().Be(opened.BindingId);
         rig.Delivered.Select(entry => entry.BindingId).Should().OnlyContain(binding => binding == opened.BindingId);
-        var options = rig.Scopes.Calls.OptionsOf(AlertTargets.Deliver).First();
+        var options = rig.Scopes.Calls.OptionsOf(AlertTargets.Deliver)[0];
         options.Deadline.Should().Be(PooledAlertSubscriber.DeliveryBound);
         options.Owner.Should().Be(PoolOwners.Type(ScopeRig.TypeId));
         options.Class.Should().Be(PoolCallClass.Normal);

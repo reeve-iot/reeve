@@ -280,7 +280,7 @@ public sealed partial class WorkflowExecutionStateStore(
 
     private static WorkflowExecutionStateRow MapToRow(WorkflowExecutionState e)
     {
-        Enum.TryParse<WorkflowExecutionStateStatus>(e.Status, out var status);
+        var status = Enum.TryParse<WorkflowExecutionStateStatus>(e.Status, out var parsedStatus) ? parsedStatus : default;
         return new WorkflowExecutionStateRow
         {
             ExecutionId = e.ExecutionId,

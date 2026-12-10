@@ -263,7 +263,7 @@ public sealed class PooledScopesTests
         await rig.Pool.WaitForParkedAsync(PoolCallLimits.MaxOutstandingPerOwner).WaitAsync(HangGuard);
 
         var another = await rig.OpenAsync();
-        await rig.CloseAsync(scope);
+        await ScopeRig.CloseAsync(scope);
 
         another.BindingId.Should().NotBe(scope.BindingId);
         rig.Closed.Should().ContainSingle(closed => closed.BindingId == scope.BindingId);
@@ -393,7 +393,7 @@ public sealed class PooledScopesTests
         }
         finally
         {
-            await rig.CloseAsync(scope);
+            await ScopeRig.CloseAsync(scope);
         }
 
         (Authenticate() is null).Should().BeTrue("the credentials are refused once the scope is closed");
@@ -451,8 +451,8 @@ public sealed class PooledScopesTests
         await using var rig = await ScopeRig.StartAsync();
         var scope = await rig.OpenAsync();
 
-        await rig.CloseAsync(scope);
-        await rig.CloseAsync(scope);
+        await ScopeRig.CloseAsync(scope);
+        await ScopeRig.CloseAsync(scope);
 
         rig.Closed.Should().ContainSingle(closed => closed.BindingId == scope.BindingId);
         rig.Cleanup.Calls.Should().ContainSingle(binding => binding.BindingId == scope.BindingId);
@@ -469,7 +469,7 @@ public sealed class PooledScopesTests
         var scope = await rig.OpenAsync();
         rig.FailClose = true;
 
-        var dispose = () => rig.CloseAsync(scope);
+        var dispose = () => ScopeRig.CloseAsync(scope);
 
         await dispose.Should().NotThrowAsync();
         rig.Bindings.Find(scope.BindingId, rig.Replica.ReplicaId).Should().BeNull();
@@ -484,7 +484,7 @@ public sealed class PooledScopesTests
         var scope = await rig.OpenAsync();
         rig.CallFault = target => target == ScopeTargets.Close ? new InvalidOperationException("the caller broke") : null;
 
-        var dispose = () => rig.CloseAsync(scope);
+        var dispose = () => ScopeRig.CloseAsync(scope);
 
         await dispose.Should().NotThrowAsync();
         rig.Bindings.Find(scope.BindingId, rig.Replica.ReplicaId).Should().BeNull();
@@ -507,7 +507,7 @@ public sealed class PooledScopesTests
         await rig.Pool.WaitForParkedAsync(PoolCallLimits.MaxUrgentOutstanding).WaitAsync(HangGuard);
 
         var scope = await rig.OpenAsync();
-        await rig.CloseAsync(scope);
+        await ScopeRig.CloseAsync(scope);
 
         rig.Calls.ClassOf(ScopeTargets.Open).Should().Equal(PoolCallClass.Normal);
         rig.Calls.ClassOf(ScopeTargets.Close).Should().Equal(PoolCallClass.Normal);

@@ -110,7 +110,7 @@ public sealed class PluginInstallSignatureStatusTests : IDisposable
         Resolve(manifestSignature, _publicKeyBase64, requireSignature).Blocks.Should().Be(blocks);
     }
 
-    private (SignatureVerificationResult Result, bool Blocks) ResolveNative(
+    private static (SignatureVerificationResult Result, bool Blocks) ResolveNative(
         string dllPath, string? signature, string? publicKey, bool requireSignature = true) =>
         PluginRepositoryService.ResolveInstallSignature(
             dllPath, isWasm: false, manifestJson: Manifest,

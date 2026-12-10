@@ -100,7 +100,7 @@ public sealed class PooledAdapterEndToEndTests : PooledManagerTestBase, IAsyncLi
         var plugin = (PooledPlugin)manager.GetPlugin(_instanceId)!;
         var observation = new AdapterObservation(Workload, Guid.Parse("a1b2c3d4-0000-4000-8000-000000000001"), 42, "vendor.frame", "{\"on\":true}", "msg-7", new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero));
 
-        await Sink.OnDataAsync(WorkloadInstance, new SessionEnvelope("m1", SessionFrameType.Data, JsonDocument.Parse("{\"nodeId\":42}").RootElement, "vendor.frame"), CancellationToken.None)
+        await Sink.OnDataAsync(WorkloadInstance, new SessionEnvelope("m1", SessionFrameType.Data, JsonElement.Parse("{\"nodeId\":42}"), "vendor.frame"), CancellationToken.None)
             .AsTask().GuardedAsync("the data frame to be dispatched");
         await plugin.TryGetCapability<IAdapterObservationConsumer>()!.ObserveAsync(observation, CancellationToken.None).AsTask().GuardedAsync("the observation");
         await plugin.TryGetCapability<IAdapterObservationConsumer>()!.OnObservationGapAsync(new AdapterObservationGap(Workload, ObservationGapReason.OwnerIncomplete), CancellationToken.None).AsTask().GuardedAsync("the gap notice");
@@ -205,7 +205,7 @@ public sealed class PooledAdapterEndToEndTests : PooledManagerTestBase, IAsyncLi
     }
 
     private static SessionEnvelope DataFrame(string marker) =>
-        new("m", SessionFrameType.Data, JsonDocument.Parse($"{{\"after\":\"{marker}\"}}").RootElement, "vendor.frame");
+        new("m", SessionFrameType.Data, JsonElement.Parse($"{{\"after\":\"{marker}\"}}"), "vendor.frame");
 
     private ProbeFile NewProbe()
     {

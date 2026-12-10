@@ -198,7 +198,7 @@ public sealed class PooledEgressStartTests
         var second = rig.NewInstance(withGate: true, first.Id);
         await second.Plugin.StartAsync(CancellationToken.None);
 
-        var secondSettings = rig.Caller.Created.Last().Grant.Egress!;
+        var secondSettings = rig.Caller.Created[^1].Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
         (rig.Authenticate(firstSettings) is null).Should().BeTrue("the credentials are refused");
@@ -217,7 +217,7 @@ public sealed class PooledEgressStartTests
         var second = rig.NewInstance(withGate: true, first.Id);
         await second.Plugin.StartAsync(CancellationToken.None);
 
-        var secondSettings = rig.Caller.Created.Last().Grant.Egress!;
+        var secondSettings = rig.Caller.Created[^1].Grant.Egress!;
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
         (rig.Authenticate(firstSettings) is null).Should().BeTrue("the credentials are refused");
         (rig.Authenticate(secondSettings) is not null).Should().BeTrue("the credentials are accepted");

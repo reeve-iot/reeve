@@ -225,7 +225,7 @@ internal sealed partial class PluginMeterForwarder : IAsyncDisposable
                     PoolProtocolJson.Default.PoolEmpty,
                     options,
                     token).ConfigureAwait(false);
-                flush.Answered(report);
+                MeterFlush.Answered(report);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {

@@ -91,7 +91,7 @@ public sealed class MatterOnboardingHandler(
         var handoff = new HandoffState();
         try
         {
-            return await RunPostInitiateAsync(session, offer, ct, progress, handoff);
+            return await RunPostInitiateAsync(session, offer, progress, handoff, ct);
         }
         catch (OperationCanceledException) when (handoff.HandedOff)
         {
@@ -128,9 +128,9 @@ public sealed class MatterOnboardingHandler(
     private async Task<string?> RunPostInitiateAsync(
         DeviceOnboardingSessionDto session,
         DeviceOnboardingOfferDto offer,
-        CancellationToken ct,
         IProgress<OnboardingHandlerProgress>? progress,
-        HandoffState handoff)
+        HandoffState handoff,
+        CancellationToken ct)
     {
         if (offer.Context?.Thread is { } thread && !string.IsNullOrWhiteSpace(thread.BorderAgentId))
         {

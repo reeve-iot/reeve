@@ -239,11 +239,11 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         return Task.Run(() => Engine.ExecuteAsync(workflow.Id, null, null));
     }
 
-    public FlowBuilder Flow() => new();
+    public static FlowBuilder Flow() => new();
 
     public AsyncServiceScope NewRun() => runs.CreateAsyncScope();
 
-    public Task<WorkflowBlockSandbox?> SandboxAsync(IWorkflowBlockFactory factory, AsyncServiceScope run) =>
+    public static Task<WorkflowBlockSandbox?> SandboxAsync(IWorkflowBlockFactory factory, AsyncServiceScope run) =>
         new ReeveWorkflowBlockSandbox(NullLoggerFactory.Instance).SandboxAsync(factory, run.ServiceProvider, CancellationToken.None);
 
     public async ValueTask DisposeAsync()

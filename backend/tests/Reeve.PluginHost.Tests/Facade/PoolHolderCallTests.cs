@@ -137,8 +137,8 @@ public sealed class PoolHolderCallTests
         await second.DisposeAsync();
 
         var instance = PoolOwners.Instance(rig.InstanceId);
-        var acquire = rig.Caller.CallsTo(LeaseTargets.Acquire).First().Options;
-        var check = rig.Caller.CallsTo(LeaseTargets.Check).First().Options;
+        var acquire = rig.Caller.CallsTo(LeaseTargets.Acquire)[0].Options;
+        var check = rig.Caller.CallsTo(LeaseTargets.Check)[0].Options;
         var release = rig.Caller.CallsTo(LeaseTargets.Release).Should().NotBeEmpty().And.Subject.First().Options;
         var holder = rig.HolderCalls.Should().ContainSingle().Subject.Options;
         new[] { acquire.Owner, release.Owner, check.Owner, holder.Owner }.Should().OnlyContain(owner => owner == instance);

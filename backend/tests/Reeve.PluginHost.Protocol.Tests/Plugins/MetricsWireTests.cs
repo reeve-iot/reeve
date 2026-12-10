@@ -7,7 +7,7 @@ namespace Reeve.PluginHost.Protocol.Tests.Plugins;
 
 public sealed class MetricsWireTests
 {
-    private static JsonElement Element(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    private static JsonElement Element(string json) => JsonElement.Parse(json);
 
     [Fact]
     public void A_report_with_every_member_survives_the_wire()

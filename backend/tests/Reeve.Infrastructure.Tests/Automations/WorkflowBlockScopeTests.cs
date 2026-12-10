@@ -333,7 +333,7 @@ public sealed class WorkflowBlockScopeTests : IDisposable
         else
             await scope.DisposeAsync();
 
-        ((IAsyncDisposable)healthy).Received(1).DisposeAsync();
+        _ = ((IAsyncDisposable)healthy).Received(1).DisposeAsync();
         WarningsLogged(logger, 1, typeof(InvalidOperationException));
     }
 

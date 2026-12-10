@@ -94,7 +94,7 @@ public sealed class DemoContentPreflight(
 
         if (latest.Version is null)
         {
-            return NotReady($"No virtual-devices release in the official index runs on this backend: {latest.HostRefusal}");
+            return NotReady($"No virtual-devices release in the official index runs on this backend: {latest.Refusal}");
         }
 
         return await JudgeAsync(latest.RepositoryId.Value, latest.Version, cancellationToken).ConfigureAwait(false);

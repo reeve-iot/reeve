@@ -7,7 +7,7 @@ using Reeve.Mobile.Core.Abstractions;
 
 namespace Reeve.Mobile.Core.Services;
 
-public sealed class DeviceUpdatesClient : IDeviceUpdatesClient
+public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
 {
     public const string SetDeviceStreamMethod = "SetDeviceStream";
 
@@ -275,14 +275,14 @@ public sealed class DeviceUpdatesClient : IDeviceUpdatesClient
 
                     if (streamChangeFailures > 0)
                     {
-                        logger.LogInformation("Device stream change succeeded after {Failures} failed attempts", streamChangeFailures);
+                        LogStreamChangeRecovered(logger, streamChangeFailures);
                         streamChangeFailures = 0;
                     }
                 }
                 catch (Exception ex)
                 {
                     var level = streamChangeFailures++ == 0 ? LogLevel.Warning : LogLevel.Debug;
-                    logger.Log(level, ex, "Device stream change to {Wanted} failed", wanted ? "flowing" : "muted");
+                    LogStreamChangeFailed(logger, level, ex, wanted ? "flowing" : "muted");
                     state.Server = ServerStream.Uncertain;
                     state.ResyncOwed = true;
                     if (wanted)
@@ -452,4 +452,10 @@ public sealed class DeviceUpdatesClient : IDeviceUpdatesClient
             }
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Device stream change succeeded after {Failures} failed attempts")]
+    private static partial void LogStreamChangeRecovered(ILogger logger, int failures);
+
+    [LoggerMessage(Message = "Device stream change to {Wanted} failed")]
+    private static partial void LogStreamChangeFailed(ILogger logger, LogLevel level, Exception exception, string wanted);
 }

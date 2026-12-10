@@ -394,10 +394,10 @@ public sealed partial class SecurityViewModel : ObservableObject
     public partial bool ShowsRegenerateForm { get; set; }
 
     [ObservableProperty]
-    private string recoveryCodesTitle = PasskeyCodesTitle;
+    public partial string RecoveryCodesTitle { get; set; } = PasskeyCodesTitle;
 
     [ObservableProperty]
-    private string recoveryCodesExplanation = PasskeyCodesExplanation;
+    public partial string RecoveryCodesExplanation { get; set; } = PasskeyCodesExplanation;
 
     public string BackupCodesText => string.Join(Environment.NewLine, BackupCodes);
 

@@ -70,7 +70,7 @@ public sealed class PooledTriggerPluginTests
         var (request, bindingId) = rig.Armed.Should().ContainSingle().Subject;
         request.TriggerTypeId.Should().Be(PooledTriggerRig.TriggerTypeId);
         request.OwnerUserId.Should().Be(ownerId);
-        request.Config.Should().BeEquivalentTo(rig.Config(triggerId));
+        request.Config.Should().BeEquivalentTo(PooledTriggerRig.Config(triggerId));
         bindingId.Should().Be(rig.Scopes.Opened.Single().BindingId);
         var options = rig.Scopes.Calls.OptionsOf(TriggerTargets.Arm).Should().ContainSingle().Subject;
         options.Deadline.Should().Be(PoolDeadlines.Call);

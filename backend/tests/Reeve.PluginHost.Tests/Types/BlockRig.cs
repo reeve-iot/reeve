@@ -7,7 +7,7 @@ namespace Reeve.PluginHost.Tests.Types;
 
 internal static class BlockRig
 {
-    public static JsonElement Json(string rawJson) => JsonDocument.Parse(rawJson).RootElement.Clone();
+    public static JsonElement Json(string rawJson) => JsonElement.Parse(rawJson);
 
     public static BlockExecuteRequest Request(string blockTypeId, params (string Name, string RawJson)[] inputs) =>
         new(

@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Reeve.Api.Tests.Controllers;
 
-public sealed class PluginOAuthCallbackPageTests
+public sealed partial class PluginOAuthCallbackPageTests
 {
     private const string HostileStepId = "</script><script>alert(1)</script>";
     private const string KnownState = "known-state";
@@ -39,7 +39,7 @@ public sealed class PluginOAuthCallbackPageTests
     {
         var page = PluginOAuthCallbackPage.Success("flow-1", HostileStepId);
 
-        Regex.Count(page.Html, "<script>").Should().Be(1);
+        ScriptOpening().Count(page.Html).Should().Be(1);
         var announcement = Announcement(InlineScript(page.Html));
         announcement.Message.GetProperty("type").GetString().Should().Be("oauth-complete");
         announcement.Message.GetProperty("flowId").GetString().Should().Be("flow-1");
@@ -53,7 +53,7 @@ public sealed class PluginOAuthCallbackPageTests
     {
         var page = PluginOAuthCallbackPage.Failure("access_denied", HostileStepId, "flow-1", "connect");
 
-        Regex.Count(page.Html, "<script>").Should().Be(1);
+        ScriptOpening().Count(page.Html).Should().Be(1);
         var announcement = Announcement(InlineScript(page.Html));
         announcement.Message.GetProperty("type").GetString().Should().Be("oauth-error");
         announcement.Message.GetProperty("flowId").GetString().Should().Be("flow-1");
@@ -170,7 +170,7 @@ public sealed class PluginOAuthCallbackPageTests
         => Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(InlineScript(html))));
 
     private static string InlineScript(string html)
-        => Regex.Match(html, "<script>(?<body>.*?)</script>", RegexOptions.Singleline).Groups["body"].Value;
+        => ScriptBlock().Match(html).Groups["body"].Value;
 
     private static (JsonElement Message, string OpenerTarget, string Channel) Announcement(string script)
     {
@@ -179,8 +179,20 @@ public sealed class PluginOAuthCallbackPageTests
         var reader = new Utf8JsonReader(bytes);
         using var message = JsonDocument.ParseValue(ref reader);
         Encoding.UTF8.GetString(bytes[(int)reader.BytesConsumed..]).Should().StartWith(";");
-        var target = Regex.Match(script, @"window\.opener\.postMessage\(m,\s*(?<target>[^)]*?)\s*\)").Groups["target"].Value;
-        var channel = Regex.Match(script, @"new BroadcastChannel\((?<name>""[^""]*"")\)\s*;\s*c\.postMessage\(m\)").Groups["name"].Value;
+        var target = PostMessageTarget().Match(script).Groups["target"].Value;
+        var channel = BroadcastChannelName().Match(script).Groups["name"].Value;
         return (message.RootElement.Clone(), target, channel.Length == 0 ? string.Empty : JsonSerializer.Deserialize<string>(channel)!);
     }
+
+    [GeneratedRegex("<script>(?<body>.*?)</script>", RegexOptions.Singleline)]
+    private static partial Regex ScriptBlock();
+
+    [GeneratedRegex(@"window\.opener\.postMessage\(m,\s*(?<target>[^)]*?)\s*\)")]
+    private static partial Regex PostMessageTarget();
+
+    [GeneratedRegex(@"new BroadcastChannel\((?<name>""[^""]*"")\)\s*;\s*c\.postMessage\(m\)")]
+    private static partial Regex BroadcastChannelName();
+
+    [GeneratedRegex("<script>")]
+    private static partial Regex ScriptOpening();
 }

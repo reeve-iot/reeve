@@ -44,7 +44,7 @@ public sealed partial class PoolFixturePlugin
                             ["secure"] = true,
                             ["none"] = null,
                             ["nested"] = new Dictionary<string, object?> { ["a"] = 1 },
-                            ["raw"] = JsonDocument.Parse("[1,2]").RootElement.Clone(),
+                            ["raw"] = JsonElement.Parse("[1,2]"),
                         }),
                     new DiscoveredCandidate("ssdp", "dev-2", null, new Dictionary<string, object?>()),
                 ];

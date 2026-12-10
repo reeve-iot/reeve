@@ -15,7 +15,7 @@ public sealed class PoolSessionCancelOrderTests
 
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(1);
 
-    private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+    private static JsonElement Json(string text) => JsonElement.Parse(text);
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 

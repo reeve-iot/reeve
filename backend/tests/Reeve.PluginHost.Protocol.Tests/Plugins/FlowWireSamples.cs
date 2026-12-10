@@ -49,7 +49,7 @@ internal static class FlowWireSamples
             ["password"] = JsonSerializer.SerializeToElement(Marker),
             ["count"] = JsonSerializer.SerializeToElement(3),
             ["none"] = JsonSerializer.SerializeToElement<string?>(null),
-            ["object"] = JsonDocument.Parse($$"""{"inner":"{{Marker}}"}""").RootElement.Clone(),
+            ["object"] = JsonElement.Parse($$"""{"inner":"{{Marker}}"}"""),
         };
         var prior = new Dictionary<string, IReadOnlyDictionary<string, JsonElement>> { ["start"] = answers, ["empty"] = new Dictionary<string, JsonElement>() };
         var token = new OAuthWire(Marker, Marker + "-refresh", At, "read");

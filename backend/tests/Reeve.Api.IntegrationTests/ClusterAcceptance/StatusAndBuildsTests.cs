@@ -30,7 +30,7 @@ using Reeve.Workloads.Abstractions.Update;
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 [Collection("ClusterAcceptance")]
-public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDisposable
+public sealed partial class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDisposable
 {
     private static readonly TimeSpan ReportStaleAfter = ReplicaRosterReader.ReportStaleAfter;
     private static readonly TimeSpan RowsBound = TimeSpan.FromMinutes(3);
@@ -425,7 +425,7 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
             var from = await AcceptanceSupport.ChangeLogHeadAsync(factory) + 1_000_000;
             var opened = await RunSkipAsync("open", "--type", MediaPlaneReconciler.Type, "--from", Text(from), "--reason", "listed", "--by", "operator");
             opened.ExitCode.Should().Be(0, opened.Log);
-            var skipId = long.Parse(Regex.Match(opened.Log, @"Opened (\d+)").Groups[1].Value, CultureInfo.InvariantCulture);
+            var skipId = long.Parse(OpenedSkip().Match(opened.Log).Groups[1].Value, CultureInfo.InvariantCulture);
             factory.OnRestore(async () => await CloseIfOpenAsync(skipId));
 
             await Waits.UntilAsync(async () => await NewestSkipsReadListsAsync(skipId), "the newest skips read lists the open skip");
@@ -792,4 +792,7 @@ public sealed class StatusAndBuildsTests(ClusterAcceptanceFactory factory) : IDi
         var exitCode = await command.WaitForExitAsync(AcceptanceSupport.ProcessTimeout);
         return (exitCode, command.Log);
     }
+
+    [GeneratedRegex(@"Opened (\d+)")]
+    private static partial Regex OpenedSkip();
 }

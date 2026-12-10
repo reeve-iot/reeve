@@ -287,7 +287,7 @@ public class OnboardingNavigationTests
 
         var reentered = false;
         var call = 0;
-        _apiClient.SessionHandler = async (_, _) =>
+        _apiClient.SessionHandler = async (_, cancellationToken) =>
         {
             call++;
             if (call == 1)
@@ -295,7 +295,7 @@ public class OnboardingNavigationTests
                 vm.IsCommissioning.Should().BeTrue();
                 vm.CanStart.Should().BeFalse("the offer list is disabled while a commission is in flight");
 
-                await vm.StartAsync(vm.Offers.Single());
+                await vm.StartAsync(vm.Offers.Single(), cancellationToken);
                 reentered = true;
                 return Session(DeviceOnboardingSessionState.Commissioning);
             }
