@@ -50,7 +50,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task A_workflow_run_executes_the_fixture_block_in_the_pool()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         rig.Registry.Find("pool-fixture.echo").Should().BeOfType<PooledWorkflowBlockFactory>();
         var flow = PooledBlockEngineRig.Flow()
             .Block("echo", "pool-fixture.echo", Literals(("Text", "hello")), EchoConfiguration)
@@ -89,7 +89,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task A_block_calls_a_granted_facade_and_gets_null_for_an_ungranted_one()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         var cache = CacheAnswering();
         rig.Host = () => HostGranting(cache);
         var flow = PooledBlockEngineRig.Flow()
@@ -106,7 +106,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task A_facade_a_block_kept_after_its_run_fails_without_touching_a_later_run_s_scope()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         var caches = new List<IPluginDistributedCache>();
         rig.Host = () =>
         {
@@ -147,7 +147,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task Blocks_of_two_runs_share_a_static_and_an_instance_of_the_same_assembly_does_not()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         foreach (var run in new[] { "first", "second" })
         {
             await rig.RunAsync(PooledBlockEngineRig.Flow()
@@ -166,7 +166,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task Killing_the_pool_mid_execution_fails_the_node_at_once_and_a_retrying_node_runs_again_after_the_relaunch()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         var probe = rig.NewProbe();
         var gate = rig.NewGate();
         var first = await rig.Container.ReplicaAsync();
@@ -188,7 +188,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task Killing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         var probe = rig.NewProbe();
         var first = await rig.Container.ReplicaAsync();
         var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
@@ -206,7 +206,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task A_block_that_returns_five_megabytes_fails_the_node_and_leaves_the_pool_serving()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         await rig.RunAsync(PooledBlockEngineRig.Flow()
             .Block("big", "pool-fixture.outputs", Literals(("Mode", "big")), errorPolicy: EmitError)
             .Capture("refused", "big", new Take("Code", "_error", "$.code"), new Take("Message", "_error", "$.message")));
@@ -225,7 +225,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task A_secret_input_is_revealed_only_when_the_block_asks()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync();
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
         var headers = new Dictionary<string, string> { ["Authorization"] = "stored-form" };
         var secrets = new RecordingSecrets();
 
@@ -243,7 +243,7 @@ public sealed partial class PooledBlockEndToEndTests
     public async Task An_updated_assembly_serves_new_runs_while_a_running_execution_finishes_on_the_old_code()
     {
         using var builds = new FixtureBuilds();
-        await using var rig = await PooledBlockEngineRig.StartAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes, (FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
         var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
         var probe = rig.NewProbe();
         var gate = rig.NewGate();
@@ -270,7 +270,7 @@ public sealed partial class PooledBlockEndToEndTests
     public async Task A_run_compiled_before_an_update_that_removes_a_port_still_runs_on_the_code_it_was_compiled_against()
     {
         using var builds = new FixtureBuilds();
-        await using var rig = await PooledBlockEngineRig.StartAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes, (FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
         var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0", parts => parts with
         {
             Blocks = [.. parts.Blocks.Select(block => block.BlockTypeId == "pool-fixture.echo"
@@ -298,7 +298,7 @@ public sealed partial class PooledBlockEndToEndTests
     public async Task A_run_started_after_an_update_that_removes_a_port_does_not_compile_when_a_node_maps_it()
     {
         using var builds = new FixtureBuilds();
-        await using var rig = await PooledBlockEngineRig.StartAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes, (FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
         var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0", parts => parts with
         {
             Blocks = [.. parts.Blocks.Select(block => block.BlockTypeId == "pool-fixture.echo"
@@ -318,7 +318,7 @@ public sealed partial class PooledBlockEndToEndTests
     [Fact]
     public async Task A_block_only_type_runs_its_block()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync((PooledBlockEngineRig.BlocksOnlyTypeId, PooledBlockEngineRig.BlocksOnlyPath));
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes, (PooledBlockEngineRig.BlocksOnlyTypeId, PooledBlockEngineRig.BlocksOnlyPath));
         rig.Registry.Find("blocks-only.counting").Should().BeOfType<PooledWorkflowBlockFactory>();
 
         await rig.RunAsync(PooledBlockEngineRig.Flow()

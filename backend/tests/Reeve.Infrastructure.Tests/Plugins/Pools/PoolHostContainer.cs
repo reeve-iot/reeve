@@ -28,8 +28,16 @@ using StackExchange.Redis;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
+public enum PoolTransport
+{
+    Pipes,
+    WebSocket,
+}
+
 internal sealed class PoolHostContainer : IAsyncDisposable
 {
+    public const string ConnectingPoolId = "garage";
+
     public static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
     public static readonly TimeSpan RestartDelay = TimeSpan.FromMilliseconds(100);
@@ -49,7 +57,12 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         Launcher = launcher;
         Logs = logs;
         Options = options;
+        PoolId = options.Transport == PoolTransport.WebSocket ? ConnectingPoolId : PoolIds.Default;
     }
+
+    public string PoolId { get; }
+
+    public ConnectedPoolProcess? ConnectedProcess { get; private set; }
 
     public CapturedCreates Creates { get; }
 
@@ -87,6 +100,17 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public static PoolHostContainer Build(PoolHostContainerOptions options)
     {
+        var websocket = options.Transport == PoolTransport.WebSocket;
+        if (websocket && options.Clock is not null)
+        {
+            throw new InvalidOperationException("A container over the WebSocket runs the handshake, the heartbeat and the grace on the real clock; it takes no Clock.");
+        }
+
+        if (websocket && options.EgressProxy is null)
+        {
+            options = options with { EgressProxy = new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "127.0.0.1" } };
+        }
+
         var logs = new RecordingLoggerProvider();
         var launcher = new CapturingPoolLauncher();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -134,6 +158,12 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             services.AddSingleton(Microsoft.Extensions.Options.Options.Create(mutex));
         }
 
+        if (websocket)
+        {
+            services.RemoveAll<IPoolAssignments>();
+            services.AddSingleton<IPoolAssignments>(new ConnectingPoolAssignments());
+        }
+
         var creates = new CapturedCreates();
         if (options.CaptureCreates)
         {
@@ -160,6 +190,11 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         started = true;
         await Proxy.StartAsync(CancellationToken.None).WaitAsync(Guard);
         await Supervisor.StartAsync(CancellationToken.None).WaitAsync(Guard);
+        if (Options.Transport == PoolTransport.WebSocket)
+        {
+            ConnectedProcess = await StartExternalPoolAsync(ConnectingPoolId);
+            await ExternalReplicaAsync(ConnectingPoolId);
+        }
     }
 
     public async Task<ConnectedPoolProcess> StartExternalPoolAsync(string poolId, string? filesBase = null)
@@ -196,7 +231,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public Task<PoolReplica> ExternalReplicaAsync(string poolId) => PublishedReplicaAsync(poolId);
 
-    public Task<PoolReplica> ReplicaAsync() => PublishedReplicaAsync(PoolIds.Default);
+    public Task<PoolReplica> ReplicaAsync() => PublishedReplicaAsync(PoolId);
 
     private async Task<PoolReplica> PublishedReplicaAsync(string poolId)
     {
@@ -362,6 +397,11 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         await stopping.WaitAsync(Guard);
     }
 
+    private sealed class ConnectingPoolAssignments : IPoolAssignments
+    {
+        public string PoolOf(string pluginTypeId) => ConnectingPoolId;
+    }
+
     private sealed class HostEnvironment : IWebHostEnvironment
     {
         public string ApplicationName { get; set; } = "Reeve.Api";
@@ -380,6 +420,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
 internal sealed record PoolHostContainerOptions
 {
+    public PoolTransport Transport { get; init; } = PoolTransport.Pipes;
+
     public IHostApplicationLifetime Lifetime { get; init; } = new TestHostApplicationLifetime();
 
     public TimeProvider? Clock { get; init; }

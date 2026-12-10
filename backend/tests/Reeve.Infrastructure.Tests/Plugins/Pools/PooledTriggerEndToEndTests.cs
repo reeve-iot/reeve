@@ -16,7 +16,7 @@ public sealed class PooledTriggerEndToEndTests
     [Fact]
     public async Task An_armed_fixture_trigger_fires_a_run()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         var trigger = await rig.AddTriggerAsync(
@@ -40,7 +40,7 @@ public sealed class PooledTriggerEndToEndTests
     [Fact]
     public async Task Twenty_fires_start_runs_in_their_order()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         await rig.AddTriggerAsync(
@@ -55,7 +55,7 @@ public sealed class PooledTriggerEndToEndTests
     [Fact]
     public async Task Killing_the_pool_re_arms_the_trigger_after_the_relaunch_without_an_unarmed_alert()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         await rig.AddTriggerAsync(Firing, ("probe", probe.Path));
@@ -79,7 +79,7 @@ public sealed class PooledTriggerEndToEndTests
     [Fact]
     public async Task A_kill_leaves_one_run_for_the_fire_of_each_process()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("fire", "start"), ("payload", "process"));
@@ -103,7 +103,7 @@ public sealed class PooledTriggerEndToEndTests
     [Fact]
     public async Task A_fire_made_while_the_arm_is_stopping_starts_no_run()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("fire-stop", "true"));
@@ -121,7 +121,7 @@ public sealed class PooledTriggerEndToEndTests
     [Fact]
     public async Task A_trigger_whose_start_hangs_times_out_in_the_runner_and_is_stopped_in_the_pool_when_it_returns()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         var gate = rig.NewGate();
@@ -146,7 +146,7 @@ public sealed class PooledTriggerEndToEndTests
     public async Task An_updated_assembly_s_trigger_is_re_armed_on_the_new_code_and_the_old_context_is_retired()
     {
         using var builds = new FixtureBuilds();
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync((FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes, (FixtureTypeId, builds.Copy("PluginForPool", appended: null)));
         var live = rig.Live!;
         var newer = rig.Owner(FixtureTypeId, builds.Copy("PluginForPool", appended: [0]), "2.0.0");
         var probes = new[] { rig.NewProbe(), rig.NewProbe() };
@@ -178,7 +178,7 @@ public sealed class PooledTriggerEndToEndTests
     [Fact]
     public async Task An_uninstall_stops_the_arms_and_releases_the_type()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync();
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         var trigger = await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("shared", "true"));

@@ -133,19 +133,19 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         }
     }
 
-    public static Task<PooledBlockEngineRig> StartAsync(params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(false, null, owners);
+    public static Task<PooledBlockEngineRig> StartAsync(PoolTransport transport, params (string TypeId, string AssemblyPath)[] owners) =>
+        StartAsync(transport, false, null, owners);
 
-    public static Task<PooledBlockEngineRig> StartLiveAsync(params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(true, null, owners);
+    public static Task<PooledBlockEngineRig> StartLiveAsync(PoolTransport transport, params (string TypeId, string AssemblyPath)[] owners) =>
+        StartAsync(transport, true, null, owners);
 
     public static Task<PooledBlockEngineRig> StartLiveAsync(TimeProvider clock, params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(true, clock, owners);
+        StartAsync(PoolTransport.Pipes, true, clock, owners);
 
-    private static async Task<PooledBlockEngineRig> StartAsync(bool live, TimeProvider? clock, (string TypeId, string AssemblyPath)[] owners)
+    private static async Task<PooledBlockEngineRig> StartAsync(PoolTransport transport, bool live, TimeProvider? clock, (string TypeId, string AssemblyPath)[] owners)
     {
         var chosen = owners.Length == 0 ? [(FixtureTypeId, FixturePath)] : owners;
-        var container = PoolHostContainer.Build(new PoolHostContainerOptions() { Clock = clock });
+        var container = PoolHostContainer.Build(new PoolHostContainerOptions() { Clock = clock, Transport = transport });
         var rig = new PooledBlockEngineRig(
             container, [.. chosen.Select(owner => OwnerOf(owner.TypeId, owner.AssemblyPath, "1.0.0"))], live);
         try
@@ -223,6 +223,11 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
 
     public static void KillPool(PoolReplica replica)
     {
+        if (replica.PoolId == PoolHostContainer.ConnectingPoolId)
+        {
+            throw new InvalidOperationException("The pool of this replica connects over the WebSocket; only the child pool is killed here.");
+        }
+
         using var child = Process.GetProcessById(replica.ProcessId);
         child.Kill();
     }
