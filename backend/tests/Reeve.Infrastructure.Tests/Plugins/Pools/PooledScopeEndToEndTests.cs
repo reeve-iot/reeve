@@ -349,6 +349,8 @@ public sealed class PooledScopeEndToEndTestsOverWebSocket() : PooledScopeEndToEn
         var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
 
         (await unloadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        var fetched = ConnectedPoolProcess.BuildsIn(container.ConnectedProcess!.FilesDirectory).Should().ContainSingle("the connecting pool fetched the build before it refused the file").Subject;
+        Directory.GetFiles(fetched, "NotAssembly.dll", SearchOption.AllDirectories).Should().ContainSingle();
         (await unreadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
         container.Grants.Count.Should().Be(0, "a refused open leaves no egress grant, so no binding stays");
         var good = await OpenAsync(withEgressGate: true);

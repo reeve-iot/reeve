@@ -359,7 +359,7 @@ public sealed class PooledInstanceContractsEndToEndTestsOverPipes() : PooledInst
 public sealed class PooledInstanceContractsEndToEndTestsOverWebSocket() : PooledInstanceContractsEndToEndTests(PoolTransport.WebSocket)
 {
     [Fact]
-    public async Task The_instance_contracts_are_served_by_the_connecting_process()
+    public async Task The_instance_started_through_the_manager_runs_in_the_connecting_process_and_builds_a_view()
     {
         var probe = NewProbe();
         var plugin = await StartAsync(probe);

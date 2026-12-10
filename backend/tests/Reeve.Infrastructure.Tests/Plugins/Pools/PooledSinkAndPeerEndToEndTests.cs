@@ -106,7 +106,7 @@ public abstract class PooledSinkAndPeerEndToEndTests(PoolTransport transport) : 
         var callerProbe = NewProbe();
         SetConfig(callerId, [("probe", callerProbe.Path), ("facade", "peers.invoke"), ("facade-arg", arg), ("facade-gate", gate)]);
         RequireOk(await manager.StartInstanceWithResultAsync(callerId, CancellationToken.None).WaitAsync(HangGuard));
-        await callerProbe.WaitForLineAsync($"started {peerReplica.ProcessId}").WaitAsync(HangGuard);
+        await WaitForProbeLineAsync(callerProbe, $"started {peerReplica.ProcessId}");
         File.WriteAllText(gate, "go");
         await callerProbe.WaitForLineAsync("background-done").WaitAsync(HangGuard);
 
@@ -121,7 +121,7 @@ public abstract class PooledSinkAndPeerEndToEndTests(PoolTransport transport) : 
         SetConfig(instanceId, [.. config, ("probe", probe.Path)]);
         RequireOk(await manager.StartInstanceWithResultAsync(instanceId, CancellationToken.None).WaitAsync(HangGuard));
         var replica = await container.ReplicaAsync().WaitAsync(HangGuard);
-        await probe.WaitForLineAsync($"started {replica.ProcessId}").WaitAsync(HangGuard);
+        await WaitForProbeLineAsync(probe, $"started {replica.ProcessId}");
         return replica;
     }
 
@@ -146,6 +146,18 @@ public abstract class PooledSinkAndPeerEndToEndTests(PoolTransport transport) : 
         fakes.Host.TryGet<IPeerPluginInvoke>().Returns(new PluginPeerInvokeAccess(id, manager, fakes.Audit));
         return fakes;
     });
+
+    private static async Task WaitForProbeLineAsync(ProbeFile probe, string line)
+    {
+        try
+        {
+            await probe.WaitForLineAsync(line).WaitAsync(HangGuard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The end-to-end rig waited {HangGuard.TotalSeconds:0} s for the probe line '{line}'; the probe holds: {string.Join(" | ", probe.Lines())}");
+        }
+    }
 
     private static async Task Guarded(Task waited, string waitedFor)
     {

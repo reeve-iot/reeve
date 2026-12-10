@@ -2138,10 +2138,10 @@ child pool only, for the reason given in [a pool that connects from outside](#a-
 | Contract | Target | Test |
 | --- | --- | --- |
 | Menu (views, navigation, actions) | `plugin.menu` | `The_menu_lists_views_navigation_and_actions_and_a_read_returns_the_copy_before_the_refresh` |
+| Menu of a restarted instance | `plugin.start` | `The_menu_of_a_restarted_instance_is_the_new_copy_s` |
 | Notification sink send and test | `plugin.sink.notify`, `plugin.sink.test` | `A_notification_reaches_the_plugin_in_the_pool_process` |
 | Notification that fails in the plugin | `plugin.sink.notify` | `A_notification_that_fails_in_the_plugin_throws` |
 | Peer call between two instances of a type, answered from the pool process | `host.peers.invoke`, `plugin.peer.call` | `A_pooled_plugin_calls_a_pooled_peer_of_its_type_and_the_peer_answers_from_the_pool_process` |
-| Menu of a restarted instance | `plugin.start` | `The_menu_of_a_restarted_instance_is_the_new_copy_s` |
 | View build | `plugin.view.build` | `A_view_is_built_in_the_pool_and_may_opt_out_and_a_plugin_failure_surfaces_as_the_plugin_s` |
 | Diagnostics | `plugin.diagnostics.collect` | `Diagnostics_are_collected_in_the_pool_and_a_nested_secret_is_redacted_as_in_process` and `A_diagnostics_answer_over_the_frame_is_refused_and_a_value_json_cannot_write_names_its_key` |
 | Diagnostics view | `plugin.diagnostics.view` | `The_diagnostics_view_is_built_in_the_pool_and_may_opt_out` |
@@ -2668,7 +2668,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 
 | Contract | Test |
 |---|---|
-| The pool answers the descriptor of a type, and an assembly with one type that does not load is described with the types that loaded | `PoolInstanceHostTests`, `PoolPartialTypeLoadTests` |
+| The pool answers a type's descriptor and the block parts of a description keep their shape on the wire, and an assembly with one type that does not load is described with the types that loaded | `PoolInstanceHostTests`, `PluginWireTests`, `PoolPartialTypeLoadTests` |
 | The registrar's refusals (shape, shared port name, over-long text, installed-assembly outcome), its boot registration and its current owner | `PooledPartsRegistrarTests`, `PooledBlockTextBoundTests` |
 | A hot install or update swaps the blocks without a restart, an assembly without registrations removes them, and a refused update removes the previous blocks | `PooledPartsHotInstallTests` |
 | An uninstall releases the type's context in the pool and removes its trigger types first | `PooledTypeReleaseTests` |
@@ -2713,7 +2713,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 
 | Contract | Test |
 |---|---|
-| The trigger and subscriber parts of a description keep their shape on the wire | `TriggerWireTests`, `AlertWireTests` |
+| The trigger and subscriber parts of a description keep their shape on the wire, and no trigger or alert record prints a value | `PluginWireTests` for the shape; `TriggerWireTests`, `AlertWireTests` for the printing |
 | The pool arms, fires, stops and disposes a trigger, with its lifetime token, its payload rules and its stop order | `TriggerTypeEndpointsTests`, `PoolTriggerArmTests` |
 | The pool activates a subscriber and delivers to it | `AlertTypeEndpointsTests` |
 | The pool's locator returns the running output instances of the caller's own type, as the plugin objects, to an instance and to a type scope without a grant | `PoolOutputPluginLocatorTests` |
