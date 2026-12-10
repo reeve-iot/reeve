@@ -62,7 +62,7 @@ public sealed partial class PluginPoolsController(
     {
         try
         {
-            var token = await poolService.RotateTokenAsync(CurrentUserId, id, cancellationToken: cancellationToken);
+            var token = await poolService.RotateTokenAsync(CurrentUserId, id, cancellationToken);
             return Ok(new PluginPoolTokenResponse(token));
         }
         catch (PluginPoolRefusedException exception)
@@ -80,7 +80,7 @@ public sealed partial class PluginPoolsController(
     {
         try
         {
-            await poolService.DeleteAsync(CurrentUserId, id, cancellationToken: cancellationToken);
+            await poolService.DeleteAsync(CurrentUserId, id, cancellationToken);
             return NoContent();
         }
         catch (PluginPoolRefusedException exception)
@@ -94,7 +94,6 @@ public sealed partial class PluginPoolsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Assign(string id, string pluginTypeId, CancellationToken cancellationToken)
     {
         try
@@ -118,9 +117,9 @@ public sealed partial class PluginPoolsController(
         {
             LogFilesUnreadable(logger, exception, pluginTypeId, id);
             return StatusCode(
-                StatusCodes.Status500InternalServerError,
+                StatusCodes.Status409Conflict,
                 CreateProblemWithCode(
-                    StatusCodes.Status500InternalServerError, PluginFilesUnreadableException.Code, exception.Message));
+                    StatusCodes.Status409Conflict, PluginFilesUnreadableException.Code, exception.Message));
         }
     }
 
@@ -154,7 +153,7 @@ public sealed partial class PluginPoolsController(
             PoolAssignmentRefusals.TypeNotOfferedCode or PoolAssignmentRefusals.TypeNotPooledCode
                 or PoolAssignmentRefusals.PoolNotConnectedCode
                 or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
-                or PoolAssignmentRefusals.AssignmentChangedCode
+                or PoolAssignmentRefusals.AssignmentChangedCode or PoolAssignmentRefusals.PoolInGraceCode
                 or PoolAssignmentRefusals.EgressProxyNotConfiguredCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };

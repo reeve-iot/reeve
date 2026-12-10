@@ -7,28 +7,16 @@ internal sealed partial class Socks5WrongCredentialsLog(TimeProvider timeProvide
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(60);
 
-    private const long Never = long.MinValue;
+    private readonly LogThrottle throttle = new(timeProvider, Interval);
 
-    private long lastLogged = Never;
     private int attempts;
 
     public void Record()
     {
         Interlocked.Increment(ref attempts);
-        while (true)
+        if (throttle.Due())
         {
-            var last = Interlocked.Read(ref lastLogged);
-            var now = timeProvider.GetTimestamp();
-            if (last != Never && timeProvider.GetElapsedTime(last, now) < Interval)
-            {
-                return;
-            }
-
-            if (Interlocked.CompareExchange(ref lastLogged, now, last) == last)
-            {
-                LogWrongCredentials(logger, endPoint, Interlocked.Exchange(ref attempts, 0));
-                return;
-            }
+            LogWrongCredentials(logger, endPoint, Interlocked.Exchange(ref attempts, 0));
         }
     }
 

@@ -29,7 +29,7 @@ static async Task<int> RunHostAsync(string[] args)
             return PoolHostExitCodes.BadArguments;
         }
 
-        return await RunUntilStoppedAsync((loggerFactory, stop) =>
+        return await RunUntilStoppedAsync(utcTimestamp: true, (loggerFactory, stop) =>
         {
             var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: true, filesDirectory: settings.FilesDirectory);
             return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
@@ -42,7 +42,7 @@ static async Task<int> RunHostAsync(string[] args)
         return PoolHostExitCodes.BadArguments;
     }
 
-    return await RunUntilStoppedAsync(async (loggerFactory, stop) =>
+    return await RunUntilStoppedAsync(utcTimestamp: false, async (loggerFactory, stop) =>
     {
         await using var input = await OpenAsync(PipeDirection.In, arguments.InHandle, "--in");
         if (input is null)
@@ -60,7 +60,7 @@ static async Task<int> RunHostAsync(string[] args)
     });
 }
 
-static async Task<int> RunUntilStoppedAsync(Func<ILoggerFactory, CancellationToken, Task<int>> run)
+static async Task<int> RunUntilStoppedAsync(bool utcTimestamp, Func<ILoggerFactory, CancellationToken, Task<int>> run)
 {
     using var shutdown = new CancellationTokenSource();
     using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
@@ -74,9 +74,7 @@ static async Task<int> RunUntilStoppedAsync(Func<ILoggerFactory, CancellationTok
         shutdown.Cancel();
     };
 
-    using var loggerFactory = LoggerFactory.Create(logging => logging
-        .AddSimpleConsole(options => options.SingleLine = true)
-        .AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace));
+    using var loggerFactory = PoolConsoleLogging.Create(utcTimestamp);
 
     try
     {

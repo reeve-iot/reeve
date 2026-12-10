@@ -13,7 +13,9 @@ using Reeve.PluginAbstractions.Navigation;
 using Reeve.PluginAbstractions.Onboarding;
 using Reeve.PluginAbstractions.Reload;
 using Reeve.PluginAbstractions.Views;
+using Reeve.Adapters.Protocol.Session.Client;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -26,6 +28,8 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     public const string PoolNotRunningMessage = "The pool process that ran this plugin is not running.";
 
     public static readonly TimeSpan PoolComesUp = TimeSpan.FromSeconds(20);
+
+    public static readonly TimeSpan FirstDialWindow = ReconnectBackoff.DefaultMaxDelay + (2 * PoolHandshake.Timeout);
 
     private readonly string pluginTypeId;
     private readonly string assemblyPath;

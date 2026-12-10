@@ -844,37 +844,34 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
-    public async Task An_open_for_a_pool_that_connects_from_outside_and_is_not_connected_fails_at_the_bound_naming_the_pool()
+    public async Task An_open_for_a_pool_that_connects_from_outside_and_is_not_connected_fails_at_once_naming_the_pool_and_creates_no_timer()
     {
         await using var rig = await ScopeRig.StartAsync();
         rig.AddPool(SecondPool);
         rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        var timersBefore = rig.Time.CreatedCount(PooledPlugin.PoolComesUp);
 
-        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp).WaitAsync(HangGuard);
-        opening.IsCompleted.Should().BeFalse("the bound has not ended");
-        rig.Time.Advance(PooledPlugin.PoolComesUp);
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None).WaitAsync(HangGuard));
 
-        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => opening.WaitAsync(HangGuard));
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain($"'{SecondPool}'").And.Contain("not connected");
         PooledCallFailures.MetNoPool(failure).Should().BeTrue();
+        rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(timersBefore);
+        rig.ScopeWaits.Waits.Should().Be(0);
         rig.Opened.Count.Should().Be(0);
     }
 
     [Fact]
-    public async Task An_open_whose_pool_is_published_just_before_the_bound_ends_runs_in_that_pool()
+    public async Task An_open_for_a_pool_that_connects_from_outside_runs_in_it_once_it_is_published()
     {
         await using var rig = await ScopeRig.StartAsync();
         var second = rig.AddPool(SecondPool);
         rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
-
-        var opening = rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp).WaitAsync(HangGuard);
-        rig.Time.Advance(PooledPlugin.PoolComesUp - TimeSpan.FromMilliseconds(1));
+        await Assert.ThrowsAsync<PooledPluginCallException>(() => rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None).WaitAsync(HangGuard));
         await second.PublishAsync();
 
-        var scope = await opening.WaitAsync(HangGuard);
+        var scope = await rig.Scopes.OpenAsync(rig.RequestFor(), CancellationToken.None).WaitAsync(HangGuard);
+
         scope.PoolId.Should().Be(SecondPool);
         await scope.DisposeAsync();
     }
@@ -898,15 +895,15 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
-    public async Task An_open_cancelled_by_its_caller_before_the_bound_ends_as_a_cancellation()
+    public async Task An_open_for_the_default_pool_cancelled_by_its_caller_ends_as_a_cancellation()
     {
         await using var rig = await ScopeRig.StartAsync();
-        rig.AddPool(SecondPool);
-        rig.Assignments.Assign(ScopeRig.TypeId, SecondPool);
+        await rig.LoseReplicaAsync();
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1).WaitAsync(HangGuard);
         using var cancel = new CancellationTokenSource();
 
         var opening = rig.Scopes.OpenAsync(rig.RequestFor(), cancel.Token);
-        await rig.Time.WaitForTimerAsync(PooledPlugin.PoolComesUp).WaitAsync(HangGuard);
+        await rig.ScopeWaits.WaitedAsync(1);
         await cancel.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(HangGuard));

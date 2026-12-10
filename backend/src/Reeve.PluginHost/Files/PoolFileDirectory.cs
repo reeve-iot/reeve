@@ -18,9 +18,9 @@ internal sealed class PoolFileDirectory
 
     private string Folder { get; }
 
-    public static PoolFileDirectory Resolve(string poolId, string? baseDirectory)
+    public static PoolFileDirectory Resolve(string poolId, string baseDirectory)
     {
-        var folder = System.IO.Path.Combine(System.IO.Path.GetFullPath(baseDirectory ?? System.IO.Path.GetTempPath()), FolderName);
+        var folder = System.IO.Path.Combine(System.IO.Path.GetFullPath(baseDirectory), FolderName);
         return new PoolFileDirectory(folder, System.IO.Path.Combine(folder, poolId));
     }
 

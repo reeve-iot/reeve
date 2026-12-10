@@ -571,13 +571,7 @@ public sealed class PoolInstanceHostTests
 
         second.Code.Should().Be(PluginCallCodes.InstanceExists);
         probe.Lines().Should().Contain("disposed").And.NotContain("started");
-        for (var attempt = 0; attempt < 20 && tracked!.IsAlive; attempt++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        tracked!.IsAlive.Should().BeFalse();
+        await Unloaded.WaitAsync(tracked!, "the load context of the instance disposed during its create");
         var recreated = await rig.CreateAsync(rig.CreateRequest(id));
         recreated.Capabilities.Contracts.Should().Contain(InstanceContracts.Input);
     }
@@ -843,13 +837,7 @@ public sealed class PoolInstanceHostTests
 
         await CreateStartAndDisposeAsync(rig);
 
-        for (var attempt = 0; attempt < 20 && tracked!.IsAlive; attempt++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        tracked!.IsAlive.Should().BeFalse();
+        await Unloaded.WaitAsync(tracked!, "the load context of the disposed instance");
     }
 
     [Fact]
@@ -861,13 +849,7 @@ public sealed class PoolInstanceHostTests
         await CreateStartAndDisposeAsync(rig, ("emit", "audit-object"));
 
         rig.Recorded<AuditRequest>().Should().ContainSingle().Which.Metadata!.Value.GetProperty("reason").GetString().Should().Be("x");
-        for (var attempt = 0; attempt < 20 && tracked!.IsAlive; attempt++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        tracked!.IsAlive.Should().BeFalse();
+        await Unloaded.WaitAsync(tracked!, "the load context of the disposed instance with a host-serialized type");
     }
 
     [Fact]
@@ -879,13 +861,7 @@ public sealed class PoolInstanceHostTests
         var code = await FailedCreateCodeAsync(rig);
 
         code.Should().Be(PluginCallCodes.FactoryFailed);
-        for (var attempt = 0; attempt < 20 && tracked!.IsAlive; attempt++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        tracked!.IsAlive.Should().BeFalse();
+        await Unloaded.WaitAsync(tracked!, "the load context of the instance whose create failed");
     }
 
     [Fact]

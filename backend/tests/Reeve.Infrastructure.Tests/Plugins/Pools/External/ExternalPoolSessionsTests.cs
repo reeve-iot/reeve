@@ -220,6 +220,27 @@ public sealed class ExternalPoolSessionsTests
     }
 
     [Fact]
+    public async Task A_pool_is_in_its_grace_from_the_end_of_its_session_until_it_is_lost()
+    {
+        await using var rig = new Rig();
+        var dial = await rig.ConnectAsync("garage");
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var lost = rig.WhenCancelled(replica.Lost);
+        rig.Sessions.IsInGrace("garage").Should().BeFalse("the session is live");
+        rig.Sessions.IsInGrace("other").Should().BeFalse("no session of that pool exists");
+
+        await dial.ClosePeerAsync();
+        await dial.Accept.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+
+        rig.Sessions.IsInGrace("garage").Should().BeTrue();
+        rig.Time.Advance(ExternalPoolSessions.Grace);
+        await lost.WaitAsync(HangGuard);
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue();
+        rig.Sessions.IsInGrace("garage").Should().BeFalse("the pool connected again");
+    }
+
+    [Fact]
     public async Task A_hello_during_the_grace_is_refused_and_one_after_lost_is_admitted()
     {
         await using var rig = new Rig();
@@ -628,6 +649,24 @@ public sealed class ExternalPoolSessionsTests
         (await rig.Sessions.CloseAsync("garage", "its token was rotated")).Should().BeFalse();
         rig.Restarts("garage").Should().Be(0);
         rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning && entry.Message.Contains("is not connected", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_stopping_signal_ends_a_handshake_that_no_hello_has_reached()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage");
+
+        await rig.Lifetime.SignalStoppingAsync();
+
+        await dial.Accept.WaitAsync(HangGuard);
+        await rig.Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
+        var answer = await dial.HelloAsync().WaitAsync(HangGuard);
+        answer.Accepted.Should().BeFalse();
+        answer.Refusal.Should().Be(PoolRefusals.BackendStopping);
+        rig.Directory.Published.Should().BeEmpty();
+        rig.Sessions.IsInGrace("garage").Should().BeFalse();
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
     [Fact]

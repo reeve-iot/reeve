@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Alerts;
@@ -64,10 +65,10 @@ internal sealed class PooledAlertRig : IAsyncDisposable
     public PluginAlertSubscriberType Entry(string name = SubscriberName, PooledPartsOwner? owner = null) =>
         new(typeof(PooledAlertSubscriber), ScopeRig.TypeId, PluginManifestPermissions.Empty) { Name = name, Pooled = owner ?? Owner };
 
-    public PooledAlertSubscriber NewSubscriber(IPluginHostServices? host = null, string name = SubscriberName, ILogger<PooledAlertSubscriber>? log = null)
+    public PooledAlertSubscriber NewSubscriber(IPluginHostServices? host = null, string name = SubscriberName, ILogger<PooledAlertSubscriber>? log = null, IPoolReplicas? replicas = null)
     {
         var subscriber = new PooledAlertSubscriber(
-            Owner, name, host ?? PoolHostFakes.Create().Host, Scopes.Scopes, () => Scopes.Replicas, Scopes.Assignments, Scopes.Time, log ?? Log);
+            Owner, name, host ?? PoolHostFakes.Create().Host, Scopes.Scopes, () => replicas ?? Scopes.Replicas, Scopes.Assignments, Scopes.Time, log ?? Log);
         lock (gate)
         {
             subscribers.Add(subscriber);

@@ -47,6 +47,23 @@ public sealed class ConnectedPoolProcessTests
     }
 
     [Fact]
+    public async Task A_connected_pool_starts_each_log_line_with_a_utc_timestamp()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        await using var process = ConnectedPoolProcess.Start(Variables(gateway));
+        var connection = await gateway.NextAsync();
+        var stream = await connection.AcceptAsync();
+        await PoolHandshake.AcceptAsync(stream, stream, PoolBuild.Current, HeartbeatSeconds, _ => null, TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
+        await process.WaitForErrorAsync("accepted the handshake");
+
+        var line = process.ErrorText.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Single(candidate => candidate.Contains("accepted the handshake", StringComparison.Ordinal));
+        await stream.DisposeAsync();
+
+        line.Should().MatchRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z ");
+    }
+
+    [Fact]
     public async Task It_exits_with_four_when_the_socket_closes()
     {
         await using var gateway = await LoopbackPoolGateway.StartAsync();
@@ -75,6 +92,24 @@ public sealed class ConnectedPoolProcessTests
         exitCode.Should().Be(2);
         process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
         process.ErrorText.Should().Contain(PoolConnectSettings.UrlVariable);
+    }
+
+    [Fact]
+    public async Task It_exits_with_two_and_names_the_variable_when_the_files_directory_is_missing()
+    {
+        var variables = new Dictionary<string, string>
+        {
+            [PoolConnectSettings.PoolIdVariable] = "garage",
+            [PoolConnectSettings.UrlVariable] = "ws://127.0.0.1:9",
+            [PoolConnectSettings.TokenVariable] = token,
+        };
+        await using var process = ConnectedPoolProcess.Start(variables, addFilesDirectory: false);
+
+        var exitCode = await process.ExitCodeAsync();
+
+        exitCode.Should().Be(2);
+        process.ErrorText.Should().Contain(PoolConnectSettings.FilesDirectoryVariable);
+        process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
     }
 
     [Fact]
@@ -135,22 +170,6 @@ public sealed class ConnectedPoolProcessTests
         {
             Directory.Delete(root, recursive: true);
         }
-    }
-
-    [Fact]
-    public async Task Two_processes_of_one_pool_id_started_without_the_variable_use_directories_of_their_own()
-    {
-        await using var gateway = await LoopbackPoolGateway.StartAsync();
-        await using var first = ConnectedPoolProcess.Start(Variables(gateway));
-        await using var second = ConnectedPoolProcess.Start(Variables(gateway));
-
-        await gateway.NextAsync();
-        await gateway.NextAsync();
-
-        first.FilesBase.Should().NotBeNull();
-        second.FilesBase.Should().NotBeNull().And.NotBe(first.FilesBase);
-        Directory.Exists(Path.Combine(first.FilesBase!, "reeve-pool-files", "garage")).Should().BeTrue();
-        Directory.Exists(Path.Combine(second.FilesBase!, "reeve-pool-files", "garage")).Should().BeTrue();
     }
 
     private Dictionary<string, string> Variables(LoopbackPoolGateway gateway) => new()

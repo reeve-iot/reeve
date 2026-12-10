@@ -142,7 +142,7 @@ change carries `BREAKING CHANGE:` in the footer.
 CI runs on every pull request, every push to `main` and every night on the newest `main` through GitHub Actions
 (`ci.yml`): the backend build, unit and integration tests, the end-to-end suite, the mobile unit tests, the protocol
 package tests, the frontend tests and lint, the Matter bridge typecheck and tests, the contracts code-generation
-check and the Helm checks. On a pull request and a push to `main` each job runs
+check, the Helm checks and the Compose configurations. On a pull request and a push to `main` each job runs
 only when a path it depends on changed: a change to the docs alone runs none of them, and a change to the frontend
 alone skips the backend build and the integration tests. The `changes` job in `ci.yml` lists the paths behind each job;
 when a job starts reading files from a new place, add that place to its list. A change to `ci.yml` or `e2e.yml` runs

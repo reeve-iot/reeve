@@ -17,12 +17,12 @@ public sealed class Socks5ServerTests
     {
         private readonly ILoggerFactory loggers;
 
-        private ServerRig(int maxPending)
+        private ServerRig(int maxPending, int maxPendingPerSource)
         {
             Time = new ObservedTimeProvider();
             Logs = new RecordingLoggerProvider();
             loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs));
-            Server = new Socks5Server(Authority, IPAddress.Loopback, 0, HandshakeTimeout, maxPending, Time, loggers.CreateLogger<Socks5Server>());
+            Server = new Socks5Server(Authority, IPAddress.Loopback, 0, HandshakeTimeout, maxPending, maxPendingPerSource, Time, loggers.CreateLogger<Socks5Server>());
         }
 
         public ObservedTimeProvider Time { get; }
@@ -35,9 +35,9 @@ public sealed class Socks5ServerTests
 
         public FakeSocks5Session Session => Authority.Session;
 
-        public static async Task<ServerRig> StartAsync(int maxPending = 16)
+        public static async Task<ServerRig> StartAsync(int maxPending = 16, int? maxPendingPerSource = null)
         {
-            var rig = new ServerRig(maxPending);
+            var rig = new ServerRig(maxPending, maxPendingPerSource ?? maxPending);
             await rig.Server.StartAsync();
             return rig;
         }
@@ -112,6 +112,71 @@ public sealed class Socks5ServerTests
         await using var next = await rig.ClientAsync();
         await next.SendAsync([5, 1, 2]);
         (await next.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
+    }
+
+    [Fact]
+    public async Task A_source_that_holds_all_of_its_places_is_refused_while_the_listener_has_room_and_gets_one_back_at_the_deadline()
+    {
+        await using var rig = await ServerRig.StartAsync(maxPending: 16, maxPendingPerSource: 1);
+        await using var silent = await rig.ClientAsync();
+        await rig.Time.WaitForTimerAsync(HandshakeTimeout);
+        await using var past = await rig.ClientAsync();
+
+        (await past.ReadToEndAsync("the end of the connection past the source's places")).Should().BeEmpty();
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning)
+            .Which.Message.Should().Be($"The egress proxy on {rig.Server.EndPoint} is refusing connections from {IPAddress.Loopback}: 1 handshakes are pending from it");
+        rig.Time.Advance(HandshakeTimeout);
+        (await silent.ReadToEndAsync("the end of the silent connection")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+
+        await using var next = await rig.ClientAsync();
+        await next.SendAsync([5, 1, 2]);
+        (await next.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
+    }
+
+    [Fact]
+    public async Task The_places_of_one_source_address_do_not_count_against_another_address()
+    {
+        var other = IPAddress.Parse("127.0.0.2");
+        using (var probe = new Socket(SocketType.Stream, ProtocolType.Tcp))
+        {
+            try
+            {
+                probe.Bind(new IPEndPoint(other, 0));
+            }
+            catch (SocketException exception)
+            {
+                Assert.Skip($"This platform does not bind {other}: {exception.SocketErrorCode}.");
+            }
+        }
+
+        await using var rig = await ServerRig.StartAsync(maxPending: 16, maxPendingPerSource: 2);
+        await using var first = await ConnectFromAsync(rig.Server.EndPoint, other);
+        await using var second = await ConnectFromAsync(rig.Server.EndPoint, other);
+        await rig.Time.WaitForTimerAsync(HandshakeTimeout, 2);
+        await using var past = await ConnectFromAsync(rig.Server.EndPoint, other);
+
+        (await past.ReadToEndAsync("the end of the connection past the places of the other address")).Should().BeEmpty();
+        await using var loopback = await rig.ClientAsync();
+        await loopback.SendAsync([5, 1, 2]);
+
+        (await loopback.ReadExactlyAsync(2, "the method selection")).Should().Equal(5, 2);
+    }
+
+    private static async Task<SocksClient> ConnectFromAsync(IPEndPoint server, IPAddress source)
+    {
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            socket.Bind(new IPEndPoint(source, 0));
+            await Awaited.For(socket.ConnectAsync(server, TestContext.Current.CancellationToken).AsTask(), $"a connection from {source} to {server}");
+            return new SocksClient(socket);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
     }
 
     [Fact]
@@ -266,7 +331,7 @@ public sealed class Socks5ServerTests
     }
 
     [Fact]
-    public async Task Refusing_connections_at_the_pending_limit_is_warned_about_once_per_saturation()
+    public async Task Refusing_connections_at_the_pending_limit_is_warned_about_once_per_throttle_period()
     {
         await using var rig = await ServerRig.StartAsync(maxPending: 1);
         await using var holder = await rig.ClientAsync();
@@ -278,17 +343,27 @@ public sealed class Socks5ServerTests
             (await over.ReadToEndAsync("the end of a refused connection")).Should().BeEmpty();
         }
 
-        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning)
-            .Which.Message.Should().Be($"The egress proxy on {rig.Server.EndPoint} is refusing connections: 1 handshakes are pending");
+        var refusing = $"The egress proxy on {rig.Server.EndPoint} is refusing connections: 1 handshakes are pending";
+        rig.Logs.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Warning).Which.Message.Should().Be(refusing);
         rig.Time.Advance(HandshakeTimeout);
         (await holder.ReadToEndAsync("the end of the holding connection")).Should().BeEmpty();
         await rig.AssertIdleAsync();
         await using var again = await rig.ClientAsync();
         await rig.Time.WaitForTimerAsync(HandshakeTimeout, 2);
         await using var overAgain = await rig.ClientAsync();
-        (await overAgain.ReadToEndAsync("the end of a refused connection")).Should().BeEmpty();
+        (await overAgain.ReadToEndAsync("the end of a refused connection inside the period")).Should().BeEmpty();
 
-        rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Warning).Should().Be(2);
+        rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Warning).Should().Be(1);
+        rig.Time.Advance(Socks5WrongCredentialsLog.Interval);
+        (await again.ReadToEndAsync("the end of the holding connection after the period")).Should().BeEmpty();
+        await rig.AssertIdleAsync();
+        await using var holderAfterPeriod = await rig.ClientAsync();
+        await rig.Time.WaitForTimerAsync(HandshakeTimeout, 3);
+        await using var afterPeriod = await rig.ClientAsync();
+        (await afterPeriod.ReadToEndAsync("the end of a refused connection after the period")).Should().BeEmpty();
+
+        rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message)
+            .Should().Equal(refusing, refusing);
     }
 
     [Fact]
@@ -505,7 +580,7 @@ public sealed class Socks5ServerTests
     public async Task A_server_that_was_never_started_has_no_end_point_and_disposes_safely()
     {
         var server = new Socks5Server(
-            new FakeSocks5Authority(), IPAddress.Loopback, 0, HandshakeTimeout, 4, TimeProvider.System,
+            new FakeSocks5Authority(), IPAddress.Loopback, 0, HandshakeTimeout, 4, 4, TimeProvider.System,
             NullLogger.Instance);
 
         var endPoint = () => server.EndPoint;
@@ -560,7 +635,7 @@ public sealed class Socks5ServerTests
         for (var round = 0; round < 25; round++)
         {
             await using var server = new Socks5Server(
-                new FakeSocks5Authority(), IPAddress.Loopback, 0, HandshakeTimeout, 4, TimeProvider.System, NullLogger.Instance);
+                new FakeSocks5Authority(), IPAddress.Loopback, 0, HandshakeTimeout, 4, 4, TimeProvider.System, NullLogger.Instance);
             var start = Task.Run(() => server.StartAsync(), TestContext.Current.CancellationToken);
             var stop = Task.Run(() => server.StopAsync(TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
@@ -604,7 +679,7 @@ public sealed class Socks5ServerTests
     public async Task The_listener_is_bound_to_the_address_it_was_given()
     {
         await using var server = new Socks5Server(
-            new FakeSocks5Authority(), IPAddress.Any, 0, HandshakeTimeout, 4, TimeProvider.System, NullLogger.Instance);
+            new FakeSocks5Authority(), IPAddress.Any, 0, HandshakeTimeout, 4, 4, TimeProvider.System, NullLogger.Instance);
         await server.StartAsync();
 
         server.EndPoint.Address.Should().Be(IPAddress.Any);

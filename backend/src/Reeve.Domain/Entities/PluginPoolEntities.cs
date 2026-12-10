@@ -31,7 +31,7 @@ public sealed partial class PluginPool
 
     public void Rename(string name) => Name = RequireName(name);
 
-    public const string ShapeText = "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens.";
+    public const string ShapeText = "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit.";
 
     public static bool HasShape([NotNullWhen(true)] string? id) => id is not null && PoolIdPattern().IsMatch(id);
 
@@ -55,7 +55,7 @@ public sealed partial class PluginPool
             ? throw new ArgumentException($"The pool id '{ReservedId}' is reserved for the default pool and has no row.", parameterName)
             : id;
 
-    [GeneratedRegex(@"^[a-z0-9-]{1,63}\z")]
+    [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z")]
     private static partial Regex PoolIdPattern();
 }
 

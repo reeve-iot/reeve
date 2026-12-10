@@ -502,6 +502,47 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
+    public async Task Starts_that_meet_a_pool_that_connects_from_outside_and_is_away_record_one_occurrence_for_the_stretch()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(pooledTypes: ManagerTypesAssigned());
+
+        await RecoverAsync();
+        await RecoverAsync();
+        await RecoverAsync();
+
+        var occurrences = Occurrences(FixtureTypeId);
+        occurrences.Should().ContainSingle().Which.Count.Should().Be(1);
+        occurrences.Single().LatestReason.Should().Contain("ghost").And.Contain("not connected");
+    }
+
+    [Fact]
+    public async Task A_later_stretch_of_an_away_pool_records_its_own_occurrence()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, "ghost");
+        manager = NewManager(pooledTypes: ManagerTypesAssigned());
+        await RecoverAsync();
+        await RecoverAsync();
+        await RecoverAsync();
+        Occurrences(FixtureTypeId).Should().ContainSingle().Which.Count.Should().Be(1);
+        var ghost = await rig.AddPoolAsync("ghost");
+        manager.TryRequestStart(_instanceId, out var started).Should().BeTrue();
+        RequireOk((await started.WaitAsync(HangGuard)).Result);
+        manager.UnregisterTestPlugin(_instanceId).Should().BeTrue();
+        await ghost.LoseAsync();
+
+        await RecoverAsync();
+        await RecoverAsync();
+
+        var occurrences = Occurrences(FixtureTypeId);
+        occurrences.Should().ContainSingle().Which.Count.Should().Be(2);
+    }
+
+    [Fact]
     public async Task A_grant_convergence_does_not_end_the_stretch_of_a_start_that_waits_for_a_pool_that_connects_from_outside()
     {
         var logger = new RecordingLogger<PluginInstanceManager>();

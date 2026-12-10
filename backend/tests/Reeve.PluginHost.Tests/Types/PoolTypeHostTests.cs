@@ -61,7 +61,7 @@ public sealed class PoolTypeHostTests
         await rig.CloseScopeAsync(old);
 
         rig.Types.ContextCount.Should().Be(1);
-        CollectionOf(created[0]).Should().BeTrue("the context of the old assembly is retired once its last scope closed");
+        await Unloaded.WaitAsync(created[0], "the context of the old assembly");
         (await rig.ProbeAsync(newer)).Count.Should().Be(2);
     }
 
@@ -100,11 +100,11 @@ public sealed class PoolTypeHostTests
         rig.Types.ContextCount.Should().Be(2);
         await rig.CloseScopeAsync(first);
         rig.Types.ContextCount.Should().Be(1);
-        CollectionOf(created[0]).Should().BeTrue("the released context is retired once its last scope closed");
+        await Unloaded.WaitAsync(created[0], "the released context");
         await rig.CloseScopeAsync(second);
         await rig.ReleaseTypeAsync("pool-fixture");
         rig.Types.ContextCount.Should().Be(0);
-        CollectionOf(created[1]).Should().BeTrue("a release retires a context that has no scope");
+        await Unloaded.WaitAsync(created[1], "the context of a type released without a scope");
     }
 
     [Fact]
@@ -952,7 +952,7 @@ public sealed class PoolTypeHostTests
 
             rig.Types.ContextCount.Should().Be(2);
             retired.Task.IsCompleted.Should().BeFalse();
-            CollectionOf(created[0]).Should().BeFalse("the constructor still runs in the context");
+            StaysAliveThroughCollections(created[0]).Should().BeTrue("the constructor still runs in the context");
             await File.WriteAllTextAsync(go, "go");
             await Guarded.For(retired.Task, "the context to be retired once its construction ended");
         }
@@ -963,7 +963,7 @@ public sealed class PoolTypeHostTests
         }
 
         rig.Types.ContextCount.Should().Be(1);
-        CollectionOf(created[0]).Should().BeTrue();
+        await Unloaded.WaitAsync(created[0], "the context whose construction ended");
     }
 
     [Fact]
@@ -1163,7 +1163,11 @@ public sealed class PoolTypeHostTests
         rig.Types.ScopeCount.Should().Be(0);
         rig.Types.ContextCount.Should().Be(0);
         created.Should().HaveCount(2);
-        created.Should().OnlyContain(context => CollectionOf(context));
+        foreach (var context in created)
+        {
+            await Unloaded.WaitAsync(context, "a context retired by the session end");
+        }
+
         await Assert.ThrowsAsync<ObjectDisposedException>(() => services.AuditSink.WriteAsync("after", "type"));
         var late = await Assert.ThrowsAsync<PoolCallException>(() => rig.ProbeAsync(second));
         late.Code.Should().Be(PluginCallCodes.InstanceUnknown);
@@ -1171,15 +1175,15 @@ public sealed class PoolTypeHostTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool CollectionOf(WeakReference context)
+    private static bool StaysAliveThroughCollections(WeakReference context)
     {
-        for (var attempt = 0; attempt < 20 && context.IsAlive; attempt++)
+        for (var round = 0; round < 20; round++)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
         }
 
-        return !context.IsAlive;
+        return context.IsAlive;
     }
 
     [Fact]

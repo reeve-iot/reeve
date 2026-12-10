@@ -812,9 +812,9 @@ backend Service (`REEVE_POOL_URL`).
 
 The chart refuses to render when:
 
-- an `id` is not 1 to 63 characters of lowercase letters, digits and hyphens, does not begin and end with a letter or
-  digit (the chart makes a Kubernetes name from it), makes a name of more than 63 characters with the release's name,
-  or is `default`, or two entries have the same id;
+- an `id` is not a pool id (1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a
+  letter or digit; the chart makes a Kubernetes name from it), makes a name of more than 63 characters with the
+  release's name, or is `default`, or two entries have the same id;
 - an entry sets both `token` and `existingSecret`, or neither, or an `existingSecret` without both a name and a key;
 - the backend is clustered (`replicaCount` above 1 or `coordination.clustered`): a clustered backend refuses
   every extra pool at boot, so run one replica;

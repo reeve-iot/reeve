@@ -100,7 +100,7 @@ public static class PoolHandshake
         return new PoolHandshakeResult(true, hello, null);
     }
 
-    private static async Task<PoolHandshakeResult> RefuseAsync(Stream output, string hostBuild, int heartbeatSeconds, string refusal, CancellationToken cancellationToken)
+    public static async Task<PoolHandshakeResult> RefuseAsync(Stream output, string hostBuild, int heartbeatSeconds, string refusal, CancellationToken cancellationToken)
     {
         var ack = new PoolHelloAck(false, hostBuild, refusal, heartbeatSeconds);
         try

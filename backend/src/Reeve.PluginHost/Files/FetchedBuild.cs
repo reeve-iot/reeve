@@ -57,7 +57,7 @@ internal sealed class FetchedBuild
 
     private PoolCallException Refused(PoolCallException failure)
     {
-        PoolFileLogs.Failed(logger, pluginTypeId, failure.Message);
+        PoolFileLogs.Failed(logger, null, pluginTypeId, failure.Message);
         return failure;
     }
 

@@ -356,6 +356,17 @@ jobs:
           helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set ingress.enabled=true > /dev/null
           bash deploy/helm/reeve/render-modes.sh
 
+  compose-config:
+    name: Compose configurations
+    needs: changes
+    if: needs.changes.outputs.compose == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Render every documented Compose configuration
+        run: sh deploy/scripts/compose-config-check.sh
+
   changes:
     # Every other job waits for this one and runs only when a path it depends on changed. A change to
     # ci.yml or e2e.yml runs everything, and so does every nightly and every run started by hand. A push to
@@ -381,6 +392,7 @@ jobs:
       e2e: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.e2e == 'true' }}
       contracts: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.contracts == 'true' }}
       helm: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.helm == 'true' }}
+      compose: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.compose == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.ALL != 'true'
@@ -488,6 +500,11 @@ jobs:
               - *workflows
               - 'deploy/helm/**'
               - 'frontend/public/.well-known/assetlinks.json'
+            compose:
+              - *workflows
+              - 'deploy/docker-compose*.yml'
+              - 'deploy/.env.example'
+              - 'deploy/scripts/**'
 
   sonar:
     name: SonarQube Cloud analysis

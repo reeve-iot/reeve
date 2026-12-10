@@ -127,6 +127,51 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
+    public async Task An_accepted_handshake_gives_its_attempt_back()
+    {
+        await using var limited = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", "2");
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
+        });
+        var replicas = limited.Services.GetRequiredService<IPoolReplicas>();
+
+        for (var dialed = 0; dialed < 3; dialed++)
+        {
+            var poolId = NewPoolId();
+            var token = await InsertPoolAsync(limited, poolId);
+            var dial = await DialAsync(limited, poolId, token);
+            dial.Ack.Accepted.Should().BeTrue();
+            await replicas.WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
+            await dial.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Handshakes_past_the_limit_write_one_warning_when_the_source_passes_the_limit()
+    {
+        var logs = new CapturedLogEvents();
+        await using var limited = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", "1");
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
+            builder.ConfigureServices(services => services.AddSingleton<ILogEventSink>(logs));
+        });
+        var poolId = NewPoolId();
+
+        var first = await FailureOfAsync(limited, poolId, bearer: null);
+        var second = await FailureOfAsync(limited, poolId, bearer: null);
+        var third = await FailureOfAsync(limited, poolId, bearer: null);
+        var fourth = await FailureOfAsync(limited, poolId, bearer: null);
+
+        first.Should().Contain("401");
+        second.Should().Contain("429");
+        third.Should().Contain("429");
+        fourth.Should().Contain("429");
+        logs.Count(LogEventLevel.Warning, "Pool gateway handshake rate limit exceeded for source {Source} (pool {PoolId}).", poolId).Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_dial_without_a_bearer_is_refused_with_401()
     {
         var failure = await FailureOfAsync(factory, NewPoolId(), bearer: null);

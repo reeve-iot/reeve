@@ -823,7 +823,8 @@ public sealed partial class PluginInstanceManager(
             var faulted = Faulted(
                 instanceId, pluginTypeId, loadedVersion, occurrenceVersion, failure, refusal.Occurrence,
                 repeatsOnBoot: (ex as Pools.Pooled.PooledPluginCallException)?.IsVerificationVerdict == true,
-                upgradeHostCures: refusal.HostUpgradeCures, awayPoolId: awayPoolId, unsettledPoolId: unsettledPoolId);
+                upgradeHostCures: refusal.HostUpgradeCures, awayPoolId: awayPoolId, unsettledPoolId: unsettledPoolId,
+                occurrenceAlreadyRecorded: !firstOfStretch && awayPoolId is not null);
             return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
         }
     }
@@ -897,9 +898,11 @@ public sealed partial class PluginInstanceManager(
 
     private CallExit Faulted(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
         string reason, string? occurrenceReason = null, bool repeatsOnBoot = false, bool upgradeHostCures = false,
-        string? awayPoolId = null, string? unsettledPoolId = null)
+        string? awayPoolId = null, string? unsettledPoolId = null, bool occurrenceAlreadyRecorded = false)
     {
-        RecordFault(instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason);
+        RecordFault(
+            instanceId, pluginTypeId, recordVersion, occurrenceVersion, occurrenceReason ?? reason,
+            occurrenceAlreadyRecorded);
         return new CallExit(
             new CallResult.Failed(reason, occurrenceVersion)
             {
@@ -908,10 +911,13 @@ public sealed partial class PluginInstanceManager(
             }, null);
     }
 
-    private void RecordFault(Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion, string occurrenceReason)
+    private void RecordFault(
+        Guid instanceId, string pluginTypeId, string? recordVersion, string? occurrenceVersion,
+        string occurrenceReason, bool occurrenceAlreadyRecorded = false)
     {
         runtimeRecords.SetFinal(instanceId, pluginTypeId, recordVersion, InstanceStatus.Faulted);
-        runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), occurrenceVersion, occurrenceReason);
+        if (!occurrenceAlreadyRecorded)
+            runtimeRecords.RecordOccurrence(pluginTypeId, new FaultSubject.Instance(instanceId), occurrenceVersion, occurrenceReason);
     }
 
     private CallExit FaultedByRefusal(
@@ -1568,6 +1574,13 @@ public sealed partial class PluginInstanceManager(
                     var refusal = StartRefusalOf(verdict, compatibilityWarning);
                     return RefuseReload(
                         instanceId, pluginTypeId, judgeAt, refusal.Failure, refusal.Occurrence!, refusal.HostUpgradeCures, repeatsOnBoot: true, forMove);
+                }
+                catch (Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException noPool)
+                    when (forMove && Reeve.Infrastructure.Plugins.Pools.Pooled.PooledCallFailures.MetNoPoolOrLostIt(noPool))
+                {
+                    return RefuseReload(
+                        instanceId, pluginTypeId, judgeAt, noPool.Message, noPool.Message, hostUpgradeCures: false,
+                        repeatsOnBoot: false, forMove);
                 }
                 catch (Exception ex) when (!IsCallerCancellation(ex, cancellationToken))
                 {

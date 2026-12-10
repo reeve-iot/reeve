@@ -19,6 +19,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 using ReeveWorkflow.Abstractions;
@@ -54,6 +55,7 @@ public sealed partial class TriggerSyncRunner(
     internal static readonly TimeSpan ArmAlertMinimumAge = TimeSpan.FromSeconds(30);
     internal const int ArmAlertSettledPassesBetweenReads = 10;
     private readonly ConcurrentDictionary<Guid, ArmFailureOwner> _armFailureOwners = new();
+    private readonly ConcurrentDictionary<Guid, byte> _triggersWaitingForPool = new();
     private HashSet<Guid>? _failingAtLastAlertPass;
     private bool _armAlertsSettled;
     private int _armAlertSettledSkips;
@@ -440,6 +442,7 @@ public sealed partial class TriggerSyncRunner(
                 _ = startCancellation.CancelAsync();
                 SetArmFailure(trigger, new TriggerArmFailure(
                     TriggerArmFailureReason.TimedOut, null, _timeProvider.GetUtcNow()));
+                _triggersWaitingForPool.TryRemove(trigger.Id, out _);
                 logger.LogWarning(
                     "Starting trigger {TriggerId} ({TriggerTypeId}) exceeded {Timeout} and was abandoned.",
                     trigger.Id, trigger.TriggerTypeId, TriggerStartTimeout);
@@ -493,7 +496,7 @@ public sealed partial class TriggerSyncRunner(
         {
             SetArmFailure(trigger, new TriggerArmFailure(
                 TriggerArmFailureReason.Faulted, ex.Message, _timeProvider.GetUtcNow()));
-            logger.LogError(ex, "Failed to start trigger {TriggerId}.", trigger.Id);
+            LogStartFailure(trigger, ex);
         }
 
         if (plugin is not null && !started)
@@ -880,6 +883,22 @@ public sealed partial class TriggerSyncRunner(
     {
         _armFailures.TryRemove(triggerId, out _);
         _armFailureOwners.TryRemove(triggerId, out _);
+        _triggersWaitingForPool.TryRemove(triggerId, out _);
+    }
+
+    private void LogStartFailure(TriggerSyncRow trigger, Exception exception)
+    {
+        if (exception is not PooledPluginCallException { UnsettledPoolId: { } poolId })
+        {
+            _triggersWaitingForPool.TryRemove(trigger.Id, out _);
+            logger.LogError(exception, "Failed to start trigger {TriggerId}.", trigger.Id);
+            return;
+        }
+
+        if (_triggersWaitingForPool.TryAdd(trigger.Id, 0))
+            LogTriggerWaitsForPool(logger, trigger.Id, trigger.TriggerTypeId, poolId);
+        else
+            LogTriggerStillWaitsForPool(logger, trigger.Id, poolId);
     }
 
     internal async Task ReconcileArmAlertsAsync(CancellationToken cancellationToken)
@@ -923,6 +942,12 @@ public sealed partial class TriggerSyncRunner(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: its workflow's owner may not view device {DeviceId}, so trigger {TriggerId} on it does not fire. Logged once until the owner can view the device again.")]
     private static partial void LogHiddenDeviceBlocksFire(ILogger logger, Guid automationId, Guid deviceId, Guid triggerId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) waits for the pool {PoolId}, which is not connected. It is armed when the pool connects.")]
+    private static partial void LogTriggerWaitsForPool(ILogger logger, Guid triggerId, string triggerTypeId, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Trigger {TriggerId} still waits for the pool {PoolId}, which is not connected.")]
+    private static partial void LogTriggerStillWaitsForPool(ILogger logger, Guid triggerId, string poolId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stopped trigger {TriggerId}.")]
     private static partial void LogTriggerStopped(ILogger logger, Guid triggerId);

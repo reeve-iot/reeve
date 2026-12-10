@@ -8,5 +8,5 @@ internal static partial class PoolFileLogs
     public static partial void Fetched(ILogger logger, string pluginTypeId, string directoryName, int files, long bytes, long elapsedMilliseconds);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The files of the plugin '{PluginTypeId}' are not usable: {Reason}")]
-    public static partial void Failed(ILogger logger, string pluginTypeId, string reason);
+    public static partial void Failed(ILogger logger, Exception? exception, string pluginTypeId, string reason);
 }

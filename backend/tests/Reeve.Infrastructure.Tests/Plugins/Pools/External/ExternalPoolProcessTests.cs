@@ -533,7 +533,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         return new PluginHealthView(
             manager, new ReplicaIdentity("replica-A"), coordination, Substitute.For<IReplicaRosterReader>(), workloads,
             Substitute.For<IAdapterSessionPresence>(), Substitute.For<IWorkloadPresenceStore>(), TimeProvider.System,
-            new PoolAbsenceRule(PooledRegistry(), assignments, container.PoolDirectory, TimeProvider.System), NullLogger<PluginHealthView>.Instance);
+            new PoolAbsenceRule(PooledRegistry(), assignments, container.PoolDirectory, TimeProvider.System, StartedHosts.StartedNow(TimeProvider.System)), NullLogger<PluginHealthView>.Instance);
     }
 
     private PluginRegistry PooledRegistry()

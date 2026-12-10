@@ -763,25 +763,32 @@ public sealed class PoolEgressProxyTests
     }
 
     [Fact]
-    public async Task Silent_connections_that_fill_the_network_listener_do_not_delay_a_handshake_on_loopback()
+    public async Task The_places_of_the_network_listener_and_of_the_loopback_listener_are_separate()
     {
         await using var rig = await EgressProxyRig.StartAsync(network: true);
         var silent = new List<SocksClient>();
         try
         {
-            for (var index = 0; index < PoolEgressLimits.MaxPendingHandshakes; index++)
+            for (var index = 0; index < PoolEgressLimits.PendingPerSource; index++)
             {
                 silent.Add(await rig.RawNetworkClientAsync());
             }
 
-            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.MaxPendingHandshakes);
+            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.PendingPerSource);
             await using var over = await rig.RawNetworkClientAsync();
             (await over.ReadToEndAsync("the end of the network connection past the limit")).Should().BeEmpty();
 
-            await using var onLoopback = await rig.RawClientAsync();
-            await onLoopback.SendAsync([5, 1, 2]);
+            var loopbackPlaces = PoolEgressLimits.MaxPendingHandshakes - 1;
+            for (var index = 0; index < loopbackPlaces; index++)
+            {
+                silent.Add(await rig.RawClientAsync());
+            }
 
-            (await onLoopback.ReadExactlyAsync(2, "the method selection on loopback")).Should().Equal(5, 2);
+            await rig.Time.WaitForTimerAsync(PoolEgressLimits.HandshakeTimeout, PoolEgressLimits.PendingPerSource + loopbackPlaces);
+            await using var lastOnLoopback = await rig.RawClientAsync();
+            await lastOnLoopback.SendAsync([5, 1, 2]);
+
+            (await lastOnLoopback.ReadExactlyAsync(2, "the method selection on loopback")).Should().Equal(5, 2);
         }
         finally
         {

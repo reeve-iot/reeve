@@ -87,7 +87,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
     }
 
-    public static ConnectedPoolProcess Start(IReadOnlyDictionary<string, string> variables)
+    public static ConnectedPoolProcess Start(IReadOnlyDictionary<string, string> variables, bool addFilesDirectory = true)
     {
         var startInfo = new ProcessStartInfo(DotnetPath())
         {
@@ -115,14 +115,14 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
 
         string? filesBase = null;
-        if (!variables.ContainsKey(FilesDirectoryVariable))
+        if (addFilesDirectory && !variables.ContainsKey(FilesDirectoryVariable))
         {
             filesBase = Path.Combine(Path.GetTempPath(), "pool-files-" + Guid.NewGuid().ToString("N"));
             startInfo.Environment[FilesDirectoryVariable] = filesBase;
         }
 
         var started = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        var result = new ConnectedPoolProcess(started, variables.GetValueOrDefault(PoolIdVariable, ""), filesBase, Path.GetFullPath(startInfo.Environment[FilesDirectoryVariable]!));
+        var result = new ConnectedPoolProcess(started, variables.GetValueOrDefault(PoolIdVariable, ""), filesBase, startInfo.Environment.TryGetValue(FilesDirectoryVariable, out var filesDirectory) && filesDirectory is not null ? Path.GetFullPath(filesDirectory) : string.Empty);
         started.ErrorDataReceived += (_, args) =>
         {
             if (args.Data is not null)

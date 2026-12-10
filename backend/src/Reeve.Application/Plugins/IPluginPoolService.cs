@@ -12,13 +12,9 @@ public interface IPluginPoolService
         Guid actorUserId, string? poolId, string? name,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
-    Task<string> RotateTokenAsync(
-        Guid actorUserId, string poolId,
-        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+    Task<string> RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
 
-    Task DeleteAsync(
-        Guid actorUserId, string poolId,
-        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+    Task DeleteAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<PluginPoolView>> ListAsync(Guid actorUserId, CancellationToken cancellationToken = default);
 }

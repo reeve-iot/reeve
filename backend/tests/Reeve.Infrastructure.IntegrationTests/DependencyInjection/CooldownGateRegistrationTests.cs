@@ -20,7 +20,12 @@ namespace Reeve.Infrastructure.IntegrationTests.DependencyInjection;
 
 public sealed class CooldownGateRegistrationTests
 {
-    private static ServiceProvider BuildProvider(bool clustered, IRedisClaims claims)
+    internal static ServiceProvider BuildProvider(
+        bool clustered, IRedisClaims claims, IHostApplicationLifetime? lifetime = null) =>
+        BuildServices(clustered, claims, lifetime).BuildServiceProvider();
+
+    internal static ServiceCollection BuildServices(
+        bool clustered, IRedisClaims claims, IHostApplicationLifetime? lifetime = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -38,17 +43,17 @@ public sealed class CooldownGateRegistrationTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
-        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        services.AddSingleton(lifetime ?? Substitute.For<IHostApplicationLifetime>());
         services.AddInfrastructure(configuration, new StubEnvironment());
         services.AddPermissivePluginGenerationGuard();
         services.AddClusterCapture(configuration);
         services.AddSingleton(claims);
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
 
-        return services.BuildServiceProvider();
+        return services;
     }
 
-    private static IRedisClaims UnreachableRedis() =>
+    internal static IRedisClaims UnreachableRedis() =>
         new FakeRedisClaims { Throw = new RedisServerException(RedisErrorKind.Unknown, CommandFlags.None, "WRONGTYPE") };
 
     private sealed class StubEnvironment : IWebHostEnvironment
