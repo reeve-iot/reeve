@@ -12,8 +12,9 @@ import {
   buildCapabilityModel,
   numberValue,
   toggleValue,
+  isEnergyCounter,
+  type CapabilityModelEntry,
 } from './capabilityRendering'
-import type { CapabilityModelEntry } from './capabilityRendering'
 import {
   GROUP_ORDER,
   GROUP_LABELS,
@@ -29,7 +30,6 @@ import {
 } from './sensorCapabilityTreatments'
 import { useDrawerPresentation } from './drawerPresentation'
 import { useEnergyUsedToday } from './useEnergyUsedToday'
-import { isEnergyCounter } from './capabilityRendering'
 import { useDeviceCommandTarget } from '../commandTarget'
 import { CapabilityKind } from '../../../contracts/capabilityAvailability'
 import { cssPercentLength, formatNumber } from '../../../lib/formatNumber'

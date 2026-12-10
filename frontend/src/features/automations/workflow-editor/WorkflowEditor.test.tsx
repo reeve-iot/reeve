@@ -682,7 +682,7 @@ describe('Save publishes', () => {
     await user.click(screen.getByTestId('workflow-editor-save-button'))
 
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(onSave.mock.calls[0].at(-1)).toBe(true)
+    expect(onSave.mock.calls[0][0].autoPublish).toBe(true)
   })
 
   it('saves a workflow in a folder with that folder', async () => {
@@ -704,7 +704,7 @@ describe('Save publishes', () => {
     await user.click(screen.getByTestId('workflow-editor-save-button'))
 
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(onSave.mock.calls[0][5]).toBe(folderId)
+    expect(onSave.mock.calls[0][0].folderId).toBe(folderId)
   })
 
   it('"Save as draft" calls onSave with autoPublish === false', async () => {
@@ -726,7 +726,7 @@ describe('Save publishes', () => {
     await user.click(screen.getByTestId('workflow-editor-save-draft-button'))
 
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(onSave.mock.calls[0].at(-1)).toBe(false)
+    expect(onSave.mock.calls[0][0].autoPublish).toBe(false)
   })
 
   it('renders an unpublished-changes banner naming the published version automations run', async () => {
@@ -1101,7 +1101,7 @@ describe('the save answer', () => {
 
     expect(await screen.findByTestId('workflow-save-refusal')).toHaveTextContent(detail)
     expect(onSave).toHaveBeenCalledTimes(1)
-    expect(onSave.mock.calls[0]!.at(-1)).toBe(true)
+    expect(onSave.mock.calls[0]![0].autoPublish).toBe(true)
   })
 })
 
@@ -1696,7 +1696,7 @@ describe('findings on sub-canvases', () => {
     await user.click(screen.getByTestId('workflow-editor-save-button'))
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    const saved: SavedCanvas = JSON.parse(String(onSave.mock.calls[0]![0]))
+    const saved: SavedCanvas = JSON.parse(onSave.mock.calls[0]![0].definition)
     const ids = (canvas: SavedCanvas) => canvas.nodes.map((n) => n.id)
     const branchOf = (id: string, name: string): SavedCanvas =>
       saved.nodes.find((n) => n.id === id)?.subCanvases?.[name] ?? { nodes: [] }
@@ -1728,7 +1728,7 @@ describe('findings on sub-canvases', () => {
     await user.click(screen.getByTestId('workflow-editor-save-button'))
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    expect(onSave.mock.calls[0]![0]).not.toContain('ghost-wire')
+    expect(onSave.mock.calls[0]![0].definition).not.toContain('ghost-wire')
   })
 })
 
@@ -2355,7 +2355,7 @@ describe('a workflow whose draft is still being read', () => {
     expect(await screen.findByTestId('workflow-canvas')).toBeInTheDocument()
     for (const control of savingControls()) expect(control).toBeEnabled()
     await user.click(screen.getByTestId('workflow-editor-save-draft-button'))
-    const savedDefinition = JSON.parse(onSave.mock.calls[0][0] as string) as { nodes: Array<{ id: string }> }
+    const savedDefinition = JSON.parse(onSave.mock.calls[0][0].definition) as { nodes: Array<{ id: string }> }
     expect(savedDefinition.nodes.map((n) => n.id)).toContain('draft-node')
     expect(savedDefinition.nodes.map((n) => n.id)).not.toContain('previous-workflow-node')
   })
@@ -2451,7 +2451,7 @@ describe('edits to the workflow settings count as unsaved', () => {
 
     await user.click(screen.getByTestId('workflow-editor-save-draft-button'))
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
-    expect(onSave.mock.calls[0][3]).toBe('Renamed')
+    expect(onSave.mock.calls[0][0].name).toBe('Renamed')
     await screen.findByTestId('workflow-save-outcome')
     await user.click(screen.getByTestId('workflow-editor-close-button'))
 

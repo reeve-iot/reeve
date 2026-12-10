@@ -7,7 +7,7 @@ import type { UserDashboardResponse, SharedDashboardResponse } from '../../../co
 
 export type DashboardType = 'personal' | 'shared'
 
-function mergeSaved<T extends { missingReferences?: UserDashboardResponse['missingReferences'] }>(cached: T, saved: T): T {
+function mergeSaved<T extends { missingReferences?: NonNullable<UserDashboardResponse['missingReferences']> }>(cached: T, saved: T): T {
   return { ...cached, ...saved, missingReferences: saved.missingReferences ?? cached.missingReferences }
 }
 
@@ -45,13 +45,13 @@ export function useSaveDashboard(dashboardId: string, type: DashboardType) {
         queryClient.setQueryData<UserDashboardResponse[]>(queryKeys.dashboards.personal, (prev) =>
           prev ? prev.map((d) => (d.id === dashboardId ? mergeSaved(d, persisted) : d)) : prev,
         )
-        queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal, refetchType: 'none' })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.personal, refetchType: 'none' })
       } else {
         const persisted = saved as SharedDashboardResponse
         queryClient.setQueryData<SharedDashboardResponse[]>(queryKeys.dashboards.shared, (prev) =>
           prev ? prev.map((d) => (d.id === dashboardId ? mergeSaved(d, persisted) : d)) : prev,
         )
-        queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.shared, refetchType: 'none' })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards.shared, refetchType: 'none' })
       }
     },
   })

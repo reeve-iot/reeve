@@ -65,13 +65,11 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
         if (changedKeys is { Count: 0 }) changedKeys = null;
         if (modelEventId is { } eventId && await db.DeviceModelJobs.AnyAsync(j => j.Kind == DeviceModelJobKinds.Revalidate && j.ModelEventId == eventId, cancellationToken)) return;
         if (modelEventId is null && await db.DeviceModelJobs.AnyAsync(j => j.DeviceId == deviceId && j.Kind == DeviceModelJobKinds.Revalidate
-            && j.ModelEventId == null && j.State == DeviceModelJobStates.Queued, cancellationToken))
+            && j.ModelEventId == null && j.State == DeviceModelJobStates.Queued, cancellationToken)
+            && await MergeQueuedPassthroughAsync(deviceId, changedKeys?.ToArray(), cancellationToken).ConfigureAwait(false) > 0)
         {
-            if (await MergeQueuedPassthroughAsync(deviceId, changedKeys?.ToArray(), cancellationToken).ConfigureAwait(false) > 0)
-            {
-                signal.Pulse();
-                return;
-            }
+            signal.Pulse();
+            return;
         }
         var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, deviceId, "{}", null,
             modelEventId, changedKeys?.ToArray(), time.GetUtcNow());

@@ -140,7 +140,7 @@ public static class SoundClassList
             return classes;
         }
 
-        foreach (var entry in configured.Split([',', '\n']))
+        foreach (var entry in configured.Split(',', '\n'))
         {
             if (Normalise(entry) is { } name)
             {

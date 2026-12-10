@@ -475,7 +475,7 @@ describe('AutomationsPage', () => {
       act(() => relayDeviceModelFindingsChanged({ deviceId, objects: [{ objectType: 'scene', objectId: testIds.testAutomation }] }))
       await flushPending()
 
-      expect(list.mock.calls.length).toBe(before)
+      expect(list.mock.calls).toHaveLength(before)
     })
 
     it('shows no badge for an automation without findings', async () => {

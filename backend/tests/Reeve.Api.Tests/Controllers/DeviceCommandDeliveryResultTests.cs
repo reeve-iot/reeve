@@ -70,9 +70,9 @@ public sealed class DeviceCommandDeliveryResultTests
             "device canonical" => await logical.SendCanonicalCommand(id, Request, null, CancellationToken.None),
             "device by-value" => await logical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values), null, CancellationToken.None),
             "device raw" => await logical.SetRawProperties(id, new RawPropertyWriteRequest(Values), null, CancellationToken.None),
-            "source canonical" => await physical.SendCanonicalCommand(id, Request, CancellationToken.None),
-            "source by-value" => await physical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values), CancellationToken.None),
-            "source raw" => await physical.SetRawProperties(id, new RawPropertyWriteRequest(Values), CancellationToken.None),
+            "source canonical" => await physical.SendCanonicalCommand(id, Request, null, CancellationToken.None),
+            "source by-value" => await physical.SendCanonicalCommandByValue(id, new CanonicalCommandByValueRequest(Values), null, CancellationToken.None),
+            "source raw" => await physical.SetRawProperties(id, new RawPropertyWriteRequest(Values), null, CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(endpoint)),
         };
     }

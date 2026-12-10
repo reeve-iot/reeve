@@ -40,11 +40,11 @@ TARGET_REPOSITORY="$(repository_of "${TARGET}")"
 SOURCE_REGISTRY="${SOURCE%%/*}"
 
 SOURCE_ARGS=()
-if [ -n "${SOURCE_PLAIN_HTTP:-}" ]; then
+if [[ -n "${SOURCE_PLAIN_HTTP:-}" ]]; then
   SOURCE_ARGS+=(--plain-http)
 fi
 REGISTRY_TOKEN="${REEVE_REGISTRY_TOKEN:-${GITHUB_TOKEN:-}}"
-if [ -z "${MIRROR_USE_DOCKER_CREDS:-}" ] && [ -n "${REGISTRY_TOKEN}" ]; then
+if [[ -z "${MIRROR_USE_DOCKER_CREDS:-}" ]] && [[ -n "${REGISTRY_TOKEN}" ]]; then
   REGISTRY_CONFIG="${WORK}/registry-config.json"
   (umask 077; printf '{"auths":{"%s":{"auth":"%s"}}}' "${SOURCE_REGISTRY}" \
     "$(printf '%s:%s' "${REEVE_REGISTRY_USER:-reeve}" "${REGISTRY_TOKEN}" | base64 -w0)" > "${REGISTRY_CONFIG}")
@@ -56,9 +56,9 @@ echo "==> declaring ${SOURCE} -> ${TARGET}"
 oras_run manifest fetch "${SOURCE_ARGS[@]+"${SOURCE_ARGS[@]}"}" "${SOURCE}" --output "${WORK}/manifest.json" \
   || fail "could not fetch the manifest of ${SOURCE}"
 
-[ "$(jq -r '.config.mediaType' "${WORK}/manifest.json")" = "${CONFIG_MEDIA_TYPE}" ] \
+[[ "$(jq -r '.config.mediaType' "${WORK}/manifest.json")" = "${CONFIG_MEDIA_TYPE}" ]] \
   || fail "the config of ${SOURCE} is not ${CONFIG_MEDIA_TYPE} — is it a plugin artifact?"
-[ "$(jq -r '[.layers[] | select(.mediaType == "'"${LAYER_MEDIA_TYPE}"'")] | length' "${WORK}/manifest.json")" = "1" ] \
+[[ "$(jq -r '[.layers[] | select(.mediaType == "'"${LAYER_MEDIA_TYPE}"'")] | length' "${WORK}/manifest.json")" = "1" ]] \
   || fail "${SOURCE} does not hold exactly one ${LAYER_MEDIA_TYPE} layer"
 
 CONFIG_DIGEST="$(jq -r '.config.digest' "${WORK}/manifest.json")"
@@ -80,14 +80,14 @@ dotnet tool install Reeve.PluginDev --version "${SDK_VERSION}" --tool-path "${WO
   || { tail -30 "${WORK}/tool-install.log" >&2; fail "Reeve.PluginDev ${SDK_VERSION} did not install"; }
 BEFORE_DECLARE="$(jq -cS . "${ARTIFACT_DIR}/reeve-plugin.json")"
 "${WORK}/plugindev/reeve-plugindev" declare --manifest "${ARTIFACT_DIR}/reeve-plugin.json"
-if [ "$(jq -cS . "${ARTIFACT_DIR}/reeve-plugin.json")" != "${BEFORE_DECLARE}" ] \
+if [[ "$(jq -cS . "${ARTIFACT_DIR}/reeve-plugin.json")" != "${BEFORE_DECLARE}" ]] \
   && jq -e '[.. | objects | .signature? | strings] | length > 0' "${ARTIFACT_DIR}/reeve-plugin.json" >/dev/null; then
   fail "declare changed the signed manifest of ${SOURCE}; the signature covers the manifest, so the release must already carry its declared block"
 fi
 
 NEW_CONFIG="${ARTIFACT_DIR}/reeve-plugin.json"
 SCHEMA_VERSION="$(jq -r '.declared.schemaVersion // empty' "${NEW_CONFIG}")"
-[ -n "${SCHEMA_VERSION}" ] || fail "declare left no declared.schemaVersion in the config of ${SOURCE}"
+[[ -n "${SCHEMA_VERSION}" ]] || fail "declare left no declared.schemaVersion in the config of ${SOURCE}"
 jq -c '{declared: {schemaVersion: .declared.schemaVersion}}' "${NEW_CONFIG}"
 NEW_DIGEST="sha256:$(sha256sum "${NEW_CONFIG}" | cut -d' ' -f1)"
 NEW_SIZE="$(stat -c '%s' "${NEW_CONFIG}")"

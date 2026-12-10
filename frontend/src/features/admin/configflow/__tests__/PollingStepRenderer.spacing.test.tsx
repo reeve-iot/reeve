@@ -128,7 +128,7 @@ describe('PollingStepRenderer (spacing)', () => {
       })
     }
 
-    expect(callTimes.length).toBe(10)
+    expect(callTimes).toHaveLength(10)
     for (let i = 1; i < callTimes.length; i++) {
       const delta = callTimes[i] - callTimes[i - 1]
       expect(delta).toBeGreaterThanOrEqual(intervalMs)

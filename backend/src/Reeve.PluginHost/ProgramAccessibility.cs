@@ -1,1 +1,6 @@
-internal partial class Program;
+internal partial class Program
+{
+    protected Program()
+    {
+    }
+}

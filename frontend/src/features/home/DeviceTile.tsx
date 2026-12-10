@@ -425,7 +425,7 @@ function applyOptimisticValues(
   device: TypedDeviceSummary,
   values: DeviceCommandValue[],
 ): TypedDeviceSummary {
-  const canonicalState: CanonicalStateMap = { ...(device.canonicalState ?? {}) }
+  const canonicalState: CanonicalStateMap = { ...device.canonicalState }
   let changed = false
 
   for (const value of values) {
@@ -445,7 +445,7 @@ async function refreshCommandedDevice(queryClient: QueryClient, deviceId: string
   const pushEpoch = devicePushEpoch(deviceId)
   let fresh: TypedDeviceDetail
   try {
-    fresh = await queryClient.fetchQuery({
+    fresh = await queryClient.query({
       queryKey: queryKeys.typedDevice(deviceId),
       queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
     })

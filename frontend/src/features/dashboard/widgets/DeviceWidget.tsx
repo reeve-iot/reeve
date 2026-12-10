@@ -12,7 +12,6 @@ import { isRemovedTarget } from '../../../lib/missingReferences'
 
 interface DeviceWidgetProps {
   widget: DeviceWidgetType
-  isEditMode?: boolean
 }
 
 export function DeviceWidget({ widget }: DeviceWidgetProps) {

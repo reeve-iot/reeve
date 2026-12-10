@@ -3,7 +3,6 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Alert, Box } from '@mui/material'
 import { ErrorBoundary } from '../../../components/ErrorBoundary'
-import type { Widget } from '../types'
 import { useHasAnyPermission } from '../../auth/authStore'
 import { WidgetWrapper } from '../widgets/WidgetWrapper'
 import { DeviceWidget } from '../widgets/DeviceWidget'
@@ -25,11 +24,10 @@ import { HelperNumberWidget } from '../widgets/HelperNumberWidget'
 import { HelperCounterWidget } from '../widgets/HelperCounterWidget'
 import { CustomWidgetRunner } from '../widgets/custom/CustomWidgetRunner'
 import { describeWidgetRemovedTargets, RemovedTargetReportContext, widgetStillNames, type RemovedTarget } from '../removedTargets'
-import type { HistoricalChartWidget as HistoricalChartWidgetType, StatisticsTableWidget as StatisticsTableWidgetType, MapWidget as MapWidgetType, CameraWidget as CameraWidgetType, UtilityWidget as UtilityWidgetType, SceneWidget as SceneWidgetType, WeatherWidget as WeatherWidgetType, RoomSummaryWidget as RoomSummaryWidgetType, HelperBooleanWidget as HelperBooleanWidgetType, HelperNumberWidget as HelperNumberWidgetType, HelperCounterWidget as HelperCounterWidgetType, CustomWidget as CustomWidgetType } from '../types'
+import type { Widget, HistoricalChartWidget as HistoricalChartWidgetType, StatisticsTableWidget as StatisticsTableWidgetType, MapWidget as MapWidgetType, CameraWidget as CameraWidgetType, UtilityWidget as UtilityWidgetType, SceneWidget as SceneWidgetType, WeatherWidget as WeatherWidgetType, RoomSummaryWidget as RoomSummaryWidgetType, HelperBooleanWidget as HelperBooleanWidgetType, HelperNumberWidget as HelperNumberWidgetType, HelperCounterWidget as HelperCounterWidgetType, CustomWidget as CustomWidgetType } from '../types'
 
 function assertEveryWidgetTypeHandled(widget: never): null {
-  void widget
-  return null
+  return widget
 }
 
 interface WidgetSlotProps {

@@ -38,7 +38,7 @@ def serve(status):
         do_GET = do_POST = do_PATCH = handle_any
 
         def log_message(self, *_):
-            pass
+            return None
 
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
 

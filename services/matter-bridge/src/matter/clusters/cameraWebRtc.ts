@@ -191,8 +191,7 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
     const session = entry?.live.get(webRtcSessionId);
     const identity = peerIdentity(this.context, getEndpointRuntime(this.endpoint.id));
     if (
-      session === undefined ||
-      session.ref.fabricIndex !== identity.fabricIndex ||
+      session?.ref.fabricIndex !== identity.fabricIndex ||
       session.target.peerNodeId !== identity.peerNodeId
     ) {
       throw new StatusResponseError(`WebRTC session ${webRtcSessionId} not found`, Status.NotFound);

@@ -13,6 +13,7 @@ export interface FakeCameraSocket {
 export interface FakeSourceBufferRecord {
   mimeType: string
   appended: number
+  removed: number
 }
 
 export const cameraSocketMock = {
@@ -93,7 +94,9 @@ class FakeSourceBuffer extends EventTarget {
     this.record.appended += 1
   }
 
-  remove() {}
+  remove() {
+    this.record.removed += 1
+  }
 }
 
 class FakeMediaSource extends EventTarget {
@@ -104,12 +107,14 @@ class FakeMediaSource extends EventTarget {
   }
 
   addSourceBuffer(mimeType: string) {
-    const record: FakeSourceBufferRecord = { mimeType, appended: 0 }
+    const record: FakeSourceBufferRecord = { mimeType, appended: 0, removed: 0 }
     cameraSocketMock.sourceBuffers.push(record)
     return new FakeSourceBuffer(record) as unknown as SourceBuffer
   }
 
-  endOfStream() {}
+  endOfStream() {
+    this.readyState = 'ended'
+  }
 
   open() {
     this.readyState = 'open'

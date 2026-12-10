@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { json, newApiContext, newVirtualDevicesContext } from '../support/api'
+import { json, newApiContext, newVirtualDevicesContext, waitFor } from '../support/api'
 import { loginAsAdmin, resetDatabase, seedDevice } from '../support/functional-fixtures'
 import { patchVirtualState } from '../support/virtual-devices'
 
@@ -77,20 +77,17 @@ test.describe('Dashboard widget (toggle → device → SignalR roundtrip)', () =
       await expect(toggle).toBeVisible()
       await toggle.click()
 
-      const deviceOnDeadline = Date.now() + 10_000
-      let observedOn = false
-      while (Date.now() < deviceOnDeadline) {
-        const resp = await virtual.get(`/api/devices/${light.sourceId}`)
-        if (resp.ok()) {
+      await waitFor(
+        'virtual device state.on to reach true after UI toggle',
+        async () => {
+          const resp = await virtual.get(`/api/devices/${light.sourceId}`)
+          if (!resp.ok()) return false
           const body = (await resp.json()) as { state: { on?: unknown } }
-          if (body.state.on === true || body.state.on === 'ON') {
-            observedOn = true
-            break
-          }
-        }
-        await page.waitForTimeout(250)
-      }
-      expect(observedOn, 'virtual device state.on must reach true after UI toggle').toBeTruthy()
+          return body.state.on === true || body.state.on === 'ON'
+        },
+        10_000,
+        250,
+      )
 
       await expect(stateText).toContainText(/ON/i, { timeout: 10_000 })
 

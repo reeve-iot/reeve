@@ -22,13 +22,14 @@
   "dependencies": {
     "@matter/main": "0.18.1",
     "@matter/nodejs": "0.18.1",
-    "@reeve-iot/workload-client": "1.5.1",
+    "@reeve-iot/workload-client": "1.5.4",
     "node-datachannel": "0.33.7",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/node": "^26.2.0",
     "@types/ws": "^8.18.0",
+    "@vitest/coverage-v8": "^5.0.0",
     "cmake-js": "9.0.0",
     "node-addon-api": "8.9.2",
     "typescript": "^7.0.0",

@@ -79,7 +79,7 @@ public sealed class TriggerWakeSourceTests
         });
         var states = new WorkflowExecutionStateStore(scopeFactory, Substitute.For<ILogger<WorkflowExecutionStateStore>>());
         var suspensions = new WorkflowSuspensionService(
-            scopeFactory, TestDomainMetrics.Create(), NullLogger<WorkflowSuspensionService>.Instance);
+            scopeFactory, TestDomainMetrics.Create());
         var registry = new WorkflowBlockRegistry([new WaitForTriggerBlockFactory()], []);
         var notifier = Substitute.For<Reeve.Application.Automations.IWorkflowExecutionNotifier>();
 

@@ -75,7 +75,7 @@ internal static class CameraSignalCodec
         }
     }
 
-    public static string FormatKeepAlive() => """{"type":"keepalive"}""";
+    public const string KeepAlive = """{"type":"keepalive"}""";
 
     public static string Format(CameraSignal signal) => JsonSerializer.Serialize(
         new SignalMessage(

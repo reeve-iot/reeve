@@ -44,7 +44,6 @@ const defaultProps = {
   onStepOver: vi.fn(),
   onResume: vi.fn(),
   onKill: vi.fn(),
-  onSetBreakpoints: vi.fn(),
 }
 
 describe('DebugPanel', () => {

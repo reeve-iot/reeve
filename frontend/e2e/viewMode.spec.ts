@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { loginThroughUi } from './support/ui'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 const PREFERENCES_ENDPOINT = '/api/users/me/preferences'
 const VIEW_MODE_STORAGE_KEY = 'reeve.viewMode'
@@ -69,7 +70,7 @@ const viewModeSegment = (page: Page, name: 'Basic view' | 'Advanced view') =>
   page.getByRole('button', { name, exact: true }).filter({ visible: true })
 
 test.describe('View mode (Basic/Advanced)', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run view-mode E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run view-mode E2E tests.')
 
   test('view-mode toggle persists across a real reload', async ({ page }) => {
     await loginThroughUi(page, undefined, undefined, { view: 'basic' })

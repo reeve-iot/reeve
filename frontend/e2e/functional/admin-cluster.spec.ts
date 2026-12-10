@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD } from '../support/env'
 import { json, newApiContext } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface ClusterReplica {
   replicaId: string
@@ -14,7 +14,7 @@ interface StatusResponse {
 }
 
 test.describe('System status · Cluster', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run admin cluster e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run admin cluster e2e tests.')
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)

@@ -44,7 +44,7 @@ function fieldFor(key: string, fields: readonly PluginConfigFieldResponse[] | un
 
 export function configFieldLabel(key: string, fields: readonly PluginConfigFieldResponse[] | undefined): string {
   const label = fieldFor(key, fields)?.label?.trim()
-  return label ? label : key
+  return label || key
 }
 
 const MODE_SUFFIX: Record<ConfigHostMode, string> = { url: 'URL', host: 'host' }
@@ -69,7 +69,7 @@ export function formatResolvedHost(host: string, port?: number | null): string {
 }
 
 function isDigits(text: string): boolean {
-  return /^[0-9]+$/.test(text)
+  return /^\d+$/.test(text)
 }
 
 function parsePort(text: string): number | null {
@@ -80,7 +80,7 @@ function parsePort(text: string): number | null {
 
 function isIPv4(text: string): boolean {
   const parts = text.split('.')
-  return parts.length === 4 && parts.every((p) => /^(0|[1-9][0-9]{0,2})$/.test(p) && Number(p) <= 255)
+  return parts.length === 4 && parts.every((p) => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255)
 }
 
 function isIPv6(text: string): boolean {
@@ -126,13 +126,13 @@ function isHostName(name: string): boolean {
   const ascii = name.toLowerCase()
   const labels = ascii.split('.')
   if (labels.every((label) => isDigits(label))) return isIPv4(ascii)
-  if (labels.length <= 4 && labels.every((label) => /^(0x[0-9a-f]*|[0-9]+)$/.test(label))) return false
+  if (labels.length <= 4 && labels.every((label) => /^(0x[0-9a-f]*|\d+)$/.test(label))) return false
   return isDnsName(ascii)
 }
 
 function hasControlCharacter(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
+    const code = text.codePointAt(i)!
     if (code < 0x20 || code === 0x7f) return true
   }
   return false
@@ -248,7 +248,7 @@ const INTERNATIONAL_NAME_HINT = 'Write an international host name in its xn-- fo
 function modeError(mode: ConfigHostMode, value: string): string {
   const parts = [MODE_ERROR[mode]]
   if (mode === 'url' && value.split('@').length > 2) parts.push(PASSWORD_AT_HINT)
-  if ([...value].some((c) => c.charCodeAt(0) > 0x7f)) parts.push(INTERNATIONAL_NAME_HINT)
+  if ([...value].some((c) => c.codePointAt(0)! > 0x7f)) parts.push(INTERNATIONAL_NAME_HINT)
   return parts.join(' ')
 }
 

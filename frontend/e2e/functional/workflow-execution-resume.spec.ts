@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test'
 import { linearWorkflowDefinition } from '../support/workflow-build'
 import type { APIRequestContext } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
+import { RUN_ID } from '../support/env'
 import { createdWorkflow, json, newApiContext, portList } from '../support/api'
 import { loginAsAdmin } from '../support/functional-fixtures'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface WorkflowExecutionStateSummary {
   executionId: string
@@ -73,7 +74,7 @@ async function waitForExecutionRow(
 }
 
 test.describe('Admin · Workflow Executions', () => {
-  test.skip(!ADMIN_PASSWORD, 'E2E_ADMIN_PASSWORD not set')
+  skipWithoutAdminPassword('E2E_ADMIN_PASSWORD not set')
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)

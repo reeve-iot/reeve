@@ -2,6 +2,7 @@ import { Suspense, lazy, useState } from 'react'
 import { Box, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material'
 import OpenInFullIcon from '@mui/icons-material/OpenInFull'
 import type { ConfigFieldContext } from '@reeve-iot/workflow-mui'
+import { fieldValueText } from './fieldValueText'
 import { CSharpCodeEditorDialog } from '../components/CSharpCodeEditorDialog'
 import type { ScriptCompletionData } from '../components/csharpCompletions'
 
@@ -12,7 +13,7 @@ export function CodeField({
 }: { context: ConfigFieldContext; completion: ScriptCompletionData }) {
   const { field, value, onChange, blockType } = context
   const [dialogOpen, setDialogOpen] = useState(false)
-  const displayValue = value !== undefined && value !== null ? String(value) : (field.defaultValue ?? '')
+  const displayValue = fieldValueText(value) ?? field.defaultValue ?? ''
 
   return (
     <Box>

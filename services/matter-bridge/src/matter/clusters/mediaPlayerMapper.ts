@@ -25,7 +25,7 @@ import type {
   MapperContext,
   StateProjection,
 } from "../DeviceMapper.js";
-import { DEFAULT_MAPPER_CONFIG } from "../DeviceMapper.js";
+import { DEFAULT_MAPPER_CONTEXT } from "../DeviceMapper.js";
 import { getEndpointRuntime } from "../EndpointRuntime.js";
 import { ReeveRawServer, reeveRawDefaults } from "./reeveRaw.js";
 import { channelRef, singleRef, type MemberRef } from "../identifiers.js";
@@ -101,7 +101,7 @@ class ReeveMediaPlaybackServer extends MediaPlaybackServer.with(MediaPlayback.Fe
 
   override seek(request: { position: number | bigint }): MediaPlayback.PlaybackResponse {
     const runtime = getEndpointRuntime(this.endpoint.id);
-    if (runtime !== undefined && runtime.descriptor.capabilities.some((c) => c.key === KEY_POSITION && c.controllable)) {
+    if (runtime?.descriptor.capabilities.some((c) => c.key === KEY_POSITION && c.controllable)) {
       const seconds = Math.round(Number(request.position) / 1000);
       runtime.translator.publishOptimistic([{ key: KEY_POSITION, kind: "Number", numberValue: seconds }]);
     } else if (runtime !== undefined) {
@@ -219,7 +219,7 @@ function inputList(tokens: readonly string[]): Array<{ index: number; inputType:
 export class MediaPlayerMapper implements DeviceMapper {
   readonly deviceType = "MediaPlayer" as const;
 
-  matterEndpoints(device: MatterBridgeExposeDevice, ctx: MapperContext = { config: DEFAULT_MAPPER_CONFIG }): readonly EndpointPlan[] {
+  matterEndpoints(device: MatterBridgeExposeDevice, ctx: MapperContext = DEFAULT_MAPPER_CONTEXT): readonly EndpointPlan[] {
     const d = device.availabilityDescriptor;
     const hasVolume = hasCapability(d, KEY_VOLUME);
     const hasSource = hasCapability(d, KEY_SOURCE);

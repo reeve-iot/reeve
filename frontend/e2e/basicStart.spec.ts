@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { ADMIN_PASSWORD, APP_BASE_URL, RUN_ID } from './support/env'
+import { APP_BASE_URL, RUN_ID } from './support/env'
 import { createRole, createUser, expectStatus, json, newApiContext, newVirtualDevicesContext } from './support/api'
 import {
   createVirtualLight,
@@ -10,6 +10,7 @@ import {
   waitForDeviceBySourceId,
 } from './support/virtual-devices'
 import { loginThroughUi, START_GREETING } from './support/ui'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 const TYPED_DEVICES_ENDPOINT = '/api/devices'
 
@@ -56,7 +57,7 @@ async function writePreferences(page: Page, body: UserPreferencesBody): Promise<
 }
 
 test.describe('Basic Start (Basic landing for a resident)', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run Basic Start E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run Basic Start E2E tests.')
 
   test('resident lands on Start with no device in the household', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)

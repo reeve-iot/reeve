@@ -68,7 +68,7 @@ export function RawCommandBlock({
 
   if (!canSendRawCommands || controllableCapabilities.length === 0) return null
 
-  function submitCommand(event: React.FormEvent<HTMLFormElement>) {
+  function submitCommand(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!resolvedCapability) {
       setCommandFeedback('Choose a controllable capability before sending a command.')

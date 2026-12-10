@@ -15,6 +15,7 @@ import {
   numberValue,
   formatCanonicalUnit,
   formatCanonicalNumber,
+  isEnergyCounter,
 } from './capabilityRendering'
 import {
   CanonicalDeviceType,
@@ -30,7 +31,6 @@ import { ON_LABEL, OFF_LABEL } from '../basic/deviceStateWords'
 import { useDrawerPresentation } from './drawerPresentation'
 import { useCommandErrorMeta } from './commandErrorCopy'
 import { useEnergyUsedToday } from './useEnergyUsedToday'
-import { isEnergyCounter } from './capabilityRendering'
 import { formatNumber } from '../../../lib/formatNumber'
 import { toneKnob } from '../../ui/tone'
 

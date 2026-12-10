@@ -26,11 +26,11 @@ export function ChangePasswordPage() {
     mutationFn: apiClient.auth.changeBootstrapPassword,
     onSuccess: (user) => {
       setAuthenticated(user)
-      navigate(POST_AUTH_LANDING_PATH, { replace: true })
+      void navigate(POST_AUTH_LANDING_PATH, { replace: true })
     },
   })
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
 
     if (form.newPassword !== form.confirmPassword) {

@@ -46,7 +46,7 @@ describe('Markdown rendering', () => {
 
     const container = screen.getByTestId('diagnostics-view-markdown')
     expect(container.querySelector('table')).not.toBeNull()
-    expect(container.querySelectorAll('th').length).toBe(2)
+    expect(container.querySelectorAll('th')).toHaveLength(2)
     expect(container.querySelector('table')?.textContent).toContain('Node ID')
     expect(container.textContent).not.toContain('---')
   })

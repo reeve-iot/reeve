@@ -47,7 +47,6 @@ interface DebugPanelProps {
   onStepOver: () => void
   onResume: () => void
   onKill: () => void
-  onSetBreakpoints: (nodeIds: string[]) => void
 
   onFocusNode?: (nodeId: string) => void
 }

@@ -2,21 +2,19 @@ import { useEffect } from 'react'
 import type { QueryKey } from '@tanstack/react-query'
 import { HubConnectionState, LogLevel } from '@microsoft/signalr'
 import type { DeviceStateChangedEvent } from '../../contracts/deviceContracts'
+import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import type {
   DeviceAvailabilityChangedEvent,
   DeviceCommandLogResponse,
   DeviceCommandStatusChangedEvent,
-} from '../../contracts/generated/devices'
-import type { DeviceEventOccurredEvent } from '../../contracts/generated/devices'
-import type { TypedDeviceDetail, TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
-import type {
+  DeviceEventOccurredEvent,
+  LogicalDevice,
   LogicalDeviceChangedEvent,
   LogicalDeviceActiveSourceChangedEvent,
   LogicalDeviceRemovedEvent,
+  PhysicalDeviceRemovedEvent,
 } from '../../contracts/generated/devices'
-import type { LogicalDevice } from '../../contracts/generated/devices'
 import type { PhysicalDeviceDetailResponse, PhysicalDeviceSummaryResponse } from '../../contracts/physicalDevices'
-import type { PhysicalDeviceRemovedEvent } from '../../contracts/generated/devices'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import {
@@ -71,7 +69,7 @@ const maxQueuedReplaysPerQuery = 256
 function patchCache<T>(queryKey: QueryKey, updater: (current: T | undefined) => T | undefined) {
   queryClient.setQueryData<T>(queryKey, updater)
   const query = queryClient.getQueryCache().find({ queryKey, exact: true })
-  if (!query || query.state.fetchStatus !== 'fetching') return
+  if (query?.state.fetchStatus !== 'fetching') return
 
   const reapply = () => {
     queryClient.setQueryData<T>(queryKey, updater)
@@ -230,7 +228,7 @@ function invalidateLogicalDeviceLists() {
   for (const query of queries) {
     const key = query.queryKey
     if (!Array.isArray(key) || key.length !== 2 || typeof key[1] === 'string') continue
-    queryClient.invalidateQueries({ queryKey: key, exact: true })
+    void queryClient.invalidateQueries({ queryKey: key, exact: true })
   }
 }
 
@@ -316,7 +314,7 @@ function patchLogicalSourceLastSeen(logicalDeviceId: string, deviceSourceId: str
   const target = cached?.sources.find((source) => source.id === deviceSourceId)
   if (!target) return
   if (target.health !== 'Online') {
-    queryClient.invalidateQueries({ queryKey: key, exact: true })
+    void queryClient.invalidateQueries({ queryKey: key, exact: true })
     return
   }
   patchCache<LogicalDevice>(key, (current) => {
@@ -342,7 +340,7 @@ function prependOrReplaceCommand(commands: DeviceCommandLogResponse[], event: De
     completedAtUtc: event.completedAtUtc,
   }
 
-  const existing = commands.find((command) => command.id === event.commandLogId)
+  const existing = commands.some((command) => command.id === event.commandLogId)
   if (existing) {
     return commands.map((command) => (command.id === event.commandLogId ? nextCommand : command))
   }
@@ -569,7 +567,7 @@ export function useDeviceRealtimeSync() {
 
       for (const entry of readCachedPhysicalDetails()) {
         if (entry.data?.logicalDeviceId !== event.deviceId) continue
-        queryClient.invalidateQueries({
+        void queryClient.invalidateQueries({
           queryKey: queryKeys.physicalDevice(entry.deviceSourceId),
           exact: true,
         })
@@ -596,7 +594,7 @@ export function useDeviceRealtimeSync() {
         if (!named.has(entry.deviceSourceId) && entry.data?.logicalDeviceId !== event.logicalDeviceId) {
           continue
         }
-        queryClient.invalidateQueries({
+        void queryClient.invalidateQueries({
           queryKey: queryKeys.physicalDevice(entry.deviceSourceId),
           exact: true,
         })
@@ -627,19 +625,19 @@ export function useDeviceRealtimeSync() {
         })
       }
 
-      queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
-      queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
-      queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
+      void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
     })
 
     connection.on('physicalDeviceRemoved', (event: PhysicalDeviceRemovedEvent) => {
       queryClient.removeQueries({ queryKey: queryKeys.physicalDevice(event.deviceSourceId), exact: true })
-      queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
-      queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.physicalDevices })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.typedDevices })
       if (event.logicalDeviceRemoved) {
-        queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
+        void queryClient.invalidateQueries({ queryKey: ['logical-devices'] })
       } else {
-        queryClient.invalidateQueries({
+        void queryClient.invalidateQueries({
           queryKey: queryKeys.logicalDevices.detail(event.logicalDeviceId),
         })
       }

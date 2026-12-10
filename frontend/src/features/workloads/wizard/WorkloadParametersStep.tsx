@@ -249,6 +249,10 @@ export function WorkloadParametersStep({
     patch({ parameters: { ...state.parameters, [name]: value } })
   }
 
+  function setterFor(name: string) {
+    return (value: string) => setValue(name, value)
+  }
+
   function valueOf(p: ParsedParameter): string {
     const v = state.parameters[p.name]
     if (v !== undefined && v !== null) return v
@@ -286,7 +290,7 @@ export function WorkloadParametersStep({
                           param={child}
                           value={valueOf(child)}
                           editing={Boolean(storedParametersAtMount?.[child.name])}
-                          onChange={(v) => setValue(child.name, v)}
+                          onChange={setterFor(child.name)}
                           storageClasses={storageClasses}
                           provider={state.provider}
                           nodeDevices={nodeDevices}

@@ -3,6 +3,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { ADMIN_PASSWORD, RUN_ID } from './support/env'
 import { createRole, createUser, newApiContext, resetDatabase } from './support/api'
 import { loginThroughUi, signOut } from './support/ui'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 const SETTINGS_PATH = '/app/admin/integrations/workload-orchestrator'
 
@@ -79,7 +80,7 @@ async function probeLivePrereqs(api: APIRequestContext): Promise<Day2LivePrereqs
 }
 
 test.describe.serial('Workloads day-2 UI', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run workloads day-2 e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run workloads day-2 e2e tests.')
 
   let prereqs: Day2LivePrereqs = {
     blockingInstance: null,
@@ -100,7 +101,7 @@ test.describe.serial('Workloads day-2 UI', () => {
   })
 
   test('provider-switch: the orchestrator settings page renders with the provider selector', async ({ page }, testInfo) => {
-    test.skip(
+    testInfo.skip(
       !prereqs.settingsApiReachable,
       'GET /api/integrations/workload-orchestrator is not reachable — bring up the live backend to run the ' +
         'settings-page render assert (needs only a running backend, no deployment plugin).',
@@ -130,7 +131,7 @@ test.describe.serial('Workloads day-2 UI', () => {
   })
 
   test('provider-switch: switching the provider is blocked while a live workload instance exists', async ({ page }, testInfo) => {
-    test.skip(
+    testInfo.skip(
       prereqs.blockingInstance === null,
       'No non-Terminating workload instance exists to block a provider switch. ' +
         'The block only fires when a live instance sits on the current provider — with zero workload ' +
@@ -164,12 +165,12 @@ test.describe.serial('Workloads day-2 UI', () => {
   })
 
   test('retained-restore: the retained-data panel renders on the settings page', async ({ page }, testInfo) => {
-    test.skip(
+    testInfo.skip(
       !prereqs.settingsApiReachable,
       'GET /api/integrations/workload-orchestrator is not reachable — bring up the live backend to run the ' +
         'retained-data panel render assert (needs only a running backend, no deployment plugin).',
     )
-    test.skip(
+    testInfo.skip(
       prereqs.retainedVolume !== null,
       'A retained volume exists — the deep retained-restore test (2b) covers this case; the empty-state ' +
         'render assert only applies when there are no retained volumes.',
@@ -195,7 +196,7 @@ test.describe.serial('Workloads day-2 UI', () => {
   })
 
   test('retained-restore: a live retained volume renders and can be reattached', async ({ page }, testInfo) => {
-    test.skip(
+    testInfo.skip(
       prereqs.retainedVolume === null,
       'No retained volume exists. A retained-volume row appears only after a ' +
         'deployment-bearing plugin’s workload is uninstalled/relocated with a critical volume ' +
@@ -227,7 +228,7 @@ test.describe.serial('Workloads day-2 UI', () => {
   })
 
   test('parked update: the deployment tab surfaces the parked banner and opens the review dialog', async ({ page }, testInfo) => {
-    test.skip(
+    testInfo.skip(
       prereqs.parkedUpdate === null,
       'No plugin instance has a parked update. A parked update exists only when a ' +
         'deployment-bearing plugin’s auto-update escalated privilege and was held for approval ' +

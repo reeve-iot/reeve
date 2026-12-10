@@ -215,6 +215,6 @@ function stringifyValue(v: unknown): string {
   try {
     return JSON.stringify(v)
   } catch {
-    return String(v)
+    return typeof v === 'bigint' ? v.toString() : '[unserialisable value]'
   }
 }

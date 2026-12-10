@@ -29,7 +29,7 @@ export interface JSONSchema {
   title?: string;
   description?: string;
   default?: unknown;
-  format?: 'device-id' | 'room-id' | 'color' | 'duration' | string;
+  format?: string;
   required?: string[];
 }
 
@@ -48,7 +48,7 @@ export const CustomWidgetConfigForm: React.FC<CustomWidgetConfigFormProps> = ({
     onChange({ ...value, [key]: fieldValue });
   };
 
-  if (!schema || schema.type !== 'object') {
+  if (schema?.type !== 'object') {
     return (
       <Paper sx={{ p: 2, bgcolor: 'error.lighter', color: 'error.main' }}>
         <Typography variant="body2">Invalid config schema: root must be type "object"</Typography>

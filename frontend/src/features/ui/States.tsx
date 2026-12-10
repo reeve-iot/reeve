@@ -9,10 +9,13 @@ interface SurfaceMessageProps {
   title: string
   description?: string
   action?: ReactNode
+}
+
+interface FullPageMessageProps extends SurfaceMessageProps {
   showSpinner?: boolean
 }
 
-export function FullPageMessage({ title, description, action, showSpinner }: SurfaceMessageProps) {
+export function FullPageMessage({ title, description, action, showSpinner }: FullPageMessageProps) {
   return (
     <Box
       sx={{

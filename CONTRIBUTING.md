@@ -148,12 +148,17 @@ alone skips the backend build and the integration tests. The `changes` job in `c
 when a job starts reading files from a new place, add that place to its list. A change to `ci.yml` or `e2e.yml` runs
 every job, and so do the nightly run and a run started by hand. A pull request needs a green pipeline to merge.
 The `sonar` job runs only on a push to `main` or a run started by hand, independent of the `changes` job: it builds, runs
-the backend and frontend unit tests with coverage and uploads the analysis to SonarQube Cloud. It is skipped when the
-`SONAR_TOKEN` secret is absent and never waits for the quality gate.
+the .NET unit test projects under `backend/`, `mobile/`, `services/` and `tools/`, the frontend tests and the
+matter-bridge tests with coverage, and uploads the analysis to SonarQube Cloud. It is skipped when the `SONAR_TOKEN`
+secret is absent and never waits for the quality gate. A .NET test project reports coverage only when it references
+`coverlet.collector`. The Vitest LCOV reports write their paths relative to the repository root, which is where
+SonarQube Cloud resolves them.
 
-The C# analysis uses the built-in **Sonar way comprehensive** quality profile. Everything else about the analysis lives
+Every language uses the built-in **Sonar way comprehensive** quality profile. Everything else about the analysis lives
 in `.github/sonarqube/SonarQube.Analysis.xml`, which the scanner reads through `/s:`: the exclusions, coverage settings
-and the C# rules the repository turns off. SonarQube Cloud raises only rules scoped to test code in the test projects.
+and the rules the repository turns off. SonarQube Cloud raises only rules scoped to test code in the test projects.
+
+The C# rules turned off:
 
 | Rule | Why it is off |
 |---|---|
@@ -172,7 +177,18 @@ and the C# rules the repository turns off. SonarQube Cloud raises only rules sco
 | S3776 cognitive complexity | Engine and reconcile loops keep one decision in one method on purpose. Splitting it to meet a fixed threshold, which only the quality profile can change, scatters that decision across helpers. |
 | S107 too many parameters | Constructors take their injected dependencies, and internal helpers take the state they work on explicitly. A parameter object made only to lower the count adds a type without making the code clearer. |
 
-A rule is turned off here, with its reason in this table, never in the SonarQube Cloud quality profile. A single
+The rules turned off in the other languages:
+
+| Rule | Where | Why it is off |
+|---|---|---|
+| S3358 nested conditional | TypeScript, JavaScript, Python | Style only, as in C#. |
+| S3776 cognitive complexity | TypeScript, JavaScript, Python | As in C#: a component or script keeps one decision in one function rather than splitting it to meet a fixed threshold. |
+| S107 too many parameters | Python | As in C#. |
+| S6759 React props read-only | TypeScript | Props are never assigned in this code base, and React does not mutate them; wrapping every props type in `Readonly<>` changes nothing at run time. |
+| S7679 shell function parameters assigned to locals | shell | Style only; short functions read `$1` directly. |
+| S8707 / S8705 path and argument injection | `tools/**` (Python), `frontend/e2e/**` (TypeScript) | Developer scripts take paths and arguments from the person who runs them on their own machine; there is no untrusted caller. |
+
+A rule is turned off here, with its reason in a table, never in the SonarQube Cloud quality profile. A single
 finding that is wrong, or one the code keeps on purpose, is marked as a false positive or won't fix in SonarQube Cloud.
 
 No credential, token or private address may appear in the diff.

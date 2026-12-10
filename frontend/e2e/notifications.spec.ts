@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { createAutomation, createWorkflow, json, newApiContext, newVirtualDevicesContext, waitFor } from './support/api'
 import { loginThroughUi, submitNewPluginInstanceForm } from './support/ui'
 import { resetDatabase } from './support/seed'
@@ -11,9 +11,10 @@ import {
   startWebhookReceiver,
 } from './support/functional-fixtures'
 import { createVirtualDevice, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './support/virtual-devices'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Notifications', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run notification E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run notification E2E tests.')
 
   test('Configure FCM push notifications', async ({ page, request: baseRequest }, testInfo) => {
     const api = await resetAndLogin(page, baseRequest)

@@ -30,12 +30,7 @@ export function getWorkflowExecutionStatusTone(status: string): StatusTone {
 }
 
 export function formatWorkflowExecutionStatus(status: string): string {
-  switch (status) {
-    case 'TimedOut':
-      return 'Timed out'
-    default:
-      return status
-  }
+  return status === 'TimedOut' ? 'Timed out' : status
 }
 
 export function toneToChipColor(tone: StatusTone): 'success' | 'warning' | 'error' | 'info' | 'default' {

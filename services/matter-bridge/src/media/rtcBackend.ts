@@ -82,7 +82,7 @@ class NodeDataChannelPeer implements RtcPeer {
   readonly #waiters = new Set<DescriptionWaiter>();
   #local: { type: string; sdp: string } | undefined;
   #closed = false;
-  #stateCallbacks = new Set<(state: string) => void>();
+  readonly #stateCallbacks = new Set<(state: string) => void>();
   readonly #idleTracks: Track[] = [];
 
   constructor(name: string, config: RtcPeerConfig) {
@@ -96,7 +96,7 @@ class NodeDataChannelPeer implements RtcPeer {
 
     this.#peer.onLocalDescription((sdp, type) => {
       this.#local = { type, sdp };
-      for (const waiter of [...this.#waiters]) {
+      for (const waiter of this.#waiters) {
         if (waiter.type === type) {
           this.#waiters.delete(waiter);
           clearTimeout(waiter.timer);

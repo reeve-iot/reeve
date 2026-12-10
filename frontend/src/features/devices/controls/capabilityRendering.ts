@@ -69,7 +69,7 @@ function extractValue(
   kind: CapabilityKind,
   state: CanonicalCapabilityStateValue | null | undefined,
 ): CanonicalCapabilityValue | null {
-  if (state == null || state.kind !== kind) return null
+  if (state?.kind !== kind) return null
   switch (state.kind) {
     case CapabilityKind.Toggle:
       return { kind: CapabilityKind.Toggle, toggle: state.toggle ?? null }
@@ -153,7 +153,7 @@ export function getCanonicalChannels(
 
   const readIsOn = (index: number): boolean => {
     const v = canonicalState?.[`${root}[${index}].isOn`]
-    return v != null && v.kind === CapabilityKind.Toggle ? (v.toggle ?? false) : false
+    return v?.kind === CapabilityKind.Toggle ? (v.toggle ?? false) : false
   }
 
   if (entry.kind === CapabilityKind.Channel) {

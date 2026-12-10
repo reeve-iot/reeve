@@ -123,7 +123,7 @@ export function generateMockHistory(capability: string): {
   const now = Date.now();
   const telemetry = [];
   for (let i = 0; i < points; i++) {
-    const recordedAtUtc = new Date(now - (points - 1 - i) * 3600_000).toISOString();
+    const recordedAtUtc = new Date(now - (points - 1 - i) * 3_600_000).toISOString();
     const { numericValue, textValue, boolValue, unit } = telemetrySampleValue(capability);
     telemetry.push({
       id: mockGuid(i + 1),
@@ -139,7 +139,7 @@ export function generateMockHistory(capability: string): {
 
   return {
     deviceId: mockGuid(0xaa),
-    fromUtc: new Date(now - (points - 1) * 3600_000).toISOString(),
+    fromUtc: new Date(now - (points - 1) * 3_600_000).toISOString(),
     toUtc: new Date(now).toISOString(),
     telemetry,
     stateEvents: [],

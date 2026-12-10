@@ -3,7 +3,6 @@ import Tooltip from '@mui/material/Tooltip'
 
 interface PendingApprovalBadgeProps {
   version: string
-  docsHref?: string
 }
 
 export function PendingApprovalBadge({ version }: PendingApprovalBadgeProps) {

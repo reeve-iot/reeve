@@ -48,6 +48,7 @@ normalize_hex() {
     fi
     case "$hex" in
         *[!0-9a-f]*) die "extracted '$raw', which is not hexadecimal. That is almost always a tool's error message being captured instead of a digest." ;;
+        *) ;;
     esac
     if [[ "${#hex}" -ne 64 ]]; then
         die "extracted ${#hex} hex characters, expected 64 (a SHA-256 digest is 32 bytes). Got: $raw${nl}A 40-character value is the SHA-1 digest — Android's asset links and WebAuthn both want SHA-256."

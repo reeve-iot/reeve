@@ -1,8 +1,8 @@
 import { expect, test, type Route } from '@playwright/test'
-import { ADMIN_PASSWORD } from '../support/env'
 import { newApiContext } from '../support/api'
 import { resetDatabase } from '../support/seed'
 import { loginThroughUi } from '../support/ui'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 const FLOW_PLUGIN_TYPE_ID = 'e2e-multistep-test'
 const FLOW_ID = 'e2e-multistep-flow'
@@ -10,7 +10,7 @@ const INSTANCE_ID = '00000000-0000-0000-0000-000000000052'
 const SENSITIVE_INPUT_VALUE = 'top-secret-value'
 
 test.describe('Suite: Config-flow multi-step with Retry', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run config-flow multi-step E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run config-flow multi-step E2E tests.')
 
   test.beforeEach(async ({ request: baseRequest }) => {
     const api = await newApiContext(baseRequest)

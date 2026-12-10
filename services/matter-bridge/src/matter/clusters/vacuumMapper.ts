@@ -18,7 +18,6 @@ import { PowerSource } from "@matter/main/clusters/power-source";
 
 import type { CapabilityAvailabilityDescriptor, CapabilityOption, MatterBridgeExposeDevice } from "../../protocol/index.js";
 import type {
-  CommandWiringContext,
   DeviceMapper,
   EndpointPlan,
   StateProjection,
@@ -166,7 +165,7 @@ function hashAreaName(name: string): number {
 
 const UINT8_MAX = 0xff;
 const UINT32_MAX = 0xffffffff;
-const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/;
+const CANONICAL_DECIMAL = /^(0|[1-9]\d*)$/;
 
 function vendorNumber(sourceId: string | null | undefined, max: number): number | undefined {
   if (typeof sourceId !== "string" || !CANONICAL_DECIMAL.test(sourceId)) {
@@ -266,7 +265,7 @@ function areaNames(tokens: readonly string[], labels: Readonly<Record<string, st
     for (const name of names.values()) {
       uses.set(name, (uses.get(name) ?? 0) + 1);
     }
-    for (const token of [...labelled]) {
+    for (const token of labelled) {
       if ((uses.get(names.get(token)!) ?? 0) > 1) {
         names.set(token, token);
         labelled.delete(token);
@@ -571,9 +570,6 @@ export class VacuumMapper implements DeviceMapper {
     }
 
     return b.build();
-  }
-
-  wireCommands(_ctx: CommandWiringContext): void {
   }
 }
 

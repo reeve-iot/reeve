@@ -46,22 +46,24 @@ ARG VERSION=""
 ARG FILE_VERSION=""
 ARG REEVE_ROLL_FROM=""
 WORKDIR "/src/backend/src/Reeve.Api"
-RUN VERSION_ARGS=""; \
-    if [ -n "$VERSION" ]; then VERSION_ARGS="-p:Version=${VERSION%%+*} -p:InformationalVersion=$VERSION"; fi; \
-    if [ -n "$FILE_VERSION" ]; then VERSION_ARGS="$VERSION_ARGS -p:FileVersion=$FILE_VERSION"; fi; \
-    if [ -n "$REEVE_ROLL_FROM" ]; then VERSION_ARGS="$VERSION_ARGS -p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
-    dotnet publish "Reeve.Api.csproj" -c Release -r "$(cat /src/.rid)" -p:ReeveExtismRuntimeRid="$(cat /src/.rid)" --no-self-contained \
-      -p:PublishReadyToRun=true -o /app/publish $VERSION_ARGS
+RUN set --; \
+    if [ -n "$VERSION" ]; then set -- "$@" "-p:Version=${VERSION%%+*}" "-p:InformationalVersion=$VERSION"; fi; \
+    if [ -n "$FILE_VERSION" ]; then set -- "$@" "-p:FileVersion=$FILE_VERSION"; fi; \
+    if [ -n "$REEVE_ROLL_FROM" ]; then set -- "$@" "-p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
+    dotnet publish "Reeve.Api.csproj" -c Release -r "$(cat /src/.rid)" \
+      -p:ReeveExtismRuntimeRid="$(cat /src/.rid)" --no-self-contained \
+      -p:PublishReadyToRun=true -o /app/publish "$@"
 
 RUN mkdir -p /app/plugins
 
 FROM build AS e2e-build
-RUN VERSION_ARGS=""; \
-    if [ -n "$VERSION" ]; then VERSION_ARGS="-p:Version=${VERSION%%+*} -p:InformationalVersion=$VERSION"; fi; \
-    if [ -n "$FILE_VERSION" ]; then VERSION_ARGS="$VERSION_ARGS -p:FileVersion=$FILE_VERSION"; fi; \
-    if [ -n "$REEVE_ROLL_FROM" ]; then VERSION_ARGS="$VERSION_ARGS -p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
-    dotnet publish "/src/backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" -c Release -r "$(cat /src/.rid)" -p:ReeveExtismRuntimeRid="$(cat /src/.rid)" --no-self-contained \
-      -o /app/e2e $VERSION_ARGS
+RUN set --; \
+    if [ -n "$VERSION" ]; then set -- "$@" "-p:Version=${VERSION%%+*}" "-p:InformationalVersion=$VERSION"; fi; \
+    if [ -n "$FILE_VERSION" ]; then set -- "$@" "-p:FileVersion=$FILE_VERSION"; fi; \
+    if [ -n "$REEVE_ROLL_FROM" ]; then set -- "$@" "-p:ReeveRollFrom=$REEVE_ROLL_FROM"; fi; \
+    dotnet publish "/src/backend/src/Reeve.Api.E2E/Reeve.Api.E2E.csproj" -c Release -r "$(cat /src/.rid)" \
+      -p:ReeveExtismRuntimeRid="$(cat /src/.rid)" --no-self-contained \
+      -o /app/e2e "$@"
 
 FROM runtime-base AS final
 LABEL org.opencontainers.image.licenses="MIT"
@@ -75,10 +77,20 @@ RUN --mount=type=bind,source=tools/third-party-notices/os-packages.sh,target=/tm
  && sh /tmp/os-packages.sh /usr/share/doc/reeve/OS-PACKAGES.md
 COPY --from=build /app/publish .
 COPY --from=build --chown=app:app /app/plugins ./plugins
-RUN printf '\n## Operating system packages\n\nThe operating system packages of this image, with their licences and the written offer for their source code, are listed in `/usr/share/doc/reeve/OS-PACKAGES.md`.\n' >> /app/THIRD-PARTY-NOTICES.md
+RUN printf '\n## Operating system packages\n\n%s %s %s\n' \
+      'The operating system packages of this image, with their licences' \
+      'and the written offer for their source code, are listed in' \
+      '`/usr/share/doc/reeve/OS-PACKAGES.md`.' >> /app/THIRD-PARTY-NOTICES.md
 USER app
-RUN dotnet /app/Reeve.PluginHost.dll; rc=$?; [ "$rc" -eq 2 ] || { echo "Reeve.PluginHost.dll exited with $rc instead of 2, the code for bad arguments: the published output cannot start the pool process." >&2; exit 1; }
-RUN [ -f /app/Reeve.PluginHost.deps.json ] || { echo "Reeve.PluginHost.deps.json is missing from the published output: the pool process resolves its assemblies from it." >&2; exit 1; }
+RUN dotnet /app/Reeve.PluginHost.dll; rc=$?; \
+    [ "$rc" -eq 2 ] || { \
+      echo "Reeve.PluginHost.dll exited with $rc instead of 2, the code for bad arguments:" \
+        "the published output cannot start the pool process." >&2; \
+      exit 1; }; \
+    [ -f /app/Reeve.PluginHost.deps.json ] || { \
+      echo "Reeve.PluginHost.deps.json is missing from the published output:" \
+        "the pool process resolves its assemblies from it." >&2; \
+      exit 1; }
 ENTRYPOINT ["dotnet", "Reeve.Api.dll"]
 
 FROM final AS e2e

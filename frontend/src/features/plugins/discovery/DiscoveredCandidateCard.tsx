@@ -27,7 +27,10 @@ function parseMetadata(metadataJson: string): Record<string, unknown> {
 function formatFieldValue(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (Array.isArray(value)) return value.join(', ')
-  return String(value)
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value)
+  }
+  return JSON.stringify(value) ?? ''
 }
 
 export function DiscoveredCandidateCard({ candidate, onDismiss, isDismissing, onConfigureWithPlugin }: DiscoveredCandidateCardProps) {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, request as playwrightRequest, test, type APIRequestContext, type Page } from '@playwright/test'
-import { ADMIN_PASSWORD, API_BASE_URL, RUN_ID } from './support/env'
+import { API_BASE_URL, RUN_ID } from './support/env'
 import { createRole, createUser, expectStatus, getDevice, json, login, newApiContext, newVirtualDevicesContext } from './support/api'
 import {
   createVirtualLight,
@@ -10,6 +10,7 @@ import {
   waitForDeviceBySourceId,
 } from './support/virtual-devices'
 import { loginThroughUi, signOut, switchToAdvancedView } from './support/ui'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 const CANVAS_EDIT_TESTIDS = [
   'container-split-vertical',
@@ -109,7 +110,7 @@ async function expectTabBarButtons(page: Page, expected: string[], label: string
 }
 
 test.describe('Basic dashboard (read-only in Basic)', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run the Basic dashboard E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run the Basic dashboard E2E tests.')
 
   test("an operator's dashboard loses every edit surface in Basic and a resident sees none of them", async ({ page, request: baseRequest }, testInfo) => {
     test.setTimeout(300_000)

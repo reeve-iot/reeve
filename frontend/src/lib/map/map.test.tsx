@@ -172,7 +172,7 @@ describe('MapContainer', () => {
     expect(container.querySelectorAll('.leaflet-marker-icon')).toHaveLength(1)
 
     unmount()
-    expect(removed.mock.calls.length).toBe(created.mock.calls.length)
+    expect(removed.mock.calls).toHaveLength(created.mock.calls.length)
   })
 
   it('removes the map when a child fails on its first render', () => {

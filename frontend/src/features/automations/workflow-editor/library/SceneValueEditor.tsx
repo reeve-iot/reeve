@@ -1,6 +1,7 @@
 import { FormControl, InputLabel, MenuItem, Select } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import type { PortValueEditorContext } from '@reeve-iot/workflow-mui'
+import { fieldValueText } from './fieldValueText'
 import { apiClient } from '../../../../lib/api'
 import { queryKeys } from '../../../../lib/queryKeys'
 
@@ -15,7 +16,7 @@ export function SceneValueEditor({ fieldName, label, rawValue, onChange }: PortV
       <InputLabel>{label}</InputLabel>
       <Select
         label={label}
-        value={rawValue !== undefined && rawValue !== null ? String(rawValue) : ''}
+        value={fieldValueText(rawValue) ?? ''}
         data-testid={`port-value-input-${fieldName}`}
         onChange={(e) => { onChange(e.target.value) }}
       >

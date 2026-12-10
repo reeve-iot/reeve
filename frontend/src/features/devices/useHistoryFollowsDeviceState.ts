@@ -17,7 +17,7 @@ export function useHistoryFollowsDeviceState(
   useEffect(() => {
     const last = previous.current
     previous.current = { deviceId, stamp }
-    if (!deviceId || stamp === null || last === null || last.deviceId !== deviceId || last.stamp === null) return
+    if (!deviceId || stamp === null || last?.deviceId !== deviceId || last.stamp === null) return
     if (last.stamp === stamp || timer.current !== null) return
     timer.current = setTimeout(() => {
       timer.current = null

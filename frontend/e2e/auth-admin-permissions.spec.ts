@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { expect, request, test } from '@playwright/test'
-import { ADMIN_PASSWORD, API_BASE_URL, RUN_ID } from './support/env'
+import { API_BASE_URL, RUN_ID } from './support/env'
 import { expectStatus, json, newApiContext, newVirtualDevicesContext, waitFor } from './support/api'
 import { createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './support/virtual-devices'
 import { chooseNativeOption, loginThroughUi, signOut } from './support/ui'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe.serial('UI auth, users and permissions', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run UI E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run UI E2E tests.')
 
   test.setTimeout(300_000)
 

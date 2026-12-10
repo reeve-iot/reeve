@@ -94,7 +94,7 @@ const cooldownSecondsSchema = z
   .max(MAX_COOLDOWN_SECONDS, COOLDOWN_MAX_MESSAGE)
   .optional()
 
-export const cameraObjectDetectedConfigSchema = z.object({
+export const cameraObjectDetectedConfigSchema = z.looseObject({
   deviceId: cameraIdSchema,
   objectClass: z.string().trim().optional(),
   zone: z.string().trim().optional(),
@@ -104,27 +104,27 @@ export const cameraObjectDetectedConfigSchema = z.object({
     .max(1, CONFIDENCE_RANGE_MESSAGE)
     .optional(),
   cooldownSeconds: cooldownSecondsSchema,
-}).passthrough()
+})
 
-export const cameraPlateRecognizedConfigSchema = z.object({
+export const cameraPlateRecognizedConfigSchema = z.looseObject({
   deviceId: cameraIdSchema,
   matchMode: z.enum(PLATE_MATCH_MODES.map((mode) => mode.value) as [PlateMatchMode, ...PlateMatchMode[]]),
   plates: z.string().optional(),
-}).passthrough().superRefine((value, context) => {
+}).superRefine((value, context) => {
   const message = validatePlateList(value.plates ?? '', value.matchMode)
   if (message) {
     context.addIssue({ code: 'custom', message })
   }
 })
 
-export const cameraSoundDetectedConfigSchema = z.object({
+export const cameraSoundDetectedConfigSchema = z.looseObject({
   deviceId: cameraIdSchema,
   soundClass: z.string().trim().optional(),
   cooldownSeconds: cooldownSecondsSchema,
-}).passthrough()
+})
 
-export const cameraMotionConfigSchema = z.object({
+export const cameraMotionConfigSchema = z.looseObject({
   deviceId: cameraIdSchema,
   edge: z.enum(CAMERA_MOTION_EDGES.map((edge) => edge.value) as [CameraMotionEdge, ...CameraMotionEdge[]]).optional(),
   cooldownSeconds: cooldownSecondsSchema,
-}).passthrough()
+})

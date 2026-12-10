@@ -16,6 +16,7 @@ namespace Reeve.Api.Controllers;
 /// <summary>TOTP 2FA enrollment, verification, and disabling. Routes under /api/users/me/2fa/*
 /// require an active session; routes under /api/auth/2fa/* do not (user is mid-login).</summary>
 [ApiController]
+[Route("api")]
 [NoResponseCompression]
 public sealed class TwoFactorController(
     ITotpService totpService,
@@ -44,7 +45,7 @@ public sealed class TwoFactorController(
 
     /// <summary>Begins TOTP enrollment: returns the secret, QR code URL, and 10 backup codes (once).
     /// Requires a step-up token for <see cref="StepUpPurpose.AddFactor"/> — those codes are themselves login credentials. Returns 409 if already confirmed.</summary>
-    [HttpPost("api/users/me/2fa/enroll")]
+    [HttpPost("users/me/2fa/enroll")]
     [SessionCookieOnly]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
     [EnableRateLimiting("2fa-enroll-verify")]
@@ -81,7 +82,7 @@ public sealed class TwoFactorController(
 
     /// <summary>Verifies the TOTP code and confirms the enrollment (409 if already confirmed). This is
     /// the half that MUTATES, so the step-up token is redeemed here, not in <see cref="Enroll"/>.</summary>
-    [HttpPost("api/users/me/2fa/verify-enrollment")]
+    [HttpPost("users/me/2fa/verify-enrollment")]
     [SessionCookieOnly]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
     [EnableRateLimiting("2fa-enroll-verify")]
@@ -133,7 +134,7 @@ public sealed class TwoFactorController(
     }
 
     /// <summary>Returns the current 2FA status for the authenticated user. Never includes the secret.</summary>
-    [HttpGet("api/users/me/2fa/status")]
+    [HttpGet("users/me/2fa/status")]
     [SessionCookieOnly]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
     [ProducesResponseType<TotpStatusClientResponse>(StatusCodes.Status200OK)]
@@ -163,7 +164,7 @@ public sealed class TwoFactorController(
 
     /// <summary>Disables 2FA. Requires fresh password re-entry AND a step-up token proving the SECOND
     /// factor was re-presented — a password alone is browser-saved, so it can't be the whole gate.</summary>
-    [HttpDelete("api/users/me/2fa")]
+    [HttpDelete("users/me/2fa")]
     [SessionCookieOnly]
     [EnableRateLimiting("password-change")]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
@@ -210,7 +211,7 @@ public sealed class TwoFactorController(
 
     /// <summary>Mints ten replacement backup codes, returned ONCE and gated like <see cref="Disable"/>.
     /// The response is the only place they exist outside an Argon2id hash — never log, audit, or persist them.</summary>
-    [HttpPost("api/users/me/2fa/backup-codes/regenerate")]
+    [HttpPost("users/me/2fa/backup-codes/regenerate")]
     [SessionCookieOnly]
     [EnableRateLimiting("2fa-enroll-verify")]
     [Authorize(AuthenticationSchemes = SessionCookieDefaults.SchemeName, Policy = AuthorizationPolicies.AccessToken)]
@@ -278,7 +279,7 @@ public sealed class TwoFactorController(
 
     /// <summary>Verifies the TOTP or backup code against a login challenge token; on success issues
     /// the same session cookie as direct login. Rate limited per token (5 attempts, then invalidated).</summary>
-    [HttpPost("api/auth/2fa/verify")]
+    [HttpPost("auth/2fa/verify")]
     [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-verify")]
@@ -360,7 +361,7 @@ public sealed class TwoFactorController(
 
     /// <summary>Redeems an admin-issued one-time TOTP reset token (single-use, 30 min expiry), clearing
     /// the enrollment so the user can log in without a code. The token itself is the credential — no auth required.</summary>
-    [HttpPost("api/auth/2fa/reset/{token}")]
+    [HttpPost("auth/2fa/reset/{token}")]
     [AllowWhenFenced]
     [AllowAnonymous]
     [EnableRateLimiting("2fa-enroll-verify")]

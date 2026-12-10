@@ -26,6 +26,7 @@ import { ConfirmDialog as AppConfirmDialog } from '../../ui/ConfirmDialog'
 import { useShallow } from 'zustand/react/shallow'
 import {
   setAnalysedWorkflowId, useNodesIgnoringPositions, useWorkflowEditorFindings, useWorkflowEditorStore,
+  WORKFLOW_INPUT_NODE_ID, WORKFLOW_OUTPUT_NODE_ID,
 } from './store/workflowEditorStore'
 import { WorkflowCanvas } from './components/WorkflowCanvas'
 import { BlockPalette } from './components/BlockPalette'
@@ -46,7 +47,6 @@ import { ParameterDeclarationDialog } from './components/ParameterDeclarationDia
 import type { ConcurrencySectionValue } from './ConcurrencySection'
 import type { WorkflowParameter } from './types/workflow'
 import { buildValidationSummary, validationMessage } from './utils/validationSummary'
-import { WORKFLOW_INPUT_NODE_ID, WORKFLOW_OUTPUT_NODE_ID } from './store/workflowEditorStore'
 import { CompileProblemPanel } from './components/CompileProblemPanel'
 import type { CompileProblem } from './components/CompileProblemPanel'
 import { describeNodePort, describeWorkflowParameter } from './utils/problemPortLabel'
@@ -66,7 +66,7 @@ import { definitionHoldsScriptBlock, describeUnavailableScriptBlock, nodesHoldSc
 import { useIsCapabilityOn } from '../../auth/authStore'
 import type { WorkflowSaveOutcomeReading, WorkflowSaveRefusal } from '../workflowSaveAnswer'
 import { requestToRepeat, sameDocument, sameSettings } from '../workflowRequest'
-import type { WorkflowDocument, WorkflowRequest, WorkflowSettings } from '../workflowRequest'
+import type { WorkflowDocument, WorkflowRequest, WorkflowSaveBody, WorkflowSettings } from '../workflowRequest'
 
 import HistoryIcon from '@mui/icons-material/History'
 import { WorkflowVersionHistoryDrawer } from './components/WorkflowVersionHistoryDrawer'
@@ -82,24 +82,12 @@ import { DebugStartDialog } from './components/DebugStartDialog'
 import { declaresNoInputs, readDebugStartRefusal, type DebugStartRefusal } from './debugStartRefusal'
 import { useWorkflowDebugSession } from './hooks/useWorkflowDebugSession'
 import { PortTypeVocabularyGate } from './library/PortTypeVocabularyGate'
+import { fieldValueText } from './library/fieldValueText'
 
 interface WorkflowEditorProps {
   workflow?: WorkflowResponse
   blockTypes: WorkflowBlockTypeResponse[]
-  onSave: (
-    definition: string,
-    inputParams: string,
-    outputParams: string,
-    name: string,
-    description: string | null,
-    folderId: string | null,
-    concurrency: ConcurrencySectionValue,
-    executionTimeoutSeconds: number | null,
-    retryPolicyJson: string | null,
-    checkpointPolicyJson: string | null,
-    changeMessage: string | null,
-    autoPublish: boolean,
-  ) => Promise<UpdateWorkflowResponse>
+  onSave: (body: WorkflowSaveBody) => Promise<UpdateWorkflowResponse>
   onClose: () => void
 }
 
@@ -117,7 +105,7 @@ interface SentAnswer {
 const ROOT_CANVAS: readonly CanvasPathSegment[] = []
 
 const findingKey = (nodeId: string | null, canvasPath: readonly CanvasPathSegment[]) =>
-  `${canvasPath.map((step) => `${step.nodeId}/${step.branchName}`).join('>')}#${nodeId ?? 'general'}`
+  `${canvasPath.map((step) => step.nodeId + '/' + step.branchName).join('>')}#${nodeId ?? 'general'}`
 
 const DEFAULT_CONCURRENCY: ConcurrencySectionValue = {
   mode: 'Single',
@@ -306,7 +294,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const [reloadAccepted, setReloadAccepted] = useState(false)
   const graphIsThisWorkflows = workflow === undefined || loadedWorkflowId === workflow.id
   const isDirty = graphIsThisWorkflows && (canvasDirty || settingsDirty)
-  const keepsEdits = workflow !== undefined && loadedWorkflowId === workflow.id && isDirty && !reloadAccepted
+  const keepsEdits = loadedWorkflowId === workflow?.id && isDirty && !reloadAccepted
 
   const savable = graphIsThisWorkflows && loadedDocumentFault === null
 
@@ -366,7 +354,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const describeCanvas = (canvasPath: readonly CanvasPathSegment[]): string =>
     canvasPath.length === 0
       ? ''
-      : ` in ${canvasPath.map((step, i) => `${step.branchName} of ${resolveValidationLabel(step.nodeId, canvasPath.slice(0, i))}`).join(' → ')}`
+      : ` in ${canvasPath.map((step, i) => step.branchName + ' of ' + resolveValidationLabel(step.nodeId, canvasPath.slice(0, i))).join(' → ')}`
 
   function resolveValidationLabel(nodeId: string | null, canvasPath: readonly CanvasPathSegment[]): string {
     if (nodeId === null) return 'General'
@@ -443,7 +431,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const compileProblems = liveKnown ? liveAnswer.diagnostics.filter((problem) => !reportedByClientCheck(problem)) : []
   const savedProblems = lastSave.validatorFindings || !liveKnown ? lastSave.diagnostics : []
   const problemCount = compileProblems.length + savedProblems.length
-  const checkFailure = analysisError === null ? null : analysisError instanceof Error ? analysisError.message : String(analysisError)
+  const checkFailure = analysisError === null ? null : analysisError instanceof Error ? analysisError.message : (fieldValueText(analysisError) ?? '')
   const [navigationNotice, setNavigationNotice] = useState<string | null>(null)
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => {
@@ -473,11 +461,7 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
     switch (request.door) {
       case 'update': {
         const body = request.body
-        const answer = await onSave(
-          body.definition, body.inputs, body.outputs, body.name, body.description, body.folderId,
-          body.concurrency, body.executionTimeoutSeconds, body.retryPolicyJson, body.checkpointPolicyJson,
-          body.changeMessage, body.autoPublish,
-        )
+        const answer = await onSave(body)
         return {
           outcome: answer.outcome,
           versionNumber: answer.versionNumber,
@@ -1116,7 +1100,6 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
         onStepOver={debugSession.stepOver}
         onResume={debugSession.resume}
         onKill={handleDebugStop}
-        onSetBreakpoints={debugSession.setBreakpoints}
         onFocusNode={(nodeId) => setSelectedNode(nodeId)}
       />
 

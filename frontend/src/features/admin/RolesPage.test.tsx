@@ -124,7 +124,7 @@ describe('RolesPage', () => {
     await user.click(await screen.findByRole('button', { name: /create role/i }))
 
     const presetButtons = screen.getAllByRole('button', { name: /use this preset/i })
-    expect(presetButtons.length).toBe(4)
+    expect(presetButtons).toHaveLength(4)
 
     const checkboxesBefore = screen.getAllByRole('checkbox')
     const checkedBefore = checkboxesBefore.filter(cb => (cb as HTMLInputElement).checked).length

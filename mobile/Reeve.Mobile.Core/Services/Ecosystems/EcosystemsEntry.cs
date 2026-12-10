@@ -17,13 +17,13 @@ public static class EcosystemsEntry
 {
     public static EcosystemsEntryState Derive(CurrentUserResponse? user)
     {
-        var permissions = user?.Permissions ?? [];
-        if (!permissions.Contains(MobilePermissions.IntegrationsManage, StringComparer.Ordinal))
+        if (user?.Permissions is not { } permissions
+            || !permissions.Contains(MobilePermissions.IntegrationsManage, StringComparer.Ordinal))
         {
             return EcosystemsEntryState.NoPermission;
         }
 
-        var features = user?.Features;
+        var features = user.Features;
         if (features is null)
         {
             return EcosystemsEntryState.Unknown;

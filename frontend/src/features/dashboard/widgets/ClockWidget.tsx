@@ -24,6 +24,8 @@ function zoneCaption(chosen: string | undefined, fromHome: boolean): string {
   return fromHome ? `Home time · ${chosen}` : chosen
 }
 
+const HOUR_MARKS = Array.from({ length: 12 }, (_, hour) => hour)
+
 export function ClockWidget({ widget }: ClockWidgetProps) {
   const [time, setTime] = useState(() => new Date())
   const ownZone = useMemo(() => usableTimeZone(widget.timezone), [widget.timezone])
@@ -49,7 +51,7 @@ export function ClockWidget({ widget }: ClockWidgetProps) {
       <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '100%', minHeight: 150, visibility: settling ? 'hidden' : 'visible' }}>
         <svg width="140" height="140" viewBox="0 0 100 100" role="img" aria-label={`${timeString}, ${caption}`}>
           <circle cx="50" cy="50" r="45" fill="none" stroke="currentColor" strokeWidth="2" />
-          {[...Array(12)].map((_, i) => (
+          {HOUR_MARKS.map((i) => (
             <line
               key={i}
               x1="50"

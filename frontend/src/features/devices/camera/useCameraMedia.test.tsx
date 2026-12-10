@@ -1313,7 +1313,7 @@ describe('useCameraMedia in stills-only mode', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2_100)
       })
-      expect(probes.length).toBe(1)
+      expect(probes).toHaveLength(1)
       expect(result.current.kind).toBe('snapshot')
 
       await act(async () => {
@@ -1326,7 +1326,7 @@ describe('useCameraMedia in stills-only mode', () => {
         await vi.advanceTimersByTimeAsync(2_100)
       })
 
-      expect(probes.length).toBe(2)
+      expect(probes).toHaveLength(2)
     } finally {
       vi.useRealTimers()
     }
