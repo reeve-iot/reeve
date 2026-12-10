@@ -31,6 +31,8 @@ internal static class FixtureFlowExtras
         {
             case "bump":
                 return new ConfigFlowResult.Retry(FixtureFlowStatics.Bump().ToString());
+            case "process":
+                return new ConfigFlowResult.Retry(Environment.ProcessId.ToString());
             case "keep-settings":
                 FixtureFlowStatics.KeptSettings = host.TryGet<ISettingsStoreAccess>();
                 return new ConfigFlowResult.Retry("kept");

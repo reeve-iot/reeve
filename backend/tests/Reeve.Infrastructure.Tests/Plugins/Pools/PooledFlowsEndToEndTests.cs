@@ -503,10 +503,6 @@ public sealed class PooledFlowsEndToEndTestsOverWebSocket() : PooledFlowsEndToEn
     {
         var scope = ScopeHost();
 
-        RetryOf(await ConfigSubmitAsync("bump", scope.Host)).Should().Be("1");
-
-        var replica = await container.ReplicaAsync().WaitAsync(Guard);
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
-        replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
+        RetryOf(await ConfigSubmitAsync("process", scope.Host)).Should().Be(container.ConnectedProcess!.ProcessId.ToString());
     }
 }

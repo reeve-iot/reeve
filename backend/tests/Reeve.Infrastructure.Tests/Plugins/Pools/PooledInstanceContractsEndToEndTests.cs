@@ -355,11 +355,10 @@ public sealed class PooledInstanceContractsEndToEndTestsOverWebSocket() : Pooled
     [Fact]
     public async Task The_instance_contracts_are_served_by_the_connecting_process()
     {
-        var plugin = await StartAsync();
+        var probe = NewProbe();
+        var plugin = await StartAsync(probe);
 
-        var replica = await container.ReplicaAsync().WaitAsync(Guard);
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
-        replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
+        await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}");
         (await plugin.TryGetCapability<IPluginViewProvider>()!.BuildViewAsync("status", CancellationToken.None).WaitAsync(Guard))
             .Should().Be(new PluginViewContent("Markdown", "status"));
     }

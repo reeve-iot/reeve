@@ -21,7 +21,7 @@ public abstract class PooledBindingEndToEndTests(PoolTransport transport) : Pool
 {
     private const string FixtureTypeId = "pool-fixture";
 
-    protected static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
@@ -100,13 +100,13 @@ public abstract class PooledBindingEndToEndTests(PoolTransport transport) : Pool
         }
     }
 
-    private protected async Task<PoolReplica> StartInstanceAsync()
+    private protected async Task<(PoolReplica Replica, ProbeFile Probe)> StartInstanceAsync()
     {
         var probe = new ProbeFile();
         probes.Add(probe);
         SetConfig(("probe", probe.Path));
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
-        return await container.ReplicaAsync().WaitAsync(HangGuard);
+        return (await container.ReplicaAsync().WaitAsync(HangGuard), probe);
     }
 
     private static async Task Guarded(Task waited, string waitedFor)
@@ -129,10 +129,10 @@ public sealed class PooledBindingEndToEndTestsOverWebSocket() : PooledBindingEnd
     [Fact]
     public async Task A_bound_instance_runs_in_the_connecting_process()
     {
-        var replica = await StartInstanceAsync();
+        var (replica, probe) = await StartInstanceAsync();
 
+        await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}");
         replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
-        replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
         container.Bindings.FindInstance(_instanceId, replica.ReplicaId).Should().NotBeNull();
     }
 }

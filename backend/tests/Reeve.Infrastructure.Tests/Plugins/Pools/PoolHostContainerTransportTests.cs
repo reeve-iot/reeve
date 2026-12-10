@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -65,6 +67,23 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     }
 
     [Fact]
+    public async Task A_container_over_the_websocket_refuses_to_be_disposed_after_the_child_pool_served_an_instance()
+    {
+        await StartContainerAsync(PoolTransport.WebSocket, services => services.Replace(ServiceDescriptor.Singleton<IPoolAssignments>(new FixedPoolAssignments())));
+        var probe = new ProbeFile();
+        probes.Add(probe);
+        SetConfig(("probe", probe.Path));
+        RequireOk(await manager!.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        await manager.StopAllAsync(CancellationToken.None).WaitAsync(HangGuard);
+        var served = container!;
+        container = null;
+
+        var dispose = async () => await served.DisposeAsync();
+
+        await dispose.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*'{PoolIds.Default}'*");
+    }
+
+    [Fact]
     public async Task A_container_over_pipes_runs_an_instance_in_the_child_process()
     {
         await StartContainerAsync(PoolTransport.Pipes);
@@ -118,12 +137,13 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
         await killAndRelaunch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*WebSocket*");
     }
 
-    private async Task StartContainerAsync(PoolTransport transport)
+    private async Task StartContainerAsync(PoolTransport transport, Action<IServiceCollection>? replace = null)
     {
         container = PoolHostContainer.Build(new PoolHostContainerOptions
         {
             Transport = transport,
             PluginsDirectory = _root,
+            Replace = replace,
         });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);

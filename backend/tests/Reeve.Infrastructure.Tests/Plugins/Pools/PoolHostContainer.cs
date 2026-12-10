@@ -165,7 +165,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         }
 
         var creates = new CapturedCreates();
-        if (options.CaptureCreates)
+        if (options.CaptureCreates || websocket)
         {
             services.RemoveAll<IPoolReplicas>();
             services.AddSingleton<IPoolReplicas>(provider =>
@@ -294,6 +294,16 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             .ToList();
 
     public async ValueTask DisposeAsync()
+    {
+        await ReleaseAsync();
+        if (Options.Transport == PoolTransport.WebSocket && Creates.TargetsCalledOn(PoolIds.Default) is { Count: > 0 } served)
+        {
+            throw new InvalidOperationException(
+                $"The child pool '{PoolIds.Default}' served calls in a run over the WebSocket, where only pool '{ConnectingPoolId}' may serve plugin work: {string.Join(", ", served.Distinct())}.");
+        }
+    }
+
+    private async Task ReleaseAsync()
     {
         try
         {
