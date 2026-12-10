@@ -736,9 +736,11 @@ Reeve ships no broker, and scaling the backend scales none. Every replica's MQTT
 An [extra plugin pool](plugin-pools.md) keeps one session with one backend, so a clustered host runs the default pool
 only. It refuses extra pools where a pool could be created or used:
 
-- The start refuses a host with `Coordination:Clustered` whose database already holds an extra pool (exit code 75, with
-  a message that names the ids), and one that sets `Plugins:Pools:EgressProxy`, since nothing would use the proxy's
-  address. Delete the pools on a host that is not clustered, remove the section, or unset `Coordination:Clustered`.
+- The start refuses a host with `Coordination:Clustered` whose database already holds an extra pool (a boot failure that
+  names the ids and ends the process with exit code 75 when the watchdog is on, as
+  [plugins](../architecture/plugins.md#a-clustered-host-refuses-extra-pools) states), and one that sets
+  `Plugins:Pools:EgressProxy`, since nothing would use the proxy's address. Delete the pools on a host that is not
+  clustered, remove the section, or unset `Coordination:Clustered`.
 - A `Managed:Pools` declaration of at least one pool is refused at start as an invalid managed section (exit code 78)
   that names `Coordination:Clustered`. A restart cannot cure it, so it does not count toward safe mode.
 - Creating a pool and assigning a type to any pool, `default` included, answer `pools_clustered` (409), and the pool

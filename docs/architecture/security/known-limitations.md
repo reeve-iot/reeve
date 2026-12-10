@@ -102,7 +102,9 @@ binding can borrow another's egress and file certificate reports for it. For the
 a binding only from other local processes. For a pool that connects from outside, the password crosses the pools'
 network in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one binding and
 its allowlist, not the backend. Every destination host name and port and the whole request and answer of a plain-HTTP
-target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port. The Compose overlay's
+target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port. When the URL is
+`http`, the session itself is unencrypted as well: the pool token, the bindings' settings and tokens and the plugin
+files cross the network in clear. The Compose overlay's
 internal network and the chart's network policy are what keep the hop private. Every native type assigned to a pool
 shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
 process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).

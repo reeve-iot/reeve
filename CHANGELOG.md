@@ -88,10 +88,12 @@ Upgrading:
 - **Running a pool.** `deploy/docker-compose.plugin-pool.yml` adds one pool to the Compose stack, on a network of its
   own (`plugin-pools`, internal) that the backend joins, with `REEVE_POOL_ID` in `.env` and the token in
   `secrets/plugin-pool-token`; the chart's `pools` list runs one Deployment per pool; the frontend's nginx proxies
-  `/ws/pools/` and the chart's Ingress sends `/ws/pools` to the backend. The panel's dialog gives the overlay's lines
-  and a Compose file for another machine of the site. The pool host reads `REEVE_POOL_ID`, `REEVE_POOL_URL`,
-  `REEVE_POOL_TOKEN` or `REEVE_POOL_TOKEN_FILE` and `REEVE_POOL_FILES_DIR`, and a container's restart policy has to
-  restart it on every exit code (0 after a stop signal or a shutdown the backend asked for, 4 after a lost session).
+  `/ws/pools/` and the chart's Ingress sends `/ws/pools` to the backend; an operator's own reverse proxy has to pass
+  WebSocket upgrades on `/ws/pools` ([requirements](docs/operations/requirements.md#network)). The panel's dialog
+  gives the overlay's lines and a Compose file for another machine of the site. The pool host reads `REEVE_POOL_ID`,
+  `REEVE_POOL_URL`, `REEVE_POOL_TOKEN` or `REEVE_POOL_TOKEN_FILE` and `REEVE_POOL_FILES_DIR`, and a container's restart
+  policy has to restart it on every exit code (0 after a stop signal or a shutdown the backend asked for, 4 after a
+  lost session).
 - **`Managed:Pools`** declares the pools, their tokens and the types each runs, and the panel and the API stop writing
   them (`feature_managed`, 409). It is read once when the backend starts, so a change applies at the next restart and
   raises `configuration.pending`; a pool that is not declared is removed. A clustered host refuses a declaration at

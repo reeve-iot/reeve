@@ -139,6 +139,11 @@ connection still reaches the backend through the frontend's nginx, which proxies
 but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
 that runs no extra pool needs nothing.
 
+### Extra pools run the backend's build
+
+Update the image of every [extra pool](plugin-pools.md#stops-upgrades-and-the-way-back) together with the backend's. A
+pool of another build is refused with `build_mismatch`, and its instances wait until it runs the backend's.
+
 ### Migrations that refuse
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.
