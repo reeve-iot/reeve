@@ -282,13 +282,13 @@ at the gate answers 422 with the code. What to do for each:
   reads faulted until the next sweep (`Plugins:InstanceSweepInterval`). For the default pool the start is logged at
   Error once per stretch of such failures of an instance and at Debug while it repeats, and the sweep's "re-attempting
   start" line is Debug as well after the first. For a pool that connects from outside the first of a stretch is one
-  Information line, "Plugin instance … waits for the pool …, which is not connected.", the start pass after a boot and
-  the restart after a lost session log it at Debug, no start is counted in `reeve_plugin_errors_total`, and the
-  instances raise no `plugin.load_fault`: the alert `plugin.pool_not_connected` is what tells the operator. A start
-  whose own create or start call, or whose verification, was running when the pool ended (`session_ended`) is a
-  failure of the instance and backs off. See the row about plugins that read `Faulted` for a
-  pool that does not come up. When the pool a type is assigned to changes, what an instance and a request report is
-  listed in [a move reports](../architecture/plugins.md#a-move-reports).
+  Information line, "Plugin instance … waits for the pool …, which is not connected.", whatever pass met the absent pool
+  (the start pass after a boot, the restart after a lost session or the sweep) and with no Warning for the start; the
+  repeats are Debug, no start is counted in `reeve_plugin_errors_total`, and the instances raise no `plugin.load_fault`:
+  the alert `plugin.pool_not_connected` is what tells the operator. A start whose own create or start call, or whose
+  verification, was running when the pool ended (`session_ended`) is a failure of the instance and backs off. See the
+  row about plugins that read `Faulted` for a pool that does not come up. When the pool a type is assigned to changes,
+  what an instance and a request report is listed in [a move reports](../architecture/plugins.md#a-move-reports).
 - `deadline_exceeded` in a text that says the type could not be verified: the pool did not describe the type within
   30 s; the text names the pool. It is not a refusal of the plugin either: nothing is kept and a workflow block
   fails with `plugin-pool-lost`, but the start is a failure of the instance and backs off, because the pool is up and

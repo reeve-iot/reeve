@@ -101,7 +101,7 @@ Upgrading:
   the installed version), `type_not_pooled`, `pool_not_connected`, `egress_proxy_not_configured`,
   `verification_refused`, `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
-  before its old copy stops (the build refused for the host's runtime or by the pool's verification, or
+  before its old copy stops (the build refused by this host, by its manifest or by the pool's verification, or
   `egress_proxy_not_configured`) stays where it runs and the list of pools shows the reason of the last attempt, while
   one whose start fails in the new pool stays stopped with the failure as its health until the cause is removed.
   `GET api/plugins/pools` answers each pool's types and instances, and a plugin type answers `poolId`.

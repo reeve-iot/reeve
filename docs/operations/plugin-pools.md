@@ -220,10 +220,10 @@ The request is refused before anything changes in these cases, each with a code 
 **A pending move.** An instance that still runs in the pool its type left shows "Runs in <pool>" under its type, with
 the reason of the last attempt when one failed. The backend repeats the reload after 15 seconds, then at doubling
 intervals up to 5 minutes, until the instance has moved or the assignment changes; an instance that is not running
-starts in the new pool at its next start. A refusal found before the old copy stops keeps the instance running where
-it is: the type's build is refused for this host's runtime or by the pool's verification, or a type with network egress
-meets `egress_proxy_not_configured`. The reason lives in the memory of the backend, so after a restart it is empty until
-the next attempt.
+starts in the new pool at its next start. A refusal found before the old copy stops keeps the instance running where it
+is: the type's build is refused by this host (the entry, its manifest, its factory declaration or its start checks) or
+by the pool's verification, or a type with network egress meets `egress_proxy_not_configured`. The reason lives in the
+memory of the backend, so after a restart it is empty until the next attempt.
 
 A start that fails in the new pool, after the old copy stopped, leaves the instance stopped: its health carries the
 failure's text, the list shows no running pool and no move refusal, and it stays down until the cause is removed.
@@ -288,12 +288,12 @@ backend started, and from the moment its session ends.
   moved, an instance whose fault names the pool it left is in neither list until its next start attempt, which is up to
   one recovery sweep (`Plugins:InstanceSweepInterval`, 60 seconds by default).
 - **The start.** A start for a pool that is not connected does not wait: it fails at once with `pool_not_running` and
-  the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected (pool_not_running).", and
-  the instance starts when the pool connects or at the first sweep after. The backend logs one Information line per
-  stretch, "Plugin instance <id> (<type>) waits for the pool <pool>, which is not connected.", where it logs an Error
-  for the default pool. Whatever pass met the absent pool (the start pass after a boot, the restart after a lost session
-  or the sweep) writes that one line and no Warning, and the repeats of the stretch are Debug. The default pool's start
-  waits up to 20 seconds and keeps its text.
+  the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected (pool_not_running).", and the
+  instance starts when the pool connects or at the first sweep after. The backend logs one Information line per stretch,
+  "Plugin instance <id> (<type>) waits for the pool <pool>, which is not connected.", where it logs an Error for the
+  default pool. Whatever pass met the absent pool (the start pass after a boot, the restart after a lost session or the
+  sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug. The default pool's
+  start waits up to 20 seconds and keeps its text.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 - **The default pool.** For the default pool, which the supervisor launches again within seconds, the box shows the
