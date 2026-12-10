@@ -12,6 +12,9 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.AccessToken)]
 public sealed class AdminController(IAdministrationService administrationService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+    private const string UserNotFoundMessage = "User not found";
+
     private readonly IAdministrationService administrationService = administrationService;
 
     [HttpGet("users")]
@@ -19,7 +22,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -37,7 +40,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -75,7 +78,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -85,7 +88,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (CannotDeleteSelfException)
         {
@@ -110,7 +113,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         if (request.Password is not null && SessionCookieOnlyAttribute.CarriesBearer(Request))
@@ -125,7 +128,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (LastAdministratorException)
         {
@@ -158,7 +161,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -176,7 +179,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -198,7 +201,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -225,7 +228,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -251,7 +254,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -269,7 +272,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -278,7 +281,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (LastAdministratorException)
         {
@@ -306,7 +309,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -315,7 +318,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (OidcProviderNotFoundException)
         {
@@ -341,7 +344,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -350,7 +353,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (ExternalIdentityLinkNotFoundException)
         {
@@ -373,7 +376,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -382,7 +385,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -395,7 +398,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -404,7 +407,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -417,7 +420,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -426,7 +429,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (Reeve.Application.Devices.DeviceNotFoundException)
         {
@@ -447,7 +450,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -456,7 +459,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (Reeve.Application.Devices.DeviceNotFoundException)
         {
@@ -473,7 +476,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -482,7 +485,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (Reeve.Application.Devices.DeviceNotFoundException)
         {
@@ -503,7 +506,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -512,7 +515,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (UnauthorizedAccessException exception)
         {
@@ -525,7 +528,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -534,7 +537,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (Reeve.Application.Scenes.SceneNotFoundException)
         {
@@ -555,7 +558,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -564,7 +567,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (Reeve.Application.Scenes.SceneNotFoundException)
         {
@@ -581,7 +584,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -590,7 +593,7 @@ public sealed class AdminController(IAdministrationService administrationService
         }
         catch (UserNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "User not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, UserNotFoundMessage));
         }
         catch (Reeve.Application.Scenes.SceneNotFoundException)
         {
@@ -611,7 +614,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -629,7 +632,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -647,7 +650,7 @@ public sealed class AdminController(IAdministrationService administrationService
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try

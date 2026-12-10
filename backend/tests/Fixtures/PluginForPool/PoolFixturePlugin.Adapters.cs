@@ -6,29 +6,29 @@ namespace PluginForPool;
 public sealed partial class PoolFixturePlugin : IAdapterTelemetryIngestor, IAdapterDataFrameIngestor, IAdapterObservationConsumer, IAdapterObservationCheckpointSource
 {
     public Task IngestDiscoveredDeviceAsync(DiscoveredDeviceMessage message, CancellationToken cancellationToken = default) =>
-        IngestFixtureAsync($"discovered:{DescribeDiscovered(message)}", cancellationToken);
+        IngestFixtureAsync($"discovered:{DescribeDiscovered(message)}");
 
     public Task IngestDeviceStateAsync(DeviceStateMessage message, CancellationToken cancellationToken = default) =>
-        IngestFixtureAsync($"state:{DescribeState(message)}", cancellationToken);
+        IngestFixtureAsync($"state:{DescribeState(message)}");
 
     public Task IngestAdapterDataFrameAsync(string dataKind, string payloadJson, CancellationToken cancellationToken = default) =>
-        IngestFixtureAsync($"data:{dataKind}|{payloadJson}", cancellationToken);
+        IngestFixtureAsync($"data:{dataKind}|{payloadJson}");
 
     public IReadOnlySet<string> ObservedDataKinds => Fact(FixtureObservedKinds());
 
     public ObservedTelemetry ObservedTelemetry => Fact(FixtureObservedTelemetry());
 
     public ValueTask ObserveAsync(AdapterObservation observation, CancellationToken ct) =>
-        ObserveFixtureAsync($"observe:{DescribeObservation(observation)}", ct);
+        ObserveFixtureAsync($"observe:{DescribeObservation(observation)}");
 
     public ValueTask OnObservationGapAsync(AdapterObservationGap gap, CancellationToken ct) =>
-        ObserveFixtureAsync($"gap:{gap.Reason}", ct);
+        ObserveFixtureAsync($"gap:{gap.Reason}");
 
     public ValueTask<AdapterObservationCheckpoint?> CreateCheckpointAsync(WorkloadInstanceRef instance, CancellationToken ct) =>
-        CreateFixtureCheckpointAsync(instance, ct);
+        CreateFixtureCheckpointAsync(instance);
 
     public ValueTask RestoreCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson, CancellationToken ct) =>
-        RestoreFixtureCheckpointAsync(instance, checkpointJson, ct);
+        RestoreFixtureCheckpointAsync(instance, checkpointJson);
 
     private static string DescribeObservation(AdapterObservation observation) =>
         string.Join('|', observation.Instance.InstanceId, observation.Instance.WorkloadId, observation.SessionId, observation.Sequence, observation.FrameKind, observation.PayloadJson, observation.MessageId, observation.ReceivedAtUtc.ToString("O"));
@@ -58,37 +58,37 @@ public sealed partial class PoolFixturePlugin : IAdapterTelemetryIngestor, IAdap
             : telemetry.Length == 0 ? ObservedTelemetry.None : (ObservedTelemetry)int.Parse(telemetry);
     }
 
-    private async Task IngestFixtureAsync(string what, CancellationToken cancellationToken)
+    private async Task IngestFixtureAsync(string what)
     {
         Probe($"ingest:{what}");
-        await AdapterStepAsync("ingest", cancellationToken);
+        await AdapterStepAsync("ingest");
     }
 
-    private async ValueTask ObserveFixtureAsync(string what, CancellationToken cancellationToken)
+    private async ValueTask ObserveFixtureAsync(string what)
     {
         Probe($"observation:{what}");
-        await AdapterStepAsync("observe", cancellationToken);
+        await AdapterStepAsync("observe");
     }
 
-    private async ValueTask<AdapterObservationCheckpoint?> CreateFixtureCheckpointAsync(WorkloadInstanceRef instance, CancellationToken cancellationToken)
+    private async ValueTask<AdapterObservationCheckpoint?> CreateFixtureCheckpointAsync(WorkloadInstanceRef instance)
     {
         Probe($"checkpoint-create:{instance.WorkloadId}");
-        await AdapterStepAsync("checkpoint", cancellationToken);
+        await AdapterStepAsync("checkpoint");
         return Setting("checkpoint", "") == "complete" ? new AdapterObservationCheckpoint("{\"fixture\":true}", true) : null;
     }
 
-    private async ValueTask RestoreFixtureCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson, CancellationToken cancellationToken)
+    private async ValueTask RestoreFixtureCheckpointAsync(WorkloadInstanceRef instance, string checkpointJson)
     {
         Probe($"checkpoint-restore:{instance.WorkloadId}:{checkpointJson.Length}");
-        await AdapterStepAsync("checkpoint", cancellationToken);
+        await AdapterStepAsync("checkpoint");
         Probe($"checkpoint-restored:{instance.WorkloadId}");
     }
 
-    private Task AdapterStepAsync(string key, CancellationToken cancellationToken)
+    private Task AdapterStepAsync(string key)
     {
         switch (Setting(key, ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException($"{key} refused");
             case "wait":
                 WaitForFile(_config["adapter-gate"]);

@@ -280,14 +280,11 @@ public sealed partial class RepairFlowOrchestrator(
     {
         var local = replicaRelay.Local;
         var change = await store.ChangeOwnerAsync(flowId, from, local, cancellationToken);
-        if (change == FlowOwnerChange.Changed)
+        if (change == FlowOwnerChange.Changed && logger.IsEnabled(LogLevel.Information))
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedFlowId = LogValue.Safe(flowId);
-                var previousOwner = from?.ReplicaId ?? "no recorded owner";
-                LogRepairFlowAdopted(logger, loggedFlowId, local.ReplicaId, previousOwner);
-            }
+            var loggedFlowId = LogValue.Safe(flowId);
+            var previousOwner = from?.ReplicaId ?? "no recorded owner";
+            LogRepairFlowAdopted(logger, loggedFlowId, local.ReplicaId, previousOwner);
         }
 
         return change != FlowOwnerChange.OwnedByAnother;

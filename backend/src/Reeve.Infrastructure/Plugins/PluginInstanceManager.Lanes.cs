@@ -24,7 +24,7 @@ public sealed partial class PluginInstanceManager
         private readonly CancellationTokenSource _stop = new();
         private readonly CancellationTokenSource _start;
         private readonly CancellationToken _hostStopping;
-        private readonly object _registrationGate = new();
+        private readonly System.Threading.Lock _registrationGate = new();
         private int _superseded;
         private bool _completed;
 

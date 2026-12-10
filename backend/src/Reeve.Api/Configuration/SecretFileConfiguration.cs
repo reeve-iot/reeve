@@ -9,7 +9,9 @@ namespace Reeve.Api.Configuration;
 
 internal static class SecretFileConfiguration
 {
-    private static readonly string[] Suffixes = ["", "_FILE", "_REF"];
+    private const string FileSuffix = "_FILE";
+
+    private static readonly string[] Suffixes = ["", FileSuffix, "_REF"];
     internal static readonly TimeSpan SecretFilePoll = TimeSpan.FromMilliseconds(200);
 
     internal static (string Form, string Value)? Select(string key, IReadOnlyCollection<(string Form, string Value, int Layer)> found)
@@ -80,7 +82,7 @@ internal static class SecretFileConfiguration
                 }
                 continue;
             }
-            if (!form.EndsWith("_FILE", StringComparison.OrdinalIgnoreCase))
+            if (!form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase))
             {
                 if (string.IsNullOrWhiteSpace(value)) throw new InvalidOperationException($"Secret setting '{key}' is empty.");
                 if (IsDataProtectionKek(key)) data[key + "Source"] = "value";
@@ -140,7 +142,7 @@ internal static class SecretFileConfiguration
         }
 
         if (selected.Count > 0) configuration.Sources.Add(new ReloadingFileSource(selected
-            .Where(pair => pair.Value.Form.EndsWith("_FILE", StringComparison.OrdinalIgnoreCase) && !IsListKey(pair.Key))
+            .Where(pair => pair.Value.Form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) && !IsListKey(pair.Key))
             .ToDictionary(pair => pair.Key, pair => pair.Value.Value, StringComparer.OrdinalIgnoreCase), data, time));
         else if (data.Count > 0) configuration.AddInMemoryCollection(data);
         return bindings;
@@ -179,7 +181,7 @@ internal static class SecretFileConfiguration
         {
             if (name.StartsWith("SecretProviders__", StringComparison.OrdinalIgnoreCase)) continue;
             var suffix = name.EndsWith("_REF", StringComparison.OrdinalIgnoreCase) ? "_REF"
-                : name.EndsWith("_FILE", StringComparison.OrdinalIgnoreCase) ? "_FILE" : null;
+                : name.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) ? FileSuffix : null;
             if (suffix is null) continue;
             var stem = name[..^suffix.Length];
             if (stem.EndsWith('_')) continue;
@@ -190,10 +192,10 @@ internal static class SecretFileConfiguration
     }
 
     private static bool IsPlain(string form) =>
-        !form.EndsWith("_FILE", StringComparison.OrdinalIgnoreCase) && !form.EndsWith("_REF", StringComparison.OrdinalIgnoreCase);
+        !form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) && !form.EndsWith("_REF", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSet(string form, string? value) =>
-        value is not null && (form.EndsWith("_FILE", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(value));
+        value is not null && (form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(value));
 
     private static bool IsDataProtectionKek(string key) =>
         key.Equals("DataProtection:Kek", StringComparison.OrdinalIgnoreCase) ||
@@ -245,7 +247,7 @@ internal static class SecretFileConfiguration
 
     private sealed class ReloadingFileProvider : ConfigurationProvider, IDisposable
     {
-        private readonly object gate = new();
+        private readonly Lock gate = new();
         private readonly Dictionary<string, string> paths;
         private readonly Dictionary<string, string?> values;
         private readonly ITimer timer;

@@ -47,7 +47,7 @@ internal sealed class WasmBaselineImportBudget
 
 internal sealed class WasmImportWindow(int limit, TimeSpan length, TimeProvider time)
 {
-    private readonly object _gate = new();
+    private readonly System.Threading.Lock _gate = new();
     private DateTimeOffset _start = DateTimeOffset.MinValue;
     private int _used;
     private bool _dropped;

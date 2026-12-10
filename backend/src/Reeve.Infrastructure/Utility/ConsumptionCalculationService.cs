@@ -42,15 +42,12 @@ internal static class ConsumptionCalculator
             var sortedGaps = gaps.OrderBy(g => g).ToList();
             var medianGap = sortedGaps[sortedGaps.Count / 2];
 
-            if (medianGap > 2 * modeGap && modeGap > 0)
+            if (medianGap > 2 * modeGap && modeGap > 0 && !result.Flags.Contains(UsageQualityFlag.SparseSamples))
             {
-                if (!result.Flags.Contains(UsageQualityFlag.SparseSamples))
-                {
-                    var updatedFlags = result.Flags.ToList();
-                    updatedFlags.Remove(UsageQualityFlag.Ok);
-                    updatedFlags.Add(UsageQualityFlag.SparseSamples);
-                    return result with { Flags = updatedFlags };
-                }
+                var updatedFlags = result.Flags.ToList();
+                updatedFlags.Remove(UsageQualityFlag.Ok);
+                updatedFlags.Add(UsageQualityFlag.SparseSamples);
+                return result with { Flags = updatedFlags };
             }
         }
 

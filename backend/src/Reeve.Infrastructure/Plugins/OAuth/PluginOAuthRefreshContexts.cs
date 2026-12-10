@@ -11,7 +11,7 @@ internal static class PluginOAuthRefreshContexts
         OAuthRefreshContextRegistry.EnterOwnerScope(pluginInstanceId, Entries);
 
     internal static bool TryGet(Guid pluginInstanceId, out OAuthRefreshContext context) =>
-        Entries.TryGet(pluginInstanceId, out context);
+        Entries.TryGetEntry(pluginInstanceId, out context);
 
     private sealed class Store : IOAuthRefreshContextSink
     {
@@ -23,7 +23,7 @@ internal static class PluginOAuthRefreshContexts
         public void Remove(Guid pluginInstanceId) =>
             entries.TryRemove(pluginInstanceId, out _);
 
-        public bool TryGet(Guid pluginInstanceId, out OAuthRefreshContext context) =>
+        public bool TryGetEntry(Guid pluginInstanceId, out OAuthRefreshContext context) =>
             entries.TryGetValue(pluginInstanceId, out context!);
     }
 }

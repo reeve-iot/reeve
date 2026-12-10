@@ -23,6 +23,8 @@ internal sealed class ResourceIndexService(
     IFeatureConfig<IndexesConfig> indexesConfig,
     ManagedIndexRows managedRows) : IResourceIndexService
 {
+    private const string ResourceIndexAuditEntity = "ResourceIndex";
+
     private void ValidateIndexUrl(string url)
     {
         try
@@ -96,7 +98,7 @@ internal sealed class ResourceIndexService(
 
         db.ResourceIndexes.Add(index);
         await db.SaveChangesAsync(cancellationToken);
-        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.created", "ResourceIndex", index.Id, new { index.Name, index.Url }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.created", ResourceIndexAuditEntity, index.Id, new { index.Name, index.Url }), cancellationToken);
 
         return MapToDto(index, 0);
     }
@@ -130,7 +132,7 @@ internal sealed class ResourceIndexService(
 
         await materialization.PropagateIndexSettingsAsync(index, cancellationToken);
 
-        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.updated", "ResourceIndex", index.Id, new { index.Name, index.Enabled, index.Priority }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.updated", ResourceIndexAuditEntity, index.Id, new { index.Name, index.Enabled, index.Priority }), cancellationToken);
 
         var count = await db.ResourceIndexEntries.CountAsync(e => e.IndexId == index.Id, cancellationToken);
         return MapToDto(index, count);
@@ -146,7 +148,7 @@ internal sealed class ResourceIndexService(
 
         db.ResourceIndexes.Remove(index);
         await db.SaveChangesAsync(cancellationToken);
-        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.deleted", "ResourceIndex", indexId, new { index.Name }), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.deleted", ResourceIndexAuditEntity, indexId, new { index.Name }), cancellationToken);
     }
 
     public async Task SyncIndexAsync(Guid userId, Guid indexId, CancellationToken cancellationToken = default)
@@ -161,7 +163,7 @@ internal sealed class ResourceIndexService(
         if (!exists) throw new ResourceIndexNotFoundException(indexId);
 
         await syncService.SyncAsync(indexId, cancellationToken);
-        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.synced", "ResourceIndex", indexId, null), cancellationToken);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "resource_index.synced", ResourceIndexAuditEntity, indexId, null), cancellationToken);
     }
 
     private static ResourceIndexDto MapToDto(ResourceIndex i, int entryCount) =>

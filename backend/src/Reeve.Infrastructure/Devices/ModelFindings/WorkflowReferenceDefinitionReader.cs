@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Devices.ModelFindings;
 
 internal static class WorkflowReferenceDefinitionReader
 {
+    private const string WorkflowObjectType = "workflow";
+
     public static IReadOnlyList<DeviceReference> Read(Guid workflowId, string? definitionJson)
     {
         if (string.IsNullOrWhiteSpace(definitionJson)) return [];
@@ -43,11 +45,11 @@ internal static class WorkflowReferenceDefinitionReader
                     var reference = new WorkflowNodeRef(at, node.Id);
                     if (keyPortMappings.Length == 0 && config.TryGetValue(ScannedWorkflowBlocks.KeyPort, out var keyElement)
                         && keyElement.ValueKind == JsonValueKind.String && StoredJsonString.Read(keyElement) is { Length: > 0 } key)
-                        result.Add(new DeviceReference("workflow", workflowId, BoundReference(WorkflowNodeReferences.For(reference, key)), deviceId, key, null, null,
+                        result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(reference, key)), deviceId, key, null, null,
                             write ? DeviceReferenceKind.Write : DeviceReferenceKind.StateRead,
                             write ? LiteralValue(node, canvas, key) : null));
                     else
-                        result.Add(new DeviceReference("workflow", workflowId, BoundReference(WorkflowNodeReferences.For(reference, "")), deviceId, null, null, null,
+                        result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(reference, "")), deviceId, null, null, null,
                             DeviceReferenceKind.Device));
                 }
             }
@@ -62,7 +64,7 @@ internal static class WorkflowReferenceDefinitionReader
             {
                 var cameraDevicePortMappings = WorkflowInputTracer.IncomingMappings(node, canvas).Where(m => m.TargetInput == devicePort).ToArray();
                 if (cameraDevicePortMappings.Length == 0 && node.Config is { } cameraConfig && TryGuid(cameraConfig, devicePort, out var cameraId))
-                    result.Add(new DeviceReference("workflow", workflowId, BoundReference(WorkflowNodeReferences.For(new WorkflowNodeRef(at, node.Id), "")), cameraId, null, null, null,
+                    result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(new WorkflowNodeRef(at, node.Id), "")), cameraId, null, null, null,
                         DeviceReferenceKind.Device));
             }
             foreach (var (branch, sub) in node.SubCanvases ?? [])
@@ -73,16 +75,16 @@ internal static class WorkflowReferenceDefinitionReader
     internal static DeviceReference TargetReference(Guid workflowId, WorkflowNodeRef node, PropertyRef target, bool write,
         DeviceCommandValue? storedValue = null) =>
         target.Key.Length == 0
-            ? new DeviceReference("workflow", workflowId, BoundReference(WorkflowNodeReferences.For(node, "")), target.DeviceId, null, null, null,
+            ? new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(node, "")), target.DeviceId, null, null, null,
                 DeviceReferenceKind.Device)
-            : new DeviceReference("workflow", workflowId, BoundReference(WorkflowNodeReferences.For(node, target.Key)), target.DeviceId, target.Key,
+            : new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(node, target.Key)), target.DeviceId, target.Key,
                 null, null, write ? DeviceReferenceKind.Write : DeviceReferenceKind.StateRead, storedValue);
 
     private static DeviceReference ArgumentReference(Guid workflowId, WorkflowNodeRef node, string input, PropertyRef target) =>
         target.Key.Length == 0
-            ? new DeviceReference("workflow", workflowId, BoundReference(WorkflowNodeReferences.For(node, "input", input)), target.DeviceId, null,
+            ? new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(node, "input", input)), target.DeviceId, null,
                 null, null, DeviceReferenceKind.Device)
-            : new DeviceReference("workflow", workflowId, BoundReference(WorkflowNodeReferences.For(node, "input", input, target.Key)),
+            : new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(node, "input", input, target.Key)),
                 target.DeviceId, target.Key, null, null, DeviceReferenceKind.StateRead);
 
     private static DeviceCommandValue? TargetValue(WorkflowNodeDefinition node, WorkflowDefinition canvas, string key) =>

@@ -59,7 +59,7 @@ internal sealed partial class PoolSessionHost(
                 replica,
                 reason =>
                 {
-                    LogAbandoned(logger, request.PoolId, request.ReplicaId.Value, LogValue.Safe(reason)!);
+                    LogAbandoned(logger, request.PoolId, request.ReplicaId.Value, LogValue.Safe(reason));
                     abandonment.TrySetResult();
                 },
                 session.Ended);

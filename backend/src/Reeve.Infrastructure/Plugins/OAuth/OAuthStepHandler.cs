@@ -201,7 +201,7 @@ public sealed partial class OAuthStepHandler(
         }
         try
         {
-            return JsonSerializer.Deserialize<OAuthStateRecord>((string)value!, JsonOpts);
+            return JsonSerializer.Deserialize<OAuthStateRecord>(((string)value)!, JsonOpts);
         }
         catch (Exception ex)
         {
@@ -229,7 +229,7 @@ public sealed partial class OAuthStepHandler(
         if (value.IsNullOrEmpty) return null;
         try
         {
-            return JsonSerializer.Deserialize<PendingOAuthTokens>((string)value!, JsonOpts);
+            return JsonSerializer.Deserialize<PendingOAuthTokens>(((string)value)!, JsonOpts);
         }
         catch (Exception ex)
         {

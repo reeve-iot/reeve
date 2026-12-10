@@ -156,7 +156,7 @@ internal sealed class FilesystemObjectStorageBackend : IObjectStorageBackend
             }
             else
             {
-                writtenSize = await CopyCappedAsync(data, tempPayload, size, cap, ct).ConfigureAwait(false);
+                writtenSize = await CopyCappedAsync(data, tempPayload, cap, ct).ConfigureAwait(false);
             }
 
             var sidecarPayload = new SidecarMetadata(
@@ -261,7 +261,7 @@ internal sealed class FilesystemObjectStorageBackend : IObjectStorageBackend
         return Convert.ToHexStringLower(hash);
     }
 
-    private static async Task<long> CopyCappedAsync(Stream source, string targetPath, long? sizeHint, long cap, CancellationToken ct)
+    private static async Task<long> CopyCappedAsync(Stream source, string targetPath, long cap, CancellationToken ct)
     {
         const int BufferSize = 81920;
 

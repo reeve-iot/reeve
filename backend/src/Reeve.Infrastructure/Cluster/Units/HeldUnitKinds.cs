@@ -2,7 +2,7 @@ namespace Reeve.Infrastructure.Cluster.Units;
 
 public sealed class HeldUnitKinds
 {
-    private readonly object sync = new();
+    private readonly Lock sync = new();
     private readonly SortedSet<string> kinds = new(StringComparer.Ordinal);
 
     internal void Add(string kind)

@@ -26,6 +26,9 @@ public sealed class HelpersController(
     DeviceAccessContextProvider accessContexts,
     ISystemClock systemClock) : ReeveControllerBase
 {
+    private const string HelperNotFoundMessage = "Helper not found";
+    private const string HelperInvalidValueKey = "helper_invalid_value";
+
     private enum DeviceReach
     {
         Hidden,
@@ -93,7 +96,7 @@ public sealed class HelpersController(
         var helper = await helperService.GetAsync(id, cancellationToken);
         if (helper == null || await ReachOfAsync(helper.AttachedToLogicalDeviceId, cancellationToken) == DeviceReach.Hidden)
         {
-            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "helper.not-found", "Helper not found"));
+            return NotFound(CreateProblemWithCode(StatusCodes.Status404NotFound, "helper.not-found", HelperNotFoundMessage));
         }
 
         return Ok(helper);
@@ -161,7 +164,7 @@ public sealed class HelpersController(
         }
         catch (HelperInvalidValueDomainException ex)
         {
-            return BadRequest(new HelperErrorResponse("helper_invalid_value", ex.Message));
+            return BadRequest(new HelperErrorResponse(HelperInvalidValueKey, ex.Message));
         }
     }
 
@@ -179,7 +182,7 @@ public sealed class HelpersController(
         CancellationToken cancellationToken)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.DisplayName))
-            return BadRequest(new HelperErrorResponse("helper_invalid_value", "Display name is required."));
+            return BadRequest(new HelperErrorResponse(HelperInvalidValueKey, "Display name is required."));
 
         HelperType? newType = null;
         if (request.Type is not null)
@@ -224,11 +227,11 @@ public sealed class HelpersController(
         }
         catch (HelperNotFoundDomainException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Helper not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage));
         }
         catch (HelperInvalidValueDomainException ex)
         {
-            return BadRequest(new HelperErrorResponse("helper_invalid_value", ex.Message));
+            return BadRequest(new HelperErrorResponse(HelperInvalidValueKey, ex.Message));
         }
     }
 
@@ -246,7 +249,7 @@ public sealed class HelpersController(
         }
         catch (HelperNotFoundDomainException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Helper not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage));
         }
     }
 
@@ -262,7 +265,7 @@ public sealed class HelpersController(
         CancellationToken cancellationToken)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.ValueJson))
-            return BadRequest(new HelperErrorResponse("helper_invalid_value", "ValueJson is required."));
+            return BadRequest(new HelperErrorResponse(HelperInvalidValueKey, "ValueJson is required."));
 
         if (await RefuseValueChangeAsync(id, cancellationToken) is { } refused)
             return refused;
@@ -274,13 +277,13 @@ public sealed class HelpersController(
         }
         catch (HelperNotFoundDomainException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Helper not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage));
         }
         catch (HelperInvalidValueDomainException ex)
         {
             var code = ex.Message.StartsWith("value_out_of_range", StringComparison.Ordinal)
                 ? "value_out_of_range"
-                : "helper_invalid_value";
+                : HelperInvalidValueKey;
             return BadRequest(new HelperErrorResponse(code, ex.Message));
         }
     }
@@ -307,7 +310,7 @@ public sealed class HelpersController(
         }
         catch (HelperNotFoundDomainException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Helper not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage));
         }
         catch (HelperNotACounterDomainException ex)
         {
@@ -319,11 +322,11 @@ public sealed class HelpersController(
     {
         var helper = await helperService.GetAsync(id, cancellationToken);
         if (helper == null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Helper not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage));
 
         return await ReachOfAsync(helper.AttachedToLogicalDeviceId, cancellationToken) switch
         {
-            DeviceReach.Hidden => NotFound(CreateProblem(StatusCodes.Status404NotFound, "Helper not found")),
+            DeviceReach.Hidden => NotFound(CreateProblem(StatusCodes.Status404NotFound, HelperNotFoundMessage)),
             DeviceReach.ReadOnly => StatusCode(StatusCodes.Status403Forbidden,
                 CreateProblem(StatusCodes.Status403Forbidden, "The helper's device cannot be controlled by this user.")),
             _ => null,
@@ -353,7 +356,7 @@ public sealed class HelpersController(
         var hidden = referenced.Any(id =>
             !DeviceAccessContextProvider.ResolveAccess(context, id, now).CanView || !withinPatScope.Contains(id));
         return hidden
-            ? BadRequest(new HelperErrorResponse("helper_invalid_value", "The expression names a device that does not exist."))
+            ? BadRequest(new HelperErrorResponse(HelperInvalidValueKey, "The expression names a device that does not exist."))
             : null;
     }
 

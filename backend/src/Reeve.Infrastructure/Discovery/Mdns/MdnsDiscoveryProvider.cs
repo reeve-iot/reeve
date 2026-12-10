@@ -100,7 +100,7 @@ public sealed partial class MdnsDiscoveryProvider : IDiscoveryProvider
             {
                 var key = srv.Name.ToString();
                 discovered.AddOrUpdate(key,
-                    _ => new MdnsServiceInfo { InstanceName = key, Host = srv.Target.ToString(), Port = srv.Port },
+                    addKey => new MdnsServiceInfo { InstanceName = addKey, Host = srv.Target.ToString(), Port = srv.Port },
                     (_, existing) =>
                     {
                         existing.Host = srv.Target.ToString();

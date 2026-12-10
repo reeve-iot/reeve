@@ -194,8 +194,8 @@ public sealed class OAuthClientTokenRefreshRunner(
         var now = DateTimeOffset.UtcNow;
         var newExpires = now.AddSeconds(parsed.ExpiresIn > 0 ? parsed.ExpiresIn : 3600);
         var newAccessEncrypted = tokenStore.Encrypt(parsed.AccessToken);
-        var newRefreshEncrypted = string.IsNullOrEmpty(parsed.RefreshToken) ? null : tokenStore.Encrypt(parsed.RefreshToken!);
-        var scope = string.IsNullOrEmpty(parsed.Scope) ? record.ScopeSpaceSeparated : parsed.Scope!;
+        var newRefreshEncrypted = string.IsNullOrEmpty(parsed.RefreshToken) ? null : tokenStore.Encrypt(parsed.RefreshToken);
+        var scope = string.IsNullOrEmpty(parsed.Scope) ? record.ScopeSpaceSeparated : parsed.Scope;
 
         record.Update(newAccessEncrypted, newRefreshEncrypted, newExpires, scope, now, preserveRefreshTokenIfNull: true);
 

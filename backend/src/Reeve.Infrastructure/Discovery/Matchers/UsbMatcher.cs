@@ -2,7 +2,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Infrastructure.Discovery.Matchers;
 
-public sealed class UsbMatcher
+public static class UsbMatcher
 {
     private const string CriteriaVendor = "vendor";
     private const string CriteriaProduct = "product";

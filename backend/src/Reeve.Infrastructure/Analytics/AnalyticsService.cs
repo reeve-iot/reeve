@@ -27,6 +27,8 @@ public sealed class AnalyticsService(
     ICurrentUserAccessor? currentUserAccessor = null,
     ILogger<AnalyticsService>? logger = null) : IAnalyticsService
 {
+    private const string OneHourBucket = "1 hour";
+
     private readonly ReeveDbContext readDbContext = readDbContext ?? dbContext;
     private readonly CounterReadingFeed counterFeed = new(readDbContext ?? dbContext);
     private readonly IAuthorizationService? authorizationService = authorizationService;
@@ -45,7 +47,7 @@ public sealed class AnalyticsService(
 
     private static readonly HashSet<string> ValidBucketIntervals = new HashSet<string>
     {
-        "1 minute", "5 minutes", "15 minutes", "1 hour", "6 hours", "1 day"
+        "1 minute", "5 minutes", "15 minutes", OneHourBucket, "6 hours", "1 day"
     };
 
     public async Task<IReadOnlyCollection<NumericDevicePropertyResponse>> GetNumericPropertiesAsync(
@@ -419,7 +421,7 @@ public sealed class AnalyticsService(
         CancellationToken ct)
     {
         var seriesKeys = accessibleSeries.Select(s => (s.LogicalDeviceId, s.MetricName)).ToArray();
-        if (string.Equals(bucketInterval, "1 hour", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(bucketInterval, OneHourBucket, StringComparison.OrdinalIgnoreCase))
         {
             var averages = await hourlyQueries.GetHourlyAveragesAsync(seriesKeys, fromUtc, toUtc, ct);
             return [.. averages.Select(r => new ChartDataPointRaw
@@ -524,7 +526,7 @@ public sealed class AnalyticsService(
         "1 minute" => TimeSpan.FromMinutes(1),
         "5 minutes" => TimeSpan.FromMinutes(5),
         "15 minutes" => TimeSpan.FromMinutes(15),
-        "1 hour" => TimeSpan.FromHours(1),
+        OneHourBucket => TimeSpan.FromHours(1),
         "6 hours" => TimeSpan.FromHours(6),
         "1 day" => TimeSpan.FromDays(1),
         _ => throw new InvalidOperationException(
@@ -681,7 +683,7 @@ public sealed class AnalyticsService(
             <= 1 => "1 minute",
             <= 6 => "5 minutes",
             <= 24 => "15 minutes",
-            <= 168 => "1 hour",
+            <= 168 => OneHourBucket,
             <= 720 => "6 hours",
             _ => "1 day"
         };

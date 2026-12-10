@@ -28,7 +28,7 @@ internal sealed class AppliedSnapshotPendingAlerts(IAlertRegistry alerts, IOpenA
             var reasons = new List<string>();
             var pendingOld = head is { PendingSha: not null, PendingSince: { } pendingSince } && now - pendingSince >= After;
             if (pendingOld) reasons.Add(head.PendingReason ?? "no reason recorded");
-            var effectsOld = head is { EffectsError: { } effectsError, EffectsFailingSince: { } failingSince } && now - failingSince >= After;
+            var effectsOld = head is { EffectsError: not null, EffectsFailingSince: { } failingSince } && now - failingSince >= After;
             if (effectsOld) reasons.Add(head.EffectsError!);
             if (reasons.Count == 0) continue;
 

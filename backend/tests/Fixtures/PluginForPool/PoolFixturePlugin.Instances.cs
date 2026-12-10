@@ -15,7 +15,7 @@ public sealed partial class PoolFixturePlugin
         Probe($"describe:{sourceId}");
         return Setting("describe", "") switch
         {
-            "throw" => throw new InvalidOperationException("describe refused"),
+            ThrowSetting => throw new InvalidOperationException("describe refused"),
             "none" => null,
             "padded" => $"  Removes {sourceId}  ",
             _ => $"Removes {sourceId}",
@@ -28,7 +28,7 @@ public sealed partial class PoolFixturePlugin
         {
             case "none":
                 return null;
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("view refused");
             case "wait":
                 Probe("view-waiting");
@@ -51,7 +51,7 @@ public sealed partial class PoolFixturePlugin
     private IReadOnlyDictionary<string, object?> CollectFixtureDiagnostics() =>
         Setting("diagnostics", "") switch
         {
-            "throw" => throw new InvalidOperationException("diagnostics refused"),
+            ThrowSetting => throw new InvalidOperationException("diagnostics refused"),
             "nested" => new Dictionary<string, object?>
             {
                 ["fixture"] = true,
@@ -71,7 +71,7 @@ public sealed partial class PoolFixturePlugin
         Setting("diagnostics-view", "") switch
         {
             "none" => null,
-            "throw" => throw new InvalidOperationException("diagnostics view refused"),
+            ThrowSetting => throw new InvalidOperationException("diagnostics view refused"),
             _ => new DiagnosticsViewDescriptor("Markdown", "fixture"),
         };
 

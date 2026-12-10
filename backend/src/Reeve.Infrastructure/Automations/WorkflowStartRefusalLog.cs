@@ -113,7 +113,7 @@ internal sealed class WorkflowStartRefusalLog
         }
     }
 
-    private bool Say(ILogger logger, WorkflowStartRefusal refusal, Guid? triggerId)
+    private void Say(ILogger logger, WorkflowStartRefusal refusal, Guid? triggerId)
     {
         var isNew = false;
         _said.AddOrUpdate(
@@ -129,7 +129,7 @@ internal sealed class WorkflowStartRefusalLog
                 return refusal.Verdict;
             });
         if (!isNew)
-            return false;
+            return;
 
         const string Once = " This is not logged again for the same verdict until a start of the workflow is admitted.";
         switch (refusal.Exception)
@@ -164,7 +164,5 @@ internal sealed class WorkflowStartRefusalLog
                     refusal.WorkflowId, triggerId, refusal.Reason, refusal.Exception.Message);
                 break;
         }
-
-        return true;
     }
 }

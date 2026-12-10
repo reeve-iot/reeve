@@ -24,7 +24,7 @@ public sealed class AlertQueryService(
         ArgumentNullException.ThrowIfNull(viewer);
         ArgumentNullException.ThrowIfNull(query);
         var now = clock.UtcNow;
-        var matching = Filter(await VisibleAsync(viewer, cancellationToken), query, viewer, now);
+        var matching = Filter(await VisibleAsync(viewer, cancellationToken), query, now);
         var (total, critical) = await CountTotalAndCriticalAsync(matching, cancellationToken);
         var attention = await matching.Where(NeedsAttention(now)).CountAsync(cancellationToken);
         var rows = await matching
@@ -227,7 +227,7 @@ public sealed class AlertQueryService(
     private async Task<IReadOnlySet<Guid>> WithinTokenScopeAsync(AlertViewer viewer, IReadOnlyCollection<Guid> deviceIds, CancellationToken cancellationToken) =>
         IsTokenScoped(viewer) ? await patScope.FilterAllowedDevicesAsync(viewer.Principal!, deviceIds, cancellationToken) : deviceIds.ToHashSet();
 
-    private IQueryable<AlertRow> Filter(IQueryable<AlertRow> alerts, AlertListQuery query, AlertViewer viewer, DateTimeOffset now)
+    private IQueryable<AlertRow> Filter(IQueryable<AlertRow> alerts, AlertListQuery query, DateTimeOffset now)
     {
         if (query.Box is { } box)
         {

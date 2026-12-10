@@ -669,7 +669,6 @@ public sealed class SystemControlsFeed : ISystemControlsFeed, ISignedOutControls
         catch (Exception ex)
         {
             log($"SystemControlsFeed: dropped a push for {deviceId} — {ex.GetType().Name}: {ex.Message}");
-            return;
         }
     }
 

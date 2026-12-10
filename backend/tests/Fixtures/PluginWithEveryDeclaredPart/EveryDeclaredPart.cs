@@ -65,7 +65,7 @@ public sealed class EveryDeclaredPartFactory : IPluginFactory, IConfigFlowFactor
         string stepId, IReadOnlyDictionary<string, object?> answers, ConfigFlowContext context, CancellationToken ct) =>
         Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error("Fixture only."));
 
-    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
+    public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => throw new NotSupportedException("Fixture only.");
 }
 

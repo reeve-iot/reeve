@@ -396,13 +396,7 @@ public sealed partial class HomeViewModel : ObservableObject, IDisposable, IHost
 
     private static async Task ObserveAsync(Task task)
     {
-        try
-        {
-            await task;
-        }
-        catch
-        {
-        }
+        await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private static IEnumerable<SelectableOption> BuildRoomOptionsFromDevices(IEnumerable<TypedDeviceSummaryResponse> devices)

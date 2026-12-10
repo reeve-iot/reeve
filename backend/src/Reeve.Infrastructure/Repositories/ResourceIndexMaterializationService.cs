@@ -81,7 +81,7 @@ internal sealed class ResourceIndexMaterializationService(
             var branch = group.Select(x => x.Entry.Ref).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r))
                          ?? (string.IsNullOrWhiteSpace(index.Branch) ? "main" : index.Branch);
             desiredBlueprintUrls.Add(url);
-            await UpsertBlueprintAsync(index, url, branch!, ScopedCredential(index, url, warnings), blueprintRepoIds, cancellationToken);
+            await UpsertBlueprintAsync(index, url, branch, ScopedCredential(index, url, warnings), blueprintRepoIds, cancellationToken);
         }
 
         var desiredWidgetUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

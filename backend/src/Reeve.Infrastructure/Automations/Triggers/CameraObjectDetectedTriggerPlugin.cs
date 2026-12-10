@@ -171,6 +171,8 @@ public sealed class CameraObjectDetectedTriggerPluginFactory(
     ICooldownGate cooldownGate,
     ILogger<CameraObjectDetectedTriggerPlugin>? logger = null) : ITriggerPluginFactory
 {
+    private const string StringFieldType = "String";
+
     public string TriggerTypeId => "CameraObjectDetected";
     public string DisplayName => "Camera — object detected";
 
@@ -212,15 +214,15 @@ public sealed class CameraObjectDetectedTriggerPluginFactory(
 
     public IReadOnlyCollection<TriggerPayloadField> FirePayloadSchema => new[]
     {
-        new TriggerPayloadField("deviceId", "String", "The camera that saw it."),
-        new TriggerPayloadField("eventType", "String", "Always camera.objectDetected."),
+        new TriggerPayloadField("deviceId", StringFieldType, "The camera that saw it."),
+        new TriggerPayloadField("eventType", StringFieldType, "Always camera.objectDetected."),
         new TriggerPayloadField(
-            "eventId", "String",
+            "eventId", StringFieldType,
             "The camera's own id for this detection. Feed it to the Get Camera Media URL block to link the "
             + "picture. Empty when the camera reports no id."),
-        new TriggerPayloadField("objectClass", "String", "What was seen — person, vehicle, animal, …"),
+        new TriggerPayloadField("objectClass", StringFieldType, "What was seen — person, vehicle, animal, …"),
         new TriggerPayloadField(
-            "zone", "String",
+            "zone", StringFieldType,
             "The first zone the camera reported for the object. Empty when the camera has no zones."),
         new TriggerPayloadField(
             "confidence", "Number",

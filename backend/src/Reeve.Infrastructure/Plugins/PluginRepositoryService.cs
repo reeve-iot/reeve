@@ -142,6 +142,18 @@ public sealed partial class PluginRepositoryService(
     IPluginArtifactRetention? artifactRetention = null,
     TimeProvider? timeProvider = null) : IPluginRepositoryService, IPluginArtifactRePull, IPluginInstalledArtifactDeleter, IInstalledSignatureRevalidator
 {
+    private const string RepositoryReleaseEntityType = "PluginRepositoryRelease";
+
+    private const string InstallFailedAction = "plugin.install.failed";
+    private const string PluginInstanceEntityType = "PluginInstance";
+    private const string PluginRepositoryEntityType = "PluginRepository";
+    private const string RepositoryNotFoundCode = "repository_not_found";
+    private const string AutoUpdateSubscriptionEntityType = "PluginAutoUpdateSubscription";
+    private const string AutoUpdateBlockedAction = "plugin.autoupdate.blocked";
+    private const string InvalidManifestCode = "invalid_manifest";
+    private const string SignatureRequiredCode = "signature_required";
+    private const string Sha256Prefix = "sha256:";
+
     private readonly IPluginInstallGate installGate = pluginInstallGate;
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     internal IPluginInstallGate InstallGate => installGate;
@@ -183,13 +195,10 @@ public sealed partial class PluginRepositoryService(
                 "Plugin install: WASM plugin at {Version} is not active on this replica ({Reason}); the remedy is {Remedy}.",
                 targetVersion, LogValue.Safe(reason), remedy);
         }
-        else if (outcome.Verdict == Runtime.ActivationVerdict.Failed)
+        else if (outcome.Verdict == Runtime.ActivationVerdict.Failed && logger.IsEnabled(LogLevel.Information))
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedReason = LogValue.Safe(outcome.Reason);
-                LogWasmInstanceFailedAfterRegistration(logger, targetVersion, loggedReason);
-            }
+            var loggedReason = LogValue.Safe(outcome.Reason);
+            LogWasmInstanceFailedAfterRegistration(logger, targetVersion, loggedReason);
         }
 
         if (instanceId is { } badged)
@@ -340,7 +349,7 @@ public sealed partial class PluginRepositoryService(
         if (read is not { Status: Reeve.Workloads.Abstractions.WorkloadRequirementsStatus.Found, Read: { } judged })
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, manifest.PluginTypeId, reason = DeploymentInfeasibleReason }),
                 cancellationToken);
             throw new PluginInstallFailedException(
@@ -396,7 +405,7 @@ public sealed partial class PluginRepositoryService(
         }
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.update.workload_intent_started", "PluginInstance", instanceId, new
+            new AuditEntry(actorUserId, "plugin.update.workload_intent_started", PluginInstanceEntityType, instanceId, new
             {
                 Slug = repositorySlug,
                 Version = version,
@@ -560,7 +569,7 @@ public sealed partial class PluginRepositoryService(
         }
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+            new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                 new
                 {
                     repo.Slug,
@@ -602,7 +611,7 @@ public sealed partial class PluginRepositoryService(
         if (rollFleet.TryRefuse(out var unset))
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, manifest.PluginTypeId, reason = PluginInstallFailedException.FleetSizeUnsetReason }),
                 cancellationToken);
             throw new PluginInstallFailedException(PluginInstallFailedException.FleetSizeUnsetReason, unset);
@@ -617,7 +626,7 @@ public sealed partial class PluginRepositoryService(
             ? PluginInstallFailedException.HostMembershipUnconfirmedReason
             : PluginInstallFailedException.HostBuildsMixedReason;
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+            new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                 new { repo.Slug, release.Version, manifest.PluginTypeId, reason = refusalReason }),
             cancellationToken);
 
@@ -933,7 +942,7 @@ public sealed partial class PluginRepositoryService(
         CancellationToken cancellationToken)
     {
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+            new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                 new
                 {
                     repo.Slug,
@@ -1359,12 +1368,12 @@ public sealed partial class PluginRepositoryService(
         {
             if (change.Change.PreviousReference is { } previous)
             {
-                await auditWriter.WriteAsync(new AuditEntry(actorUserId, "secrets.unbind", "PluginInstance", pluginInstanceId,
+                await auditWriter.WriteAsync(new AuditEntry(actorUserId, "secrets.unbind", PluginInstanceEntityType, pluginInstanceId,
                     new { workload = change.WorkloadId, field = change.Change.Field, reference = previous }), cancellationToken).ConfigureAwait(false);
             }
             if (change.Change.CurrentReference is { } current)
             {
-                await auditWriter.WriteAsync(new AuditEntry(actorUserId, "secrets.bind", "PluginInstance", pluginInstanceId,
+                await auditWriter.WriteAsync(new AuditEntry(actorUserId, "secrets.bind", PluginInstanceEntityType, pluginInstanceId,
                     new { workload = change.WorkloadId, field = change.Change.Field, reference = current }), cancellationToken).ConfigureAwait(false);
             }
         }
@@ -1833,11 +1842,9 @@ public sealed partial class PluginRepositoryService(
         if (existing != null)
             throw new ArgumentException($"A plugin repository with slug '{request.Slug}' already exists.");
 
-        if (request.CredentialId is Guid credentialId)
-        {
-            if (!await db.RepositoryCredentials.AnyAsync(c => c.Id == credentialId, cancellationToken))
-                throw new ArgumentException($"Repository credential '{credentialId}' does not exist.");
-        }
+        if (request.CredentialId is Guid credentialId
+            && !await db.RepositoryCredentials.AnyAsync(c => c.Id == credentialId, cancellationToken))
+            throw new ArgumentException($"Repository credential '{credentialId}' does not exist.");
 
         var repo = new PluginRepository(
             Guid.NewGuid(),
@@ -1854,7 +1861,7 @@ public sealed partial class PluginRepositoryService(
         await db.SaveChangesAsync(cancellationToken);
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.repository.added", "PluginRepository", repo.Id, new { repo.Slug, repo.DisplayName }),
+            new AuditEntry(actorUserId, "plugin.repository.added", PluginRepositoryEntityType, repo.Id, new { repo.Slug, repo.DisplayName }),
             cancellationToken);
 
         return MapRepoToDto(repo, await trustedKeysSource.ReadAsync(cancellationToken));
@@ -1880,7 +1887,7 @@ public sealed partial class PluginRepositoryService(
         await db.SaveChangesAsync(cancellationToken);
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.repository.removed", "PluginRepository", repo.Id, new { repo.Slug }),
+            new AuditEntry(actorUserId, "plugin.repository.removed", PluginRepositoryEntityType, repo.Id, new { repo.Slug }),
             cancellationToken);
     }
 
@@ -1892,7 +1899,7 @@ public sealed partial class PluginRepositoryService(
             .Where(r => r.Id == repositoryId)
             .Select(r => new { r.OwnerIndexId })
             .FirstOrDefaultAsync(cancellationToken)
-            ?? throw new PluginInstallFailedException("repository_not_found", $"Plugin repository '{repositoryId}' was not found.");
+            ?? throw new PluginInstallFailedException(RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
         if (ownerIndexId.OwnerIndexId is null)
             capabilities.Ensure(CapabilitySwitches.CustomRepositories, caller, "Syncing a plugin repository is refused.");
 
@@ -1903,7 +1910,7 @@ public sealed partial class PluginRepositoryService(
     {
         var exists = await db.PluginRepositories.AnyAsync(r => r.Id == repositoryId, cancellationToken);
         if (!exists)
-            throw new PluginInstallFailedException("repository_not_found", $"Plugin repository '{repositoryId}' was not found.");
+            throw new PluginInstallFailedException(RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
 
         await SyncWithLockAsync(repositoryId, null, cancellationToken);
     }
@@ -2004,7 +2011,7 @@ public sealed partial class PluginRepositoryService(
             {
                 sub.ClearPendingApproval();
                 await auditWriter.WriteAsync(new AuditEntry(null, "plugin.autoupdate.park_superseded",
-                    "PluginAutoUpdateSubscription", sub.Id,
+                    AutoUpdateSubscriptionEntityType, sub.Id,
                     new { sub.PluginTypeId, parkedVersion = supersededPark, baselineVersion = baseline }),
                     cancellationToken);
             }
@@ -2132,8 +2139,8 @@ public sealed partial class PluginRepositoryService(
                             missing = requiredMissingForCandidate,
                         }
                         : new { sub.PluginTypeId, newVersion = candidate, anomalies = anomalyCodes };
-                    await auditWriter.WriteAsync(new AuditEntry(null, "plugin.autoupdate.blocked",
-                        "PluginAutoUpdateSubscription", sub.Id, blocked), cancellationToken);
+                    await auditWriter.WriteAsync(new AuditEntry(null, AutoUpdateBlockedAction,
+                        AutoUpdateSubscriptionEntityType, sub.Id, blocked), cancellationToken);
                 }
 
                 if (parkAnomalies.Count > 0 || AutoUpdateParkAnomalies.AwaitsOperator(sub, candidate))
@@ -2173,8 +2180,8 @@ public sealed partial class PluginRepositoryService(
                 var refusedJson = AutoUpdateParkAnomalies.Serialize(
                     [new PluginUpdateAnomaly(WorkloadUpdateRefusedReason, PluginAnomalySeverity.Critical, null, ex.Message)]);
                 sub.SetPendingApproval(candidate, refusedJson, clock.UtcNow);
-                await auditWriter.WriteAsync(new AuditEntry(null, "plugin.autoupdate.blocked",
-                    "PluginAutoUpdateSubscription", sub.Id,
+                await auditWriter.WriteAsync(new AuditEntry(null, AutoUpdateBlockedAction,
+                    AutoUpdateSubscriptionEntityType, sub.Id,
                     new { sub.PluginTypeId, newVersion = candidate, anomalies = new[] { WorkloadUpdateRefusedReason }, reason = ex.Message }),
                     cancellationToken);
             }
@@ -2195,8 +2202,8 @@ public sealed partial class PluginRepositoryService(
                 {
                     sub.SetPendingApproval(candidate, holdJson,
                         sameVersion ? sub.PendingApprovalDetectedUtc ?? clock.UtcNow : clock.UtcNow);
-                    await auditWriter.WriteAsync(new AuditEntry(null, "plugin.autoupdate.blocked",
-                        "PluginAutoUpdateSubscription", sub.Id,
+                    await auditWriter.WriteAsync(new AuditEntry(null, AutoUpdateBlockedAction,
+                        AutoUpdateSubscriptionEntityType, sub.Id,
                         new { sub.PluginTypeId, newVersion = candidate, anomalies = AutoUpdateParkAnomalies.Codes(holdJson) }),
                         cancellationToken);
                 }
@@ -2216,7 +2223,7 @@ public sealed partial class PluginRepositoryService(
                 await auditWriter.WriteAsync(new AuditEntry(
                     null,
                     "plugin.autoupdate.applied",
-                    "PluginAutoUpdateSubscription",
+                    AutoUpdateSubscriptionEntityType,
                     sub.Id,
                     new
                     {
@@ -2241,7 +2248,7 @@ public sealed partial class PluginRepositoryService(
             var released = sub.PendingApprovalVersion;
             sub.ClearPendingApproval();
             await auditWriter.WriteAsync(new AuditEntry(null, "plugin.autoupdate.park_superseded",
-                "PluginAutoUpdateSubscription", sub.Id,
+                AutoUpdateSubscriptionEntityType, sub.Id,
                 new { sub.PluginTypeId, parkedVersion = released, newerCandidate = pick.Candidate ?? pick.HeldVersion }),
                 cancellationToken);
         }
@@ -2259,8 +2266,8 @@ public sealed partial class PluginRepositoryService(
             return;
 
         sub.SetPendingApproval(held, AutoUpdateHostGate.HoldAnomaliesJson(refusal.Reason, refusal.UpgradeHostCures), clock.UtcNow);
-        await auditWriter.WriteAsync(new AuditEntry(null, "plugin.autoupdate.blocked",
-            "PluginAutoUpdateSubscription", sub.Id,
+        await auditWriter.WriteAsync(new AuditEntry(null, AutoUpdateBlockedAction,
+            AutoUpdateSubscriptionEntityType, sub.Id,
             new { sub.PluginTypeId, newVersion = held, reason = refusal.Reason, detail = refusal.Detail }),
             cancellationToken);
         if (refusal.UpgradeHostCures)
@@ -2594,14 +2601,14 @@ public sealed partial class PluginRepositoryService(
         CancellationToken installLockLost, CancellationToken cancellationToken, CapabilityCaller caller = CapabilityCaller.Actor)
     {
         var repo = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken)
-            ?? throw new PluginInstallFailedException("repository_not_found", $"Plugin repository '{repositoryId}' was not found.");
+            ?? throw new PluginInstallFailedException(RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
 
         var release = await db.PluginRepositoryReleases
             .FirstOrDefaultAsync(r => r.RepositoryId == repositoryId && r.Version == request.Version, cancellationToken)
             ?? throw new PluginInstallFailedException("release_not_found", $"Release '{request.Version}' not found for repository '{repo.Slug}'.");
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.install.started", "PluginRepositoryRelease", release.Id, new { repo.Slug, release.Version }),
+            new AuditEntry(actorUserId, "plugin.install.started", RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version }),
             cancellationToken);
 
         ManifestDocument manifest;
@@ -2614,7 +2621,7 @@ public sealed partial class PluginRepositoryService(
         catch (PluginInstallFailedException ex)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id, new { repo.Slug, release.Version, reason = ex.Reason }),
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version, reason = ex.Reason }),
                 cancellationToken);
             throw;
         }
@@ -2623,7 +2630,7 @@ public sealed partial class PluginRepositoryService(
         catch (PluginInstallFailedException ex)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason = ex.Reason, detail = ex.Message }),
                 cancellationToken);
             throw;
@@ -2638,9 +2645,9 @@ public sealed partial class PluginRepositoryService(
 
         if (DeclaresComponentImage(manifest.Deployment))
         {
-            var reason = "invalid_manifest";
+            var reason = InvalidManifestCode;
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason, detail = "image_component_reserved_for_bundled" }),
                 cancellationToken);
             throw new PluginInstallFailedException(
@@ -2655,7 +2662,7 @@ public sealed partial class PluginRepositoryService(
             {
                 var reason = "untrusted_host";
                 await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id, new { repo.Slug, release.Version, reason }),
+                    new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version, reason }),
                     cancellationToken);
                 throw new PluginInstallFailedException(reason, "OCI registry host is not on the allowlist.");
             }
@@ -2664,7 +2671,7 @@ public sealed partial class PluginRepositoryService(
         {
             var reason = "untrusted_host";
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id, new { repo.Slug, release.Version, reason }),
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version, reason }),
                 cancellationToken);
             throw new PluginInstallFailedException(reason, "Asset download URL host is not on the provider allowlist.");
         }
@@ -2676,7 +2683,7 @@ public sealed partial class PluginRepositoryService(
         {
             var reason = "invalid_asset_name";
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id, new { repo.Slug, release.Version, reason }),
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version, reason }),
                 cancellationToken);
             throw new PluginInstallFailedException(reason, $"entry asset name '{entryAssetName}' does not match the required pattern for loader '{manifest.Loader}'.");
         }
@@ -2685,7 +2692,7 @@ public sealed partial class PluginRepositoryService(
         {
             var reason = "reserved_plugin_type_id";
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason, manifest.PluginTypeId }),
                 cancellationToken);
             throw new PluginInstallFailedException(reason,
@@ -2696,7 +2703,7 @@ public sealed partial class PluginRepositoryService(
         {
             var reason = "unroutable_plugin_type_id";
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason, manifest.PluginTypeId }),
                 cancellationToken);
             throw new PluginInstallFailedException(reason,
@@ -2709,7 +2716,7 @@ public sealed partial class PluginRepositoryService(
         {
             var reason = "reserved_storage_namespace";
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason, manifest.PluginTypeId }),
                 cancellationToken);
             throw new PluginInstallFailedException(reason,
@@ -2722,7 +2729,7 @@ public sealed partial class PluginRepositoryService(
         {
             var reason = "padded_plugin_type_id";
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason, manifest.PluginTypeId }),
                 cancellationToken);
             throw new PluginInstallFailedException(reason,
@@ -2734,7 +2741,7 @@ public sealed partial class PluginRepositoryService(
                 unattended: isAutoUpdate) is { } hostRefusal)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason = hostRefusal.Reason, manifest.PluginTypeId, detail = hostRefusal.Detail }),
                 cancellationToken);
             throw new PluginInstallFailedException(hostRefusal.Reason, hostRefusal.Detail);
@@ -2747,7 +2754,7 @@ public sealed partial class PluginRepositoryService(
             || !string.Equals(requestedTargetInstance.PluginTypeId, manifest.PluginTypeId, StringComparison.OrdinalIgnoreCase)))
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason = "instance_not_found", requestedInstanceId = request.InstanceId }),
                 cancellationToken);
             throw new PluginInstallFailedException("instance_not_found", "The requested plugin instance does not belong to this plugin type.");
@@ -2763,7 +2770,7 @@ public sealed partial class PluginRepositoryService(
         if (request.InstanceId is null && typeInstances.Count > 0)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason = PluginInstallFailedException.InstanceNotNamedReason, existingInstanceIds = typeInstances.Select(p => p.Id).ToArray() }),
                 cancellationToken);
             throw new PluginInstallFailedException(PluginInstallFailedException.InstanceNotNamedReason,
@@ -2777,7 +2784,7 @@ public sealed partial class PluginRepositoryService(
             catch (PluginConfigFieldInvalidException ex)
             {
                 await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                    new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                         new { repo.Slug, release.Version, reason = "plugin_config_field_invalid", fields = ex.InvalidFields }),
                     cancellationToken);
                 throw;
@@ -2837,11 +2844,10 @@ public sealed partial class PluginRepositoryService(
             var secretParameters = interceptForWorkloadUpdate && !targetHasWorkloads
                 ? EmptyDeploymentParameters
                 : request.DeploymentParameters ?? EmptyDeploymentParameters;
-            var decisionInstance = targetInstance;
             IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance> decisionRows = targetWorkloadRows;
             if (interceptForWorkloadUpdate && !targetHasWorkloads)
             {
-                decisionInstance = instancesWithWorkloads.FirstOrDefault();
+                var decisionInstance = instancesWithWorkloads.FirstOrDefault();
                 decisionRows = decisionInstance is not null
                     && workloadRowsByInstance.TryGetValue(decisionInstance.Id, out var fallbackRows)
                         ? fallbackRows
@@ -2850,7 +2856,7 @@ public sealed partial class PluginRepositoryService(
             var priorParameters = decisionRows.Count == 0
                 ? new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal)
                 : PriorParametersByWorkload(decisionRows.Select(row =>
-                    (row.WorkloadId, (IReadOnlyDictionary<string, string?>)row.GetResolvedParameters())));
+                    (row.WorkloadId, row.GetResolvedParameters())));
             var ambiguousKeys = AmbiguousExistingClaimKeys(secretDeployment);
             workloadCandidates = WorkloadSecretBindingPolicy.BuildCandidates(
                 secretDeployment.Workloads, priorParameters, secretParameters, workloadParameterSecretCodec, ambiguousKeys);
@@ -2886,7 +2892,7 @@ public sealed partial class PluginRepositoryService(
         catch (Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolutionException ex)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason = WorkloadParameterValueInvalidReason, parameter = ex.ParameterName }),
                 cancellationToken);
             throw new PluginInstallFailedException(WorkloadParameterValueInvalidReason, ex.Message, ex);
@@ -2894,7 +2900,7 @@ public sealed partial class PluginRepositoryService(
         catch (Exception ex)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason = "workload_privilege_determination_failed" }),
                 cancellationToken);
             throw new PluginInstallFailedException(
@@ -2927,7 +2933,7 @@ public sealed partial class PluginRepositoryService(
             {
                 case WorkloadApprovalGateResult.MissingApprovePermission:
                     await auditWriter.WriteAsync(
-                        new AuditEntry(actorUserId, "plugin.install.forbidden", "PluginRepositoryRelease", release.Id,
+                        new AuditEntry(actorUserId, "plugin.install.forbidden", RepositoryReleaseEntityType, release.Id,
                             new { repo.Slug, release.Version, manifest.PluginTypeId, reason = "workloads_approve_required" }),
                         cancellationToken);
                     await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.WorkloadsApprove, cancellationToken);
@@ -2935,19 +2941,18 @@ public sealed partial class PluginRepositoryService(
 
                 case WorkloadApprovalGateResult.MissingAcknowledgement:
                     await auditWriter.WriteAsync(
-                        new AuditEntry(actorUserId, "plugin.install.forbidden", "PluginRepositoryRelease", release.Id,
+                        new AuditEntry(actorUserId, "plugin.install.forbidden", RepositoryReleaseEntityType, release.Id,
                             new { repo.Slug, release.Version, manifest.PluginTypeId, reason = "workload_consent_required" }),
                         cancellationToken);
                     throw new PluginInstallFailedException(
                         "workload_consent_required",
                         "This deployment requests host privileges; you must acknowledge the deployment consent panel before installing.");
 
-                case WorkloadApprovalGateResult.Allowed:
                 default:
                     if (!request.WorkloadConsentAcknowledged && consentCoveredByPriorInstall)
                     {
                         await auditWriter.WriteAsync(
-                            new AuditEntry(actorUserId, "plugin.install.consent_covered", "PluginRepositoryRelease", release.Id,
+                            new AuditEntry(actorUserId, "plugin.install.consent_covered", RepositoryReleaseEntityType, release.Id,
                                 new { repo.Slug, release.Version, manifest.PluginTypeId, reason = "covered_by_recorded_consent" }),
                             cancellationToken);
                     }
@@ -2964,7 +2969,7 @@ public sealed partial class PluginRepositoryService(
             if (missingRequired.Count > 0)
             {
                 await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.install.forbidden", "PluginRepositoryRelease", release.Id,
+                    new AuditEntry(actorUserId, "plugin.install.forbidden", RepositoryReleaseEntityType, release.Id,
                         new
                         {
                             repo.Slug,
@@ -2991,10 +2996,10 @@ public sealed partial class PluginRepositoryService(
         if (!isList && !TryEntryPathIn(release.ManifestJson, targetDir, entryAssetName, out targetPath))
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
-                    new { repo.Slug, release.Version, reason = "invalid_manifest" }),
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
+                    new { repo.Slug, release.Version, reason = InvalidManifestCode }),
                 cancellationToken);
-            throw new PluginInstallFailedException("invalid_manifest", "The plugin manifest names no usable entry.");
+            throw new PluginInstallFailedException(InvalidManifestCode, "The plugin manifest names no usable entry.");
         }
 
         var fullTarget = Path.GetFullPath(targetPath);
@@ -3003,7 +3008,7 @@ public sealed partial class PluginRepositoryService(
             && !fullTarget.StartsWith(fullDir + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id, new { repo.Slug, release.Version, reason = "invalid_asset_name" }),
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version, reason = "invalid_asset_name" }),
                 cancellationToken);
             throw new PluginInstallFailedException("invalid_asset_name", "Resolved DLL path escapes the plugin install root.");
         }
@@ -3036,7 +3041,7 @@ public sealed partial class PluginRepositoryService(
         catch (PluginInstallFailedException ex)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id, new { repo.Slug, release.Version, reason = ex.Reason }),
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version, reason = ex.Reason }),
                 cancellationToken);
             throw;
         }
@@ -3051,7 +3056,7 @@ public sealed partial class PluginRepositoryService(
         catch (PluginInstallFailedException ex)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason = ex.Reason, detail = ex.Message }),
                 cancellationToken);
             throw;
@@ -3067,7 +3072,7 @@ public sealed partial class PluginRepositoryService(
             else if (selection is Reeve.Application.Versioning.PluginEntry.Refused entryRefusal)
             {
                 await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                    new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                         new
                         {
                             repo.Slug, release.Version, reason = entryRefusal.Reason, requiredRuntimeMajor = entryRefusal.RequiredRuntimeMajor,
@@ -3092,13 +3097,13 @@ public sealed partial class PluginRepositoryService(
 
         if (signatureBlocksInstall)
         {
-            var reason = sigResult.Reason ?? "signature_required";
+            var reason = sigResult.Reason ?? SignatureRequiredCode;
             var auditAction = sigResult.Status == SignatureStatus.Unsigned
                 ? "plugin.signature.unsigned"
                 : "plugin.signature.rejected";
 
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, auditAction, "PluginRepositoryRelease", release.Id, new
+                new AuditEntry(actorUserId, auditAction, RepositoryReleaseEntityType, release.Id, new
                 {
                     repo.Slug,
                     release.Version,
@@ -3106,7 +3111,7 @@ public sealed partial class PluginRepositoryService(
                 }),
                 cancellationToken);
 
-            throw new PluginInstallFailedException("signature_required",
+            throw new PluginInstallFailedException(SignatureRequiredCode,
                 $"Plugin signature verification failed ({reason}). {(isWasm ? "Plugins:RequireSignatureWasm" : "Plugins:RequireSignature")} is enabled.");
         }
 
@@ -3118,7 +3123,7 @@ public sealed partial class PluginRepositoryService(
         };
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, sigAuditAction, "PluginRepositoryRelease", release.Id, new
+            new AuditEntry(actorUserId, sigAuditAction, RepositoryReleaseEntityType, release.Id, new
             {
                 repo.Slug,
                 release.Version,
@@ -3155,7 +3160,7 @@ public sealed partial class PluginRepositoryService(
         if (unacknowledged.Count > 0)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.update.anomaly_detected", "PluginRepositoryRelease", release.Id, new
+                new AuditEntry(actorUserId, "plugin.update.anomaly_detected", RepositoryReleaseEntityType, release.Id, new
                 {
                     repo.Slug,
                     release.Version,
@@ -3182,16 +3187,16 @@ public sealed partial class PluginRepositoryService(
         {
             var detail = string.Join("; ", hostFaults.Select(f => f.Message));
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
-                    new { repo.Slug, release.Version, reason = "invalid_manifest", faults = hostFaults.Select(f => f.Code.ToString()), detail }),
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
+                    new { repo.Slug, release.Version, reason = InvalidManifestCode, faults = hostFaults.Select(f => f.Code.ToString()), detail }),
                 cancellationToken);
-            throw new PluginInstallFailedException("invalid_manifest", $"Manifest 'hosts': {detail}");
+            throw new PluginInstallFailedException(InvalidManifestCode, $"Manifest 'hosts': {detail}");
         }
 
         if (anomalies.Count > 0)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.confirmed", "PluginRepositoryRelease", release.Id, new
+                new AuditEntry(actorUserId, "plugin.install.confirmed", RepositoryReleaseEntityType, release.Id, new
                 {
                     repo.Slug,
                     release.Version,
@@ -3244,9 +3249,9 @@ public sealed partial class PluginRepositoryService(
                 var current = configToStore.TryGetValue(key, out var submitted) ? submitted : null;
                 if (string.Equals(previous, current, StringComparison.Ordinal)) continue;
                 if (SecretReferenceParser.IsReference(previous))
-                    await auditWriter.WriteAsync(new AuditEntry(actorUserId, "secrets.unbind", "PluginInstance", targetInstance.Id, new { field = key, reference = previous }), cancellationToken);
+                    await auditWriter.WriteAsync(new AuditEntry(actorUserId, "secrets.unbind", PluginInstanceEntityType, targetInstance.Id, new { field = key, reference = previous }), cancellationToken);
                 if (SecretReferenceParser.IsReference(current))
-                    await auditWriter.WriteAsync(new AuditEntry(actorUserId, "secrets.bind", "PluginInstance", targetInstance.Id, new { field = key, reference = current }), cancellationToken);
+                    await auditWriter.WriteAsync(new AuditEntry(actorUserId, "secrets.bind", PluginInstanceEntityType, targetInstance.Id, new { field = key, reference = current }), cancellationToken);
             }
         }
         else
@@ -3263,7 +3268,7 @@ public sealed partial class PluginRepositoryService(
         catch (PluginInstallFailedException ex)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id, new { repo.Slug, release.Version, reason = ex.Reason }),
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id, new { repo.Slug, release.Version, reason = ex.Reason }),
                 cancellationToken);
             throw;
         }
@@ -3355,7 +3360,7 @@ public sealed partial class PluginRepositoryService(
         cancellationToken = CancellationToken.None;
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.permissions.granted", "PluginRepositoryRelease", release.Id, new
+            new AuditEntry(actorUserId, "plugin.permissions.granted", RepositoryReleaseEntityType, release.Id, new
             {
                 repo.Slug,
                 release.Version,
@@ -3465,7 +3470,7 @@ public sealed partial class PluginRepositoryService(
                 if (staging.Answer == UpdateStagingAnswer.AlreadyInstalled)
                 {
                     await auditWriter.WriteAsync(
-                        new AuditEntry(actorUserId, "plugin.install.already_installed", "PluginInstance", updatedInstance.Id, new
+                        new AuditEntry(actorUserId, "plugin.install.already_installed", PluginInstanceEntityType, updatedInstance.Id, new
                         {
                             repo.Slug,
                             release.Version,
@@ -3482,7 +3487,7 @@ public sealed partial class PluginRepositoryService(
                 if (RefusalFor(staging, manifest.PluginTypeId, release.Version) is { } refusal)
                 {
                     await auditWriter.WriteAsync(
-                        new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                        new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                             new { repo.Slug, release.Version, manifest.PluginTypeId, reason = refusal.Reason, answer = staging.Answer.ToString() }),
                         cancellationToken);
                     throw refusal;
@@ -3494,7 +3499,7 @@ public sealed partial class PluginRepositoryService(
                     && initiation.SubmittedParametersDiffer)
                 {
                     await auditWriter.WriteAsync(
-                        new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                        new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                             new { repo.Slug, release.Version, manifest.PluginTypeId, reason = UpdateAlreadyInProgressReason }),
                         cancellationToken);
 
@@ -3512,7 +3517,7 @@ public sealed partial class PluginRepositoryService(
                         ? WorkloadUpdateRefusedReason
                         : DeploymentInfeasibleReason;
                     await auditWriter.WriteAsync(
-                        new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                        new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                             new { repo.Slug, release.Version, manifest.PluginTypeId, reason = failedReason }),
                         cancellationToken);
 
@@ -3532,7 +3537,7 @@ public sealed partial class PluginRepositoryService(
                     await AuditWorkloadBindingChangesAsync(actorUserId, updatedInstance.Id, workloadBindingChanges, cancellationToken);
 
                 await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.update.workload_intent_started", "PluginInstance", updatedInstance.Id, new
+                    new AuditEntry(actorUserId, "plugin.update.workload_intent_started", PluginInstanceEntityType, updatedInstance.Id, new
                     {
                         repo.Slug,
                         release.Version,
@@ -3612,8 +3617,7 @@ public sealed partial class PluginRepositoryService(
             }
         }
 
-        var hotLoad = new NativeHotLoadResult(Runtime.ActivationRemedy.None);
-        WasmRegisterOutcome? outcome = null;
+        NativeHotLoadResult hotLoad;
         if (isWasm)
         {
             WasmHotActivation? activation = null;
@@ -3637,7 +3641,6 @@ public sealed partial class PluginRepositoryService(
             hotLoad = JudgeWasmInstall(
                 pluginInstanceManager, targetInstance?.Id, release.Version, activation, hostFailure,
                 stopping: runtimeRecords.IsStopping, logger);
-            outcome = activation?.Registration;
         }
         else
         {
@@ -3656,7 +3659,7 @@ public sealed partial class PluginRepositoryService(
                         manifest.PluginTypeId, nativeRegistration?.DeclineReason ?? "no_outcome");
                     if (nativeRegistration is { UpgradeHostCures: true })
                         await auditWriter.WriteAsync(new AuditEntry(actorUserId, "plugin.load.rejected", "PluginType",
-                            null, new { pluginTypeId = manifest.PluginTypeId, reason = nativeRegistration!.DeclineReason }),
+                            null, new { pluginTypeId = manifest.PluginTypeId, reason = nativeRegistration.DeclineReason }),
                             cancellationToken);
                 }
             }
@@ -3690,7 +3693,7 @@ public sealed partial class PluginRepositoryService(
         await TryIncrementInstallCountAsync(repo.Id, release.Version, cancellationToken);
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.install.succeeded", "PluginRepositoryRelease", release.Id, new
+            new AuditEntry(actorUserId, "plugin.install.succeeded", RepositoryReleaseEntityType, release.Id, new
             {
                 repo.Slug,
                 release.Version,
@@ -3751,7 +3754,7 @@ public sealed partial class PluginRepositoryService(
         IEnumerable<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance> rows,
         Reeve.Workloads.Core.WorkloadParameterSecretCodec codec)
         => WorkloadSecretBindingPolicy.MatchesStored(submitted,
-            rows.Select(row => (IReadOnlyDictionary<string, string?>)row.GetResolvedParameters()), codec);
+            rows.Select(row => row.GetResolvedParameters()), codec);
 
     internal async Task<UpdateStaging> InitiateWorkloadUpdateAsync(
         Guid actorUserId,
@@ -3838,7 +3841,7 @@ public sealed partial class PluginRepositoryService(
                 ? PluginInstallFailedException.HostMembershipUnconfirmedReason
                 : PluginInstallFailedException.HostBuildsMixedReason;
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, manifestPluginTypeId = pluginTypeId, reason }),
                 cancellationToken);
             throw new PluginInstallFailedException(
@@ -3974,7 +3977,7 @@ public sealed partial class PluginRepositoryService(
         ArgumentNullException.ThrowIfNull(request);
 
         var repo = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Id == repositoryId, cancellationToken)
-            ?? throw new PluginInstallFailedException("repository_not_found", $"Plugin repository '{repositoryId}' was not found.");
+            ?? throw new PluginInstallFailedException(RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
 
         if (!string.IsNullOrWhiteSpace(request.PublicKeyMlDsa65))
         {
@@ -3989,7 +3992,7 @@ public sealed partial class PluginRepositoryService(
         var revalidated = await RevalidateInstalledSignaturesAsync(repo, cancellationToken);
 
         await auditWriter.WriteAsync(
-            new AuditEntry(actorUserId, "plugin.repository.signing_key_updated", "PluginRepository", repo.Id, new
+            new AuditEntry(actorUserId, "plugin.repository.signing_key_updated", PluginRepositoryEntityType, repo.Id, new
             {
                 repo.Slug,
                 hasKey = !string.IsNullOrWhiteSpace(repo.PublicKeyMlDsa65),
@@ -4153,7 +4156,7 @@ public sealed partial class PluginRepositoryService(
     private string EntryPathIn(string manifestJson, string targetDir, string nonNativeAssetName) =>
         TryEntryPathIn(manifestJson, targetDir, nonNativeAssetName, out var path)
             ? path
-            : throw new PluginInstallFailedException("invalid_manifest", "The plugin manifest names no usable entry.");
+            : throw new PluginInstallFailedException(InvalidManifestCode, "The plugin manifest names no usable entry.");
 
     internal async Task<int> RevalidateInstalledSignaturesAsync(
         PluginRepository repo,
@@ -4432,7 +4435,7 @@ public sealed partial class PluginRepositoryService(
             if (addedReleases.Count > 0)
             {
                 await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.repository.synced", "PluginRepository", repo.Id, new
+                    new AuditEntry(actorUserId, "plugin.repository.synced", PluginRepositoryEntityType, repo.Id, new
                     {
                         repo.Slug,
                         added = addedReleases,
@@ -4477,7 +4480,7 @@ public sealed partial class PluginRepositoryService(
                 await db.SaveChangesAsync(CancellationToken.None);
 
                 await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.repository.sync_failed", "PluginRepository", repo.Id, new
+                    new AuditEntry(actorUserId, "plugin.repository.sync_failed", PluginRepositoryEntityType, repo.Id, new
                     {
                         repo.Slug,
                         reason,
@@ -4497,7 +4500,7 @@ public sealed partial class PluginRepositoryService(
         PluginRepository repo, PluginRepositoryRelease existing, string manifestJson, string sha256, CancellationToken cancellationToken)
     {
         var digest = sha256.Trim();
-        if (digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) digest = digest["sha256:".Length..];
+        if (digest.StartsWith(Sha256Prefix, StringComparison.OrdinalIgnoreCase)) digest = digest[Sha256Prefix.Length..];
         if (string.Equals(existing.Sha256, digest, StringComparison.OrdinalIgnoreCase)
             && System.Text.Json.Nodes.JsonNode.DeepEquals(
                 System.Text.Json.Nodes.JsonNode.Parse(existing.ManifestJson), System.Text.Json.Nodes.JsonNode.Parse(manifestJson)))
@@ -4763,8 +4766,8 @@ public sealed partial class PluginRepositoryService(
         string reference, string sha256Lower, string? token, string targetDir, string expectedEntryPath,
         IReadOnlyList<string>? buildEntries, CancellationToken cancellationToken)
     {
-        var bareDigest = sha256Lower.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? sha256Lower["sha256:".Length..] : sha256Lower;
-        var layerDigest = "sha256:" + bareDigest;
+        var bareDigest = sha256Lower.StartsWith(Sha256Prefix, StringComparison.OrdinalIgnoreCase) ? sha256Lower[Sha256Prefix.Length..] : sha256Lower;
+        var layerDigest = Sha256Prefix + bareDigest;
 
         byte[] blob;
         try
@@ -4984,7 +4987,7 @@ public sealed partial class PluginRepositoryService(
         async Task<PluginInstallFailedException> RefusalAsync(string reason, string problem, string detail)
         {
             await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, "plugin.install.failed", "PluginRepositoryRelease", release.Id,
+                new AuditEntry(actorUserId, InstallFailedAction, RepositoryReleaseEntityType, release.Id,
                     new { repo.Slug, release.Version, reason, detail }),
                 cancellationToken);
             return new PluginInstallFailedException(reason, problem);
@@ -5421,7 +5424,7 @@ public sealed partial class PluginRepositoryService(
         }
 
         if (repo is null)
-            throw new PluginInstallFailedException("repository_not_found", $"Plugin repository '{repositoryId}' was not found.");
+            throw new PluginInstallFailedException(RepositoryNotFoundCode, $"Plugin repository '{repositoryId}' was not found.");
         var release = await db.PluginRepositoryReleases
             .FirstOrDefaultAsync(r => r.RepositoryId == repositoryId && r.Version == version, cancellationToken)
             ?? throw new PluginInstallFailedException("release_not_found", $"Release '{version}' not found for repository '{repo.Slug}'.");
@@ -5579,7 +5582,7 @@ public sealed partial class PluginRepositoryService(
         var stagedPath = manifest.Builds is null ? Path.Combine(staging.Directory, Path.GetFileName(targetPath)) : staging.Directory;
 
         if (!await TryMaterializeStoredArtifactAsync(
-                content, actualDigest, manifest, staging.Directory, stagedPath, entryAssetName, cancellationToken))
+                content, actualDigest, manifest, staging.Directory, stagedPath, cancellationToken))
             return null;
 
         var candidates = repo is null ? [] : PluginSigningKeyResolver.ResolveForRepository(repo, await trustedKeysSource.ReadAsync(cancellationToken));
@@ -5621,7 +5624,7 @@ public sealed partial class PluginRepositoryService(
 
     private async Task<bool> TryMaterializeStoredArtifactAsync(
         byte[] content, string digest, ManifestDocument manifest, string targetDir, string targetPath,
-        string entryAssetName, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         if (manifest.Builds is null && string.Equals(digest, manifest.Sha256, StringComparison.Ordinal))
         {
@@ -5651,7 +5654,7 @@ public sealed partial class PluginRepositoryService(
         TryDelete(targetPath);
         throw new PluginInstallFailedException(
             recordedStatus == SignatureStatus.VerificationFailed
-                ? "signature_required"
+                ? SignatureRequiredCode
                 : "signature_" + PluginSignatureVerifier.KeyNotConfigured,
             $"The stored WASM artifact was recorded as {recordedStatus} when it was installed, and its repository no longer exists, "
             + "so no signing key can be resolved to verify it now. Plugins:RequireSignatureWasm is enabled.");
@@ -5721,9 +5724,9 @@ public sealed partial class PluginRepositoryService(
         if (sigResult.Status != SignatureStatus.Verified)
         {
             TryDelete(targetPath);
-            var reason = sigResult.Reason ?? "signature_required";
+            var reason = sigResult.Reason ?? SignatureRequiredCode;
             throw new PluginInstallFailedException(
-                PluginSignatureVerifier.JudgesArtifact(sigResult.Reason) ? "signature_required" : $"signature_{sigResult.Reason}",
+                PluginSignatureVerifier.JudgesArtifact(sigResult.Reason) ? SignatureRequiredCode : $"signature_{sigResult.Reason}",
                 $"Re-pulled WASM artifact signature verification failed ({reason}). Plugins:RequireSignatureWasm is enabled.");
         }
     }
@@ -5732,7 +5735,7 @@ public sealed partial class PluginRepositoryService(
     {
         var custom = options.CustomPluginsDirectory;
         var configured = !string.IsNullOrWhiteSpace(custom)
-            ? custom!
+            ? custom
             : (string.IsNullOrWhiteSpace(options.PluginsDirectory) ? "plugins" : options.PluginsDirectory);
 
         return Path.IsPathRooted(configured)
@@ -5749,7 +5752,7 @@ public sealed partial class PluginRepositoryService(
         var bundled = string.IsNullOrWhiteSpace(options.PluginsDirectory) ? "plugins" : options.PluginsDirectory;
         var roots = new List<string> { Resolve(bundled) };
         if (!string.IsNullOrWhiteSpace(options.CustomPluginsDirectory))
-            roots.Add(Resolve(options.CustomPluginsDirectory!));
+            roots.Add(Resolve(options.CustomPluginsDirectory));
         return roots;
     }
 

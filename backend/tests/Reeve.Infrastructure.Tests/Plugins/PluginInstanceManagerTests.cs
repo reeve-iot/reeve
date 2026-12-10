@@ -145,7 +145,7 @@ public sealed class PluginInstanceManagerTests
         InitField(manager, "secretWaits", new SecretReferenceWaitTracker());
         InitField(manager, "recoveryBackoff", new PluginRecoveryBackoff());
         InitField(manager, "faultsStandingDuringAttempt", new ConcurrentDictionary<Guid, StandingFault>());
-        InitField(manager, "standingFaultsGate", new object());
+        InitField(manager, "standingFaultsGate", new Lock());
         InitField(manager, "_timeProvider", TimeProvider.System);
         InitField(manager, "lastStartedAtUtc", new ConcurrentDictionary<Guid, DateTimeOffset>());
         InitField(manager, "restartCounts", new ConcurrentDictionary<Guid, int>());
@@ -192,7 +192,7 @@ public sealed class PluginInstanceManagerTests
         field?.SetValue(target, value);
     }
 
-    private static void InitField(object target, string fieldName, object value)
+    private static void InitField<T>(object target, string fieldName, T value)
     {
         var field = typeof(PluginInstanceManager)
             .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Instance)

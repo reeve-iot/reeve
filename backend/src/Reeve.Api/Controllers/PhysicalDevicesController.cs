@@ -21,13 +21,17 @@ public sealed class PhysicalDevicesController(
     IWorkloadObservationDiagnostics observationDiagnostics,
     IAuthorizationService authorizationService) : ReeveControllerBase
 {
+    private const string InvalidAccessTokenMessage = "Invalid access token";
+    private const string PhysicalDeviceNotFoundMessage = "Physical device not found";
+    private const string AccessDeniedMessage = "Access denied";
+
     [HttpGet]
     [ProducesResponseType<IReadOnlyCollection<PhysicalDeviceSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyCollection<PhysicalDeviceSummaryResponse>>> GetPhysicalDevices(CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         return Ok(await physicalDeviceService.GetPhysicalDevicesAsync(userId, cancellationToken));
@@ -40,7 +44,7 @@ public sealed class PhysicalDevicesController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -50,7 +54,7 @@ public sealed class PhysicalDevicesController(
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
     }
 
@@ -67,7 +71,7 @@ public sealed class PhysicalDevicesController(
         }
         catch (Exception exception) when (exception is DeviceSourceNotFoundException or LogicalDeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
     }
 
@@ -95,7 +99,7 @@ public sealed class PhysicalDevicesController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -113,11 +117,11 @@ public sealed class PhysicalDevicesController(
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
         catch (DeviceAccessDeniedException)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "Access denied"));
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, AccessDeniedMessage));
         }
         catch (DeviceCommandTimeoutException exception)
         {
@@ -138,7 +142,7 @@ public sealed class PhysicalDevicesController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -156,11 +160,11 @@ public sealed class PhysicalDevicesController(
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
         catch (DeviceAccessDeniedException)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "Access denied"));
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, AccessDeniedMessage));
         }
         catch (DeviceCommandTimeoutException exception)
         {
@@ -180,7 +184,7 @@ public sealed class PhysicalDevicesController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -194,11 +198,11 @@ public sealed class PhysicalDevicesController(
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
         catch (DeviceAccessDeniedException)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "Access denied"));
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, AccessDeniedMessage));
         }
         catch (DeviceCommandTimeoutException exception)
         {
@@ -216,7 +220,7 @@ public sealed class PhysicalDevicesController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         if (request.FriendlyName is { Length: > 200 })
@@ -232,15 +236,15 @@ public sealed class PhysicalDevicesController(
         }
         catch (DeviceSourceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "Access denied"));
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, AccessDeniedMessage));
         }
     }
 
@@ -254,7 +258,7 @@ public sealed class PhysicalDevicesController(
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, InvalidAccessTokenMessage));
         }
 
         try
@@ -269,15 +273,15 @@ public sealed class PhysicalDevicesController(
         }
         catch (DeviceSourceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
         catch (DeviceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "Access denied"));
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, AccessDeniedMessage));
         }
     }
 
@@ -295,11 +299,11 @@ public sealed class PhysicalDevicesController(
         }
         catch (DeviceSourceNotFoundException)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Physical device not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, PhysicalDeviceNotFoundMessage));
         }
         catch (LogicalDeviceForbiddenException)
         {
-            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "Access denied"));
+            return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, AccessDeniedMessage));
         }
         catch (LogicalDeviceRemoveRejectedException exception)
         {

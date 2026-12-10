@@ -13,7 +13,7 @@ public sealed partial class PoolFixturePlugin : IPluginDrainable
         Probe("drain-capture");
         switch (Setting("drain", ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("drain capture refused");
             case "wait":
                 WaitForFile(_config["drain-gate"]);
@@ -32,7 +32,7 @@ public sealed partial class PoolFixturePlugin : IPluginDrainable
         Probe($"drain-restore:{state.Length}:{Convert.ToHexString(state)}");
         switch (Setting("drain-restore", ""))
         {
-            case "throw":
+            case ThrowSetting:
                 throw new InvalidOperationException("drain restore refused");
             case "wait":
                 WaitForFile(_config["drain-gate"]);

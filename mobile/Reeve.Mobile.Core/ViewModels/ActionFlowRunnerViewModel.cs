@@ -454,9 +454,9 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
     }
 
     async Task<int?> IClientValueChooser.PickAsync(
-        string heading, string text, IReadOnlyList<ClientValueChoice> choices, CancellationToken ct)
+        string title, string message, IReadOnlyList<ClientValueChoice> choices, CancellationToken ct)
     {
-        Show(ActionFlowPhase.Choosing, heading, text);
+        Show(ActionFlowPhase.Choosing, title, message);
         foreach (var choice in choices)
         {
             Choices.Add(choice);
@@ -468,9 +468,9 @@ public partial class ActionFlowRunnerViewModel : ObservableObject, IClientValueC
     }
 
     async Task<bool> IClientValueChooser.ConfirmAsync(
-        string heading, string text, string accept, string cancel, CancellationToken ct)
+        string title, string message, string accept, string cancel, CancellationToken ct)
     {
-        Show(ActionFlowPhase.Confirming, heading, text);
+        Show(ActionFlowPhase.Confirming, title, message);
         AcceptText = accept;
         CancelText = cancel;
         return await AwaitUserAsync(ct) == 1;

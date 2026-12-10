@@ -27,6 +27,8 @@ public sealed class LocationService(
     WindowClaim changeClaims,
     ReeveReadDbContext? readDbContext = null) : ILocationService
 {
+    private const string PresenceKey = "presence";
+
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly ReeveDbContext readDbContext = readDbContext ?? dbContext;
     private readonly IDeviceRealtimeNotifier realtimeNotifier = realtimeNotifier;
@@ -81,7 +83,7 @@ public sealed class LocationService(
 
         var pendingNotifications = await UpdateReporterPresenceAsync(userId, request, cancellationToken);
 
-        var crossings = await EvaluateGeofencesAsync(userId, request, latestLocation, cancellationToken);
+        var crossings = await EvaluateGeofencesAsync(request, latestLocation, cancellationToken);
 
         try
         {
@@ -212,7 +214,7 @@ public sealed class LocationService(
             presenceValue = distance <= home.RadiusMeters ? "home" : "away";
 
             var previousChange = await dbContext.DeviceStateEvents
-                .Where(e => e.LogicalDeviceId == logicalDevice.Id && e.StateProperty == "presence")
+                .Where(e => e.LogicalDeviceId == logicalDevice.Id && e.StateProperty == PresenceKey)
                 .OrderByDescending(e => e.OccurredAtUtc)
                 .ThenByDescending(e => e.Id)
                 .Select(e => new { e.Id, e.NewValue })
@@ -245,7 +247,7 @@ public sealed class LocationService(
                 Guid.NewGuid(),
                 logicalDevice.Id,
                 now,
-                "presence",
+                PresenceKey,
                 previousPresence,
                 presenceValue,
                 "location.service"));
@@ -266,7 +268,7 @@ public sealed class LocationService(
             var changeKey = $"{logicalDevice.Id:N}|after:{previousChangeId?.ToString("N") ?? "none"}|to:{presenceValue}";
             notifications.Add(async ct =>
             {
-                if (await changeClaims.TryClaimAsync("presence", changeKey, PresenceChangeClaimWindow, "presence", ct))
+                if (await changeClaims.TryClaimAsync(PresenceKey, changeKey, PresenceChangeClaimWindow, PresenceKey, ct))
                 {
                     await deviceStateFeed.PublishAsync(
                         new DeviceStateSnapshot(logicalDevice.Id, sourceId, stateJson!, now, SourceTimestampUtc: now), ct);
@@ -278,7 +280,6 @@ public sealed class LocationService(
     }
 
     private async Task<IReadOnlyCollection<GeofenceCrossing>> EvaluateGeofencesAsync(
-        Guid userId,
         UpdateUserLocationRequest request,
         UserLocationResponse? latestLocation,
         CancellationToken cancellationToken)
@@ -291,7 +292,7 @@ public sealed class LocationService(
         }
 
         if (latestLocation is not null &&
-            (latestLocation.Latitude != request.Latitude!.Value || latestLocation.Longitude != request.Longitude!.Value))
+            (latestLocation.Latitude != request.Latitude.Value || latestLocation.Longitude != request.Longitude.Value))
         {
             foreach (var geofence in await GetCandidateGeofencesAsync(latestLocation.Latitude, latestLocation.Longitude, cancellationToken))
             {
@@ -303,7 +304,7 @@ public sealed class LocationService(
 
         foreach (var geofence in geofencesById.Values)
         {
-            var currentDistance = CalculateDistance(request.Latitude!.Value, request.Longitude!.Value, geofence.Latitude, geofence.Longitude);
+            var currentDistance = CalculateDistance(request.Latitude.Value, request.Longitude.Value, geofence.Latitude, geofence.Longitude);
             var isCurrentlyIn = currentDistance <= geofence.RadiusMeters;
 
             if (latestLocation == null)

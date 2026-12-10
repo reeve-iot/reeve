@@ -64,7 +64,7 @@ public sealed class RedisOidcHandoffStore : IOidcHandoffStore
         HandoffPayload? payload;
         try
         {
-            payload = JsonSerializer.Deserialize<HandoffPayload>((string)raw!, SerializerOptions);
+            payload = JsonSerializer.Deserialize<HandoffPayload>(((string)raw)!, SerializerOptions);
         }
         catch (JsonException)
         {

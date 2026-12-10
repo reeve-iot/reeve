@@ -63,6 +63,11 @@ public sealed class SystemStatusController(
     Reeve.Application.Versioning.IHostRuntimeVersion hostRuntime,
     Reeve.Application.Configuration.Snapshots.IAppliedSnapshotStatusReader? snapshotStatus = null) : ReeveControllerBase
 {
+    private const string ClusterKey = "cluster";
+    private const string CertificatesKey = "certificates";
+    private const string UnavailableValue = "Unavailable";
+    private const string DevicesKey = "devices";
+
     private const string LogsRelayKind = ReplicaLogsRelayHandler.Kind;
     private const int MaxLogLines = 500;
     private static readonly TimeSpan ExpiryWarning = TimeSpan.FromDays(30);
@@ -88,7 +93,7 @@ public sealed class SystemStatusController(
         var alertTally = await ReadAlertTallyAsync(viewer, cancellationToken);
         var attentionByKind = await ReadAttentionByKindAsync(viewer, cancellationToken);
 
-        if (boxIds.Contains("cluster", StringComparer.Ordinal))
+        if (boxIds.Contains(ClusterKey, StringComparer.Ordinal))
         {
             var cluster = await ReadClusterAsync(viewer, cancellationToken, attentionByKind);
             boxes.Add(cluster.Box);
@@ -109,17 +114,17 @@ public sealed class SystemStatusController(
             boxes.Add(await ReadBoxSafelyAsync("security", () => ReadKeyRingAsync(cancellationToken), cancellationToken));
         if (boxIds.Contains("secrets", StringComparer.Ordinal))
             boxes.Add(await ReadBoxSafelyAsync("secrets", () => ReadSecretProvidersAsync(incomplete, cancellationToken), cancellationToken));
-        if (boxIds.Contains("certificates", StringComparer.Ordinal))
+        if (boxIds.Contains(CertificatesKey, StringComparer.Ordinal))
         {
             try { boxes.Add(ReadCertificates(permissions)); }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
                 logger.LogWarning(exception, "System status could not read configured certificates.");
-                boxes.Add(new SystemStatusBox("certificates", "Unavailable", "Configured certificates are unavailable"));
+                boxes.Add(new SystemStatusBox(CertificatesKey, UnavailableValue, "Configured certificates are unavailable"));
             }
         }
         foreach (var id in SystemStatusDecisions.AlertListBoxes.Where(box => boxIds.Contains(box, StringComparer.Ordinal)))
-            boxes.Add(await ReadBoxSafelyAsync(id, () => id == "devices"
+            boxes.Add(await ReadBoxSafelyAsync(id, () => id == DevicesKey
                 ? ReadDevicesBoxAsync(viewer, attentionByKind, cancellationToken)
                 : ReadAlertBoxAsync(id, viewer, attentionByKind, cancellationToken), cancellationToken));
         if (boxIds.Contains("delivery", StringComparer.Ordinal))
@@ -134,10 +139,10 @@ public sealed class SystemStatusController(
             ? await ReadSeverityByKindAsync(viewer, cancellationToken) : new Dictionary<string, AlertKindSeverities>(StringComparer.Ordinal);
         var ownFacts = SystemStatusDecisions.OwnFactSeverities(boxes, ownFactBoxes, attentionByKind, severityByKind);
         var statusLine = SystemStatusDecisions.WithIncomplete(SystemStatusDecisions.StatusLine(alertTally, ownFacts), incompleteReplicas, boxes);
-        var managed = boxIds.Contains("cluster", StringComparer.Ordinal) ? managedFeatures.Keys.ToArray() : [];
+        var managed = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? managedFeatures.Keys.ToArray() : [];
         var configurationError = managed.Length > 0 ? await ReadConfigurationErrorAsync(cancellationToken) : null;
-        var appliedSnapshots = boxIds.Contains("cluster", StringComparer.Ordinal) ? await ReadAppliedSnapshotsAsync(cancellationToken) : null;
-        var afterRestart = boxIds.Contains("cluster", StringComparer.Ordinal) ? ReadCapabilitiesAfterRestart() : null;
+        var appliedSnapshots = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? await ReadAppliedSnapshotsAsync(cancellationToken) : null;
+        var afterRestart = boxIds.Contains(ClusterKey, StringComparer.Ordinal) ? ReadCapabilitiesAfterRestart() : null;
         var showsCapabilities = (managed.Length > 0 && deploymentCapabilities.IsManaged) || afterRestart is not null;
         return Ok(new SystemStatusResponse(
             statusLine, appVersion.InformationalVersion, hostRuntime.SdkVersion.ToString(), incompleteReplicas, boxes)
@@ -253,7 +258,7 @@ public sealed class SystemStatusController(
         var sinkCount = (await AlertDeliverySinks.ExistingAsync(db, settings.SinkInstanceIds, cancellationToken)).Count;
         var lastFailure = await db.AlertDeliveryOutbox.AsNoTracking()
             .Where(row => row.State == "Failed" && row.CompletedAtUtc != null)
-            .MaxAsync(row => (DateTimeOffset?)row.CompletedAtUtc, cancellationToken);
+            .MaxAsync(row => row.CompletedAtUtc, cancellationToken);
         return new SystemStatusBox("delivery", "Ok", SystemStatusDecisions.DeliveryFact(sinkCount, settings.MinSeverity.ToString(), lastFailure));
     }
 
@@ -354,7 +359,7 @@ public sealed class SystemStatusController(
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "System status could not read the cluster status or boot state.");
-            return (new SystemStatusBox("cluster", "Unavailable", "Cluster state is unavailable"), []);
+            return (new SystemStatusBox(ClusterKey, UnavailableValue, "Cluster state is unavailable"), []);
         }
         var reports = roster.Reports;
 
@@ -390,14 +395,14 @@ public sealed class SystemStatusController(
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "System status could not read cluster alerts.");
-            return (new SystemStatusBox("cluster", "Unavailable", "Cluster alerts are unavailable"), missing);
+            return (new SystemStatusBox(ClusterKey, UnavailableValue, "Cluster alerts are unavailable"), missing);
         }
         var hasReplicaProblems = safeModeCount > 0 || failingBoots > 0;
         var fact = hasReplicaProblems ? "Replicas in safe mode or failing boots"
             : recentRefusals > 0 ? "Replicas refused to start by the build window" : $"{healthyCount} of {SystemStatusDecisions.ReplicaCount(expectedCount)} running" + (stoppedCount > 0 ? $" · {stoppedCount} stopped" : "");
         if (conflicts > 0)
             fact = hasReplicaProblems ? $"{fact}, with a replica ID conflict" : "Replica ID conflict";
-        return (new SystemStatusBox("cluster", SystemStatusDecisions.ClusterState(safeModeCount, failingBoots, conflicts, recentRefusals), fact,
+        return (new SystemStatusBox(ClusterKey, SystemStatusDecisions.ClusterState(safeModeCount, failingBoots, conflicts, recentRefusals), fact,
             new SystemClusterDetail(replicas)), missing);
     }
 
@@ -475,7 +480,7 @@ public sealed class SystemStatusController(
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "System status could not read plugin reports.");
-            return new SystemStatusBox("plugins", "Unavailable", "Plugin reports are unavailable");
+            return new SystemStatusBox("plugins", UnavailableValue, "Plugin reports are unavailable");
         }
         foreach (var id in silent) incomplete.Add(id);
         var faults = reports.Values.SelectMany(report => report.FaultedPlugins.Select(plugin => new
@@ -506,7 +511,7 @@ public sealed class SystemStatusController(
             healthUnavailable = true;
         }
         var attentionCount = faults.Length + waiting.Length + unhealthy.Length;
-        var state = healthUnavailable ? "Unavailable" : SystemStatusDecisions.ReportBoxState(true, 0, attentionCount);
+        var state = healthUnavailable ? UnavailableValue : SystemStatusDecisions.ReportBoxState(true, 0, attentionCount);
         var affectedInstances = faults.Select(fault => fault.InstanceId).Concat(waiting.Select(item => item.InstanceId))
             .Concat(unhealthy.Select(item => item.InstanceId)).Distinct().Count();
         var missingReports = silent.Count;
@@ -598,10 +603,10 @@ public sealed class SystemStatusController(
         var fleet = await ReadEnabledPluginHealthAsync(cancellationToken);
         var lost = fleet.Health.Where(pair => pair.Value.SessionLost).Select(pair => pair.Key).ToHashSet();
         var attention = await deviceAttention.ReadAsync(viewer, fleet.Enabled, lost, cancellationToken);
-        var count = attentionByKind is null ? 0 : SystemStatusHostedAlerts.CountOf("devices", attentionByKind);
+        var count = attentionByKind is null ? 0 : SystemStatusHostedAlerts.CountOf(DevicesKey, attentionByKind);
         IReadOnlyList<AlertListItem> items = count == 0 ? Array.Empty<AlertListItem>()
-            : (await alerts.ListAsync(viewer, new AlertListQuery(BoxId: "devices", NeedsAttention: true, Limit: 10), cancellationToken)).Items;
-        return new SystemStatusBox("devices", attention.SourceLost > 0 ? "Attention" : "Ok", SystemStatusDecisions.DevicesFact(attention))
+            : (await alerts.ListAsync(viewer, new AlertListQuery(BoxId: DevicesKey, NeedsAttention: true, Limit: 10), cancellationToken)).Items;
+        return new SystemStatusBox(DevicesKey, attention.SourceLost > 0 ? "Attention" : "Ok", SystemStatusDecisions.DevicesFact(attention))
         {
             Alerts = AlertsOf(items, viewer),
         };
@@ -655,14 +660,14 @@ public sealed class SystemStatusController(
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "System status could not read the {BoxId} box.", id);
-            return new SystemStatusBox(id, "Unavailable", $"{id} status is unavailable");
+            return new SystemStatusBox(id, UnavailableValue, $"{id} status is unavailable");
         }
     }
 
     private SystemStatusBox ReadCertificates(IReadOnlySet<string> permissions)
     {
         if (!SystemStatusDecisions.IncludeHostCa(permissions) && !SystemStatusDecisions.IncludeProviderCa(permissions))
-            return new SystemStatusBox("certificates", "Ok", "Certificate details are not shown to your account");
+            return new SystemStatusBox(CertificatesKey, "Ok", "Certificate details are not shown to your account");
         var now = DateTimeOffset.UtcNow;
         var items = new List<SystemCertificateDto>();
         if (SystemStatusDecisions.IncludeHostCa(permissions))
@@ -676,7 +681,7 @@ public sealed class SystemStatusController(
         var visibleItems = SystemStatusDecisions.IncludeHostCa(permissions)
             ? items.ToArray()
             : items.Where(item => item.Source.StartsWith("SecretProviders__", StringComparison.Ordinal)).ToArray();
-        return new SystemStatusBox("certificates", SystemStatusDecisions.CertificateState(hasExpired, hasExpiring),
+        return new SystemStatusBox(CertificatesKey, SystemStatusDecisions.CertificateState(hasExpired, hasExpiring),
             SystemStatusDecisions.Count(visibleItems.Length, "certificate") + (nextExpiry is null ? "" : $" · next expiry {nextExpiry}"),
             new SystemCertificatesDetail(visibleItems));
     }

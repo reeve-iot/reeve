@@ -46,6 +46,14 @@ public static class PropertyTargetCheck
         return refusals;
     }
 
+    public static IReadOnlyList<(TSite Site, DeviceTargetRefusal Refusal)> Judge<TSite>(
+        IReadOnlyList<PropertyTargetSite<TSite>> sites, WorkflowValidationPhase phase, IReadOnlyDictionary<Guid, DeviceType> types) =>
+    [
+        .. sites.SelectMany(site => Judge(site.Target, site.Argument, phase,
+                types.TryGetValue(site.Target.DeviceId, out var type) ? type : null, site.Channel)
+            .Select(refusal => (site.Site, refusal))),
+    ];
+
     public static async Task<IReadOnlyList<(TSite Site, DeviceTargetRefusal Refusal)>> JudgeAsync<TSite>(
         IReadOnlyList<PropertyTargetSite<TSite>> sites, WorkflowValidationPhase phase, IPropertyTargetDeviceTypes devices,
         CancellationToken cancellationToken)
@@ -57,14 +65,6 @@ public static class PropertyTargetCheck
         var types = await devices.ReadLiveAsync(ids, cancellationToken).ConfigureAwait(false);
         return Judge(sites, phase, types);
     }
-
-    public static IReadOnlyList<(TSite Site, DeviceTargetRefusal Refusal)> Judge<TSite>(
-        IReadOnlyList<PropertyTargetSite<TSite>> sites, WorkflowValidationPhase phase, IReadOnlyDictionary<Guid, DeviceType> types) =>
-    [
-        .. sites.SelectMany(site => Judge(site.Target, site.Argument, phase,
-                types.TryGetValue(site.Target.DeviceId, out var type) ? type : null, site.Channel)
-            .Select(refusal => (site.Site, refusal))),
-    ];
 
     public static DeviceTargetRefusal Malformed(string reason) => new(WorkflowDeviceTargetCodes.PropertyTargetMalformed, reason);
 

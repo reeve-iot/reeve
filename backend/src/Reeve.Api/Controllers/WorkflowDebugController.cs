@@ -24,6 +24,8 @@ public sealed class WorkflowDebugController(
     IWorkflowDebugSessionService debugSessionService,
     IWorkflowDebugStarts debugStarts) : ReeveControllerBase
 {
+    private const string DebugSessionNotFoundMessage = "Debug session not found";
+
     private readonly IWorkflowDebugSessionService _debugSessionService = debugSessionService;
 
     /// <summary>Create an Idle debug session for the given workflow. Returns the session with Status = Idle.</summary>
@@ -70,7 +72,7 @@ public sealed class WorkflowDebugController(
 
         var session = await _debugSessionService.GetAsync(sessionId, cancellationToken);
         if (session is null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Debug session not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage));
 
         if (session.OwnerUserId != userId)
             return Forbid();
@@ -114,7 +116,7 @@ public sealed class WorkflowDebugController(
 
         var session = await _debugSessionService.GetAsync(sessionId, cancellationToken);
         if (session is null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Debug session not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage));
 
         var isOwner = session.OwnerUserId == userId;
         var hasHomeManage = User.HasClaim(
@@ -141,7 +143,7 @@ public sealed class WorkflowDebugController(
 
         var session = await _debugSessionService.GetAsync(sessionId, cancellationToken);
         if (session is null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Debug session not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage));
 
         var isOwner = session.OwnerUserId == userId;
         var hasHomeManage = User.HasClaim(
@@ -171,7 +173,7 @@ public sealed class WorkflowDebugController(
 
         var session = await _debugSessionService.GetAsync(sessionId, cancellationToken);
         if (session is null)
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "Debug session not found"));
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage));
 
         var isOwner = session.OwnerUserId == userId;
         var hasHomeManage = User.HasClaim(
@@ -185,7 +187,7 @@ public sealed class WorkflowDebugController(
         return deleted.Outcome switch
         {
             WorkflowDebugCommandOutcome.Applied => NoContent(),
-            WorkflowDebugCommandOutcome.NotFound => NotFound(CreateProblem(StatusCodes.Status404NotFound, "Debug session not found")),
+            WorkflowDebugCommandOutcome.NotFound => NotFound(CreateProblem(StatusCodes.Status404NotFound, DebugSessionNotFoundMessage)),
             WorkflowDebugCommandOutcome.Unconfirmed => StatusCode(StatusCodes.Status504GatewayTimeout,
                 CreateProblem(StatusCodes.Status504GatewayTimeout, "The replica holding the run did not confirm the kill; read the session.")),
             _ => Conflict(CreateProblem(StatusCodes.Status409Conflict,

@@ -4,6 +4,8 @@ namespace Reeve.Infrastructure.Persistence.SeedData.DemoContent;
 
 internal static class DemoWorkflowBuilders
 {
+    private const string ResultPort = "Result";
+
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     internal const string WorkflowInputId = "__workflow_input__";
@@ -189,13 +191,13 @@ internal static class DemoWorkflowBuilders
 
         var outputPort = new
         {
-            name = "Result",
-            displayName = "Result",
+            name = ResultPort,
+            displayName = ResultPort,
             type = "String",
             sources = new Dictionary<string, string>
             {
-                ["Then"] = "Result",
-                ["Else"] = "Result",
+                ["Then"] = ResultPort,
+                ["Else"] = ResultPort,
             }
         };
 
@@ -203,14 +205,14 @@ internal static class DemoWorkflowBuilders
         var thenNodes = new List<object> { SubCanvasInputNode(), thenBranchOutput };
         var thenEdges = new List<object>
         {
-            Edge(B, "t_out", ("Result", Literal("positive"))),
+            Edge(B, "t_out", (ResultPort, Literal("positive"))),
         };
 
         var elseBranchOutput = BranchOutputNode("e_out", 720);
         var elseNodes = new List<object> { SubCanvasInputNode(), elseBranchOutput };
         var elseEdges = new List<object>
         {
-            Edge(B, "e_out", ("Result", Literal("not-positive"))),
+            Edge(B, "e_out", (ResultPort, Literal("not-positive"))),
         };
 
         var ifn = IfElseNode(
@@ -229,7 +231,7 @@ internal static class DemoWorkflowBuilders
             new[]
             {
                 Edge(B, "ifn"),
-                Edge("ifn", "wo", ("Result", FromOutput("Result"))),
+                Edge("ifn", "wo", (ResultPort, FromOutput(ResultPort))),
             });
     }
 

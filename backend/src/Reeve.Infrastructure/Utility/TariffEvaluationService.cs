@@ -560,7 +560,7 @@ internal sealed class TariffEvaluationService(
         while (current < to)
         {
             var local = HomeZoneCalendar.WallClock(current, homeZone);
-            var monthStart = new DateTime(local.Year, local.Month, 1);
+            var monthStart = new DateTime(local.Year, local.Month, 1, 0, 0, 0, DateTimeKind.Unspecified);
             var nextMonth = HomeZoneCalendar.AtWallClock(monthStart.AddMonths(1), homeZone);
             var endOfThisMonthRange = nextMonth < to ? nextMonth : to;
 

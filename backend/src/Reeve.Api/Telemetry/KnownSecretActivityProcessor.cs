@@ -34,21 +34,22 @@ public sealed class KnownSecretActivityProcessor(IKnownSecretRegistry knownSecre
         && tags is not ICollection<KeyValuePair<string, object?>> { IsReadOnly: false }
         && tags.Any(tag => ContainsMatch(tag.Value));
 
-    private bool MaskTags(IEnumerable<KeyValuePair<string, object?>>? tags)
+    private void MaskTags(IEnumerable<KeyValuePair<string, object?>>? tags)
     {
         if (tags is null)
-            return false;
-        var changed = false;
+            return;
         var values = tags.ToArray();
         if (tags is ActivityTagsCollection mutableTags)
         {
             foreach (var tag in values)
-            if (ContainsMatch(tag.Value))
             {
-                mutableTags[tag.Key] = MaskValue(tag.Value);
-                changed = true;
+                if (ContainsMatch(tag.Value))
+                {
+                    mutableTags[tag.Key] = MaskValue(tag.Value);
+                }
             }
-            return changed;
+
+            return;
         }
         if (tags is ICollection<KeyValuePair<string, object?>> collection && !collection.IsReadOnly)
         {
@@ -61,11 +62,9 @@ public sealed class KnownSecretActivityProcessor(IKnownSecretRegistry knownSecre
                     {
                         collection.Remove(tag);
                         collection.Add(new KeyValuePair<string, object?>(tag.Key, masked));
-                        changed = true;
                     }
                 }
         }
-        return changed || values.Any(tag => ContainsMatch(tag.Value));
     }
 
     private bool ContainsMatch(object? value)

@@ -16,6 +16,10 @@ namespace Reeve.Api.Controllers;
 [NoResponseCompression]
 public sealed class StepUpController(IStepUpService stepUpService, ISystemClock systemClock) : ReeveControllerBase
 {
+    private const string UnauthenticatedValue = "Unauthenticated";
+    private const string ChallengeTokenRequiredKey = "challenge_token_required";
+    private const string ExpiredChallengeKey = "expired_challenge";
+
     private readonly IStepUpService stepUpService = stepUpService;
 
     private readonly ISystemClock systemClock = systemClock;
@@ -45,7 +49,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (!TryMapPurpose(request.Purpose, out var purpose))
@@ -80,12 +84,12 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.ChallengeToken))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "challenge_token_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ChallengeTokenRequiredKey));
         }
 
         if (string.IsNullOrWhiteSpace(request.Totp) && string.IsNullOrWhiteSpace(request.BackupCode))
@@ -97,11 +101,11 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
             ? await stepUpService.VerifyBackupCodeAsync(
                 userId, request.ChallengeToken, request.BindingVerifier, request.BackupCode!, cancellationToken)
             : await stepUpService.VerifyTotpAsync(
-                userId, request.ChallengeToken, request.BindingVerifier, request.Totp!, cancellationToken);
+                userId, request.ChallengeToken, request.BindingVerifier, request.Totp, cancellationToken);
 
         if (stepUpToken is null)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         return Ok(new StepUpVerifyResponse(stepUpToken, systemClock.UtcNow.Add(StepUpTokenLifetime.Value)));
@@ -122,12 +126,12 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.ChallengeToken))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "challenge_token_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ChallengeTokenRequiredKey));
         }
 
         if (string.IsNullOrWhiteSpace(request.Password))
@@ -136,11 +140,11 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
         }
 
         var stepUpToken = await stepUpService.VerifyPasswordAsync(
-            userId, request.ChallengeToken, request.BindingVerifier, request.Password!, cancellationToken);
+            userId, request.ChallengeToken, request.BindingVerifier, request.Password, cancellationToken);
 
         if (stepUpToken is null)
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
         }
 
         return Ok(new StepUpVerifyResponse(stepUpToken, systemClock.UtcNow.Add(StepUpTokenLifetime.Value)));
@@ -162,12 +166,12 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.ChallengeToken))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "challenge_token_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ChallengeTokenRequiredKey));
         }
 
         if (string.IsNullOrWhiteSpace(request.BindingVerifier))
@@ -181,7 +185,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
                 userId, request.ChallengeToken, request.BindingVerifier, cancellationToken);
 
             return optionsJson is null
-                ? Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"))
+                ? Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey))
                 : Ok(new WebAuthnBeginAssertionResponse(request.ChallengeToken, optionsJson));
         }
         catch (WebAuthnNotConfiguredException)
@@ -214,12 +218,12 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
     {
         if (!TryGetCurrentUserId(out var userId))
         {
-            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Unauthenticated"));
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, UnauthenticatedValue));
         }
 
         if (string.IsNullOrWhiteSpace(request.ChallengeToken))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "challenge_token_required"));
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ChallengeTokenRequiredKey));
         }
 
         if (string.IsNullOrWhiteSpace(request.AssertionResponseJson))
@@ -239,7 +243,7 @@ public sealed class StepUpController(IStepUpService stepUpService, ISystemClock 
 
             if (stepUpToken is null)
             {
-                return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "expired_challenge"));
+                return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, ExpiredChallengeKey));
             }
 
             return Ok(new StepUpVerifyResponse(stepUpToken, systemClock.UtcNow.Add(StepUpTokenLifetime.Value)));

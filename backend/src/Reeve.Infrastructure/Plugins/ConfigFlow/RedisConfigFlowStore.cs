@@ -241,7 +241,7 @@ public sealed class RedisConfigFlowStore(
         var heldIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in held)
         {
-            if (!entry.Element.IsNull) heldIds.Add((string)entry.Element!);
+            if (!entry.Element.IsNull) heldIds.Add(((string)entry.Element)!);
         }
 
         var changed = 0;
@@ -269,7 +269,7 @@ public sealed class RedisConfigFlowStore(
 
         var staleBefore = now - (long)StaleSlotAge.TotalMilliseconds;
         var candidates = held
-            .Where(e => !e.Element.IsNull && e.Score <= staleBefore && !activeFlowIds.Contains((string)e.Element!))
+            .Where(e => !e.Element.IsNull && e.Score <= staleBefore && !activeFlowIds.Contains(((string)e.Element)!))
             .Select(e => e.Element)
             .ToArray();
         if (candidates.Length == 0)
@@ -278,7 +278,7 @@ public sealed class RedisConfigFlowStore(
         }
 
         var pipeline = db.CreateBatch();
-        var existTasks = candidates.Select(c => pipeline.KeyExistsAsync((RedisKey)FlowKey((string)c!))).ToArray();
+        var existTasks = candidates.Select(c => pipeline.KeyExistsAsync((RedisKey)FlowKey(((string)c)!))).ToArray();
         pipeline.Execute();
         var existResults = await Task.WhenAll(existTasks);
 

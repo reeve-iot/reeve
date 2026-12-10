@@ -4,7 +4,7 @@ namespace Reeve.Infrastructure.Plugins.Runtime;
 
 public sealed class OccurrenceLog(string replicaId, Guid incarnation, ISystemClock clock)
 {
-    private readonly object _gate = new();
+    private readonly System.Threading.Lock _gate = new();
     private readonly Dictionary<OccurrenceKey, FaultOccurrences> _byKey = new();
     private long _sequence;
     private bool _frozen;

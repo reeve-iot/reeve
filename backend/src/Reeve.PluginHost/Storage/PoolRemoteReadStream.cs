@@ -50,6 +50,12 @@ internal sealed class PoolRemoteReadStream : Stream
         return Take(buffer.Span);
     }
 
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        ValidateBufferArguments(buffer, offset, count);
+        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+    }
+
     public override int Read(Span<byte> buffer)
     {
         ThrowIfDisposed();
@@ -65,12 +71,6 @@ internal sealed class PoolRemoteReadStream : Stream
     {
         ValidateBufferArguments(buffer, offset, count);
         return Read(buffer.AsSpan(offset, count));
-    }
-
-    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-    {
-        ValidateBufferArguments(buffer, offset, count);
-        return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 
     public override void Flush()

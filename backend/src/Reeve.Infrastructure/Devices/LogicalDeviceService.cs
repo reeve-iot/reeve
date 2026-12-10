@@ -28,6 +28,9 @@ namespace Reeve.Infrastructure.Devices;
 
 public sealed partial class LogicalDeviceService : ILogicalDeviceService
 {
+    private const string DevicesAuditEntityType = "devices";
+    private const string LogicalDeviceIdProperty = "LogicalDeviceId";
+
     public LogicalDeviceService(
         ReeveDbContext dbContext,
         IDeviceModelGate modelGate,
@@ -107,7 +110,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             throw new LogicalDeviceNotFoundException(id);
         var rows = await dbContext.DeviceSources
             .AsNoTracking()
-            .Where(s => EF.Property<Guid>(s, "LogicalDeviceId") == id)
+            .Where(s => EF.Property<Guid>(s, LogicalDeviceIdProperty) == id)
             .OrderBy(s => s.Priority)
             .Select(s => new { s.PluginInstanceId, s.ExternalId })
             .ToListAsync(cancellationToken);
@@ -119,7 +122,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var source = await dbContext.DeviceSources
             .AsNoTracking()
             .Where(s => s.Id == sourceId)
-            .Select(s => new { LogicalDeviceId = EF.Property<Guid>(s, "LogicalDeviceId"), s.PluginInstanceId, s.ExternalId })
+            .Select(s => new { LogicalDeviceId = EF.Property<Guid>(s, LogicalDeviceIdProperty), s.PluginInstanceId, s.ExternalId })
             .FirstOrDefaultAsync(cancellationToken);
         if (source is null) throw new DeviceSourceNotFoundException(Guid.Empty, sourceId);
 
@@ -398,7 +401,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
     private Task<List<Guid>> SourceIdsOfAsync(Guid logicalDeviceId, CancellationToken cancellationToken) =>
         dbContext.DeviceSources.AsNoTracking()
-            .Where(source => EF.Property<Guid>(source, "LogicalDeviceId") == logicalDeviceId)
+            .Where(source => EF.Property<Guid>(source, LogicalDeviceIdProperty) == logicalDeviceId)
             .Select(source => source.Id).ToListAsync(cancellationToken);
 
     public async Task<DetachedLogicalDeviceDto> DetachSourceAsync(Guid logicalDeviceId, Guid sourceId, CancellationToken cancellationToken = default)
@@ -550,7 +553,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         aggregate.SetBasicTilePreferences(domainPreferences, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
         dbContext.AuditEntries.Add(new Reeve.Domain.Entities.AuditEntry(
-            Guid.NewGuid(), currentUserAccessor.UserId, "devices.basic_tile_preferences.updated", "devices",
+            Guid.NewGuid(), currentUserAccessor.UserId, "devices.basic_tile_preferences.updated", DevicesAuditEntityType,
             $"Basic tile preferences updated for device '{aggregate.Id}'.",
             System.Text.Json.JsonSerializer.Serialize(domainPreferences), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -569,7 +572,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         aggregate.SetExcludeFromAverageTemperature(exclude, EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc));
         dbContext.AuditEntries.Add(new Reeve.Domain.Entities.AuditEntry(
-            Guid.NewGuid(), currentUserAccessor.UserId, "devices.average_temperature_exclusion.updated", "devices",
+            Guid.NewGuid(), currentUserAccessor.UserId, "devices.average_temperature_exclusion.updated", DevicesAuditEntityType,
             $"Device '{aggregate.Id}' {(exclude ? "excluded from" : "included in")} the average temperature.",
             System.Text.Json.JsonSerializer.Serialize(new { exclude }), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -679,7 +682,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     {
         var logicalDeviceId = await dbContext.DeviceSources
             .Where(s => s.Id == sourceId)
-            .Select(s => EF.Property<Guid>(s, "LogicalDeviceId"))
+            .Select(s => EF.Property<Guid>(s, LogicalDeviceIdProperty))
             .FirstOrDefaultAsync(cancellationToken);
         if (logicalDeviceId == Guid.Empty) throw new DeviceSourceNotFoundException(Guid.Empty, sourceId);
 
@@ -755,7 +758,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     {
         var logicalDeviceId = await dbContext.DeviceSources
             .Where(s => s.Id == sourceId)
-            .Select(s => EF.Property<Guid>(s, "LogicalDeviceId"))
+            .Select(s => EF.Property<Guid>(s, LogicalDeviceIdProperty))
             .FirstOrDefaultAsync(cancellationToken);
         if (logicalDeviceId == Guid.Empty) throw new DeviceSourceNotFoundException(Guid.Empty, sourceId);
 
@@ -770,7 +773,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         var now = EnsureMonotonicTimestamp(clock.UtcNow, aggregate.UpdatedAtUtc);
         aggregate.RenameSource(sourceId, friendlyName, now);
         dbContext.AuditEntries.Add(new Reeve.Domain.Entities.AuditEntry(
-            Guid.NewGuid(), currentUserAccessor.UserId, "devices.source.renamed", "devices",
+            Guid.NewGuid(), currentUserAccessor.UserId, "devices.source.renamed", DevicesAuditEntityType,
             $"Physical device '{sourceId}' renamed.",
             System.Text.Json.JsonSerializer.Serialize(new { sourceId, friendlyName }), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -800,7 +803,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         var logicalDeviceId = await dbContext.DeviceSources
             .Where(s => s.Id == sourceId)
-            .Select(s => EF.Property<Guid>(s, "LogicalDeviceId"))
+            .Select(s => EF.Property<Guid>(s, LogicalDeviceIdProperty))
             .FirstOrDefaultAsync(cancellationToken);
         if (logicalDeviceId == Guid.Empty) throw new DeviceSourceNotFoundException(Guid.Empty, sourceId);
 
@@ -831,7 +834,7 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         }
 
         dbContext.AuditEntries.Add(new Reeve.Domain.Entities.AuditEntry(
-            Guid.NewGuid(), currentUserAccessor.UserId, "devices.source.channels_renamed", "devices",
+            Guid.NewGuid(), currentUserAccessor.UserId, "devices.source.channels_renamed", DevicesAuditEntityType,
             $"Channel names of physical device '{sourceId}' updated.",
             System.Text.Json.JsonSerializer.Serialize(new { sourceId, channelNames }), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -960,6 +963,18 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
         }
     }
 
+    private async Task NotifyChangedAsync(LogicalDeviceDto dto, CancellationToken ct)
+    {
+        try
+        {
+            await notifier.NotifyLogicalDeviceChangedAsync(new LogicalDeviceChangedEvent(dto.Id, dto), ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to send LogicalDeviceChanged notification for {LogicalDeviceId}", dto.Id);
+        }
+    }
+
     private async Task NotifyRemovedAsync(Guid id, CancellationToken ct)
     {
         try
@@ -1062,18 +1077,6 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
 
         if (aggregate == null) throw new LogicalDeviceNotFoundException(id);
         return aggregate.ToDto(clock.UtcNow, freshness);
-    }
-
-    private async Task NotifyChangedAsync(LogicalDeviceDto dto, CancellationToken ct)
-    {
-        try
-        {
-            await notifier.NotifyLogicalDeviceChangedAsync(new LogicalDeviceChangedEvent(dto.Id, dto), ct);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to send LogicalDeviceChanged notification for {LogicalDeviceId}", dto.Id);
-        }
     }
 
     private static DateTimeOffset EnsureMonotonicTimestamp(DateTimeOffset candidate, params DateTimeOffset[] lowerBounds)

@@ -10,6 +10,8 @@ namespace Reeve.Infrastructure.Devices.ModelFindings;
 
 public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDeviceModelFindingStore>? logger = null) : IDeviceModelFindingStore
 {
+    private const string WorkflowObjectType = "workflow";
+
     private const int AlertFindingSample = 50;
     private const int MaximumLabelLength = 256;
 
@@ -122,7 +124,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         if (device is null)
         {
             await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(db,
-                active.Where(finding => finding.ObjectType == "workflow").Select(finding => finding.ObjectId), cancellationToken);
+                active.Where(finding => finding.ObjectType == WorkflowObjectType).Select(finding => finding.ObjectId), cancellationToken);
             foreach (var finding in active) finding.Clear(now);
             await db.SaveChangesAsync(cancellationToken);
             var removed = await SynchronizeAutomationsWithOpenErrorsAsync(active.Select(finding => (finding.ObjectType, finding.ObjectId)).Distinct().ToArray(), now,
@@ -156,8 +158,8 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
             device.FriendlyName, ChannelRenumberMapReader.ReadLabels(deltas), openLabels, operatorLabels), cancellationToken);
         var desired = evaluation.Findings;
         await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(db,
-            active.Where(finding => finding.ObjectType == "workflow").Select(finding => finding.ObjectId)
-                .Concat(desired.Where(item => item.Reference.ObjectType == "workflow")
+            active.Where(finding => finding.ObjectType == WorkflowObjectType).Select(finding => finding.ObjectId)
+                .Concat(desired.Where(item => item.Reference.ObjectType == WorkflowObjectType)
                     .Select(item => item.Reference.ObjectId)), cancellationToken);
         var affected = active.Select(finding => (finding.ObjectType, finding.ObjectId))
             .Concat(desired.Select(item => (item.Reference.ObjectType, item.Reference.ObjectId))).Distinct().ToArray();
@@ -224,7 +226,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         WorkflowClosureLookup closures, CancellationToken cancellationToken)
     {
         var automationIds = affected.Where(item => item.ObjectType == "automation").Select(item => item.ObjectId).ToArray();
-        var workflowIds = affected.Where(item => item.ObjectType == "workflow").Select(item => item.ObjectId).ToArray();
+        var workflowIds = affected.Where(item => item.ObjectType == WorkflowObjectType).Select(item => item.ObjectId).ToArray();
         var viaWorkflows = await AutomationModelBlock.AutomationIdsOfWorkflowsAsync(db, workflowIds, closures, cancellationToken);
         var direct = await db.Automations.AsNoTracking().Where(automation => automationIds.Contains(automation.Id))
             .Select(automation => automation.Id).ToListAsync(cancellationToken);

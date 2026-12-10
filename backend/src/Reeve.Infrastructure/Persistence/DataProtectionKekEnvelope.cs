@@ -8,6 +8,8 @@ public sealed record DataProtectionKek(string Version, byte[] Key);
 
 public static class DataProtectionKekEnvelope
 {
+    private const string VersionAttribute = "version";
+
     private static readonly XName EnvelopeName = XName.Get("encryptedDescriptor", "urn:reeve:dataprotection:kek:v1");
     private static byte[] AssociatedData(string keyId, string version) => Encoding.UTF8.GetBytes($"v1|{keyId}|{version}");
 
@@ -16,7 +18,7 @@ public static class DataProtectionKekEnvelope
         Validate(kek);
         if (IsWrapped(descriptor))
         {
-            var existingVersion = (string?)FindEnvelope(descriptor)?.Attribute("version");
+            var existingVersion = (string?)FindEnvelope(descriptor)?.Attribute(VersionAttribute);
             if (existingVersion == kek.Version) return new XElement(descriptor);
             throw new InvalidOperationException("Descriptor is wrapped with another KEK; unwrap it before wrapping.");
         }
@@ -28,7 +30,7 @@ public static class DataProtectionKekEnvelope
         using (var aes = new AesGcm(kek.Key, tag.Length)) aes.Encrypt(nonce, clear, cipher, tag, AssociatedData(keyId, kek.Version));
         CryptographicOperations.ZeroMemory(clear);
         var payload = new XElement(EnvelopeName,
-            new XAttribute("version", kek.Version),
+            new XAttribute(VersionAttribute, kek.Version),
             new XAttribute("keyId", keyId),
             new XAttribute("nonce", Convert.ToBase64String(nonce)),
             new XAttribute("tag", Convert.ToBase64String(tag)),
@@ -40,7 +42,7 @@ public static class DataProtectionKekEnvelope
     {
         if (!IsWrapped(envelope)) throw new InvalidOperationException("Data-protection descriptor is not KEK-wrapped.");
         var payload = FindEnvelope(envelope)!;
-        var version = (string?)payload.Attribute("version") ?? throw new InvalidOperationException("Wrapped descriptor has no KEK version.");
+        var version = (string?)payload.Attribute(VersionAttribute) ?? throw new InvalidOperationException("Wrapped descriptor has no KEK version.");
         var recordedKeyId = (string?)payload.Attribute("keyId") ?? keyId ?? string.Empty;
         if (keyId is not null && recordedKeyId != keyId) throw new InvalidOperationException("The wrapped data-protection key id does not match its row.");
         var kek = keyForVersion(version) ?? throw Unavailable(version);
@@ -65,7 +67,7 @@ public static class DataProtectionKekEnvelope
     {
         if (!IsWrapped(envelope)) return Wrap(envelope, current, keyId);
         var payload = FindEnvelope(envelope)!;
-        var version = (string?)payload.Attribute("version");
+        var version = (string?)payload.Attribute(VersionAttribute);
         var recordedKeyId = (string?)payload.Attribute("keyId") ?? string.Empty;
         if (recordedKeyId.Length > 0 && recordedKeyId != keyId)
             throw new InvalidOperationException("The wrapped data-protection key id does not match its row.");
@@ -88,7 +90,7 @@ public static class DataProtectionKekEnvelope
     public static bool IsWrapped(XElement element) => FindEnvelope(element) is not null;
 
     public static string ReadVersion(XElement element) =>
-        (string?)FindEnvelope(element)?.Attribute("version")
+        (string?)FindEnvelope(element)?.Attribute(VersionAttribute)
         ?? throw new InvalidOperationException("Wrapped descriptor has no KEK version.");
 
     public static string DescribeVersion(string version) => version.StartsWith("file:", StringComparison.Ordinal)
@@ -100,7 +102,7 @@ public static class DataProtectionKekEnvelope
 
     public static bool TryReadVersion(XElement element, out string? version)
     {
-        version = (string?)FindEnvelope(element)?.Attribute("version");
+        version = (string?)FindEnvelope(element)?.Attribute(VersionAttribute);
         return version is not null;
     }
 

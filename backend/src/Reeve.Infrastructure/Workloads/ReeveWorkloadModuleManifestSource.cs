@@ -21,14 +21,14 @@ public sealed class ReeveWorkloadModuleManifestSource(
     private readonly IReadOnlyList<string> pluginRoots = PluginRepositoryService.ResolveLoadRoots(pluginsOptions.Value);
 
     public Task<AvailableGroupManifestRead> GetAvailableAsync(
-        string moduleId, CancellationToken cancellationToken = default)
+        string groupId, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(moduleId))
+        if (string.IsNullOrWhiteSpace(groupId))
         {
             return Task.FromResult(AvailableGroupManifestRead.Nothing);
         }
 
-        var onDisk = ScanFor(moduleId);
+        var onDisk = ScanFor(groupId);
         var candidates = onDisk
             .Where(manifest => manifest.Deployment is not null)
             .OrderByDescending(manifest => manifest.Version, Comparer<string?>.Create(InstalledPluginFiles.CompareInstalledVersions))
@@ -43,16 +43,16 @@ public sealed class ReeveWorkloadModuleManifestSource(
     }
 
     public async Task<GroupManifestRead> GetAtVersionAsync(
-        string sourceKey, string moduleId, string version, CancellationToken cancellationToken = default)
+        string sourceKey, string groupId, string version, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(moduleId) || string.IsNullOrWhiteSpace(version))
+        if (string.IsNullOrWhiteSpace(groupId) || string.IsNullOrWhiteSpace(version))
         {
             return GroupManifestRead.Absent;
         }
 
         var repositoryId = Guid.TryParse(sourceKey, out var parsed) ? parsed : Guid.Empty;
 
-        var fromDisk = OnDisk(moduleId, version, repositoryId);
+        var fromDisk = OnDisk(groupId, version, repositoryId);
         if (fromDisk.Manifest is not null)
         {
             parseMemo.ForgetRelease(repositoryId, version);

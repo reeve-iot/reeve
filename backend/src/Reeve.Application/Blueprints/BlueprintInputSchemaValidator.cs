@@ -421,11 +421,8 @@ public static partial class BlueprintInputSchemaValidator
             }
             case BooleanSelector:
             {
-                if (value is JsonElement je)
-                {
-                    if (je.ValueKind != JsonValueKind.True && je.ValueKind != JsonValueKind.False)
-                        return "boolean.invalid";
-                }
+                if (value is JsonElement je && je.ValueKind != JsonValueKind.True && je.ValueKind != JsonValueKind.False)
+                    return "boolean.invalid";
                 break;
             }
             case DeviceSelector:
