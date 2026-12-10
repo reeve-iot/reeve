@@ -62,6 +62,11 @@ function PoolState({ pool }: { pool: PluginPoolResponse }) {
       {!pool.connectsFromOutside && (
         <Typography variant="body2" color="textSecondary">The backend runs this pool.</Typography>
       )}
+      {pool.id === DEFAULT_POOL_ID && pool.connectsFromOutside && (
+        <Typography variant="body2" color="textSecondary">
+          Its token comes from the backend&apos;s configuration (Plugins:Pools:Default:Token).
+        </Typography>
+      )}
       {pool.connected ? (
         <Typography variant="body2" color="textSecondary">
           Connected since <Timestamp value={pool.since} />
@@ -392,7 +397,7 @@ export function PluginPoolsPage() {
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{pool.id}</Typography>
                 <PoolState pool={pool} />
               </Box>
-              {pool.connectsFromOutside && (
+              {pool.id !== DEFAULT_POOL_ID && (
                 <Stack direction="row" spacing={1}>
                   <Button
                     size="small"

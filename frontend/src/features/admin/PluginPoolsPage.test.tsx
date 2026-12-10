@@ -195,6 +195,33 @@ describe('PluginPoolsPage', () => {
       .not.toBeInTheDocument()
   })
 
+  it('words a default pool that connects as every pool that connects and names where its token comes from', async () => {
+    listPools([{ ...defaultPool, connectsFromOutside: true, connected: false, since: null, build: null }, connectedPool])
+
+    await renderApp({ path: PATH })
+
+    const card = await screen.findByTestId('pool-default')
+    expect(within(card).queryByText(/the backend runs this pool/i)).not.toBeInTheDocument()
+    expect(within(card).getByText(/has not connected since the backend started/i)).toBeInTheDocument()
+    expect(within(card).getByText('Not connected')).toBeInTheDocument()
+    expect(within(card).getByText(/token comes from the backend's configuration/i)).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: /delete|new token/i })).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-garage')).queryByText(/token comes from the backend's configuration/i))
+      .not.toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-garage')).getByRole('button', { name: /new token for garage pool/i }))
+      .toBeInTheDocument()
+  })
+
+  it('says nothing about a configured token for a default pool the backend runs', async () => {
+    listPools([defaultPool])
+
+    await renderApp({ path: PATH })
+
+    const card = await screen.findByTestId('pool-default')
+    expect(within(card).getByText(/the backend runs this pool/i)).toBeInTheDocument()
+    expect(within(card).queryByText(/token comes from the backend's configuration/i)).not.toBeInTheDocument()
+  })
+
   it('sends the id and the name and shows the token once with both snippets', async () => {
     let sent: unknown = null
     listPools([defaultPool])

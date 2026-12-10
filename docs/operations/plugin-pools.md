@@ -43,6 +43,13 @@ creating a pool and moving a type need the capability `PluginInstall`; rotating 
 ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). It lists the default pool and
 every extra pool with whether it is connected, since when, and the plugin types it holds with their instances.
 
+The default pool has no row, so its card has no New token and no Delete. With `Plugins:Pools:Default:Launch` at
+`Child` the card says the backend runs the pool. With `None` the card words the pool's connection as it does for every
+pool that connects and says its token comes from the backend's configuration: that token is
+`Plugins:Pools:Default:Token` ([configuration](configuration.md#the-default-pool-process)), and rotating it means
+changing the secret and restarting the backend and the pool. A request to rotate or delete `default`, or to create a
+pool with that id, is refused either way.
+
 1. Choose Add pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
    letter or digit (`default` is reserved) and the name is 1 to 100 characters. The id is what the pool presents when
    it connects.
