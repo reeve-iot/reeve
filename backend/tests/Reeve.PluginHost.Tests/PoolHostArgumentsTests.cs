@@ -36,6 +36,26 @@ public sealed class PoolHostArgumentsTests
     }
 
     [Fact]
+    public void No_arguments_name_the_variables_that_select_the_mode_that_connects_to_a_backend()
+    {
+        var parsed = PoolHostArguments.TryParse([], out var arguments, out var error);
+
+        parsed.Should().BeFalse();
+        arguments.Should().BeNull();
+        error.Should().Contain("REEVE_POOL_ID").And.Contain("REEVE_POOL_URL").And.Contain("REEVE_POOL_TOKEN").And.Contain("connects to a backend");
+        error.Should().NotContain("--pool is required").And.NotContain("is required");
+    }
+
+    [Fact]
+    public void With_an_argument_given_the_option_texts_are_the_same_as_without_the_variables()
+    {
+        var parsed = PoolHostArguments.TryParse(["--replica", Replica], out _, out var error);
+
+        parsed.Should().BeFalse();
+        error.Should().Be("The option --pool is required.");
+    }
+
+    [Fact]
     public void An_option_without_a_value_counts_as_missing()
     {
         var parsed = PoolHostArguments.TryParse(["--pool", "default", "--replica", Replica, "--in", "7", "--out"], out _, out var error);

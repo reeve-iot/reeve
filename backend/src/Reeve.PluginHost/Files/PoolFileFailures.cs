@@ -7,11 +7,11 @@ internal static class PoolFileFailures
 {
     private const string RestartAdvice = "Restart the pool to fetch its files again.";
 
-    public static PoolCallException NoDirectory() =>
-        Unavailable("This pool has no directory for plugin files, so it cannot be sent a plugin build by its file list.");
-
     public static PoolCallException FetchFailed(string pluginTypeId, Exception cause) =>
         Unavailable($"The files of the plugin '{pluginTypeId}' could not be fetched from the backend: {Reason(cause)}", cause);
+
+    public static PoolCallException CopyNotWritten(string pluginTypeId, Exception cause) =>
+        Unavailable($"The files of the plugin '{pluginTypeId}' could not be written to this pool's files directory. Check the free space of the directory {PoolConnectSettings.FilesDirectoryVariable} names. A restart of the pool empties that directory.", cause);
 
     public static PoolCallException FetchedFileDiffers(string pluginTypeId, string pathInBuild) =>
         Unavailable($"The file '{pathInBuild}' of the plugin '{pluginTypeId}' does not match its listed size or hash as fetched from the backend.");

@@ -172,6 +172,29 @@ public sealed class ConnectedPoolHostTests
     }
 
     [Fact]
+    public async Task A_dial_whose_upgrade_is_never_answered_fails_at_the_handshake_timeout_and_is_retried()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Start();
+        var silent = await rig.Gateway.NextAsync();
+        await rig.Time.WhenTimerCreated(PoolHandshake.Timeout).WaitAsync(HangGuard);
+        rig.Run!.IsCompleted.Should().BeFalse("the peer holds the dial and the deadline has not passed");
+
+        rig.Time.Advance(PoolHandshake.Timeout);
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("did not answer the upgrade", StringComparison.Ordinal) && entry.Message.Contains("250 ms", StringComparison.Ordinal)).WaitAsync(HangGuard);
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+        silent.Release();
+        rig.Time.Advance(Rig.FirstDelay);
+        var second = await rig.Gateway.NextAsync();
+        var accepted = await rig.AcceptAsync(second, _ => null);
+
+        accepted.Result.Accepted.Should().BeTrue();
+        rig.Logs.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+        await accepted.Stream.DisposeAsync();
+        (await rig.Run.WaitAsync(HangGuard)).Should().Be(PoolHostExitCodes.SessionLost);
+    }
+
+    [Fact]
     public async Task After_an_accepted_session_ended_it_returns_the_session_lost_code_and_does_not_dial_again()
     {
         await using var rig = await Rig.StartAsync();
@@ -582,10 +605,11 @@ public sealed class ConnectedPoolHostTests
 
         private readonly CancellationTokenSource stop = new();
         private readonly PoolConnectSettings settings;
-        private readonly FilesTestDirectory filesRoot = new();
+        private readonly FilesTestDirectory filesRoot;
 
-        private Rig(LoopbackPoolGateway gateway, PoolConnectSettings settings, string token)
+        private Rig(LoopbackPoolGateway gateway, PoolConnectSettings settings, string token, FilesTestDirectory filesRoot)
         {
+            this.filesRoot = filesRoot;
             Gateway = gateway;
             this.settings = settings;
             Token = token;
@@ -608,21 +632,23 @@ public sealed class ConnectedPoolHostTests
                 await gateway.DisposeAsync();
             }
 
+            var filesRoot = new FilesTestDirectory();
             token ??= Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
             var variables = new Dictionary<string, string>
             {
                 [PoolConnectSettings.PoolIdVariable] = "garage",
                 [PoolConnectSettings.UrlVariable] = url,
                 [PoolConnectSettings.TokenVariable] = token,
+                [PoolConnectSettings.FilesDirectoryVariable] = filesRoot.Root,
             };
             PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error).Should().BeTrue(error);
-            return new Rig(gateway, settings!, token);
+            return new Rig(gateway, settings!, token, filesRoot);
         }
 
         public void Start()
         {
             var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
-            var directory = PoolFileDirectory.Resolve("garage", filesRoot.Root);
+            var directory = settings.FilesDirectory;
             directory.Prepare();
             var runner = new PoolHostRunner(Time, Logs, bound, connectsFromOutside: true, filesDirectory: directory);
             Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));

@@ -52,7 +52,13 @@ internal sealed class PoolConnectSettings
         }
 
         var filesBase = lookup(FilesDirectoryVariable);
-        if (filesBase is not null && !Path.IsPathFullyQualified(filesBase))
+        if (filesBase is null)
+        {
+            error = $"{FilesDirectoryVariable} must be set to an absolute path: the directory below which this pool keeps the plugin files it fetches from the backend.";
+            return false;
+        }
+
+        if (!Path.IsPathFullyQualified(filesBase))
         {
             error = $"{FilesDirectoryVariable} must be an absolute path.";
             return false;

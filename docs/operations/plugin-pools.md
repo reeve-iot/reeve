@@ -144,7 +144,9 @@ cluster.
 ## Settings of the pool
 
 The pool host reads them once at start. A setting that is wrong or missing ends the process with exit code 2 and a text
-on its standard error that names the variable and never the token.
+on its standard error that names the variable and never the token. Every line the pool writes to its console starts
+with a UTC time. A dial that the backend does not answer within 10 seconds counts as a failed attempt and is retried
+with the others.
 
 | Variable | Meaning |
 |---|---|
@@ -152,7 +154,7 @@ on its standard error that names the variable and never the token.
 | `REEVE_POOL_URL` | The backend's absolute URL. The scheme is `http`, `https`, `ws` or `wss`; `http` and `https` are dialled as `ws` and `wss`, and the path of the URL is kept below the route `/ws/pools/<id>` |
 | `REEVE_POOL_TOKEN` | The token. Set this or `REEVE_POOL_TOKEN_FILE`, never both |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token, read once, one trailing line break dropped. A missing or empty file is an error: the pool does not wait for a secret that is not mounted yet |
-| `REEVE_POOL_FILES_DIR` | Optional. A base directory: the pool keeps the plugin files it fetched in `reeve-pool-files/<pool id>` below it and empties only that directory at each start. It must be absolute, writable for the image's user and allow mapped executables (not `noexec`). Unset, the base is the process's temporary directory, which in the examples is a `tmpfs` that does not allow them |
+| `REEVE_POOL_FILES_DIR` | Required. A base directory: the pool keeps the plugin files it fetched in `reeve-pool-files/<pool id>` below it and empties only that directory at each start. It must be absolute, writable for the image's user and allow mapped executables (not `noexec`) |
 
 Prefer the token file: a token in an environment variable is visible to `docker inspect` and in the Compose
 configuration. The file keeps it out of both; a plugin in the pool can read either, since it runs in the same process.

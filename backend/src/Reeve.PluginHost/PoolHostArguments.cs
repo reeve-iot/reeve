@@ -18,6 +18,12 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
     public static bool TryParse(IReadOnlyList<string> args, [NotNullWhen(true)] out PoolHostArguments? arguments, [NotNullWhen(false)] out string? error)
     {
         arguments = null;
+        if (args.Count == 0)
+        {
+            error = $"Without arguments, {PoolConnectSettings.PoolIdVariable}, {PoolConnectSettings.UrlVariable} and a token ({PoolConnectSettings.TokenVariable} or {PoolConnectSettings.TokenFileVariable}) select the mode that connects to a backend. Set them to run this process as a pool that connects. The backend starts the other mode with the options {PoolOption}, {ReplicaOption}, {InOption} and {OutOption}.";
+            return false;
+        }
+
         var values = new Dictionary<string, string>();
         var seen = new HashSet<string>();
         string? unknown = null;

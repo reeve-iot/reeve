@@ -3637,6 +3637,9 @@ last state writes after the session's end are lost, as at any lost session.
 Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` runs in its connect mode instead of reading
 two inherited pipes. It inherits no handle, takes the working directory of its image and the environment of its
 container, and reads its settings once at start. The names of the variables live in one class, `PoolConnectSettings`.
+Started with no argument and without `REEVE_POOL_ID`, it says that `REEVE_POOL_ID`, `REEVE_POOL_URL` and a token select
+this mode and exits with 2; the image build's check relies on that code. In this mode every console line starts with a
+UTC time. The lines of the pipe mode carry none: the backend reads them as plain lines and logs each with its own time.
 
 | Variable | Meaning |
 |---|---|
@@ -3644,10 +3647,10 @@ container, and reads its settings once at start. The names of the variables live
 | `REEVE_POOL_URL` | The absolute URL of the backend, with the scheme `ws`, `wss`, `http` or `https`; the last two are dialled as `ws` and `wss`, below the URL's own path |
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
-| `REEVE_POOL_FILES_DIR` | Optional. An absolute path below which the pool keeps the plugin files it fetches (below); the temporary directory when unset |
+| `REEVE_POOL_FILES_DIR` | An absolute path below which the pool keeps the plugin files it fetches (below) |
 
-Exactly one of the two token variables is set, and a token has only visible ASCII characters. A value of
-`REEVE_POOL_FILES_DIR` that is set and not an absolute path is a setting that is wrong. A setting that is wrong
+Exactly one of the two token variables is set, and a token has only visible ASCII characters. A
+`REEVE_POOL_FILES_DIR` that is not set, or is not an absolute path, is a setting that is wrong. A setting that is wrong
 or missing ends the process with exit code 2 and a text on standard error that names the variable and never a value
 of the token; the settings object does not print the token. A missing or empty token file is the same error: the pool
 host does not wait for a secret that is not mounted yet, and the container's restart policy starts it again. The two
@@ -3661,6 +3664,8 @@ over that stream: the frame codec reads across message boundaries and beside a w
 backend wraps its side the same way. Until a session was accepted every failure is retried after a delay from
 `ReconnectBackoff` (full jitter, base 500 ms, cap 30 s): the backend is not listening, an HTTP answer that is not the
 upgrade (401, 404, 409, 429, 503), a refused handshake (`build_mismatch`, `pool_already_connected`) and a failed one.
+The dial has the deadline `PoolHandshake.Timeout` (10 s): a peer that accepts the connection and does not answer the
+upgrade within it is a failed attempt too.
 Each attempt logs one Warning with the reason and the delay, never an Error and never the token, and the pool's log
 is where the status of a failed dial is read. A reason names what failed: the HTTP status of the upgrade, a host name
 of `REEVE_POOL_URL` that could not be resolved, or the refusal of the handshake. The reason of a `build_mismatch`
@@ -3899,7 +3904,7 @@ only; the backend's log names the full path of a file that cannot be read.
 #### The pool's directory for plugin files and its fetch
 
 `PoolFileDirectory` resolves the directory of a pool that connects from outside as `reeve-pool-files/{pool id}` below
-the value of `REEVE_POOL_FILES_DIR`, or below the temporary directory of the process when the variable is unset. Before
+the value of `REEVE_POOL_FILES_DIR`, which a pool that connects must set. Before
 its first dial the pool host deletes that directory with everything in it and creates it, for its owner only where the
 platform has file modes; it touches nothing beside it, so a directory shared with other files loses only that folder.
 It refuses to start, with exit code 2 and a line on standard error that names the directory, when the directory or the

@@ -78,6 +78,24 @@ public sealed class ConnectedPoolProcessTests
     }
 
     [Fact]
+    public async Task It_exits_with_two_and_names_the_variable_when_the_files_directory_is_missing()
+    {
+        var variables = new Dictionary<string, string>
+        {
+            [PoolConnectSettings.PoolIdVariable] = "garage",
+            [PoolConnectSettings.UrlVariable] = "ws://127.0.0.1:9",
+            [PoolConnectSettings.TokenVariable] = token,
+        };
+        await using var process = ConnectedPoolProcess.Start(variables, addFilesDirectory: false);
+
+        var exitCode = await process.ExitCodeAsync();
+
+        exitCode.Should().Be(2);
+        process.ErrorText.Should().Contain(PoolConnectSettings.FilesDirectoryVariable);
+        process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
+    }
+
+    [Fact]
     public async Task A_files_directory_that_is_a_link_ends_the_process_with_exit_code_2_and_a_line_that_names_it()
     {
         var root = Path.Combine(Path.GetTempPath(), "pool-files-link-" + Guid.NewGuid().ToString("N"));

@@ -329,6 +329,7 @@ only some of the refusals, so the pool's log is the place to read the others.
 | HTTP 200 | Nothing | The origin the pool dials has no `/ws/pools/` route and answers the application's page: an old frontend image, or a reverse proxy that sends the path to the frontend | Use a frontend of this release, which proxies `/ws/pools/`, or route the path to the backend |
 | "the backend refused the handshake with `build_mismatch`: this pool is build …, the backend is build …" | Warning "Pool … refused a session: build_mismatch. The pool is build …, this backend is build …." | The pool does not run the backend's build | Run exactly the backend's image and tag, and update the pool when the backend is upgraded |
 | "the backend refused the handshake with `pool_already_connected`" | Warning "Pool … refused a session: pool_already_connected." | Another process holds the pool's session, or the session that ended is still in its grace of 30 seconds | Stop the second container that uses the id and the token, or wait for the grace |
+| "the backend did not answer the upgrade within 10 s" | Nothing | The connection was made and nothing answered the upgrade: a proxy or a firewall in the path holds it | Look at what stands between the pool and the backend; the pool retries |
 | "the handshake failed with …", "the backend refused the handshake with `replica_unexpected`" or `pool_unexpected` | Warning with the code | The handshake did not complete, or the pool or replica id it presented is not the one the backend expects | Retry; if it repeats, check that one container holds the id |
 
 The refusals before the limiter (400, 404, 409, 503) are not logged by the backend, since anyone can reach them, so an
@@ -336,6 +337,10 @@ operator who points a pool at a clustered backend reads the 409 in the pool's lo
 the pool does not dial again: it ends, with exit code 4 for a lost session and 0 when the backend asked, and the
 container's restart policy starts it, so a pool that never comes back has a restart policy that does not restart on
 every exit code ([exit codes](plugin-pools.md#exit-codes)).
+
+A pool that starts with no variable set says on its standard error that `REEVE_POOL_ID`, `REEVE_POOL_URL` and a token
+select the mode that connects to a backend, and ends with exit code 2. One that starts without `REEVE_POOL_FILES_DIR`
+ends with exit code 2 and a text that names it ([the settings of the pool](plugin-pools.md#settings-of-the-pool)).
 
 ### A pool or assignment refusal
 
@@ -400,11 +405,11 @@ again.
 | "The file '…' in this pool's copy of the plugin '…' is not one of the plugin's files; it was written there after the files were fetched. A pool that connects from outside runs a plugin only from the files of its build. If the plugin writes beside its assembly, use a release that does not. A restart of the pool fetches a clean copy." | The copy holds a file the build does not list | No plugin writes files beside its assembly, in any pool. Use a release of the plugin that does not. The pool neither deletes the file nor tolerates it, because an unlisted file beside the assembly could be loaded, and restarting the pool does not cure it: the next start fetches a clean copy and the plugin writes the file again. Report the plugin to its publisher |
 | "The file '…' in this pool's copy of the plugin '…' is missing or no longer matches its listed size and hash. Restart the pool to fetch its files again." | A file of the copy was removed or changed after the fetch | Restart the pool. Two pool processes on one files directory empty each other's copy: give each pool its own |
 | "This pool's copy of the plugin '…' cannot be read in full. Restart the pool to fetch its files again." | The directory is unreadable | Restart the pool; check that the files directory is writable and not shared |
-| "The files of the plugin '…' could not be fetched from the backend: …" | The fetch failed; the reason names the backend's code or "the session ended" | Try again; if it repeats, read the backend's log |
+| "The files of the plugin '…' could not be fetched from the backend: …" | The transfer failed; the reason names the backend's code or "the session ended" | Try again; if it repeats, read the backend's log |
+| "The files of the plugin '…' could not be written to this pool's files directory. Check the free space of the directory `REEVE_POOL_FILES_DIR` names. A restart of the pool empties that directory." | The pool's own file system refused the write: the directory is full or not writable for the pool's user. The pool's Warning carries the exception | Free space for the directory or make it writable, then restart the pool |
 | "The file '…' of the plugin '…' does not match its listed size or hash as fetched from the backend." | The backend served a file that does not match its own list | Try again; if it repeats, reinstall the plugin |
 | "The file list of the plugin '…' is refused: …" | The pool refused the list (empty, a repeated or unsafe path) | Update the plugin; report it to its publisher |
 | "The entry assembly of the plugin '…' is not among the files fetched for it." | The list does not hold the entry | Reinstall the plugin |
-| "This pool has no directory for plugin files, so it cannot be sent a plugin build by its file list." | The pool has no files directory | Set `REEVE_POOL_FILES_DIR` to a writable directory |
 
 The backend's own refusals to offer a build are the texts of the request that moved the type or the start that needed
 it: "The files of the plugin build cannot be listed. The backend's log names the directory.", "The plugin build cannot

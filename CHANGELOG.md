@@ -94,9 +94,10 @@ Upgrading:
   `/ws/pools/` and the chart's Ingress sends `/ws/pools` to the backend; an operator's own reverse proxy has to pass
   WebSocket upgrades on `/ws/pools` ([requirements](docs/operations/requirements.md#network)). The panel's dialog
   gives the overlay's lines and a Compose file for another machine of the site. The pool host reads `REEVE_POOL_ID`,
-  `REEVE_POOL_URL`, `REEVE_POOL_TOKEN` or `REEVE_POOL_TOKEN_FILE` and `REEVE_POOL_FILES_DIR`, and a container's restart
-  policy has to restart it on every exit code (0 after a stop signal or a shutdown the backend asked for, 4 after a
-  lost session).
+  `REEVE_POOL_URL`, `REEVE_POOL_TOKEN` or `REEVE_POOL_TOKEN_FILE` and `REEVE_POOL_FILES_DIR`, which is required: a pool
+  without it ends with exit code 2 and a text that names it. Its log lines start with a UTC time, and a dial the
+  backend leaves unanswered for 10 seconds is retried. A container's restart policy has to restart it on every exit
+  code (0 after a stop signal or a shutdown the backend asked for, 4 after a lost session).
 - **`Managed:Pools`** declares the pools, their tokens and the types each runs, and the panel and the API stop writing
   them (`feature_managed`, 409). It is read once when the backend starts, so a change applies at the next restart and
   raises `configuration.pending`; a pool that is not declared is removed. A clustered host refuses a declaration at
