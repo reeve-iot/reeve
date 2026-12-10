@@ -61,7 +61,7 @@ internal sealed class PluginInstanceReload(
             && PluginCapabilities.Of<IPluginDrainable>(freshEntry.Plugin) is { } drainableFresh)
         {
             await new PluginInstanceDrain(owner, instanceId, pluginTypeId)
-                .RestoreAsync(drainableFresh, drainedState, ok.Version, cancellationToken).ConfigureAwait(false);
+                .RestoreAsync(drainableFresh, drainedState, ok.Version, cancellationToken);
         }
 
         PluginInstanceManager.LogPluginInstanceReloadedSuccessfully(owner.Logger, instanceId);

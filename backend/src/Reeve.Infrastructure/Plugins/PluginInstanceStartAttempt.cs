@@ -449,10 +449,12 @@ internal sealed class PluginInstanceStartAttempt(
     private void Publish()
     {
         var requested = builtInRequested;
+        var manager = owner;
+        var typeId = pluginTypeId;
         var snapshot = PluginGrantSnapshot.Of(hostServices!) is { } grantSnapshot
             ? PluginInstanceManager.WithProvisionalResolver(
                 grantSnapshot, provisional,
-                async ct => await owner.ResolveRequestedAsync(requested, pluginTypeId, logFailure: false, cancellationToken: ct).ConfigureAwait(false))
+                async ct => await manager.ResolveRequestedAsync(requested, typeId, logFailure: false, cancellationToken: ct).ConfigureAwait(false))
             : null;
         var entry = (plugin!, eventSink!, pluginTypeId, assemblyPath, factory!, hostServices!, owner.NextIncarnation());
         if (!owner.TryPublish(instanceId, lane, op, entry, hostServices!.GrantedPermissions, snapshot,
