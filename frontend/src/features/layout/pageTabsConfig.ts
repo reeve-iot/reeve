@@ -24,6 +24,12 @@ export const PLUGIN_TABS: PageTabDescriptor[] = [
     matchPaths: ['/app/admin/plugin-trusted-keys'],
     requiredPermissions: ['integrations.manage'],
   },
+  {
+    label: 'Pools',
+    to: '/app/admin/plugin-pools',
+    matchPaths: ['/app/admin/plugin-pools'],
+    requiredPermissions: ['integrations.manage'],
+  },
 ]
 
 export const MATTER_BRIDGE_TABS: PageTabDescriptor[] = [

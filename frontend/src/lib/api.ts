@@ -86,6 +86,10 @@ import {
   pluginMarketplaceSearchResponseSchema,
   pluginNavEntryResponseSchema,
   pluginPermissionsResponseSchema,
+  type PluginPoolCreateRequest,
+  pluginPoolCreatedResponseSchema,
+  pluginPoolResponseSchema,
+  pluginPoolTokenResponseSchema,
   pluginReloadPreviewResponseSchema,
   pluginReloadResponseSchema,
   pluginReplicaOutcomesResponseSchema,
@@ -3560,6 +3564,37 @@ export const apiClient = {
       apiRequest(
         { method: 'DELETE', url: `/api/plugins/trusted-keys/${id}` },
         trustedSigningKeySchema,
+      ),
+  },
+  pluginPools: {
+    list: (signal?: AbortSignal) =>
+      apiRequest(
+        { method: 'GET', url: '/api/plugins/pools' },
+        z.array(pluginPoolResponseSchema),
+        signal,
+      ),
+    create: (req: PluginPoolCreateRequest) =>
+      apiRequest(
+        { method: 'POST', url: '/api/plugins/pools', data: req },
+        pluginPoolCreatedResponseSchema,
+      ),
+    rotateToken: (poolId: string) =>
+      apiRequest(
+        { method: 'POST', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/token` },
+        pluginPoolTokenResponseSchema,
+      ),
+    remove: (poolId: string) =>
+      apiRequest(
+        { method: 'DELETE', url: `/api/plugins/pools/${encodeURIComponent(poolId)}` },
+        z.undefined(),
+      ),
+    assign: (poolId: string, pluginTypeId: string) =>
+      apiRequest(
+        {
+          method: 'PUT',
+          url: `/api/plugins/pools/${encodeURIComponent(poolId)}/types/${encodeURIComponent(pluginTypeId)}`,
+        },
+        z.undefined(),
       ),
   },
   workloads: {

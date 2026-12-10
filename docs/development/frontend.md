@@ -463,6 +463,7 @@ Backup codes exist in plaintext only in the response that mints them.
 - One shared sheet serves first-passkey enrolment and regeneration.
 - The clipboard API is undefined outside a secure context (plain-http LAN installs are supported), so report a copy failure.
 - A raw API token is cleared on dismiss. S3 secret keys are write-only.
+- A plugin pool's token is shown once in a sheet of the same kind (no close by Escape or backdrop, Done after an acknowledgement). The mutation's function hands the token to the dialog's state and returns only the pool, so neither the query cache nor the mutation cache holds it; the sheet's own copy controls report a failed copy.
 - The low-codes interstitial offers "Later".
 - Setting a first password drops every session including the current one, and unlinking an identity revokes the target's sessions. The UI says so first.
 
