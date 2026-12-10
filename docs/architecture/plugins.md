@@ -2131,7 +2131,9 @@ of the type and every instance capability above run in the pool.
 Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
 (`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows,
 `PooledCameraEndToEndTests` for the camera contracts, `PooledAdapterEndToEndTests` for adapter frames, observation and
-drain):
+drain). The tests of the instance contracts and of the flows run once over the child pool and once over a pool process
+that connects, from one test body; the tests that kill the pool run over the child pool only, because a pool that
+connects is not relaunched by the backend:
 
 | Contract | Target | Test |
 | --- | --- | --- |

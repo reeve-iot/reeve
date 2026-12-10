@@ -26,23 +26,23 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase, IAsyncLifetime
+public abstract class PooledInstanceContractsEndToEndTests(PoolTransport transport) : PooledManagerTestBase, IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string Passcode = "20202021-passcode-marker";
-    private static readonly TimeSpan Guard = PoolHostContainer.Guard;
-    private static readonly WorkloadInstanceRef Workload = new(Guid.Parse("0f3c8a54-7d21-4b6e-9a10-5c2e8d7b4f63"), "wl-1");
+    protected static readonly TimeSpan Guard = PoolHostContainer.Guard;
+    protected static readonly WorkloadInstanceRef Workload = new(Guid.Parse("0f3c8a54-7d21-4b6e-9a10-5c2e8d7b4f63"), "wl-1");
     private static readonly Guid Actor = Guid.Parse("5d0c7a1e-3b24-4f8e-9a61-2c7e8b4d1f03");
-    private static readonly OnboardingResult Result = new(new NetworkLocation("192.0.2.10", 5540), Passcode, new DeviceDescriptor(4660, 22, 257));
+    protected static readonly OnboardingResult Result = new(new NetworkLocation("192.0.2.10", 5540), Passcode, new DeviceDescriptor(4660, 22, 257));
 
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly List<ProbeFile> probes = [];
-    private PoolHostContainer container = null!;
-    private PluginInstanceManager manager = null!;
+    private protected PoolHostContainer container = null!;
+    private protected PluginInstanceManager manager = null!;
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport, PluginsDirectory = _root });
         manager = NewManager(pooledTypes: container.Types);
         HostServicesAre(host.Host);
         InstallPoolFixture();
@@ -244,6 +244,40 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
         refused.Status.Should().Be(413);
     }
 
+    private static int ReadCount(string label) => int.Parse(label["Status ".Length..], System.Globalization.CultureInfo.InvariantCulture);
+
+    private static async Task ExpectLineAsync(ProbeFile probe, string line)
+    {
+        try
+        {
+            await probe.WaitForLineAsync(line);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The probe never showed '{line}'. It shows: {string.Join(" | ", probe.Lines())}");
+        }
+    }
+
+    private protected ProbeFile NewProbe()
+    {
+        var probe = new ProbeFile();
+        probes.Add(probe);
+        return probe;
+    }
+
+    private protected Task<PooledPlugin> StartAsync(params (string Key, string Value)[] config) => StartAsync(NewProbe(), config);
+
+    private protected async Task<PooledPlugin> StartAsync(ProbeFile probe, params (string Key, string Value)[] config)
+    {
+        await container.ReplicaAsync();
+        SetConfig([("probe", probe.Path), .. config]);
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(Guard));
+        return (PooledPlugin)manager.GetPlugin(_instanceId)!;
+    }
+}
+
+public sealed class PooledInstanceContractsEndToEndTestsOverPipes() : PooledInstanceContractsEndToEndTests(PoolTransport.Pipes)
+{
     [Fact]
     public async Task After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch()
     {
@@ -301,37 +335,6 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
         (await again.TryGetCapability<IHttpEndpointPlugin>()!.HandleRequestAsync(new HttpEndpointRequest("GET", "/", null, new Dictionary<string, string>(), null), CancellationToken.None).WaitAsync(Guard)).Status.Should().Be(201);
     }
 
-    private static int ReadCount(string label) => int.Parse(label["Status ".Length..], System.Globalization.CultureInfo.InvariantCulture);
-
-    private static async Task ExpectLineAsync(ProbeFile probe, string line)
-    {
-        try
-        {
-            await probe.WaitForLineAsync(line);
-        }
-        catch (TimeoutException)
-        {
-            throw new TimeoutException($"The probe never showed '{line}'. It shows: {string.Join(" | ", probe.Lines())}");
-        }
-    }
-
-    private ProbeFile NewProbe()
-    {
-        var probe = new ProbeFile();
-        probes.Add(probe);
-        return probe;
-    }
-
-    private Task<PooledPlugin> StartAsync(params (string Key, string Value)[] config) => StartAsync(NewProbe(), config);
-
-    private async Task<PooledPlugin> StartAsync(ProbeFile probe, params (string Key, string Value)[] config)
-    {
-        await container.ReplicaAsync();
-        SetConfig([("probe", probe.Path), .. config]);
-        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(Guard));
-        return (PooledPlugin)manager.GetPlugin(_instanceId)!;
-    }
-
     private async Task KillAndAwaitRelaunchAsync(PoolReplica replica)
     {
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -344,5 +347,20 @@ public sealed class PooledInstanceContractsEndToEndTests : PooledManagerTestBase
         await lost.Task.WaitAsync(Guard);
         var relaunched = await container.ReplicaAsync();
         relaunched.ReplicaId.Should().NotBe(replica.ReplicaId);
+    }
+}
+
+public sealed class PooledInstanceContractsEndToEndTestsOverWebSocket() : PooledInstanceContractsEndToEndTests(PoolTransport.WebSocket)
+{
+    [Fact]
+    public async Task The_instance_contracts_are_served_by_the_connecting_process()
+    {
+        var plugin = await StartAsync();
+
+        var replica = await container.ReplicaAsync().WaitAsync(Guard);
+        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
+        (await plugin.TryGetCapability<IPluginViewProvider>()!.BuildViewAsync("status", CancellationToken.None).WaitAsync(Guard))
+            .Should().Be(new PluginViewContent("Markdown", "status"));
     }
 }
