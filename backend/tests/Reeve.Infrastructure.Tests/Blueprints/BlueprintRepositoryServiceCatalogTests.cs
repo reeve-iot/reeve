@@ -126,7 +126,7 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
 
         var listed = await ListAsync();
 
-        listed.Select(b => b.BlueprintId).Should().BeEquivalentTo(["lights", "heat"]);
+        listed.Select(b => b.BlueprintId).Should().BeEquivalentTo("lights", "heat");
         var lights = listed.Single(b => b.BlueprintId == "lights");
         lights.RepositoryId.Should().Be(verified.Id);
         lights.RepositoryName.Should().Be("verified");
@@ -150,7 +150,7 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
         (await ListAsync(repoId: community.Id)).Select(b => b.BlueprintId).Should().Equal("heat");
         (await ListAsync(trust: "community")).Select(b => b.BlueprintId).Should().Equal("heat");
         (await ListAsync(trust: "no-such-trust")).Should().HaveCount(3);
-        (await ListAsync(tag: "LIGHTING")).Select(b => b.BlueprintId).Should().BeEquivalentTo(["lights", "heat"]);
+        (await ListAsync(tag: "LIGHTING")).Select(b => b.BlueprintId).Should().BeEquivalentTo("lights", "heat");
         (await ListAsync(search: "EVENING")).Select(b => b.BlueprintId).Should().Equal("lights");
         (await ListAsync(search: "the HOUSE")).Select(b => b.BlueprintId).Should().Equal("alarm");
         (await ListAsync(search: "heat", tag: "security")).Should().BeEmpty();

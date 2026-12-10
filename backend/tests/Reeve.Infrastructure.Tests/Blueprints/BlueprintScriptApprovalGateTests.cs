@@ -43,11 +43,13 @@ public sealed class BlueprintScriptApprovalGateTests
         return authorization;
     }
 
-    private static Task<BlueprintRepositoryService.GatedContent> GateAsync(string content, bool approveScripts)
-        => BlueprintRepositoryService.GateContentAsync(
-            MayScript(), Substitute.For<IAuditWriter>(), 1_000_000, Guid.NewGuid(), "nested-bp",
-            BlueprintTrustLevel.Community, isTampered: false, content, approveScripts, "blueprint-install",
-            DeploymentCapabilities.All, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), CancellationToken.None);
+    private static Task<BlueprintGatedContent> GateAsync(string content, bool approveScripts)
+        => new BlueprintScriptGate(
+                MayScript(), Substitute.For<IAuditWriter>(), DeploymentCapabilities.All,
+                new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []))
+            .GateContentAsync(
+                new BlueprintGateRequest(Guid.NewGuid(), "nested-bp", BlueprintTrustLevel.Community, approveScripts, "blueprint-install"),
+                1_000_000, isTampered: false, content, CancellationToken.None);
 
     public static TheoryData<string> NestedScripts() => new()
     {
