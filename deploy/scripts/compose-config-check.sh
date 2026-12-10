@@ -11,6 +11,7 @@ CAMERAS_MEDIA_PLANE_PASSWORD=probe-password
 CAMERAS_MEDIA_PLANE_INGEST_SECRET=probe-ingest-secret
 EOF
 printf 'DOCKER_GID=4242\n' > "$DOCKER_ENV"
+export REEVE_POOL_ID=probe-pool
 
 check() {
   label=$1
@@ -107,6 +108,34 @@ if "build" not in services["backend"] or any(image != built for image in replica
     sys.exit("the replicas do not run the image the base backend builds (%r): %r" % (built, replicas))
 '
 
+printf 'Checking the plugin pool overlay refuses an unset REEVE_POOL_ID\n'
+if env -u REEVE_POOL_ID docker compose --env-file .env.example -f docker-compose.yml \
+  -f docker-compose.plugin-pool.yml config --quiet 2>/dev/null; then
+  echo 'the plugin pool overlay rendered without REEVE_POOL_ID' >&2
+  exit 1
+fi
+
+printf 'Checking the plugin pool overlay runs the backend image on a network of its own, under any project name\n'
+docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
+  -f docker-compose.plugin-pool.yml config --format json \
+  | python3 -c '
+import json, sys
+config = json.load(sys.stdin)
+services = config["services"]
+pool = services["plugin-pool"]
+built = config["name"] + "-backend"
+if "build" not in services["backend"] or pool.get("image") != built:
+    sys.exit("the pool does not run the image the base backend builds (%r): %r" % (built, pool.get("image")))
+if list(pool["networks"]) != ["plugin-pools"]:
+    sys.exit("the pool is on networks other than plugin-pools: %r" % list(pool["networks"]))
+if not config["networks"]["plugin-pools"].get("internal"):
+    sys.exit("the plugin-pools network is not internal")
+if sorted(services["backend"]["networks"]) != ["default", "plugin-pools"]:
+    sys.exit("the backend is not on both default and plugin-pools: %r" % list(services["backend"]["networks"]))
+if any(port.get("target") != 8080 for port in services["backend"].get("ports", [])):
+    sys.exit("the backend publishes a port besides its HTTP port")
+'
+
 check 'Default' \
   -f docker-compose.yml
 check 'Docker workloads' \
@@ -119,6 +148,8 @@ check 'Single provider with Docker workloads' \
   -f docker-compose.docker-workloads.yml
 check 'Matter DAC key overlay' \
   -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml -f docker-compose.matter-dac-key-secrets.yml
+check 'Plugin pool' \
+  -f docker-compose.yml -f docker-compose.plugin-pool.yml
 check 'Multi-replica' \
   -f docker-compose.yml -f docker-compose.multi.yml
 check 'Profiles' \
@@ -166,6 +197,8 @@ check_values 'Docker workloads with profiles' \
   -f docker-compose.matter-bridge-secrets.yml -f docker-compose.media-plane-secrets.yml
 check_values 'Matter DAC key overlay' \
   -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml -f docker-compose.matter-dac-key-secrets.yml
+check_values 'Plugin pool' \
+  -f docker-compose.yml -f docker-compose.plugin-pool.yml
 check_values 'Multi-replica' \
   -f docker-compose.yml -f docker-compose.multi.yml
 check_values 'Profiles' \

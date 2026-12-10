@@ -53,7 +53,7 @@ secret providers and GitOps annotations are all off.
 
 Leave the frontend's API base address empty so the single-page application calls the API on its own origin.
 
-The frontend container's nginx proxies `/api/` and `/hubs/` to `REEVE_BACKEND_UPSTREAM` (`host:port`,
+The frontend container's nginx proxies `/api/`, `/hubs/` and `/ws/pools/` to `REEVE_BACKEND_UPSTREAM` (`host:port`,
 `backend:8080` by default) and re-resolves that name every 5 seconds through the nameservers in the
 container's own `/etc/resolv.conf`, so a backend recreated on another address is reached again without
 restarting the frontend. The name is looked up through DNS only, never `/etc/hosts`: a backend known only

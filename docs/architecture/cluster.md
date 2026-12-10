@@ -606,8 +606,8 @@ handlers do outside configuration must be idempotent. The web application and th
 after `Retry-After` and never retry `write_refused`. The Compose balancer counts only connect errors and timeouts, so it
 does not take a replica out of rotation for a `503`.
 
-**The frontend re-resolves the backend.** The frontend image proxies `/api/` and `/hubs/` to an upstream whose one server,
-`REEVE_BACKEND_UPSTREAM`, is re-resolved through every nameserver in the container's `/etc/resolv.conf` (`valid=5s`). A name
+**The frontend re-resolves the backend.** The frontend image proxies `/api/`, `/hubs/` and `/ws/pools/` to an
+upstream whose one server, `REEVE_BACKEND_UPSTREAM`, is re-resolved through every nameserver in the container's `/etc/resolv.conf` (`valid=5s`). A name
 in `proxy_pass` is otherwise resolved once at start, so a backend recreated on another address would answer 502 until the
 frontend restarts ([constraint](constraints.md#web-and-mobile-client-rules)). Unless the nameserver answers the short name,
 `REEVE_BACKEND_UPSTREAM` must be fully qualified. The chart sets it from `clusterDomain`. An operator's own `default.conf`
