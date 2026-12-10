@@ -183,8 +183,10 @@ that tops out at 30 seconds.
   the two settings the workload gateway uses (`Workloads:Gateway:HandshakeRateLimitPermits`, 20, and
   `HandshakeRateLimitWindowSeconds`, 60; [workloads configuration](workloads-configuration.md#the-workload-gateway)).
   An attempt past the limit is answered 429 before its credential is read and logged as a Warning, and an accepted
-  handshake gives its attempt back. Each container on the Compose network has its own address; pools share one only
-  behind a hop that rewrites it, such as a NAT or the frontend's nginx for pools that dial the published origin.
+  handshake gives its attempt back. Each container on the Compose network has its own address, and so does a pool that
+  dials the published origin through the frontend, whose forwarded address the backend takes. Pools share one only
+  behind a hop that rewrites it and whose forwarded address the backend does not take, such as a NAT or a second
+  reverse proxy in front of the frontend.
 - **One session per pool.** A second process that presents the same pool's token is refused with
   `pool_already_connected` while the first holds its session, and until the grace of a session that ended has passed.
 
@@ -192,7 +194,7 @@ that tops out at 30 seconds.
 
 The Pools tab lists the types of each pool, and each type's row has a Move button. Choose the target pool and confirm:
 the backend assigns the type and every running instance of it reloads in the new pool, which is the same reload an
-operator's Reload runs. Two things follow; the dialog names the second, this page both:
+operator's Reload runs. Two things follow. The dialog states the first; this page states both:
 
 - The reload loads the **installed** version of the type, so a version that was installed and not yet reloaded
   becomes the running one with the move.
