@@ -159,7 +159,7 @@ public sealed class MeterSourceWriteGuardTests
         new("Main", "Electricity", deviceId, "energy", "kWh", "CumulativeCounter", null, null, true, null);
 
     private void HeldBy(string holder) =>
-        slots.ReadHoldersAsync(PluginRepositoryService.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
+        slots.ReadHoldersAsync(PluginInstallLocks.UpdateStartLockKey(PluginTypeId), Arg.Any<CancellationToken>())
             .Returns([new SlotHolder { Id = holder, ReplicaId = "replica-a", Epoch = 1 }]);
 
     private static async Task<(Guid DeviceId, Guid InstanceId)> SeedDeviceAsync(ReeveDbContext db)

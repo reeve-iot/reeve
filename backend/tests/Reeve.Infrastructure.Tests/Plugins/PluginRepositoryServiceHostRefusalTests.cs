@@ -26,7 +26,7 @@ public sealed class PluginRepositoryServiceHostRefusalTests
 
     private static (string Reason, string Detail, bool UpgradeHostCures)? Refusal(string manifest, int runtime)
     {
-        return PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", new HostRuntimeVersion(runtime), unattended: false);
+        return PluginReleaseManifest.HostRefusal(manifest, "p", "1.0.0", new HostRuntimeVersion(runtime), unattended: false);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class PluginRepositoryServiceHostRefusalTests
     }
 
     private static (string Reason, string Detail, bool UpgradeHostCures)? Flat(string floor) =>
-        PluginRepositoryService.HostRefusal(
+        PluginReleaseManifest.HostRefusal(
             $$"""{"pluginTypeId":"p","dllAssetName":"P.dll","minSdkVersion":"{{floor}}"}""", "p", "1.0.0",
             new HostRuntimeVersion(10), unattended: false);
 
@@ -92,9 +92,9 @@ public sealed class PluginRepositoryServiceHostRefusalTests
             $$"""{"pluginTypeId":"p","loader":"wasm","moduleAssetName":"p.wasm","minSdkVersion":"{{FloorTooNew}}"}""";
         var warn = new HostRuntimeVersion(10, WarnOnFloor: true);
 
-        PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", warn, unattended: false)
+        PluginReleaseManifest.HostRefusal(manifest, "p", "1.0.0", warn, unattended: false)
             .Should().BeNull();
-        PluginRepositoryService.HostRefusal(manifest, "p", "1.0.0", warn, unattended: true)!.Value.Reason
+        PluginReleaseManifest.HostRefusal(manifest, "p", "1.0.0", warn, unattended: true)!.Value.Reason
             .Should().Be("sdk_too_old");
     }
 }

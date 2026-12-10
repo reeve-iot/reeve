@@ -247,7 +247,7 @@ public sealed class PluginRepositoryServiceInterceptedFreshGrantVersionTests : I
         thrown.Should().BeOfType<InvalidOperationException>(
                 "the ONLY way to reach a relational-only EF call in this harness is from inside the workload-update " +
                 "intercept branch — every earlier gate (manifest/host/feasibility/consent/network) must have passed")
-            .Which.StackTrace.Should().Contain(nameof(PluginRepositoryService.IncrementInstallCountAsync),
+            .Which.StackTrace.Should().Contain(nameof(PluginReleaseInstaller.IncrementInstallCountAsync),
                 "the failure must originate from the intercept branch's unguarded install-count bump, not some " +
                 "unrelated fault, or this proves nothing about interception");
 

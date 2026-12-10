@@ -18,8 +18,8 @@ public sealed class ParseManifestHostsTests
       {{extra}}
     }
     """;
-    private static PluginRepositoryService.ManifestDocument Parse(string extra = "") =>
-        PluginRepositoryService.ParseManifest(Manifest(extra));
+    private static ManifestDocument Parse(string extra = "") =>
+        PluginReleaseManifest.ParseManifest(Manifest(extra));
 
     [Fact] public void Valid_host_patterns_parse_with_http_outbound()
     {

@@ -57,7 +57,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
     [Fact]
     public void ParseManifest_carries_the_deployment_section_into_ManifestDocument()
     {
-        var doc = PluginRepositoryService.ParseManifest(ManifestWithDeployment);
+        var doc = PluginReleaseManifest.ParseManifest(ManifestWithDeployment);
 
         doc.Deployment.Should().NotBeNull("the deployment key must be read, not silently dropped");
         doc.Deployment!.SchemaVersion.Should().Be(1);
@@ -71,7 +71,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
     [Fact]
     public void ParseManifest_without_deployment_leaves_it_null_and_still_parses()
     {
-        var doc = PluginRepositoryService.ParseManifest(ManifestWithoutDeployment);
+        var doc = PluginReleaseManifest.ParseManifest(ManifestWithoutDeployment);
 
         doc.Deployment.Should().BeNull();
         doc.PluginTypeId.Should().Be("my-plugin");
@@ -92,7 +92,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
         }
         """;
 
-        var act = () => PluginRepositoryService.ParseManifest(bad);
+        var act = () => PluginReleaseManifest.ParseManifest(bad);
 
         act.Should().Throw<PluginInstallFailedException>()
             .Which.Message.Should().Contain("deployment");
@@ -125,7 +125,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
         }
         """;
 
-        var doc = PluginRepositoryService.ParseManifest(json);
+        var doc = PluginReleaseManifest.ParseManifest(json);
 
         doc.Deployment.Should().NotBeNull();
         var wl = doc.Deployment!.Workloads.Should().ContainSingle().Subject;
@@ -135,7 +135,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
     [Fact]
     public void ParseManifest_absent_callsBackendRest_defaults_false()
     {
-        var doc = PluginRepositoryService.ParseManifest(ManifestWithDeployment);
+        var doc = PluginReleaseManifest.ParseManifest(ManifestWithDeployment);
 
         var wl = doc.Deployment!.Workloads.Should().ContainSingle().Subject;
         wl.Privileges!.CallsBackendRest.Should().BeFalse("an absent callsBackendRest defaults false (opt-in privilege)");
@@ -168,7 +168,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
         }
         """;
 
-        var act = () => PluginRepositoryService.ParseManifest(bad);
+        var act = () => PluginReleaseManifest.ParseManifest(bad);
 
         act.Should().Throw<PluginInstallFailedException>()
             .Which.Message.Should().Contain("deployment");
@@ -202,7 +202,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
         }
         """;
 
-        var doc = PluginRepositoryService.ParseManifest(json);
+        var doc = PluginReleaseManifest.ParseManifest(json);
 
         doc.Deployment.Should().NotBeNull();
         var wl = doc.Deployment!.Workloads.Should().ContainSingle().Subject;
@@ -216,7 +216,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
     [Fact]
     public void ParseManifest_absent_hostPaths_defaults_empty()
     {
-        var doc = PluginRepositoryService.ParseManifest(ManifestWithDeployment);
+        var doc = PluginReleaseManifest.ParseManifest(ManifestWithDeployment);
 
         var wl = doc.Deployment!.Workloads.Should().ContainSingle().Subject;
         wl.Privileges!.HostPaths.Should().BeEmpty("an absent hostPaths defaults to empty");
@@ -316,7 +316,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
     public void ParseManifest_refuses_a_password_default_that_names_a_secret(string secretDefault)
     {
         // Reeve.Workloads refuses a password default like this itself, before the host's own check runs.
-        var act = () => PluginRepositoryService.ParseManifest(ManifestWithParameterDefault(secretDefault));
+        var act = () => PluginReleaseManifest.ParseManifest(ManifestWithParameterDefault(secretDefault));
 
         act.Should().Throw<PluginInstallFailedException>()
             .Where(ex => ex.Reason == "invalid_manifest" && ex.Message.Contains("'token'"),
@@ -329,7 +329,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
     public void ParseManifest_refuses_a_parameter_default_that_names_a_secret_whatever_its_type(string secretDefault)
     {
         // The library judges only password parameters; the host refuses a secret default on any type.
-        var act = () => PluginRepositoryService.ParseManifest(ManifestWithParameterDefault(secretDefault, type: "text"));
+        var act = () => PluginReleaseManifest.ParseManifest(ManifestWithParameterDefault(secretDefault, type: "text"));
 
         act.Should().Throw<PluginInstallFailedException>()
             .Where(ex => ex.Reason == "invalid_manifest" && ex.Message.Contains("adapter.token"),
@@ -339,7 +339,7 @@ public sealed class DeploymentManifestPlumbingTests : IDisposable
     [Fact]
     public void ParseManifest_keeps_a_parameter_default_that_is_a_plain_value()
     {
-        var doc = PluginRepositoryService.ParseManifest(ManifestWithParameterDefault("change-me"));
+        var doc = PluginReleaseManifest.ParseManifest(ManifestWithParameterDefault("change-me"));
 
         doc.Deployment!.Workloads.Single().Parameters.Single().Default.Should().Be("change-me");
     }

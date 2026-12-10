@@ -102,7 +102,7 @@ public sealed class PluginInstallIdentityLockTests
         await parked.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
         await using var peer = ClusterLockProvider(DbName);
-        var lockKey = PluginRepositoryService.InstallLockKey(repoId, PluginTypeId);
+        var lockKey = PluginInstallLocks.InstallLockKey(repoId, PluginTypeId);
         try
         {
             (await peer.TryAcquireAsync(lockKey)).Should().BeNull(

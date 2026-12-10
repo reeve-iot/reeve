@@ -69,7 +69,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync();
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.AlreadyInstalled);
+        staging.Answer.Should().Be(UpdateStagingAnswer.AlreadyInstalled);
         await initiator.DidNotReceiveWithAnyArgs().InitiateAsync(default!, default);
     }
 
@@ -101,7 +101,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5541" });
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.Initiated);
+        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
         staging.Initiation!.SubmittedParametersDiffer.Should().BeTrue();
     }
 
@@ -112,7 +112,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5541" });
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.InstalledButParametersNotApplied);
+        staging.Answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
         await initiator.DidNotReceiveWithAnyArgs().InitiateAsync(default!, default);
     }
 
@@ -123,7 +123,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync(adopted: ["data"]);
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.InstalledButParametersNotApplied);
+        staging.Answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync();
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.RunningUpdateTargetsOtherVersion);
+        staging.Answer.Should().Be(UpdateStagingAnswer.RunningUpdateTargetsOtherVersion);
         staging.RunningTarget.Should().Be("4.2.0");
     }
 
@@ -150,7 +150,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync();
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.Initiated);
+        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
         staging.Initiation!.IntentId.Should().Be(running);
     }
 
@@ -159,7 +159,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     {
         var staging = await InitiateAsync();
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.Initiated);
+        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
         staging.Initiation!.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started);
         await initiator.Received(1).InitiateAsync(
             Arg.Is<WorkloadUpdateInitiationRequest>(r => r.PluginInstanceId == instanceId && r.CandidateVersion == Candidate),
@@ -174,7 +174,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync();
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.Initiated);
+        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync();
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.Initiated);
+        staging.Answer.Should().Be(UpdateStagingAnswer.Initiated);
         await initiator.Received(1).InitiateAsync(Arg.Any<WorkloadUpdateInitiationRequest>(), Arg.Any<CancellationToken>());
     }
 
@@ -200,7 +200,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5540", ["token"] = "***" });
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.AlreadyInstalled);
+        staging.Answer.Should().Be(UpdateStagingAnswer.AlreadyInstalled);
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5541" });
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.InstalledButParametersNotApplied);
+        staging.Answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
     }
 
     [Fact]
@@ -222,16 +222,16 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
 
         var staging = await InitiateAsync(new Dictionary<string, string?> { ["port"] = "5540", ["existingClaim.data"] = "pvc-1" });
 
-        staging.Answer.Should().Be(PluginRepositoryService.UpdateStagingAnswer.InstalledButParametersNotApplied);
+        staging.Answer.Should().Be(UpdateStagingAnswer.InstalledButParametersNotApplied);
     }
 
     [Fact]
     public async Task A_running_update_to_another_version_surfaces_as_the_refusal_the_api_maps_to_409()
     {
-        var staging = new PluginRepositoryService.UpdateStaging(
-            PluginRepositoryService.UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
+        var staging = new UpdateStaging(
+            UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
 
-        var refusal = PluginRepositoryService.RefusalFor(staging, PluginTypeId, Candidate);
+        var refusal = PluginWorkloadUpdateStager.RefusalFor(staging, PluginTypeId, Candidate);
 
         refusal!.Reason.Should().Be(PluginInstallFailedException.InstallInProgressReason);
         refusal.Message.Should().Contain("4.2.0");
@@ -240,10 +240,10 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     [Fact]
     public void A_running_update_refusal_says_what_to_do_when_the_roll_is_halted_and_not_that_a_halted_roll_finishes()
     {
-        var staging = new PluginRepositoryService.UpdateStaging(
-            PluginRepositoryService.UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
+        var staging = new UpdateStaging(
+            UpdateStagingAnswer.RunningUpdateTargetsOtherVersion, RunningTarget: "4.2.0");
 
-        var message = PluginRepositoryService.RefusalFor(staging, PluginTypeId, Candidate)!.Message;
+        var message = PluginWorkloadUpdateStager.RefusalFor(staging, PluginTypeId, Candidate)!.Message;
 
         message.Should().Contain("once it finishes").And.Contain("halted").And.Contain("retried or given up first")
             .And.EndWith("and the update has to end after that.");
@@ -252,9 +252,9 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
     [Fact]
     public void An_answer_that_installs_or_joins_is_not_a_refusal()
     {
-        foreach (var answer in new[] { PluginRepositoryService.UpdateStagingAnswer.Initiated, PluginRepositoryService.UpdateStagingAnswer.AlreadyInstalled })
+        foreach (var answer in new[] { UpdateStagingAnswer.Initiated, UpdateStagingAnswer.AlreadyInstalled })
         {
-            PluginRepositoryService.RefusalFor(new PluginRepositoryService.UpdateStaging(answer), PluginTypeId, Candidate).Should().BeNull();
+            PluginWorkloadUpdateStager.RefusalFor(new UpdateStaging(answer), PluginTypeId, Candidate).Should().BeNull();
         }
     }
 
@@ -273,11 +273,11 @@ public sealed class PluginRepositoryServiceWorkloadUpdateRaceTests : IDisposable
             return Task.FromResult<IClusterMutex?>(Substitute.For<IClusterMutex>());
         });
 
-    private Task<PluginRepositoryService.UpdateStaging> InitiateAsync(
+    private Task<UpdateStaging> InitiateAsync(
         IReadOnlyDictionary<string, string?>? parameters = null, IReadOnlyList<string>? adopted = null)
-        => Repository().InitiateWorkloadUpdateAsync(
+        => Repository().WorkloadUpdates.InitiateWorkloadUpdateAsync(
             Guid.NewGuid(), repositoryId, PluginTypeId, Candidate, instanceId,
-            new PluginRepositoryService.JudgedWorkloadUpdate(
+            new JudgedWorkloadUpdate(
                 new WorkloadWritePrecondition { RequirementsFingerprint = "fp", AttachmentPins = new Dictionary<string, WorkloadAttachmentPin>() },
                 new Dictionary<string, WorkloadPrivilegeRequirements>()),
             parameters, adopted, isAutoUpdate: false, [instanceId], default);

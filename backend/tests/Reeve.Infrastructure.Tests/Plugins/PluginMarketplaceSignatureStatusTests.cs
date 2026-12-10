@@ -222,7 +222,7 @@ public sealed class PluginMarketplaceSignatureStatusTests : IDisposable
             var hasCandidate = candidates.Count > 0;
 
             var label = PluginMarketplaceService.ProjectSignatureStatus(signature, hasCandidate);
-            var predicted = PluginRepositoryService.PredictSignatureStatus(signature, hasCandidate);
+            var predicted = PluginArtifactVerification.PredictSignatureStatus(signature, hasCandidate);
 
             (label == "Signed").Should().Be(predicted == SignatureStatus.Verified,
                 $"label '{label}' must agree with predicted status '{predicted}' for "

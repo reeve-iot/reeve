@@ -63,7 +63,7 @@ public sealed class PluginRepositoryServiceConsentProfileDerivationTests
 
         var operatorParameters = new Dictionary<string, string?> { ["radioDevicePath"] = "/dev/ttyACM0" };
 
-        var profile = PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             deployment, operatorParameters, KubernetesProvider.Descriptor);
 
         profile.Workloads.Should().ContainKey("matter-adapter");
@@ -86,7 +86,7 @@ public sealed class PluginRepositoryServiceConsentProfileDerivationTests
             Workload("ble-adapter", privileges: new WorkloadPrivileges { RunAsRoot = true }),
             Workload("zwave-adapter"));
 
-        var profile = PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             deployment, operatorParameters: null, KubernetesProvider.Descriptor);
 
         profile.Workloads.Keys.Should().BeEquivalentTo(new[] { "ble-adapter", "zwave-adapter" });
@@ -105,7 +105,7 @@ public sealed class PluginRepositoryServiceConsentProfileDerivationTests
             },
             parameters: new[] { DevicePathParam("radioDevicePath") }));
 
-        var profile = PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             deployment, operatorParameters: null, KubernetesProvider.Descriptor);
 
         profile.Workloads["matter-adapter"].DevicePaths.Should().BeEmpty();
@@ -133,7 +133,7 @@ public sealed class PluginRepositoryServiceConsentProfileDerivationTests
             parameters: new[] { DevicePathParam("serialDevice") }));
         var operatorParameters = new Dictionary<string, string?> { ["serialDevice"] = boundDevice };
 
-        var profile = PluginRepositoryService.DeriveConsentedDeploymentProfile(deployment, operatorParameters, provider);
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(deployment, operatorParameters, provider);
 
         profile.Workloads["zwave-adapter"].Privileged.Should().Be(expectedPrivileged);
     }

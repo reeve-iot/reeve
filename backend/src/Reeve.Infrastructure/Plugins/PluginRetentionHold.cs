@@ -33,7 +33,7 @@ internal sealed class PluginRetentionHold : IAsyncDisposable
         try
         {
             hold._install = await AcquireAsync(
-                locks, PluginRepositoryService.InstallLockKey(repositoryId, pluginTypeId), elapsed, budget, logger, cancellationToken)
+                locks, PluginInstallLocks.InstallLockKey(repositoryId, pluginTypeId), elapsed, budget, logger, cancellationToken)
                 .ConfigureAwait(false);
             if (hold._install is null)
             {
@@ -41,7 +41,7 @@ internal sealed class PluginRetentionHold : IAsyncDisposable
             }
 
             hold._start = await AcquireAsync(
-                locks, PluginRepositoryService.UpdateStartLockKey(pluginTypeId), elapsed, budget, logger, cancellationToken)
+                locks, PluginInstallLocks.UpdateStartLockKey(pluginTypeId), elapsed, budget, logger, cancellationToken)
                 .ConfigureAwait(false);
             if (hold._start is null)
             {

@@ -176,7 +176,7 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
         (await h.Stored(Digest('c'))).Should().BeTrue();
         (await h.Stored(Digest('d'))).Should().BeTrue();
         h.LockKeys.Should().Equal(
-            PluginRepositoryService.InstallLockKey(h.RepositoryId, TypeId), PluginRepositoryService.UpdateStartLockKey(TypeId));
+            PluginInstallLocks.InstallLockKey(h.RepositoryId, TypeId), PluginInstallLocks.UpdateStartLockKey(TypeId));
     }
 
     [Fact]
@@ -194,8 +194,8 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
     {
         var h = await OwnersExampleAsync(nameof(A_lock_that_is_taken_for_a_while_is_waited_for_so_the_reclaim_still_runs));
         h.WaitSeconds = 10;
-        h.DeniedTimes[PluginRepositoryService.InstallLockKey(h.RepositoryId, TypeId)] = 2;
-        h.DeniedTimes[PluginRepositoryService.UpdateStartLockKey(TypeId)] = 1;
+        h.DeniedTimes[PluginInstallLocks.InstallLockKey(h.RepositoryId, TypeId)] = 2;
+        h.DeniedTimes[PluginInstallLocks.UpdateStartLockKey(TypeId)] = 1;
 
         await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
 
@@ -219,7 +219,7 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
     public async Task A_lock_still_taken_when_the_wait_ends_is_a_warning_and_deletes_nothing()
     {
         var h = await OwnersExampleAsync(nameof(A_lock_still_taken_when_the_wait_ends_is_a_warning_and_deletes_nothing));
-        h.Denied.Add(PluginRepositoryService.UpdateStartLockKey(TypeId));
+        h.Denied.Add(PluginInstallLocks.UpdateStartLockKey(TypeId));
 
         await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
 
@@ -321,7 +321,7 @@ public sealed class PluginArtifactRetentionAfterUpdateTests
     public async Task An_update_start_holding_its_lock_leaves_every_object_in_place()
     {
         var h = await OwnersExampleAsync(nameof(An_update_start_holding_its_lock_leaves_every_object_in_place));
-        h.Denied.Add(PluginRepositoryService.UpdateStartLockKey(TypeId));
+        h.Denied.Add(PluginInstallLocks.UpdateStartLockKey(TypeId));
 
         await h.Retention().ReclaimAsync(h.RepositoryId, TypeId, "1.3.0", "1.2.0", default);
 

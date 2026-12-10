@@ -97,7 +97,7 @@ public sealed class InstalledPluginSnapshotReadTests
     {
         var releases = Releases(Manifest("from-release", Read));
 
-        var deployment = await PluginRepositoryService.LoadInstalledDeploymentAsync(
+        var deployment = await WorkloadDeploymentConsent.LoadInstalledDeploymentAsync(
             Record(Manifest("from-snapshot", Read)), releases, NullLogger.Instance, CancellationToken.None);
 
         deployment!.Workloads.Should().ContainSingle().Which.Id.Should().Be("from-snapshot");
@@ -107,7 +107,7 @@ public sealed class InstalledPluginSnapshotReadTests
     [Fact]
     public async Task The_update_feasibility_gate_falls_back_to_the_installed_versions_release_row_without_a_snapshot()
     {
-        var deployment = await PluginRepositoryService.LoadInstalledDeploymentAsync(
+        var deployment = await WorkloadDeploymentConsent.LoadInstalledDeploymentAsync(
             Record(snapshot: null), Releases(Manifest("from-release", Read)), NullLogger.Instance, CancellationToken.None);
 
         deployment!.Workloads.Should().ContainSingle().Which.Id.Should().Be("from-release");
@@ -116,7 +116,7 @@ public sealed class InstalledPluginSnapshotReadTests
     [Fact]
     public async Task The_update_feasibility_gate_has_nothing_to_prove_when_no_manifest_is_readable()
     {
-        (await PluginRepositoryService.LoadInstalledDeploymentAsync(
+        (await WorkloadDeploymentConsent.LoadInstalledDeploymentAsync(
             Record(snapshot: null), Releases(null), NullLogger.Instance, CancellationToken.None)).Should().BeNull();
     }
 }

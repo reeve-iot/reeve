@@ -226,11 +226,11 @@ public sealed class PluginRepositoryServiceInstallConsentGateTests : IDisposable
         string consentedManifestJson, string installedVersion = "0.9.0", bool permitsDeployment = true,
         IReadOnlyDictionary<string, string?>? consentedParameters = null, bool recordedNames = true)
     {
-        var deployment = PluginRepositoryService.ParseManifest(consentedManifestJson).Deployment!;
+        var deployment = PluginReleaseManifest.ParseManifest(consentedManifestJson).Deployment!;
         var codes = permitsDeployment ? new List<string> { DeploymentGrantPrecedence.DeployCode } : [];
         var grant = new PluginGrant(
             repoId, PluginTypeId, codes, [], [], DateTimeOffset.UnixEpoch, installedVersion: installedVersion);
-        var profile = PluginRepositoryService.DeriveConsentedDeploymentProfile(
+        var profile = WorkloadDeploymentConsent.DeriveConsentedDeploymentProfile(
             deployment, consentedParameters, KubernetesProvider.Descriptor);
         grant.SetConsentedProfile(
             recordedNames ? profile : profile with { AttachmentNames = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) },

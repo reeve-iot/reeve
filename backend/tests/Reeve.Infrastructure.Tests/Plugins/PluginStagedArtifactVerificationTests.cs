@@ -32,7 +32,7 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
 
     private static string Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    private static PluginRepositoryService.ManifestDocument Parse(string json) => PluginRepositoryService.ParseManifest(json);
+    private static ManifestDocument Parse(string json) => PluginReleaseManifest.ParseManifest(json);
 
     private static string Flat(string hash) =>
         $"{{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\",\"displayName\":\"P\",\"dllAssetName\":\"{Entry}\",\"sha256\":\"{hash}\"}}";
@@ -44,8 +44,8 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
         var path = Path.Combine(_staging, Entry);
         File.WriteAllBytes(path, dll);
 
-        var admitted = PluginRepositoryService.VerifyStagedArtifact(Parse(Flat(Hex(dll))), Flat(Hex(dll)), _staging, path, []);
-        var refused = () => PluginRepositoryService.VerifyStagedArtifact(
+        var admitted = PluginArtifactVerification.VerifyStagedArtifact(Parse(Flat(Hex(dll))), Flat(Hex(dll)), _staging, path, []);
+        var refused = () => PluginArtifactVerification.VerifyStagedArtifact(
             Parse(Flat(new string('4', 64))), Flat(new string('4', 64)), _staging, path, []);
 
         admitted!.Builds.Should().ContainSingle();
@@ -58,7 +58,7 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
         var path = Path.Combine(_staging, Entry);
         File.WriteAllText(path, "not a PE image");
 
-        var refused = () => PluginRepositoryService.VerifyStagedArtifact(Parse(Flat(new string('0', 64))), Flat(new string('0', 64)), _staging, path, []);
+        var refused = () => PluginArtifactVerification.VerifyStagedArtifact(Parse(Flat(new string('0', 64))), Flat(new string('0', 64)), _staging, path, []);
 
         refused.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_assembly");
     }
@@ -72,10 +72,10 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
         File.WriteAllBytes(path, [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
         var manifest = Parse(wasm);
 
-        PluginRepositoryService.VerifyStagedArtifact(manifest, wasm, _staging, path, []).Should().BeNull();
+        PluginArtifactVerification.VerifyStagedArtifact(manifest, wasm, _staging, path, []).Should().BeNull();
 
         File.WriteAllText(path, "text");
-        var refused = () => PluginRepositoryService.VerifyStagedArtifact(manifest, wasm, _staging, path, []);
+        var refused = () => PluginArtifactVerification.VerifyStagedArtifact(manifest, wasm, _staging, path, []);
         refused.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_module");
     }
 
@@ -86,8 +86,8 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
         var list = Parse($"{{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\",\"displayName\":\"P\",\"dllAssetName\":\"{Entry}\",\"builds\":[{{\"targetFramework\":\"net10.0\",\"sha256\":\"{new string('c', 64)}\"}}]}}");
         var flat = Parse(Flat(new string('a', 64)));
 
-        PluginRepositoryService.AnomalyDigest(list, "sha256:" + layerDigest.ToUpperInvariant()).Should().Be(layerDigest);
-        PluginRepositoryService.AnomalyDigest(flat, layerDigest).Should().Be(new string('a', 64));
+        PluginReleaseManifest.AnomalyDigest(list, "sha256:" + layerDigest.ToUpperInvariant()).Should().Be(layerDigest);
+        PluginReleaseManifest.AnomalyDigest(flat, layerDigest).Should().Be(new string('a', 64));
     }
 
     private const string Wasm = "{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\",\"displayName\":\"P\",\"loader\":\"wasm\",\"moduleAssetName\":\"m.wasm\",\"abiVersion\":\"1.0.0\",\"sha256\":\"" +
@@ -101,7 +101,7 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_staging, "2.1.0"));
         File.WriteAllText(Path.Combine(_staging, "2.1.0", "reeve-plugin.json"), "{}");
 
-        var refused = () => PluginRepositoryService.VerifyStagedArtifact(Parse(Wasm), Wasm, _staging, path, []);
+        var refused = () => PluginArtifactVerification.VerifyStagedArtifact(Parse(Wasm), Wasm, _staging, path, []);
 
         refused.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_build");
     }
@@ -113,7 +113,7 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
         File.WriteAllBytes(path, [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
         File.WriteAllText(Path.Combine(_staging, "reeve-plugin.json"), "{}");
 
-        PluginRepositoryService.VerifyStagedArtifact(Parse(Wasm), Wasm, _staging, path, []).Should().BeNull();
+        PluginArtifactVerification.VerifyStagedArtifact(Parse(Wasm), Wasm, _staging, path, []).Should().BeNull();
     }
 
     [Theory]
@@ -123,10 +123,10 @@ public sealed class PluginStagedArtifactVerificationTests : IDisposable
     {
         var list = Parse($"{{\"pluginTypeId\":\"p\",\"version\":\"1.0.0\",\"displayName\":\"P\",\"dllAssetName\":\"{Entry}\",\"builds\":[{{\"targetFramework\":\"net10.0\",\"sha256\":\"{new string('c', 64)}\"}}]}}");
 
-        var refused = () => PluginRepositoryService.RefuseBuildsOutsideOci(list, provider);
+        var refused = () => PluginReleaseManifest.RefuseBuildsOutsideOci(list, provider);
 
         refused.Should().Throw<PluginInstallFailedException>().Which.Reason.Should().Be("invalid_build");
-        PluginRepositoryService.RefuseBuildsOutsideOci(list, PluginRepositoryProvider.Oci);
-        PluginRepositoryService.RefuseBuildsOutsideOci(Parse(Flat(new string('a', 64))), provider);
+        PluginReleaseManifest.RefuseBuildsOutsideOci(list, PluginRepositoryProvider.Oci);
+        PluginReleaseManifest.RefuseBuildsOutsideOci(Parse(Flat(new string('a', 64))), provider);
     }
 }

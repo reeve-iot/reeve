@@ -19,7 +19,7 @@ public sealed class PluginRepositoryServiceComponentImageGateTests
             Workloads = [MakeComponentWorkload("agent", component: "discovery-host")],
         };
 
-        PluginRepositoryService.DeclaresComponentImage(deployment)
+        WorkloadDeploymentConsent.DeclaresComponentImage(deployment)
             .Should().BeTrue("no release may declare image.component; it must be rejected at install.");
     }
 
@@ -36,7 +36,7 @@ public sealed class PluginRepositoryServiceComponentImageGateTests
             ],
         };
 
-        PluginRepositoryService.DeclaresComponentImage(deployment)
+        WorkloadDeploymentConsent.DeclaresComponentImage(deployment)
             .Should().BeTrue("a single workload using the component image form taints the deployment.");
     }
 
@@ -49,14 +49,14 @@ public sealed class PluginRepositoryServiceComponentImageGateTests
             Workloads = [MakeExternalWorkload("web")],
         };
 
-        PluginRepositoryService.DeclaresComponentImage(deployment)
+        WorkloadDeploymentConsent.DeclaresComponentImage(deployment)
             .Should().BeFalse("a release that pins its image via ref+digest is unaffected by the gate.");
     }
 
     [Fact]
     public void A_non_deployment_plugin_is_ALLOWED()
     {
-        PluginRepositoryService.DeclaresComponentImage(deployment: null)
+        WorkloadDeploymentConsent.DeclaresComponentImage(deployment: null)
             .Should().BeFalse("a plugin with no deployment section has no workload image to gate.");
     }
 

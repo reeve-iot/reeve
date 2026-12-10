@@ -398,7 +398,7 @@ public sealed partial class PluginInstanceManager(
 
             runtimeRecords.SetStarting(instanceId, pluginTypeId);
 
-            if (PluginRepositoryService.IsReservedPluginTypeId(pluginTypeId))
+            if (PluginReleaseManifest.IsReservedPluginTypeId(pluginTypeId))
             {
                 var reservedLevel = recoveryBackoff.IsNewRefusal(instanceId, "reserved_plugin_type_id") ? LogLevel.Error : LogLevel.Debug;
                 if (logger.IsEnabled(reservedLevel))

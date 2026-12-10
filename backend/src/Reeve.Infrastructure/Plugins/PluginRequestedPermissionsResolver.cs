@@ -27,7 +27,7 @@ internal static class PluginRequestedPermissionsResolver
 
         try
         {
-            return (installation.RepositoryId, PluginRepositoryService.ParseManifest(manifestJson).Permissions);
+            return (installation.RepositoryId, PluginReleaseManifest.ParseManifest(manifestJson).Permissions);
         }
         catch (PluginInstallFailedException)
         {
@@ -74,8 +74,8 @@ internal static class PluginRequestedPermissionsResolver
         var matches = new List<(Guid RepositoryId, PluginManifestPermissions Requested)>();
         foreach (var release in releases)
         {
-            PluginRepositoryService.ManifestDocument manifest;
-            try { manifest = PluginRepositoryService.ParseManifest(release.ManifestJson); }
+            ManifestDocument manifest;
+            try { manifest = PluginReleaseManifest.ParseManifest(release.ManifestJson); }
             catch (PluginInstallFailedException) { continue; }
             if (string.Equals(manifest.PluginTypeId, pluginTypeId, StringComparison.Ordinal))
                 matches.Add((release.RepositoryId, manifest.Permissions));

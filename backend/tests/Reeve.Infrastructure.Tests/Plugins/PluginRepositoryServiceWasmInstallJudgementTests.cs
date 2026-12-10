@@ -39,7 +39,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var instanceId = Guid.NewGuid();
         var manager = Substitute.For<IPluginInstanceManager>();
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V,
             Activation([Registration(new Rt.CallResult.Ok(V)), Start(new Rt.CallResult.Ok(V))]),
             hostFailure: null, stopping: false, NullLogger.Instance);
@@ -56,7 +56,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
             Registered(WasmPluginKind.Trigger),
             Rt.ActivationOutcome.Ran(V, [Registration(new Rt.CallResult.Ok(V))], null, false));
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId: null, V, trigger, hostFailure: null, stopping: false, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.None,
@@ -70,7 +70,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var instanceId = Guid.NewGuid();
         var manager = Substitute.For<IPluginInstanceManager>();
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V,
             Activation([Registration(new Rt.CallResult.Ok(V)), Start(new Rt.CallResult.Failed("boom", V))]),
             hostFailure: null, stopping: false, NullLogger.Instance);
@@ -87,7 +87,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var instanceId = Guid.NewGuid();
         var manager = Substitute.For<IPluginInstanceManager>();
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V,
             Activation([Registration(new Rt.CallResult.Ok(V)), Start(new Rt.CallResult.Failed("boom", null))]),
             hostFailure: null, stopping: false, NullLogger.Instance);
@@ -102,7 +102,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var instanceId = Guid.NewGuid();
         var manager = Substitute.For<IPluginInstanceManager>();
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V,
             Activation(
                 [Registration(new Rt.CallResult.Ok(V)), Start(new Rt.CallResult.Failed("boom", V))],
@@ -122,7 +122,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var activation = new WasmHotActivation(
             declined, Rt.ActivationOutcome.Ran(V, [declined.Call], null, false));
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V, activation, hostFailure: null, stopping: false, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
@@ -141,7 +141,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var activation = new WasmHotActivation(
             declined, Rt.ActivationOutcome.Ran(V, [declined.Call], null, false));
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V, activation, hostFailure: null, stopping: false, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart,
@@ -159,7 +159,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var activation = new WasmHotActivation(
             declined, Rt.ActivationOutcome.Ran(V, [declined.Call], null, false));
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V, activation, hostFailure: null, stopping: false, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -173,7 +173,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var instanceId = Guid.NewGuid();
         var manager = Substitute.For<IPluginInstanceManager>();
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V,
             Activation([Registration(new Rt.CallResult.Ok(V)), Start(new Rt.CallResult.Ok(V))]),
             hostFailure: null, stopping: false, NullLogger.Instance);
@@ -195,7 +195,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var activation = new WasmHotActivation(
             registration, Rt.ActivationOutcome.Ran(V, [registration.Call], null, false));
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V, activation, hostFailure: null, stopping: false, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);
@@ -211,7 +211,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var instanceId = Guid.NewGuid();
         var manager = Substitute.For<IPluginInstanceManager>();
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V, activation: null, hostFailure: "boom", stopping: false, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -224,7 +224,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var instanceId = Guid.NewGuid();
         var manager = Substitute.For<IPluginInstanceManager>();
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V, activation: null, hostFailure: null, stopping: false, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -238,7 +238,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var instanceId = Guid.NewGuid();
         var manager = Substitute.For<IPluginInstanceManager>();
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId, V, activation: null, hostFailure: "the activation was cancelled", stopping: true, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.Restart);
@@ -253,7 +253,7 @@ public sealed class PluginRepositoryServiceWasmInstallJudgementTests
         var activation = new WasmHotActivation(
             declined, Rt.ActivationOutcome.Ran(V, [declined.Call], null, false));
 
-        var result = PluginRepositoryService.JudgeWasmInstall(
+        var result = PluginHotActivation.JudgeWasmInstall(
             manager, instanceId: null, V, activation, hostFailure: null, stopping: false, NullLogger.Instance);
 
         result.Remedy.Should().Be(Rt.ActivationRemedy.ReplaceArtifact);

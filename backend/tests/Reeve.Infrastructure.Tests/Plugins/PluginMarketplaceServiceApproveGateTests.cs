@@ -349,10 +349,10 @@ public sealed class PluginMarketplaceServiceApproveGateTests : IDisposable
         captured.Should().NotBeNull("the approve must reach InstallAsync (not self-refuse before it)");
 
         var deployment = PrivilegedDeployment();
-        PluginRepositoryService.DeploymentRequiresApproval(deployment)
+        WorkloadDeploymentConsent.DeploymentRequiresApproval(deployment)
             .Should().BeTrue("the approved candidate is red-list (privileged) so the install approve+ack gate runs.");
 
-        PluginRepositoryService.EvaluateWorkloadApprovalGate(
+        WorkloadDeploymentConsent.EvaluateWorkloadApprovalGate(
                 deploymentRequiresApproval: true,
                 callerHoldsApprove: true,
                 consentAcknowledged: captured!.WorkloadConsentAcknowledged,

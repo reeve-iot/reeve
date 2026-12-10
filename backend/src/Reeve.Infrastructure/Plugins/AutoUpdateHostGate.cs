@@ -19,13 +19,13 @@ internal static class AutoUpdateHostGate
         IHostRuntimeVersion hostRuntime)
     {
         var permitted = releases
-            .Where(r => AutoUpdateMatcher.Permits(mode, baseline, r.Version) && !PluginRepositoryService.IsUndeclaredNative(r.ManifestJson))
+            .Where(r => AutoUpdateMatcher.Permits(mode, baseline, r.Version) && !PluginReleaseManifest.IsUndeclaredNative(r.ManifestJson))
             .ToList();
         var newest = AutoUpdateMatcher.PickBestCandidate(mode, baseline, permitted.Select(r => r.Version));
         if (newest is null)
             return AutoUpdateHostPick.Nothing;
 
-        (string Reason, string Detail, bool UpgradeHostCures)? Refusal(PluginRepositoryRelease release) => PluginRepositoryService.HostRefusal(
+        (string Reason, string Detail, bool UpgradeHostCures)? Refusal(PluginRepositoryRelease release) => PluginReleaseManifest.HostRefusal(
             release.ManifestJson, pluginTypeId, release.Version, hostRuntime, unattended: true);
 
         var newestRefusal = Refusal(permitted.First(r => string.Equals(r.Version, newest, StringComparison.Ordinal)));

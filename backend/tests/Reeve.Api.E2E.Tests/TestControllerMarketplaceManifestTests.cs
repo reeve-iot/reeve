@@ -129,9 +129,9 @@ public class TestControllerMarketplaceManifestTests
     [Fact]
     public void TheGateAdmitsTheEmittedManifest()
     {
-        var manifest = Reeve.Infrastructure.Plugins.PluginRepositoryService.ParseManifest(BuildSeedManifest(deployment: null));
+        var manifest = Reeve.Infrastructure.Plugins.PluginReleaseManifest.ParseManifest(BuildSeedManifest(deployment: null));
 
-        Reeve.Infrastructure.Plugins.PluginRepositoryService.RefuseDeclarationProblem(manifest);
+        Reeve.Infrastructure.Plugins.PluginReleaseManifest.RefuseDeclarationProblem(manifest);
 
         Assert.NotNull(manifest.Declared);
         Assert.Null(manifest.DeclaredProblem);

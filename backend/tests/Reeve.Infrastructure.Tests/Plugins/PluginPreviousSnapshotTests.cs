@@ -39,13 +39,13 @@ public sealed class PluginPreviousSnapshotTests : IDisposable
     }
 
     private Task<PluginSnapshot?> Previous(string candidateVersion, params PluginInstallation[] installations) =>
-        PluginRepositoryService.PreviousSnapshotAsync(_repoRoot, TypeId, candidateVersion, installations, NullLogger.Instance, CancellationToken.None);
+        PluginUpdateSnapshots.PreviousSnapshotAsync(_repoRoot, TypeId, candidateVersion, installations, NullLogger.Instance, CancellationToken.None);
 
     private static PluginSnapshot Candidate(string manifestJson, string layerDigest)
     {
-        var manifest = PluginRepositoryService.ParseManifest(manifestJson);
+        var manifest = PluginReleaseManifest.ParseManifest(manifestJson);
         return new PluginSnapshot(TypeId, Entry, null, SignatureStatus.Unsigned, null, manifest.Capabilities, manifest.Version,
-            PluginRepositoryService.AnomalyDigest(manifest, layerDigest), manifest.Loader);
+            PluginReleaseManifest.AnomalyDigest(manifest, layerDigest), manifest.Loader);
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public sealed class PluginPreviousSnapshotTests : IDisposable
     {
         var record = InstalledWith("1.0.0", SignatureStatus.Unsigned);
 
-        var previous = PluginRepositoryService.SnapshotOfRetiredRecord(
+        var previous = PluginUpdateSnapshots.SnapshotOfRetiredRecord(
             FlatSigned("1.0.0", Ed25519Signature), [record], TypeId, NullLogger.Instance);
 
         previous!.SignedUnderRetiredAlgorithm.Should().BeTrue();
@@ -228,9 +228,9 @@ public sealed class PluginPreviousSnapshotTests : IDisposable
     {
         var record = InstalledWith("1.0.0", SignatureStatus.Verified);
 
-        PluginRepositoryService.SnapshotOfRetiredRecord(Flat("1.0.0", 'a'), [record], TypeId, NullLogger.Instance)
+        PluginUpdateSnapshots.SnapshotOfRetiredRecord(Flat("1.0.0", 'a'), [record], TypeId, NullLogger.Instance)
             .Should().BeNull();
-        PluginRepositoryService.SnapshotOfRetiredRecord(null, [record], TypeId, NullLogger.Instance).Should().BeNull();
+        PluginUpdateSnapshots.SnapshotOfRetiredRecord(null, [record], TypeId, NullLogger.Instance).Should().BeNull();
     }
 
     [Fact]
@@ -249,10 +249,10 @@ public sealed class PluginPreviousSnapshotTests : IDisposable
     public void A_candidate_release_carrying_a_retired_signature_is_refused_with_the_named_reason(bool buildsList)
     {
         var failure = Assert.Throws<PluginInstallFailedException>(
-            () => PluginRepositoryService.ParseManifest(buildsList ? ListSigned("1.0.0", Ed25519Signature) : FlatSigned("1.0.0", Ed25519Signature)));
+            () => PluginReleaseManifest.ParseManifest(buildsList ? ListSigned("1.0.0", Ed25519Signature) : FlatSigned("1.0.0", Ed25519Signature)));
 
         failure.Reason.Should().Be("signature_retired");
-        PluginRepositoryService.ParseManifest(Flat("1.0.0", 'a')).PluginTypeId.Should().Be(TypeId);
+        PluginReleaseManifest.ParseManifest(Flat("1.0.0", 'a')).PluginTypeId.Should().Be(TypeId);
     }
 
     [Fact]

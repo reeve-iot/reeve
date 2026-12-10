@@ -21,13 +21,13 @@ public sealed class PluginRepositoryServiceInPlaceRetentionTests
     [Fact]
     public void An_update_that_needs_a_restart_still_replaced_the_version_before_it()
     {
-        PluginRepositoryService.ReplacedByInPlaceUpdate(Response(requiresRestart: true), Before("1.2.0")).Should().Be("1.2.0");
+        PluginReleaseInstaller.ReplacedByInPlaceUpdate(Response(requiresRestart: true), Before("1.2.0")).Should().Be("1.2.0");
     }
 
     [Fact]
     public void An_update_that_took_effect_replaced_the_recorded_version()
     {
-        PluginRepositoryService.ReplacedByInPlaceUpdate(Response(), Before("1.2.0")).Should().Be("1.2.0");
+        PluginReleaseInstaller.ReplacedByInPlaceUpdate(Response(), Before("1.2.0")).Should().Be("1.2.0");
     }
 
     [Fact]
@@ -36,13 +36,13 @@ public sealed class PluginRepositoryServiceInPlaceRetentionTests
         var before = Before("1.2.0", "acme ");
         typeof(PluginInstallation).GetProperty(nameof(PluginInstallation.PluginTypeId))!.SetValue(before[0], "acme ");
 
-        PluginRepositoryService.ReplacedByInPlaceUpdate(Response(), before).Should().Be("1.2.0");
+        PluginReleaseInstaller.ReplacedByInPlaceUpdate(Response(), before).Should().Be("1.2.0");
     }
 
     [Fact]
     public void A_first_install_replaced_nothing()
     {
-        PluginRepositoryService.ReplacedByInPlaceUpdate(Response(), []).Should().BeNull();
+        PluginReleaseInstaller.ReplacedByInPlaceUpdate(Response(), []).Should().BeNull();
     }
 
     [Theory]
@@ -58,7 +58,7 @@ public sealed class PluginRepositoryServiceInPlaceRetentionTests
             _ => Response(rejected: "bad module"),
         };
 
-        PluginRepositoryService.ReplacedByInPlaceUpdate(response, Before("1.2.0")).Should().BeNull();
+        PluginReleaseInstaller.ReplacedByInPlaceUpdate(response, Before("1.2.0")).Should().BeNull();
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class PluginRepositoryServiceInPlaceRetentionTests
         var pruner = Substitute.For<IPluginVersionPruner>();
         var retention = Substitute.For<IPluginArtifactRetention>();
 
-        await PluginRepositoryService.StartRetention(
+        await PluginReleaseInstaller.StartRetention(
             pruner, retention, NullLogger.Instance, Repository, Response(requiresRestart: true), Before("1.2.0"));
 
         await pruner.Received(1).PruneAsync(Repository, "acme", "1.3.0", "1.2.0", Arg.Any<CancellationToken>());
@@ -80,7 +80,7 @@ public sealed class PluginRepositoryServiceInPlaceRetentionTests
         var pruner = Substitute.For<IPluginVersionPruner>();
         var retention = Substitute.For<IPluginArtifactRetention>();
 
-        await PluginRepositoryService.StartRetention(
+        await PluginReleaseInstaller.StartRetention(
             pruner, retention, NullLogger.Instance, Repository, Response(intent: Guid.NewGuid()), Before("1.2.0"));
 
         await pruner.DidNotReceiveWithAnyArgs().PruneAsync(default, default!, default!, default, default);

@@ -15,7 +15,7 @@ public sealed class PluginRepositoryServiceProtocolFeasibilityGateTests
     private const string CandidateVersion = "2.18.0";
 
     private static string? Evaluate(DeploymentManifest? previous, DeploymentManifest? candidate)
-        => PluginRepositoryService.EvaluateDeploymentFeasibilityRefusal(
+        => WorkloadDeploymentConsent.EvaluateDeploymentFeasibilityRefusal(
             previous, candidate, InstalledVersion, CandidateVersion);
 
     [Fact]

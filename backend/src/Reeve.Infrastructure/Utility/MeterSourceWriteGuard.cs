@@ -47,7 +47,7 @@ internal sealed class PluginDeletionMeterSourceGuard(ReeveDbContext dbContext, L
                 continue;
             }
             if (instance.DeletionHolder is not { } holder) return;
-            var holders = await slots.Value.ReadHoldersAsync(PluginRepositoryService.UpdateStartLockKey(instance.PluginTypeId), cancellationToken);
+            var holders = await slots.Value.ReadHoldersAsync(PluginInstallLocks.UpdateStartLockKey(instance.PluginTypeId), cancellationToken);
             if (!holders.Any(live => live.Id == holder)) return;
             beingDeleted.Add(instance.DisplayName);
         }

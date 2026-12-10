@@ -11,7 +11,7 @@ public sealed class ReseedOmittedUserNamespaceParameterTests
 
     private static IReadOnlyDictionary<string, string?> Reseed(
         IReadOnlyDictionary<string, string?> submitted, params string?[] stored)
-        => PluginRepositoryService.ReseedOmittedUserNamespaceParameter(
+        => WorkloadDeploymentParameters.ReseedOmittedUserNamespaceParameter(
             stored.Select((value, i) => ($"w{i}", (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?> { [Key] = value })).ToList(),
             submitted,
             NullLogger.Instance);

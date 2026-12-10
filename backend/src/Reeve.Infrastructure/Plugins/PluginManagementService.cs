@@ -601,7 +601,7 @@ public sealed partial class PluginManagementService(
             return;
 
         var judged = await consentEnforcer.JudgeInstallAsync(
-            pluginTypeId, PluginRepositoryService.FilterAmbiguousRestoreBindings(deployment, deploymentParameters), ct)
+            pluginTypeId, WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(deployment, deploymentParameters), ct)
             .ConfigureAwait(false);
         if (judged is { Outcome: Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeOutcome.NotAccepted
                 or Reeve.Infrastructure.Workloads.Consent.WorkloadConsentMaterializeOutcome.Refused })
@@ -622,7 +622,7 @@ public sealed partial class PluginManagementService(
                 instanceId);
         var carriesParameters = deploymentParameters is { Count: > 0 };
         var materializeParameters = deployment is not null && carriesParameters
-            ? PluginRepositoryService.FilterAmbiguousRestoreBindings(deployment, deploymentParameters!)
+            ? WorkloadDeploymentParameters.FilterAmbiguousRestoreBindings(deployment, deploymentParameters!)
             : null;
 
         var materialized = false;
@@ -656,7 +656,7 @@ public sealed partial class PluginManagementService(
         if (!carriesParameters)
             return new HashSet<string>(StringComparer.Ordinal);
 
-        return await PluginRepositoryService.ApplyDeploymentParametersAsync(
+        return await WorkloadDeploymentParameters.ApplyDeploymentParametersAsync(
             workloadInstanceRepository, lifecycle, instanceId, deployment,
             deploymentParameters!, candidates, logger, CancellationToken.None).ConfigureAwait(false);
     }
@@ -1005,7 +1005,7 @@ public sealed partial class PluginManagementService(
 
     private async Task<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex> HoldUpdateStartAsync(PluginInstance instance, CancellationToken ct)
     {
-        return await distributedLockProvider.TryAcquireAsync(PluginRepositoryService.UpdateStartLockKey(instance.PluginTypeId), ct)
+        return await distributedLockProvider.TryAcquireAsync(PluginInstallLocks.UpdateStartLockKey(instance.PluginTypeId), ct)
             ?? throw PluginUpdateInProgressException.UpdateStartHeldForInstance(instance.Id);
     }
 
@@ -1276,7 +1276,7 @@ public sealed partial class PluginManagementService(
 
         await using var installLock = await PluginRetentionHold.AcquireAsync(
             distributedLockProvider,
-            PluginRepositoryService.InstallLockKey(repositoryId, pluginTypeId),
+            PluginInstallLocks.InstallLockKey(repositoryId, pluginTypeId),
             elapsed,
             PluginRetentionHold.BudgetOf(pluginsOptions.CurrentValue),
             logger,
@@ -1596,7 +1596,7 @@ public sealed partial class PluginManagementService(
     private async Task<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex> AcquireInstanceCreateLockAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
         return await distributedLockProvider.TryAcquireAsync(
-                PluginRepositoryService.UpdateStartLockKey(pluginTypeId), cancellationToken)
+                PluginInstallLocks.UpdateStartLockKey(pluginTypeId), cancellationToken)
             .ConfigureAwait(false)
             ?? throw PluginUpdateInProgressException.UpdateStartHeldForPluginType(pluginTypeId);
     }

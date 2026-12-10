@@ -51,7 +51,7 @@ public sealed class PluginManifestTypeIdWhitespaceTests
     [InlineData("\\u00a0acme.foo")]
     public void ParseManifest_reads_a_padded_id_as_the_value_storage_holds(string paddedJsonValue)
     {
-        var manifest = PluginRepositoryService.ParseManifest(Manifest(paddedJsonValue));
+        var manifest = PluginReleaseManifest.ParseManifest(Manifest(paddedJsonValue));
 
         manifest.PluginTypeId.Should().Be("acme.foo");
         manifest.PluginTypeIdWasPadded.Should().BeTrue("the install path refuses on this flag");
@@ -60,7 +60,7 @@ public sealed class PluginManifestTypeIdWhitespaceTests
     [Fact]
     public void ParseManifest_does_not_flag_an_unpadded_id()
     {
-        var manifest = PluginRepositoryService.ParseManifest(Manifest("acme.foo"));
+        var manifest = PluginReleaseManifest.ParseManifest(Manifest("acme.foo"));
 
         manifest.PluginTypeId.Should().Be("acme.foo");
         manifest.PluginTypeIdWasPadded.Should().BeFalse();
@@ -69,13 +69,13 @@ public sealed class PluginManifestTypeIdWhitespaceTests
     [Fact]
     public void ParseManifest_preserves_the_case_of_the_pluginTypeId()
     {
-        PluginRepositoryService.ParseManifest(Manifest("Acme.Foo")).PluginTypeId.Should().Be("Acme.Foo");
+        PluginReleaseManifest.ParseManifest(Manifest("Acme.Foo")).PluginTypeId.Should().Be("Acme.Foo");
     }
 
     [Fact]
     public void ParseManifest_accepts_a_padded_displayName()
     {
-        var manifest = PluginRepositoryService.ParseManifest(Manifest("acme.foo", "  Hello World Plugin  "));
+        var manifest = PluginReleaseManifest.ParseManifest(Manifest("acme.foo", "  Hello World Plugin  "));
 
         manifest.DisplayName.Should().Be("  Hello World Plugin  ");
         manifest.PluginTypeIdWasPadded.Should().BeFalse();
@@ -87,7 +87,7 @@ public sealed class PluginManifestTypeIdWhitespaceTests
     [InlineData("\tOAuth\n")]
     public void Reserved_route_segment_guard_sees_through_padding(string pluginTypeId)
     {
-        PluginRepositoryService.IsReservedPluginTypeId(pluginTypeId).Should().BeTrue();
+        PluginReleaseManifest.IsReservedPluginTypeId(pluginTypeId).Should().BeTrue();
     }
 
     [Theory]
@@ -95,7 +95,7 @@ public sealed class PluginManifestTypeIdWhitespaceTests
     [InlineData("\tinstances-extra")]
     public void Reserved_route_segment_guard_does_not_reserve_a_padded_ordinary_id(string pluginTypeId)
     {
-        PluginRepositoryService.IsReservedPluginTypeId(pluginTypeId).Should().BeFalse();
+        PluginReleaseManifest.IsReservedPluginTypeId(pluginTypeId).Should().BeFalse();
     }
 
     [Theory]

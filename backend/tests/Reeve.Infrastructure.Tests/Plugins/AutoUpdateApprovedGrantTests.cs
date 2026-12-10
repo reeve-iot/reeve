@@ -110,7 +110,7 @@ public sealed class AutoUpdateApprovedGrantTests
         var carried = AutoUpdateApprovedGrant.UnattendedDeviceTypes(Split(granted), Typed(installed), candidateRequest);
 
         carried.Should().NotBeNull();
-        Scope(PluginRepositoryService.DeriveEffectiveGrant(candidateRequest, null, carried!.ToList()).DeviceTypes, candidateRequest)
+        Scope(PluginReleaseManifest.DeriveEffectiveGrant(candidateRequest, null, carried!.ToList()).DeviceTypes, candidateRequest)
             .Should().Be(expectedScope);
     }
 
