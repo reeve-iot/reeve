@@ -92,7 +92,7 @@ admits a dial. The stack's own services on the default network can reach the por
 
 A plugin of such a pool that needs the network without the proxy, such as a device on the LAN, cannot reach it: the
 network has no route out. Remove `internal` or add a network to the `plugin-pool` service if you need that, and read
-[the limitation][proxy-limit] first.
+first the known limitation [a plugin reaches the network through the proxy only by its vended client][proxy-limit].
 
 ## Run it on another machine of the site
 
@@ -242,7 +242,8 @@ pool that connects from outside is told the proxy's address by the backend, so t
 - **The hop between the pool and the proxy is not encrypted.** Besides the binding's credentials, every destination
   host name and port and the whole request and answer of a plain-HTTP target cross it in clear. TLS on
   `REEVE_POOL_URL` does not cover this port. Keeping that network private is the operator's: the overlay's internal
-  network and the chart's policy are what do it ([the limitation][proxy-limit]).
+  network and the chart's policy are what do it (known limitation [a plugin reaches the network through the proxy
+  only by its vended client][proxy-limit]).
 - **Whose network a plugin's calls use.** The backend resolves the name and dials the target, so DNS, reach and source
   address are the backend's. Placing a pool beside a device gains nothing for calls made through the proxy.
 - **Another machine of the site.** The section names one address for every pool that connects from outside. The overlay

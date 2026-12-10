@@ -201,8 +201,9 @@ that carry the label before it resets the database and after it ends, because a 
 pool that is still connected; the suite's global setup removes the ones a run that died left behind. Such a container
 is attached to the stack's network and carries no Compose label, so `docker compose down` leaves it and cannot remove
 the network until the next suite's global setup or a `docker rm` removes it. Each test sets its own timeout, and every
-poll, every response wait and every click but `Add pool` and `Cancel` have a bound below that; `Add pool`, `Cancel` and
-the fills have none of their own. The spec moves `virtual-devices`, the pooled type the stack installs.
+poll, every response wait and every click in the spec's own code but `Add pool` and `Cancel` have a bound below that;
+`Add pool`, `Cancel`, the fills and the clicks of the shared `loginThroughUi` have none of their own. The spec moves
+`virtual-devices`, the pooled type the stack installs.
 
 ### In GitHub Actions
 
