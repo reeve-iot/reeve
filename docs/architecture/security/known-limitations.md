@@ -101,12 +101,11 @@ binding can borrow another's egress and file certificate reports for it. For the
 a binding only from other local processes. For a pool that connects from outside, the password crosses the pools'
 network in clear, because SOCKS5 username and password authentication is not encrypted, and it protects one binding and
 its allowlist, not the backend. Every destination host name and port and the whole request and answer of a plain-HTTP
-target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port. When the URL is
-`http`, the session itself is unencrypted as well ([what crosses the
-network](../../operations/plugin-pools.md#run-it-on-another-machine-of-the-site)). The Compose overlay's internal
-network and the chart's network policy are what keep the hop private. Every native type assigned to a pool shares that
-pool's process; no configuration separates two pooled types of one pool from each other. See [the pool process is the
-unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
+target cross that hop in clear too, and TLS on `REEVE_POOL_URL` does not cover the proxy's port. When the URL is `http`,
+the session itself is unencrypted as well ([what crosses the
+network](../../operations/plugin-pools.md#run-it-on-another-machine-of-the-site)). Every native type assigned to a pool
+shares that pool's process; no configuration separates two pooled types of one pool from each other. See [the pool
+process is the unit of isolation](../plugins.md#the-pool-process-is-the-unit-of-isolation).
 
 The proxy credentials are valid on the replica that supervises the binding only, and on the listener of the binding's
 pool only: the loopback listener for the default pool, the network listener for a pool that connects from outside.
@@ -117,14 +116,13 @@ credential is answered as wrong credentials, so a password of the default pool d
 Further consequences an operator should know:
 
 - The 128 handshakes that may be pending are one pool for every binding of a listener and are counted before
-  authentication. Any local process that holds 128 silent connections to the loopback listener delays the new
-  connections of every binding of the default pool until its connections time out (10 s each); established relays and
+  authentication. Any local process that holds 128 silent connections to the loopback listener has the new connections
+  of every binding of the default pool closed at once until its connections time out (10 s each); established relays and
   dials in progress are unaffected. The network listener also counts the places per source address, and the refusing
   Warning is throttled ([the limits](network-egress.md#limits), [the log](network-egress.md#what-the-log-holds)). The
   network listener has no limit on authentication attempts, since a password is 32 random bytes. The default pool's
   places are not affected.
-- The network listener is open to whoever can reach its port. The port is to be reachable from the pools' network only:
-  a network policy, a firewall rule or a Compose network that admits the pool containers and nothing else.
+- The network listener is open to whoever can reach its port. Who can reach the port is the operator's network setting.
 - The network listener is not started in safe mode, and a clustered host refuses the section at start, so no listener
   is open in either case for a pool that cannot use it.
 - Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two

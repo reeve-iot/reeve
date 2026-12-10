@@ -243,11 +243,12 @@ closed without a reply, as for any other protocol error.
   once per saturation.
 - 128 handshakes in progress for each listener, counted for all its bindings together and before authentication. The
   connection past it is closed at once. The network listener also counts them per source address
-  (`PoolEgressLimits.PendingPerSource`, 64; an IPv6 source by its /64 prefix): a source that holds all of its own
-  places has its next connection closed at once, not delayed, and the other sources are admitted until the 128 are
-  held. The loopback listener has the 128 only, since every client of it is the replica's own host. A place is held
-  until the client's request has been read and the binding's connection limit has admitted it; the dial and the reply
-  hold none.
+  (`PoolEgressLimits.PendingPerSource`, 64; an IPv6 source by its /64 prefix): a source that holds all of its own places
+  has its next connection closed at once, not delayed, and the other sources are admitted until the 128 are held. The
+  places are counted per source address, so pools that reach the listener from one address share its 64, and a few
+  sources together can fill its 128. The loopback listener has the 128 only, since every client of it is the replica's
+  own host. A place is held until the client's request has been read and the binding's connection limit has admitted it;
+  the dial and the reply hold none.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
   (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can take 30 s from accept to
   relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that does

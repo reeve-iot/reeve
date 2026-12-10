@@ -39,9 +39,9 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 ## Create the pool in the panel
 
 Open Plugins, then the Pools tab (`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`, and
-creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting a pool do not, so a
-deployment that switched it off can still revoke a leaked token. It lists the default pool
-and every extra pool with whether it is connected, since when, and the plugin types it holds with their instances.
+creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting a pool do not
+([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). It lists the default pool and
+every extra pool with whether it is connected, since when, and the plugin types it holds with their instances.
 
 1. Choose Add pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
    letter or digit (`default` is reserved) and the name is 1 to 100 characters. The id is what the pool presents when
@@ -144,9 +144,9 @@ cluster.
 ## Settings of the pool
 
 The pool host reads them once at start. A setting that is wrong or missing ends the process with exit code 2 and a text
-on its standard error that names the variable and never the token. Every line the pool writes to its console starts
-with a UTC time. A dial that the backend does not answer within 10 seconds counts as a failed attempt and is retried
-with the others.
+on its standard error that names the variable and never the token. Every log line the pool writes starts with a UTC
+time. A dial that is not answered within its deadline is a failed attempt and is retried with the others ([the
+dial](../architecture/plugins.md#what-the-pool-host-does-in-the-connect-mode)).
 
 | Variable | Meaning |
 |---|---|
@@ -208,13 +208,11 @@ that tops out at 30 seconds.
   attempt back. The Warning is written each time a source passes its limit, and not for the refusals that follow, so a
   pool that retries in a loop does not write one line per attempt. The address counted is the one the forwarded header
   names when the peer is inside `ForwardedHeaders:TrustedNetworks`, and with that list empty every private range is
-  trusted. Code in a container that dials the backend directly, such as a pool of the overlay or plugin code in the
-  default pool over loopback, can then name the address that the handshake limit and the sign-in lockout count. An
-  operator who runs code they do not trust in a pool narrows `TRUST_SUBNETS` of the Compose stack to the network of
-  the frontend's proxy, or `forwardedHeaders.trustedNetworks` of the chart to the ingress controller's network
-  ([forwarded headers](configuration.md#forwarded-headers-and-the-counted-client-address), [the trusted-network
-  default][trusted-default]). Pools behind a NAT, or behind a second proxy that is not counted, share one counted
-  address.
+  trusted. A caller inside a trusted network, a pool among them, can therefore name the address that the handshake
+  limit and the sign-in lockout count. The list is the operator's setting
+  ([forwarded headers](configuration.md#forwarded-headers-and-the-counted-client-address)), and how the networks
+  around the deployment are separated is the operator's matter. Pools behind a NAT, or behind a second proxy that is
+  not counted, share one counted address.
 - **One session per pool.** A second process that presents the same pool's token is refused with
   `pool_already_connected` while the first holds its session, and until the grace of a session that ended has passed.
 
@@ -306,9 +304,8 @@ backend started, and from the moment its session ends.
 
 - **Health.** An instance of a type assigned to the pool reads `Faulted` with the cause `Pool` and "The pool '<id>'
   that runs this plugin is not connected.", followed by "Its last session ended at <time>." or "It has not connected
-  since the backend started." The system status lists it with a link to the Pools tab. A pool that has not connected
-  since the backend started is not reported until the first-dial window has passed (below); a pool that connected and
-  was lost is reported at once.
+  since the backend started." The system status lists it with a link to the Pools tab. The first-dial window below
+  applies to the health cause as it does to the alert.
 - **The alert.** `plugin.pool_not_connected` is raised for a pool that connects from outside while at least one of its
   instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the time its
   last session ended ("it has not connected since the backend started" otherwise) and the number of waiting instances.
@@ -328,14 +325,14 @@ backend started, and from the moment its session ends.
   sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug; the instance's
   fault list records one occurrence for the stretch and not one per sweep. The default pool's start waits up to 20
   seconds and keeps its text.
-- **Triggers, blocks and alerts.** A trigger and a block of a type in a pool that connects from outside do not wait
-  for it, because such a pool is away until its container runs again. The triggers of its types are not armed until it connects: the trigger sync
-  logs one Information line per trigger for the stretch and no Error, `automation.trigger_unarmed` keeps its own
-  bound (30 seconds and two passes), and the triggers arm when the pool connects
-  ([triggers](../reference/automation-and-workflows.md)). A workflow block of such a type fails at once with
-  `plugin-pool-lost`, retryable, and the workflow's retry rule applies. An alert for a subscriber of such a type waits
-  up to 30 seconds for the pool and is dropped, so the only notifier of a site does not belong in the pool whose
-  absence it must announce. A flow step answers `Retry` or fails at once.
+- **Triggers, blocks and alerts.** A trigger and a block of a type in a pool that connects from outside do not wait for
+  it, because such a pool is away until its container runs again. The triggers of its types are not armed until it
+  connects: the trigger sync logs one Information line per trigger for the stretch and no Error,
+  `automation.trigger_unarmed` keeps its own bound (30 seconds and two passes), and the triggers arm when the pool
+  connects ([triggers](../reference/automation-and-workflows.md#re-arming-and-bounded-starts)). A workflow block of such
+  a type fails at once with `plugin-pool-lost`, retryable, and the workflow's retry rule applies. An alert for a
+  subscriber of such a type waits up to 30 seconds for the pool and is dropped, so the only notifier of a site does not
+  belong in the pool whose absence it must announce. A flow step answers `Retry` or fails at once.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 - **The default pool.** For the default pool, which the supervisor launches again within seconds, the box shows the
@@ -401,7 +398,6 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 [clustered]: running-multiple-replicas.md#extra-plugin-pools
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
 [proxy-limit]: ../architecture/security/known-limitations.md
-[trusted-default]: ../architecture/security/known-limitations.md#the-trusted-network-default-lets-private-callers-choose-their-counted-address
 [boot-exit]: ../architecture/plugins.md#a-clustered-host-refuses-extra-pools
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds
 [ingress-path]: upgrading.md#the-ingress-sends-the-pool-gateway-to-the-backend

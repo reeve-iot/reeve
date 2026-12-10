@@ -514,7 +514,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
 | The convergence, per running instance | The reload's judgement finds the same condition: the assigned pool connects from outside, the host has no egress proxy address and the type's effective grant holds `http.outbound` | The instance is kept running in its pool: the reload is refused before the old copy stops, with the text of the start's refusal (`egress_proxy_not_configured`), and the refusal does not repeat on boot | The refusal carries the version, so the install's classification reads it as one of the version's own faults and sets no restart badge. The text is the instance's move refusal in the pool list; the failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats until the assignment changes or the backend restarts with the section |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk logs a second one for the instance it left misplaced and repeats until the assigned pool accepts the type or the assignment changes |
-| The convergence, per running instance | The assigned pool is not running, or its session ends while the judgement is open: the judgement meets no pool | The instance is kept running in its pool: the reload is refused before the old copy stops, with the reason that the pool is not connected (`pool_not_running`), and the refusal does not repeat on boot. An operator's own reload of the instance in that stretch is not refused: the old copy stops and the start meets no pool | The reason is the instance's move refusal in the pool list; the refusal is one occurrence for the stretch, which ends when the instance starts again, so a later stretch records its own; no failure is counted and nothing backs off. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats (15 s, doubling to 5 min) until the pool is published, when the next walk moves the instance without an operator's action |
+| The convergence, per running instance | The assigned pool is not running, or its session ends while the judgement is open: the judgement meets no pool | The instance is kept running in its pool: the reload is refused before the old copy stops, with the reason that the pool is not connected (the `pool_not_running` text), or the text of the session that ended during the verification (`session_ended`), and the refusal does not repeat on boot. An operator's own reload of the instance in that stretch is not refused: the old copy stops and the start meets no pool | The reason is the instance's move refusal in the pool list; the refusal is one occurrence for the stretch, which ends when the instance starts again, so a later stretch records its own; no failure is counted and nothing backs off. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats (15 s, doubling to 5 min) until the pool is published, when the next walk moves the instance without an operator's action |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the failed move logs a Warning that names the instance, the type, both pools and the result |
 | While the type moves | A workflow block is executing in the old pool | The execution fails with the retryable `plugin-pool-lost` | The run reopens the block's scope once per call |
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
@@ -1918,9 +1918,9 @@ no change-log entry. A move that overtook either of them wins: the uninstall ans
 nothing, and the removal with the last instance fails its save, so the instance stays `Deleting` and the operator
 repeats the deletion. Both need an uninstall inside the verification of a move, which is rare. An assignment whose type
 is uninstalled between the request's check and its save leaves a row for a type that is not installed, and nothing
-detects it; the pool cannot be deleted until the operator moves the type to `default`: that move removes the row of a
-type that is not installed or not offered without looking the type up, and answers as a successful move. The assignment
-to any other pool, and the uninstall, of a type that is not installed answer not found.
+detects it; the pool cannot be deleted until the operator moves the type to `default`: that move looks the type up and,
+when it is not installed or not offered, removes its row and answers as a successful move. The assignment to any other
+pool, and the uninstall, of a type that is not installed answer not found.
 
 A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
 generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the
@@ -1966,17 +1966,18 @@ while an operator's request resets it at once; a move's reload resets it when th
 before the stop keeps it. A refusal of a move's reload, whether of the entry, of the type's selection, of the egress
 proxy address, of the assigned pool's verdict or of a pool that is not connected, records an occurrence only when its
 reason differs from the one the latest occurrence of the same instance and version already holds, so the walk, which
-repeats the request at its retry interval for as long as the refusal stands, leaves one occurrence and its first time. A
-reload that no move requested records every refusal. The walk keeps, in memory, the reason of the last move of each
-instance it could not make, together with the pool the move was for. A reload that refused its target (its entry, its
-type, its egress proxy address, the pool's verdict or a pool that is not connected) keeps the refusal's reason. A reload
-that was refused because its lease was lost or its budget was spent, that failed to stop the instance, that stopped it
-or that was skipped in safe mode keeps "the move ended with" and a readable name of that result. A reload that did not
-apply, that found the instance gone or not started, that was cancelled or that was refused while the instance was
-stopping keeps nothing. Any other failure and an exception are kept as "the move failed", never with their text. The
-list of pools answers the reason as the move refusal of an instance that runs in another pool than its type's, while the
-type is still assigned to the pool the reason was kept for; the walk drops it when the instance is moved or no longer
-runs in another pool than its type's.
+repeats the request at its retry interval for as long as the refusal stands, leaves one occurrence and its first time;
+the stretch ends when the instance starts again, and a later stretch records its own. A reload that no move requested
+records every refusal. The walk keeps, in memory, the reason of the last move of each instance it could not make,
+together with the pool the move was for. A reload that refused its target (its entry, its type, its egress proxy
+address, the pool's verdict or a pool that is not connected) keeps the refusal's reason. A reload that was refused
+because its lease was lost or its budget was spent, that failed to stop the instance, that stopped it or that was
+skipped in safe mode keeps "the move ended with" and a readable name of that result. A reload that did not apply, that
+found the instance gone or not started, that was cancelled or that was refused while the instance was stopping keeps
+nothing. Any other failure and an exception are kept as "the move failed", never with their text. The list of pools
+answers the reason as the move refusal of an instance that runs in another pool than its type's, while the type is still
+assigned to the pool the reason was kept for; the walk drops it when the instance is moved or no longer runs in another
+pool than its type's.
 
 A start can finish after the assignment moved and after the walk. After its publish, which holds neither the lane's gate
 nor the generation's activation, the start asks its plugin whether the type is assigned elsewhere and requests the move
@@ -2900,24 +2901,22 @@ subscriber.
 
 The factory of a pooled trigger type creates a `PooledTriggerPlugin` for each arm the trigger sync lane builds. `Create`
 opens nothing; `StartAsync` is the arm. The lane's 5 s start bound, the abandon of a late start, the grant checks and
-the arm alert (`automation.trigger_unarmed`, after 30 s and two passes) apply to it as to any trigger. The 5 s
-bound covers more than the plugin's `StartAsync`: `StartAsync` of the backend's
-trigger first opens the scope, which hashes the assembly in the backend and, for the first arm on a new pool process,
-verifies the type there ([the pool verifies a type before its first
-use](#the-pool-verifies-a-type-before-its-first-use)) and loads the assembly in the fresh process. That first arm can
-therefore outlast the bound, once for each new pool process; the lane cancels it, closes its scope and arms the trigger
-again at the next pass. When the trigger type's pool has no published replica, `StartAsync` fails at once with
-`session_ended` and the text "The pool process that ran this plugin is not running." (for a pool that connects from
-outside "The pool '{id}' that runs this plugin is not connected.") and never waits for one; a start
-that fails because the pool ended while it ran fails the same way. The lane logs the first such failure of a trigger's
+the arm alert (`automation.trigger_unarmed`, after 30 s and two passes) apply to it as to any trigger. The 5 s bound
+covers more than the plugin's `StartAsync`: `StartAsync` of the backend's trigger first opens the scope, which hashes
+the assembly in the backend and, for the first arm on a new pool process, verifies the type there ([the pool verifies a
+type before its first use](#the-pool-verifies-a-type-before-its-first-use)) and loads the assembly in the fresh process.
+That first arm can therefore outlast the bound, once for each new pool process; the lane cancels it, closes its scope
+and arms the trigger again at the next pass. When the trigger type's pool has no published replica, `StartAsync` fails
+at once with `session_ended` and the text "The pool process that ran this plugin is not running." (for a pool that
+connects from outside "The pool '{id}' that runs this plugin is not connected.") and never waits for one; a start that
+fails because the pool ended while it ran fails the same way. The lane logs the first such failure of a trigger's
 stretch for a pool that connects from outside as one Information line, "Trigger {TriggerId} ({TriggerTypeId}) waits for
 the pool {PoolId}, which is not connected. It is armed when the pool connects.", and the repeats as Debug, with no Error
-and no exception object; its set of waiting triggers is cleared where the trigger arms, where its start fails for another
-reason and where its start exceeds the start bound. The arm failure and the alert `automation.trigger_unarmed` keep their
-30 s and two-pass bound. One waiter per pool asks the lane for a sync when a
-replica of that pool is published, so the failed starts of one pool share its waiter and a start for another pool has
-its own; it outlives the arm that started it and ends when the host stops, so a relaunch re-arms the triggers without
-an alert.
+and no exception object; its set of waiting triggers is cleared where the trigger arms, where its start fails for
+another reason and where its start exceeds the start bound. The arm failure and the alert `automation.trigger_unarmed`
+keep their 30 s and two-pass bound. One waiter per pool asks the lane for a sync when a replica of that pool is
+published, so the failed starts of one pool share its waiter and a start for another pool has its own; it outlives the
+arm that started it and ends when the host stops, so a relaunch re-arms the triggers without an alert.
 
 A pooled trigger whose `StartAsync` never returns does not stay unarmed. At the lane's 5 s
 bound the backend's arm call is cancelled, the plugin is disposed and the next pass arms the trigger again, so the
@@ -3544,7 +3543,7 @@ decides after it, in this order:
 | The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
 | The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
 | The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control, line and paragraph separator and format characters removed, cut to 128 characters) and the backend's build | the code, and in the connect mode both builds |
-| The host began to stop after the upgrade, or while the handshake waited for the hello | `backend_stopping`; the stop signal ends the wait at once and the acknowledgement is written before the connection closes; no line is written | none | the code |
+| The host began to stop after the upgrade, or while the handshake waited for the hello | `backend_stopping`; the stop signal ends the wait at once and the acknowledgement is written before the connection closes | nothing | the code |
 | The hello names another pool than the route, or the pool was closed after the close stamp the gateway took | `pool_unexpected` | Warning: the pool and the code | the code |
 | The replica id the hello names belongs to a replica published now or to a slot the backend holds, one in its grace or one still in its handshake | `replica_unexpected` | Warning: the pool and the code | the code |
 | The pool's slot is taken, also during the grace below | `pool_already_connected` | Warning: the pool and the code | the code |
@@ -3637,9 +3636,11 @@ last state writes after the session's end are lost, as at any lost session.
 Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` runs in its connect mode instead of reading
 two inherited pipes. It inherits no handle, takes the working directory of its image and the environment of its
 container, and reads its settings once at start. The names of the variables live in one class, `PoolConnectSettings`.
-Started with no argument and without `REEVE_POOL_ID`, it says that `REEVE_POOL_ID`, `REEVE_POOL_URL` and a token select
-this mode and exits with 2; the image build's check relies on that code. In this mode every console line starts with a
-UTC time. The lines of the pipe mode carry none: the backend reads them as plain lines and logs each with its own time.
+Started with no argument and without `REEVE_POOL_ID`, it says that `REEVE_POOL_ID`, `REEVE_POOL_URL`,
+`REEVE_POOL_FILES_DIR` and a token select this mode and exits with 2, the code the image build's check relies on
+([the pipe mode](#the-backend-talks-to-the-pool-over-two-anonymous-pipes)). Every log line of this mode starts with a
+UTC time ([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)). The lines of the pipe mode carry
+none: the backend reads them as plain lines and logs each with its own time.
 
 | Variable | Meaning |
 |---|---|
@@ -3664,20 +3665,18 @@ over that stream: the frame codec reads across message boundaries and beside a w
 backend wraps its side the same way. Until a session was accepted every failure is retried after a delay from
 `ReconnectBackoff` (full jitter, base 500 ms, cap 30 s): the backend is not listening, an HTTP answer that is not the
 upgrade (401, 404, 409, 429, 503), a refused handshake (`build_mismatch`, `pool_already_connected`) and a failed one.
-The dial has the deadline `PoolHandshake.Timeout` (10 s): a peer that accepts the connection and does not answer the
-upgrade within it is a failed attempt too.
-Each attempt logs one Warning with the reason and the delay, never an Error and never the token, and the pool's log
-is where the status of a failed dial is read. A reason names what failed: the HTTP status of the upgrade, a host name
-of `REEVE_POOL_URL` that could not be resolved, or the refusal of the handshake. The reason of a `build_mismatch`
-names this pool's build and the backend's, and the backend's Warning for the refused session names both builds too. A
-build read from the other side, the pool's from the hello and the backend's from the acknowledgement, is logged with its
-control, line and paragraph separator and format characters removed and cut to 128 characters, by one function both
-ends share.
-When the backend accepted the handshake the pool logs one Information line with the pool id, the replica id and the
-backend's build, before the session runs. A stop signal while it dials, waits or runs ends the process with 0 after
-one Information line that says so, which is not the line of a shutdown the backend requested. After a
-session was accepted and ended, the process exits and does not dial again: the container's restart policy starts a
-fresh process, which mints a fresh replica id.
+The dial has the deadline `PoolHandshake.Timeout` (10 s): a dial that is not answered within it, at the connection or at
+the upgrade, is a failed attempt too. Each attempt logs one Warning with the reason and the delay, never an Error and
+never the token, and the pool's log is where the status of a failed dial is read. A reason names what failed: the HTTP
+status of the upgrade, a host name of `REEVE_POOL_URL` that could not be resolved, or the refusal of the handshake. The
+reason of a `build_mismatch` names this pool's build and the backend's, and the backend's Warning for the refused
+session names both builds too. A build read from the other side, the pool's from the hello and the backend's from the
+acknowledgement, is logged with its control, line and paragraph separator and format characters removed and cut to 128
+characters, by one function both ends share. When the backend accepted the handshake the pool logs one Information line
+with the pool id, the replica id and the backend's build, before the session runs. A stop signal while it dials, waits
+or runs ends the process with 0 after one Information line that says so, which is not the line of a shutdown the backend
+requested. After a session was accepted and ended, the process exits and does not dial again: the container's restart
+policy starts a fresh process, which mints a fresh replica id.
 
 | Exit code | Meaning in the connect mode |
 |---|---|

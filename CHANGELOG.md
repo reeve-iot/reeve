@@ -106,9 +106,9 @@ Upgrading:
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
   the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
   session less than 30 seconds ago), `egress_proxy_not_configured`, `verification_refused`, `pool_not_answering`,
-  `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default` of a type that is not
-  installed or not offered removes the type's row, when it has one, without looking the type up; it is the way to free
-  a pool of such a row.
+  `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default` looks the type up and,
+  when it is not installed or not offered, removes the type's row, when it has one; it is the way to free a pool of
+  such a row.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
   before its old copy stops (the build refused by this host, by its manifest or by the pool's verification,
   `egress_proxy_not_configured`, or a target pool that is not connected, which the move retries until it connects)
@@ -127,7 +127,8 @@ Upgrading:
   backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host
   refuses the section, and safe mode does not start the listener. A credential is valid on the listener of its pool
   only. The listener counts its pending handshakes per source address and throttles its refusing Warning
-  ([the limits](docs/architecture/security/network-egress.md#limits)).
+  ([the limits](docs/architecture/security/network-egress.md#limits), [the
+  log](docs/architecture/security/network-egress.md#what-the-log-holds)).
   [Configuration](docs/operations/configuration.md#the-default-pool-process) has the keys, and the port is to be
   reachable from the pools' network only. A plugin of a pool that connects from outside that holds `http.outbound`
   fails its start with `egress_proxy_not_configured` while the backend has no such section: the backend's log and the
@@ -167,9 +168,7 @@ Upgrading:
   running.", instead of a fault with the pool process's message. The system status carries the cause `Pool` and links
   the instance to the Pools tab, for every pool; the plugin page shows the status and the text only. A pool that has not
   been published since the process started is reported only after 20 seconds, for the default pool; until then the
-  instance keeps its own report. A pool that connects from outside and never connected is reported at once, and its
-  text reads "The pool '…' that runs this plugin is not connected.", followed by "Its last session ended at …" or "It
-  has not connected since the backend started.".
+  instance keeps its own report.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default". The texts of
   a type's verification say what ended it: "The plugin type '…' cannot be verified while the pool '…' is not running
@@ -207,9 +206,9 @@ Upgrading:
 - While a pool that connects from outside is not connected, a type assigned to it stays quiet: the triggers of its
   types are not armed and the trigger sync logs one Information line per trigger for the stretch and no Error, a
   workflow block of such a type fails at once with the retryable `plugin-pool-lost`, and the opening of a type scope for
-  such a pool does not wait 20 seconds but fails at once. The starts of its instances record one occurrence for the
-  stretch and not one per sweep. After a backend start, a pool that has not connected since is not reported (the health
-  cause and `plugin.pool_not_connected`) until 50 seconds have passed since the backend started.
+  such a pool fails at once. The starts of its instances record one occurrence for the stretch and not one per sweep.
+  After a backend start, a pool that has not connected since is not reported (the health cause and
+  `plugin.pool_not_connected`) until 50 seconds have passed since the backend started.
 - A start for a pool that connects from outside and is not connected logs one Information line per stretch, "Plugin
   instance … waits for the pool …, which is not connected.", whatever pass met the absent pool, and no Warning for it.
   `reeve_plugin_errors_total` is recorded only for a start logged at Error: for the default pool that is the first start
