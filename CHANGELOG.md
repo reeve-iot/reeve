@@ -168,7 +168,9 @@ Upgrading:
   running.", instead of a fault with the pool process's message. The system status carries the cause `Pool` and links
   the instance to the Pools tab, for every pool; the plugin page shows the status and the text only. A pool that has not
   been published since the process started is reported only after 20 seconds, for the default pool; until then the
-  instance keeps its own report.
+  instance keeps its own report. For a pool that connects from outside the text reads "The pool '…' that runs this
+  plugin is not connected.", followed by "Its last session ended at …." or "It has not connected since the backend
+  started.".
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default". The texts of
   a type's verification say what ended it: "The plugin type '…' cannot be verified while the pool '…' is not running

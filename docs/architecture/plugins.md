@@ -1848,10 +1848,9 @@ The pool holds the proxy credentials of each binding in memory, so other plugin 
 either kind of pool. In the default pool they isolate a binding only from other local processes. In a pool that connects
 from outside they cross the network between the pool and the proxy in clear and protect one binding and its allowlist,
 not the backend. That hop carries in clear, besides the credentials, every destination host name and port and the whole
-request and answer of a plain-HTTP target, and TLS on `REEVE_POOL_URL` does not cover its port; the Compose overlay's
-internal network and the chart's network policy are what keep it private. A type runs in the pool it is assigned to
-([pools and the assignment of a type][pool-assignment]), and every type of one pool shares that process and its
-boundary; no configuration separates two pooled types of one pool from each other. See [known
+request and answer of a plain-HTTP target, and TLS on `REEVE_POOL_URL` does not cover its port. A type runs in the pool
+it is assigned to ([pools and the assignment of a type][pool-assignment]), and every type of one pool shares that
+process and its boundary; no configuration separates two pooled types of one pool from each other. See [known
 limitations][pool-egress-limits] for the consequences for egress.
 
 [pool-egress-limits]: security/known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client
