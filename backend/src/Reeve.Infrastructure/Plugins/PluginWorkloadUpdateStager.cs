@@ -361,59 +361,19 @@ internal sealed partial class PluginWorkloadUpdateStager(
         await EnsurePreparedWorkloadMembersUnchangedAsync(
             pluginTypeId, members.Select(member => member.Instance.Id).ToArray(), cancellationToken);
 
-        if (await hostBuilds.FindSplitAsync(cancellationToken) is { } split)
-        {
-            var reason = split.IsMissingSelf
-                ? PluginInstallFailedException.HostMembershipUnconfirmedReason
-                : PluginInstallFailedException.HostBuildsMixedReason;
-            await auditWriter.WriteAsync(
-                new AuditEntry(actorUserId, PluginRepositoryService.InstallFailedAction, PluginRepositoryService.RepositoryReleaseEntityType, release.Id,
-                    new { repo.Slug, release.Version, manifestPluginTypeId = pluginTypeId, reason }),
-                cancellationToken);
-            throw new PluginInstallFailedException(
-                reason,
-                $"{split.Description} A workload update cohort is not started until every replica runs this host build; retry then.");
-        }
+        await RefuseSplitHostBuildsAsync(actorUserId, repo, release, pluginTypeId, cancellationToken);
 
-        var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
-            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
-        var landedFromThisRepository = installation is not null
-            && installation.RepositoryId == repositoryId
-            && string.Equals(installation.InstalledVersion, version, StringComparison.Ordinal);
-        var active = false;
-        if (landedFromThisRepository)
-        {
-            foreach (var member in members)
-            {
-                if (await activeUpdates.ForInstanceAsync(member.Instance.Id, cancellationToken) is not null)
-                {
-                    active = true;
-                    break;
-                }
-            }
-        }
-
-        if (landedFromThisRepository && !active)
-        {
-            var nothingToApply = adoptedResourceWorkloadIds is not { Count: > 0 }
-                && (operatorParameters is not { Count: > 0 }
-                    || ParametersAreStored(
-                        operatorParameters,
-                        await workloadInstanceRepository.ListByPluginInstanceAsync(clickedInstanceId, cancellationToken), workloadParameterSecretCodec));
-            return new UpdateStaging(nothingToApply
-                ? UpdateStagingAnswer.AlreadyInstalled
-                : UpdateStagingAnswer.InstalledButParametersNotApplied);
-        }
+        if (await LandedCohortAnswerAsync(
+                repositoryId, pluginTypeId, version, clickedInstanceId, members.Select(member => member.Instance.Id).ToArray(),
+                operatorParameters, adoptedResourceWorkloadIds, cancellationToken) is { } landed)
+            return landed;
 
         PluginOperationAbandonedException.ThrowIfLost("starting the update cohort", updateStart.Lost);
 
-        var cohortInitiator = workloadUpdateInitiator as Reeve.Workloads.Abstractions.Update.IWorkloadUpdateCohortInitiator;
-        if (cohortInitiator is null)
-        {
-            throw new PluginInstallFailedException(
+        var cohortInitiator = workloadUpdateInitiator as Reeve.Workloads.Abstractions.Update.IWorkloadUpdateCohortInitiator
+            ?? throw new PluginInstallFailedException(
                 PluginRepositoryService.InstallInProgressReason,
                 "This host cannot start an update cohort yet. Retry after every host replica has been upgraded.");
-        }
 
         var result = await cohortInitiator.InitiateCohortAsync(
             new Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortInitiationRequest
@@ -431,28 +391,7 @@ internal sealed partial class PluginWorkloadUpdateStager(
             cancellationToken);
 
         var clickedIntentId = result.Members.FirstOrDefault(member => member.GroupInstanceId == clickedInstanceId)?.IntentId;
-        var initiation = new Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult
-        {
-            Outcome = result.Outcome,
-            IntentId = clickedIntentId,
-            RefusalMessage = result.RefusalMessage,
-            SubmittedParametersDiffer = result.SubmittedParametersDiffer,
-            PointOfNoReturn = result.PointOfNoReturn,
-        };
-        if (result.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started
-            && clickedIntentId is null)
-        {
-            initiation = Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult.Refused(
-                "The update cohort did not return an intent for the requested instance.");
-        }
-        else if (result.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.AlreadyInProgress
-            && clickedIntentId is null)
-        {
-            throw new PluginInstallFailedException(
-                PluginRepositoryService.UpdateAlreadyInProgressReason,
-                "An update of this plugin is already running, but it does not include the requested instance. Wait for it to "
-                + "finish before retrying; if its roll is halted, the roll has to be retried or given up first, and the update has to end after that.");
-        }
+        var initiation = ClickedInitiation(result, clickedIntentId);
 
         if (initiation.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started)
         {
@@ -468,6 +407,87 @@ internal sealed partial class PluginWorkloadUpdateStager(
         }
 
         return new UpdateStaging(UpdateStagingAnswer.Initiated, initiation);
+    }
+
+    private async Task RefuseSplitHostBuildsAsync(
+        Guid actorUserId, PluginRepository repo, PluginRepositoryRelease release, string pluginTypeId, CancellationToken cancellationToken)
+    {
+        if (await hostBuilds.FindSplitAsync(cancellationToken) is not { } split)
+            return;
+
+        var reason = split.IsMissingSelf
+            ? PluginInstallFailedException.HostMembershipUnconfirmedReason
+            : PluginInstallFailedException.HostBuildsMixedReason;
+        await auditWriter.WriteAsync(
+            new AuditEntry(actorUserId, PluginRepositoryService.InstallFailedAction, PluginRepositoryService.RepositoryReleaseEntityType, release.Id,
+                new { repo.Slug, release.Version, manifestPluginTypeId = pluginTypeId, reason }),
+            cancellationToken);
+        throw new PluginInstallFailedException(
+            reason,
+            $"{split.Description} A workload update cohort is not started until every replica runs this host build; retry then.");
+    }
+
+    private async Task<UpdateStaging?> LandedCohortAnswerAsync(
+        Guid repositoryId, string pluginTypeId, string version, Guid clickedInstanceId, IReadOnlyList<Guid> memberInstanceIds,
+        IReadOnlyDictionary<string, string?>? operatorParameters, IReadOnlyList<string>? adoptedResourceWorkloadIds,
+        CancellationToken cancellationToken)
+    {
+        var installation = Reeve.Domain.Entities.PluginInstallationPrecedence.Pick(
+            await db.PluginInstallations.AsNoTracking().ToListAsync(cancellationToken), pluginTypeId);
+        var landedFromThisRepository = installation is not null
+            && installation.RepositoryId == repositoryId
+            && string.Equals(installation.InstalledVersion, version, StringComparison.Ordinal);
+        if (!landedFromThisRepository || await AnyMemberUpdatingAsync(memberInstanceIds, cancellationToken))
+            return null;
+
+        var nothingToApply = adoptedResourceWorkloadIds is not { Count: > 0 }
+            && (operatorParameters is not { Count: > 0 }
+                || ParametersAreStored(
+                    operatorParameters,
+                    await workloadInstanceRepository.ListByPluginInstanceAsync(clickedInstanceId, cancellationToken), workloadParameterSecretCodec));
+        return new UpdateStaging(nothingToApply
+            ? UpdateStagingAnswer.AlreadyInstalled
+            : UpdateStagingAnswer.InstalledButParametersNotApplied);
+    }
+
+    private async Task<bool> AnyMemberUpdatingAsync(IReadOnlyList<Guid> memberInstanceIds, CancellationToken cancellationToken)
+    {
+        foreach (var memberInstanceId in memberInstanceIds)
+        {
+            if (await activeUpdates.ForInstanceAsync(memberInstanceId, cancellationToken) is not null)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult ClickedInitiation(
+        Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortInitiationResult result, Guid? clickedIntentId)
+    {
+        if (result.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.Started
+            && clickedIntentId is null)
+        {
+            return Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult.Refused(
+                "The update cohort did not return an intent for the requested instance.");
+        }
+
+        if (result.Outcome == Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationOutcome.AlreadyInProgress
+            && clickedIntentId is null)
+        {
+            throw new PluginInstallFailedException(
+                PluginRepositoryService.UpdateAlreadyInProgressReason,
+                "An update of this plugin is already running, but it does not include the requested instance. Wait for it to "
+                + "finish before retrying; if its roll is halted, the roll has to be retried or given up first, and the update has to end after that.");
+        }
+
+        return new Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationResult
+        {
+            Outcome = result.Outcome,
+            IntentId = clickedIntentId,
+            RefusalMessage = result.RefusalMessage,
+            SubmittedParametersDiffer = result.SubmittedParametersDiffer,
+            PointOfNoReturn = result.PointOfNoReturn,
+        };
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Auto-update of {PluginTypeId} to {Version} parked for approval ({Park}, {ReasonCount} reason(s), review built: {Reviewed}).")]

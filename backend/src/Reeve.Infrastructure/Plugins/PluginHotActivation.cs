@@ -163,9 +163,22 @@ internal static partial class PluginHotActivation
 
         Runtime.ActivationCall[] calls = [.. new[] { tail.Registration, load }.OfType<Runtime.ActivationCall>()];
         var outcome = Runtime.ActivationOutcome.Ran(targetVersion, calls, hostFailure: null, stopping);
-        var (remedy, reason, refusedCall) = Runtime.ActivationRemedyFunction.Classify(outcome, tail.PartsAfterRestart);
+        var classification = Runtime.ActivationRemedyFunction.Classify(outcome, tail.PartsAfterRestart);
+        var (remedy, reason, _) = classification;
 
-        var loggedInstance = instanceId?.ToString() ?? "(no instance)";
+        LogNativeInstanceRemedy(logger, instanceId?.ToString() ?? "(no instance)", targetVersion, load, outcome, classification);
+
+        if (instanceId is { } badged)
+            MarkRemedy(pluginInstanceManager, badged, remedy, NativeBadgeReason(targetVersion, load, outcome, remedy, reason));
+
+        return new NativeHotLoadResult(remedy, reason, reloadFailed);
+    }
+
+    private static void LogNativeInstanceRemedy(
+        ILogger logger, string loggedInstance, string targetVersion, Runtime.ActivationCall? load,
+        Runtime.ActivationOutcome outcome, Runtime.ActivationClassification classification)
+    {
+        var (remedy, reason, refusedCall) = classification;
         if (remedy == Runtime.ActivationRemedy.UpgradeHost)
         {
             logger.LogError(
@@ -180,18 +193,7 @@ internal static partial class PluginHotActivation
         }
         else if (remedy == Runtime.ActivationRemedy.None && outcome.Verdict == Runtime.ActivationVerdict.Failed)
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedReason = LogValue.Safe(outcome.Reason);
-                if (load is { Kind: Runtime.CallKind.Reload, Result: Runtime.CallResult.Failed { IsRefusal: true } })
-                    LogNativeInstanceReloadRefusedBeforeStop(logger, targetVersion, loggedInstance, loggedReason);
-                else if (load is { Result: Runtime.CallResult.Failed { AwayPoolId: { } awayPool } })
-                    LogNativeInstanceDidNotStartInOutsidePool(logger, targetVersion, loggedInstance, awayPool, loggedReason);
-                else if (load is { Result: Runtime.CallResult.Failed { UnsettledPoolId: { } unsettledPool } })
-                    LogNativeInstanceDidNotStartInOutsidePool(logger, targetVersion, loggedInstance, unsettledPool, loggedReason);
-                else
-                    LogNativeInstanceFailedAfterRegistration(logger, targetVersion, loggedInstance, loggedReason);
-            }
+            LogNativeInstanceFailure(logger, loggedInstance, targetVersion, load, outcome);
         }
         else if (remedy == Runtime.ActivationRemedy.Restart && outcome.Verdict == Runtime.ActivationVerdict.Succeeded)
         {
@@ -205,29 +207,45 @@ internal static partial class PluginHotActivation
                 "Plugin install: native instance {InstanceId} is not running version {Version} ({Reason}); a restart is required.",
                 loggedInstance, targetVersion, LogValue.Safe(reason));
         }
+    }
 
-        if (instanceId is { } badged)
+    private static void LogNativeInstanceFailure(
+        ILogger logger, string loggedInstance, string targetVersion, Runtime.ActivationCall? load, Runtime.ActivationOutcome outcome)
+    {
+        if (!logger.IsEnabled(LogLevel.Information))
+            return;
+
+        var loggedReason = LogValue.Safe(outcome.Reason);
+        if (load is { Kind: Runtime.CallKind.Reload, Result: Runtime.CallResult.Failed { IsRefusal: true } })
+            LogNativeInstanceReloadRefusedBeforeStop(logger, targetVersion, loggedInstance, loggedReason);
+        else if (load is { Result: Runtime.CallResult.Failed { AwayPoolId: { } awayPool } })
+            LogNativeInstanceDidNotStartInOutsidePool(logger, targetVersion, loggedInstance, awayPool, loggedReason);
+        else if (load is { Result: Runtime.CallResult.Failed { UnsettledPoolId: { } unsettledPool } })
+            LogNativeInstanceDidNotStartInOutsidePool(logger, targetVersion, loggedInstance, unsettledPool, loggedReason);
+        else
+            LogNativeInstanceFailedAfterRegistration(logger, targetVersion, loggedInstance, loggedReason);
+    }
+
+    private static string? NativeBadgeReason(
+        string targetVersion, Runtime.ActivationCall? load, Runtime.ActivationOutcome outcome,
+        Runtime.ActivationRemedy remedy, string? reason)
+    {
+        var loadFellShort = load?.Result switch
         {
-            var loadFellShort = load?.Result switch
-            {
-                null or Runtime.CallResult.SkippedSafeMode or Runtime.CallResult.NotApplicable
-                    or Runtime.CallResult.NotStarted => false,
-                Runtime.CallResult.Ok ok => ok.Version != targetVersion,
-                _ => true,
-            };
-            var badgeReason = remedy switch
-            {
-                Runtime.ActivationRemedy.Restart when outcome.Verdict == Runtime.ActivationVerdict.Succeeded => reason,
-                Runtime.ActivationRemedy.Restart when loadFellShort =>
-                    "Native plugin updated but could not be loaded without a service restart.",
-                Runtime.ActivationRemedy.Restart =>
-                    "Native plugin updated, but its type could not be registered without a service restart.",
-                _ => reason,
-            };
-            MarkRemedy(pluginInstanceManager, badged, remedy, badgeReason);
-        }
-
-        return new NativeHotLoadResult(remedy, reason, reloadFailed);
+            null or Runtime.CallResult.SkippedSafeMode or Runtime.CallResult.NotApplicable
+                or Runtime.CallResult.NotStarted => false,
+            Runtime.CallResult.Ok ok => ok.Version != targetVersion,
+            _ => true,
+        };
+        return remedy switch
+        {
+            Runtime.ActivationRemedy.Restart when outcome.Verdict == Runtime.ActivationVerdict.Succeeded => reason,
+            Runtime.ActivationRemedy.Restart when loadFellShort =>
+                "Native plugin updated but could not be loaded without a service restart.",
+            Runtime.ActivationRemedy.Restart =>
+                "Native plugin updated, but its type could not be registered without a service restart.",
+            _ => reason,
+        };
     }
 
     private static string RegisteredTypeOf(Runtime.ActivationCall? registration) =>

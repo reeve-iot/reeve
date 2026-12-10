@@ -108,91 +108,18 @@ internal sealed partial class PluginRepositorySynchronizer(
 
         var beforeCount = await db.PluginRepositoryReleases.CountAsync(r => r.RepositoryId == repo.Id, cancellationToken);
         var startedAt = clock.UtcNow;
-        var addedReleases = new List<string>();
-        var walkedDigests = new List<(string Tag, string Digest)>();
+        var walk = new SyncWalk();
         var carried = UnsavedWork.Mark(db);
 
         try
         {
-            var seenVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var indexRefusals = new List<string>();
-
             if (repo.Provider == PluginRepositoryProvider.Oci)
             {
-                await SyncOciReleasesAsync(repo, seenVersions, addedReleases, indexRefusals, walkedDigests, syncLockLost, cancellationToken);
+                await SyncOciReleasesAsync(repo, walk, syncLockLost, cancellationToken);
             }
             else
             {
-                var provider = downloader.ResolveProvider(repo.Provider);
-                var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
-                var releases = await provider.ListReleasesAsync(repo.Slug, token, cancellationToken);
-
-                foreach (var release in releases)
-                {
-                    if (syncLockLost.IsCancellationRequested) break;
-
-                    var version = release.Version;
-                    if (string.IsNullOrWhiteSpace(version)) continue;
-
-                    string manifestJson;
-                    ManifestDocument manifest;
-                    try
-                    {
-                        var manifestToken = PluginArtifactDownloader.CredentialFor(repo, release.ManifestAssetUrl, token);
-                        manifestJson = await provider.DownloadManifestAsync(release.ManifestAssetUrl, manifestToken, cancellationToken);
-                        PluginManifestSize.Refuse(manifestJson);
-                        manifest = PluginReleaseManifest.ParseManifest(manifestJson, logger);
-                        PluginReleaseManifest.RefuseDeclarationProblem(manifest);
-                        PluginReleaseManifest.RefuseBuildsOutsideOci(manifest, repo.Provider);
-                    }
-                    catch (PluginInstallFailedException ex)
-                    {
-                        logger.LogWarning("Plugin sync: repo {Slug} release {Version} manifest invalid ({Reason}): {Detail} Skipping.", repo.Slug, version, ex.Reason, ex.Message);
-                        continue;
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogWarning(ex, "Plugin sync: repo {Slug} release {Version} manifest fetch failed; skipping.", repo.Slug, version);
-                        continue;
-                    }
-
-                    var entryAssetName = manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Wasm
-                        ? manifest.ModuleAssetName
-                        : manifest.DllAssetName;
-                    if (string.IsNullOrEmpty(entryAssetName))
-                    {
-                        logger.LogWarning(
-                            "Plugin sync: repo {Slug} release {Version} loader '{Loader}' has no entry asset name; skipping.",
-                            repo.Slug, version, manifest.Loader);
-                        continue;
-                    }
-
-                    var assetUrl = provider.ResolveAssetUrl(repo.Slug, version, entryAssetName);
-                    if (string.IsNullOrEmpty(assetUrl))
-                    {
-                        logger.LogWarning("Plugin sync: repo {Slug} release {Version} missing asset '{Name}'; skipping.", repo.Slug, version, entryAssetName);
-                        continue;
-                    }
-
-                    var existing = await db.PluginRepositoryReleases
-                        .FirstOrDefaultAsync(r => r.RepositoryId == repo.Id && r.Version == version, cancellationToken);
-
-                    if (existing == null)
-                    {
-                        var entity = new PluginRepositoryRelease(
-                            Guid.NewGuid(), repo.Id, version, release.ReleasedAtUtc, manifestJson,
-                            assetUrl, manifest.Sha256, isYanked: false, clock.UtcNow);
-                        db.PluginRepositoryReleases.Add(entity);
-                        addedReleases.Add($"{repo.Slug}@{version}");
-                    }
-                    else if (!await KeepsInstalledReleaseAsync(repo, existing, manifestJson, manifest.Sha256, cancellationToken))
-                    {
-                        existing.Update(manifestJson, assetUrl, manifest.Sha256, release.ReleasedAtUtc, isYanked: false);
-                    }
-
-                    seenVersions.Add(version);
-                    if (seenVersions.Count >= options.MaxReleasesPerRepo) break;
-                }
+                await SyncProviderReleasesAsync(repo, walk, syncLockLost, cancellationToken);
             }
 
             if (syncLockLost.IsCancellationRequested)
@@ -202,29 +129,7 @@ internal sealed partial class PluginRepositorySynchronizer(
                 return;
             }
 
-            await MarkIndexYankedReleasesAsync(repo, cancellationToken);
-            if (indexRefusals.Count > 0)
-                repo.MarkSyncError(string.Join(" ", indexRefusals), clock.UtcNow);
-            else
-                repo.MarkSyncSuccess(clock.UtcNow);
-            await db.SaveChangesAsync(cancellationToken);
-            foreach (var (walkedTag, walkedDigest) in walkedDigests)
-                rejectedOciTags.RememberWalked(repo.Slug, walkedTag, walkedDigest);
-
-            var afterCount = await db.PluginRepositoryReleases.CountAsync(r => r.RepositoryId == repo.Id, cancellationToken);
-
-            LogPluginSyncRepoSynced(logger, repo.Slug, (clock.UtcNow - startedAt).TotalMilliseconds, beforeCount, afterCount);
-
-            if (addedReleases.Count > 0)
-            {
-                await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.repository.synced", PluginRepositoryService.PluginRepositoryEntityType, repo.Id, new
-                    {
-                        repo.Slug,
-                        added = addedReleases,
-                    }),
-                    cancellationToken);
-            }
+            await RecordSyncAsync(repo, actorUserId, walk, beforeCount, startedAt, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -236,46 +141,169 @@ internal sealed partial class PluginRepositorySynchronizer(
                 throw;
             }
 
-            var reason = ex is PluginInstallFailedException pife ? pife.Reason
-                : cancelled ? "sync_cancelled"
-                : "sync_error";
-            var message = cancelled
-                ? "Sync did not finish: it was cancelled before the release walk completed. Any releases listed below may be incomplete."
-                : ex.Message;
-
-            if (cancelled)
-                logger.LogWarning(ex, "Plugin sync: repo {Slug} was cancelled mid-walk.", repo.Slug);
-            else
-                logger.LogError(ex, "Plugin sync: repo {Slug} sync failed ({Reason}).", repo.Slug, reason);
-
-            try
-            {
-                await MarkIndexYankedReleasesAsync(repo, CancellationToken.None);
-            }
-            catch (Exception yankEx)
-            {
-                logger.LogWarning(yankEx, "Plugin sync: repo {Slug} failed, and its index yanks could not be applied to the recorded releases.", repo.Slug);
-            }
-
-            try
-            {
-                repo.MarkSyncError(message, clock.UtcNow);
-                await db.SaveChangesAsync(CancellationToken.None);
-
-                await auditWriter.WriteAsync(
-                    new AuditEntry(actorUserId, "plugin.repository.sync_failed", PluginRepositoryService.PluginRepositoryEntityType, repo.Id, new
-                    {
-                        repo.Slug,
-                        reason,
-                    }),
-                    CancellationToken.None);
-            }
-            catch (Exception recordEx)
-            {
-                logger.LogError(recordEx, "Plugin sync: repo {Slug} failed AND the failure could not be recorded.", repo.Slug);
-            }
-
+            await RecordSyncFailureAsync(repo, actorUserId, ex, cancelled);
             throw;
+        }
+    }
+
+    private async Task RecordSyncAsync(
+        PluginRepository repo, Guid? actorUserId, SyncWalk walk, int beforeCount, DateTimeOffset startedAt, CancellationToken cancellationToken)
+    {
+        await MarkIndexYankedReleasesAsync(repo, cancellationToken);
+        if (walk.IndexRefusals.Count > 0)
+            repo.MarkSyncError(string.Join(" ", walk.IndexRefusals), clock.UtcNow);
+        else
+            repo.MarkSyncSuccess(clock.UtcNow);
+        await db.SaveChangesAsync(cancellationToken);
+        foreach (var (walkedTag, walkedDigest) in walk.WalkedDigests)
+            rejectedOciTags.RememberWalked(repo.Slug, walkedTag, walkedDigest);
+
+        var afterCount = await db.PluginRepositoryReleases.CountAsync(r => r.RepositoryId == repo.Id, cancellationToken);
+
+        LogPluginSyncRepoSynced(logger, repo.Slug, (clock.UtcNow - startedAt).TotalMilliseconds, beforeCount, afterCount);
+
+        if (walk.AddedReleases.Count > 0)
+        {
+            await auditWriter.WriteAsync(
+                new AuditEntry(actorUserId, "plugin.repository.synced", PluginRepositoryService.PluginRepositoryEntityType, repo.Id, new
+                {
+                    repo.Slug,
+                    added = walk.AddedReleases,
+                }),
+                cancellationToken);
+        }
+    }
+
+    private async Task RecordSyncFailureAsync(PluginRepository repo, Guid? actorUserId, Exception ex, bool cancelled)
+    {
+        var reason = ex is PluginInstallFailedException pife ? pife.Reason
+            : cancelled ? "sync_cancelled"
+            : "sync_error";
+        var message = cancelled
+            ? "Sync did not finish: it was cancelled before the release walk completed. Any releases listed below may be incomplete."
+            : ex.Message;
+
+        if (cancelled)
+            logger.LogWarning(ex, "Plugin sync: repo {Slug} was cancelled mid-walk.", repo.Slug);
+        else
+            logger.LogError(ex, "Plugin sync: repo {Slug} sync failed ({Reason}).", repo.Slug, reason);
+
+        try
+        {
+            await MarkIndexYankedReleasesAsync(repo, CancellationToken.None);
+        }
+        catch (Exception yankEx)
+        {
+            logger.LogWarning(yankEx, "Plugin sync: repo {Slug} failed, and its index yanks could not be applied to the recorded releases.", repo.Slug);
+        }
+
+        try
+        {
+            repo.MarkSyncError(message, clock.UtcNow);
+            await db.SaveChangesAsync(CancellationToken.None);
+
+            await auditWriter.WriteAsync(
+                new AuditEntry(actorUserId, "plugin.repository.sync_failed", PluginRepositoryService.PluginRepositoryEntityType, repo.Id, new
+                {
+                    repo.Slug,
+                    reason,
+                }),
+                CancellationToken.None);
+        }
+        catch (Exception recordEx)
+        {
+            logger.LogError(recordEx, "Plugin sync: repo {Slug} failed AND the failure could not be recorded.", repo.Slug);
+        }
+    }
+
+    private async Task SyncProviderReleasesAsync(
+        PluginRepository repo, SyncWalk walk, CancellationToken syncLockLost, CancellationToken cancellationToken)
+    {
+        var provider = downloader.ResolveProvider(repo.Provider);
+        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
+        var releases = await provider.ListReleasesAsync(repo.Slug, token, cancellationToken);
+
+        foreach (var release in releases)
+        {
+            if (syncLockLost.IsCancellationRequested) break;
+
+            var version = release.Version;
+            if (string.IsNullOrWhiteSpace(version)) continue;
+
+            if (!await TryRecordProviderReleaseAsync(repo, provider, token, release, walk, cancellationToken)) continue;
+
+            if (walk.See(version, options.MaxReleasesPerRepo)) break;
+        }
+    }
+
+    private async Task<bool> TryRecordProviderReleaseAsync(
+        PluginRepository repo, Reeve.Application.Plugins.Providers.IPluginProvider provider, string? token, Reeve.Application.Plugins.Providers.ProviderRelease release, SyncWalk walk,
+        CancellationToken cancellationToken)
+    {
+        var version = release.Version;
+        if (await FetchProviderManifestAsync(repo, provider, token, release, cancellationToken) is not var (manifestJson, manifest))
+            return false;
+
+        var entryAssetName = manifest.Loader == Reeve.PluginAbstractions.PluginLoaderKind.Wasm
+            ? manifest.ModuleAssetName
+            : manifest.DllAssetName;
+        if (string.IsNullOrEmpty(entryAssetName))
+        {
+            logger.LogWarning(
+                "Plugin sync: repo {Slug} release {Version} loader '{Loader}' has no entry asset name; skipping.",
+                repo.Slug, version, manifest.Loader);
+            return false;
+        }
+
+        var assetUrl = provider.ResolveAssetUrl(repo.Slug, version, entryAssetName);
+        if (string.IsNullOrEmpty(assetUrl))
+        {
+            logger.LogWarning("Plugin sync: repo {Slug} release {Version} missing asset '{Name}'; skipping.", repo.Slug, version, entryAssetName);
+            return false;
+        }
+
+        var existing = await db.PluginRepositoryReleases
+            .FirstOrDefaultAsync(r => r.RepositoryId == repo.Id && r.Version == version, cancellationToken);
+
+        if (existing == null)
+        {
+            var entity = new PluginRepositoryRelease(
+                Guid.NewGuid(), repo.Id, version, release.ReleasedAtUtc, manifestJson,
+                assetUrl, manifest.Sha256, isYanked: false, clock.UtcNow);
+            db.PluginRepositoryReleases.Add(entity);
+            walk.AddedReleases.Add($"{repo.Slug}@{version}");
+        }
+        else if (!await KeepsInstalledReleaseAsync(repo, existing, manifestJson, manifest.Sha256, cancellationToken))
+        {
+            existing.Update(manifestJson, assetUrl, manifest.Sha256, release.ReleasedAtUtc, isYanked: false);
+        }
+
+        return true;
+    }
+
+    private async Task<(string ManifestJson, ManifestDocument Manifest)?> FetchProviderManifestAsync(
+        PluginRepository repo, Reeve.Application.Plugins.Providers.IPluginProvider provider, string? token, Reeve.Application.Plugins.Providers.ProviderRelease release,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var manifestToken = PluginArtifactDownloader.CredentialFor(repo, release.ManifestAssetUrl, token);
+            var manifestJson = await provider.DownloadManifestAsync(release.ManifestAssetUrl, manifestToken, cancellationToken);
+            PluginManifestSize.Refuse(manifestJson);
+            var manifest = PluginReleaseManifest.ParseManifest(manifestJson, logger);
+            PluginReleaseManifest.RefuseDeclarationProblem(manifest);
+            PluginReleaseManifest.RefuseBuildsOutsideOci(manifest, repo.Provider);
+            return (manifestJson, manifest);
+        }
+        catch (PluginInstallFailedException ex)
+        {
+            logger.LogWarning("Plugin sync: repo {Slug} release {Version} manifest invalid ({Reason}): {Detail} Skipping.", repo.Slug, release.Version, ex.Reason, ex.Message);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Plugin sync: repo {Slug} release {Version} manifest fetch failed; skipping.", repo.Slug, release.Version);
+            return null;
         }
     }
 
@@ -312,9 +340,7 @@ internal sealed partial class PluginRepositorySynchronizer(
         RepublishedReleasesWarned = new();
 
     private async Task SyncOciReleasesAsync(
-        PluginRepository repo, HashSet<string> seenVersions, List<string> addedReleases, List<string> indexRefusals,
-        List<(string Tag, string Digest)> walkedDigests,
-        CancellationToken syncLockLost, CancellationToken cancellationToken)
+        PluginRepository repo, SyncWalk walk, CancellationToken syncLockLost, CancellationToken cancellationToken)
     {
         var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
 
@@ -328,19 +354,18 @@ internal sealed partial class PluginRepositorySynchronizer(
         var indexDigests = await Reeve.Infrastructure.Repositories.IndexNamedDigests.ForOciRepositoryAsync(db, repo.OwnerIndexId, "plugin", repo.Slug, cancellationToken);
         if (indexDigests.ListingRefusal is { } listingRefusal)
         {
-            indexRefusals.Add(listingRefusal);
+            walk.IndexRefusals.Add(listingRefusal);
             return;
         }
 
-        var invalidTags = new List<(string Tag, string Reason, string Detail)>();
         try
         {
-            await WalkOciTagsAsync(repo, token, ordered, indexDigests, invalidTags, seenVersions, addedReleases, indexRefusals, walkedDigests, syncLockLost, cancellationToken);
+            await WalkOciTagsAsync(new OciTagWalk(repo, token, indexDigests, walk), ordered, syncLockLost, cancellationToken);
             await WithdrawReleasesTheIndexDoesNotOfferAsync(repo, indexDigests, cancellationToken);
         }
         finally
         {
-            LogInvalidOciTags(repo.Slug, invalidTags);
+            LogInvalidOciTags(repo.Slug, walk.InvalidTags);
         }
     }
 
@@ -355,110 +380,135 @@ internal sealed partial class PluginRepositorySynchronizer(
     }
 
     private async Task WalkOciTagsAsync(
-        PluginRepository repo, string? token, IEnumerable<string> ordered, Reeve.Infrastructure.Repositories.IndexNamedDigests indexDigests,
-        List<(string Tag, string Reason, string Detail)> invalidTags,
-        HashSet<string> seenVersions, List<string> addedReleases, List<string> indexRefusals,
-        List<(string Tag, string Digest)> walkedDigests,
-        CancellationToken syncLockLost, CancellationToken cancellationToken)
+        OciTagWalk oci, IEnumerable<string> ordered, CancellationToken syncLockLost, CancellationToken cancellationToken)
     {
         foreach (var tag in ordered)
         {
             if (syncLockLost.IsCancellationRequested) break;
 
             var version = tag.TrimStart('v', 'V');
-            var reference = $"{repo.Slug}:{tag}";
+            if (!await WalkOciTagAsync(oci, tag, version, cancellationToken)) continue;
 
-            if (indexDigests.WhyNotOffered(version) is { } notOffered)
+            if (oci.Walk.See(version, options.MaxReleasesPerRepo)) break;
+        }
+    }
+
+    private async Task<bool> WalkOciTagAsync(OciTagWalk oci, string tag, string version, CancellationToken cancellationToken)
+    {
+        var repo = oci.Repo;
+        var reference = $"{repo.Slug}:{tag}";
+
+        if (oci.IndexDigests.WhyNotOffered(version) is { } notOffered)
+        {
+            LogPluginOciSyncTagNotOffered(logger, repo.Slug, tag, notOffered);
+            return false;
+        }
+
+        if (await UnchangedSinceRejectedAsync(oci, tag, reference, cancellationToken))
+        {
+            LogPluginOciSyncTagUnchangedSinceRejected(logger, repo.Slug, tag);
+            return false;
+        }
+
+        if (await UnchangedSinceLastWalkAsync(oci, tag, version, reference, cancellationToken))
+        {
+            LogPluginOciSyncTagUnchangedSinceLastWalk(logger, repo.Slug, tag);
+            return true;
+        }
+
+        return await RecordOciTagAsync(oci, tag, version, reference, cancellationToken);
+    }
+
+    private async Task<bool> UnchangedSinceRejectedAsync(OciTagWalk oci, string tag, string reference, CancellationToken cancellationToken)
+    {
+        if (!rejectedOciTags.TryGetDigest(oci.Repo.Slug, tag, out var rejectedDigest))
+            return false;
+
+        var headDigest = await ociClient.ResolveManifestDigestAsync(reference, oci.Token, cancellationToken);
+        return string.Equals(headDigest, rejectedDigest, StringComparison.Ordinal);
+    }
+
+    private async Task<bool> UnchangedSinceLastWalkAsync(
+        OciTagWalk oci, string tag, string version, string reference, CancellationToken cancellationToken)
+    {
+        var repo = oci.Repo;
+        if (!rejectedOciTags.TryGetWalkedDigest(repo.Slug, tag, out var walkedDigest))
+            return false;
+
+        var headDigest = await ociClient.ResolveManifestDigestAsync(reference, oci.Token, cancellationToken);
+        if (headDigest is not null && string.Equals(headDigest, walkedDigest, StringComparison.Ordinal)
+            && oci.IndexDigests.Refusal(version, headDigest) is null
+            && await db.PluginRepositoryReleases.AnyAsync(r => r.RepositoryId == repo.Id && r.Version == version, cancellationToken))
+            return true;
+
+        rejectedOciTags.ForgetWalked(repo.Slug, tag);
+        return false;
+    }
+
+    private async Task<bool> RecordOciTagAsync(
+        OciTagWalk oci, string tag, string version, string reference, CancellationToken cancellationToken)
+    {
+        var (repo, walk) = (oci.Repo, oci.Walk);
+        Reeve.Application.Repositories.OciPluginDescriptor? descriptor = null;
+        try
+        {
+            descriptor = await ociClient.GetPluginDescriptorAsync(reference, oci.Token, cancellationToken);
+            if (oci.IndexDigests.Refusal(version, descriptor.ManifestDigest) is { } refusal)
             {
-                LogPluginOciSyncTagNotOffered(logger, repo.Slug, tag, notOffered);
-                continue;
+                walk.InvalidTags.Add((tag, "index_digest_mismatch", refusal));
+                walk.IndexRefusals.Add(refusal);
+                await WithdrawReleaseAsync(repo, version, cancellationToken);
+                return false;
             }
+            var manifestJson = System.Text.Encoding.UTF8.GetString(descriptor.ConfigBlob);
+            PluginManifestSize.Refuse(manifestJson);
+            var manifest = PluginReleaseManifest.ParseManifest(manifestJson, logger);
+            PluginReleaseManifest.RefuseDeclarationProblem(manifest);
+            rejectedOciTags.Forget(repo.Slug, tag);
 
-            if (rejectedOciTags.TryGetDigest(repo.Slug, tag, out var rejectedDigest))
-            {
-                var headDigest = await ociClient.ResolveManifestDigestAsync(reference, token, cancellationToken);
-                if (string.Equals(headDigest, rejectedDigest, StringComparison.Ordinal))
-                {
-                    LogPluginOciSyncTagUnchangedSinceRejected(logger, repo.Slug, tag);
-                    continue;
-                }
-            }
+            await UpsertOciReleaseAsync(repo, version, reference, manifestJson, descriptor.LayerDigest, walk, cancellationToken);
 
-            if (rejectedOciTags.TryGetWalkedDigest(repo.Slug, tag, out var walkedDigest))
-            {
-                var headDigest = await ociClient.ResolveManifestDigestAsync(reference, token, cancellationToken);
-                if (headDigest is not null && string.Equals(headDigest, walkedDigest, StringComparison.Ordinal)
-                    && indexDigests.Refusal(version, headDigest) is null
-                    && await db.PluginRepositoryReleases.AnyAsync(r => r.RepositoryId == repo.Id && r.Version == version, cancellationToken))
-                {
-                    LogPluginOciSyncTagUnchangedSinceLastWalk(logger, repo.Slug, tag);
-                    seenVersions.Add(version);
-                    if (seenVersions.Count >= options.MaxReleasesPerRepo) break;
-                    continue;
-                }
+            if (!string.IsNullOrEmpty(descriptor.ManifestDigest))
+                walk.WalkedDigests.Add((tag, descriptor.ManifestDigest));
+            return true;
+        }
+        catch (PluginInstallFailedException ex)
+        {
+            LogPluginOciSyncManifestInvalid(logger, repo.Slug, tag, ex.Reason, ex.Message);
+            walk.InvalidTags.Add((tag, ex.Reason, ex.Message));
+            if (!string.IsNullOrEmpty(descriptor?.ManifestDigest))
+                rejectedOciTags.Reject(repo.Slug, tag, descriptor.ManifestDigest);
+            return false;
+        }
+        catch (Reeve.Application.Repositories.OciBlobTooLargeException ex)
+        {
+            LogPluginOciSyncManifestTooLarge(logger, repo.Slug, tag, ex.Message);
+            walk.InvalidTags.Add((tag, "manifest_too_large", ex.Message));
+            return false;
+        }
+        catch (Reeve.Application.Repositories.OciPullException ex)
+        {
+            logger.LogWarning("Plugin OCI sync: repo {Slug} tag {Tag} pull failed ({Msg}); skipping.", repo.Slug, tag, ex.Message);
+            return false;
+        }
+    }
 
-                rejectedOciTags.ForgetWalked(repo.Slug, tag);
-            }
-
-            Reeve.Application.Repositories.OciPluginDescriptor? descriptor = null;
-            string manifestJson;
-            ManifestDocument manifest;
-            try
-            {
-                descriptor = await ociClient.GetPluginDescriptorAsync(reference, token, cancellationToken);
-                if (indexDigests.Refusal(version, descriptor.ManifestDigest) is { } refusal)
-                {
-                    invalidTags.Add((tag, "index_digest_mismatch", refusal));
-                    indexRefusals.Add(refusal);
-                    await WithdrawReleaseAsync(repo, version, cancellationToken);
-                    continue;
-                }
-                manifestJson = System.Text.Encoding.UTF8.GetString(descriptor.ConfigBlob);
-                PluginManifestSize.Refuse(manifestJson);
-                manifest = PluginReleaseManifest.ParseManifest(manifestJson, logger);
-                PluginReleaseManifest.RefuseDeclarationProblem(manifest);
-                rejectedOciTags.Forget(repo.Slug, tag);
-
-                var layerDigest = descriptor.LayerDigest;
-                var existing = await db.PluginRepositoryReleases
-                    .FirstOrDefaultAsync(r => r.RepositoryId == repo.Id && r.Version == version, cancellationToken);
-                if (existing == null)
-                {
-                    db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-                        Guid.NewGuid(), repo.Id, version, clock.UtcNow, manifestJson,
-                        reference, layerDigest, isYanked: false, clock.UtcNow));
-                    addedReleases.Add($"{repo.Slug}@{version}");
-                }
-                else if (!await KeepsInstalledReleaseAsync(repo, existing, manifestJson, layerDigest, cancellationToken))
-                {
-                    existing.Update(manifestJson, reference, layerDigest, existing.ReleasedAtUtc, isYanked: false);
-                }
-
-                if (!string.IsNullOrEmpty(descriptor.ManifestDigest))
-                    walkedDigests.Add((tag, descriptor.ManifestDigest));
-            }
-            catch (PluginInstallFailedException ex)
-            {
-                LogPluginOciSyncManifestInvalid(logger, repo.Slug, tag, ex.Reason, ex.Message);
-                invalidTags.Add((tag, ex.Reason, ex.Message));
-                if (!string.IsNullOrEmpty(descriptor?.ManifestDigest))
-                    rejectedOciTags.Reject(repo.Slug, tag, descriptor.ManifestDigest);
-                continue;
-            }
-            catch (Reeve.Application.Repositories.OciBlobTooLargeException ex)
-            {
-                LogPluginOciSyncManifestTooLarge(logger, repo.Slug, tag, ex.Message);
-                invalidTags.Add((tag, "manifest_too_large", ex.Message));
-                continue;
-            }
-            catch (Reeve.Application.Repositories.OciPullException ex)
-            {
-                logger.LogWarning("Plugin OCI sync: repo {Slug} tag {Tag} pull failed ({Msg}); skipping.", repo.Slug, tag, ex.Message);
-                continue;
-            }
-
-            seenVersions.Add(version);
-            if (seenVersions.Count >= options.MaxReleasesPerRepo) break;
+    private async Task UpsertOciReleaseAsync(
+        PluginRepository repo, string version, string reference, string manifestJson, string layerDigest, SyncWalk walk,
+        CancellationToken cancellationToken)
+    {
+        var existing = await db.PluginRepositoryReleases
+            .FirstOrDefaultAsync(r => r.RepositoryId == repo.Id && r.Version == version, cancellationToken);
+        if (existing == null)
+        {
+            db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
+                Guid.NewGuid(), repo.Id, version, clock.UtcNow, manifestJson,
+                reference, layerDigest, isYanked: false, clock.UtcNow));
+            walk.AddedReleases.Add($"{repo.Slug}@{version}");
+        }
+        else if (!await KeepsInstalledReleaseAsync(repo, existing, manifestJson, layerDigest, cancellationToken))
+        {
+            existing.Update(manifestJson, reference, layerDigest, existing.ReleasedAtUtc, isYanked: false);
         }
     }
 
@@ -512,4 +562,26 @@ internal sealed partial class PluginRepositorySynchronizer(
 
     [LoggerMessage(Message = "Plugin sync: repo {Slug} republished installed version {Version} with different content; the release keeps the manifest and artifact it was installed with. Publish a new version to change it.")]
     private static partial void LogRepublishedInstalledVersion(ILogger logger, LogLevel level, string slug, string version);
+
+    private sealed class SyncWalk
+    {
+        public HashSet<string> SeenVersions { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public List<string> AddedReleases { get; } = [];
+
+        public List<string> IndexRefusals { get; } = [];
+
+        public List<(string Tag, string Digest)> WalkedDigests { get; } = [];
+
+        public List<(string Tag, string Reason, string Detail)> InvalidTags { get; } = [];
+
+        public bool See(string version, int maxReleases)
+        {
+            SeenVersions.Add(version);
+            return SeenVersions.Count >= maxReleases;
+        }
+    }
+
+    private sealed record OciTagWalk(
+        PluginRepository Repo, string? Token, Reeve.Infrastructure.Repositories.IndexNamedDigests IndexDigests, SyncWalk Walk);
 }

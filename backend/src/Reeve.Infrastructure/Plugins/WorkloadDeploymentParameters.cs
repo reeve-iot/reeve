@@ -254,94 +254,140 @@ internal static partial class WorkloadDeploymentParameters
         _ = cancellationToken;
         var successfulWorkloads = new HashSet<string>(StringComparer.Ordinal);
 
-        IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance> rows;
-        Dictionary<string, Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest> manifestByWorkloadId;
+        if (await ReadWorkloadsToApplyAsync(workloadInstanceRepository, pluginInstanceId, deployment, logger).ConfigureAwait(false)
+            is not var (rows, manifestByWorkloadId))
+        {
+            return successfulWorkloads;
+        }
+
+        var application = new ParameterApplication(
+            workloadInstanceRepository, workloadLifecycle, pluginInstanceId, deployment, submittedParameters, candidates, logger);
+        foreach (var row in rows)
+        {
+            if (manifestByWorkloadId.TryGetValue(row.WorkloadId, out var workload)
+                && await ApplyToWorkloadAsync(application, row, workload).ConfigureAwait(false))
+            {
+                successfulWorkloads.Add(row.WorkloadId);
+            }
+        }
+        return successfulWorkloads;
+    }
+
+    private static async Task<(IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance> Rows,
+        Dictionary<string, Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest> ManifestByWorkloadId)?> ReadWorkloadsToApplyAsync(
+        Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,
+        Guid pluginInstanceId,
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest deployment,
+        ILogger logger)
+    {
         try
         {
-            rows = await workloadInstanceRepository
+            var rows = await workloadInstanceRepository
                 .ListByPluginInstanceAsync(pluginInstanceId, CancellationToken.None)
                 .ConfigureAwait(false);
             if (rows.Count == 0)
             {
-                return successfulWorkloads;
+                return null;
             }
 
-            manifestByWorkloadId = deployment.Workloads
+            var manifestByWorkloadId = deployment.Workloads
                 .Where(w => !string.IsNullOrEmpty(w.Id))
                 .GroupBy(w => w.Id, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            return (rows, manifestByWorkloadId);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex,
                 "Reading/filtering deployment workloads for plugin instance {PluginInstanceId} failed (best-effort) — the install already committed; workloads stay PendingConfiguration and can be reconfigured later.",
                 pluginInstanceId);
-            return successfulWorkloads;
+            return null;
         }
-
-        foreach (var row in rows)
-        {
-            if (!manifestByWorkloadId.TryGetValue(row.WorkloadId, out var workload))
-            {
-                continue;
-            }
-
-            var candidate = candidates.GetValueOrDefault(row.WorkloadId);
-            var ambiguousExistingClaimKeys = AmbiguousExistingClaimKeys(deployment);
-            var workloadAmbiguous = workload.Volumes.Any(volume =>
-                ambiguousExistingClaimKeys.Contains($"existingClaim.{volume.Id}")
-                && submittedParameters.TryGetValue($"existingClaim.{volume.Id}", out var proposed)
-                && !string.IsNullOrWhiteSpace(proposed));
-            if (workloadAmbiguous)
-            {
-                logger.LogWarning(
-                    "Refusing the restore (existingClaim) binding for workload '{WorkloadId}' (plugin instance {PluginInstanceId}): its volume id is shared by another workload, so a single existingClaim key cannot be disambiguated (fail-closed). The workload installs WITHOUT restoring.",
-                    row.WorkloadId, pluginInstanceId);
-            }
-
-            if (candidate is null)
-            {
-                logger.LogWarning("No prevalidated parameter candidate exists for workload instance {WorkloadInstanceId}; refusing the post-commit parameter write.", row.Id);
-                continue;
-            }
-            IReadOnlyDictionary<string, string?> forWorkload = PrepareDeploymentParametersForWorkload(
-                workload, submittedParameters, row.GetResolvedParameters(), ambiguousExistingClaimKeys);
-
-            var hasRestoreBinding = forWorkload.Any(kv =>
-                kv.Key.StartsWith("existingClaim.", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value));
-
-            var setParametersSucceeded = false;
-            try
-            {
-                await SetParametersRetryingLostRaceAsync(workloadInstanceRepository, workloadLifecycle, row.Id,
-                    fresh => PrepareDeploymentParametersForWorkload(workload, submittedParameters, fresh.GetResolvedParameters(), ambiguousExistingClaimKeys)).ConfigureAwait(false);
-                setParametersSucceeded = true;
-                successfulWorkloads.Add(row.WorkloadId);
-            }
-            catch (Exception ex)
-            {
-                if (hasRestoreBinding)
-                {
-                    logger.LogError(ex,
-                        "RESTORE-binding (existingClaim) failed for workload instance {WorkloadInstanceId} (workload '{WorkloadId}', plugin instance {PluginInstanceId}) — parking it PendingConfiguration (NOT deploying a fresh empty PVC; the operator chose to restore). Re-supply the restore, or install without restoring.",
-                        row.Id, row.WorkloadId, pluginInstanceId);
-                    await ParkWorkloadForFailedRestoreAsync(workloadInstanceRepository, row.Id, ex, logger).ConfigureAwait(false);
-                }
-                else
-                {
-                    logger.LogWarning(ex,
-                        "Applying install-time deployment parameters to workload instance {WorkloadInstanceId} (workload '{WorkloadId}', plugin instance {PluginInstanceId}) failed (best-effort) — unresolved required values remain configurable, while optional-only workloads continue with defaults.",
-                        row.Id, row.WorkloadId, pluginInstanceId);
-                }
-            }
-
-            if (workloadAmbiguous && setParametersSucceeded)
-            {
-                await StampAmbiguousRestoreRefusedNoteAsync(workloadInstanceRepository, row.Id, logger).ConfigureAwait(false);
-            }
-        }
-        return successfulWorkloads;
     }
+
+    private static async Task<bool> ApplyToWorkloadAsync(
+        ParameterApplication application,
+        Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance row,
+        Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest workload)
+    {
+        var (_, _, pluginInstanceId, deployment, submittedParameters, candidates, logger) = application;
+        var candidate = candidates.GetValueOrDefault(row.WorkloadId);
+        var ambiguousExistingClaimKeys = AmbiguousExistingClaimKeys(deployment);
+        var workloadAmbiguous = workload.Volumes.Any(volume =>
+            ambiguousExistingClaimKeys.Contains($"existingClaim.{volume.Id}")
+            && submittedParameters.TryGetValue($"existingClaim.{volume.Id}", out var proposed)
+            && !string.IsNullOrWhiteSpace(proposed));
+        if (workloadAmbiguous)
+        {
+            logger.LogWarning(
+                "Refusing the restore (existingClaim) binding for workload '{WorkloadId}' (plugin instance {PluginInstanceId}): its volume id is shared by another workload, so a single existingClaim key cannot be disambiguated (fail-closed). The workload installs WITHOUT restoring.",
+                row.WorkloadId, pluginInstanceId);
+        }
+
+        if (candidate is null)
+        {
+            logger.LogWarning("No prevalidated parameter candidate exists for workload instance {WorkloadInstanceId}; refusing the post-commit parameter write.", row.Id);
+            return false;
+        }
+        IReadOnlyDictionary<string, string?> forWorkload = PrepareDeploymentParametersForWorkload(
+            workload, submittedParameters, row.GetResolvedParameters(), ambiguousExistingClaimKeys);
+
+        var hasRestoreBinding = forWorkload.Any(kv =>
+            kv.Key.StartsWith("existingClaim.", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value));
+
+        var setParametersSucceeded = await TrySetWorkloadParametersAsync(
+            application, row, workload, ambiguousExistingClaimKeys, hasRestoreBinding).ConfigureAwait(false);
+
+        if (workloadAmbiguous && setParametersSucceeded)
+        {
+            await StampAmbiguousRestoreRefusedNoteAsync(application.WorkloadInstanceRepository, row.Id, logger).ConfigureAwait(false);
+        }
+
+        return setParametersSucceeded;
+    }
+
+    private static async Task<bool> TrySetWorkloadParametersAsync(
+        ParameterApplication application,
+        Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance row,
+        Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest workload,
+        IReadOnlySet<string> ambiguousExistingClaimKeys,
+        bool hasRestoreBinding)
+    {
+        var (workloadInstanceRepository, workloadLifecycle, pluginInstanceId, _, submittedParameters, _, logger) = application;
+        try
+        {
+            await SetParametersRetryingLostRaceAsync(workloadInstanceRepository, workloadLifecycle, row.Id,
+                fresh => PrepareDeploymentParametersForWorkload(workload, submittedParameters, fresh.GetResolvedParameters(), ambiguousExistingClaimKeys)).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (hasRestoreBinding)
+            {
+                logger.LogError(ex,
+                    "RESTORE-binding (existingClaim) failed for workload instance {WorkloadInstanceId} (workload '{WorkloadId}', plugin instance {PluginInstanceId}) — parking it PendingConfiguration (NOT deploying a fresh empty PVC; the operator chose to restore). Re-supply the restore, or install without restoring.",
+                    row.Id, row.WorkloadId, pluginInstanceId);
+                await ParkWorkloadForFailedRestoreAsync(workloadInstanceRepository, row.Id, ex, logger).ConfigureAwait(false);
+            }
+            else
+            {
+                logger.LogWarning(ex,
+                    "Applying install-time deployment parameters to workload instance {WorkloadInstanceId} (workload '{WorkloadId}', plugin instance {PluginInstanceId}) failed (best-effort) — unresolved required values remain configurable, while optional-only workloads continue with defaults.",
+                    row.Id, row.WorkloadId, pluginInstanceId);
+            }
+
+            return false;
+        }
+    }
+
+    private sealed record ParameterApplication(
+        Reeve.Workloads.Abstractions.IWorkloadInstanceRepository WorkloadInstanceRepository,
+        Reeve.Workloads.Abstractions.IWorkloadLifecycleService WorkloadLifecycle,
+        Guid PluginInstanceId,
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest Deployment,
+        IReadOnlyDictionary<string, string?> SubmittedParameters,
+        IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> Candidates,
+        ILogger Logger);
 
     private static Task<bool> SetParametersRetryingLostRaceAsync(
         Reeve.Workloads.Abstractions.IWorkloadInstanceRepository workloadInstanceRepository,

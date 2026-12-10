@@ -42,10 +42,7 @@ internal static partial class PluginInstalledArtifacts
         if (PluginOrphanArtifactBootReporter.RootsOverlap(root, bundledRoot))
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-                LogUninstallSweepRootsOverlap(logger, root, bundledRoot, loggedPluginTypeId);
-            }
+                LogUninstallSweepRootsOverlap(logger, root, bundledRoot, LogValue.Safe(pluginTypeId));
 
             return -1;
         }
@@ -58,43 +55,36 @@ internal static partial class PluginInstalledArtifacts
         if (tooNew is not null)
         {
             if (logger is not null && logger.IsEnabled(LogLevel.Information))
-            {
-                var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-                LogUninstallSweepArtifactTooNew(logger, tooNew.DirectoryPath, loggedPluginTypeId, artifactAgeCutoffUtc);
-            }
+                LogUninstallSweepArtifactTooNew(logger, tooNew.DirectoryPath, LogValue.Safe(pluginTypeId), artifactAgeCutoffUtc);
 
             return -1;
         }
 
         var deleted = 0;
-        foreach (var manifest in matching)
+        foreach (var manifest in matching.Where(manifest => Directory.Exists(manifest.DirectoryPath)))
         {
-            if (!Directory.Exists(manifest.DirectoryPath))
-                continue;
-            try
-            {
-                Directory.Delete(manifest.DirectoryPath, recursive: true);
-                deleted++;
-                if (logger is not null && logger.IsEnabled(LogLevel.Information))
-                {
-                    var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-                    LogPluginUninstallDeletedDiskArtifact(logger, manifest.DirectoryPath, loggedPluginTypeId);
-                }
-
-            }
-            catch (Exception ex)
-            {
-                if (logger is not null && logger.IsEnabled(LogLevel.Warning))
-                {
-                    var loggedPluginTypeId = LogValue.Safe(pluginTypeId);
-                    LogPluginUninstallDeleteDiskArtifactFailed(logger, ex, manifest.DirectoryPath, loggedPluginTypeId);
-                }
-
-                throw;
-            }
+            DeleteSweptArtifact(manifest.DirectoryPath, pluginTypeId, logger);
+            deleted++;
         }
 
         return deleted;
+    }
+
+    private static void DeleteSweptArtifact(string directoryPath, string pluginTypeId, ILogger? logger)
+    {
+        try
+        {
+            Directory.Delete(directoryPath, recursive: true);
+            if (logger is not null && logger.IsEnabled(LogLevel.Information))
+                LogPluginUninstallDeletedDiskArtifact(logger, directoryPath, LogValue.Safe(pluginTypeId));
+        }
+        catch (Exception ex)
+        {
+            if (logger is not null && logger.IsEnabled(LogLevel.Warning))
+                LogPluginUninstallDeleteDiskArtifactFailed(logger, ex, directoryPath, LogValue.Safe(pluginTypeId));
+
+            throw;
+        }
     }
 
     private static DateTime LatestArtifactPathWriteUtc(InstalledPluginManifest manifest)

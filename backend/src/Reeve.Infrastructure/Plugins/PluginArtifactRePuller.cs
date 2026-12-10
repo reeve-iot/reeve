@@ -47,33 +47,12 @@ internal sealed partial class PluginArtifactRePuller(
         if (IsPresentOnDisk(manifest, targetDir, targetPath, installation?.ArtifactSha256, installation?.ArtifactManifestJson))
             return targetDir;
 
-        if (installation is { ArtifactSha256: { Length: > 0 } installedDigest }
-            && !string.Equals(installedDigest, release.Sha256, StringComparison.OrdinalIgnoreCase))
-        {
-            logger.LogError(
-                "Plugin re-pull: repository {Slug} now serves digest {ServedDigest} for version {Version}, but this version was installed as {InstalledDigest}; this replica does not pull it and keeps only the files it already holds, if any; install the version again to replace them.",
-                repo.Slug, release.Sha256, version, installedDigest);
-            throw new PluginInstallFailedException(PluginRepositoryService.InstalledDigestChangedReason,
-                $"Release '{version}' of '{repo.Slug}' now names artifact {release.Sha256}, not the {installedDigest} that was installed. "
-                + "The replica does not pull different bytes under an installed version; install the version again to accept them.");
-        }
+        RefuseChangedDigest(repo, release, version, installation);
 
         using var staging = PluginLayerStaging.Create(PluginLayerStaging.ResolveRoot(options));
         var stagedPath = manifest.Builds is null ? Path.Combine(staging.Directory, Path.GetFileName(targetPath)) : staging.Directory;
 
-        byte[]? ociLayerBlob = null;
-        if (repo.Provider == PluginRepositoryProvider.Oci)
-        {
-            var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
-            ociLayerBlob = await downloader.DownloadOciTarAndExtractAsync(release.AssetDownloadUrl, release.Sha256, token, staging.Directory, stagedPath, PluginReleaseManifest.BuildEntries(manifest), cancellationToken);
-        }
-        else
-        {
-            var provider = downloader.ResolveProvider(repo.Provider);
-            var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
-            var assetToken = PluginArtifactDownloader.CredentialFor(repo, release.AssetDownloadUrl, token);
-            await downloader.DownloadAndVerifyAsync(release.AssetDownloadUrl, stagedPath, release.Sha256, provider, assetToken, cancellationToken);
-        }
+        var ociLayerBlob = await DownloadAsync(repo, release, manifest, staging, stagedPath, cancellationToken);
 
         var candidates = PluginSigningKeyResolver.ResolveForRepository(repo, await trustedKeysSource.ReadAsync(cancellationToken));
         PluginArtifactVerification.VerifyStagedArtifact(manifest, release.ManifestJson, staging.Directory, stagedPath, candidates);
@@ -94,6 +73,38 @@ internal sealed partial class PluginArtifactRePuller(
 
         await TryRepopulateStoredArtifactAsync(release, targetPath, ociLayerBlob, cancellationToken);
         return targetDir;
+    }
+
+    private void RefuseChangedDigest(
+        PluginRepository repo, PluginRepositoryRelease release, string version, PluginInstallation? installation)
+    {
+        if (installation is not { ArtifactSha256: { Length: > 0 } installedDigest }
+            || string.Equals(installedDigest, release.Sha256, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        logger.LogError(
+            "Plugin re-pull: repository {Slug} now serves digest {ServedDigest} for version {Version}, but this version was installed as {InstalledDigest}; this replica does not pull it and keeps only the files it already holds, if any; install the version again to replace them.",
+            repo.Slug, release.Sha256, version, installedDigest);
+        throw new PluginInstallFailedException(PluginRepositoryService.InstalledDigestChangedReason,
+            $"Release '{version}' of '{repo.Slug}' now names artifact {release.Sha256}, not the {installedDigest} that was installed. "
+            + "The replica does not pull different bytes under an installed version; install the version again to accept them.");
+    }
+
+    private async Task<byte[]?> DownloadAsync(
+        PluginRepository repo, PluginRepositoryRelease release, ManifestDocument manifest, PluginLayerStaging staging, string stagedPath,
+        CancellationToken cancellationToken)
+    {
+        if (repo.Provider == PluginRepositoryProvider.Oci)
+        {
+            var ociToken = repo.CredentialId is Guid ociCredId ? await credentialStore.GetTokenAsync(ociCredId, cancellationToken) : null;
+            return await downloader.DownloadOciTarAndExtractAsync(release.AssetDownloadUrl, release.Sha256, ociToken, staging.Directory, stagedPath, PluginReleaseManifest.BuildEntries(manifest), cancellationToken);
+        }
+
+        var provider = downloader.ResolveProvider(repo.Provider);
+        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
+        var assetToken = PluginArtifactDownloader.CredentialFor(repo, release.AssetDownloadUrl, token);
+        await downloader.DownloadAndVerifyAsync(release.AssetDownloadUrl, stagedPath, release.Sha256, provider, assetToken, cancellationToken);
+        return null;
     }
 
     private static bool IsPresentOnDisk(
