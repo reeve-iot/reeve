@@ -386,13 +386,16 @@ backend pods to reach it.
 The chart renders two Ingress objects. The first carries `/` and `/api` with `proxy-next-upstream: error http_503`,
 `proxy-next-upstream-tries: "3"` and a `proxy-read-timeout` of `cluster.proxyReadTimeoutSeconds`. The controller's
 default also retries on a timeout, which breaks the cluster library's rule, and ingress-nginx never retries a `POST`
-or `PATCH`. The second object, `<fullname>-long`, carries `/hubs` and `/ws/workloads` with the same retry settings and
-a 3600 s read and send timeout. A key set in `ingress.annotations` wins on both objects.
+or `PATCH`. The second object, `<fullname>-long`, carries `/hubs`, `/ws/workloads` and `/ws/pools` with the same retry
+settings and a 3600 s read and send timeout. A key set in `ingress.annotations` wins on both objects.
 
-Paths whose prefix is `/api`, `/hubs` or `/ws/workloads` go to the backend Service, and every other path goes to the
-frontend. `/ws/workloads/{instanceId}` is the raw-WebSocket workload gateway: sidecars connect to
+Paths whose prefix is `/api`, `/hubs`, `/ws/workloads` or `/ws/pools` go to the backend Service, and every other path
+goes to the frontend. `/ws/workloads/{instanceId}` is the raw-WebSocket workload gateway: sidecars connect to
 `wss://<host>/ws/workloads/{instanceId}` on the same origin as the API. nginx-ingress performs the WebSocket upgrade
 without extra configuration, and the gateway pings every 25 s or so, far inside the 3600 s read timeout.
+`/ws/pools` is the gateway of the extra plugin pools that connect from outside the backend, and the chart's default
+paths list it. An install with its own `hosts[].paths` adds it itself: a path in the values that the chart does not
+know as a backend prefix is sent to the frontend under the ordinary read timeout, so an idle pool session is cut.
 
 A request that reaches the frontend Service directly is proxied by the frontend's nginx to the backend Service by its
 fully qualified name, `<fullname>-backend.<namespace>.svc.<clusterDomain>`, re-resolved every 5 seconds. Set
@@ -719,6 +722,10 @@ The default `egressExternalServicesCidr` of `0.0.0.0/0` allows any IP, including
 corporate private networks must be reachable, so this is the default. Restrict it to a subnet (for example
 `203.0.113.0/24`) if your network isolates external services some other way.
 
+With `pools` set, the backend's policy also admits the pool pods on the backend's HTTP port (8080) and on the egress
+proxy's port, and the pool pods get a policy of their own, `<fullname>-pool` (see
+[Extra plugin pools](#extra-plugin-pools)).
+
 The built-in Redis gets its own policy, `<fullname>-redis`: only the backend pods may connect to it, on its port. A
 host-network pod on the Redis node is not covered by a pod selector, which is one reason the built-in Redis always has a
 password: with no `redis.builtin.passwordSource` the chart generates 48 characters into `<fullname>-redis` and reads it
@@ -766,6 +773,54 @@ resources:
     limits: { cpu: 500m, memory: 256Mi }
     requests: { cpu: 100m, memory: 128Mi }
 ```
+
+## Extra plugin pools
+
+An extra plugin pool is a process that runs plugins and connects to the backend, which keeps the plugins' files and
+decides what runs where. Create the pool in the panel (the Pools tab) or declare it in managed configuration, then let
+the chart run it. The chart does not declare a pool to the backend. Each entry of `pools` is the id of the pool and
+exactly one of `token` and `existingSecret`:
+
+```yaml
+pools:
+  - id: edge
+    token: rpt_<the token the panel showed>
+  - id: lab
+    existingSecret:
+      name: reeve-pool-lab
+      key: token
+```
+
+The panel's Helm values show the first form. With `token` the chart keeps the token in a Secret,
+`<fullname>-pool-<id>-token`, key `token`; the Deployment never carries it, and the pod reads it from a file. A token in
+your values is in your values file, in the Helm release and in the rendered Secret: where that is not acceptable, make
+the Secret by your own means and name it with `existingSecret` (a name and a key). Entries can also set `resources`
+(the backend's by default), `nodeSelector`, `tolerations` and `affinity`.
+
+Each entry renders a Deployment, `<fullname>-pool-<id>`, with one replica and the `Recreate` strategy. The pool runs
+exactly the image and tag of the backend (the handshake refuses any other build), started as
+`dotnet /app/Reeve.PluginHost.dll`, with the backend's security context and no service account token: a pool runs
+plugins, and the backend's account can read Secrets and create workloads. Its pod shares its process namespace, which
+gives it a process that reaps the children a plugin leaves behind, and has 30 seconds to end the plugins it runs. The
+image's files are read-only. An `emptyDir` holds the plugin files the pool fetches from the backend
+(`REEVE_POOL_FILES_DIR`) and another holds `/tmp`. A plugin writes no file beside its own assemblies. The pool dials the
+backend Service (`REEVE_POOL_URL`).
+
+The chart refuses to render when:
+
+- an `id` is not 1 to 63 characters of lowercase letters, digits and hyphens, or is `default`, or two entries have the
+  same id;
+- an entry sets both `token` and `existingSecret`, or neither, or an `existingSecret` without both a name and a key;
+- the backend is clustered (`replicaCount` above 1 or `coordination.clustered`): a backend with several replicas refuses
+  every extra pool at boot, so run one replica;
+- `backend.poolEgressProxy.port` is 8080, the backend's own HTTP port, or equals `service.backend.port`.
+
+With `pools` set the chart sets `Plugins:Pools:EgressProxy` on the backend: it listens on every address on
+`backend.poolEgressProxy.port` (default 1080), advertised as the backend Service's name, and the backend Service
+carries the port under the same number. A plugin that needs the network in a pool reaches it through that proxy, which
+admits only the credentials of a live grant. Without `networkPolicy.enabled` the port is open to every pod that can
+reach the backend Service, which is the chart's default. With it, only the pool pods are admitted to the port. A
+plugin in a chart-run pool that needs the network without the proxy cannot reach it, by the policy.
 
 ## Plugin storage across replicas
 

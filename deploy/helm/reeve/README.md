@@ -132,16 +132,20 @@ ingress:
           pathType: Prefix
         - path: /ws/workloads
           pathType: Prefix
+        - path: /ws/pools
+          pathType: Prefix
   tls:
     - secretName: reeve-tls
       hosts:
         - reeve.example.com
 ```
 
-`/hubs` carries the real-time connections and `/ws/workloads` the plugin workloads' gateway. The chart sends both to the
-backend through a second Ingress with one-hour timeouts. Without `/hubs`, the real-time connections go through the
-frontend and are cut at the ordinary 120-second Ingress timeout. The frontend does not proxy `/ws/workloads`, so
-without that path workloads cannot connect. `values.example.yaml` next to the chart is a larger starting point.
+`/hubs` carries the real-time connections, `/ws/workloads` the plugin workloads' gateway and `/ws/pools` the gateway of
+the extra plugin pools. The chart sends all three to the backend through a second Ingress with one-hour timeouts.
+Without `/hubs`, the real-time connections go through the frontend and are cut at the ordinary 120-second Ingress
+timeout, and so are the pool connections without `/ws/pools`. The frontend does not proxy `/ws/workloads`, so without
+that path workloads cannot connect. If your values keep their own `hosts[].paths`, add `/ws/pools` yourself.
+`values.example.yaml` next to the chart is a larger starting point.
 
 The values file sets no image tags. The chart runs the images of its own `appVersion`, so installing a newer chart
 version upgrades the images with it (see [Images](../../../docs/operations/helm-values.md#images)).
@@ -183,6 +187,31 @@ values most installs set:
 | `replicaCount`, `coordination.clustered` | More than one backend replica |
 | `persistence.plugins.mode` | Where installed plugins are stored |
 | `networkPolicy.*` | Network policy and the address ranges it opens |
+| `pools`, `backend.poolEgressProxy.port` | Extra plugin pools the chart runs, and the port of the proxy they use |
+
+## Extra plugin pools
+
+An extra plugin pool runs plugins in a process of its own. Create the pool in the panel (the Pools tab), which shows its
+token and a Helm snippet, and list it in `pools`:
+
+```yaml
+pools:
+  - id: edge
+    token: rpt_<the token the panel showed>
+  - id: lab
+    existingSecret:
+      name: reeve-pool-lab
+      key: token
+```
+
+An entry is the pool's `id` and exactly one of `token` (the chart keeps it in the Secret `<fullname>-pool-<id>-token`)
+and `existingSecret` (the name and the key of a Secret you made). The chart renders one Deployment per entry that runs
+the backend's own image and tag, and does not declare the pool to the backend. It refuses to render an id that is not a
+pool id or is `default`, a duplicate id, both or neither of `token` and `existingSecret`, a clustered backend, and a
+`backend.poolEgressProxy.port` (default 1080) that equals 8080 or `service.backend.port`. With `pools` set the backend
+offers that port as the proxy the pools reach the network through, and the backend Service carries it. With
+`networkPolicy.enabled` the pool pods may reach only the backend and DNS. The details are in
+[Helm chart settings](../../../docs/operations/helm-values.md#extra-plugin-pools).
 
 ## Updating
 

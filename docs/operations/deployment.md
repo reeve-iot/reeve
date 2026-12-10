@@ -393,8 +393,8 @@ must reach the backend. Never open broker egress for a sidecar: its control plan
 WebSocket session, not a broker topic.
 
 The chart renders two Ingress objects, because ingress-nginx reads timeouts per Ingress: one for the
-application and `/api`, one for `/hubs` and `/ws/workloads`, which stay open for hours. A path without a
-`service` sends the backend-owned prefixes (`/api`, `/hubs`, `/ws/workloads`) to the backend and
+application and `/api`, one for `/hubs`, `/ws/workloads` and `/ws/pools`, which stay open for hours. A path without a
+`service` sends the backend-owned prefixes (`/api`, `/hubs`, `/ws/workloads`, `/ws/pools`) to the backend and
 everything else to the frontend. Your `ingress.annotations` win on both.
 
 - **No session affinity is needed, but WebSocket upgrades are.** Clients open the hub WebSocket without a

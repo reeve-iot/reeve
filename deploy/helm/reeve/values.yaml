@@ -174,6 +174,8 @@ ingress:
           pathType: Prefix
         - path: /ws/workloads
           pathType: Prefix
+        - path: /ws/pools
+          pathType: Prefix
   tls: []
 
 livenessProbe:
@@ -211,6 +213,26 @@ backend:
     timeoutSeconds: 199
     gracePeriodSeconds: 214
     preStopSleepSeconds: 5
+
+  # The port of the proxy the backend offers extra plugin pools (see `pools`). Used only with `pools` set: the backend
+  # listens on it on every address and the backend Service carries it. It must differ from the backend's own HTTP
+  # port, 8080, and from service.backend.port.
+  poolEgressProxy:
+    port: 1080
+
+# Extra plugin pools the chart runs beside the backend: one Deployment and, for `token`, one Secret per entry. A pool
+# is created in the panel (the Pools tab) or declared in managed configuration; the chart does not declare it to the
+# backend. Each entry takes the id of that pool and exactly one of `token` (the pool's token, kept in a Secret the chart
+# makes) and `existingSecret` (the name and key of a Secret you made). The pool runs the backend's image and tag.
+# Optional per entry: resources, nodeSelector, tolerations, affinity. A backend with several replicas refuses pools.
+# pools:
+#   - id: edge
+#     token: rpt_<the token the panel showed>
+#   - id: lab
+#     existingSecret:
+#       name: reeve-pool-lab
+#       key: token
+pools: []
 
 cameras:
 
