@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { json, newApiContext, newVirtualDevicesContext } from './support/api'
 import { createVirtualLight, ensureVirtualDevicesPlugin, resetVirtualDevices, resyncVirtualDevices, waitForDeviceBySourceId } from './support/virtual-devices'
 import { loginThroughUi, gotoPhysicalDeviceInventory } from './support/ui'
 import { resetDatabase } from './support/seed'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Mobile Companion', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run mobile E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run mobile E2E tests.')
 
   test('PWA manifest and installable metadata', async ({ page, request: baseRequest }) => {
     const api = await newApiContext(baseRequest)

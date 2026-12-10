@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { newApiContext } from './support/api'
 import { resetDatabase } from './support/seed'
 import { loginThroughUi } from './support/ui'
 import { seedPermissionedRepository } from './support/functional-fixtures'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('plugin device-type scope (consent screen)', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run plugin device-scope E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run plugin device-scope E2E tests.')
 
   async function openInstall(page: import('@playwright/test').Page, repositoryId: string) {
     await page.goto(`/app/admin/plugin-repositories/${repositoryId}`)

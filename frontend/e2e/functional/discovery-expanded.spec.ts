@@ -57,7 +57,6 @@ test.describe('Discovery Expanded — SSDP / USB / BLE / DHCP', () => {
       location: 'http://192.168.1.200:1900/description.xml',
     })
 
-    await page.waitForTimeout(1000)
     await json(await api.post('/api/discovery/scan', {}), 'trigger scan')
     await waitForCandidate(api, 'ssdp', ssdpIdentifier)
 
@@ -90,7 +89,6 @@ test.describe('Discovery Expanded — SSDP / USB / BLE / DHCP', () => {
       devPath: '3-1.2',
     })
 
-    await page.waitForTimeout(1000)
     await json(await api.post('/api/discovery/scan', {}), 'trigger scan')
     await waitForCandidate(api, 'usb', usbIdentifier)
 
@@ -120,7 +118,6 @@ test.describe('Discovery Expanded — SSDP / USB / BLE / DHCP', () => {
       serviceUUIDs: [],
     })
 
-    await page.waitForTimeout(1000)
     await json(await api.post('/api/discovery/scan', {}), 'trigger scan')
     await waitForCandidate(api, 'ble', macHash)
 
@@ -147,7 +144,6 @@ test.describe('Discovery Expanded — SSDP / USB / BLE / DHCP', () => {
       parameterRequestList: [1, 3, 6, 15],
     })
 
-    await page.waitForTimeout(1000)
     await json(await api.post('/api/discovery/scan', {}), 'trigger scan')
     await waitForCandidate(api, 'dhcp', dhcpIdentifier)
 
@@ -191,7 +187,6 @@ test.describe('Discovery Expanded — SSDP / USB / BLE / DHCP', () => {
       hostname: 'e2e-dhcp-multi-host',
     })
 
-    await page.waitForTimeout(1500)
     await json(await api.post('/api/discovery/scan', {}), 'trigger scan')
     await waitForCandidate(api, 'ssdp', 'uuid:E2E-MULTI-SSDP-DISC::upnp:rootdevice')
 

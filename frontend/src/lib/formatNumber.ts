@@ -79,7 +79,7 @@ export function formatCanonicalUnit(unit: string | null | undefined): string {
 
 export function isMappedCanonicalUnit(unit: string | null | undefined): boolean {
   if (unit == null || unit === '') return false
-  return Object.prototype.hasOwnProperty.call(UNIT_SYMBOLS, unit)
+  return Object.hasOwn(UNIT_SYMBOLS, unit)
 }
 
 export function unitFractionDigits(unit: string | null | undefined, value?: number): number {

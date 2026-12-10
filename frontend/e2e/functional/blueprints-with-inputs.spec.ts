@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
-import { json, newApiContext } from '../support/api'
+import { RUN_ID } from '../support/env'
+import { json, newApiContext, waitFor } from '../support/api'
 import { loginThroughUi, switchToAdvancedView } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface BlueprintServer {
   url: string
@@ -124,7 +125,7 @@ async function addAndSyncRepository(
 }
 
 test.describe('Suite: Blueprints with Input Selectors', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run blueprint e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run blueprint e2e tests.')
 
   test('BindingErrorBanner shows for BindingError installations and opens RepairBlueprintDialog', async ({
     page,
@@ -241,21 +242,19 @@ test.describe('Suite: Blueprints with Input Selectors', () => {
         id: string
         name: string
       }
-      let workflowId: string | undefined
-      const deadline = Date.now() + 15_000
-      while (Date.now() < deadline) {
-        const list = await json<WorkflowSummary[]>(
-          await api.get('/api/workflows'),
-          'list workflows after install',
-        )
-        const match = list.find((w) => w.name === workflowName)
-        if (match) {
-          workflowId = match.id
-          break
-        }
-        await page.waitForTimeout(250)
-      }
-      expect(workflowId, `workflow "${workflowName}" must appear after install`).toBeTruthy()
+      const installedWorkflow = await waitFor(
+        `workflow "${workflowName}" to appear after install`,
+        async () => {
+          const list = await json<WorkflowSummary[]>(
+            await api.get('/api/workflows'),
+            'list workflows after install',
+          )
+          return list.find((w) => w.name === workflowName)
+        },
+        15_000,
+        250,
+      )
+      const workflowId = installedWorkflow.id
 
       interface InstallationSummary {
         workflowId: string

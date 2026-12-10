@@ -4,6 +4,7 @@ import { ADMIN_PASSWORD, RUN_ID } from './support/env'
 import { createRole, createUser, json, newApiContext, resetDatabase } from './support/api'
 import { loginThroughUi, signOut } from './support/ui'
 import { seedDeploymentBearingRelease, type DeploymentManifestSeed } from './support/functional-fixtures'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 const ATTACHMENT_SLOT_WITHOUT_HOST_NETWORK: DeploymentManifestSeed = {
   schemaVersion: 1,
@@ -110,7 +111,7 @@ async function previewRequiresApprove(api: APIRequestContext, repositoryId: stri
 }
 
 test.describe.serial('Workloads install wizard', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run workloads wizard e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run workloads wizard e2e tests.')
 
   let deploymentRelease: DeploymentReleaseTarget | null = null
   const noProviderSkipReason =

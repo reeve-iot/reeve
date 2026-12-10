@@ -78,7 +78,7 @@ export function ViewModeToggle({ navGroups, dashboardItem, compact = false }: Vi
       if (!(await runModeSwitchGuards(next))) return
       void setMode(next)
       if (next === 'basic' && isBasicHiddenRoute(location.pathname, navGroups)) {
-        navigate(BASIC_FALLBACK_PATH, { replace: true })
+        void navigate(BASIC_FALLBACK_PATH, { replace: true })
       }
     })()
   }

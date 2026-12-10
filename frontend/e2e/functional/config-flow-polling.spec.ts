@@ -1,14 +1,14 @@
 import { expect, test, type Route } from '@playwright/test'
-import { ADMIN_PASSWORD } from '../support/env'
 import { newApiContext } from '../support/api'
 import { resetDatabase } from '../support/seed'
 import { loginThroughUi } from '../support/ui'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 const POLLING_PLUGIN_TYPE_ID = 'e2e-polling-test'
 const POLLING_INTERVAL_MS = 1000
 
 test.describe('Suite: Config-flow polling re-arm', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run config-flow polling E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run config-flow polling E2E tests.')
 
   test.beforeEach(async ({ request: baseRequest }) => {
     const api = await newApiContext(baseRequest)

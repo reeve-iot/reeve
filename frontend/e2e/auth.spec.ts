@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID, SESSION_COOKIE_NAME } from './support/env'
+import { RUN_ID, SESSION_COOKIE_NAME } from './support/env'
 import { createRole, createUser, json, newApiContext } from './support/api'
 import { loginThroughUi, switchToAdvancedView } from './support/ui'
 import { resetDatabase } from './support/seed'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 test.describe('Authentication & RBAC', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run auth E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run auth E2E tests.')
 
   test('@smoke: Admin login shows all sidebar sections', async ({ page, request: baseRequest }) => {
     const api = await newApiContext(baseRequest)

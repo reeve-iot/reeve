@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from '../support/env'
-import { json, newApiContext } from '../support/api'
+import { RUN_ID } from '../support/env'
+import { json, newApiContext, waitFor } from '../support/api'
 import { loginThroughUi } from '../support/ui'
 import { resetDatabase } from '../support/seed'
+import { skipWithoutAdminPassword } from '../support/prerequisites'
 
 interface RoomResponse {
   id: string
@@ -17,7 +18,7 @@ async function listRooms(api: Awaited<ReturnType<typeof newApiContext>>) {
 }
 
 test.describe('Household admin · Rooms', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run household admin e2e tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run household admin e2e tests.')
 
   test.beforeEach(async ({ request }) => {
     const api = await newApiContext(request)
@@ -46,17 +47,14 @@ test.describe('Household admin · Rooms', () => {
 
       await expect(page.getByRole('listitem').filter({ hasText: roomName })).toBeVisible({ timeout: 10_000 })
 
-      let created: RoomResponse | undefined
-      const oracleDeadline = Date.now() + 10_000
-      while (Date.now() < oracleDeadline) {
-        const rooms = await listRooms(api)
-        created = rooms.find((room) => room.name === roomName)
-        if (created) break
-        await page.waitForTimeout(250)
-      }
-      expect(created, `room "${roomName}" should be persisted`).toBeDefined()
-      expect(created!.icon).toBe('living-room')
-      expect(created!.sortOrder).toBeGreaterThan(0)
+      const created = await waitFor(
+        `room "${roomName}" to be persisted`,
+        async () => (await listRooms(api)).find((room) => room.name === roomName),
+        10_000,
+        250,
+      )
+      expect(created.icon).toBe('living-room')
+      expect(created.sortOrder).toBeGreaterThan(0)
     } finally {
       await api.dispose()
     }

@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { ADMIN_PASSWORD, RUN_ID } from './support/env'
+import { RUN_ID } from './support/env'
 import { expectStatus, json, newApiContext, normalizeWorkflowDefinition } from './support/api'
 import { loginThroughUi, switchToAdvancedView } from './support/ui'
 import { resetDatabase } from './support/seed'
+import { skipWithoutAdminPassword } from './support/prerequisites'
 
 interface BlueprintServer {
   url: string
@@ -26,7 +27,7 @@ interface ManifestEntry {
 }
 
 test.describe('Blueprints', () => {
-  test.skip(!ADMIN_PASSWORD, 'Set E2E_ADMIN_PASSWORD to run blueprint E2E tests.')
+  skipWithoutAdminPassword('Set E2E_ADMIN_PASSWORD to run blueprint E2E tests.')
 
   test('List available blueprints from synced repository', async ({ page, request: baseRequest }, testInfo) => {
     const api = await newApiContext(baseRequest)
