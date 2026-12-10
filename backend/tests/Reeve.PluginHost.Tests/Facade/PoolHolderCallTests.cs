@@ -498,13 +498,7 @@ public sealed class PoolHolderCallTests
         plugin.IsAlive.Should().BeTrue();
 
         await ownership.DisposeAsync();
-        for (var attempt = 0; attempt < 20 && plugin.IsAlive; attempt++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        plugin.IsAlive.Should().BeFalse();
+        await Unloaded.WaitAsync(plugin, "the plugin the disposed stub attached");
         GC.KeepAlive(ownership);
     }
 

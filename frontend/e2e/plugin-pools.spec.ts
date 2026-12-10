@@ -55,7 +55,7 @@ test.describe('extra plugin pools', () => {
     await loginThroughUi(page)
     await page.goto(POOLS_PATH)
 
-    const token = await createPoolInPanel(page, poolId)
+    const token = await createPoolInPanel(page, api, poolId)
     startPoolContainer(poolId, token)
     await expectPoolConnected(api, poolId, true)
 
@@ -93,7 +93,7 @@ test.describe('extra plugin pools', () => {
     await loginThroughUi(page)
     await page.goto(POOLS_PATH)
 
-    const token = await createPoolInPanel(page, poolId)
+    const token = await createPoolInPanel(page, api, poolId)
     startPoolContainer(poolId, token)
     await expectPoolConnected(api, poolId, true)
 
@@ -135,7 +135,7 @@ async function expectPooledTypeRunsIn(api: APIRequestContext, poolId: string) {
     .toBe(poolId)
 }
 
-async function createPoolInPanel(page: Page, poolId: string) {
+async function createPoolInPanel(page: Page, api: APIRequestContext, poolId: string) {
   await page.getByRole('button', { name: 'Add pool' }).click()
   const addDialog = page.getByRole('dialog')
   await addDialog.getByLabel('Pool id').fill(poolId)
@@ -155,7 +155,12 @@ async function createPoolInPanel(page: Page, poolId: string) {
     return token
   } catch (error) {
     await page.goto('about:blank').catch(() => undefined)
-    throw withoutTokens(error)
+    const failure = withoutTokens(error)
+    const removal = await api.delete(`${POOL_API}/${poolId}`)
+    if (removal.status() !== 204 && removal.status() !== 404) {
+      failure.message += ` The pool ${poolId} could not be deleted either: ${removal.status()}.`
+    }
+    throw failure
   }
 }
 

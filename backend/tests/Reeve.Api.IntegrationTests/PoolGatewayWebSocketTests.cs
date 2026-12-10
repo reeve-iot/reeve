@@ -127,6 +127,35 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
+    public async Task An_accepted_handshake_gives_its_attempt_back()
+    {
+        await using var limited = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitPermits", "2");
+            builder.UseSetting("Workloads:Gateway:HandshakeRateLimitWindowSeconds", "3600");
+        });
+        var poolId = NewPoolId();
+        var token = await InsertPoolAsync(limited, poolId);
+        var replicas = limited.Services.GetRequiredService<IPoolReplicas>();
+
+        for (var dialed = 0; dialed < 3; dialed++)
+        {
+            var dial = await DialAsync(limited, poolId, token);
+            dial.Ack.Accepted.Should().BeTrue();
+            var replica = await replicas.WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
+            await dial.DisposeAsync();
+            await LostAsync(replica);
+        }
+    }
+
+    private static async Task LostAsync(PoolReplica replica)
+    {
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var registration = replica.Lost.Register(() => lost.TrySetResult());
+        await lost.Task.WaitAsync(HangGuard);
+    }
+
+    [Fact]
     public async Task Handshakes_past_the_limit_write_one_warning_when_the_source_passes_the_limit()
     {
         var logs = new CapturedLogEvents();

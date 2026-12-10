@@ -167,7 +167,7 @@ supplies credentials to replicas two and three.
 that no service has two sources (value, `_FILE`, `_REF`) for one secret. An empty value or reference is
 ignored by the backend; a `_FILE` setting is a source even when its path is empty. It checks every row again
 with non-empty profile values, taking the remaining settings from `.env.example`. Run it by hand after changing
-an overlay.
+an overlay. CI runs it when a Compose file, `.env.example` or a file under `deploy/scripts/` changes.
 
 ## Moving stored secrets to a provider
 
