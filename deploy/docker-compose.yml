@@ -1,7 +1,7 @@
 services:
   timescaledb:
     secrets: [postgres_password]
-    image: timescale/timescaledb:2.32.2-pg18
+    image: timescale/timescaledb:2.32.3-pg18
     restart: unless-stopped
     stop_grace_period: 1m
     deploy:
