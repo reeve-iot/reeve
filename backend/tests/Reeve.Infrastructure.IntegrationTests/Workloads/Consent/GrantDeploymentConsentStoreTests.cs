@@ -243,6 +243,20 @@ public sealed class GrantDeploymentConsentStoreTests : IDisposable
     }
 
     [Theory]
+    [InlineData("Reeve.Spotify")]
+    [InlineData(" reeve.spotify ")]
+    public async Task Removing_under_another_spelling_clears_nothing(string moduleId)
+    {
+        SavedWith(Required(("camera", Service())));
+
+        await Store().RemoveAsync(moduleId, default);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        (await db.PluginGrants.AsNoTracking().SingleAsync()).ConsentedProfile.Should().NotBeNull();
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("  ")]
     public async Task Removing_a_blank_module_touches_nothing(string moduleId)
