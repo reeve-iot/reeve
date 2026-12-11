@@ -265,7 +265,7 @@ Upgrading:
   The response's own Content-Security-Policy blocked the browser's video viewer.
 - A plugin's peer-call handler receives the caller's real plugin type in `PeerCallContext.CallerPluginTypeId` where it
   received `unknown`: for calls made during a start, from a configuration or repair flow, a workflow block, an alert
-  subscriber, a WebAssembly trigger and the Matter bridge.
+  subscriber and a WebAssembly trigger.
 
 ## [1.3.0] - 2026-12-06
 
