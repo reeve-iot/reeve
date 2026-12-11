@@ -1,7 +1,6 @@
 {{- include "reeve.plugins.validateMode" . }}
 {{- include "reeve.redis.validateMode" . }}
 {{- include "reeve.errorReporting.validate" . }}
-{{- include "reeve.networkPolicy.validate" . }}
 {{- include "reeve.backend.validateShutdownBudget" . }}
 {{- include "reeve.managed.validate" . }}
 {{- if ne (include "reeve.plugins.mode" .) "perReplica" }}
