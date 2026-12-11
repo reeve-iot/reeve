@@ -67,7 +67,7 @@ internal sealed class PoolGraceMutexOptionsValidator(IOptions<ClusterOptions> cl
         var exit = PoolDeadlines.SessionEndExit.TotalSeconds.ToString("0", CultureInfo.InvariantCulture);
         return ValidateOptionsResult.Fail(
             $"A pool's grace is {graceSeconds} s ({PoolLiveness.Multiple} × {PluginPoolsOptions.SectionName}:{nameof(PluginPoolsOptions.HeartbeatSeconds)} + {exit} s) and {ClusterMutexOptions.SectionName} gives a holder {validitySeconds} s " +
-            $"({ClusterMutexOptions.SectionName}:{nameof(ClusterMutexOptions.TimeToLive)} minus Cluster:{nameof(ClusterOptions.SafetyMargin)}); the grace must be the longer one. " +
+            $"({ClusterMutexOptions.SectionName}:{nameof(ClusterMutexOptions.TimeToLive)} minus {ClusterOptions.SectionName}:{nameof(ClusterOptions.SafetyMargin)}); the grace must be the longer one. " +
             $"Raise {PluginPoolsOptions.SectionName}:{nameof(PluginPoolsOptions.HeartbeatSeconds)} or lower {ClusterMutexOptions.SectionName}:{nameof(ClusterMutexOptions.TimeToLive)}.");
     }
 }
