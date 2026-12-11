@@ -230,6 +230,11 @@ is given the new token. Update the token file or secret and restart the containe
 after the pool's handshake was accepted and before the backend published its session sends no shutdown request, and the
 pool ends with exit code 4 instead; the effect is the same.
 
+Creating a pool, rotating its token and deleting it are configuration writes: the answer comes once every running
+backend has applied them. When that wait runs out the answer is `202 write_unconfirmed`. The change is made. A create or a
+rotation answered so shows no token: rotate the pool's token to get one. How a write that was not confirmed
+behaves is described in [how configuration reaches every replica](running-multiple-replicas.md#how-configuration-reaches-every-replica).
+
 The backend frees the pool's leases and bindings, and restarts its instances, one grace after the session ends (30
 seconds with the default heartbeat, see
 [the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace)), because it cannot kill a pool and

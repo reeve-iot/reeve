@@ -62,8 +62,7 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
         ["PluginPoolAssignment"] = new(
             (_, db) =>
             {
-                db.Add(new PluginPool("added-pool", "Added pool", "hash", Later));
-                db.Add(new PluginPoolAssignment("added-assigned-type", "added-pool", Later));
+                db.Add(new PluginPoolAssignment("added-assigned-type", "capture-poolx", Later));
                 return Task.CompletedTask;
             },
             "plugin_pool_assignment", _ => "added-assigned-type"),
@@ -363,16 +362,74 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
             "the original values name the device the reconciler must reload; the current ones have no owner, and \"\" names none");
     }
 
-    [Fact]
-    public async Task Saving_a_pool_row_captures_nothing_because_the_backend_that_owns_it_reads_it_from_the_database()
+    private static string NewPoolId() => $"captured-pool-{Guid.NewGuid():N}"[..40];
+
+    private async Task<string> SeedPoolAsync()
     {
+        var id = NewPoolId();
+        await using var seed = world.Scope();
+        var db = seed.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        db.Add(new PluginPool(id, "Seeded pool", "seeded-hash", Later));
+        await db.SaveChangesAsync();
+        return id;
+    }
+
+    [Fact]
+    public async Task Saving_an_added_pool_row_captures_it_by_its_id()
+    {
+        var id = NewPoolId();
+
         var entries = await world.CapturedAsync(async db =>
         {
-            db.Add(new PluginPool($"captured-nothing-{Guid.NewGuid():N}"[..40], "Unmapped pool", "hash", Later));
+            db.Add(new PluginPool(id, "Added pool", "added-hash", Later));
             await db.SaveChangesAsync();
         });
 
-        entries.Should().BeEmpty("only the assignment of a type to a pool is captured");
+        entries.Should().Equal([("plugin_pool", id)], "a pool row was added");
+    }
+
+    [Fact]
+    public async Task Replacing_the_token_hash_of_a_pool_captures_it()
+    {
+        var id = await SeedPoolAsync();
+
+        var entries = await world.CapturedAsync(async db =>
+        {
+            var pool = await db.PluginPools.SingleAsync(p => p.Id == id);
+            pool.ReplaceTokenHash("replaced-hash");
+            await db.SaveChangesAsync();
+        });
+
+        entries.Should().Equal([("plugin_pool", id)], "the hash is what a session is admitted with");
+    }
+
+    [Fact]
+    public async Task Renaming_a_pool_captures_nothing_because_no_replica_keeps_its_name()
+    {
+        var id = await SeedPoolAsync();
+
+        var entries = await world.CapturedAsync(async db =>
+        {
+            var pool = await db.PluginPools.SingleAsync(p => p.Id == id);
+            pool.Rename("Renamed pool");
+            await db.SaveChangesAsync();
+        });
+
+        entries.Should().BeEmpty("only the id and the token hash are captured");
+    }
+
+    [Fact]
+    public async Task Removing_a_pool_row_captures_it()
+    {
+        var id = await SeedPoolAsync();
+
+        var entries = await world.CapturedAsync(async db =>
+        {
+            db.PluginPools.Remove(await db.PluginPools.SingleAsync(p => p.Id == id));
+            await db.SaveChangesAsync();
+        });
+
+        entries.Should().Equal([("plugin_pool", id)], "every replica has to learn that the pool is gone");
     }
 
     [Fact]

@@ -17,9 +17,18 @@ public interface IExternalPoolSessions
 
     long CloseStamp(string poolId);
 
-    Task AcceptAsync(string poolId, long closeStamp, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null);
+    Task AcceptAsync(
+        string poolId,
+        string? tokenHash,
+        long closeStamp,
+        Stream socket,
+        CancellationToken aborted,
+        Func<CancellationToken, Task<string?>>? currentTokenHash,
+        Func<Task>? handshakeAccepted = null);
 
     Task<bool> CloseAsync(string poolId, string reason);
+
+    Task CloseRevokedAsync(IReadOnlyDictionary<string, string> tokenHashes, CancellationToken superseded);
 
     bool TryTakeCloseReason(PoolReplicaId replicaId, [NotNullWhen(true)] out string? reason);
 }
@@ -44,9 +53,11 @@ internal sealed partial class ExternalPoolSessions(
         Grace,
     }
 
-    private sealed class Slot(string poolId)
+    private sealed class Slot(string poolId, string? tokenHash)
     {
         internal string PoolId { get; } = poolId;
+
+        internal string? TokenHash { get; } = tokenHash;
 
         internal CancellationTokenSource Close { get; } = new();
 
@@ -96,9 +107,21 @@ internal sealed partial class ExternalPoolSessions(
         }
     }
 
-    public async Task AcceptAsync(string poolId, long closeStamp, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null)
+    public async Task AcceptAsync(
+        string poolId,
+        string? tokenHash,
+        long closeStamp,
+        Stream socket,
+        CancellationToken aborted,
+        Func<CancellationToken, Task<string?>>? currentTokenHash,
+        Func<Task>? handshakeAccepted = null)
     {
-        var slot = new Slot(poolId);
+        if (tokenHash is not null)
+        {
+            ArgumentNullException.ThrowIfNull(currentTokenHash);
+        }
+
+        var slot = new Slot(poolId, tokenHash);
 
         PoolHandshakeResult result;
         try
@@ -176,10 +199,35 @@ internal sealed partial class ExternalPoolSessions(
             throw;
         }
 
+        string? revoked = null;
+        if (currentTokenHash is not null && slot.TokenHash is not null)
+        {
+            try
+            {
+                revoked = RevokedReason(slot.TokenHash, await currentTokenHash(aborted).ConfigureAwait(false));
+            }
+            catch (OperationCanceledException) when (aborted.IsCancellationRequested)
+            {
+                Free(slot);
+                throw;
+            }
+            catch (Exception exception)
+            {
+                LogTokenReadFailed(logger, exception, slot.PoolId);
+                Free(slot);
+                return;
+            }
+        }
+
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         string? closedBeforeLive;
         lock (gate)
         {
+            if (revoked is not null)
+            {
+                slot.CloseReason ??= revoked;
+            }
+
             closedBeforeLive = slot.CloseReason;
             if (closedBeforeLive is null)
             {
@@ -210,15 +258,48 @@ internal sealed partial class ExternalPoolSessions(
             }
 
             slot = found;
-            slot.CloseReason ??= reason;
-            if (slot.Phase == Phase.Live)
-            {
-                closeReasons[slot.ReplicaId] = slot.CloseReason;
-            }
+            MarkClosed(slot, reason);
         }
 
         await ShutDownAsync(slot).ConfigureAwait(false);
         return true;
+    }
+
+    public async Task CloseRevokedAsync(IReadOnlyDictionary<string, string> tokenHashes, CancellationToken superseded)
+    {
+        if (superseded.IsCancellationRequested)
+        {
+            return;
+        }
+
+        List<Slot> revoked = [];
+        lock (gate)
+        {
+            if (superseded.IsCancellationRequested)
+            {
+                return;
+            }
+
+            foreach (var slot in slots.Values)
+            {
+                if (slot.Phase == Phase.Grace || slot.TokenHash is null)
+                {
+                    continue;
+                }
+
+                var reason = RevokedReason(slot.TokenHash, tokenHashes.GetValueOrDefault(slot.PoolId));
+                if (reason is null)
+                {
+                    continue;
+                }
+
+                closeStamps[slot.PoolId] = closeStamps.GetValueOrDefault(slot.PoolId) + 1;
+                MarkClosed(slot, reason);
+                revoked.Add(slot);
+            }
+        }
+
+        await Task.WhenAll(revoked.Select(ShutDownAsync)).ConfigureAwait(false);
     }
 
     public bool TryTakeCloseReason(PoolReplicaId replicaId, [NotNullWhen(true)] out string? reason)
@@ -292,6 +373,20 @@ internal sealed partial class ExternalPoolSessions(
             slot.Admitted = true;
             slot.ReplicaId = hello.PoolReplicaId;
             return null;
+        }
+    }
+
+    private static string? RevokedReason(string admittedHash, string? currentHash) =>
+        currentHash is null ? PluginPoolService.DeletedCloseReason
+        : string.Equals(currentHash, admittedHash, StringComparison.Ordinal) ? null
+        : PluginPoolService.TokenRotatedCloseReason;
+
+    private void MarkClosed(Slot slot, string reason)
+    {
+        slot.CloseReason ??= reason;
+        if (slot.Phase == Phase.Live)
+        {
+            closeReasons[slot.ReplicaId] = slot.CloseReason;
         }
     }
 
@@ -481,6 +576,9 @@ internal sealed partial class ExternalPoolSessions(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} session failed.")]
     private static partial void LogSessionFailed(ILogger logger, Exception exception, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} is closed before it went live: its token could not be read again.")]
+    private static partial void LogTokenReadFailed(ILogger logger, Exception exception, string poolId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Pool {PoolId} did not take the shutdown request ({ExceptionType}, {Code}): its session is ended at once.")]
     private static partial void LogShutdownFailed(ILogger logger, string poolId, string exceptionType, string code);

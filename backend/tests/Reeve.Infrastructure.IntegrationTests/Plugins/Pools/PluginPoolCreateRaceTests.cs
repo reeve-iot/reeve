@@ -58,7 +58,8 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
         {
             await using var scope = world.Scope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            await db.PluginPools.Where(pool => pool.Id == poolId).ExecuteDeleteAsync();
+            db.PluginPools.RemoveRange(await db.PluginPools.Where(pool => pool.Id == poolId).ToListAsync());
+            await db.SaveChangesAsync();
             await db.AuditEntries.Where(entry => entry.EventType == PluginPoolService.CreatedAuditEvent && entry.UserId == actor).ExecuteDeleteAsync();
         }
     }

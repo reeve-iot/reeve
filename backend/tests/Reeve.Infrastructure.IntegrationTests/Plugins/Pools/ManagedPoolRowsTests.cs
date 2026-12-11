@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
@@ -151,6 +152,34 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     }
 
     [Fact]
+    public async Task A_replaced_token_captures_the_pool_row()
+    {
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA, "acme-lock")));
+
+        var entries = await ApplyAsync(Declare(Pool("garage", "Garage", TokenB, "acme-lock")));
+
+        entries.Should().Equal([("plugin_pool", "garage")], "the replaced hash reaches every replica as an entry of the pool");
+    }
+
+    [Fact]
+    public async Task An_apply_that_waited_for_the_lock_reads_the_rows_the_holder_wrote_and_changes_nothing()
+    {
+        var declaration = Declare(Pool("garage", "Garage", TokenA, "acme-lock"));
+        await using var holder = await AdvisoryLockHolder.HoldAsync(world.ConnectionString, "managed-pools-apply");
+        await WriteDeclaredRowsAsync(holder);
+
+        var running = Task.Run(() => ApplyAsync(declaration));
+        await AdvisoryLockHolder.WaitForWaiterAsync(world.ConnectionString, running);
+        running.IsCompleted.Should().BeFalse("the apply waits while another connection holds the lock");
+        await holder.Transaction.CommitAsync();
+        var entries = await running.WaitAsync(TimeSpan.FromSeconds(30));
+
+        entries.Should().BeEmpty("the apply read the rows after the holder committed them, so it has nothing to write");
+        (await PoolsAsync()).Should().Equal(("garage", "Garage"));
+        (await AssignmentsAsync()).Should().Equal(("acme-lock", "garage"));
+    }
+
+    [Fact]
     public async Task A_changed_name_renames_the_pool()
     {
         await ApplyAsync(Declare(Pool("garage", "Garage", TokenA)));
@@ -243,6 +272,21 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
 
         (await AssignmentsAsync()).Should().Equal(("acme-lock", "garage"));
         entries.Should().Contain(("plugin_pool_assignment", "acme-lock"));
+    }
+
+    private static async Task WriteDeclaredRowsAsync(AdvisoryLockHolder holder)
+    {
+        await using var pool = new NpgsqlCommand(
+            "INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', @hash, @at)",
+            holder.Connection, holder.Transaction);
+        pool.Parameters.AddWithValue("hash", PoolTokens.Hash(TokenA));
+        pool.Parameters.AddWithValue("at", Moment);
+        await pool.ExecuteNonQueryAsync();
+        await using var assignment = new NpgsqlCommand(
+            "INSERT INTO integration.plugin_pool_assignments (plugin_type_id, pool_id, assigned_at_utc) VALUES ('acme-lock', 'garage', @at)",
+            holder.Connection, holder.Transaction);
+        assignment.Parameters.AddWithValue("at", Moment);
+        await assignment.ExecuteNonQueryAsync();
     }
 
     private async Task AssertNoTokenInAuditAsync(params string[] tokens)

@@ -1306,9 +1306,9 @@ other files and an unchanged entry keeps its context in a pool the backend launc
 hash tells it apart, until another build, a release or the replacement of that pool's process ends it. A context stays
 until another context of the type replaces it, a release takes it or the pool's session ends. A restart of the pool
 process ends the session, and for a pool the backend launches so does the replacement of its process after the backend
-restarts or the process is lost. The session of a pool that connects from outside also ends when the backend stops and
-when the pool's token is rotated. With several replicas the session of every one has to end, because each replica holds
-its own contexts. `plugin.type.release` takes the contexts of the type out of the table, so that no later open reaches
+restarts or the process is lost. The session of a pool that connects from outside also ends when the backend stops,
+when the pool's token is replaced and when the pool is deleted. With several replicas the session of every one has to
+end, because each replica holds its own contexts. `plugin.type.release` takes the contexts of the type out of the table, so that no later open reaches
 them, and retires those that hold no claim. When the session ends the pool closes every scope, waits for them at most
 `PoolInstanceHost.ShutdownBudget` (5 s) on the one clock that the stop of the instances then shares, so a close that
 uses the budget cuts the wait for the instances, then retires every context whatever still runs, because the process
@@ -1892,8 +1892,10 @@ with no row runs in the default pool, and a row never names the default pool, so
 of it. `IPoolAssignments.PoolOf` answers the pool of a type: the row's pool, or `default` for a type with no row, and
 `default` for every type before the first generation exists. It reads the `plugin_pool_assignment` generation the way
 the generation guard reads the grants, so a replica answers from the assignments it has applied. The assignment is
-captured for the cluster by its type id; the pool rows are not captured, because the backend that owns them reads them
-from the database.
+captured for the cluster by its type id. A pool row is captured too, as the change-log type `plugin_pool` keyed by the
+pool id as stored; its captured columns are the id and the token hash, so a rename captures nothing, because no replica
+keeps a pool's name. The `plugin_pool` generation holds the token hash of every pool row by pool id, and it is rebuilt
+whole from the table, which has a few rows.
 
 #### Creating, rotating and deleting a pool
 
@@ -3596,7 +3598,8 @@ the limiter, and is what a proxy that drops the `Authorization` header produces.
 clustered host reads the 409 in the pool's log and its meaning here, and finds no line in the backend's log. The limiter
 is a second `WorkloadHandshakeRateLimiter` with a window table of its own and the two limits of `Workloads:Gateway`; an
 accepted handshake refunds its permit. The gateway takes the pool's close stamp before it reads the token's hash, and
-hands it to `AcceptAsync`, which refuses the hello when the stamp has moved since.
+hands it to `AcceptAsync` with the hash it matched, which refuses the hello when the stamp has moved since
+([the token](#the-token)).
 
 ### The token
 
@@ -3615,8 +3618,8 @@ change, by changing the secret ([the default pool process](../operations/configu
 what a change needs); there is no rotation for it. It admits only the route `default`: the configured token dialled at
 the route of a pool with a row is refused as a token that matches no pool.
 
-A rotation replaces the hash and a deletion removes the row; each commits and then closes the pool's session
-(`IExternalPoolSessions.CloseAsync`). The commit comes first: the gateway takes the close stamp before it reads the
+A rotation replaces the hash and a deletion removes the row; each commits and then closes the pool's session on the
+replica that served the request (`IExternalPoolSessions.CloseAsync`). The commit comes first: the gateway takes the close stamp before it reads the
 hash, and a close advances the stamp, so a dial that read the old hash either took its stamp before the close and is
 refused at its hello, or took it after the commit and found the old hash gone. Closing first would let a dial take its
 stamp after the close, read the old hash and go live under a revoked token. `CloseAsync` keeps its reason ("its token
@@ -3628,6 +3631,26 @@ instances](#a-lost-pool-restarts-its-instances)). The pool logs "The backend ask
 container's restart policy starts a fresh process, which dials with the token it holds, is refused with 401 and retries
 until its container is given the new token or is stopped. A close that lands after the handshake was accepted and before
 the replica is published finds no live replica and sends no request, so the pool then ends with exit code 4.
+
+Every replica, the one that served the request included, also ends a session whose pool row is gone or whose hash is
+no longer the one the session was admitted with. The `plugin_pool` reconciler runs
+`IExternalPoolSessions.CloseRevokedAsync` as its deferred step with the hashes of the generation it built, and a pass
+that a newer generation superseded does nothing. Each session keeps the hash its dial matched, and the pass compares
+against that hash and not against a previous generation, so a pass that changed nothing for a pool closes nothing. A
+session of the pool `default`, which has no row, is never closed this way, and a slot in its grace is left alone, as
+`CloseAsync` leaves it. A session that is admitted and not yet live is closed too and its replica is never published.
+The reasons are those of the request ("its token was rotated" for another hash, "the pool was deleted" for no row),
+the close stamp advances for each pool closed, and the shutdown is sent under `ShutdownBound` after the slots were
+picked, with no lock held.
+
+The stamp does not cover a dial on a replica that did not serve the request: nothing advances its stamp when the
+commit lands, so a dial that read the old hash before the commit could be admitted after the pass found no slot. The
+gateway therefore reads the pool's row again, with the request's context, after the handshake was accepted and the
+permit was refunded and before the replica is published. A row that is gone or a hash that differs from the one the
+dial matched closes the session with the matching reason and never publishes it; the pool receives no shutdown and
+ends with exit code 4, and the reason is in the backend's log. A commit before that read is seen by it, and a commit
+after it is followed by a pass that finds the slot and its hash. A read that fails closes the session and frees the
+slot, and is logged without the hash. The pool `default` is not read again.
 
 ### One session per pool, the slot and the grace
 
@@ -3781,9 +3804,9 @@ list needs the permission only. The codes and texts of a refused request live in
 
 | Request and route | Answer | What it does | Refusals |
 | --- | --- | --- | --- |
-| `CreateAsync`, `POST api/plugins/pools` with `{ id, name }` | 201, the pool and its `token` (`PluginPoolCreatedResponse`) | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id and the name) in one save | `pools_clustered`, `pool_id_invalid`, `pool_reserved`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_exists` |
-| `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 200, the new `token` (`PluginPoolTokenResponse`) | replaces the hash and writes `plugin.pool.token-rotated` in one save, then closes the pool's session | `pool_unknown` |
-| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204 | removes the row and writes `plugin.pool.deleted` in one save, then closes the pool's session | `pool_unknown`, `pool_has_types` (the type ids sorted, ten named and the count of the rest) |
+| `CreateAsync`, `POST api/plugins/pools` with `{ id, name }` | 201, the pool and its `token` (`PluginPoolCreatedResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id and the name) in one save | `pools_clustered`, `pool_id_invalid`, `pool_reserved`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_exists` |
+| `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 200, the new `token` (`PluginPoolTokenResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | replaces the hash and writes `plugin.pool.token-rotated` in one save, then closes the pool's session | `pool_unknown` |
+| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | removes the row and writes `plugin.pool.deleted` in one save, then closes the pool's session | `pool_unknown`, `pool_has_types` (the type ids sorted, ten named and the count of the rest) |
 | `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers `default` first and then the rows by id, with the presence of each pool from `IPoolPresence` and the types it holds | none |
 
 The default pool has no row, so whatever `Launch` is, rotating or deleting `default` answers `pool_unknown` and creating
@@ -3800,6 +3823,13 @@ absurd input; a value over them is answered 400 by the framework, without an `er
 and before `pools_clustered`. The domain's rules stay in the service, which also answers an id of 64 to 256 characters
 with `pool_id_invalid`, and a name holding a control or invisible formatting character with `pool_name_invalid` and a
 text that names the rule, so that a caller that does not go through HTTP meets the same check.
+
+Creating, rotating and deleting a pool are configuration writes, because a pool row is captured
+([the pool rows](#pools-and-the-assignment-of-a-type)). The request is answered once every serving replica applied
+the write, and when that wait runs out it is answered `202 write_unconfirmed`, an error envelope in place of the body
+of the request: the pool exists, the hash is replaced or the row is gone. A create or a rotation answered so shows no
+token: rotate the pool's token to get one. The answer and the wait are those of every configuration write
+([configuration writes](cluster.md#configuration-writes)).
 
 The list answers, for each pool, whether it is connected, the replica's id and the build of a connected pool, `Since`
 and the types it holds. `Build` is the backend's build, which a connected pool shares by the exact match of the
@@ -3904,9 +3934,14 @@ URL-safe base64 alphabet.
 After `ExtraPoolsBootCheck`, `ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` equal to the
 declaration in one save: a declared pool gets its row with its name and the hash of its token, a pool that is not
 declared is removed with its assignments, a type has one assignment row under the pool that declares it and none
-otherwise. It writes the audit events of a create, a token rotation, a deletion, an assignment and a rename
-(`plugin.pool.renamed`) with no actor, one for each row it changes, and one Information line for each. A declaration
-that matches the tables writes nothing. A host in safe mode validates the declaration and applies nothing, because safe
+otherwise. It reads both tables and writes its one save inside a transaction that first takes the transaction-scoped
+advisory lock named `managed-pools-apply`, so two hosts that start at once apply one after the other and the second
+reads what the first wrote. It writes the audit events of a create, a token rotation, a deletion, an assignment and a
+rename (`plugin.pool.renamed`) with no actor, one for each row it changes, and one Information line for each. A
+declaration that matches the tables writes nothing. A replaced token is an entry of the change log like any other
+change of a pool row, so every running replica ends the session of that pool (the `plugin_pool` reconciler and
+`CloseRevokedAsync`, [the token](#the-token)); the applier itself runs before its host serves and has no session of its
+own to close. A host in safe mode validates the declaration and applies nothing, because safe
 mode runs no plugin; a restart out of safe mode applies it. The declaration is written without the verification of the
 assignment request, also for a pool that is not connected, for a type this host does not offer and for a type whose
 grant needs the egress proxy address when `Plugins:Pools:EgressProxy` is not set: a start verifies the type in its pool,

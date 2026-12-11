@@ -78,17 +78,17 @@ public static partial class PoolGatewayEndpoint
 
         var sessions = context.RequestServices.GetRequiredService<IExternalPoolSessions>();
         var closeStamp = sessions.CloseStamp(poolId);
-        var owner = await FindOwnerAsync(context, poolId, rawToken);
-        if (owner is null)
+        var match = await FindOwnerAsync(context, poolId, rawToken);
+        if (match is not { } found)
         {
             LogCredentialInvalid(logger, poolId);
             await RejectAsync(context, StatusCodes.Status401Unauthorized, "Invalid pool gateway credential.");
             return;
         }
 
-        if (!string.Equals(owner, poolId, StringComparison.Ordinal))
+        if (!string.Equals(found.PoolId, poolId, StringComparison.Ordinal))
         {
-            LogCredentialOfAnotherPool(logger, poolId, owner);
+            LogCredentialOfAnotherPool(logger, poolId, found.PoolId);
             await RejectAsync(context, StatusCodes.Status401Unauthorized, "Invalid pool gateway credential.");
             return;
         }
@@ -97,14 +97,28 @@ public static partial class PoolGatewayEndpoint
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
         try
         {
-            await sessions.AcceptAsync(poolId, closeStamp, stream, context.RequestAborted, () => limiter.ReleaseAsync(source, CancellationToken.None));
+            await sessions.AcceptAsync(
+                poolId,
+                found.TokenHash,
+                closeStamp,
+                stream,
+                context.RequestAborted,
+                found.TokenHash is null ? null : cancellationToken => CurrentTokenHashAsync(context, poolId, cancellationToken),
+                () => limiter.ReleaseAsync(source, CancellationToken.None));
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
         }
     }
 
-    private static async Task<string?> FindOwnerAsync(HttpContext context, string poolId, string rawToken)
+    private readonly struct PoolMatch(string poolId, string? tokenHash)
+    {
+        internal string PoolId { get; } = poolId;
+
+        internal string? TokenHash { get; } = tokenHash;
+    }
+
+    private static async Task<PoolMatch?> FindOwnerAsync(HttpContext context, string poolId, string rawToken)
     {
         if (!PoolTokens.TryParse(rawToken))
         {
@@ -114,17 +128,25 @@ public static partial class PoolGatewayEndpoint
         if (string.Equals(poolId, PluginPool.ReservedId, StringComparison.Ordinal))
         {
             var configured = context.RequestServices.GetRequiredService<IOptions<PluginPoolsOptions>>().Value.Default.Token;
-            return configured is not null && PoolTokens.Same(rawToken, configured) ? poolId : null;
+            return configured is not null && PoolTokens.Same(rawToken, configured) ? new PoolMatch(poolId, null) : null;
         }
 
         var hash = PoolTokens.Hash(rawToken);
         var database = context.RequestServices.GetRequiredService<ReeveDbContext>();
-        return await database.PluginPools
+        var owner = await database.PluginPools
             .AsNoTracking()
             .Where(pool => pool.TokenHash == hash)
             .Select(pool => pool.Id)
             .SingleOrDefaultAsync(context.RequestAborted);
+        return owner is null ? null : new PoolMatch(owner, hash);
     }
+
+    private static Task<string?> CurrentTokenHashAsync(HttpContext context, string poolId, CancellationToken cancellationToken) =>
+        context.RequestServices.GetRequiredService<ReeveDbContext>().PluginPools
+            .AsNoTracking()
+            .Where(pool => pool.Id == poolId)
+            .Select(pool => pool.TokenHash)
+            .SingleOrDefaultAsync(cancellationToken);
 
     private static async Task RejectAsync(HttpContext context, int statusCode, string message)
     {

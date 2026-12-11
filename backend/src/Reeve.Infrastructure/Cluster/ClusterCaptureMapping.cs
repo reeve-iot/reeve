@@ -34,6 +34,7 @@ public static class ClusterCaptureMapping
         map.Entity<PluginGrant>("plugin_grant").Key(e => e.PluginTypeId.ToLowerInvariant()).Columns(
             e => e.RepositoryId, e => e.PluginTypeId, e => e.GrantedCodesCsv, e => e.GrantedDeviceTypesCsv, e => e.GrantedHostsCsv,
             e => e.InstalledVersion, e => e.ConsentedProfile);
+        map.Entity<PluginPool>("plugin_pool").Key(e => e.Id).Columns(e => e.Id, e => e.TokenHash);
         map.Entity<PluginPoolAssignment>("plugin_pool_assignment").Key(e => e.PluginTypeId.ToLowerInvariant())
             .Columns(e => e.PluginTypeId, e => e.PoolId);
 

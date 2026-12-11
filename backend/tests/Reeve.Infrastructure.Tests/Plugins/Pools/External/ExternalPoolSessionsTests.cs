@@ -913,6 +913,237 @@ public sealed class ExternalPoolSessionsTests
         warnings[0].Message.Should().EndWith("is not connected: its session ended (PeerClosed).");
     }
 
+    private static IReadOnlyDictionary<string, string> Hashes(params (string PoolId, string Hash)[] rows) =>
+        rows.ToDictionary(row => row.PoolId, row => row.Hash, StringComparer.Ordinal);
+
+    private static Func<CancellationToken, Task<string?>> Answers(string? hash) => _ => Task.FromResult(hash);
+
+    private static bool IsClosedLog(RecordingLoggerProvider logs, string reason) =>
+        logs.Entries.Count(entry => entry.Level == LogLevel.Information
+            && entry.Message.StartsWith("Pool garage replica ", StringComparison.Ordinal)
+            && entry.Message.EndsWith($" is closed: {reason}.", StringComparison.Ordinal)) == 1;
+
+    private static void AssertSessionStillOpen(Rig rig, Dial dial, PoolReplica replica, long stampBefore)
+    {
+        dial.ShutdownReasons.Should().BeEmpty();
+        rig.Sessions.TryTakeCloseReason(replica.ReplicaId, out _).Should().BeFalse();
+        rig.Sessions.CloseStamp("garage").Should().Be(stampBefore);
+        rig.Directory.TryGetLocal("garage").Should().NotBeNull();
+        dial.Accept.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_live_session_whose_pool_has_another_hash_is_sent_the_rotation_shutdown_and_goes_the_way_of_a_close()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a");
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var stampBefore = rig.Sessions.CloseStamp("garage");
+
+        await rig.Sessions.CloseRevokedAsync(Hashes(("garage", "hash-b")), CancellationToken.None).WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
+
+        dial.ShutdownReasons.Should().Equal("its token was rotated");
+        rig.Sessions.TryTakeCloseReason(replica.ReplicaId, out var reason).Should().BeTrue();
+        reason.Should().Be("its token was rotated");
+        rig.Sessions.CloseStamp("garage").Should().Be(stampBefore + 1);
+        rig.Sessions.IsInGrace("garage").Should().BeTrue();
+        rig.Directory.TryGetLocal("garage").Should().BeNull();
+        rig.Restarts("garage").Should().Be(0);
+        IsClosedLog(rig.Logs, "its token was rotated").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_live_session_whose_pool_is_absent_from_the_map_is_sent_the_deletion_shutdown()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a");
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+
+        await rig.Sessions.CloseRevokedAsync(Hashes(("orchard", "hash-a")), CancellationToken.None).WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
+
+        dial.ShutdownReasons.Should().Equal("the pool was deleted");
+        rig.Sessions.TryTakeCloseReason(replica.ReplicaId, out var reason).Should().BeTrue();
+        reason.Should().Be("the pool was deleted");
+        rig.Sessions.IsInGrace("garage").Should().BeTrue();
+        IsClosedLog(rig.Logs, "the pool was deleted").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_live_session_whose_pool_is_at_its_hash_is_not_closed_and_its_stamp_does_not_move()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a");
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var stampBefore = rig.Sessions.CloseStamp("garage");
+
+        await rig.Sessions.CloseRevokedAsync(Hashes(("garage", "hash-a")), CancellationToken.None).WaitAsync(HangGuard);
+
+        AssertSessionStillOpen(rig, dial, replica, stampBefore);
+    }
+
+    [Fact]
+    public async Task A_session_of_the_pool_default_is_not_closed_by_an_empty_map()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("default", tokenHash: null);
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var replica = await rig.Directory.WaitForLocalAsync("default", CancellationToken.None).WaitAsync(HangGuard);
+        var stampBefore = rig.Sessions.CloseStamp("default");
+
+        await rig.Sessions.CloseRevokedAsync(Hashes(), CancellationToken.None).WaitAsync(HangGuard);
+
+        dial.ShutdownReasons.Should().BeEmpty();
+        rig.Sessions.TryTakeCloseReason(replica.ReplicaId, out _).Should().BeFalse();
+        rig.Sessions.CloseStamp("default").Should().Be(stampBefore);
+        rig.Directory.TryGetLocal("default").Should().NotBeNull();
+        dial.Accept.IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_superseded_pass_closes_nothing()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a");
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var stampBefore = rig.Sessions.CloseStamp("garage");
+        using var superseded = new CancellationTokenSource();
+        await superseded.CancelAsync();
+
+        await rig.Sessions.CloseRevokedAsync(Hashes(("garage", "hash-b")), superseded.Token).WaitAsync(HangGuard);
+
+        AssertSessionStillOpen(rig, dial, replica, stampBefore);
+    }
+
+    [Fact]
+    public async Task A_slot_in_its_grace_is_left_as_it_is()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a");
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        await dial.ClosePeerAsync();
+        await dial.Accept.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
+        var stampBefore = rig.Sessions.CloseStamp("garage");
+
+        await rig.Sessions.CloseRevokedAsync(Hashes(("garage", "hash-b")), CancellationToken.None).WaitAsync(HangGuard);
+
+        dial.ShutdownReasons.Should().BeEmpty();
+        rig.Sessions.TryTakeCloseReason(replica.ReplicaId, out _).Should().BeFalse();
+        rig.Sessions.CloseStamp("garage").Should().Be(stampBefore);
+        rig.Sessions.IsInGrace("garage").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_dial_admitted_with_a_hash_that_is_now_another_is_closed_and_never_published()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a", currentTokenHash: Answers("hash-b"));
+
+        var ack = await dial.HelloAsync().WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
+
+        ack.Accepted.Should().BeTrue("the hello was admitted before the row was read again");
+        rig.Directory.Published.Should().BeEmpty();
+        dial.ShutdownReasons.Should().BeEmpty("the pool is sent no shutdown once its handshake was accepted");
+        IsClosedLog(rig.Logs, "its token was rotated").Should().BeTrue();
+        rig.Restarts("garage").Should().Be(0);
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot of the closed dial is free");
+    }
+
+    [Fact]
+    public async Task A_dial_admitted_with_a_hash_whose_row_is_gone_is_closed_as_deleted_and_never_published()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a", currentTokenHash: Answers(null));
+
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
+
+        rig.Directory.Published.Should().BeEmpty();
+        dial.ShutdownReasons.Should().BeEmpty();
+        IsClosedLog(rig.Logs, "the pool was deleted").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_dial_admitted_with_the_hash_that_is_still_current_is_published()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a", currentTokenHash: Answers("hash-a"));
+
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+
+        replica.PoolId.Should().Be("garage");
+        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("is closed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_dial_of_the_pool_default_does_not_read_a_row()
+    {
+        await using var rig = new Rig();
+        var reads = 0;
+        var dial = rig.Open("default", tokenHash: null, currentTokenHash: _ =>
+        {
+            Interlocked.Increment(ref reads);
+            return Task.FromResult<string?>(null);
+        });
+
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        await rig.Directory.WaitForLocalAsync("default", CancellationToken.None).WaitAsync(HangGuard);
+
+        reads.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_second_read_that_throws_closes_the_dial_frees_the_slot_and_does_not_escape()
+    {
+        await using var rig = new Rig();
+        var dial = rig.Open("garage", tokenHash: "hash-a", currentTokenHash: _ => throw new InvalidOperationException("the database is away"));
+
+        await dial.HelloAsync().WaitAsync(HangGuard);
+        var failure = await Record.ExceptionAsync(() => dial.Accept.WaitAsync(HangGuard));
+
+        failure.Should().BeNull();
+        rig.Directory.Published.Should().BeEmpty();
+        rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Error).Should().ContainSingle()
+            .Which.Message.Should().Be("Pool garage is closed before it went live: its token could not be read again.");
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot of the failed read is free");
+    }
+
+    [Fact]
+    public async Task A_revocation_that_runs_after_the_second_read_and_before_the_session_is_live_closes_the_dial_and_never_publishes_it()
+    {
+        await using var rig = new Rig();
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dial = rig.Open("garage", tokenHash: "hash-a", currentTokenHash: async _ =>
+        {
+            answered.TrySetResult();
+            await release.Task;
+            return "hash-a";
+        });
+
+        var ack = dial.HelloAsync();
+        await answered.Task.WaitAsync(HangGuard);
+        await rig.Sessions.CloseRevokedAsync(Hashes(("garage", "hash-b")), CancellationToken.None).WaitAsync(HangGuard);
+        release.SetResult();
+        await dial.Accept.WaitAsync(HangGuard);
+        await ack.WaitAsync(HangGuard);
+
+        rig.Directory.Published.Should().BeEmpty();
+        dial.ShutdownReasons.Should().BeEmpty();
+        IsClosedLog(rig.Logs, "its token was rotated").Should().BeTrue();
+        rig.Restarts("garage").Should().Be(0);
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot of the closed dial is free");
+    }
+
     private sealed class Dial
     {
         private readonly DuplexStreams streams;
@@ -1060,11 +1291,11 @@ public sealed class ExternalPoolSessionsTests
             return signal.Task;
         }
 
-        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null, BlockedWriteStream? blockedWrite = null)
+        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null, BlockedWriteStream? blockedWrite = null, string? tokenHash = null, Func<CancellationToken, Task<string?>>? currentTokenHash = null)
         {
             var streams = new DuplexStreams();
             Stream server = new DuplexStream(streams.AInput, blockedWrite ?? (unwritable ? new UnwritableStream() : streams.AOutput));
-            var accept = Sessions.AcceptAsync(route, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, handshakeAccepted);
+            var accept = Sessions.AcceptAsync(route, tokenHash, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, currentTokenHash ?? (tokenHash is null ? null : Answers(tokenHash)), handshakeAccepted);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;
             dial = new Dial(

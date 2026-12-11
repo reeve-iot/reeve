@@ -1247,7 +1247,10 @@ public sealed class PluginPoolServiceTests : IDisposable
 
         public long CloseStamp(string poolId) => 0;
 
-        public Task AcceptAsync(string poolId, long closeStamp, Stream socket, CancellationToken aborted, Func<Task>? handshakeAccepted = null) =>
+        public Task AcceptAsync(string poolId, string? tokenHash, long closeStamp, Stream socket, CancellationToken aborted, Func<CancellationToken, Task<string?>>? currentTokenHash, Func<Task>? handshakeAccepted = null) =>
+            throw new NotSupportedException();
+
+        public Task CloseRevokedAsync(IReadOnlyDictionary<string, string> tokenHashes, CancellationToken superseded) =>
             throw new NotSupportedException();
 
         public async Task<bool> CloseAsync(string poolId, string reason)
