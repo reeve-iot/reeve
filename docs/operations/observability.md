@@ -81,11 +81,10 @@ No check reads a pool, so that one crashing plugin, or a pool that is away, does
 replica whose launched pool does not start stays ready; its signals are the `Faulted` instances (on a host with
 `Coordination:Clustered` unset, or a clustered host whose roster read fails, the system status line of each pooled
 instance that found the pool away when it started, with the cause `Pool`, linking to the Pools tab; an instance whose
-own start was running when the pool ended shows its own text, raises `plugin.load_fault` and counts in
-`reeve_plugin_errors_total`, [which is
-which](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the Error entry `Pool default replica
-… ended` (or `Pool default could not be run.` when the launch itself throws, with no `ended` entry after it), the alert
-`plugin.pool_not_connected` while an instance waits for the pool ([what "not connected"
+own call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which
+instances the pool's alert counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the Error
+entry `Pool default replica … ended` (or `Pool default could not be run.` when the launch itself throws, with no `ended`
+entry after it), the alert `plugin.pool_not_connected` while an instance waits for the pool ([what "not connected"
 means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a [pool that
 connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is not connected, the signals are the same
 instances, the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means)

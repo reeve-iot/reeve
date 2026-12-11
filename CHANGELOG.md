@@ -230,7 +230,7 @@ Upgrading:
   not running." (or "… not connected." for a pool that connects from outside), whatever pass met the absent pool, and no
   Warning for it; the start of the default pool still waits up to 20 seconds. A plugin grant convergence does not end
   the stretch. `reeve_plugin_errors_total` is recorded only for a start logged at Error, so a start that met no pool is
-  never recorded and a pool that is away raises no `PluginUnhealthy` through its retries; a dashboard that counted every
+  never recorded and a start that was running when its pool ended is, as before; a dashboard that counted every
   retry of the default pool shows fewer. A publication whose replica is lost when the boot finishes starts nothing and
   logs nothing.
 - The lines of the egress proxy that name a listener now name its end point: "The egress proxy on <end point> is

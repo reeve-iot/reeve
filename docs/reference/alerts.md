@@ -261,7 +261,10 @@ For each condition a report can show, a replica is in one of three states: known
 An alert is raised on known-present evidence from any live report. It is cleared only on positive evidence of absence, never on missing data.
 
 - A fault, provider or pool alert clears when no live report lists it and every live report knows that condition. A
-  pool alert clears at the first pass of the check after the pool connects, which runs every 30 seconds.
+  pool alert clears at the first pass of the check after the pool is back (it connects, or a pool the backend launches
+  runs again), which runs every 30 seconds. While a pool the backend launches crash-loops, the alert can clear and
+  return ([why](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and `PluginPoolRestarting`
+  is the steady signal.
 - The reference alert follows the most recent completed scan among the reports that know a count. It clears only when every live report knows its count and one shows zero from a scan newer than the moment the alert was raised.
 - A safe-mode alert clears when its replica's report no longer shows safe mode.
 - Every clear also needs every expected replica to have reported. Expected replicas are the reading replica, the running cluster members and any replica last seen live within `Coordination:MissingReplicaWindow` (default 24 hours).
