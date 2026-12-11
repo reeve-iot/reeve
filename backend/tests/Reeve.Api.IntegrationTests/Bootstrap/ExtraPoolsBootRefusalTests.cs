@@ -25,7 +25,8 @@ public sealed class ExtraPoolsBootRefusalTests(ReeveApiFactory factory) : IAsync
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        await db.PluginPools.Where(pool => pool.Id == PoolId).ExecuteDeleteAsync();
+        db.PluginPools.RemoveRange(await db.PluginPools.Where(pool => pool.Id == PoolId).ToListAsync());
+        await db.SaveChangesAsync();
     }
 
     [Fact]

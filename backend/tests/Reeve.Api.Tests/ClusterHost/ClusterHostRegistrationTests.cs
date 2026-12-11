@@ -328,7 +328,7 @@ public sealed class ClusterHostRegistrationTests
 
         finished.Should().BeSameAs(resolution, "a reconciler that reaches the generations never finishes resolving");
         (await resolution).Should().Equal(
-            ["plugin_type", "plugin_instance", "plugin_grant", "plugin_pool_assignment", "device", "access", "helper", "automation", "workflow", "utility_meter", "egress", "home", "indexes", "oidc", "object-storage", "media_plane", "workload_settings", "matter_bridge", "applied_snapshot"],
+            ["plugin_type", "plugin_instance", "plugin_grant", "plugin_pool", "plugin_pool_assignment", "device", "access", "helper", "automation", "workflow", "utility_meter", "egress", "home", "indexes", "oidc", "object-storage", "media_plane", "workload_settings", "matter_bridge", "applied_snapshot"],
             "access follows device so the ownership index stamp window stays short");
         slots.Should().BeOfType<DeadlockRetryingClusterSlots>("every mutex acquire goes through the deadlock retry");
         cooldown.Should().BeOfType<Reeve.Infrastructure.Automations.Triggers.ClusterCooldownGate>("the host registers the Redis claims it is built on");

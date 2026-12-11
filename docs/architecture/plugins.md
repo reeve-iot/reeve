@@ -1892,8 +1892,10 @@ with no row runs in the default pool, and a row never names the default pool, so
 of it. `IPoolAssignments.PoolOf` answers the pool of a type: the row's pool, or `default` for a type with no row, and
 `default` for every type before the first generation exists. It reads the `plugin_pool_assignment` generation the way
 the generation guard reads the grants, so a replica answers from the assignments it has applied. The assignment is
-captured for the cluster by its type id; the pool rows are not captured, because the backend that owns them reads them
-from the database.
+captured for the cluster by its type id. A pool row is captured too, as the change-log type `plugin_pool` keyed by the
+pool id as stored; its captured columns are the id and the token hash, so a rename captures nothing, because no replica
+keeps a pool's name. The `plugin_pool` generation holds the token hash of every pool row by pool id, and it is rebuilt
+whole from the table, which has a few rows.
 
 #### Creating, rotating and deleting a pool
 
