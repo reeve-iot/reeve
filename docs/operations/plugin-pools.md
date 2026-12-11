@@ -245,13 +245,14 @@ A type's card on the Available plugins tab shows a chip with its pool when that 
 tab.
 
 The request is refused before anything changes in these cases, each with a code and a text the dialog shows:
-`pool_not_connected` (start the pool and try again), `pool_in_grace` (the pool the type is assigned to lost its session
-less than 30 seconds ago: try again then), `type_not_offered`, `type_not_pooled`, `pool_unknown`,
-`egress_proxy_not_configured` (a type that uses network egress, below), `verification_refused`, `pool_not_answering`,
-`assignment_changed` (another request changed the type at the same moment: read the tab and try again),
-`feature_managed`, `pools_clustered`, and `plugin_files_unreadable` when the backend cannot list the type's files.
-[What each means and what the backend does](../architecture/plugins.md#a-move-reports) is in the architecture;
-[what to do](troubleshooting.md#a-pool-or-assignment-refusal) is in troubleshooting.
+`pool_not_connected` (the pool has no live session: start it, or try again when the pool the backend launches runs),
+`pool_in_grace` (the pool the type is assigned to lost its session less than 30 seconds ago: try again then),
+`type_not_offered`, `type_not_pooled`, `pool_unknown`, `egress_proxy_not_configured` (a type that uses network egress,
+below), `verification_refused`, `pool_not_answering`, `assignment_changed` (another request changed the type at the same
+moment: read the tab and try again), `feature_managed`, `pools_clustered`, and `plugin_files_unreadable` when the
+backend cannot list the type's files. [What each means and what the backend
+does](../architecture/plugins.md#a-move-reports) is in the architecture; [what to
+do](troubleshooting.md#a-pool-or-assignment-refusal) is in troubleshooting.
 
 **A pending move.** An instance that still runs in the pool its type left shows "Runs in <pool>" under its type, with
 the reason of the last attempt when one failed. The backend repeats the reload after 15 seconds, then at doubling
@@ -317,18 +318,19 @@ backend started, and from the moment its session ends.
   since the backend started." The system status lists it with a link to the Pools tab. The first-dial window below
   applies to the health cause as it does to the alert.
 - **The alert.** `plugin.pool_not_connected` is raised for a pool, whichever way it is launched, while at least one of
-  its instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the replicas
-  that report it away, the time it was last available (on several replicas the latest time any of them had it; "it has not
-  been available since the backend started" when none ever had it) and the number of waiting instances (on several
-  replicas the largest count).
-  Those instances raise no `plugin.load_fault` of their own, and an instance with another fault keeps its own alert. A
-  pool nothing waits for raises nothing, so a pool just created or an idle one that fell away is silent. The check runs
-  every 30 seconds and clears at the first pass after the pool connects. After a start of the backend, neither the alert
-  nor the health cause names a pool that has not connected since until the first-dial window has passed: 50 seconds from
-  the moment the backend has started, which is the longest redial interval of a pool (30 seconds) plus a dial and a
-  handshake of at most 10 seconds each. A pool that redials within it raises nothing, and one that connected and was
-  lost is named at once. After a type is moved, an instance whose fault names the pool it left is in neither list until
-  its next start attempt, which is up to one recovery sweep (`Plugins:InstanceSweepInterval`, 60 seconds by default).
+  its instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the
+  replicas that report it away, the time it was last available and the number of waiting instances; [one page states how
+  a clustered host fills them](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert). Those
+  instances raise no `plugin.load_fault` of their own, and an instance with another fault keeps its own alert. A pool
+  nothing waits for raises nothing, so a pool just created or an idle one that fell away is silent. The check runs every
+  30 seconds and clears at the first pass after the pool connects. After a start of the backend, neither the alert nor
+  the health cause names a pool that has not been published since until its grace has passed. The grace of a pool that
+  connects is the first-dial window: 50 seconds from the moment the backend has started, which is the longest redial
+  interval of a pool (30 seconds) plus a dial and a handshake of at most 10 seconds each. The grace of a pool the
+  backend launches is the 20 seconds its start waits for it. A pool that comes up or redials within its grace raises
+  nothing, and one that was published and lost is named at once. After a type is moved, an instance whose fault names
+  the pool it left is in neither list until its next start attempt, which is up to one recovery sweep
+  (`Plugins:InstanceSweepInterval`, 60 seconds by default).
 - **The start.** A start for a pool that connects and is not connected does not wait: it fails at once with
   `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
   (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The start for a pool
@@ -345,13 +347,15 @@ backend started, and from the moment its session ends.
   a type fails at once with `plugin-pool-lost`, retryable, and the workflow's retry rule applies. An alert for a
   subscriber of such a type waits up to 30 seconds for the pool and is dropped, so the only notifier of a site does not
   belong in the pool whose absence it must announce. A flow step answers `Retry` or fails at once.
-- **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
-  verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
+- **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`, whose
+  text says "not running" for a pool the backend launches. The verification of a type, which a start or a use makes,
+  fails with `pool_not_running` and a text that names the pool.
 - **A pool the backend launches.** For the default pool the backend launches, which the supervisor launches again within
   seconds, the box shows the cause `Pool` and the pool's alert names it as it names any pool; its instances raise no
   `plugin.load_fault`, and the rule `PluginPoolRestarting` reads the restart counter and names a crash loop. The health
-  text and the log line say "not running" for it, where a pool that connects says "not connected". The default pool with
-  `Launch` at `None` is a pool that connects and follows the rules above.
+  text, the log line and the refusal of an assignment say "not running" for it, and the Pools tab words it so, where a
+  pool that connects says "not connected". The default pool with `Launch` at `None` is a pool that connects and follows
+  the rules above.
 
 ## Declaring pools in managed configuration
 

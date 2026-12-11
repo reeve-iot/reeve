@@ -108,7 +108,7 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 | `HighErrorRate` | Server errors above 5 % of requests. A device command's `502` (the plugin did not carry it out) or `504` (adapter timeout) is a device outcome and is not counted; `reeve_device_commands_total` covers device health | 5 min | Critical |
 | `WorkflowExecutionFailureSpike` | Automation failure rate above 10 % | 2 min | Warning |
 | `UncaughtWorkflowErrors` | `reeve_workflow_node_errors_total{caught="false"}` above 0.1 per second | 5 min | Warning |
-| `PluginUnhealthy` | `reeve_plugin_errors_total` above 0.1 per second; a pool that is away increments the counter once per stretch at most, so the pool's alert `plugin.pool_not_connected` and `PluginPoolRestarting` are what name it | 2 min | Warning |
+| `PluginUnhealthy` | `reeve_plugin_errors_total` above 0.1 per second; a start that met no pool does not increment it, so the pool's alert `plugin.pool_not_connected` and `PluginPoolRestarting` are what name a pool that is away | 2 min | Warning |
 | `DbConnectionsExhausted` | `pg_stat_activity_count` above 80 (needs a PostgreSQL exporter) | 1 min | Critical |
 | `BackendDown` | `absent(reeve_workload_instances)`: the workload gauge is observed on every scrape, so it is present whenever the backend is | 2 min | Critical |
 | `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first relaunch or lost session of a backend process) rose by 3 or more in 15 minutes on one replica: a pool the backend launches fails to start or a plugin crashes or hangs it, or a pool that connects keeps losing its session | (the 15 minute window) | Warning |

@@ -238,11 +238,11 @@ The backend reads a native plugin's factory, workflow blocks, trigger types and 
 section of its `reeve-plugin.json` and loads no assembly to do so; the pool describes the assembly at the first use of
 the type on each pool process and the backend compares the answer with the section. A type that is refused stays
 installed with its grant, consent, files and workloads, and only its code does not run. The stored refusal has one code
-and one text. Every instance of the type reads `Faulted` with that text. The text ends with a sentence saying the
-verdict is kept until the type is installed again or the backend restarts and that a restart of the pool does not clear
-it, and a restart of a pool's process, that of a pool the backend launches included, clears no refusal. The recovery retries it as
-it retries any start, the boot and the first-use refusals are audited as `plugin.load.rejected` with the code as
-`reason`, and an install or update refused at the gate answers 422 with the code. What to do for each:
+and one text. Every instance of the type reads `Faulted` with the failure that carries it, which ends with a sentence
+saying the verdict is kept until the type is installed again or the backend restarts and that a restart of the pool does
+not clear it. The recovery retries it as it retries any start, the boot and the first-use refusals are audited as
+`plugin.load.rejected` with the code as `reason`, and an install or update refused at the gate answers 422 with the
+code. What to do for each:
 
 - `declaration_missing`: the plugin was packed before the declaration existed (the text says "was packed without its
   declaration" and names Reeve.PluginDev 1.3.0). Update the plugin to a release that carries one. An installed plugin
@@ -359,7 +359,7 @@ dialog that sent the request, which stays open.
 | `feature_managed` | 409 | `Managed:Pools` declares the pools | Change the declaration and restart the backend |
 | `type_not_offered` | 409 | The type is installed at a version this host does not offer | The type's registration record and its instances say why |
 | `type_not_pooled` | 409 | The type is not a native type that runs in a pool | Nothing to move |
-| `pool_not_connected` | 409 | The target pool has no live session ("Start the pool and try again.") | Start the pool, see [a pool does not connect](#a-pool-does-not-connect) |
+| `pool_not_connected` | 409 | The target pool has no live session; the text says the pool is "not running" for the pool the backend launches and "not connected" for a pool that connects | Start a pool that connects, see [a pool does not connect](#a-pool-does-not-connect); the backend launches its own pool again, so try again when it runs |
 | `pool_in_grace` | 409 | The pool the type is assigned to lost its session less than 30 seconds ago, and the backend frees its instances only after that | Try again after 30 seconds |
 | `egress_proxy_not_configured` | 409 | The type uses network egress, the pool connects from outside and the backend has no `Plugins:Pools:EgressProxy` | See below |
 | `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |

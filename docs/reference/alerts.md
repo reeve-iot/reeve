@@ -18,7 +18,7 @@ Severities are Info, Warning, Error and Critical.
 | `plugin.issue` | plugins | set by the plugin | condition | `integrations.manage` | A plugin instance reported a problem. Follow the fix hint on the alert. See [repairs](repairs.md#which-alert-an-issue-becomes). |
 | `plugin.secret_unreadable` | plugins | Error | condition | `integrations.manage` / `secrets.bind` | The instance cannot start because a secret reference does not resolve. Fix the secret on the Secrets page. |
 | `plugin.load_fault` | plugins | Error | condition | `integrations.manage` | The instance failed to start on one or more replicas. Open its diagnostics page. |
-| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A plugin pool, whether the backend launches it or it [connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside), is not available and at least one plugin instance waits for it; after a backend start, only once the grace of the pool's launch has passed. Start the pool or read its log. See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
+| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A plugin pool, whether the backend launches it or it [connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside), is not available and at least one plugin instance waits for it; after a backend start, only once the grace of the pool's launch has passed. Start a pool that connects, or read the backend's log for a pool it launches (`Pool default replica … ended`). See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
 | `plugin.roll_incomplete` | roll | Warning while the roll waits, Error when halted | condition | `integrations.manage` / `workloads.approve` | A plugin update did not finish for one workload. Retry or give up on the Plugins page. See [a plugin update that halts](../operations/upgrading.md#a-plugin-update-that-halts). |
 | `workload.diagnostic` | workloads | set by the raise | condition | `integrations.manage` / `workloads.approve` | A workload container reported a problem. Open the instance's deployment page. |
 | `workload.rollback_failed` | roll | set by the raise | condition | `integrations.manage` / `workloads.approve` | Rolling a workload back failed. Open the instance's deployment page. |
@@ -487,11 +487,10 @@ Every counted alert has a box, named by its kind in the catalogue. A badge and t
 - A box that does not already ask for attention does so while an alert filed under it needs attention. A viewer who may see the kind may see the box, which is how `home.manage` opens the Certificates box for `tls.certificate_rejected`.
 - A box in `Unavailable` keeps its own state and fact and still shows the alerts filed under it.
 - Every box in `Attention` or `Unavailable` shows its alerts above its body, with a link to the area's alerts, so the certificate list stays under the alert. A new kind needs only a box in the catalogue. The roll box lists its own alerts.
-- A line of a box that stands for a kind (a replica, a provider, a plugin fault, a plugin instance listed as unhealthy
-  with the cause `Pool`, a secret wait, the unresolved secret references, the detached volumes awaiting a decision) is
-  marked with the worst severity and a link to Alerts, and the alert is left out of the rows. An instance listed with
-  the cause `Pool` claims its `plugin.load_fault` alert as a fault line does. An alert no line on screen claims, such as
-  `plugin.pool_not_connected`, is shown as a row.
+- A line of a box that stands for a kind (a replica, a provider, a plugin fault, a secret wait, the unresolved secret
+  references, the detached volumes awaiting a decision) is marked with the worst severity and a link to Alerts, and the
+  alert is left out of the rows. An alert no line on screen claims, such as `plugin.pool_not_connected`, is shown as a
+  row, and so is the `plugin.load_fault` of an instance the box lists as unhealthy with the cause `Pool`.
 
 ### Bubble and banner
 

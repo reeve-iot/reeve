@@ -208,13 +208,18 @@ Upgrading:
   `pool_not_running` and the text "The plugin type '…' cannot start while the pool '…' is not connected
   (pool_not_running).". The start of the default pool still waits up to 20 seconds and keeps its text.
 - A pool that is not running or not connected, whether the backend launches it or it connects from outside, raises one
-  alert, `plugin.pool_not_connected`, while at least one plugin instance waits for it; a pool no instance waits for raises nothing. The alert is titled "Plugin pool not
-  available" and names the pool, the replicas that report it away, the time it was last available ("it has not been
-  available since the backend started" for a pool that has not been available since then) and the number of waiting
-  instances. Those instances raise no `plugin.load_fault` of their own; an instance with another
-  fault keeps its own alert. The alert clears at the first pass after the pool connects. A replica of an older 1.4.0
-  build that reads the report raises the alert with its older wording and still raises `plugin.load_fault` per instance
-  beside it.
+  alert, `plugin.pool_not_connected`, while at least one plugin instance waits for it; a pool no instance waits for
+  raises nothing. The alert is titled "Plugin pool not available" and names the pool, the replicas that report it
+  away, the time it was last available ("it has not been available since the backend started" for a pool that has not
+  been available since then) and the number of waiting instances. Those instances raise no `plugin.load_fault` of
+  their own; an instance with another fault keeps its own alert. The alert clears at the first pass after the pool
+  connects. During a roll, a replica of an older 1.4.0 build reports its own waiting instances of a pool the backend
+  launches as faults, which raise `plugin.load_fault` naming that replica, and a reconciler of an older build writes
+  the pool alert with its older text.
+- The refusal of an assignment to a pool that has no live session (`pool_not_connected`) and the Pools tab say "not
+  running" of a pool the backend launches and "not connected" of a pool that connects from outside. The System status
+  page no longer marks an unhealthy line with the cause `Pool` with the `plugin.load_fault` alert of its instance: the
+  alert is a row of its own, as the pool's alert is.
 - While a pool that connects from outside is not connected, a type assigned to it stays quiet: the triggers of its
   types are not armed and the trigger sync logs one Information line per trigger for the stretch and no Error, a
   workflow block of such a type fails at once with the retryable `plugin-pool-lost`, and the opening of a type scope for

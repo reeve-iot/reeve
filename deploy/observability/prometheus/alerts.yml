@@ -49,7 +49,7 @@ groups:
           severity: warning
         annotations:
           summary: "Plugin health degraded"
-          description: "Plugin {{ $labels.plugin }} is producing errors at rate {{ $value | humanize }}/s."
+          description: "Plugin {{ $labels.plugin }} is producing errors at rate {{ $value | humanize }}/s. A pool that is away counts no error: the Reeve alert 'Plugin pool not available' and PluginPoolRestarting name it."
 
       - alert: DbConnectionsExhausted
         expr: pg_stat_activity_count > 80
