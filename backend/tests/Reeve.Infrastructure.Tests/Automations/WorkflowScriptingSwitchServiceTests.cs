@@ -98,12 +98,14 @@ public sealed class WorkflowScriptingSwitchServiceTests
         definitionJson = ScriptDefinition,
     });
 
-    private static Task<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService.GatedContent> GateAsync(
+    private static Task<Reeve.Infrastructure.Blueprints.BlueprintGatedContent> GateAsync(
         Reeve.Application.Authorization.IAuthorizationService authorization) =>
-        Reeve.Infrastructure.Blueprints.BlueprintRepositoryService.GateContentAsync(
-            authorization, Substitute.For<IAuditWriter>(), 1_000_000, Guid.NewGuid(), "scripted-bp",
-            Reeve.Domain.Entities.BlueprintTrustLevel.Verified, isTampered: false, BlueprintContent(), approveScripts: true, "blueprint-install",
-            Off, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), CancellationToken.None);
+        new Reeve.Infrastructure.Blueprints.BlueprintScriptGate(
+            authorization, Substitute.For<IAuditWriter>(), Off, new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []))
+            .GateContentAsync(
+                new Reeve.Infrastructure.Blueprints.BlueprintGateRequest(
+                    Guid.NewGuid(), "scripted-bp", Reeve.Domain.Entities.BlueprintTrustLevel.Verified, ApproveScripts: true, "blueprint-install"),
+                1_000_000, isTampered: false, BlueprintContent(), CancellationToken.None);
 
     [Fact]
     public async Task A_blueprint_with_a_script_node_is_refused_for_a_caller_who_may_script()
@@ -140,11 +142,13 @@ public sealed class WorkflowScriptingSwitchServiceTests
             definitionJson = JsonSerializer.Serialize(new { nodes = Array.Empty<object>(), edges = Array.Empty<object>() }),
         });
 
-        var gated = await Reeve.Infrastructure.Blueprints.BlueprintRepositoryService.GateContentAsync(
-            Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Substitute.For<IAuditWriter>(), 1_000_000,
-            Guid.NewGuid(), "plain-bp", Reeve.Domain.Entities.BlueprintTrustLevel.Verified, isTampered: false, content,
-            approveScripts: false, "blueprint-install", Off,
-            new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []), CancellationToken.None);
+        var gated = await new Reeve.Infrastructure.Blueprints.BlueprintScriptGate(
+                Substitute.For<Reeve.Application.Authorization.IAuthorizationService>(), Substitute.For<IAuditWriter>(), Off,
+                new Reeve.Infrastructure.Automations.WorkflowBlockRegistry([], []))
+            .GateContentAsync(
+                new Reeve.Infrastructure.Blueprints.BlueprintGateRequest(
+                    Guid.NewGuid(), "plain-bp", Reeve.Domain.Entities.BlueprintTrustLevel.Verified, ApproveScripts: false, "blueprint-install"),
+                1_000_000, isTampered: false, content, CancellationToken.None);
 
         gated.HasCSharp.Should().BeFalse();
     }

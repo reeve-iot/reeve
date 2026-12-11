@@ -432,10 +432,12 @@ internal sealed class BlueprintMarketplaceService(
             .FirstOrDefaultAsync(r => r.Id == repoId, cancellationToken))?.TrustLevel
             ?? throw new InvalidOperationException($"Blueprint repository '{repoId}' not found");
 
-        var gated = await BlueprintRepositoryService.GateContentAsync(
-            authorizationService, auditWriter, blueprintsOptions.Value.EffectiveMaxManifestSizeBytes, userId, blueprintSlug, trustLevel, isTampered: false,
+        var scriptGate = new BlueprintScriptGate(authorizationService, auditWriter, capabilities, blockRegistry);
+        var gateRequest = new BlueprintGateRequest(userId, blueprintSlug, trustLevel, approveScripts, "blueprint-rollback");
+        var gated = await scriptGate.GateContentAsync(
+            gateRequest, blueprintsOptions.Value.EffectiveMaxManifestSizeBytes, isTampered: false,
             priorSnapshot?.ContentSnapshotJson is { Length: > 0 } snapshotJson ? snapshotJson : null,
-            approveScripts, "blueprint-rollback", capabilities, blockRegistry, cancellationToken);
+            cancellationToken);
         var contentSnapshotJson = gated.ContentJson;
 
         var storedBindings = BuildBindingsDictionary(ParseBindings(priorSnapshot!.InputBindingsJson ?? "{}"));
@@ -458,14 +460,12 @@ internal sealed class BlueprintMarketplaceService(
                     ? BlueprintPlaceholderResolver.Resolve(remappedJson, bindings, inputDefinitions)
                     : remappedJson;
 
-                await BlueprintRepositoryService.GateScriptsAsync(
-                    authorizationService, auditWriter, userId, blueprintSlug, trustLevel, resolvedJson, approveScripts,
-                    "blueprint-rollback", capabilities, blockRegistry, cancellationToken);
+                await scriptGate.GateScriptsAsync(gateRequest, resolvedJson, cancellationToken);
 
                 var resolvedExport = exportDto with { DefinitionJson = resolvedJson };
 
                 var (rollbackDeviceMapping, rollbackRoomMapping) =
-                    BlueprintRepositoryService.BuildLocalReferenceMappings(inputDefinitions, bindings);
+                    BlueprintBindings.BuildLocalReferenceMappings(inputDefinitions, bindings);
 
                 var importRequest = new WorkflowImportRequest(
                     resolvedExport,
