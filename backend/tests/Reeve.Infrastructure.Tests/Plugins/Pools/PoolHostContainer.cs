@@ -384,7 +384,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     {
         if (AdvanceableClock() is { } observed)
         {
-            var step = Options.MutexOptions is null ? TimeSpan.FromSeconds(heartbeatSeconds) : TimeSpan.FromSeconds(10);
+            var step = TimeSpan.FromSeconds(heartbeatSeconds);
             for (var remaining = ExternalSessions.Grace; remaining > TimeSpan.Zero; remaining -= step)
             {
                 await AdvanceAsync(observed, remaining < step ? remaining : step);
@@ -399,7 +399,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         await Within(WhenCancelled(lost.Lost), "the lost pool to be marked lost at the end of the grace");
     }
 
-    private static async Task AdvanceAsync(ObservedTimeProvider clock, TimeSpan by) =>
+    private async Task AdvanceAsync(ObservedTimeProvider clock, TimeSpan by) =>
         await Within(Task.Run(() => clock.Advance(by)), $"the clock to advance by {by}");
 
     private async Task AnswerOnOtherSessionsAsync()
@@ -420,15 +420,16 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         return cancelled.Task;
     }
 
-    private static async Task Within(Task task, string waitedFor)
+    private async Task Within(Task task, string waitedFor)
     {
         try
         {
             await task.WaitAsync(Guard);
         }
-        catch (TimeoutException)
+        catch (TimeoutException timeout)
         {
-            throw new TimeoutException($"Waited {Guard.TotalSeconds:0} s for {waitedFor}.");
+            graceClock?.ThrowIfFaulted();
+            throw new TimeoutException($"Waited {Guard.TotalSeconds:0} s for {waitedFor}.", timeout);
         }
     }
 

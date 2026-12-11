@@ -151,7 +151,6 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         {
             Clock = clock,
             Transport = transport,
-            HeartbeatSeconds = clock is not null && transport == PoolTransport.WebSocket ? 30 : null,
         });
         var rig = new PooledBlockEngineRig(
             container, [.. chosen.Select(owner => OwnerOf(owner.TypeId, owner.AssemblyPath, "1.0.0"))], live);
