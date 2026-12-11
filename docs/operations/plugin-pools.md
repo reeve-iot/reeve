@@ -44,7 +44,8 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 Open Plugins, then the Pools tab (`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`, and
 creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting a pool do not
 ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). It lists the default pool and
-every extra pool with whether it is connected, since when, and the plugin types it holds with their instances.
+every extra pool with whether it is connected (running, for the pool the backend launches), since when, and the plugin
+types it holds with their instances.
 
 The default pool has no row, so its card has no New token and no Delete, and a request to rotate or delete it or to
 create a pool with its id is refused ([what a pool request
@@ -259,9 +260,9 @@ the reason of the last attempt when one failed. The backend repeats the reload a
 intervals up to 5 minutes, until the instance has moved or the assignment changes; an instance that is not running
 starts in the new pool at its next start. A refusal found before the old copy stops keeps the instance running where it
 is: the type's build is refused by this host (the entry, its manifest, its factory declaration or its start checks) or
-by the pool's verification, a type with network egress meets `egress_proxy_not_configured`, or the target pool is not
-connected, in which case the reason says so and the move completes at the first repeat after the pool has connected. The
-reason lives in the memory of the backend, so after a restart it is empty until the next attempt.
+by the pool's verification, a type with network egress meets `egress_proxy_not_configured`, or the target pool is away
+(not running, or not connected), in which case the reason says so and the move completes at the first repeat after the
+pool is published. The reason lives in the memory of the backend, so after a restart it is empty until the next attempt.
 
 A start that fails in the new pool, after the old copy stopped, leaves the instance stopped: its health carries the
 failure's text, the list shows no running pool and no move refusal, and it stays down until the cause is removed.
@@ -335,10 +336,10 @@ backend started, and from the moment its session ends.
   `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
   (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The start for a pool
   the backend launches waits up to 20 seconds and keeps its text ("... is not running ..."). For either pool the backend
-  logs one Information line per stretch, "Plugin instance <id> (<type>) waits for the pool <pool>, which is not running."
-  or "... not connected.". Whatever pass met the absent pool (the start pass after a boot, the restart after a lost
-  session or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug; the
-  instance's fault list records one occurrence for the stretch and not one per sweep.
+  logs one Information line per stretch, "Plugin instance <id> (<type>) waits for the pool <pool>, which is not
+  running." or "... not connected.". Whatever pass met the absent pool (the start pass after a boot, the restart after a
+  lost session or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are
+  Debug; the instance's fault list records one occurrence for the stretch and not one per sweep.
 - **Triggers, blocks and alerts.** A trigger and a block of a type in a pool that connects from outside do not wait for
   it, because such a pool is away until its container runs again. The triggers of its types are not armed until it
   connects: the trigger sync logs one Information line per trigger for the stretch and no Error,
@@ -347,15 +348,14 @@ backend started, and from the moment its session ends.
   a type fails at once with `plugin-pool-lost`, retryable, and the workflow's retry rule applies. An alert for a
   subscriber of such a type waits up to 30 seconds for the pool and is dropped, so the only notifier of a site does not
   belong in the pool whose absence it must announce. A flow step answers `Retry` or fails at once.
-- **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`, whose
-  text says "not running" for a pool the backend launches. The verification of a type, which a start or a use makes,
-  fails with `pool_not_running` and a text that names the pool.
+- **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
+  verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 - **A pool the backend launches.** For the default pool the backend launches, which the supervisor launches again within
   seconds, the box shows the cause `Pool` and the pool's alert names it as it names any pool; its instances raise no
   `plugin.load_fault`, and the rule `PluginPoolRestarting` reads the restart counter and names a crash loop. The health
-  text, the log line and the refusal of an assignment say "not running" for it, and the Pools tab words it so, where a
-  pool that connects says "not connected". The default pool with `Launch` at `None` is a pool that connects and follows
-  the rules above.
+  text, the log line and the refusal of an assignment say "not running" for it, and the Pools tab says "Running" and
+  "Not running", where a pool that connects says "Connected" and "Not connected". The default pool with `Launch` at
+  `None` is a pool that connects and follows the rules above.
 
 ## Declaring pools in managed configuration
 

@@ -262,20 +262,19 @@ code. What to do for each:
   names the block ids and a fixed reason per block. The publisher builds against this host's workflow library.
 - `declaration_mismatch`: the assembly beside the manifest differs from the section. The text names the first differing
   member path, for example `parts.blocks[1].inputs[0].type`, and no value. The stored text ends with the pool that
-  refused; for a pool that connects from outside an instance reads it followed by the sentence above. Reinstall the
-  plugin or update it. A plugin whose declared text is built from its runtime environment can differ on some hosts, so
-  it is refused at the first use on those: the publisher builds declared texts from constants.
+  refused, and an instance reads it followed by the sentence above. Reinstall the plugin or update it. A plugin whose
+  declared text is built from its runtime environment can differ on some hosts, so it is refused at the first use on
+  those: the publisher builds declared texts from constants.
 - `type_not_found`, `assembly_not_loadable`, `factory_failed`, `preflight_host_type_missing`, `plugin_failed`,
   `response_too_large`, `malformed_response`: the pool could not describe the assembly or the assembly does not export
-  the type. The stored text is the pool's, names a file, never a directory, and ends with the pool that refused (for a
-  pool that connects from outside an instance reads it followed by the sentence above); for
-  `preflight_host_type_missing` it names the host types the plugin lacks and needs a release built for this host.
-  Reinstall or update the plugin.
+  the type. The stored text is the pool's, names a file, never a directory, and ends with the pool that refused, and an
+  instance reads it followed by the sentence above; for `preflight_host_type_missing` it names the host types the plugin
+  lacks and needs a release built for this host. Reinstall or update the plugin.
 - `pool_not_running`: the pool was not up for the start or the verification. A start for a pool the backend launches
   waits up to 20 s for the pool; a start for a pool that connects from outside waits for none and fails at once with
-  "cannot start while the pool '<pool>' is not connected". For either pool the report is the one described under
-  [what "not connected" means](plugin-pools.md#what-not-connected-means). It is not a refusal of the plugin: nothing is kept, a
-  workflow block of a pool the backend launches waits for the pool inside the node's timeout and one of a pool that
+  "cannot start while the pool '<pool>' is not connected". For either pool the report is the one described under [what
+  "not connected" means](plugin-pools.md#what-not-connected-means). It is not a refusal of the plugin: nothing is kept,
+  a workflow block of a pool the backend launches waits for the pool inside the node's timeout and one of a pool that
   connects from outside fails at once with the retryable `plugin-pool-lost`, and the recovery retries the start at every
   sweep without backing off, and starts it when the pool is published, so the instance starts at once when the pool is
   back, or at the first sweep after. A publication of a pool that connects from outside inside the boot starts its
@@ -283,12 +282,12 @@ code. What to do for each:
   faulted until the next sweep (`Plugins:InstanceSweepInterval`). The first start of a stretch is one Information line,
   "Plugin instance … waits for the pool …, which is not running." (or "… not connected."), whatever pass met the absent
   pool (the start pass after a boot, the restart after a lost session or the sweep) and with no Warning for the start;
-  the repeats are Debug and add no occurrence to the instance's list, no start is counted in `reeve_plugin_errors_total`,
-  and the instances raise no `plugin.load_fault`: the alert `plugin.pool_not_connected` is what tells the operator. A
-  start whose own create or start call, or whose verification, was running when the pool ended (`session_ended`) is a
-  failure of the instance and backs off. See the row about plugins that read `Faulted` for a pool that does not come up.
-  When the pool a type is assigned to changes, what an instance and a request report is listed in [a move
-  reports](../architecture/plugins.md#a-move-reports).
+  the repeats are Debug and add no occurrence to the instance's list, no start is counted in
+  `reeve_plugin_errors_total`, and the instances raise no `plugin.load_fault`: the alert `plugin.pool_not_connected` is
+  what tells the operator. A start whose own create or start call, or whose verification, was running when the pool
+  ended (`session_ended`) is a failure of the instance and backs off. See the row about plugins that read `Faulted` for
+  a pool that does not come up. When the pool a type is assigned to changes, what an instance and a request report is
+  listed in [a move reports](../architecture/plugins.md#a-move-reports).
 - `deadline_exceeded` in a text that says the type could not be verified: the pool did not describe the type within
   30 s; the text names the pool. It is not a refusal of the plugin either: nothing is kept and a workflow block
   fails with `plugin-pool-lost`, but the start is a failure of the instance and backs off, because the pool is up and
@@ -359,7 +358,7 @@ dialog that sent the request, which stays open.
 | `feature_managed` | 409 | `Managed:Pools` declares the pools | Change the declaration and restart the backend |
 | `type_not_offered` | 409 | The type is installed at a version this host does not offer | The type's registration record and its instances say why |
 | `type_not_pooled` | 409 | The type is not a native type that runs in a pool | Nothing to move |
-| `pool_not_connected` | 409 | The target pool has no live session; the text says the pool is "not running" for the pool the backend launches and "not connected" for a pool that connects | Start a pool that connects, see [a pool does not connect](#a-pool-does-not-connect); the backend launches its own pool again, so try again when it runs |
+| `pool_not_connected` | 409 | The target pool has no live session; the text says the pool is "not running" for the pool the backend launches and "not connected" for a pool that connects | Start a pool that connects, see [a pool does not connect](#a-pool-does-not-connect); the backend launches its own pool again, so try again when it runs; if it does not, read `Pool default replica … ended` in the backend's log |
 | `pool_in_grace` | 409 | The pool the type is assigned to lost its session less than 30 seconds ago, and the backend frees its instances only after that | Try again after 30 seconds |
 | `egress_proxy_not_configured` | 409 | The type uses network egress, the pool connects from outside and the backend has no `Plugins:Pools:EgressProxy` | See below |
 | `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |

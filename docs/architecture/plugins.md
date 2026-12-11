@@ -1739,9 +1739,7 @@ and a stop of such an instance completes without a call. For a pool that connect
 pool "is not running" says that the pool "is not connected" instead, and names the pool: "The pool '{id}' that runs this
 plugin is not connected." carries the same code `session_ended`; the text of a pool the backend launches stays "The pool
 process that ran this plugin is not running.". `PoolFailures` holds both texts and `PoolLaunches.Connects` is the one
-place that tells the pools apart. The refusal of an assignment to an absent pool (`pool_not_connected`) and the Pools
-tab use the same words, "not running" for the pool the backend launches. A start whose binding fails closes the egress
-credentials it opened.
+place that tells the pools apart. A start whose binding fails closes the egress credentials it opened.
 
 A scope open for a pool the backend launches waits for its replica under the caller's token and has no bound of its own.
 For a pool that connects it waits for none: a pool is away until its container has been started again and has dialled,
@@ -2080,20 +2078,19 @@ the pool '{id}' did not describe it within 30 s) is a failure of the instance to
 and the describe holds a pool thread until the plugin's code returns, so the backoff bounds how often it is repeated.
 `PooledCallFailures.MetNoPool` is the predicate for a start that met no pool; `PooledCallFailures.CarriesNoVersion`
 covers `pool_not_running`, `session_ended` and the overrun, the failures that no version is held to. The first failed
-start of a stretch of "met no pool" failures of an instance is logged at Information, whichever way the pool is launched,
-as "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId}, which is {not running or not
+start of a stretch of "met no pool" failures of an instance is logged at Information, whichever way the pool is
+launched, as "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId}, which is {not running or not
 connected}." (the words come from `PoolFailures`; the failure carries the pool, `AwayPoolId`, which the places that end
 a start with `pool_not_running` set: the wait for a pool the backend launches that did not come up within `PoolComesUp`,
 the missing replica of a pool that connects, and the verification whose replica was lost before the describe). One
 Information line per instance and stretch is written whatever pass met the absent pool. The boot pass's line and the
-loss walk's Warning for a restart that did not succeed are Debug for such a start, the convergence's Warning for a
-start that did not take its row is not written for it, and the sweep's "re-attempting start" line, the repeated
-failure and the sweep's outcome line are Debug while the stretch lasts. `reeve_plugin_errors_total` is recorded only
-for a start logged at Error, so a start that met no pool is never counted. The stretch ends when a start of the
-instance succeeds or fails for another reason, or when the instance is stopped or started explicitly; a plugin grant
-convergence, which resets the recovery backoffs, does not end it; the next "met no pool" is logged again at its level.
-A pool that is away is told to the
-operator by [its alert](#a-pool-that-is-not-connected-raises-one-alert). The report has its own state in
+loss walk's Warning for a restart that did not succeed are Debug for such a start, the convergence's Warning for a start
+that did not take its row is not written for it, and the sweep's "re-attempting start" line, the repeated failure and
+the sweep's outcome line are Debug while the stretch lasts. `reeve_plugin_errors_total` is recorded only for a start
+logged at Error, so a start that met no pool is never counted. The stretch ends when a start of the instance succeeds or
+fails for another reason, or when the instance is stopped or started explicitly; a plugin grant convergence, which
+resets the recovery backoffs, does not end it; the next "met no pool" is logged again at its level. A pool that is away
+is told to the operator by [its alert](#a-pool-that-is-not-connected-raises-one-alert). The report has its own state in
 `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the instance. The rest of the start
 is the identity check, the sensitive fields and configuration, the host services, and the lifecycle-bounded start, in
 which `plugin.create` and `plugin.start` run in the pool. The backend holds no load context for the instance.
@@ -3829,9 +3826,11 @@ The title is "Plugin pool not available" and the text names the pool, the replic
 available until {time}" or "it has not been available since the backend started", and the number of waiting instances.
 On a clustered host the alert for a pool names every replica whose pool is away, the time is the latest any reporting
 replica last had the pool, the text says "it has not been available since the backend started" only when none ever had
-it, and the number is the largest count any replica reports. During a roll, a replica of an older 1.4.0 build reports
-its own waiting instances of a pool the backend launches as faults, which raise `plugin.load_fault` naming that replica,
-and a reconciler of an older build writes the pool alert with its older text.
+it, and the number is the largest count any replica reports. The Pools tab shows a pool as the replica that answers the
+request has it, so on a clustered host the alert's replicas, and not the tab, say where the pool is away. During a roll,
+a replica of an older 1.4.0 build reports its own waiting instances of a pool the backend launches as faults, which
+raise `plugin.load_fault` naming that replica, and a reconciler of an older build writes the pool alert with its older
+text.
 
 A pool that is not connected and keeps no instance from starting raises nothing, so a pool just created, which is not
 connected by definition, does not teach operators to ignore the kind. The alert clears at the reconciler's first pass
@@ -3839,14 +3838,16 @@ after the pool is published, under the rule that clears `plugin.load_fault` (no 
 reconciler runs every 30 s, so it outlives the reconnect by up to that long. After a start of the backend a pool that
 was never published is not counted until its grace has passed: `PooledPlugin.FirstDialWindow` for a pool that connects
 and `PooledPlugin.PoolComesUp` for a pool the backend launches (`PoolAbsenceRule` is the one place), so a pool that
-comes up or redials within it raises nothing. A report without the member raises and clears nothing.
+comes up or redials within it raises nothing. A report without the member raises nothing, and while one is present no
+pool alert clears.
 
 A pool the backend launches is reported the same way as a pool that connects: one entry in the report and one alert for
 the pool, the cause `Pool` on its instances, one Information line and one recorded occurrence per stretch of starts that
 met no pool, and no "requires restart" badge; no `plugin.load_fault` is raised per instance, and the rule
 `PluginPoolRestarting` names a crash loop. The words in the log line, in the health text and in the refusal of an
 assignment, "not running" for a pool the backend launches and "not connected" for a pool that connects, come from
-`PoolFailures`, and the Pools tab words a pool the same way by its `connectsFromOutside`.
+`PoolFailures`, and the Pools tab words a pool the same way by its `connectsFromOutside`: "Running" and "Not running"
+for a pool the backend launches, "Connected" and "Not connected" for a pool that connects.
 
 ### A clustered host refuses extra pools
 

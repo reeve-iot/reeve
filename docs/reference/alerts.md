@@ -250,7 +250,7 @@ For each condition a report can show, a replica is in one of three states: known
 
 - Plugin faults are known once the replica's boot pass has finished starting its enabled plugin instances. The pass waits at most 30 seconds for each. An instance whose start is still running after that is listed as faulted ("The start has not completed after 30 s.") until the start ends.
 - A pool that is not connected is known with the plugin faults, from a report member that older builds lack: a report
-  without it raises and clears nothing.
+  without it raises nothing, and while one is present no pool alert clears.
 - Secret providers are known once every registered provider has been health-checked once.
 - The unresolved reference count is unknown until a scan has completed. Startup and refresh scans cover every stored reference (plugin instances and workloads) and the deployment settings. A failed startup scan is retried every 30 seconds.
 - Safe mode is always known.
@@ -490,7 +490,7 @@ Every counted alert has a box, named by its kind in the catalogue. A badge and t
 - A line of a box that stands for a kind (a replica, a provider, a plugin fault, a secret wait, the unresolved secret
   references, the detached volumes awaiting a decision) is marked with the worst severity and a link to Alerts, and the
   alert is left out of the rows. An alert no line on screen claims, such as `plugin.pool_not_connected`, is shown as a
-  row, and so is the `plugin.load_fault` of an instance the box lists as unhealthy with the cause `Pool`.
+  row.
 
 ### Bubble and banner
 

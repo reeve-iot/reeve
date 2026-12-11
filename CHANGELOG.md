@@ -217,9 +217,9 @@ Upgrading:
   launches as faults, which raise `plugin.load_fault` naming that replica, and a reconciler of an older build writes
   the pool alert with its older text.
 - The refusal of an assignment to a pool that has no live session (`pool_not_connected`) and the Pools tab say "not
-  running" of a pool the backend launches and "not connected" of a pool that connects from outside. The System status
-  page no longer marks an unhealthy line with the cause `Pool` with the `plugin.load_fault` alert of its instance: the
-  alert is a row of its own, as the pool's alert is.
+  running" of a pool the backend launches, which the tab says is "Running" while it is up, and "not connected" of a pool
+  that connects from outside. The System status page no longer marks an unhealthy line with the cause `Pool` with the
+  `plugin.load_fault` alert of its instance: the alert is a row of its own, as the pool's alert is.
 - While a pool that connects from outside is not connected, a type assigned to it stays quiet: the triggers of its
   types are not armed and the trigger sync logs one Information line per trigger for the stretch and no Error, a
   workflow block of such a type fails at once with the retryable `plugin-pool-lost`, and the opening of a type scope for
@@ -230,8 +230,8 @@ Upgrading:
   not running." (or "… not connected." for a pool that connects from outside), whatever pass met the absent pool, and no
   Warning for it; the start of the default pool still waits up to 20 seconds. A plugin grant convergence does not end
   the stretch. `reeve_plugin_errors_total` is recorded only for a start logged at Error, so a start that met no pool is
-  never recorded and a pool that is away raises no `PluginUnhealthy` through its retries; a dashboard that counted
-  every retry of the default pool shows fewer. A publication whose replica is lost when the boot finishes starts nothing and
+  never recorded and a pool that is away raises no `PluginUnhealthy` through its retries; a dashboard that counted every
+  retry of the default pool shows fewer. A publication whose replica is lost when the boot finishes starts nothing and
   logs nothing.
 - The lines of the egress proxy that name a listener now name its end point: "The egress proxy on <end point> is
   refusing connections: …" (both lines), "The egress proxy on <end point> stopped accepting connections", "The SOCKS5
