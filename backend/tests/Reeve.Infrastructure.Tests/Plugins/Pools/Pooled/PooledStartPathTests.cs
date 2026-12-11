@@ -1274,7 +1274,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
         var callerId = Guid.NewGuid();
-        var access = new PluginPeerInvokeAccess(callerId, manager, Substitute.For<IPluginAuditSink>());
+        var access = new PluginPeerInvokeAccess(callerId, "caller-type", manager, Substitute.For<IPluginAuditSink>());
 
         var listed = manager.GetPeerCallableInstances();
         var invocation = access.InvokeAsync(FixtureTypeId, "hello");
@@ -1293,7 +1293,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         peer.PluginTypeId.Should().Be(FixtureTypeId);
         peer.Handler.ExposesPeerCalls.Should().BeTrue();
         access.GetPeers().Should().ContainSingle().Which.InstanceId.Should().Be(_instanceId);
-        answer.Should().Be($"unknown:{callerId:N}:hello");
+        answer.Should().Be($"caller-type:{callerId:N}:hello");
     }
 
     [Fact]
@@ -1303,7 +1303,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig(("peer", "hidden"));
         manager = ManagerListing();
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
-        var access = new PluginPeerInvokeAccess(Guid.NewGuid(), manager, Substitute.For<IPluginAuditSink>());
+        var access = new PluginPeerInvokeAccess(Guid.NewGuid(), "caller-type", manager, Substitute.For<IPluginAuditSink>());
 
         manager.GetPeerCallableInstances().Should().BeEmpty();
         var invoke = async () =>

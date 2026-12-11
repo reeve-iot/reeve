@@ -376,7 +376,6 @@ public sealed class PeerCallTests
         {
             Rig = rig;
             manager.GetPeerCallableInstances().Returns(_ => Snapshot());
-            manager.GetPluginTypeId(Arg.Any<Guid>()).Returns(call => TypeOf(call.Arg<Guid>()));
         }
 
         public PooledRig Rig { get; }
@@ -422,7 +421,7 @@ public sealed class PeerCallTests
             return id;
         }
 
-        public PluginPeerInvokeAccess AccessOf(Guid instanceId) => new(instanceId, manager, Audit);
+        public PluginPeerInvokeAccess AccessOf(Guid instanceId) => new(instanceId, TypeOf(instanceId)!, manager, Audit);
 
         public static async Task<T> Guarded<T>(Task<T> task, string waitedFor)
         {
@@ -552,7 +551,7 @@ public sealed class PeerCallTests
             if (grantInvoke)
             {
                 instance.Host.Has<IPeerPluginInvoke>().Returns(true);
-                instance.Host.TryGet<IPeerPluginInvoke>().Returns(new PluginPeerInvokeAccess(id, manager, Audit));
+                instance.Host.TryGet<IPeerPluginInvoke>().Returns(new PluginPeerInvokeAccess(id, typeId, manager, Audit));
             }
 
             lock (gate)

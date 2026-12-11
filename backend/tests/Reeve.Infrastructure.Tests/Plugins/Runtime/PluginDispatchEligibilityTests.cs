@@ -60,7 +60,7 @@ public sealed class PluginDispatchEligibilityTests : PluginInstanceManagerExitTe
         var manager = NewManager(new DispatchablePluginFactory());
         AddInstanceRow();
         await manager.StartInstanceAsync(_instanceId, default);
-        var caller = new PluginPeerInvokeAccess(Guid.NewGuid(), manager, NSubstitute.Substitute.For<IPluginAuditSink>());
+        var caller = new PluginPeerInvokeAccess(Guid.NewGuid(), "caller-type", manager, NSubstitute.Substitute.For<IPluginAuditSink>());
         manager.GetPeerCallableInstances().Should().ContainSingle(p => p.InstanceId == _instanceId);
         caller.GetPeers().Should().ContainSingle(p => p.InstanceId == _instanceId);
 

@@ -27,9 +27,8 @@ public sealed class PeerInvokeDispatcherTests
         var caller = Guid.NewGuid();
         var mgr = Substitute.For<IPluginInstanceManager>();
         mgr.GetPeerCallableInstances().Returns(roster);
-        mgr.GetPluginTypeId(caller).Returns("consumer");
         var audit = Substitute.For<IPluginAuditSink>();
-        return (new PluginPeerInvokeAccess(caller, mgr, audit), mgr, audit, caller);
+        return (new PluginPeerInvokeAccess(caller, "consumer", mgr, audit), mgr, audit, caller);
     }
 
     [Fact]
@@ -106,8 +105,7 @@ public sealed class PeerInvokeDispatcherTests
         var caller = Guid.NewGuid();
         var mgr = Substitute.For<IPluginInstanceManager>();
         mgr.GetPeerCallableInstances().Returns(new[] { (caller, "self", (IPeerCallHandler)new FuncPeer((_, _) => Task.FromResult("x"))) });
-        mgr.GetPluginTypeId(caller).Returns("self");
-        var sut = new PluginPeerInvokeAccess(caller, mgr, Substitute.For<IPluginAuditSink>());
+        var sut = new PluginPeerInvokeAccess(caller, "self", mgr, Substitute.For<IPluginAuditSink>());
         await Assert.ThrowsAsync<PeerPluginNotAvailableException>(() => sut.InvokeAsync("self", "x"));
         sut.GetPeers().Should().BeEmpty();
     }
@@ -133,7 +131,7 @@ public sealed class PeerInvokeDispatcherTests
             (caller, "me", (IPeerCallHandler)new FuncPeer((_, _) => Task.FromResult("x"))),
             (other, "spotify", (IPeerCallHandler)new FuncPeer((_, _) => Task.FromResult("y"))),
         });
-        var sut = new PluginPeerInvokeAccess(caller, mgr, Substitute.For<IPluginAuditSink>());
+        var sut = new PluginPeerInvokeAccess(caller, "me", mgr, Substitute.For<IPluginAuditSink>());
         sut.GetPeers().Should().ContainSingle().Which.Should().BeEquivalentTo(new PeerPluginRef(other, "spotify"));
     }
 
@@ -145,8 +143,7 @@ public sealed class PeerInvokeDispatcherTests
         var id = Guid.NewGuid();
         var mgr = Substitute.For<IPluginInstanceManager>();
         mgr.GetPeerCallableInstances().Returns(new[] { (id, "echo", (IPeerCallHandler)echo) });
-        mgr.GetPluginTypeId(Arg.Any<Guid>()).Returns("consumer");
-        facade = new PluginPeerInvokeAccess(Guid.NewGuid(), mgr, Substitute.For<IPluginAuditSink>());
+        facade = new PluginPeerInvokeAccess(Guid.NewGuid(), "consumer", mgr, Substitute.For<IPluginAuditSink>());
 
         var ex = await Assert.ThrowsAsync<PeerInvokeException>(() => facade.InvokeAsync("echo", "x"));
         ex.Message.Should().Contain("depth");
