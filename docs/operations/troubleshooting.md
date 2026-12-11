@@ -238,10 +238,9 @@ The backend reads a native plugin's factory, workflow blocks, trigger types and 
 section of its `reeve-plugin.json` and loads no assembly to do so; the pool describes the assembly at the first use of
 the type on each pool process and the backend compares the answer with the section. A type that is refused stays
 installed with its grant, consent, files and workloads, and only its code does not run. The stored refusal has one code
-and one text. Every instance of the type reads `Faulted` with that text. Only the text of a pool that connects from
-outside ends with a sentence saying the verdict is kept until the type is installed again or the backend restarts and
-that a restart of the pool does not clear it; the text of a pool the backend launches has no such sentence, and a
-restart of a pool's process, that of a pool the backend launches included, clears no refusal. The recovery retries it as
+and one text. Every instance of the type reads `Faulted` with that text. The text ends with a sentence saying the
+verdict is kept until the type is installed again or the backend restarts and that a restart of the pool does not clear
+it, and a restart of a pool's process, that of a pool the backend launches included, clears no refusal. The recovery retries it as
 it retries any start, the boot and the first-use refusals are audited as `plugin.load.rejected` with the code as
 `reason`, and an install or update refused at the gate answers 422 with the code. What to do for each:
 
@@ -363,7 +362,7 @@ dialog that sent the request, which stays open.
 | `pool_not_connected` | 409 | The target pool has no live session ("Start the pool and try again.") | Start the pool, see [a pool does not connect](#a-pool-does-not-connect) |
 | `pool_in_grace` | 409 | The pool the type is assigned to lost its session less than 30 seconds ago, and the backend frees its instances only after that | Try again after 30 seconds |
 | `egress_proxy_not_configured` | 409 | The type uses network egress, the pool connects from outside and the backend has no `Plugins:Pools:EgressProxy` | See below |
-| `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and, for an extra pool, "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |
+| `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |
 | `pool_not_answering` | 409 | The pool could not complete the verification (it ended, overran 30 seconds or could not fetch the build); nothing changed | Try again |
 | `assignment_changed` | 409 | Another request changed the type's assignment at the same moment; nothing changed | Read the tab and try again |
 | `plugin_files_unreadable` | 409 | The backend cannot list the type's files, or the list is over 768 KiB; the text says what is wrong | Update the plugin; a build of several thousand files cannot run in an extra pool |

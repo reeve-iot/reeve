@@ -604,7 +604,8 @@ public sealed class PooledTypeVerificationTests
             () => verification.EnsureAsync(pool.Publish(), Source(WithBlock(Block())), CancellationToken.None)).GuardedAsync("the refusal");
 
         refused.Message.Should().Be($"{refused.Code}: {refused.VerificationProblem}");
-        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Be(refused.Message);
+        refused.Message.Should().EndWith(KeptSentence);
+        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Be(refused.Message.Replace($" {KeptSentence}", string.Empty));
         var failure = PooledBlockFailures.Map(refused, EchoId);
         failure.Should().BeOfType<PooledBlockException>().Which.Message.Should().Be(refused.Message);
     }
@@ -852,7 +853,7 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_refusal_of_the_default_pool_keeps_its_text()
+    public async Task A_refusal_of_the_default_pool_says_what_ends_it()
     {
         var replica = pool.Publish();
         pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
@@ -862,10 +863,9 @@ public sealed class PooledTypeVerificationTests
         var again = await Assert.ThrowsAsync<PooledPluginCallException>(
             () => verification.EnsureAsync(replica, Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the kept refusal");
 
-        first.Message.Should().EndWith($"Refused by the pool '{PoolIds.Default}'.");
+        first.Message.Should().EndWith($"Refused by the pool '{PoolIds.Default}'. {KeptSentence}");
         again.Message.Should().Be(first.Message);
-        again.VerificationProblem.Should().Be(raised.Single().Problem);
-        first.Message.Should().NotContain("kept until");
+        again.VerificationProblem.Should().Be($"{raised.Single().Problem} {KeptSentence}");
     }
 
     [Fact]

@@ -196,10 +196,10 @@ Upgrading:
   restarting its … plugin instances.", where a lost session keeps the Warning "Pool … was lost; …".
 - A native type that the pool refuses at its first use (for example, its build differs from the declaration, its
   assembly does not load or a host type it needs is missing) is refused with a text that ends with "Refused by the
-  pool '…'.", naming the pool; for the default pool it reads "Refused by the pool 'default'.". The faulted
-  instance's health, the type's registration occurrence and the failure of a block read it. The failure an operator
-  reads for a pool that connects from outside ends with a sentence that says the verdict is kept until the type is
-  installed again or the backend restarts, and that a restart of the pool does not clear it.
+  pool '…'.", naming the pool. The faulted instance's health, the type's registration occurrence and the failure of a
+  block read it. The failure an operator reads, whichever way the pool is launched, ends with a sentence that says the
+  verdict is kept until the type is installed again or the backend restarts, and that a restart of the pool does not
+  clear it.
 - A plugin instance that waits for its pool because the pool had no replica is started when the pool is published
   again, not only at the next recovery sweep. A publication of a pool that connects from outside inside the boot starts
   its instances when the boot finishes; one of the default pool inside the boot starts nothing, and the first sweep
