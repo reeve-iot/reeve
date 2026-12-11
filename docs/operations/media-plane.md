@@ -32,10 +32,10 @@ The deployment rules, each enforced by a render-time guard on Kubernetes:
   configuration changes, which ends every live session. Adding and removing camera paths, which the
   backend does per viewer, costs nothing.
 - **The control API and the signalling API are backend-only.** Both sit on a ClusterIP Service no ingress
-  reaches, both are behind an account whose password only the backend has, and the chart's network
-  policy names the backend's pods as the only source for either port. The password is required at render
-  time, because a ClusterIP is reachable from every pod in the namespace, the workloads Reeve
-  orchestrates included. A firewall inside the cluster still has to name these ports.
+  reaches, both are behind an account whose password only the backend has. The password is required at
+  render time, because a ClusterIP is reachable from every pod in the namespace, the workloads Reeve
+  orchestrates included. The chart creates no network policy. A policy of your own inside the cluster has to name
+  these ports; see [Network policy](deployment.md#network-policy).
 - **The credential has a character set.** MediaMTX accepts only letters, digits and
   ``! $ ( ) * + . ; < = > [ ] ^ _ - { } @ # &`` in the account name and the password, checks them when it
   loads its configuration, and exits on anything else. Its error message names the wrong set (it lists a
@@ -124,9 +124,9 @@ ends live sessions.
 - **Use two servers from different providers.** The plane's answer waits for all of them, up to the gather
   timeout, so one dead server costs the timeout and not the address. That wait also reaches viewers on the
   local network.
-- **A default-deny network policy needs two rules for the plane.** The chart's policy for the plane
-  restricts ingress only, so it blocks nothing here. A cluster-wide default-deny policy does: let the
-  plane's pod send UDP to the internet and receive on its media port.
+- **A default-deny network policy needs two rules for the plane.** The chart creates no policy, so it
+  blocks nothing here. A cluster-wide default-deny policy does: let the plane's pod send UDP to the internet
+  and receive on its media port.
 - **Behind a node's source NAT, STUN can fail for some viewers.** When the node maps the pod's traffic
   differently per destination, the port STUN learned for the plane is not the port its packets to the
   viewer use, and a viewer behind a port-restricted NAT falls back to fMP4. Where the public port is
@@ -174,10 +174,9 @@ on the route the plane pulls those cameras from, on the backend itself. It is a 
 secret (`openssl rand -base64 32`), because that route negotiates with a camera on behalf of whoever
 presents the credential, and enabling it without a secret is refused at render.
 
-It opens one more path through the cluster: a NetworkPolicy rule letting the plane's pod reach the
-backend's port, in the direction the other rule does not cover. A denied hop is not an error anywhere (the
-registration succeeds, the pull never connects, the tile stays dark), so a policy of your own must name it
-too. The address the plane is given is the pod's own IP, not the Service's, because a negotiation lives on
+It opens one more path through the cluster: the plane's pod reaches the backend's port, in the direction
+the backend's own calls to the plane do not cover. A denied hop is not an error anywhere (the registration
+succeeds, the pull never connects, the tile stays dark), so a policy of your own must name it. The address the plane is given is the pod's own IP, not the Service's, because a negotiation lives on
 the replica that answered and the teardown has to find it there.
 
 `cameras.mediaPlane.readTimeout` is the deadline that route works against, and the only number in the
@@ -218,7 +217,7 @@ every camera keeps the transport it already had. A half-configured plane is trea
 | `PathReadyWait` | `00:00:04` | How long a viewer waits for a held-open camera path to start carrying its camera before the URL is handed out. Zero turns the wait off. A value the viewer's window cannot afford is refused at start-up |
 | `IngestCapacity` | `32` | How many cameras one replica holds negotiations for at once. Each is an encoder on a device, so a plane that stops tearing them down costs one camera rather than every camera; a camera already held may always renegotiate, which replaces its session rather than adding one |
 | `ViewerStunUrls__<n>` | none | The STUN servers a viewer's browser is given, so a viewer outside the home can learn its own public address. Each entry must be exactly `stun:host` or `stun:host:port`: an entry that is not is dropped with a warning at start-up naming its index and never its value, and the valid ones stay. An empty entry is skipped without a warning, so an unset Compose variable logs nothing. The list has no effect unless the plane is configured; with no valid entry no servers are sent, viewer candidates are not forwarded and nothing is recorded |
-| `RemuxAddress` | none | The remux's API, which turns a plane path into progressive fMP4 and a JPEG still. Reeve sends it **no credential**: go2rtc 1.9.15 does enforce `api.username` and `api.password` on callers outside loopback, but the chart and Compose configure none and the backend has no setting for one. Any pod that reaches the plane's ClusterIP (any container on the Compose network) can call it unless the chart's NetworkPolicy is on (see [known limitations](../architecture/security/known-limitations.md#the-remux-api-takes-no-credential)). A relative address is treated as off |
+| `RemuxAddress` | none | The remux's API, which turns a plane path into progressive fMP4 and a JPEG still. Reeve sends it **no credential**: go2rtc 1.9.15 does enforce `api.username` and `api.password` on callers outside loopback, but the chart and Compose configure none and the backend has no setting for one. Any pod that reaches the plane's ClusterIP (any container on the Compose network) can call it unless a network policy of your own narrows it (see [known limitations](../architecture/security/known-limitations.md#the-remux-api-takes-no-credential)). A relative address is treated as off |
 | `RtspAddress` | none | Where the remux is told to read a path from, resolved in the remux's network namespace, not the backend's: it shares the plane's, so this is a loopback address with no credential, read through the plane's anonymous reader that only `127.0.0.1` may use, handed to the remux and never to a viewer. A relative address, or one carrying a credential (go2rtc reads its source table back to any caller), leaves the remux off |
 | `EncoderHardware` | unset | The hardware encoder family the chart rendered for the remux, mirrored here, because go2rtc refuses a source naming a device its configuration has no entry for |
 
@@ -239,8 +238,8 @@ As environment variables these are `Cameras__MediaPlane__<Setting>`. The chart w
 the credential and `PlaneReadTimeout` when the plane is enabled: the addresses from the Services it renders, the
 credential from the Secret the plane itself reads, and the timeout from `cameras.mediaPlane.readTimeout`, the same
 value the server's own configuration carries. With `cameras.mediaPlane.ingest.enabled` it writes `IngestAddress` from
-the pod's own IP and `IngestSecret` from a second key in the same Secret, and opens the one NetworkPolicy rule that
-lets the plane back in to that port. Neither budget is written: the backend derives both from `PlaneReadTimeout`.
+the pod's own IP and `IngestSecret` from a second key in the same Secret, and expects the plane's pod to be able to reach
+that port. Neither budget is written: the backend derives both from `PlaneReadTimeout`.
 
 **Setting the plane's read timeout.** One value moves the plane and the backend together; there is no second knob. In
 the chart it is `cameras.mediaPlane.readTimeout`, whole seconds from `10s` to `16s`, default `14s`; the chart renders
@@ -377,7 +376,7 @@ runtime.
 | `cameras.mediaPlane.remux.image.tag` | `"1.9.15"` | Pinned: go2rtc persists every registered stream into its own config file (so the file is copied from a seed into a writable volume) and a flow-style `streams: {}` breaks its writer. Its `api.username`/`api.password` are enforced for callers outside loopback, but Reeve configures none. |
 | `cameras.mediaPlane.remux.image.pullPolicy` | `IfNotPresent` | Remux image pull policy. |
 | `cameras.mediaPlane.remux.rtspPort` | `8654` | go2rtc's own RTSP listener on loopback; a transcoding source publishes back through it, and with none every such source fails with `exec: rtsp module disabled`. Must differ from the plane's `rtspPort` (both share one network namespace). |
-| `cameras.mediaPlane.remux.apiPort` | `1984` | API the backend registers streams on, on the plane's ClusterIP `-control` Service. Reeve gives it no credential, so any pod that reaches the Service can register and read streams; `networkPolicy.enabled` (operator hardening, off by default) limits it to the backend. The remux reads the plane anonymously and read-only from loopback, because go2rtc returns each source URL verbatim from `GET /api/streams`. |
+| `cameras.mediaPlane.remux.apiPort` | `1984` | API the backend registers streams on, on the plane's ClusterIP `-control` Service. Reeve gives it no credential, so any pod that reaches the Service can register and read streams; a network policy of your own can limit it to the backend (see [Network policy](deployment.md#network-policy)). The remux reads the plane anonymously and read-only from loopback, because go2rtc returns each source URL verbatim from `GET /api/streams`. |
 | `cameras.mediaPlane.remux.gpu.enabled` | `false` | Hardware encoding (`Cameras__MediaPlane__EncoderHardware`, and a seeded go2rtc `ffmpeg` entry). Off, a camera the viewers cannot decode is re-encoded in software on the remux's CPU budget. Needs a way in for the device: `gpu.hostPath.enabled`, or a device-plugin resource in `remux.resources.limits`. |
 | `cameras.mediaPlane.remux.gpu.encoder` | `vaapi` | Asked of go2rtc as `#hardware=<encoder>`. `vaapi` (Intel and AMD) is the only one the chart seeds an entry for. |
 | `cameras.mediaPlane.remux.gpu.ffmpeg` | `{}` | Replaces the seeded go2rtc `ffmpeg:` map; required for any encoder but `vaapi`, for example `h264/cuda: "-hwaccel cuda -hwaccel_output_format cuda -c:v h264_nvenc -g 50 -bf 0"`. |

@@ -327,10 +327,10 @@ dataProtection:
 
 The Kubernetes workload provider is off by default, because it is a real expansion of what the backend may
 do in the cluster. Enabling it (`workloads.kubernetes.enabled`) renders a Role and RoleBinding for the
-backend's ServiceAccount, in the release namespace unless `workloads.kubernetes.namespace` names another,
-and adds the backend's egress rule to the API server on ports 443 and 6443. Without that rule a
-default-deny cluster fails every provider call with "cannot reach API server"; a remote API server on
-another port needs the rule added by hand.
+backend's ServiceAccount, in the release namespace unless `workloads.kubernetes.namespace` names another.
+The chart creates no network policy; under a default-deny policy of your own the backend pods need egress to the API
+server (ports 443 and 6443 for an in-cluster one, see [Network policy](#network-policy)), or every provider call fails
+with "cannot reach API server".
 
 The Role grants exactly what the provider uses:
 
@@ -392,25 +392,176 @@ Label the nodes that carry hardware, then pin the workloads that need it: `reeve
 - Device paths are discovered on demand: a per-node discovery workload on Kubernetes, a one-shot helper
   you approve under Docker. Manual entry is the fallback.
 
-### Network policy and ingress
+### Network policy
 
-With `networkPolicy.enabled` the chart renders its own policies. Every pod it ships wears the same
-name and instance labels, and a label selector matches any superset of the labels it lists, so each
-policy selects by `app.kubernetes.io/component`. The backend policy covers the `backend` and
-`db-migration` components only; a component you add needs its own policy. The backend policy allows
-PostgreSQL and Redis on the ports the backend connects to, an MQTT broker on TCP 1883 and 8883 inside `networkPolicy.egressExternalServicesCidr`, DNS, error reporting to the DSN host, the media plane and its remux when
-enabled, and the API server when the workload provider is on. The migration hook needs only the
-PostgreSQL and DNS egress the policy already grants. With the built-in Redis, a `<fullname>-redis` policy admits
-ingress to the Redis pod from the backend pods only, on 6379, which keeps other pods of the namespace, plugin
-workloads included, away from the session store. A host-network pod on the Redis node is not covered by a pod
-selector; `redis.builtin.passwordSource` covers it. Anything else you point at the built-in Redis needs a policy of
-your own.
+The chart creates no NetworkPolicy. Its pods are therefore open to each other and to every destination outward
+unless you add policies of your own. The chart cannot write them for you: what a policy has to allow depends on
+the plugins you run, the cameras and devices they dial and the ports those use, and an on/off switch cannot
+express that. A policy takes effect only where the cluster's network plugin enforces NetworkPolicy; a cluster whose
+plugin does not accepts the objects and ignores them, so check enforcement on your cluster before you rely on a
+policy.
 
-Under a default-deny policy of your own, sidecar pods need exactly one application egress, the backend
-Service, plus name resolution. Select them by the installation or workload-instance label. Host-network
-adapters egress from the node's own namespace and pod-selector rules do not cover them, so the node itself
-must reach the backend. Never open broker egress for a sidecar: its control plane is a backend-terminated
+Setting any `networkPolicy.*` value is refused at render, with a message that points here.
+
+Every pod the chart ships wears the same `app.kubernetes.io/name` and `app.kubernetes.io/instance` labels (the
+instance is the release name), and a label selector matches any superset of the labels it lists. Select by
+`app.kubernetes.io/component` as well, or a policy captures every pod of the release. The components are
+`backend` (the backend pods, which also hold the default pool when it is a sidecar), `db-migration` (the
+migration Job), `redis` (the built-in Redis), `plugin-pool` (the extra pools), `media-plane`, `matter-bridge`
+and `frontend`.
+
+#### Who dials whom
+
+The ports follow the chart's values; the defaults are shown. A policy that selects a pod for ingress or egress
+refuses everything it does not list, so each row below is a hop your policy has to keep if it selects the pods on
+either end.
+
+| From | To | Port | Applies when |
+|---|---|---|---|
+| Ingress controller | Backend pods | TCP 8080 (the pod's port; the backend Service's `service.backend.port`, default 80, targets it) | Ingress in use |
+| Ingress controller | Frontend pods | TCP 8080 | Ingress in use |
+| Frontend pods | Backend pods | TCP 8080 (the frontend proxies to the backend Service, whose `service.backend.port` targets it) | Always |
+| Frontend pods | Cluster DNS | UDP and TCP 53 | Always |
+| Matter bridge | Backend pods | TCP 8080 (the bridge dials the backend Service; with `adapters.matterBridge.hostNetwork` the traffic leaves from the node, so pod-selector rules do not match it) | `adapters.matterBridge.enabled` |
+| Matter bridge | Cluster DNS | UDP and TCP 53 | `adapters.matterBridge.enabled` |
+| Prometheus | Backend pods | TCP 8080, path `/metrics` | `prometheus.enabled` and `prometheus.serviceMonitor.enabled` |
+| Backend pods | PostgreSQL | The port in the CNPG Secret with `useCnpgSecret`, else `postgresql.external.port` (default TCP 5432) | Always |
+| Migration Job | PostgreSQL | The same port | Always |
+| Backend pods | Built-in Redis pod | TCP 6379 | `redis.builtin.enabled` |
+| Backend pods | External Redis | `redis.external.port` | `redis.external.enabled` |
+| Backend pods | MQTT broker the integrations name | TCP 1883 and 8883 (a broker on another port needs its own rule) | An MQTT integration |
+| Backend and migration pods | Cluster DNS (the `kube-system` namespace) | UDP and TCP 53 | Always |
+| Backend pods | OIDC provider | TCP 443 | External OIDC |
+| Backend pods | Secret provider | The port of its `address`: 443 for `https` and 80 for `http` unless the address names one | `secretProviders` set; a policy matches addresses, not DNS names, so a provider named by DNS needs its resolved addresses |
+| Backend pods | Error-reporting host of the backend DSN | The DSN's port: 443 for `https` and 80 for `http` unless it names one | `errorReporting.backend.enabled` |
+| Backend pods | Kubernetes API server | TCP 443 and 6443 (a server on another port needs its own rule) | `workloads.kubernetes.enabled` |
+| Backend pods | Media plane pods | `cameras.mediaPlane.controlPort` (default TCP 9997), `signallingPort` (8889) and, with the remux, `remux.apiPort` (1984) | `cameras.mediaPlane.enabled` |
+| Media plane pods | Backend pods | TCP 8080 | `cameras.mediaPlane.ingest.enabled` |
+| Viewers and cameras | Media plane pods | `cameras.mediaPlane.mediaPort` (default 8189), UDP and TCP, from any source | `cameras.mediaPlane.enabled` |
+| Media plane pods | Cameras and STUN servers | Addresses and ports your plugins and `stunUrls` choose; STUN queries are UDP egress and the answers return on the media port | `cameras.mediaPlane.enabled` |
+| Pool pods | Backend pods | TCP 8080 and `backend.poolEgressProxy.port` (default TCP 1080) | `pools` set |
+| Pool pods | Cluster DNS | UDP and TCP 53 | `pools` set |
+| Pool pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | `pools` set |
+| Default pool sidecar | Backend pods (its own pod's address) | `backend.poolEgressProxy.port` | `pools` set and the default pool a sidecar. Whether a pod's traffic to its own address passes a policy depends on the network plugin, so allow the backend pods to reach that port on the backend pods |
+| Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
+
+Nothing dials the pool pods. With `pools` unset and the default pool a sidecar, the proxy listens on the loopback
+address and no pool hop crosses the pod network. A host-network pod (the Matter bridge, a host-network adapter)
+egresses from the node's own namespace, and pod-selector rules do not cover it.
+
+#### Examples to adapt
+
+The three policies below are examples, not a recommended configuration. Each one cuts off traffic that your
+installation may need, as stated with it. Replace `my-release` with your release name and check the namespace.
+
+Reach the built-in Redis from the backend pods only. This cuts off an exporter or debugging pod and plugin
+workloads, which is the point; a host-network pod on the Redis node is not covered by a pod
+selector, and `redis.builtin.passwordSource` covers it.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: my-release-redis
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: reeve
+      app.kubernetes.io/instance: my-release
+      app.kubernetes.io/component: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: reeve
+              app.kubernetes.io/instance: my-release
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: 6379
+```
+
+Allow the pool pods to reach only the backend and DNS, and nothing to reach them. This cuts off every socket a
+plugin opens itself to a device or service on the site network, and any name server other than the cluster's:
+what such a plugin needs has to go through the backend's egress proxy or be added as a rule.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: my-release-pool
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: reeve
+      app.kubernetes.io/instance: my-release
+      app.kubernetes.io/component: plugin-pool
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: reeve
+              app.kubernetes.io/instance: my-release
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 1080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+```
+
+Accept traffic to the backend pods from the ingress controller only. This cuts off everything else that dials the
+backend: the frontend, the Matter bridge, the extra pool pods and the default pool sidecar (add rules for the
+ports in the table), the media plane when it ingests from the backend, sidecar workloads and a Prometheus scrape.
+Add the frontend and the Matter bridge as sources when they run. Adjust the namespace and pod labels
+to your controller's.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: my-release-backend-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: reeve
+      app.kubernetes.io/instance: my-release
+      app.kubernetes.io/component: backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8080
+```
+
+Sidecar pods that the backend orchestrates are not pods of the chart. Under a default-deny policy of your own they
+need exactly one application egress, the backend Service, plus name resolution. Select them by the installation or
+workload-instance label. Never open broker egress for a sidecar: its control plane is a backend-terminated
 WebSocket session, not a broker topic.
+
+### Ingress
 
 The chart renders two Ingress objects, because ingress-nginx reads timeouts per Ingress: one for the
 application and `/api`, one for `/hubs`, `/ws/workloads` and `/ws/pools`, which stay open for hours. A path without a
@@ -478,9 +629,8 @@ see [Database](configuration.md#database).
 ### MQTT integrations
 
 The chart deploys no MQTT broker. An MQTT integration
-connects to the broker named in its plugin instance's settings. The backend policy admits TCP 1883 and 8883 inside
-`networkPolicy.egressExternalServicesCidr`; a broker on another port, or one inside the cluster on a CNI whose
-`ipBlock` rules do not match pod traffic, needs a NetworkPolicy of your own that lets the backend pods reach it.
+connects to the broker named in its plugin instance's settings. Under a network policy of your own, the backend
+pods need egress to that broker's port; see [Network policy](#network-policy).
 
 ### Argo CD
 

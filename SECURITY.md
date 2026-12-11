@@ -155,8 +155,9 @@ Postgres-native tooling described in [backup and restore](docs/operations/backup
 - Keep plugin workloads away from Redis: it holds the session store, and whoever can read or write it can take or
   mint a signed-in session. The Compose stack and the Helm chart's built-in Redis require a password by default
   (Compose reads `secrets/redis-password`; the chart generates one into `<fullname>-redis` unless
-  `redis.builtin.passwordSource` names one, and refuses under `argocd.enabled` until it does). Also set
-  `networkPolicy.enabled` on Kubernetes, and give an external Redis a password of its own.
+  `redis.builtin.passwordSource` names one, and refuses under `argocd.enabled` until it does). On Kubernetes the chart creates no network
+  policy, so add one of your own that admits only the backend pods (an example is in
+  [deployment](docs/operations/deployment.md#network-policy)), and give an external Redis a password of its own.
 - Redis also carries the requests replicas send each other. Each one is authenticated with
   `Cluster:Redis:AskAuthenticationKey`, a key every replica shares and a host refuses to start without (Compose reads
   `secrets/cluster-ask-key`; the chart generates `<fullname>-cluster-ask` unless `cluster.ask.keySource` names one),

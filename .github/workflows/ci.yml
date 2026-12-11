@@ -457,9 +457,7 @@ jobs:
 
           helm lint "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}"
           helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" > /dev/null
-          helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set networkPolicy.enabled=true > /dev/null
           helm template "$chart" "${assetlinks[@]}" "${redis[@]}" "${external[@]}" > /dev/null
-          helm template "$chart" "${assetlinks[@]}" "${redis[@]}" "${external[@]}" --set networkPolicy.enabled=true > /dev/null
           helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set secrets.jwtSigningKey.value= --set secrets.jwtSigningKey.existingSecret=my-secret > /dev/null
           helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set adapters.matterBridge.enabled=true --set adapters.matterBridge.persistence.enabled=true > /dev/null
           helm template "$chart" "${secrets[@]}" "${assetlinks[@]}" "${redis[@]}" --set ingress.enabled=true > /dev/null

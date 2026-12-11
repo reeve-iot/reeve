@@ -357,7 +357,7 @@ The values are the same on every replica and sized for a Raspberry Pi 4. The cha
 
 **The shutdown budget must fit the drain.** The member-ask dispatcher drains first, for a quarter of the host shutdown timeout plus a sixteenth of cancel grace, and then the library drains. The host shutdown timeout is one budget shared by every hosted service, and the orchestrator's kill deadline (the pod's `terminationGracePeriodSeconds`, Compose's `stop_grace_period`) must exceed it. The chart's render-time guard sizes the timeout and the grace period for both. Lowering either below those figures truncates the drain.
 
-With a PostgreSQL standby, the library waits for synchronous replication before it acknowledges. When the standby is asynchronous, every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#network-policy-and-ingress). A release inside the build's window upgrades by a [rolling update](upgrading.md#upgrading-a-release-rolls-replica-by-replica). A full-stop release is a [full stop](upgrading.md#the-full-stop).
+With a PostgreSQL standby, the library waits for synchronous replication before it acknowledges. When the standby is asynchronous, every replica logs a warning (readiness is not affected). See [PostgreSQL with a standby](deployment.md#postgresql-with-a-standby-cloudnativepg). The proxy rules (resend only a `503`, read for at least `ProxyReadTimeout`) are in [deployment](deployment.md#ingress). A release inside the build's window upgrades by a [rolling update](upgrading.md#upgrading-a-release-rolls-replica-by-replica). A full-stop release is a [full stop](upgrading.md#the-full-stop).
 
 ## What changes when you scale out
 
@@ -446,7 +446,7 @@ Failure behaviour differs by feature:
 
 Redis Cluster is supported: Reeve avoids multi-key commands, and observation keys share an `{instanceId}` hash tag. The `redis` health check is degraded-tagged: `Degraded` on a failed ping, `Unhealthy` after three in a row, and it never pulls a replica out of rotation.
 
-**Protect Redis.** It holds sessions, flow state and device observations. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it and read session ids. Set `redis.builtin.passwordSource` and `networkPolicy.enabled` (which then admits only the backend pods to the built-in Redis), or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
+**Protect Redis.** It holds sessions, flow state and device observations. The chart's built-in Redis has no password by default, and plugin workloads run in the release namespace by default, so a plugin's container can reach it and read session ids. Set `redis.builtin.passwordSource` and add a [network policy](deployment.md#network-policy) of your own that admits only the backend pods to the built-in Redis, or use an external Redis that requires authentication and let nothing but the backend reach it. See [Redis](configuration.md#redis-redis).
 
 ### Telemetry de-duplication
 

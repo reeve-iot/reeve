@@ -57,7 +57,7 @@ postgresql:
     useCnpgSecret: true
 ```
 
-`postgresql.external.port` must equal the port in that Secret, because the NetworkPolicy egress rule opens it.
+With `useCnpgSecret`, the host and port come from that Secret, `wait-for-postgres` probes them, and `postgresql.external.port` is not read.
 
 ### Using another PostgreSQL
 
@@ -118,7 +118,8 @@ redis:
 ```
 
 The built-in Redis accepts unauthenticated connections unless you give it a password. It holds the session store, and
-plugin workloads run in the release namespace by default, so set a password together with `networkPolicy.enabled`:
+plugin workloads run in the release namespace by default, so set a password, and add a
+[network policy](deployment.md#network-policy) of your own that admits only the backend pods:
 
 ```yaml
 redis:
@@ -375,10 +376,8 @@ is not `replicaCount`.
 
 The chart deploys no MQTT broker and the backend needs none. An MQTT integration (Zigbee2MQTT, Home Assistant
 discovery, Frigate events and the like) connects to the broker named in its plugin instance's configuration. Any
-MQTT 3.1.1 or 5 broker works. With `networkPolicy.enabled`, plugin egress reaches a broker on TCP 1883 or 8883 inside
-`networkPolicy.egressExternalServicesCidr`. A broker on another port, or one inside the cluster on a CNI whose
-`ipBlock` rules do not match pod traffic (Cilium, for example), needs a NetworkPolicy of your own that allows the
-backend pods to reach it.
+MQTT 3.1.1 or 5 broker works. Under a [network policy](deployment.md#network-policy) of your own, the backend pods
+need egress to the broker's port.
 
 ## Ingress
 
@@ -648,8 +647,8 @@ backend's ServiceAccount. That Role can read and delete every Secret in its name
 create and list to names. The namespace is the release namespace unless `workloads.kubernetes.namespace` names another.
 If you share the release namespace with other applications, name a dedicated namespace there and set the same
 namespace under Integrations, Workloads: the chart value moves only the RBAC, and if the two disagree every API call
-returns 403. The workload pods are not covered by this chart's NetworkPolicy. In a default-deny cluster, give each one
-an egress rule to the backend Service.
+returns 403. The chart creates no network policy; under a default-deny policy of your own, give each workload pod an
+egress rule to the backend Service (see [Network policy](deployment.md#network-policy)).
 
 ## Pod security
 
@@ -683,67 +682,6 @@ automount would give it ([service accounts](https://kubernetes.io/docs/reference
 read-only at `/var/run/secrets/kubernetes.io/serviceaccount`: a projected volume with the account's token (`token`), the
 cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the pod's namespace (`namespace`). No other container of the pod mounts it, whether the default pool runs as a
 [sidecar](#the-default-pool) or as a child of the backend.
-
-## Network policy
-
-```yaml
-networkPolicy:
-  enabled: false
-  ingressNamespaceSelector:
-    matchLabels:
-      name: ingress-nginx
-  ingressPodSelector:
-    matchLabels:
-      app.kubernetes.io/name: ingress-nginx
-  egressAllowOidc: false
-  egressExternalServicesCidr: "0.0.0.0/0"
-  egressSecretProviders:
-    - cidr: 192.0.2.10/32
-      port: 8200
-```
-
-With `networkPolicy.enabled`, the backend and migration pods accept ingress only from pods matching
-`ingressPodSelector` in namespaces matching `ingressNamespaceSelector` (both must match). Their egress is limited to:
-
-- PostgreSQL (`postgresql.external.port`): an `ipBlock` on `egressExternalServicesCidr` (a CloudNativePG cluster
-  included).
-- Redis: the built-in Redis pod, or an `ipBlock` for an external Redis.
-- An operator-run MQTT broker (TCP 1883 and 8883): an `ipBlock` on `egressExternalServicesCidr`.
-- DNS (53, TCP and UDP) in the `kube-system` namespace. If lookups fail, check that your DNS pods run there.
-- The error-reporting backend's port, when `errorReporting.backend.enabled`.
-- An external OIDC authority (TCP 443), when `egressAllowOidc: true`.
-- The Kubernetes API server (TCP 443 and 6443), when `workloads.kubernetes.enabled`. A remote API server on another
-  port needs a rule of your own.
-- The media plane's control, signalling and remux ports, when it is enabled.
-- Secret providers at literal IP addresses (the port from the address, default 443 for HTTPS and 80 for HTTP).
-  Providers addressed by DNS name need an entry in `egressSecretProviders`.
-
-A NetworkPolicy cannot select a destination by DNS name. Add a CIDR and port for each provider host name that resolves
-outside the cluster. The backend and the migration pods share the rule, and Helm prints a reminder whenever providers
-and NetworkPolicy are both enabled, because DNS changes can make an old CIDR stale. The provider rules accept `ipBlock`
-CIDRs only, so an in-cluster Service ClusterIP cannot be targeted. A pod-CIDR rule may work with CNIs that apply
-`ipBlock` to pod traffic.
-
-The default `egressExternalServicesCidr` of `0.0.0.0/0` allows any IP, including private ones. External services on
-corporate private networks must be reachable, so this is the default. Restrict it to a subnet (for example
-`203.0.113.0/24`) if your network isolates external services some other way.
-
-With `pools` set, the backend's policy also admits the pool pods on the backend's HTTP port (8080) and on the egress
-proxy's port, and the pool pods get a policy of their own, `<fullname>-pool` (see
-[Extra plugin pools](#extra-plugin-pools)). With `pools` set and the default pool as a sidecar, the policy also admits
-the backend pods on the egress proxy's port and allows them to reach it (see [The default pool](#the-default-pool)).
-
-The built-in Redis gets its own policy, `<fullname>-redis`: only the backend pods may connect to it, on its port. A
-host-network pod on the Redis node is not covered by a pod selector, which is one reason the built-in Redis always has a
-password: with no `redis.builtin.passwordSource` the chart generates 48 characters into `<fullname>-redis` and reads it
-back on every upgrade. Under `argocd.enabled` the chart cannot read it back, so it refuses until a `passwordSource` names
-a Secret created out of band. `redis.builtin.allowNoPassword: true` runs it open, only for a cluster where nothing else
-can reach it. Anything
-else you point at the Redis needs a NetworkPolicy of your own. With the media plane enabled, it gets an ingress-only
-policy as well.
-
-The cluster needs a CNI that enforces NetworkPolicy (Cilium and Calico do, Flannel does not). External OIDC needs the
-cluster to reach the provider's address on port 443 through an `ipBlock`.
 
 ## Scaling
 
@@ -836,14 +774,12 @@ In this mode the chart sets `Plugins__Pools__Default__Launch` to `None` and the 
 backend's egress proxy settings (`Plugins__Pools__EgressProxy__*`):
 
 - With no `pools` the proxy listens on `127.0.0.1` and is advertised as `127.0.0.1`, on `backend.poolEgressProxy.port`
-  (default 1080). Only the sidecar reaches it: the backend Service carries no port for it and the policy has no rule
-  for it.
+  (default 1080). Only the sidecar reaches it: the backend Service carries no port for it.
 - With `pools` the proxy listens on every address and is advertised as the pod's own address, which the chart gives
   the backend container as `REEVE_POD_IP` (the downward API's `status.podIP`; a `$(VAR)` reference expands only from a
   variable earlier in the list, [define interdependent environment variables](https://kubernetes.io/docs/tasks/inject-data-application/define-interdependent-environment-variables/)),
-  and the backend Service carries the port. Whether a pod's traffic to its own address passes a NetworkPolicy depends
-  on the cluster's network plugin, so with `networkPolicy.enabled` the backend's policy admits the backend pods on the
-  port and allows them to reach it.
+  and the backend Service carries the port. Whether a pod's traffic to its own address passes a network policy of your
+  own depends on the cluster's network plugin; see [Network policy](deployment.md#network-policy).
 
 The port must not be 8080 in this mode, as with `pools`. `backend.extraEnv` renders last and wins, so the chart refuses
 a `Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` entry in it while the default pool is a sidecar:
@@ -910,12 +846,12 @@ With `pools` set the chart sets `Plugins:Pools:EgressProxy` on the backend: it l
 `backend.poolEgressProxy.port` (default 1080), advertised as the backend Service's name (as the pod's own address while
 the default pool is a sidecar, see [The default pool](#the-default-pool)), and the backend Service carries the port under
 the same number. A plugin that needs the network in a pool reaches it through that proxy, which
-admits only the credentials of a live grant. Without `networkPolicy.enabled` the port is open to every pod that can
-reach the backend Service, which is the chart's default; with `service.backend.type` `LoadBalancer` or `NodePort`
-the port is published with the Service, and only a live grant's credentials admit a dial. With the policy, only the pool
-pods are admitted to the port. A plugin in a chart-run pool that needs the network without the proxy, such as a device
-on the LAN or its own workload dialled with its own socket, cannot reach it, by the policy; calls to the workload
-through the vended client still work, because the backend dials them.
+admits only the credentials of a live grant. The chart creates no network policy, so the port is open to every pod that can
+reach the backend Service; with `service.backend.type` `LoadBalancer` or `NodePort` the port is published with the
+Service, and only a live grant's credentials admit a dial. A network policy of your own can admit the pool pods only (see
+[Network policy](deployment.md#network-policy)); a plugin in a chart-run pool that needs the network without the proxy,
+such as a device on the LAN or its own workload dialled with its own socket, then cannot reach it, while calls to the
+workload through the vended client still work, because the backend dials them.
 
 ## Plugin storage across replicas
 

@@ -189,7 +189,8 @@ The dialog's Helm values and the chart's `pools` list give each pool a Deploymen
 backend's image and tag, with no service account token, a shared process namespace in place of an init process, and
 30 seconds to end its plugins. The chart does not
 declare the pool to the backend: create it in the panel or in `Managed:Pools` first. The settings, the pod's readiness,
-the refusals at render time and the network policy are in [the chart's extra plugin pools](helm-values.md#extra-plugin-pools). The pool
+the refusals at render time are in [the chart's extra plugin pools](helm-values.md#extra-plugin-pools), and the hops a
+network policy of your own has to keep are in [Network policy](deployment.md#network-policy). The pool
 dials the backend Service inside the cluster.
 
 ## Settings of the pool
@@ -326,12 +327,12 @@ pool that connects from outside is told the proxy's address by the backend, so t
 - A clustered host refuses the section, and in safe mode the listener is not started.
 - The port is published on no host interface. In the Compose overlay the pool is on an internal network of its own and
   the stack's services can reach the port as well, so only the per-binding password admits a dial. In the chart the
-  port is on the backend Service, open to every pod that reaches that Service unless `networkPolicy.enabled` is set,
-  which admits the pool pods only.
+  port is on the backend Service, open to every pod that reaches that Service, because the chart creates no network
+  policy; one of your own can admit the pool pods only (see [Network policy](deployment.md#network-policy)).
 - **The hop between the pool and the proxy is not encrypted.** Besides the binding's credentials, every destination
   host name and port and the whole request and answer of a plain-HTTP target cross it in clear. TLS on
   `REEVE_POOL_URL` does not cover this port. Keeping that network private is the operator's: the overlay's internal
-  network and the chart's policy are what do it (known limitation [a plugin reaches the network through the proxy
+  network and a network policy of your own are what do it (known limitation [a plugin reaches the network through the proxy
   only by its vended client][proxy-limit]).
 - **Whose network a plugin's calls use.** The backend resolves the name and dials the target, so DNS, reach and source
   address are the backend's. Placing a pool beside a device gains nothing for calls made through the proxy.

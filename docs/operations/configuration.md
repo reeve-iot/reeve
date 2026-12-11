@@ -1459,7 +1459,7 @@ No PostgreSQL is bundled; the chart expects an external server, by default a Clo
 |---|---|---|
 | `postgresql.waitImage` | `busybox:1.38.0` | Image of the `wait-for-postgres` init container that holds the backend and the migration Job until the database accepts TCP connections. |
 | `postgresql.external.host` | `reeve-db-rw` | Host. The default is the read-write Service of a CloudNativePG cluster named `reeve-db` in the release namespace. |
-| `postgresql.external.{port,username,database}` | `5432`, `reeve`, `reeve` | Connection details, ignored while `useCnpgSecret` is on. `port` is also the port the NetworkPolicy egress rule opens, in both modes, so with `useCnpgSecret` it must equal the port in the CNPG secret. |
+| `postgresql.external.{port,username,database}` | `5432`, `reeve`, `reeve` | Connection details, ignored while `useCnpgSecret` is on; the CNPG secret's own values are used instead, and `wait-for-postgres` probes the host and port from that secret. With `useCnpgSecret` off, `port` is the port `wait-for-postgres` probes. |
 | `postgresql.external.existingSecret` | `reeve-db-app` | Secret with the connection details or the password (the CNPG `*-app` secret by default). |
 | `postgresql.external.existingSecretPasswordKey` | `password` | Key of the password in that Secret. |
 | `postgresql.external.useCnpgSecret` | `true` | Reads host, port, database name, user and password from the CNPG `*-app` secret and assembles the connection string in the pod, so the configuration survives an operator-driven password rotation. Set `false` to use the individual fields above. |
@@ -1513,12 +1513,10 @@ default), which the chart's `abortConnect=false` on the connection string makes 
 TLS setting.
 
 The built-in Redis holds the session store, and plugin workloads run in the release namespace by default. To keep
-them away from it, set `redis.builtin.passwordSource` and `networkPolicy.enabled`; both are off by default. With
-`networkPolicy.enabled` and the built-in Redis, the chart renders a `<fullname>-redis` policy that admits ingress only
-from the backend pods, on 6379. Host-network pods are not governed by a pod selector, and most CNIs admit traffic
-from a node to its own pods, so a host-network workload on the Redis node can still connect; the password is what
-covers it. Anything else that connects to the built-in Redis (an exporter, a debugging pod) needs a NetworkPolicy of
-your own selecting `app.kubernetes.io/component: redis`.
+them away from it, set `redis.builtin.passwordSource` and add a network policy of your own that admits only the backend
+pods; the chart ships none (see [Network policy](deployment.md#network-policy), which has an example). Host-network pods
+are not governed by a pod selector, and most CNIs admit traffic from a node to its own pods, so a host-network workload on
+the Redis node can still connect; the password is what covers it.
 
 Turning the password on or off over a running release restarts Redis while older backend pods still use the previous
 setting, so expect a short outage until the backend has rolled. The server reads the password once, when it starts,
@@ -1537,8 +1535,8 @@ window short.
 ### MQTT
 
 The chart deploys no MQTT broker and has no `mqtt` values.
-MQTT integrations connect to the broker named in their plugin instance's configuration. With `networkPolicy.enabled`
-the backend reaches a broker on TCP 1883 and 8883 inside `networkPolicy.egressExternalServicesCidr`.
+MQTT integrations connect to the broker named in their plugin instance's configuration. Under a network policy of your
+own, the backend pods need egress to its port; see [Network policy](deployment.md#network-policy).
 
 ### Service, ingress and client addresses
 
@@ -1654,7 +1652,7 @@ see [the full stop](upgrading.md#full-stop-per-deployment).
 | `persistence.plugins.mode` | `""` | `perReplica`: a StatefulSet gives each replica its own ReadWriteOnce PVC and installed plugins survive a restart (more than one replica needs `coordination.clustered`). `ephemeral`: each replica gets an `emptyDir` and the backend restores the installed plugin set on boot from the cluster's copy in object storage, and from each plugin's source for anything that copy cannot supply; a source that is unreachable at start never blocks the boot, the plugin returns on the next install broadcast or restart. |
 | `persistence.plugins.{size,storageClassName}` | `1Gi`, `""` | Size and class of each per-replica PVC. |
 | `persistence.plugins.mountPath` | `/var/lib/reeve/plugins` | `Plugins__CustomPluginsDirectory`: the install and write root, and a load root beside `/app/plugins`. |
-| `workloads.kubernetes.enabled` | `false` | The workloads orchestrator: the backend deploys, updates and removes plugin adapter workloads through the Kubernetes API with its own ServiceAccount. Off by default because it widens cluster access. Renders the workloads Role and RoleBinding, an API-server egress rule (443/6443 to any destination) in the NetworkPolicy, and an always-on `-workloads-nodes` ClusterRole with `nodes` get/list. |
+| `workloads.kubernetes.enabled` | `false` | The workloads orchestrator: the backend deploys, updates and removes plugin adapter workloads through the Kubernetes API with its own ServiceAccount. Off by default because it widens cluster access. Renders the workloads Role and RoleBinding and an always-on `-workloads-nodes` ClusterRole with `nodes` get/list. |
 | `workloads.kubernetes.namespace` | `""` | Namespace the Role and RoleBinding are created in; empty is the release namespace. This grants access only: the namespace the backend orchestrates in is the one in Integrations, Workloads, which no chart value sets. Set both to the same namespace, or every call answers 403. |
 | `workloads.kubernetes.clusterRole.enabled` | `false` | Adds a read-only ClusterRole (nodes, storageclasses, namespaces get for Pod Security Admission labels, persistentvolumes get for relocation) for the test-connection probe and preflights; without it those checks report "inconclusive", the workload settings' Test provider says the storage classes cannot be listed, and demo content cannot check that the cluster has a default StorageClass. |
 | `workloads.defaultStorageClassName` | `""` | `Workloads__DefaultStorageClassName`: a StorageClass for workload volumes on a cluster with no default class (otherwise such volumes stay `Pending`). Written into the workload settings once, only while they have never been saved; from the first save the settings page owns it and this value has no effect. |
@@ -1747,7 +1745,7 @@ values are in [Media plane](media-plane.md#helm-chart-values-camerasmediaplane).
 | `observability.metrics.endpoint` | `""` | `OpenTelemetry__MetricsEndpoint`: OTLP metrics endpoint, read at start. Empty leaves metrics export unwired. |
 | `observability.traces.endpoint` | `""` | `OpenTelemetry__TracesEndpoint`: OTLP traces endpoint. |
 | `errorReporting.environment` | `production` | `ErrorReporting__Environment`, the environment tag on reported events. |
-| `errorReporting.backend.enabled` | `false` | Sends backend errors to a Sentry-protocol service (Sentry, Bugsink, GlitchTip). Needs `dsn`. With the NetworkPolicy on, egress to the DSN's port is allowed. |
+| `errorReporting.backend.enabled` | `false` | Sends backend errors to a Sentry-protocol service (Sentry, Bugsink, GlitchTip). Needs `dsn`. The chart creates no network policy, so a policy of your own has to allow egress to the DSN's port. |
 | `errorReporting.backend.dsn` | `""` | Backend DSN, a project's client key that can only submit events. |
 | `errorReporting.frontend.enabled` | `false` | Sends browser errors, independently of the backend. Needs `dsn`. |
 | `errorReporting.frontend.dsn` | `""` | Browser DSN. |
@@ -1772,20 +1770,6 @@ The bridge exposes Reeve's own devices to Apple Home, Google Home, Alexa and Hom
 node, so it runs as exactly one instance. It owns no radio. Every `adapters.matterBridge` value is in
 [Matter bridge](matter-bridge.md#helm-chart-values-adaptersmatterbridge).
 
-### Network policy (`networkPolicy`)
-
-| Key | Default | Effect |
-|---|---|---|
-| `networkPolicy.enabled` | `false` | Renders a NetworkPolicy for the backend and the migration Job (component `backend` or `db-migration`), one for the media plane when it is enabled, and, with the built-in Redis, one that admits only backend pods to Redis on 6379; every other pod of the release needs its own. Requires a CNI that enforces NetworkPolicy. |
-| `networkPolicy.ingressNamespaceSelector.matchLabels.name` | `ingress-nginx` | Namespace label of the ingress controller allowed in. Namespace and pod selectors must both match. |
-| `networkPolicy.ingressPodSelector.matchLabels.app.kubernetes.io/name` | `ingress-nginx` | Pod label of the ingress controller. |
-| `networkPolicy.egressAllowOidc` | `false` | Allows egress to 443 for an external OIDC authority. |
-| `networkPolicy.egressExternalServicesCidr` | `"0.0.0.0/0"` | CIDR for external PostgreSQL and Redis on `postgresql.external.port` and `redis.external.port` (`ipBlock` rules; for Redis they replace the pod selector when `redis.external.enabled`) and for an operator's MQTT broker on TCP 1883 and 8883. A broker on another port, or inside the cluster on a CNI whose `ipBlock` rules do not match pod traffic, needs a NetworkPolicy of your own. The default allows private ranges too, so external services on a private network are reachable; narrow it where you can. |
-| `networkPolicy.egressSecretProviders` | `[]` | `{cidr, port}` entries for secret providers whose address is a DNS name (a NetworkPolicy cannot target a name). Providers at literal IP addresses are allowed automatically. Helm prints a reminder, because a DNS change can make a CIDR stale. |
-
-DNS egress (53 TCP and UDP) to `kube-system` is always allowed. See [deployment](deployment.md) for what the
-policy permits in full.
-
 ### GitOps (`argocd`)
 
 | Key | Default | Effect |
@@ -1808,8 +1792,8 @@ when:
   `your-secret-here`, `your-secure-password`, `placeholder`, `replace-me`, `todo`, `<changeme>` and `<placeholder>`.
   The other secrets are not compared with these lists, and the chart does not judge strength.
 - a `ref` is given where it is refused, or `dataProtection.*` uses `value` or `externalSecret`;
-- a `secretProviders` entry is malformed (see its row), or an `egressSecretProviders` entry lacks a CIDR or has a
-  port outside 1-65535;
+- a `secretProviders` entry is malformed (see its row), or any `networkPolicy` value is set: the chart ships no
+  network policies (see [Network policy](deployment.md#network-policy));
 - `backend.extraEnv` sets `SecretProviders__*`, `REEVE_SECRET_REF_TIMEOUT_SECONDS` or `Database__StartupWaitSeconds`;
 - the startup budgets do not fit (see [Probes, start-up and shutdown](#probes-start-up-and-shutdown)), or
   `startupProbe` is off while startup secret references exist;
