@@ -42,7 +42,6 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         });
         container = PoolHostContainer.Build(new PoolHostContainerOptions
         {
-            Transport = PoolTransport.Pipes,
             PluginsDirectory = _root,
             Replace = services =>
             {
@@ -176,7 +175,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
     {
         await StartRunningAsync();
         InstallTarget();
-        verification.Failure = TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(FixtureTypeId, PoolIds.Default, "the pool is not answering");
+        verification.Failure = container.Calls.Failures.PoolNotRunningForVerification(FixtureTypeId, PoolIds.Default, "the pool is not answering");
 
         var result = await Reload();
 

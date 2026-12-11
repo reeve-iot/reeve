@@ -32,7 +32,7 @@ public sealed class PooledVerificationEndToEndTests
     [Fact]
     public async Task An_instance_of_a_mismatching_plugin_is_not_created_and_faults_with_the_mismatch()
     {
-        await using var container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = PoolTransport.Pipes, CaptureCreates = true });
+        await using var container = PoolHostContainer.Build(new PoolHostContainerOptions { CaptureCreates = true });
         await container.StartAsync();
         await container.ReplicaAsync();
         var writtenForAnotherAssembly = DeclarationOf(LazyDependencyPath, LazyDependencyTypeId);
@@ -49,7 +49,7 @@ public sealed class PooledVerificationEndToEndTests
     [Fact]
     public async Task A_block_of_a_mismatching_plugin_is_withdrawn_after_its_first_execution_is_refused()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
         var verification = rig.Container.Services.GetRequiredService<IPooledTypeVerification>();
         verification.Refused += rig.Registrar.Withdraw;
         var mismatching = rig.Owner(FixtureTypeId, PooledBlockEngineRig.FixturePath, "1.0.0") with { Declared = DeclarationOf(BlocksOnlyPath, FixtureTypeId) };
@@ -70,7 +70,7 @@ public sealed class PooledVerificationEndToEndTests
     public async Task An_assembly_replaced_on_disk_is_refused_on_the_next_pool_process()
     {
         using var installed = new InstalledCopy(FixturePath);
-        await using var container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = PoolTransport.Pipes });
+        await using var container = PoolHostContainer.Build(new PoolHostContainerOptions());
         await container.StartAsync();
         var firstProcess = await container.ReplicaAsync();
         var declared = DeclarationOf(FixturePath, FixtureTypeId);
