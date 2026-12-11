@@ -58,7 +58,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     private readonly SessionEnds sessionEnds;
     private readonly int heartbeatSeconds;
     private LoopbackPoolGateway? externalGateway;
-    private Loss? loss;
+    private readonly Dictionary<string, Loss> losses = [];
     private bool started;
 
     private PoolHostContainer(
@@ -341,7 +341,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     public async Task LosePoolAsync()
     {
         graceClock?.ThrowIfFaulted();
-        if (loss is not null)
+        if (losses.ContainsKey(PoolIds.Default))
         {
             throw new InvalidOperationException("The pool of this container was lost and has not returned; call PoolReturnsAsync before losing it again.");
         }
@@ -373,7 +373,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             graceClock?.ThrowIfFaulted();
         }
 
-        loss = new Loss(replica, launches, restartTimers, lostAt);
+        losses[PoolIds.Default] = new Loss(replica, launches, restartTimers, lostAt);
     }
 
     public async Task AbandonPoolAsync()
@@ -384,7 +384,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             throw new InvalidOperationException("Only a pool that connects stays unlaunched after it is abandoned; a pipes container kills it and relaunches it.");
         }
 
-        if (loss is not null)
+        if (losses.ContainsKey(PoolIds.Default))
         {
             throw new InvalidOperationException("The pool of this container was lost and has not returned; call PoolReturnsAsync before abandoning it.");
         }
@@ -401,21 +401,63 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             graceTimer ?? observed!.WaitForTimerAsync(ExternalSessions.Grace, graceTimers + 1),
             "the backend to start the grace of the abandoned pool");
         graceClock?.ThrowIfFaulted();
-        loss = new Loss(replica, Launcher.Launched.Count, 0, lostAt);
+        losses[PoolIds.Default] = new Loss(replica, Launcher.Launched.Count, 0, lostAt);
     }
 
-    public async Task PassGraceOfLostPoolAsync()
+    public Task LoseExternalPoolAsync(string poolId, ConnectedPoolProcess process) =>
+        EndExternalSessionAsync(poolId, () => process.DisposeAsync().AsTask());
+
+    public async Task EndExternalSessionAsync(string poolId, Func<Task> ends)
     {
         graceClock?.ThrowIfFaulted();
-        var lost = loss ?? throw new InvalidOperationException("The pool of this container was not lost; call LosePoolAsync first.");
+        if (losses.ContainsKey(poolId))
+        {
+            throw new InvalidOperationException($"The pool '{poolId}' of this container was lost and has not returned; call ExternalPoolReturnsAsync before ending its session again.");
+        }
+
+        var replica = PoolDirectory.TryGetLocal(poolId)
+            ?? throw new InvalidOperationException($"The pool '{poolId}' of this container is not connected; there is nothing to lose.");
+        var observed = AdvanceableClock();
+        if (observed is null && graceClock is null)
+        {
+            throw new InvalidOperationException("A container without a controlled clock cannot pass the grace of a lost pool; give it a Clock or run it over the WebSocket without one.");
+        }
+
+        var graceTimers = observed?.CreatedCount(ExternalSessions.Grace) ?? 0;
+        var graceTimer = graceClock?.ExpectGraceTimer();
+        var lostAt = Options.Clock?.GetUtcNow();
+        await ends();
+        await Within(sessionEnds.EndedAsync(replica), $"the session of the pool '{poolId}' to end");
+        await Within(
+            graceTimer ?? observed!.WaitForTimerAsync(ExternalSessions.Grace, graceTimers + 1),
+            $"the backend to start the grace of the pool '{poolId}'");
+        graceClock?.ThrowIfFaulted();
+        losses[poolId] = new Loss(replica, 0, 0, lostAt);
+    }
+
+    public async Task PassGraceOfLostPoolAsync(string poolId = PoolIds.Default)
+    {
+        graceClock?.ThrowIfFaulted();
+        var lost = losses.GetValueOrDefault(poolId)
+            ?? throw new InvalidOperationException($"The pool '{poolId}' of this container was not lost; call LosePoolAsync or LoseExternalPoolAsync first.");
         await PassGraceAsync(lost);
-        loss = null;
+        losses.Remove(poolId);
+    }
+
+    public async Task<ConnectedPoolProcess> ExternalPoolReturnsAsync(string poolId, string? filesBase = null)
+    {
+        graceClock?.ThrowIfFaulted();
+        var lost = losses.GetValueOrDefault(poolId)
+            ?? throw new InvalidOperationException($"The pool '{poolId}' of this container was not lost; call LoseExternalPoolAsync first.");
+        await PassGraceAsync(lost);
+        losses.Remove(poolId);
+        return await StartExternalPoolAsync(poolId, filesBase);
     }
 
     public async Task<PoolReplica> PoolReturnsAsync(Func<Task>? whileAbsent = null)
     {
         graceClock?.ThrowIfFaulted();
-        var lost = loss ?? throw new InvalidOperationException("The pool of this container was not lost; call LosePoolAsync first.");
+        var lost = losses.GetValueOrDefault(PoolIds.Default) ?? throw new InvalidOperationException("The pool of this container was not lost; call LosePoolAsync first.");
         if (whileAbsent is not null && Options.Transport == PoolTransport.Pipes && Options.Clock is null)
         {
             throw new InvalidOperationException("A pipes container without a Clock relaunches its pool after a real delay; there is no window in which the pool is absent and the test can act.");
@@ -448,7 +490,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             await Launcher.WaitForLaunchesAsync(lost.Launches + 1).WaitAsync(Guard);
         }
 
-        loss = null;
+        losses.Remove(PoolIds.Default);
         return await ReplicaAsync();
     }
 
@@ -468,9 +510,13 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             var remaining = ExternalSessions.Grace - (observed.GetUtcNow() - lost.At!.Value);
             await steps.PassAsync(observed, remaining);
         }
+        else if (graceClock is not null)
+        {
+            graceClock.PassGrace();
+        }
         else
         {
-            graceClock!.PassGrace();
+            throw new InvalidOperationException("A container without a controlled clock cannot pass the grace of a lost pool.");
         }
 
         await Within(WhenCancelled(lost.Replica.Lost), "the lost pool to be marked lost at the end of the grace");
