@@ -5,6 +5,7 @@ using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
+using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Persistence;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
@@ -13,6 +14,8 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock clock, ILogger<ManagedPoolsApplier> logger)
 {
     public const string RenamedAuditEvent = "plugin.pool.renamed";
+
+    private const string ApplyLockName = "managed-pools-apply";
 
     public static async Task ApplyAtBootAsync(IServiceProvider services, CancellationToken cancellationToken = default)
     {
@@ -35,6 +38,8 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
 
     public async Task ApplyAsync(PoolsConfig config, CancellationToken cancellationToken = default)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.AdvisoryXactLockAsync(AdvisoryLockKey.FromHashedText(ApplyLockName), cancellationToken: cancellationToken);
         var now = clock.UtcNow;
         var rows = await db.PluginPools.ToListAsync(cancellationToken);
         var assignments = await db.PluginPoolAssignments.ToListAsync(cancellationToken);
@@ -111,6 +116,8 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         {
             await db.SaveChangesAsync(cancellationToken);
         }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private void RecordAssigned(string pluginTypeId, string fromPoolId, string toPoolId)

@@ -3934,9 +3934,14 @@ URL-safe base64 alphabet.
 After `ExtraPoolsBootCheck`, `ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` equal to the
 declaration in one save: a declared pool gets its row with its name and the hash of its token, a pool that is not
 declared is removed with its assignments, a type has one assignment row under the pool that declares it and none
-otherwise. It writes the audit events of a create, a token rotation, a deletion, an assignment and a rename
-(`plugin.pool.renamed`) with no actor, one for each row it changes, and one Information line for each. A declaration
-that matches the tables writes nothing. A host in safe mode validates the declaration and applies nothing, because safe
+otherwise. It reads both tables and writes its one save inside a transaction that first takes the transaction-scoped
+advisory lock named `managed-pools-apply`, so two hosts that start at once apply one after the other and the second
+reads what the first wrote. It writes the audit events of a create, a token rotation, a deletion, an assignment and a
+rename (`plugin.pool.renamed`) with no actor, one for each row it changes, and one Information line for each. A
+declaration that matches the tables writes nothing. A replaced token is an entry of the change log like any other
+change of a pool row, so every running replica ends the session of that pool (the `plugin_pool` reconciler and
+`CloseRevokedAsync`, [the token](#the-token)); the applier itself runs before its host serves and has no session of its
+own to close. A host in safe mode validates the declaration and applies nothing, because safe
 mode runs no plugin; a restart out of safe mode applies it. The declaration is written without the verification of the
 assignment request, also for a pool that is not connected, for a type this host does not offer and for a type whose
 grant needs the egress proxy address when `Plugins:Pools:EgressProxy` is not set: a start verifies the type in its pool,

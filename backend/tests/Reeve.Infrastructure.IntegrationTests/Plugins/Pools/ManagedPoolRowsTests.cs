@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.IntegrationTests.ClusterCapture;
@@ -151,6 +152,34 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     }
 
     [Fact]
+    public async Task A_replaced_token_captures_the_pool_row()
+    {
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA, "acme-lock")));
+
+        var entries = await ApplyAsync(Declare(Pool("garage", "Garage", TokenB, "acme-lock")));
+
+        entries.Should().Equal([("plugin_pool", "garage")], "the replaced hash reaches every replica as an entry of the pool");
+    }
+
+    [Fact]
+    public async Task An_apply_that_waited_for_the_lock_reads_the_rows_the_holder_wrote_and_changes_nothing()
+    {
+        var declaration = Declare(Pool("garage", "Garage", TokenA, "acme-lock"));
+        await using var holder = await HoldApplyLockAsync();
+        await WriteDeclaredRowsAsync(holder);
+
+        var running = Task.Run(() => ApplyAsync(declaration));
+        await WaitForLockWaiterAsync(running);
+        running.IsCompleted.Should().BeFalse("the apply waits while another connection holds the lock");
+        await holder.Transaction.CommitAsync();
+        var entries = await running.WaitAsync(TimeSpan.FromSeconds(30));
+
+        entries.Should().BeEmpty("the apply read the rows after the holder committed them, so it has nothing to write");
+        (await PoolsAsync()).Should().Equal(("garage", "Garage"));
+        (await AssignmentsAsync()).Should().Equal(("acme-lock", "garage"));
+    }
+
+    [Fact]
     public async Task A_changed_name_renames_the_pool()
     {
         await ApplyAsync(Declare(Pool("garage", "Garage", TokenA)));
@@ -243,6 +272,59 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
 
         (await AssignmentsAsync()).Should().Equal(("acme-lock", "garage"));
         entries.Should().Contain(("plugin_pool_assignment", "acme-lock"));
+    }
+
+    private sealed class LockHolder(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
+    {
+        public NpgsqlConnection Connection { get; } = connection;
+        public NpgsqlTransaction Transaction { get; } = transaction;
+
+        public async ValueTask DisposeAsync()
+        {
+            await Transaction.DisposeAsync();
+            await Connection.DisposeAsync();
+        }
+    }
+
+    private async Task<LockHolder> HoldApplyLockAsync()
+    {
+        var connection = new NpgsqlConnection(world.ConnectionString);
+        await connection.OpenAsync();
+        var transaction = await connection.BeginTransactionAsync();
+        await using var command = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended('managed-pools-apply', 0))", connection, transaction);
+        await command.ExecuteScalarAsync();
+        return new LockHolder(connection, transaction);
+    }
+
+    private static async Task WriteDeclaredRowsAsync(LockHolder holder)
+    {
+        await using var pool = new NpgsqlCommand(
+            "INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', @hash, @at)",
+            holder.Connection, holder.Transaction);
+        pool.Parameters.AddWithValue("hash", PoolTokens.Hash(TokenA));
+        pool.Parameters.AddWithValue("at", Moment);
+        await pool.ExecuteNonQueryAsync();
+        await using var assignment = new NpgsqlCommand(
+            "INSERT INTO integration.plugin_pool_assignments (plugin_type_id, pool_id, assigned_at_utc) VALUES ('acme-lock', 'garage', @at)",
+            holder.Connection, holder.Transaction);
+        assignment.Parameters.AddWithValue("at", Moment);
+        await assignment.ExecuteNonQueryAsync();
+    }
+
+    private async Task WaitForLockWaiterAsync(Task running)
+    {
+        await using var connection = new NpgsqlConnection(world.ConnectionString);
+        await connection.OpenAsync();
+        for (var attempt = 0; attempt < 200 && !running.IsCompleted; attempt++)
+        {
+            await using var command = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database " +
+                "WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database()", connection);
+            if ((long)(await command.ExecuteScalarAsync())! > 0) return;
+            await Task.Delay(50);
+        }
+
+        throw new InvalidOperationException("The apply never waited on the managed-pools-apply lock.");
     }
 
     private async Task AssertNoTokenInAuditAsync(params string[] tokens)

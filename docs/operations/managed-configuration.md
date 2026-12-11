@@ -377,7 +377,8 @@ While `Managed:Pools` is present, the declaration is the whole wanted state:
 - At start, after the migrations, the backend makes the pool and assignment tables equal to it: a declared pool has its
   row with its name and the hash of its token, a pool that is not declared is removed with its assignments, and a type
   has one assignment row under the pool that declares it and none otherwise. Each row it changes writes an audit entry
-  with no actor. A declaration that matches the tables writes nothing. Adding the section with fewer pools than the
+  with no actor. A declaration that matches the tables writes nothing. A token you replaced ends the session of that pool on every
+  running backend, and the pool container reconnects only with the new token. Adding the section with fewer pools than the
   database holds therefore removes the others.
 - Creating, rotating and deleting a pool and moving a type answer `feature_managed` (409). The list answers, and the tab
   shows the pools read-only. The assignment row of a type that is uninstalled goes with the type and is written again at
