@@ -63,6 +63,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     {
         container = PoolHostContainer.Build(new PoolHostContainerOptions
         {
+            Transport = PoolTransport.Pipes,
             PluginsDirectory = _root,
             Lifetime = lifetime,
             Clock = graceClock,
@@ -458,55 +459,6 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     {
         using var stream = File.OpenRead(file);
         return Convert.ToHexString(SHA256.HashData(stream));
-    }
-
-    private sealed class GraceClock : TimeProvider
-    {
-        private readonly FakeTimeProvider grace = new();
-        private readonly object gate = new();
-        private TaskCompletionSource? expected;
-        private readonly TimeSpan sessionGrace;
-
-        public GraceClock(TimeSpan sessionGrace) => this.sessionGrace = sessionGrace;
-
-        public Task ExpectGraceTimer()
-        {
-            lock (gate)
-            {
-                expected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                return expected.Task;
-            }
-        }
-
-        public void PassGrace() => grace.Advance(sessionGrace);
-
-        public override DateTimeOffset GetUtcNow() => System.GetUtcNow();
-
-        public override long GetTimestamp() => System.GetTimestamp();
-
-        public override long TimestampFrequency => System.TimestampFrequency;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            TaskCompletionSource? signal = null;
-            lock (gate)
-            {
-                if (dueTime == sessionGrace && expected is not null)
-                {
-                    signal = expected;
-                    expected = null;
-                }
-            }
-
-            if (signal is null)
-            {
-                return System.CreateTimer(callback, state, dueTime, period);
-            }
-
-            var timer = grace.CreateTimer(callback, state, dueTime, period);
-            signal.TrySetResult();
-            return timer;
-        }
     }
 
     private async Task ConvergeWithoutDeferralAsync()

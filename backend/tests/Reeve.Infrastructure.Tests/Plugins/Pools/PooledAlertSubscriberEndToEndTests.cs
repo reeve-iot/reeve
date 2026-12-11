@@ -153,7 +153,7 @@ public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertS
     public async Task An_alert_raised_between_the_kill_and_the_relaunch_is_delivered_after_the_relaunch()
     {
         var clock = new ObservedTimeProvider();
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(clock);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes, clock);
         var bus = rig.Live!.Bus;
         await bus.PublishAsync(PooledAlertRig.Alert("audit", "before")).WaitAsync(Guard);
         await rig.Audit.WaitForAsync("subscriber.before");
@@ -162,7 +162,7 @@ public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertS
         killed.Lost.Register(() => lost.TrySetResult());
         var restartTimers = clock.CreatedCount(PoolHostContainer.RestartDelay);
 
-        rig.Container.KillPool(killed);
+        await rig.Container.LosePoolAsync();
         await lost.Task.WaitAsync(Guard);
         await clock.WaitForTimerAsync(PoolHostContainer.RestartDelay, restartTimers + 1);
         var boundTimers = clock.CreatedCount(PooledAlertSubscriber.DeliveryBound);

@@ -32,7 +32,7 @@ public sealed class PooledVerificationEndToEndTests
     [Fact]
     public async Task An_instance_of_a_mismatching_plugin_is_not_created_and_faults_with_the_mismatch()
     {
-        await using var container = PoolHostContainer.Build(new PoolHostContainerOptions { CaptureCreates = true });
+        await using var container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = PoolTransport.Pipes, CaptureCreates = true });
         await container.StartAsync();
         await container.ReplicaAsync();
         var writtenForAnotherAssembly = DeclarationOf(LazyDependencyPath, LazyDependencyTypeId);
@@ -70,7 +70,7 @@ public sealed class PooledVerificationEndToEndTests
     public async Task An_assembly_replaced_on_disk_is_refused_on_the_next_pool_process()
     {
         using var installed = new InstalledCopy(FixturePath);
-        await using var container = PoolHostContainer.Build(new PoolHostContainerOptions());
+        await using var container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = PoolTransport.Pipes });
         await container.StartAsync();
         var firstProcess = await container.ReplicaAsync();
         var declared = DeclarationOf(FixturePath, FixtureTypeId);
@@ -78,13 +78,8 @@ public sealed class PooledVerificationEndToEndTests
         var running = factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
         await running.StartAsync(CancellationToken.None).WaitAsync(Guard);
         await running.DisposeAsync();
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        firstProcess.Lost.Register(() => lost.TrySetResult());
-        var launches = container.Launcher.Launched.Count;
-        container.KillPool(firstProcess);
-        await lost.Task.WaitAsync(Guard);
-        await container.Launcher.WaitForLaunchesAsync(launches + 1).WaitAsync(Guard);
-        var secondProcess = await container.ReplicaAsync();
+        await container.LosePoolAsync();
+        var secondProcess = await container.PoolReturnsAsync();
         installed.ReplaceWith(ReplacementPath);
 
         var next = factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);

@@ -42,6 +42,7 @@ public sealed class PooledReloadVerificationTests : PooledManagerTestBase, IAsyn
         });
         container = PoolHostContainer.Build(new PoolHostContainerOptions
         {
+            Transport = PoolTransport.Pipes,
             PluginsDirectory = _root,
             Replace = services =>
             {

@@ -72,6 +72,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
         LeaseLogger = new RecordingLogger<PooledLeases>();
         Container = PoolHostContainer.Build(new PoolHostContainerOptions()
         {
+            Transport = PoolTransport.Pipes,
             Clock = cluster.Time,
             Lifetime = Lifetime,
             HeartbeatSeconds = 30,

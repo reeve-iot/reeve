@@ -173,6 +173,7 @@ public sealed class ExternalPoolEgressTests : PooledManagerTestBase, IAsyncLifet
         };
         container = PoolHostContainer.Build(new PoolHostContainerOptions
         {
+            Transport = PoolTransport.Pipes,
             PluginsDirectory = _root,
             CaptureCreates = true,
             EgressProxy = withProxySection

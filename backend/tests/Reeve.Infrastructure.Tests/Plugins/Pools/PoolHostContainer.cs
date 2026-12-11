@@ -23,6 +23,7 @@ using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol;
+using Reeve.PluginHost.Protocol.Messages;
 using Reeve.PluginHost.Protocol.Tests;
 using Reeve.Tests.Shared;
 using StackExchange.Redis;
@@ -41,16 +42,29 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public static readonly TimeSpan RestartDelay = TimeSpan.FromMilliseconds(100);
 
+    private const int PipesHeartbeatSeconds = 5;
+    private const int WebSocketHeartbeatSeconds = 8;
+    private const int ClockHeartbeatSeconds = 30;
+
     private readonly ServiceProvider provider;
     private readonly List<PoolLossRecovery> recoveries = [];
     private readonly List<ConnectedPoolProcess> externalProcesses = [];
     private readonly List<string> externalTokens = [];
     private readonly ConcurrentQueue<Exception> externalServeFaults = new();
+    private readonly GraceClock? graceClock;
+    private readonly SessionEnds sessionEnds;
+    private readonly int heartbeatSeconds;
     private LoopbackPoolGateway? externalGateway;
+    private Loss? loss;
     private bool started;
 
-    private PoolHostContainer(ServiceProvider provider, CapturingPoolLauncher launcher, RecordingLoggerProvider logs, PoolHostContainerOptions options, CapturedCreates creates)
+    private PoolHostContainer(
+        ServiceProvider provider, CapturingPoolLauncher launcher, RecordingLoggerProvider logs, PoolHostContainerOptions options, CapturedCreates creates,
+        GraceClock? graceClock, SessionEnds sessionEnds, int heartbeatSeconds)
     {
+        this.graceClock = graceClock;
+        this.sessionEnds = sessionEnds;
+        this.heartbeatSeconds = heartbeatSeconds;
         Creates = creates;
         this.provider = provider;
         Launcher = launcher;
@@ -97,9 +111,13 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     public static PoolHostContainer Build(PoolHostContainerOptions options)
     {
         var websocket = options.Transport == PoolTransport.WebSocket;
-        if (websocket && options.Clock is not null)
+        var heartbeat = HeartbeatOf(options, websocket);
+        GraceClock? graceClock = null;
+        var clock = options.Clock;
+        if (websocket && clock is null)
         {
-            throw new InvalidOperationException("A container over the WebSocket runs the handshake, the heartbeat and the grace on the real clock; it takes no Clock.");
+            graceClock = new GraceClock(new PluginPoolsOptions { HeartbeatSeconds = heartbeat }.SessionGrace(), strict: true);
+            clock = graceClock;
         }
 
         if (websocket && options.EgressProxy is null)
@@ -129,7 +147,9 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         services.AddSingleton<IPoolProcessLauncher>(launcher);
         services.RemoveAll<IHostApplicationLifetime>();
         services.AddSingleton(options.Lifetime);
-        if (options.Clock is { } clock)
+        var sessionEnds = new SessionEnds();
+        services.AddSingleton<IPoolHostEndpoints>(sessionEnds);
+        if (clock is not null)
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(clock);
@@ -139,7 +159,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         {
             pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
             pools.Default.RestartDelay = RestartDelay;
-            pools.HeartbeatSeconds = options.HeartbeatSeconds;
+            pools.HeartbeatSeconds = heartbeat;
             pools.EgressProxy = options.EgressProxy;
             if (websocket)
             {
@@ -177,7 +197,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         if (options.PluginsDirectory is { } pluginsDirectory)
             services.Configure<PluginsOptions>(plugins => plugins.PluginsDirectory = pluginsDirectory);
         options.Replace?.Invoke(services);
-        return new PoolHostContainer(services.BuildServiceProvider(), launcher, logs, options, creates);
+        return new PoolHostContainer(services.BuildServiceProvider(), launcher, logs, options, creates, graceClock, sessionEnds, heartbeat);
     }
 
     public async Task StartAsync()
@@ -290,19 +310,164 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await ReleaseAsync();
 
-    public void KillPool(PoolReplica replica)
+    public async Task LosePoolAsync()
     {
-        if (Options.Transport == PoolTransport.WebSocket)
+        graceClock?.ThrowIfFaulted();
+        if (loss is not null)
         {
-            throw new InvalidOperationException("The pool of this container connects over the WebSocket; only a launched pool is killed here.");
+            throw new InvalidOperationException("The pool of this container was lost and has not returned; call PoolReturnsAsync before losing it again.");
         }
 
-        using var child = Process.GetProcessById(replica.ProcessId);
-        child.Kill();
+        var replica = PoolDirectory.TryGetLocal(PoolIds.Default)
+            ?? throw new InvalidOperationException("The default pool of this container is not connected; there is nothing to lose.");
+        var observed = AdvanceableClock();
+        var launches = Launcher.Launched.Count;
+        var restartTimers = observed?.CreatedCount(RestartDelay) ?? 0;
+        var graceTimers = observed?.CreatedCount(ExternalSessions.Grace) ?? 0;
+        var graceTimer = graceClock?.ExpectGraceTimer();
+        if (Options.Transport == PoolTransport.WebSocket)
+        {
+            await ConnectedProcess!.DisposeAsync().AsTask().WaitAsync(Guard);
+        }
+        else
+        {
+            using var child = Process.GetProcessById(replica.ProcessId);
+            child.Kill();
+        }
+
+        await Within(sessionEnds.EndedAsync(replica), "the session of the lost pool to end");
+        if (Options.Transport == PoolTransport.WebSocket)
+        {
+            await Within(
+                graceTimer ?? observed!.WaitForTimerAsync(ExternalSessions.Grace, graceTimers + 1),
+                "the backend to start the grace of the lost pool");
+            graceClock?.ThrowIfFaulted();
+        }
+
+        loss = new Loss(replica, launches, restartTimers);
+    }
+
+    public async Task<PoolReplica> PoolReturnsAsync()
+    {
+        graceClock?.ThrowIfFaulted();
+        var lost = loss ?? throw new InvalidOperationException("The pool of this container was not lost; call LosePoolAsync first.");
+        if (Options.Transport == PoolTransport.WebSocket)
+        {
+            await PassGraceAsync(lost.Replica);
+            ConnectedProcess = await StartExternalPoolAsync(PoolIds.Default);
+        }
+        else
+        {
+            await Within(WhenCancelled(lost.Replica.Lost), "the lost pool to be marked lost");
+            if (AdvanceableClock() is { } observed)
+            {
+                await Within(observed.WaitForTimerAsync(RestartDelay, lost.RestartTimers + 1), "the supervisor to wait out its restart delay");
+                await AdvanceAsync(observed, RestartDelay);
+            }
+
+            await Launcher.WaitForLaunchesAsync(lost.Launches + 1).WaitAsync(Guard);
+        }
+
+        loss = null;
+        return await ReplicaAsync();
+    }
+
+    private ObservedTimeProvider? AdvanceableClock() =>
+        Options.Clock switch
+        {
+            null => null,
+            ObservedTimeProvider observed => observed,
+            _ => throw new InvalidOperationException($"The clock of this container ({Options.Clock.GetType().Name}) cannot be advanced and observed; losing and recovering the pool needs an ObservedTimeProvider."),
+        };
+
+    private async Task PassGraceAsync(PoolReplica lost)
+    {
+        if (AdvanceableClock() is { } observed)
+        {
+            var step = Options.MutexOptions is null ? TimeSpan.FromSeconds(heartbeatSeconds) : TimeSpan.FromSeconds(10);
+            for (var remaining = ExternalSessions.Grace; remaining > TimeSpan.Zero; remaining -= step)
+            {
+                await AdvanceAsync(observed, remaining < step ? remaining : step);
+                await AnswerOnOtherSessionsAsync();
+            }
+        }
+        else
+        {
+            graceClock!.PassGrace();
+        }
+
+        await Within(WhenCancelled(lost.Lost), "the lost pool to be marked lost at the end of the grace");
+    }
+
+    private static async Task AdvanceAsync(ObservedTimeProvider clock, TimeSpan by) =>
+        await Within(Task.Run(() => clock.Advance(by)), $"the clock to advance by {by}");
+
+    private async Task AnswerOnOtherSessionsAsync()
+    {
+        foreach (var replica in PoolDirectory.Published)
+        {
+            await Within(
+                replica.Caller.CallAsync(
+                    PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, default, CancellationToken.None),
+                $"pool '{replica.PoolId}' to answer a call between two steps of the clock");
+        }
+    }
+
+    private static Task WhenCancelled(CancellationToken token)
+    {
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        token.Register(() => cancelled.TrySetResult());
+        return cancelled.Task;
+    }
+
+    private static async Task Within(Task task, string waitedFor)
+    {
+        try
+        {
+            await task.WaitAsync(Guard);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"Waited {Guard.TotalSeconds:0} s for {waitedFor}.");
+        }
+    }
+
+    private static int HeartbeatOf(PoolHostContainerOptions options, bool websocket)
+    {
+        if (!websocket)
+        {
+            return options.HeartbeatSeconds ?? PipesHeartbeatSeconds;
+        }
+
+        if (options.Clock is null)
+        {
+            return options.HeartbeatSeconds ?? WebSocketHeartbeatSeconds;
+        }
+
+        if (options.HeartbeatSeconds is { } chosen && chosen != ClockHeartbeatSeconds)
+        {
+            throw new InvalidOperationException($"A container over the WebSocket with a Clock requires heartbeat {ClockHeartbeatSeconds}, not {chosen}: the real pool process ends a quiet session after 3 x heartbeat of real time, and the clock advances faster.");
+        }
+
+        return ClockHeartbeatSeconds;
+    }
+
+    private sealed record Loss(PoolReplica Replica, int Launches, int RestartTimers);
+
+    private sealed class SessionEnds : IPoolHostEndpoints
+    {
+        private readonly ConcurrentDictionary<Guid, CancellationToken> ended = new();
+
+        public void Register(Reeve.PluginHost.Protocol.Session.PoolSession session, PoolReplicaId replicaId) => ended[replicaId.Value] = session.Ended;
+
+        public Task EndedAsync(PoolReplica replica) => ended.TryGetValue(replica.ReplicaId.Value, out var token)
+            ? WhenCancelled(token)
+            : throw new InvalidOperationException($"The session of replica {replica.ReplicaId.Value} was not registered with the container.");
     }
 
     private async Task ReleaseAsync()
     {
+        graceClock?.StopChecking();
         try
         {
             foreach (var recovery in recoveries)
@@ -423,13 +588,13 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
 internal sealed record PoolHostContainerOptions
 {
-    public PoolTransport Transport { get; init; } = PoolTransport.Pipes;
+    public PoolTransport Transport { get; init; } = PoolTransport.WebSocket;
 
     public IHostApplicationLifetime Lifetime { get; init; } = new TestHostApplicationLifetime();
 
     public TimeProvider? Clock { get; init; }
 
-    public int HeartbeatSeconds { get; init; } = 5;
+    public int? HeartbeatSeconds { get; init; }
 
     public ClusterMutexOptions? MutexOptions { get; init; }
 
