@@ -679,6 +679,12 @@ the backend (ASP.NET Core temporary files and the WebAssembly plugin compile cac
 `/tmp` (the PID file) and `/var/cache/nginx` (the cache and the server configuration the image renders at start) on the
 frontend. The frontend container listens on port 8080; the frontend Service keeps its own `service.frontend.port`.
 
+The backend pod sets `automountServiceAccountToken: false`, and the backend container mounts what the platform's
+automount would give it, read-only at `/var/run/secrets/kubernetes.io/serviceaccount`: a projected volume with the
+account's token (`token`), the cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the pod's
+namespace (`namespace`). No other container of the pod mounts it, whether the default pool runs as a
+[sidecar](#the-default-pool) or as a child of the backend.
+
 ## Network policy
 
 ```yaml
@@ -725,7 +731,8 @@ corporate private networks must be reachable, so this is the default. Restrict i
 
 With `pools` set, the backend's policy also admits the pool pods on the backend's HTTP port (8080) and on the egress
 proxy's port, and the pool pods get a policy of their own, `<fullname>-pool` (see
-[Extra plugin pools](#extra-plugin-pools)).
+[Extra plugin pools](#extra-plugin-pools)). With `pools` set and the default pool as a sidecar, the policy also admits
+the backend pods on the egress proxy's port and allows them to reach it (see [The default pool](#the-default-pool)).
 
 The built-in Redis gets its own policy, `<fullname>-redis`: only the backend pods may connect to it, on its port. A
 host-network pod on the Redis node is not covered by a pod selector, which is one reason the built-in Redis always has a
@@ -775,6 +782,74 @@ resources:
     requests: { cpu: 100m, memory: 128Mi }
 ```
 
+## The default pool
+
+The default pool is the pool every plugin type runs in unless the type is assigned elsewhere.
+`defaultPool.mode` decides where it runs:
+
+| `defaultPool.mode` | The default pool runs |
+|---|---|
+| empty (the default) | As a `sidecar`, or as a `child` when the backend is clustered (`replicaCount` above 1 or `coordination.clustered`), because a clustered backend launches its own pool on every replica |
+| `sidecar` | As a container of its own in the backend pod |
+| `child` | As a process the backend launches inside its own container |
+
+The chart refuses `sidecar` with a clustered backend, and any other value than the three above. With `replicaCount`
+above 1 and `coordination.clustered` set to `false`, every replica has its own sidecar, as it has its own child.
+
+The sidecar is a native sidecar container: an entry of `initContainers` with `restartPolicy: Always`, which the kubelet
+starts before the backend container and stops after it ([sidecar containers](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/)).
+It runs the backend's image and tag as `/bin/sh -c` with a loop that starts `dotnet /app/Reeve.PluginHost.dll`, waits
+for it and starts it again after a pause that doubles from 1 to 30 seconds and starts over after a run of more than 60
+seconds, the values of the supervisor that launches the child. The pool process ends whenever its session ends; the loop
+keeps the container running, so the kubelet does not restart it, with the restart delay that grows up to five minutes
+after each exit ([pod lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)), and each start of
+the pool is a fresh process. When the process exits with code 2 (bad arguments) the loop exits with 2 and the container shows as failing.
+On SIGTERM the loop passes the signal to the process, waits for it and exits with 0. The loop is the container's first
+process and waits for the pool process only. The pod does not share its process namespace. The sidecar has no startup,
+readiness or liveness probe. A pool that is away is reported the way every pool that connects is:
+[A pool that is not connected raises one alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert).
+
+The sidecar connects to the backend at `http://127.0.0.1:8080` as every pool that connects, with the id `default`. It
+mounts a Secret volume that holds the token and nothing else, an `emptyDir` of its own for the plugin files it fetches
+(`REEVE_POOL_FILES_DIR`) and an `emptyDir` of its own for `/tmp`. It mounts none of the backend's volumes: not
+`backend.extraVolumes`, not the plugins volume, not the secrets and the managed configuration the backend reads. It
+gets none of the backend's environment and none of the pod's service account token. Its security context is the
+backend's. Its environment is `XDG_CACHE_HOME` (the cache of the WebAssembly plugins) and `defaultPool.extraEnv`, which
+renders last and wins: an operator's `DOTNET_*` settings go there, since they reach the sidecar from no other place.
+`defaultPool.resources` is the sidecar's resources, a request and no limit by default; they are not taken from
+`resources.backend`.
+
+The token is a secret setting of the chart. `defaultPool.tokenSource` takes `value`, `existingSecret` or `externalSecret`
+in the forms of the other secret sources ([Secrets](#secrets)). With none the chart generates `rpt_` and 43 characters,
+keeps them in the Secret `<fullname>-default-pool-token` (key `token`) and reads them back on every upgrade. Under
+`argocd.enabled` the chart cannot read a generated token back, so it refuses until a token source is set or
+`defaultPool.mode` is `child`. `file` and `ref` are refused: the sidecar reads its token from a Secret the chart mounts,
+and it has no provider for a `ref` and no access to the backend's `hostSecretMounts`. The backend reads the token as
+`Plugins__Pools__Default__Token_FILE`, the sidecar as `REEVE_POOL_TOKEN_FILE`, both from the one volume. A changed
+`value` or generated token changes the checksum of the pod's Secrets and restarts the pod; after a rotation of an
+`existingSecret` or `externalSecret` token restart the backend pod yourself, because the backend and the sidecar read it
+once at start.
+
+In this mode the chart sets `Plugins__Pools__Default__Launch` to `None` and the token file on the backend, and the
+backend's egress proxy settings (`Plugins__Pools__EgressProxy__*`):
+
+- With no `pools` the proxy listens on `127.0.0.1` and is advertised as `127.0.0.1`, on `backend.poolEgressProxy.port`
+  (default 1080). Only the sidecar reaches it: the backend Service carries no port for it and the policy has no rule
+  for it.
+- With `pools` the proxy listens on every address and is advertised as the pod's own address, which the chart gives
+  the backend container as `REEVE_POD_IP` (the downward API's `status.podIP`; a `$(VAR)` reference expands only from a
+  variable earlier in the list, [define interdependent environment variables](https://kubernetes.io/docs/tasks/inject-data-application/define-interdependent-environment-variables/)),
+  and the backend Service carries the port. Whether a pod's traffic to its own address passes a NetworkPolicy depends
+  on the cluster's network plugin, so with `networkPolicy.enabled` the backend's policy admits the backend pods on the
+  port and allows them to reach it.
+
+The port must not be 8080 in this mode, as with `pools`. `backend.extraEnv` renders last and wins, so the chart refuses
+a `Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` entry in it while the default pool is a sidecar:
+those are set by `defaultPool` and `backend.poolEgressProxy`, and an entry of your own would give the backend a token
+or a proxy address the sidecar does not have. With `defaultPool.mode=child` the chart sets none of these variables and
+`backend.extraEnv` is where the child's settings go, as the [configuration reference](configuration.md#the-default-pool-process)
+says.
+
 ## Extra plugin pools
 
 An extra plugin pool is a process that runs plugins and connects to the backend, which keeps the plugins' files and
@@ -822,15 +897,17 @@ The chart refuses to render when:
 
 - an `id` is not a pool id (1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a
   letter or digit; the chart makes a Kubernetes name from it), makes a name of more than 63 characters with the
-  release's name, or is `default`, or two entries have the same id;
+  release's name, or is `default` (the default pool is run by `defaultPool`), or two entries have the same id;
 - an entry sets both `token` and `existingSecret`, or neither, or an `existingSecret` without both a name and a key;
 - the backend is clustered (`replicaCount` above 1 or `coordination.clustered`): a clustered backend refuses
   every extra pool at boot, so run one replica;
-- `backend.poolEgressProxy.port` is 8080, the backend's own HTTP port, or equals `service.backend.port`.
+- `backend.poolEgressProxy.port` is 8080, the backend's own HTTP port (also without `pools`, while the default pool is a
+  sidecar), or equals `service.backend.port`.
 
 With `pools` set the chart sets `Plugins:Pools:EgressProxy` on the backend: it listens on every address on
-`backend.poolEgressProxy.port` (default 1080), advertised as the backend Service's name, and the backend Service
-carries the port under the same number. A plugin that needs the network in a pool reaches it through that proxy, which
+`backend.poolEgressProxy.port` (default 1080), advertised as the backend Service's name (as the pod's own address while
+the default pool is a sidecar, see [The default pool](#the-default-pool)), and the backend Service carries the port under
+the same number. A plugin that needs the network in a pool reaches it through that proxy, which
 admits only the credentials of a live grant. Without `networkPolicy.enabled` the port is open to every pod that can
 reach the backend Service, which is the chart's default; with `service.backend.type` `LoadBalancer` or `NodePort`
 the port is published with the Service, and only a live grant's credentials admit a dial. With the policy, only the pool
