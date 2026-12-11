@@ -21,8 +21,6 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         { "StableAfter", options => options.StableAfter = options.RestartDelayMax - TimeSpan.FromSeconds(1) },
         { "ShutdownTimeout", options => options.ShutdownTimeout = TimeSpan.FromMinutes(2) },
         { "ShutdownTimeout", options => options.ShutdownTimeout = TimeSpan.FromMilliseconds(500) },
-        { "HeartbeatSeconds", options => options.HeartbeatSeconds = 0 },
-        { "HeartbeatSeconds", options => options.HeartbeatSeconds = 31 },
     };
 
     [Fact]
@@ -298,6 +296,44 @@ public sealed class PluginPoolsOptionsTests : IDisposable
 
     private static string ConnectingToken => PoolTokens.Prefix + new string('a', 43);
 
+    [Theory]
+    [InlineData(DefaultPoolLaunch.Child, 0)]
+    [InlineData(DefaultPoolLaunch.Child, 31)]
+    [InlineData(DefaultPoolLaunch.None, 0)]
+    [InlineData(DefaultPoolLaunch.None, 31)]
+    public void A_heartbeat_out_of_range_is_refused_whatever_the_default_pool_launch_is(DefaultPoolLaunch launch, int seconds)
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds, Default = { Launch = launch, HostPath = hostFile, Token = launch == DefaultPoolLaunch.None ? ConnectingToken : null } };
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:HeartbeatSeconds must be between 1 and 30 seconds.");
+    }
+
+    [Theory]
+    [InlineData(DefaultPoolLaunch.Child, 1)]
+    [InlineData(DefaultPoolLaunch.Child, 30)]
+    [InlineData(DefaultPoolLaunch.None, 1)]
+    [InlineData(DefaultPoolLaunch.None, 30)]
+    public void A_heartbeat_of_one_to_thirty_seconds_passes_whatever_the_default_pool_launch_is(DefaultPoolLaunch launch, int seconds)
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds, Default = { Launch = launch, HostPath = hostFile, Token = launch == DefaultPoolLaunch.None ? ConnectingToken : null } };
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(5, 30)]
+    [InlineData(10, 45)]
+    [InlineData(30, 105)]
+    public void The_session_grace_is_three_heartbeats_and_the_bound_on_the_exit_of_the_pool(int seconds, int graceSeconds)
+    {
+        new PluginPoolsOptions { HeartbeatSeconds = seconds }.SessionGrace().Should().Be(TimeSpan.FromSeconds(graceSeconds));
+    }
+
     [Fact]
     public void A_launch_value_that_names_no_mode_is_refused_naming_its_key()
     {
@@ -321,7 +357,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     [Fact]
     public void With_no_launch_the_keys_of_a_launched_pool_are_not_validated()
     {
-        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, Token = ConnectingToken, HeartbeatSeconds = 0, StartTimeout = TimeSpan.Zero } };
+        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, Token = ConnectingToken, StartTimeout = TimeSpan.Zero } };
 
         new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
     }

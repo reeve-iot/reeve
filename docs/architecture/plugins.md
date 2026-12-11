@@ -503,7 +503,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The type is not a native type that runs in a pool | `type_not_pooled`, 409 | Nothing is written and nothing stops |
 | The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
-| The request | The pool the type is assigned to connects from outside and its session ended less than `ExternalPoolSessions.Grace` ago (30 s), the stretch in which the gateway answers `pool_already_connected` | `pool_in_grace`, 409; the text names the pool, says its instances are freed 30 seconds after its session ended and tells the operator to try again then | Nothing is written and nothing stops. The old process may still hold the instance until the backend frees it, and a start in the target pool before that would run the instance twice |
+| The request | The pool the type is assigned to connects from outside and its session ended less than one grace ago ([the grace](#one-session-per-pool-the-slot-and-the-grace)), the stretch in which the gateway answers `pool_already_connected` | `pool_in_grace`, 409; the text names the pool, says its instances are freed one grace (30 seconds with the default heartbeat) after its session ended and tells the operator to try again then | Nothing is written and nothing stops. The old process may still hold the instance until the backend frees it, and a start in the target pool before that would run the instance twice |
 | The request | The pool connects (`PoolLaunches.Connects`), the host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
 | The request | The pool has no published replica | `pool_not_connected`, 409; the text says the pool is "not running" for a pool the backend launches and "not connected" for a pool that connects from outside | Nothing is written and nothing stops |
 | The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 409), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
@@ -875,7 +875,7 @@ is the raw command (as `plugin.input.command`), `host.holder.typed-command` the 
 
 ### A lost session ends the process, and the backend restarts it
 
-Both sides send a heartbeat every `HeartbeatSeconds` and end the session when no whole frame arrives for three
+Both sides send a heartbeat every `Plugins:Pools:HeartbeatSeconds` and end the session when no whole frame arrives for three
 intervals, when a pipe closes or when a write to the pipe fails (a heartbeat, a request, a response or a cancel). The
 pool process exits after its teardown, within the bound below, so it never keeps running detached from a backend, and it
 ends through `Environment.Exit`, so a thread of a plugin that never ends does not keep it alive. A budget of 5 s
@@ -3460,8 +3460,8 @@ When the session with the pool process ends, whether it was lost or the replica 
 replica fails at once. The instances bound to the replica report `Faulted` with "The pool process that ran this plugin
 is not running." (for a pool that connects from outside "The pool '{id}' that runs this plugin is not connected.") and
 are restarted once the replica's `Lost` token is signalled. In a pool the backend launches that is after the process has
-exited or the 5 s exit wait has passed; in a pool that connects it is after the 30 s grace of [one session per
-pool](#one-session-per-pool-the-slot-and-the-grace). Stopping or disposing such an instance completes without a call. A
+exited or the 5 s exit wait has passed; in a pool that connects it is after the grace (30 s with the default heartbeat) of
+[one session per pool](#one-session-per-pool-the-slot-and-the-grace). Stopping or disposing such an instance completes without a call. A
 recovery service observes every published pool replica, also one published before it started, and waits for the loss of
 each; it then restarts each instance that was bound to the lost replica, four at a time. The loss of one pool leaves the
 instances of another pool alone. The `Lost` callback only schedules the restart, because the supervisor awaits the
@@ -3635,9 +3635,11 @@ when the callback that runs after the acknowledgement throws. `CloseAsync` ends 
 request, whether it is in its handshake or live, and answers whether there was one.
 
 When a session ends the replica is unpublished at once, so no lookup finds it and no call reaches it, and its `Lost`
-token is cancelled only after `ExternalPoolSessions.Grace`: the pool's liveness timeout (the heartbeat of 5 s,
-`PoolLiveness.DefaultHeartbeatSeconds`, times `PoolLiveness.Multiple`, 3, so 15 s) plus
-`PoolDeadlines.SessionEndExit` (15 s), 30 s. The slot is free again after `Lost`. The grace is there because the
+token is cancelled only after the grace: the pool's liveness timeout (the heartbeat, `Plugins:Pools:HeartbeatSeconds`
+and 5 s by default, times `PoolLiveness.Multiple`, 3) plus `PoolDeadlines.SessionEndExit` (15 s), which is 30 s with the
+default heartbeat. `PluginPoolsOptions.SessionGrace()` is the one place that computes it, and `ExternalPoolSessions`
+reads it once at start. The same heartbeat is the interval of every session the backend runs with a pool, a launched
+pool included. The slot is free again after `Lost`. The grace is there because the
 backend cannot kill the pool: it may see the session end up to one liveness timeout before the pool does, and the
 pool then exits within its bound ([a lost session ends the
 process](#a-lost-session-ends-the-process-and-the-backend-restarts-it)), so after the grace its copies of the

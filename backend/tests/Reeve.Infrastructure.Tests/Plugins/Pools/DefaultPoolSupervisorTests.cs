@@ -249,7 +249,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task A_process_that_does_not_exit_is_reported_and_lost_is_cancelled_after_the_exit_wait()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await using var rig = new SupervisorRig(30);
         await rig.StartAsync();
         var (process, _, replica) = await rig.PublishAsync(1);
         process.IgnoresKill = true;
@@ -293,7 +293,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task An_abandoned_replica_ends_its_session_at_once_and_is_lost_after_the_exit_wait()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await using var rig = new SupervisorRig(30);
         await rig.StartAsync();
         var (process, _, replica) = await rig.PublishAsync(1);
         process.IgnoresKill = true;
@@ -324,7 +324,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task A_replica_whose_session_ended_is_no_longer_found_once_a_pending_call_has_failed()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await using var rig = new SupervisorRig(30);
         var livenessTimeout = TimeSpan.FromSeconds(90);
         using var hold = rig.Time.HoldTimerDisposal(livenessTimeout);
         await rig.StartAsync();
@@ -358,7 +358,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task Abandoning_a_replica_whose_session_ended_does_nothing()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await using var rig = new SupervisorRig(30);
         var livenessTimeout = TimeSpan.FromSeconds(90);
         using var hold = rig.Time.HoldTimerDisposal(livenessTimeout);
         await rig.StartAsync();
@@ -433,7 +433,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task Find_answers_null_while_the_process_of_an_unpublished_replica_is_still_exiting()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await using var rig = new SupervisorRig(30);
         await rig.StartAsync();
         var (process, _, replica) = await rig.PublishAsync(1);
         process.IgnoresKill = true;
@@ -476,7 +476,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task A_session_that_stayed_up_resets_the_delay()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await using var rig = new SupervisorRig(30);
         rig.Launcher.OnLaunched = process =>
         {
             if (rig.Launcher.Requests.Count < 3)
@@ -502,7 +502,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task The_supervisor_sends_a_heartbeat_every_configured_interval()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 2);
+        await using var rig = new SupervisorRig(2);
         await rig.StartAsync();
         var process = await rig.Launcher.LaunchNumberAsync(1);
         var pool = await SilentPool.ConnectAsync(process);
@@ -520,7 +520,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task A_replica_that_stays_silent_for_three_heartbeat_intervals_is_lost()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 2);
+        await using var rig = new SupervisorRig(2);
         await rig.StartAsync();
         var process = await rig.Launcher.LaunchNumberAsync(1);
         _ = await SilentPool.ConnectAsync(process);
@@ -541,7 +541,7 @@ public sealed class DefaultPoolSupervisorTests
     [Fact]
     public async Task A_process_whose_kill_throws_still_loses_its_replica_and_is_relaunched()
     {
-        await using var rig = new SupervisorRig(options => options.HeartbeatSeconds = 30);
+        await using var rig = new SupervisorRig(30);
         rig.Launcher.OnLaunched = process =>
         {
             if (rig.Launcher.Requests.Count < 3)

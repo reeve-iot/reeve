@@ -139,7 +139,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         {
             pools.Default.HostPath = Path.Combine(AppContext.BaseDirectory, DefaultPoolOptions.HostFileName);
             pools.Default.RestartDelay = RestartDelay;
-            pools.Default.HeartbeatSeconds = options.HeartbeatSeconds;
+            pools.HeartbeatSeconds = options.HeartbeatSeconds;
             pools.EgressProxy = options.EgressProxy;
             if (websocket)
             {

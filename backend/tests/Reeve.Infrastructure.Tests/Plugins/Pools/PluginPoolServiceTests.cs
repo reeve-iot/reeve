@@ -55,6 +55,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly FakeTimeProvider time = new(Now);
     private readonly PoolReplicaDirectory directory;
     private readonly IOwnershipCoordinationMode coordination = Substitute.For<IOwnershipCoordinationMode>();
+    private readonly PluginPoolsOptions poolsOptions = new();
     private readonly RecordingSessions sessions;
     private readonly List<IDisposable> publications = [];
     private readonly ServiceProvider auditServices = new ServiceCollection().AddSingleton(Substitute.For<IAuditWriter>()).BuildServiceProvider();
@@ -69,7 +70,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, time);
-        sessions = new RecordingSessions(db);
+        sessions = new RecordingSessions(db, poolsOptions);
         clock.UtcNow.Returns(Now);
         stateView.TryGet().Returns((PluginTypeState?)null);
         verification.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(Task.CompletedTask);
@@ -691,13 +692,14 @@ public sealed class PluginPoolServiceTests : IDisposable
         db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
         await db.SaveChangesAsync();
         sessions.InGrace.Add("edge");
+        poolsOptions.HeartbeatSeconds = 10;
 
         var act = () => AssignAsync(PoolIds.Default);
 
         var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
         refused.Code.Should().Be(PoolAssignmentRefusals.PoolInGraceCode);
         refused.Message.Should().Be(
-            $"The pool 'edge' lost its session; its instances are freed {ExternalPoolSessions.Grace.TotalSeconds:0} seconds after that. Try again then.");
+            $"The pool 'edge' lost its session; its instances are freed 45 seconds after that. Try again then.");
         await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
         (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
         (await db.AuditEntries.CountAsync()).Should().Be(0);
@@ -1229,7 +1231,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     private async Task AssertNoPoolRowAsync(string poolId) =>
         (await db.PluginPools.CountAsync(pool => pool.Id == poolId)).Should().Be(0, "no row of that pool is stored");
 
-    private sealed class RecordingSessions(ReeveDbContext db) : IExternalPoolSessions
+    private sealed class RecordingSessions(ReeveDbContext db, PluginPoolsOptions pools) : IExternalPoolSessions
     {
         internal sealed record Close(string PoolId, string Reason, bool RowPresentAtClose, bool HashDifferedAtClose);
 
@@ -1238,6 +1240,8 @@ public sealed class PluginPoolServiceTests : IDisposable
         internal List<Close> Closes { get; } = [];
 
         internal HashSet<string> InGrace { get; } = [];
+
+        public TimeSpan Grace => pools.SessionGrace();
 
         public bool IsInGrace(string poolId) => InGrace.Contains(poolId);
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -19,11 +20,21 @@ internal sealed class SupervisorRig : IAsyncDisposable
     {
     }
 
+    public SupervisorRig(int heartbeatSeconds, Action<DefaultPoolOptions>? configure = null, params IPoolHostEndpoints[] endpoints)
+        : this(DefaultPoolLaunch.Child, configure, endpoints, heartbeatSeconds)
+    {
+    }
+
     public SupervisorRig(DefaultPoolLaunch launch, Action<DefaultPoolOptions>? configure = null, params IPoolHostEndpoints[] endpoints)
+        : this(launch, configure, endpoints, PoolLiveness.DefaultHeartbeatSeconds)
+    {
+    }
+
+    private SupervisorRig(DefaultPoolLaunch launch, Action<DefaultPoolOptions>? configure, IPoolHostEndpoints[] endpoints, int heartbeatSeconds)
     {
         var poolOptions = new DefaultPoolOptions { Launch = launch, HostPath = "Reeve.PluginHost.dll" };
         configure?.Invoke(poolOptions);
-        var options = Options.Create(new PluginPoolsOptions { Default = poolOptions });
+        var options = Options.Create(new PluginPoolsOptions { Default = poolOptions, HeartbeatSeconds = heartbeatSeconds });
         loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         Replicas = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>(), TimeProvider.System);
         Metrics = new PoolMetrics();
