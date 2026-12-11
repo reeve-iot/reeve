@@ -63,6 +63,40 @@ public sealed class TriggerPoolAbsenceTests
         logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
+    [Theory]
+    [InlineData(PoolIds.Default, PoolFailures.NotRunningWords, PoolFailures.NotConnectedWords)]
+    [InlineData("garage", PoolFailures.NotConnectedWords, PoolFailures.NotRunningWords)]
+    public async Task A_trigger_whose_pool_ended_during_the_verification_logs_one_Information_line_with_the_words_of_its_launch_then_Debug_and_no_Error(string poolId, string expected, string other)
+    {
+        var logger = new RecordingLogger<TriggerSyncRunner>();
+        await using var h = await TriggerStartHarness.CreateAsync(1, logger);
+
+        h.Plugin(0).Fail(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification("fixture.type", poolId));
+        await CycleAsync(h);
+        h.AddPlugin().Fail(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification("fixture.type", poolId));
+        await CycleAsync(h);
+        h.AddPlugin().Fail(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification("fixture.type", poolId));
+        await CycleAsync(h);
+
+        var information = logger.Entries.Where(entry => entry.Level == LogLevel.Information && entry.Message.Contains(poolId, StringComparison.Ordinal)).ToList();
+        information.Should().ContainSingle().Which.Message.Should().Contain(expected).And.NotContain(other);
+        logger.Entries.Count(entry => entry.Level == LogLevel.Debug && entry.Message.Contains(poolId, StringComparison.Ordinal)).Should().Be(2);
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task A_trigger_whose_describe_overran_in_a_pool_that_is_up_is_an_Error_because_the_pool_is_not_absent()
+    {
+        var logger = new RecordingLogger<TriggerSyncRunner>();
+        await using var h = await TriggerStartHarness.CreateAsync(1, logger);
+
+        h.Plugin(0).Fail(TestPoolLaunches.ChildFailures().DescribeOverran("fixture.type", PoolIds.Default, TimeSpan.FromSeconds(30)));
+        await CycleAsync(h);
+
+        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error);
+        logger.Entries.Should().NotContain(entry => entry.Level == LogLevel.Information && entry.Message.Contains(PoolIds.Default, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_trigger_that_waited_for_its_pool_arms_when_the_pool_has_published_and_logs_again_for_a_later_absence()
     {

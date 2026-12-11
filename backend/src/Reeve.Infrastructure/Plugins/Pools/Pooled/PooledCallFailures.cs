@@ -49,8 +49,8 @@ internal static class PooledCallFailures
     public static string RefusedInPool(string problem, string poolId) =>
         $"{problem} Refused by the pool '{poolId}'.";
 
-    public static PooledPluginCallException Verification(string code, string problem, string? unsettledPoolId = null) =>
-        PooledPluginCallException.OfVerification(code, problem, unsettledPoolId: unsettledPoolId);
+    public static PooledPluginCallException Verification(string code, string problem, string? unsettledPoolId = null, string? absence = null) =>
+        PooledPluginCallException.OfVerification(code, problem, unsettledPoolId: unsettledPoolId, absence: absence);
 
     public static string NotConnected(string poolId) => $"The pool '{poolId}' that runs this plugin is not connected.";
 }

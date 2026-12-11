@@ -49,18 +49,17 @@ public sealed class PoolFailures(PoolLaunches launches)
         PooledCallFailures.Verification(
             PoolCallCodes.DeadlineExceeded,
             $"The plugin type '{pluginTypeId}' could not be verified: the pool '{poolId}' did not describe it within {budget.TotalSeconds:0} s.",
-            UnsettledOf(poolId));
+            poolId);
 
     public PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId, string poolId) =>
         PooledCallFailures.Verification(
             PoolCallCodes.SessionEnded,
             $"The plugin type '{pluginTypeId}' could not be verified: the {PoolNoun(poolId)} '{poolId}' ended while the type was described or, before that, while its build was listed.",
-            UnsettledOf(poolId));
+            poolId,
+            Absent(poolId));
 
     public PooledPluginCallException PoolNotRunning(string poolId) =>
-        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId)) { UnsettledPoolId = UnsettledOf(poolId), Absence = Absent(poolId) };
-
-    private static string UnsettledOf(string poolId) => poolId;
+        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId)) { UnsettledPoolId = poolId, Absence = Absent(poolId) };
 
     private string PoolNoun(string poolId) => launches.Connects(poolId) ? "pool" : "pool process";
 

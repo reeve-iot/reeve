@@ -288,6 +288,32 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
+    public async Task A_describe_that_ended_with_the_launched_pool_names_the_pool_and_the_words_not_running()
+    {
+        pool.Fail(new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failure");
+
+        failure.UnsettledPoolId.Should().Be(PoolIds.Default);
+        failure.Absence.Should().Be(PoolFailures.NotRunningWords);
+    }
+
+    [Fact]
+    public async Task A_describe_that_ended_with_the_pool_that_connects_names_the_pool_and_the_words_not_connected()
+    {
+        var launches = TestPoolLaunches.None();
+        var connecting = BuildVerification(TimeProvider.System, new PoolFileOffers(lists, launches, NullLogger<PoolFileOffers>.Instance), launches);
+        pool.Fail(new PoolCallException(PoolCallCodes.SessionEnded, "The session ended."));
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => connecting.EnsureAsync(pool.Publish(PoolIds.Default), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the failure");
+
+        failure.UnsettledPoolId.Should().Be(PoolIds.Default);
+        failure.Absence.Should().Be(PoolFailures.NotConnectedWords);
+    }
+
+    [Fact]
     public async Task A_describe_that_was_running_when_the_pool_ended_carries_no_version_and_met_a_pool()
     {
         var ended = new CancellationTokenSource();
