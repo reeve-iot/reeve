@@ -47,7 +47,7 @@ public sealed class CameraStateUpsertTests
     private static async Task<CameraStateUpsertResult?> UpsertAsync(ReeveDbContext db, Guid sourceId, Guid deviceId, string? typedJson, DateTimeOffset? observed)
     {
         var rows = await db.Database.SqlQueryRaw<CameraStateUpsertResult>(
-            InfrastructureDeviceEventSink.CurrentStateUpsertCameraSql,
+            DeviceCurrentStateUpsert.CurrentStateUpsertCameraSql,
             new Npgsql.NpgsqlParameter("device_source_id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = sourceId },
             new Npgsql.NpgsqlParameter("logical_device_id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = deviceId },
             new Npgsql.NpgsqlParameter("raw_payload_json", NpgsqlTypes.NpgsqlDbType.Jsonb) { Value = DBNull.Value },
