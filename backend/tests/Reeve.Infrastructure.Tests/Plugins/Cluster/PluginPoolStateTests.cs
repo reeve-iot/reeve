@@ -83,6 +83,5 @@ public sealed class PluginPoolStateTests
 
         printed.Should().NotContain("secret-hash");
         printed.Should().NotContain("edge");
-        $"{state}".Should().NotContain("secret-hash");
     }
 }

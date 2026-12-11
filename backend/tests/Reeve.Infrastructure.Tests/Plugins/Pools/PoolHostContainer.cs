@@ -349,7 +349,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         {
             try
             {
-                await sessions.AcceptAsync(poolId, closeStamp, stream, connection.Aborted);
+                await sessions.AcceptAsync(poolId, null, closeStamp, stream, connection.Aborted);
             }
             catch (OperationCanceledException) when (connection.Aborted.IsCancellationRequested)
             {

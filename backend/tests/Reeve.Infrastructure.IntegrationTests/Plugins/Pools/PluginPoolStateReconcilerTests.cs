@@ -26,7 +26,7 @@ public sealed class PluginPoolStateReconcilerTests
         var contexts = new ReconcileDbContextFactory(Options.Create(new ClusterOptions { ReconcileTimeout = TimeSpan.FromSeconds(30) }), services);
         var context = new ReconcileContext(
             PluginPoolState.AggregateType, 0, 1, 1, previous is null, null, previous, transaction, _ => throw new NotSupportedException());
-        var result = await new PluginPoolStateReconciler(contexts).ReconcileAsync(context, CancellationToken.None);
+        var result = await new PluginPoolStateReconciler(contexts, services).ReconcileAsync(context, CancellationToken.None);
         return (PluginPoolState)result.State;
     }
 

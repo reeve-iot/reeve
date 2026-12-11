@@ -93,7 +93,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         var (replica, manager, spy) = await StartRigAsync(onStopAll: () => instancesStopped = true);
         var sessions = host!.Services.GetRequiredService<ExternalPoolSessions>();
         await using var streams = new Reeve.PluginHost.Protocol.Tests.DuplexStreams();
-        var accept = sessions.AcceptAsync("garage", sessions.CloseStamp("garage"), new Reeve.Infrastructure.Tests.Plugins.Pools.External.DuplexStream(streams.AInput, streams.AOutput), CancellationToken.None);
+        var accept = sessions.AcceptAsync("garage", null, sessions.CloseStamp("garage"), new Reeve.Infrastructure.Tests.Plugins.Pools.External.DuplexStream(streams.AInput, streams.AOutput), CancellationToken.None);
         await Reeve.PluginHost.Protocol.Handshake.PoolHandshake.SendHelloAsync(
             streams.BInput,
             streams.BOutput,
