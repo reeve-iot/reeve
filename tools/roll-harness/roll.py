@@ -610,7 +610,12 @@ def main(argv: list[str]) -> int:
         return self_test()
     if not args.project or not args.pair_file:
         parser.error("--project and --pair-file are required")
-    pair = dict(line.split("=", 1) for line in open(args.pair_file).read().splitlines() if "=" in line)
+    pair = {}
+    with open(args.pair_file) as pair_lines:
+        for line in pair_lines.read().splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                pair[key] = value
     if pair.get("mode") == "none":
         print(f"roll harness: {pair.get('reason')}; no stack started")
         return 0

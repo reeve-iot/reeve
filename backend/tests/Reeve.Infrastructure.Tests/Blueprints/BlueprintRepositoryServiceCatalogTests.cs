@@ -201,7 +201,7 @@ public sealed class BlueprintRepositoryServiceCatalogTests : IDisposable
         details.UpdateAvailable.Should().BeTrue();
         details.HasCSharpScriptNodes.Should().BeTrue();
         details.ScriptNodeIds.Should().Equal("n1");
-        JsonDocument.Parse(details.InputsSchemaJson!).RootElement[0].GetProperty("name").GetString().Should().Be("threshold");
+        JsonElement.Parse(details.InputsSchemaJson!)[0].GetProperty("name").GetString().Should().Be("threshold");
         details.ContentJson.Should().Contain("definitionJson");
     }
 

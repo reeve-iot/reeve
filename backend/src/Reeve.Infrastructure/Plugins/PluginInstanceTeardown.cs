@@ -13,7 +13,7 @@ internal sealed class PluginInstanceTeardown(PluginInstanceManager owner, Guid i
     private ILogger Logger => owner.Logger;
 
     internal async Task<PluginInstanceManager.CallExit> StopAsync(
-        RunningEntry? detached, CancellationToken cancellationToken, bool preserveStandingFault)
+        RunningEntry? detached, bool preserveStandingFault, CancellationToken cancellationToken)
     {
         owner.RecoveryBackoff.Reset(instanceId);
         if (!preserveStandingFault)
