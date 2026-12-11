@@ -57,7 +57,7 @@ public sealed class PluginInstallApplyTests
     }
 
     [Fact]
-    public async Task A_catch_up_and_a_broadcast_spelling_the_type_differently_take_one_lock()
+    public async Task Two_applies_of_one_type_take_one_lock_and_another_spelling_takes_another()
     {
         var installation = Record(Version);
         var keys = new List<string>();
@@ -67,10 +67,12 @@ public sealed class PluginInstallApplyTests
         var broadcaster = Build(locks);
 
         await broadcaster.ApplyInstallAsync(Event(installation), CancellationToken.None);
-        await broadcaster.ApplyInstallAsync(Event(installation) with { PluginTypeId = " ACME.Driver" }, CancellationToken.None);
+        await broadcaster.ApplyInstallAsync(Event(installation), CancellationToken.None);
+        await broadcaster.ApplyInstallAsync(Event(installation) with { PluginTypeId = "ACME.Driver" }, CancellationToken.None);
 
-        keys.Should().HaveCount(2);
-        keys.Distinct().Should().ContainSingle("a catch-up keyed from the record and a broadcast keyed from the manifest must exclude each other");
+        keys.Should().HaveCount(3);
+        keys[1].Should().Be(keys[0], "a catch-up keyed from the record and a broadcast keyed from the manifest must exclude each other");
+        keys[2].Should().NotBe(keys[0], "a plugin type id is canonical, so another spelling names another type");
     }
 
     [Fact]

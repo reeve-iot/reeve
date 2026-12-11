@@ -127,10 +127,13 @@ public sealed class GrantDeploymentConsentStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Module_ids_match_without_regard_to_case()
+    public async Task A_module_id_in_another_case_names_no_grant()
     {
-        Saved(SourceId, "Reeve.Spotify");
+        Saved(SourceId);
 
+        (await Store().SetProfileAsync(SourceId, "Reeve.Spotify", Profile(), At, CancellationToken.None))
+            .Should().BeFalse();
+        (await Store().GetEffectiveGrantAsync("Reeve.Spotify", CancellationToken.None)).Should().BeNull();
         (await Store().SetProfileAsync(SourceId, ModuleId, Profile(), At, CancellationToken.None))
             .Should().BeTrue();
     }
@@ -229,7 +232,7 @@ public sealed class GrantDeploymentConsentStoreTests : IDisposable
         db.PluginGrants.Add(unsaved);
         SavedWith(Required(("camera", Service())), Guid.NewGuid(), moduleId: "reeve.other");
 
-        await Store().RemoveAsync(" REEVE.SPOTIFY ", default);
+        await Store().RemoveAsync(ModuleId, default);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
@@ -291,7 +294,7 @@ public sealed class GrantDeploymentConsentStoreTests : IDisposable
         db.SaveChanges();
         db.ChangeTracker.Clear();
 
-        var effective = await Store().GetEffectiveGrantAsync("Reeve.Spotify", default);
+        var effective = await Store().GetEffectiveGrantAsync(ModuleId, default);
 
         effective!.Id.Should().Be(installed.Id);
         db.ChangeTracker.Entries<PluginGrant>().Should().BeEmpty("a read leaves nothing tracked");
@@ -398,16 +401,17 @@ public sealed class GrantDeploymentConsentStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task A_profile_reads_back_under_a_module_id_of_another_case()
+    public async Task A_profile_reads_back_under_its_module_id_only()
     {
-        await InstalledAsync(SourceId, "Reeve.Spotify");
+        await InstalledAsync(SourceId);
 
-        await Store().SetProfileAsync(SourceId, "Reeve.Spotify", Profile(), At, CancellationToken.None);
+        await Store().SetProfileAsync(SourceId, ModuleId, Profile(), At, CancellationToken.None);
         await db.SaveAllAsync();
         db.ChangeTracker.Clear();
 
         (await Store().GetProfileAsync(SourceId, ModuleId, CancellationToken.None))!
             .Workloads.Should().ContainKey(WorkloadId);
+        (await Store().GetProfileAsync(SourceId, "Reeve.Spotify", CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -469,5 +473,5 @@ public sealed class GrantDeploymentConsentStoreTests : IDisposable
     }
 
     private static Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance Instance(string workloadId)
-        => Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "Reeve.Spotify", workloadId, At);
+        => Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), ModuleId, workloadId, At);
 }

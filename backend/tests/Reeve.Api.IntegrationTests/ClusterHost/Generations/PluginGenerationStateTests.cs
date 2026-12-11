@@ -121,11 +121,11 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
     }
 
     [Fact]
-    public async Task A_stored_grant_is_in_the_state_under_its_folded_type_id_and_source()
+    public async Task A_stored_grant_is_in_the_state_under_its_type_id_and_source()
     {
         await factory.ResetDatabaseAsync();
         var repository = Guid.NewGuid();
-        await SeedGrantAsync(repository, "State.Grant.Type", ["devices.read"]);
+        await SeedGrantAsync(repository, "state.grant.type", ["devices.read"]);
 
         var state = (PluginGrantState)await ReconcileAsync(
             new PluginGrantStateReconciler(Db(), factory.Services), PluginGrantConvergence.AggregateType, previous: null);
@@ -151,10 +151,10 @@ public sealed class PluginGenerationStateTests(ReeveApiFactory factory)
     }
 
     [Fact]
-    public async Task A_stored_pool_assignment_is_in_the_state_under_its_folded_type_id()
+    public async Task A_stored_pool_assignment_is_in_the_state_under_its_type_id()
     {
         await factory.ResetDatabaseAsync();
-        await SeedPoolAssignmentAsync("State.Pool.Type", "state-pool");
+        await SeedPoolAssignmentAsync("state.pool.type", "state-pool");
 
         var state = (PluginPoolAssignmentState)await ReconcileAsync(
             new PluginPoolAssignmentStateReconciler(Db(), factory.Services), PluginPoolAssignmentState.AggregateType, previous: null);

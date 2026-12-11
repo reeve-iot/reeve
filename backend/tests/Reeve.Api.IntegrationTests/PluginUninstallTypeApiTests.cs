@@ -122,7 +122,7 @@ public sealed class PluginUninstallTypeApiTests : IDisposable
                 .Should().Be(1, "the durable uninstall leaves positive evidence for replicas");
 
             await PluginInstallationWriter.UpsertAsync(
-                db, Guid.NewGuid(), " Acme-Agent ", "2.0.0", adminId, factory.Clock.UtcNow, CancellationToken.None);
+                db, Guid.NewGuid(), "acme-agent", "2.0.0", adminId, factory.Clock.UtcNow, CancellationToken.None);
             await db.SaveChangesAsync();
             (await db.PluginUninstallTombstones.AsNoTracking().CountAsync(t => t.TypeId == "acme-agent"))
                 .Should().Be(0, "a new installation record and tombstone removal share this save");

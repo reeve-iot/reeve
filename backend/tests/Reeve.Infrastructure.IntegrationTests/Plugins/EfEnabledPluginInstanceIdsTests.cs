@@ -50,18 +50,18 @@ public sealed class EfEnabledPluginInstanceIdsTests
     }
 
     [Fact]
-    public async Task Type_ids_match_trimmed_and_case_blind_on_both_sides()
+    public async Task The_enabled_instances_of_a_type_are_read_by_its_id_exactly()
     {
         await using var db = await TestDbContextFactory.CreateAsync();
-        var padded = Instance(db, "com.example.native", enabled: true);
-        var exact = Instance(db, "com.example.native", enabled: true);
-        var disabled = Instance(db, "com.example.native", enabled: false);
+        var first = Instance(db, "com.example.native", enabled: true);
+        var second = Instance(db, "com.example.native", enabled: true);
+        Instance(db, "com.example.native", enabled: false);
+        Instance(db, "com.example.other", enabled: true);
         await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlAsync(
-            $"""UPDATE integration.plugin_instances SET "PluginTypeId" = ' Com.Example.Native ' WHERE "Id" IN ({padded.Id}, {disabled.Id})""");
 
-        (await Read(db, "com.example.native")).Should().BeEquivalentTo([padded.Id, exact.Id]);
-        (await Read(db, "  COM.EXAMPLE.NATIVE ")).Should().BeEquivalentTo([padded.Id, exact.Id]);
+        (await Read(db, "com.example.native")).Should().BeEquivalentTo([first.Id, second.Id]);
+        (await Read(db, "COM.EXAMPLE.NATIVE")).Should().BeEmpty();
+        (await Read(db, " com.example.native ")).Should().BeEmpty();
     }
 
     [Fact]
