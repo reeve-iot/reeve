@@ -59,7 +59,7 @@ public sealed class PooledLeaseEndToEndTests
     }
 
     [Fact]
-    public async Task Killing_the_pool_process_frees_the_slot_only_after_the_process_has_exited()
+    public async Task Killing_the_pool_process_frees_the_slot_only_after_the_time_to_live_has_passed_and_the_process_has_exited()
     {
         await using var cluster = new LeaseCluster();
         var backend = await cluster.AddReplicaAsync("backend-a");
@@ -67,14 +67,17 @@ public sealed class PooledLeaseEndToEndTests
         await instance.Probe.WaitForAsync("acquired", "the plugin to acquire its connection lease");
         var replica = await backend.ReplicaAsync();
 
-        using (var child = Process.GetProcessById(replica.ProcessId))
-        {
-            child.Kill();
-        }
+        await backend.Container.LosePoolAsync();
 
-        await cluster.Observed.WhenReleasedAsync(instance.LeaseKey);
+        await cluster.PassAsync(LeaseCluster.TimeToLive - TimeSpan.FromMilliseconds(1));
+        cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey, "no check listed the lease for less than the time to live");
+        cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(1);
+
+        await cluster.PassAsync(TimeSpan.FromMilliseconds(1));
+        await cluster.Observed.WhenReleasedAsync(instance.LeaseKey, backend, "the slot to be released at the time to live after the pool was lost");
+        (await backend.LeaseLogger.WaitForAsync(UnlistedRelease(instance, backend), LeaseCluster.Guard)).Should().NotBeNull("the backend logs that no check listed the lease for the time to live");
         var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
-        release.ExitedProcessIds.Should().Contain(replica.ProcessId, "the slot is released only once the pool process is gone");
+        release.ExitedProcessIds.Should().Contain(replica.ProcessId, "the pool process had exited when the slot was released");
         cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(0);
     }
 
@@ -83,7 +86,7 @@ public sealed class PooledLeaseEndToEndTests
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "the pool process is stopped with SIGSTOP");
         await using var cluster = new LeaseCluster();
-        var backend = await cluster.AddReplicaAsync("backend-a");
+        var backend = await cluster.AddReplicaAsync("backend-a", transport: PoolTransport.Pipes);
         var instance = await backend.StartInstanceAsync(Guid.NewGuid(), backend.NewProbe());
         await instance.Probe.WaitForAsync("acquired", "the plugin to acquire its connection lease");
         var stopped = await backend.ReplicaAsync();
@@ -128,6 +131,49 @@ public sealed class PooledLeaseEndToEndTests
     }
 
     [Fact]
+    public async Task A_connecting_pool_that_stops_reading_is_abandoned_and_its_lease_is_released_at_the_time_to_live_while_the_process_still_exists()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "the pool process is stopped with SIGSTOP");
+        await using var cluster = new LeaseCluster();
+        var backend = await cluster.AddReplicaAsync("backend-a");
+        var instance = await backend.StartInstanceAsync(Guid.NewGuid(), backend.NewProbe());
+        await instance.Probe.WaitForAsync("acquired", "the plugin to acquire its connection lease");
+        var stopped = await backend.ReplicaAsync();
+        var process = backend.Container.ConnectedProcesses.Single(connected => connected.ProcessId == stopped.ProcessId);
+        var lossDeadlines = cluster.Time.CreatedCount(TimeSpan.FromSeconds(2));
+        var graceTimers = cluster.Time.CreatedCount(backend.Container.ExternalSessions.Grace);
+        var stoppedAt = cluster.Time.GetUtcNow();
+        Stop(stopped.ProcessId);
+
+        var windows = cluster.Time.CreatedCount(PooledLeaseLimits.LossBatchWindow);
+        backend.Phase.Set(ReplicaPhase.Fencing);
+        await cluster.Time.WaitForTimerAsync(PooledLeaseLimits.LossBatchWindow, windows + 1);
+        await cluster.AdvanceAsync(PooledLeaseLimits.LossBatchWindow);
+        await cluster.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), lossDeadlines + 1);
+        cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(1, "the lease is not released while the pool may still act on it");
+        backend.Directory.Find(stopped.ReplicaId).Should().NotBeNull("the pool is still published until its deadline passes");
+
+        await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1999));
+        backend.Directory.Find(stopped.ReplicaId).Should().NotBeNull("the pool is given its whole 2 s");
+        await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1));
+        await backend.WhenLoggedAsync(LogLevel.Error, "is abandoned: it did not acknowledge a lost connection lease", "the backend to abandon the pool after its 2 s deadline passed without an acknowledgement");
+        await cluster.Time.WaitForTimerAsync(backend.Container.ExternalSessions.Grace, graceTimers + 1);
+        backend.Directory.Find(stopped.ReplicaId).Should().BeNull("the abandoned replica is unpublished at once");
+        cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey, "the lease is released at the time to live, not at the abandonment");
+
+        await cluster.PassAsync(LeaseCluster.TimeToLive - (cluster.Time.GetUtcNow() - stoppedAt) - TimeSpan.FromMilliseconds(1));
+        cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey, "the time to live since the last check has not passed");
+        await cluster.PassAsync(TimeSpan.FromMilliseconds(1));
+        await cluster.Observed.WhenReleasedAsync(instance.LeaseKey, backend, "the slot to be released at the time to live after the backend abandoned the pool");
+
+        var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
+        release.ExitedProcessIds.Should().NotContain(stopped.ProcessId, "the backend sees no exit of a pool that connects; the stopped process still exists");
+        process.ExitObserved.Should().BeFalse();
+        backend.Container.ConnectedProcesses.Should().ContainSingle("nobody starts a new process of the pool");
+        cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_peer_acquires_the_resource_after_the_holders_pool_is_gone()
     {
         await using var cluster = new LeaseCluster();
@@ -141,12 +187,14 @@ public sealed class PooledLeaseEndToEndTests
         waiting.Probe.Lines().Should().NotContain("acquired", "the slot table lets one holder in");
         var holderPool = await holder.ReplicaAsync();
 
-        using (var child = Process.GetProcessById(holderPool.ProcessId))
-        {
-            child.Kill();
-        }
+        await holder.Container.LosePoolAsync();
 
-        await AllowRetriesUntilTheSlotIsGrantedAsync(cluster, held.LeaseKey, waiting, attemptsBeforeTheKill: 2);
+        await cluster.PassAsync(LeaseCluster.TimeToLive - TimeSpan.FromMilliseconds(1));
+        cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == held.LeaseKey, "the slot is held until no check listed the lease for the time to live");
+        await cluster.PassAsync(TimeSpan.FromMilliseconds(1));
+        await cluster.Observed.WhenReleasedAsync(held.LeaseKey);
+        waiting.AllowRetry();
+        await cluster.Observed.WhenAttemptedAsync(held.LeaseKey, 3);
         await waiting.Probe.WaitForAsync("acquired", "the peer's plugin to acquire the lease the holder's pool left");
         var events = cluster.Observed.Events;
         var released = events.First(slot => slot.Kind == "release" && slot.Key == held.LeaseKey);
@@ -189,24 +237,8 @@ public sealed class PooledLeaseEndToEndTests
         cluster.Slots.ValidRows(first.LeaseKey).Should().Be(1);
     }
 
-    private static async Task AllowRetriesUntilTheSlotIsGrantedAsync(LeaseCluster cluster, string key, LeaseInstance waiting, int attemptsBeforeTheKill)
-    {
-        using var expiry = new CancellationTokenSource(LeaseCluster.Guard);
-        var attempts = attemptsBeforeTheKill;
-        while (true)
-        {
-            waiting.AllowRetry();
-            attempts++;
-            await cluster.Observed.WhenAttemptedAsync(key, attempts);
-            var outcome = cluster.Observed.Events.Where(slot => slot.Kind == "acquire" && slot.Key == key).ElementAt(attempts - 1).Outcome;
-            if (outcome == "Acquired")
-            {
-                return;
-            }
-
-            expiry.Token.ThrowIfCancellationRequested();
-        }
-    }
+    private static string UnlistedRelease(LeaseInstance instance, LeaseReplica backend) =>
+        $"of the plugin instance {instance.InstanceId:N} was released because no check from its pool listed it for {backend.MutexOptions.TimeToLive}.";
 
     private static void Stop(int processId)
     {

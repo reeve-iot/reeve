@@ -29,7 +29,7 @@ using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 
-public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
+public abstract class PooledWholeSystemRig(PoolTransport transport) : IAsyncLifetime
 {
     private const string FixtureAssembly = "PluginForPool";
     private const string FixtureTypeId = "pool-fixture";
@@ -41,17 +41,17 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
     private static readonly TimeSpan Guard = LeaseCluster.Guard;
     private static readonly OAuthRefreshContext RefreshContext = new("https://provider.example/token", "fixture-client", "fixture-secret");
 
-    private readonly LeaseCluster cluster = new();
+    private protected readonly LeaseCluster cluster = new();
     private readonly InMemoryObjectStorage storage = new();
     private readonly DeviceFeeds feeds = new(Guid.NewGuid(), PluginDeviceTypeScope.AllTypes);
     private readonly RecordingBlockedEgress blocked = new();
     private readonly List<string> gates = [];
     private readonly TaskCompletionSource releaseTarget = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SemaphoreSlim connections = new(0);
-    private readonly Guid instanceId = Guid.NewGuid();
+    private protected readonly Guid instanceId = Guid.NewGuid();
     private LoopbackTarget target = null!;
-    private LeaseReplica backend = null!;
-    private LeaseReplica peer = null!;
+    private protected LeaseReplica backend = null!;
+    private protected LeaseReplica peer = null!;
     private PooledPluginFactory factory = null!;
 
     public async ValueTask InitializeAsync()
@@ -77,8 +77,9 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
                 services.RemoveAll<SsrfGuard>();
                 services.AddSingleton(guard);
             },
-            captureCreates: true);
-        peer = await cluster.AddReplicaAsync("backend-b");
+            captureCreates: true,
+            transport: transport);
+        peer = await cluster.AddReplicaAsync("backend-b", transport: transport);
         factory = backend.FactoryOf(FixtureAssembly, FixtureTypeId);
     }
 
@@ -98,67 +99,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task Disposing_the_instance_releases_everything_it_held()
-    {
-        var held = await StartHoldingAsync();
-        await AssertHeldAsync(held);
-
-        await backend.EndPluginAsync(instanceId, held.Plugin);
-
-        await AssertReleasedAsync(held);
-    }
-
-    [Fact]
-    public async Task Killing_the_pool_releases_everything_its_instances_held()
-    {
-        var restarted = RestartsObserved();
-        var held = await StartHoldingAsync();
-        await AssertHeldAsync(held);
-        var restartDelays = cluster.Time.CreatedCount(LeaseReplica.RestartDelay);
-
-        using (var child = Process.GetProcessById(held.Replica.ProcessId))
-        {
-            child.Kill();
-        }
-
-        await restarted.GuardedAsync("the loss recovery to restart the bound instances");
-        await AssertReleasedAsync(held);
-        await cluster.Time.WaitForTimerAsync(LeaseReplica.RestartDelay, restartDelays + 1);
-        await cluster.AdvanceAsync(LeaseReplica.RestartDelay);
-        var next = await backend.ReplicaAsync();
-        next.ReplicaId.Should().NotBe(held.Replica.ReplicaId);
-
-        var again = await StartHoldingAsync();
-
-        again.Replica.ReplicaId.Should().Be(next.ReplicaId);
-        await AssertHeldAsync(again);
-    }
-
-    [Fact]
-    public async Task Abandoning_the_replica_releases_everything_after_the_process_is_gone()
-    {
-        var restarted = RestartsObserved();
-        var held = await StartHoldingAsync();
-        await AssertHeldAsync(held);
-        backend.Launcher.HoldKills();
-
-        backend.Container.Replicas.Abandon(held.Replica.ReplicaId, "the test abandons the pool");
-
-        await backend.Launcher.KillRequested.GuardedAsync("the supervisor to kill the abandoned pool");
-        backend.Launcher.Launched.Single(process => process.ProcessId == held.Replica.ProcessId).Exited.IsCompleted
-            .Should().BeFalse("the process runs until the kill is carried out");
-        held.Replica.Lost.IsCancellationRequested.Should().BeFalse("Lost is raised only after the process is gone");
-        await AssertHeldAsync(held);
-        restarted.IsCompleted.Should().BeFalse("the instances stay bound while the process runs");
-
-        backend.Launcher.ReleaseKills();
-
-        await restarted.GuardedAsync("the loss recovery to restart the bound instances");
-        await AssertReleasedAsync(held);
-    }
-
-    private Task RestartsObserved()
+    private protected Task RestartsObserved()
     {
         var restarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         backend.Manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
@@ -170,7 +111,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         return restarted.Task;
     }
 
-    private async Task<HeldInstance> StartHoldingAsync()
+    private protected async Task<HeldInstance> StartHoldingAsync()
     {
         var replica = await backend.ReplicaAsync();
         var probe = backend.NewProbe();
@@ -224,7 +165,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
             plugin, replica, binding, probe, PluginHolderCalls.LeaseKey(FixtureTypeId, instanceId, Resource), settings, storage.Puts[puts], storage.OpenedStreams[opened]);
     }
 
-    private async Task AssertHeldAsync(HeldInstance held)
+    private protected async Task AssertHeldAsync(HeldInstance held)
     {
         backend.PooledLeases.HeldBy(held.Binding).Should().Be(1);
         backend.Container.Handles.Count<object>(held.Binding).Should().Be(3, "the open read, the open upload and the feed subscription");
@@ -237,7 +178,7 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         (await peer.OwnershipOf(FixtureTypeId, instanceId).TryAcquireAsync(Resource).GuardedAsync("replica b to try the held lease")).Should().BeNull("the lease is held");
     }
 
-    private async Task AssertReleasedAsync(HeldInstance held)
+    private protected async Task AssertReleasedAsync(HeldInstance held)
     {
         await cluster.Observed.WhenReleasedAsync(held.LeaseKey).GuardedAsync("the lease slot to be released");
         await held.Put.Ended.GuardedAsync("the open upload to end");
@@ -277,9 +218,9 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
     }
 
     private bool Authenticates(HeldInstance held) =>
-        backend.Container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(held.Egress.Username), Encoding.UTF8.GetBytes(held.Egress.Password)) is not null;
+        backend.Container.Grants.Authenticate(transport == PoolTransport.WebSocket ? PoolEgressListener.Network : PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(held.Egress.Username), Encoding.UTF8.GetBytes(held.Egress.Password)) is not null;
 
-    private sealed record HeldInstance(
+    private protected sealed record HeldInstance(
         PooledPlugin Plugin,
         PoolReplica Replica,
         PooledBinding Binding,
@@ -288,4 +229,104 @@ public sealed class PooledWholeSystemEndToEndTests : IAsyncLifetime
         PoolEgressSettings Egress,
         InMemoryObjectStorage.PutRecord Put,
         InMemoryObjectStorage.ThrottledStream Read);
+}
+
+public sealed class PooledWholeSystemEndToEndTests() : PooledWholeSystemRig(PoolTransport.WebSocket)
+{
+    [Fact]
+    public async Task Disposing_the_instance_releases_everything_it_held()
+    {
+        var held = await StartHoldingAsync();
+        await AssertHeldAsync(held);
+
+        await backend.EndPluginAsync(instanceId, held.Plugin);
+
+        await AssertReleasedAsync(held);
+    }
+
+    [Fact]
+    public async Task Killing_the_pool_releases_the_lease_at_the_time_to_live_and_everything_else_when_the_grace_has_passed()
+    {
+        var restarted = RestartsObserved();
+        var held = await StartHoldingAsync();
+        await AssertHeldAsync(held);
+
+        await backend.Container.LosePoolAsync();
+
+        await cluster.PassAsync(LeaseCluster.TimeToLive - TimeSpan.FromMilliseconds(1));
+        cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == held.LeaseKey, "no check listed the lease for less than the time to live");
+        await cluster.PassAsync(TimeSpan.FromMilliseconds(1));
+        await cluster.Observed.WhenReleasedAsync(held.LeaseKey).GuardedAsync("the lease slot to be released at the time to live");
+        cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == held.LeaseKey).ExitedProcessIds
+            .Should().Contain(held.Replica.ProcessId, "the pool process had exited when the slot was released");
+        restarted.IsCompleted.Should().BeFalse("the instances stay bound until the grace has passed");
+        backend.Container.Handles.Count<object>(held.Binding).Should().Be(3, "the handles are released with the replica, at the end of the grace");
+
+        var next = await backend.Container.PoolReturnsAsync(async () =>
+        {
+            await restarted.GuardedAsync("the loss recovery to restart the bound instances");
+            await AssertReleasedAsync(held);
+        });
+        next.ReplicaId.Should().NotBe(held.Replica.ReplicaId);
+
+        var again = await StartHoldingAsync();
+
+        again.Replica.ReplicaId.Should().Be(next.ReplicaId);
+        await AssertHeldAsync(again);
+    }
+
+    [Fact]
+    public async Task Abandoning_a_connecting_replica_releases_the_lease_at_the_time_to_live_and_everything_else_when_the_grace_has_passed()
+    {
+        var restarted = RestartsObserved();
+        var held = await StartHoldingAsync();
+        await AssertHeldAsync(held);
+
+        await backend.Container.AbandonPoolAsync();
+
+        held.Replica.Lost.IsCancellationRequested.Should().BeFalse("Lost is raised only when the grace has passed");
+        restarted.IsCompleted.Should().BeFalse("the instances stay bound until the grace has passed");
+        await cluster.PassAsync(LeaseCluster.TimeToLive - TimeSpan.FromMilliseconds(1));
+        cluster.Observed.Events.Should().NotContain(slot => slot.Kind == "release" && slot.Key == held.LeaseKey, "no check listed the lease for less than the time to live");
+        await cluster.PassAsync(TimeSpan.FromMilliseconds(1));
+        await cluster.Observed.WhenReleasedAsync(held.LeaseKey).GuardedAsync("the lease slot to be released at the time to live");
+        held.Replica.Lost.IsCancellationRequested.Should().BeFalse("the time to live is shorter than the grace");
+        backend.Container.Handles.Count<object>(held.Binding).Should().Be(3, "the handles are released with the replica, at the end of the grace");
+        held.Put.Ended.IsCompleted.Should().BeFalse("the open upload ends with the replica, at the end of the grace");
+
+        await cluster.PassAsync(backend.Container.ExternalSessions.Grace - LeaseCluster.TimeToLive - TimeSpan.FromMilliseconds(2));
+        held.Replica.Lost.IsCancellationRequested.Should().BeFalse("the grace has not passed");
+        restarted.IsCompleted.Should().BeFalse();
+
+        await backend.Container.PassGraceOfLostPoolAsync();
+
+        await restarted.GuardedAsync("the loss recovery to restart the bound instances");
+        await AssertReleasedAsync(held);
+    }
+}
+
+public sealed class PooledWholeSystemLaunchedEndToEndTests() : PooledWholeSystemRig(PoolTransport.Pipes)
+{
+    [Fact]
+    public async Task Abandoning_the_replica_releases_everything_after_the_process_is_gone()
+    {
+        var restarted = RestartsObserved();
+        var held = await StartHoldingAsync();
+        await AssertHeldAsync(held);
+        backend.Launcher.HoldKills();
+
+        backend.Container.Replicas.Abandon(held.Replica.ReplicaId, "the test abandons the pool");
+
+        await backend.Launcher.KillRequested.GuardedAsync("the supervisor to kill the abandoned pool");
+        backend.Launcher.Launched.Single(process => process.ProcessId == held.Replica.ProcessId).Exited.IsCompleted
+            .Should().BeFalse("the process runs until the kill is carried out");
+        held.Replica.Lost.IsCancellationRequested.Should().BeFalse("Lost is raised only after the process is gone");
+        await AssertHeldAsync(held);
+        restarted.IsCompleted.Should().BeFalse("the instances stay bound while the process runs");
+
+        backend.Launcher.ReleaseKills();
+
+        await restarted.GuardedAsync("the loss recovery to restart the bound instances");
+        await AssertReleasedAsync(held);
+    }
 }
