@@ -3423,7 +3423,9 @@ The backend releases a pooled lease only when the pool cannot be acting on it:
   at Warning that the lease "was released because no check from its pool listed it";
 - the pool process has exited, or has not within the 5 s exit wait after it was killed; the replica's `Lost` token is
   signalled then, and a process that survives the wait is the one case in which a release can come while it could still
-  run.
+  run. For a pool that connects it is the end of the grace of its session that signals `Lost`, and the host refuses to
+  start unless the grace is longer than the validity `ClusterMutex` gives a holder ([the
+  constraint](constraints.md#a-pooled-lease-is-released-only-when-its-pool-cannot-act-on-it)).
 
 When an instance is unbound, whether it was stopped, restarted, deleted or lost with its pool, its leases leave the
 table at once and the caller does not wait. When the replica's `Lost` token is already cancelled the leases are
