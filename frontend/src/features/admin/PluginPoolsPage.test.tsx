@@ -184,8 +184,8 @@ describe('PluginPoolsPage', () => {
     const order = screen.getAllByTestId(/^pool-/).map((card) => card.getAttribute('data-testid'))
     expect(order).toEqual(['pool-default', 'pool-attic', 'pool-cellar', 'pool-garage'])
     expect(within(screen.getByTestId('pool-default')).getByText(/the backend runs this pool/i)).toBeInTheDocument()
-    expect(within(screen.getByTestId('pool-default')).getByText(/not connected since/i)).toBeInTheDocument()
-    expect(within(screen.getByTestId('pool-default')).getByText('Not connected')).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-default')).getByText(/not running since/i)).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-default')).getByText('Not running')).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-garage')).getByText(/connected since/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-garage')).getByText(/build 1\.0\.0/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-attic')).getByText(/not connected since/i)).toBeInTheDocument()
@@ -193,6 +193,27 @@ describe('PluginPoolsPage', () => {
       .toBeInTheDocument()
     expect(within(screen.getByTestId('pool-default')).queryByRole('button', { name: /delete|new token/i }))
       .not.toBeInTheDocument()
+  })
+
+  it('words a pool the backend runs that is up as running and not as connected', async () => {
+    listPools([defaultPool])
+
+    await renderApp({ path: PATH })
+
+    const card = await screen.findByTestId('pool-default')
+    expect(within(card).getByText('Running')).toBeInTheDocument()
+    expect(within(card).getByText(/running since/i)).toBeInTheDocument()
+    expect(within(card).queryByText(/connected/i)).not.toBeInTheDocument()
+  })
+
+  it('words a pool the backend runs that never ran since the backend started as not running', async () => {
+    listPools([{ ...defaultPool, connected: false, since: null, build: null }])
+
+    await renderApp({ path: PATH })
+
+    const card = await screen.findByTestId('pool-default')
+    expect(within(card).getByText(/not running since the backend started/i)).toBeInTheDocument()
+    expect(within(card).queryByText(/connected/i)).not.toBeInTheDocument()
   })
 
   it('words a default pool that connects as every pool that connects and names where its token comes from', async () => {

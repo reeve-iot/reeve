@@ -28,15 +28,18 @@ internal static class PooledCallFailures
     public static PooledPluginCallException PoolNotConnectedForStart(string pluginTypeId, string poolId) =>
         new(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not connected ({PluginCallCodes.PoolNotRunning}).")
+            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is {PoolFailures.NotConnectedWords} ({PluginCallCodes.PoolNotRunning}).")
         {
-            AwayPoolId = poolId,
+            AwayPoolId = poolId, Absence = PoolFailures.NotConnectedWords,
         };
 
     public static PooledPluginCallException PoolNotRunningForStart(string pluginTypeId, string poolId, TimeSpan waited) =>
         new(
             PluginCallCodes.PoolNotRunning,
-            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is not running ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.");
+            $"The plugin type '{pluginTypeId}' cannot start while the pool '{poolId}' is {PoolFailures.NotRunningWords} ({PluginCallCodes.PoolNotRunning}): the pool did not come up within {waited.TotalSeconds:0} s.")
+        {
+            AwayPoolId = poolId, Absence = PoolFailures.NotRunningWords,
+        };
 
     public static PooledPluginCallException ProxyAddressMissing(string pluginTypeId, string poolId) =>
         new(
@@ -46,8 +49,8 @@ internal static class PooledCallFailures
     public static string RefusedInPool(string problem, string poolId) =>
         $"{problem} Refused by the pool '{poolId}'.";
 
-    public static PooledPluginCallException Verification(string code, string problem, string? unsettledPoolId = null) =>
-        PooledPluginCallException.OfVerification(code, problem, unsettledPoolId: unsettledPoolId);
+    public static PooledPluginCallException Verification(string code, string problem, string? unsettledPoolId = null, string? absence = null) =>
+        PooledPluginCallException.OfVerification(code, problem, unsettledPoolId: unsettledPoolId, absence: absence);
 
     public static string NotConnected(string poolId) => $"The pool '{poolId}' that runs this plugin is not connected.";
 }

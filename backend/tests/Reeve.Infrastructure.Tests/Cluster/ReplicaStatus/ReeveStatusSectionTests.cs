@@ -59,7 +59,7 @@ public sealed class ReeveStatusSectionTests
     {
         var launches = TestPoolLaunches.Of(launch);
         return new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
-            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart, launches), launches);
+            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart, launches));
     }
 
     [Fact]
@@ -300,11 +300,24 @@ public sealed class ReeveStatusSectionTests
     }
 
     [Fact]
-    public void The_default_pool_that_is_not_running_keeps_its_instances_as_faulted_plugins()
+    public void Three_faulted_instances_of_the_default_pool_that_is_not_running_are_one_pool_entry_and_no_faulted_plugin()
     {
         PooledType("default-type", PoolIds.Default);
         PoolAbsent(PoolIds.Default, Start.AddMinutes(-1), everPublished: true);
-        var fault = new StandingPluginFault(Guid.NewGuid(), "default-type", "The pool process is not running.", null);
+        plugins.StandingFaults().Returns([Away("default-type", PoolIds.Default), Away("default-type", PoolIds.Default), Away("default-type", PoolIds.Default)]);
+
+        var values = Section().Collect();
+
+        values.FaultedPlugins.Should().BeEmpty();
+        values.PoolsNotConnected.Should().Equal(new PoolNotConnectedStatus(PoolIds.Default, Start.AddMinutes(-1), 3));
+    }
+
+    [Fact]
+    public void An_instance_with_a_fault_of_its_own_in_the_default_pool_that_is_not_running_stays_a_faulted_plugin()
+    {
+        PooledType("default-type", PoolIds.Default);
+        PoolAbsent(PoolIds.Default, Start.AddMinutes(-1), everPublished: true);
+        var fault = new StandingPluginFault(Guid.NewGuid(), "default-type", "sdk_too_old: update the plugin.", null);
         plugins.StandingFaults().Returns([fault]);
 
         var values = Section().Collect();
@@ -384,6 +397,20 @@ public sealed class ReeveStatusSectionTests
         PooledType("garage-type", "garage");
         PoolAbsent("garage", Start.AddMinutes(-5), everPublished: true);
         var fault = new StandingPluginFault(Guid.NewGuid(), "garage-type", "sdk_too_old: update the plugin.", null);
+        plugins.StandingFaults().Returns([fault]);
+
+        var values = Section().Collect();
+
+        values.FaultedPlugins.Should().ContainSingle().Which.InstanceId.Should().Be(fault.InstanceId);
+        values.PoolsNotConnected.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_instance_whose_fault_names_another_pool_than_its_own_stays_a_faulted_plugin_whichever_way_its_pool_is_launched()
+    {
+        PooledType("default-type", PoolIds.Default);
+        PoolAbsent(PoolIds.Default, Start.AddMinutes(-1), everPublished: true);
+        var fault = Away("default-type", "garage");
         plugins.StandingFaults().Returns([fault]);
 
         var values = Section().Collect();

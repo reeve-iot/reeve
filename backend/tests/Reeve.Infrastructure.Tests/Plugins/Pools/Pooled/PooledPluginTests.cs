@@ -139,6 +139,7 @@ public sealed class PooledPluginTests
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain("the pool 'default' is not running").And.Contain("within 20 s");
+        failure.AwayPoolId.Should().Be(PoolIds.Default);
         plugin.PoolId.Should().BeNull();
     }
 

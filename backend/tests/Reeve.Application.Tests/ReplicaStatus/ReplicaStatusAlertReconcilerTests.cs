@@ -213,7 +213,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
     private AlertRecord? PoolAlert(string poolId) => Alert("plugin.pool_not_connected", ("poolId", poolId));
 
     [Fact]
-    public async Task A_pool_that_is_not_connected_raises_one_alert_naming_the_pool_the_time_and_the_waiting_instances()
+    public async Task A_pool_that_is_not_available_raises_one_alert_naming_the_pool_the_replica_the_time_and_the_waiting_instances()
     {
         reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-5), 3)]));
         reports.Set(Report("reeve-1", pools: [new PoolNotConnectedStatus("attic", null, 1)]));
@@ -223,10 +223,59 @@ public sealed class ReplicaStatusAlertReconcilerTests
         var garage = PoolAlert("garage")!;
         garage.State.Should().Be(AlertState.Open);
         garage.Severity.Should().Be(IssueSeverity.Error);
-        garage.Payload.Message.Should().Be("The pool 'garage' is not connected: its last session ended at 2026-10-09 07:55:00Z. Plugin instances waiting for it: 3.");
+        garage.Payload.Message.Should().Be("The pool 'garage' is not available on reeve-0: it was last available until 2026-10-09 07:55:00Z. Plugin instances waiting for it: 3.");
         garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"],"poolId":"garage"}""");
-        PoolAlert("attic")!.Payload.Message.Should().Be("The pool 'attic' is not connected: it has not connected since the backend started. Plugin instances waiting for it: 1.");
+        PoolAlert("attic")!.Payload.Message.Should().Be("The pool 'attic' is not available on reeve-1: it has not been available since the backend started. Plugin instances waiting for it: 1.");
         alerts.OpenCount("plugin.pool_not_connected").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_pool_away_on_one_of_three_replicas_names_that_replica_only()
+    {
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-5), 2)]));
+        reports.Set(Report("reeve-1"));
+        reports.Set(Report("reeve-2"));
+
+        await Pass();
+
+        var garage = PoolAlert("garage")!;
+        garage.Payload.Message.Should().Be("The pool 'garage' is not available on reeve-0: it was last available until 2026-10-09 07:55:00Z. Plugin instances waiting for it: 2.");
+        garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"],"poolId":"garage"}""");
+    }
+
+    [Fact]
+    public async Task A_pool_away_on_two_replicas_names_both_and_the_latest_time_either_had_it()
+    {
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-5), 2)]));
+        reports.Set(Report("reeve-1", pools: [new PoolNotConnectedStatus("garage", null, 4)]));
+
+        await Pass();
+
+        var garage = PoolAlert("garage")!;
+        garage.Payload.Message.Should().Be("The pool 'garage' is not available on reeve-0, reeve-1: it was last available until 2026-10-09 07:55:00Z. Plugin instances waiting for it: 4.");
+        garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0","reeve-1"],"poolId":"garage"}""");
+    }
+
+    [Fact]
+    public async Task A_pool_away_on_two_replicas_that_both_had_it_says_the_later_of_the_two_times()
+    {
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-5), 2)]));
+        reports.Set(Report("reeve-1", pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-2), 1)]));
+
+        await Pass();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("The pool 'garage' is not available on reeve-0, reeve-1: it was last available until 2026-10-09 07:58:00Z. Plugin instances waiting for it: 2.");
+    }
+
+    [Fact]
+    public async Task A_pool_that_no_replica_ever_had_says_it_has_not_been_available_since_the_backend_started()
+    {
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", null, 1)]));
+        reports.Set(Report("reeve-1", pools: [new PoolNotConnectedStatus("garage", null, 1)]));
+
+        await Pass();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("The pool 'garage' is not available on reeve-0, reeve-1: it has not been available since the backend started. Plugin instances waiting for it: 1.");
     }
 
     [Fact]

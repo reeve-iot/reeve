@@ -322,9 +322,7 @@ internal sealed class PooledTypeVerification(
     }
 
     private PooledPluginCallException Failure(PooledTypeRefusal refusal, bool kept) =>
-        PooledCallFailures.Verification(
-            refusal.Code,
-            kept && calls.Launches.Connects(refusal.PoolId) ? $"{refusal.Problem} {KeptUntil}" : refusal.Problem);
+        PooledCallFailures.Verification(refusal.Code, kept ? $"{refusal.Problem} {KeptUntil}" : refusal.Problem);
 
     private static string KeyPrefix(string pluginTypeId) => pluginTypeId.ToLowerInvariant() + "\n";
 

@@ -89,6 +89,7 @@ public sealed class PooledCallFailuresTests
 
         failure.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         failure.Message.Should().Contain("while the pool 'default' is not running").And.NotContain("not connected");
+        failure.AwayPoolId.Should().Be(PoolIds.Default);
     }
 
     [Fact]
@@ -120,6 +121,8 @@ public sealed class PooledCallFailuresTests
     {
         TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(TypeId, PoolIds.Default, "the pool process ended").Message
             .Should().Contain("while the pool 'default' is not running: the pool process ended.");
+        TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(TypeId, PoolIds.Default, "the pool process ended").AwayPoolId
+            .Should().Be(PoolIds.Default);
         var outside = TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(TypeId, Garage, "its session ended");
         outside.Code.Should().Be(PluginCallCodes.PoolNotRunning);
         outside.Message.Should().Contain("while the pool 'garage' is not connected: its session ended.");
@@ -143,6 +146,8 @@ public sealed class PooledCallFailuresTests
 
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);
         failure.Message.Should().Contain("the pool 'garage' ended while the type was described or, before that, while its build was listed");
+        failure.UnsettledPoolId.Should().Be(Garage);
+        failure.Absence.Should().Be(PoolFailures.NotConnectedWords);
     }
 
     [Fact]
@@ -152,6 +157,8 @@ public sealed class PooledCallFailuresTests
 
         failure.Code.Should().Be(PoolCallCodes.SessionEnded);
         failure.Message.Should().Contain("the pool process 'default' ended while the type was described or, before that, while its build was listed");
+        failure.UnsettledPoolId.Should().Be(PoolIds.Default);
+        failure.Absence.Should().Be(PoolFailures.NotRunningWords);
     }
 
     [Fact]

@@ -102,7 +102,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task Reload_after_the_pool_was_lost_marks_requires_restart()
+    public async Task Reload_whose_failure_carries_no_pool_marks_requires_restart()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager
@@ -715,7 +715,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
     }
 
     [Fact]
-    public async Task An_update_that_met_no_pool_still_asks_for_a_restart()
+    public async Task An_update_whose_failure_carries_no_pool_still_asks_for_a_restart()
     {
         var instanceId = Guid.NewGuid();
         var manager = new RecordingInstanceManager { RunningIds = { instanceId }, ReloadResult = PoolLost };
@@ -766,8 +766,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var line = logger.Lines.Should().ContainSingle().Subject;
         line.Should().StartWith(
-            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second', "
-            + "which connects from outside (");
+            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second' (");
         line.Should().Contain("is not connected");
         line.Should().EndWith("); its health shows the fault, and the replica retries the start.");
         line.Should().NotContain("own code");
@@ -792,8 +791,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var line = logger.Lines.Should().ContainSingle().Subject;
         line.Should().StartWith(
-            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second', "
-            + "which connects from outside (");
+            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second' (");
         line.Should().Contain("did not describe the type");
         line.Should().EndWith("); its health shows the fault, and the replica retries the start.");
         line.Should().NotContain("own code");

@@ -457,8 +457,10 @@ where they are not (the list ends with it):
 4. **The pool of a pooled instance**, on a host that reads its own live report: a host with `Coordination:Clustered`
    unset, and a clustered one whose roster read fails. When the instance's plugin type is pooled and the pool the type
    is assigned to has no published replica on this replica, and the picked report is Faulted, Unhealthy or Unknown,
-   the verdict is Faulted with the text "The pool '<id>' that runs this plugin is not running.", the cause `Pool`
-   and no replica id. For a pool that connects from outside ([plugin pools](../operations/plugin-pools.md)) the text
+   unless the instance has a standing fault that does not carry that pool ([a pool that is not connected raises one
+   alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the verdict is Faulted with the
+   text "The pool '<id>' that runs this plugin is not running.", the cause `Pool` and no replica id. For a pool that
+   connects from outside ([plugin pools](../operations/plugin-pools.md)) the text
    reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>."
    or " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
    reports: the workload reasons and the plugin's own text are left out of the message. The session-lost fact still

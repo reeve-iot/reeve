@@ -888,7 +888,7 @@ public sealed partial class TriggerSyncRunner(
 
     private void LogStartFailure(TriggerSyncRow trigger, Exception exception)
     {
-        if (exception is not PooledPluginCallException { UnsettledPoolId: { } poolId })
+        if (exception is not PooledPluginCallException { UnsettledPoolId: { } poolId, Absence: { } absence })
         {
             _triggersWaitingForPool.TryRemove(trigger.Id, out _);
             logger.LogError(exception, "Failed to start trigger {TriggerId}.", trigger.Id);
@@ -896,9 +896,9 @@ public sealed partial class TriggerSyncRunner(
         }
 
         if (_triggersWaitingForPool.TryAdd(trigger.Id, 0))
-            LogTriggerWaitsForPool(logger, trigger.Id, trigger.TriggerTypeId, poolId);
+            LogTriggerWaitsForPool(logger, trigger.Id, trigger.TriggerTypeId, poolId, absence);
         else
-            LogTriggerStillWaitsForPool(logger, trigger.Id, poolId);
+            LogTriggerStillWaitsForPool(logger, trigger.Id, poolId, absence);
     }
 
     internal async Task ReconcileArmAlertsAsync(CancellationToken cancellationToken)
@@ -943,11 +943,11 @@ public sealed partial class TriggerSyncRunner(
     [LoggerMessage(Level = LogLevel.Information, Message = "Automation {AutomationId} did not run: its workflow's owner may not view device {DeviceId}, so trigger {TriggerId} on it does not fire. Logged once until the owner can view the device again.")]
     private static partial void LogHiddenDeviceBlocksFire(ILogger logger, Guid automationId, Guid deviceId, Guid triggerId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) waits for the pool {PoolId}, which is not connected. It is armed when the pool connects.")]
-    private static partial void LogTriggerWaitsForPool(ILogger logger, Guid triggerId, string triggerTypeId, string poolId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) waits for the pool {PoolId}, which is {Absence}. It is armed when the pool is back.")]
+    private static partial void LogTriggerWaitsForPool(ILogger logger, Guid triggerId, string triggerTypeId, string poolId, string absence);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Trigger {TriggerId} still waits for the pool {PoolId}, which is not connected.")]
-    private static partial void LogTriggerStillWaitsForPool(ILogger logger, Guid triggerId, string poolId);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Trigger {TriggerId} still waits for the pool {PoolId}, which is {Absence}.")]
+    private static partial void LogTriggerStillWaitsForPool(ILogger logger, Guid triggerId, string poolId, string absence);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Stopped trigger {TriggerId}.")]
     private static partial void LogTriggerStopped(ILogger logger, Guid triggerId);

@@ -176,9 +176,10 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     ["pool"] = group.Key,
+                    ["replicas"] = string.Join(", ", replicas),
                     ["since"] = endedAt is { } ended
-                        ? $"its last session ended at {ended:u}"
-                        : "it has not connected since the backend started",
+                        ? $"it was last available until {ended:u}"
+                        : "it has not been available since the backend started",
                     ["waiting"] = group.Max(item => item.Pool.WaitingInstances).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 }),
                 new PoolAlertMetadata(replicas, group.Key), ApplicationJsonContext.Default.PoolAlertMetadata);

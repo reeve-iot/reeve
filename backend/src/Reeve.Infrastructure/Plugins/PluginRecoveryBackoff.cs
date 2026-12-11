@@ -8,7 +8,7 @@ internal sealed class PluginRecoveryBackoff
 
     private readonly ConcurrentDictionary<Guid, FailedStart> failures = new();
     private readonly ConcurrentDictionary<Guid, string> reportedRefusals = new();
-    private readonly ConcurrentDictionary<Guid, bool> noPoolReported = new();
+    private readonly ConcurrentDictionary<Guid, byte> noPoolReported = new();
 
     private sealed record FailedStart(int Attempts, DateTimeOffset RetryAtUtc, long? BuiltOnRevision);
 
@@ -45,14 +45,9 @@ internal sealed class PluginRecoveryBackoff
     public void ResetAll()
     {
         failures.Clear();
-        foreach (var (instanceId, awayPool) in noPoolReported)
-        {
-            if (!awayPool)
-                noPoolReported.TryRemove(instanceId, out _);
-        }
     }
 
-    public bool ReportNoPool(Guid instanceId, bool awayPool) => noPoolReported.TryAdd(instanceId, awayPool);
+    public bool ReportNoPool(Guid instanceId) => noPoolReported.TryAdd(instanceId, 0);
 
     public bool IsNoPoolReported(Guid instanceId) => noPoolReported.ContainsKey(instanceId);
 

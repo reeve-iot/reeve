@@ -6,6 +6,9 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 
 public sealed class PoolFailures(PoolLaunches launches)
 {
+    public const string NotRunningWords = "not running";
+    public const string NotConnectedWords = "not connected";
+
     public Exception Map(PoolCallException exception, string poolId) => exception.Code switch
     {
         PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
@@ -21,7 +24,8 @@ public sealed class PoolFailures(PoolLaunches launches)
         PooledPluginCallException.OfVerification(
             PluginCallCodes.PoolNotRunning,
             $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is {Absent(poolId)}: {reason}.",
-            launches.Connects(poolId) ? poolId : null);
+            poolId,
+            absence: Absent(poolId));
 
     public string PoolNotRunningHealth(string poolId, PoolPresence presence)
     {
@@ -45,20 +49,19 @@ public sealed class PoolFailures(PoolLaunches launches)
         PooledCallFailures.Verification(
             PoolCallCodes.DeadlineExceeded,
             $"The plugin type '{pluginTypeId}' could not be verified: the pool '{poolId}' did not describe it within {budget.TotalSeconds:0} s.",
-            UnsettledOf(poolId));
+            poolId);
 
     public PooledPluginCallException PoolEndedDuringVerification(string pluginTypeId, string poolId) =>
         PooledCallFailures.Verification(
             PoolCallCodes.SessionEnded,
             $"The plugin type '{pluginTypeId}' could not be verified: the {PoolNoun(poolId)} '{poolId}' ended while the type was described or, before that, while its build was listed.",
-            UnsettledOf(poolId));
+            poolId,
+            Absent(poolId));
 
     public PooledPluginCallException PoolNotRunning(string poolId) =>
-        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId)) { UnsettledPoolId = UnsettledOf(poolId) };
-
-    private string? UnsettledOf(string poolId) => launches.Connects(poolId) ? poolId : null;
+        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId)) { UnsettledPoolId = poolId, Absence = Absent(poolId) };
 
     private string PoolNoun(string poolId) => launches.Connects(poolId) ? "pool" : "pool process";
 
-    private string Absent(string poolId) => launches.Connects(poolId) ? "not connected" : "not running";
+    public string Absent(string poolId) => launches.Connects(poolId) ? NotConnectedWords : NotRunningWords;
 }

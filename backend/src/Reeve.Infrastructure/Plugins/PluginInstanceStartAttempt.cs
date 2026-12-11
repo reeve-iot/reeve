@@ -556,7 +556,7 @@ internal sealed class PluginInstanceStartAttempt(
         var failure = refusal.Failure;
         var callFailure = ex as Pools.Pooled.PooledPluginCallException;
         var awayPoolId = callFailure?.AwayPoolId;
-        var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || owner.RecoveryBackoff.ReportNoPool(instanceId, awayPoolId is not null);
+        var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || owner.RecoveryBackoff.ReportNoPool(instanceId);
         var startFailureLevel = StartFailureLevel(firstOfStretch, awayPoolId);
         LogStartFailure(startFailureLevel, ex, failure, awayPoolId);
 
@@ -588,7 +588,7 @@ internal sealed class PluginInstanceStartAttempt(
     private void LogStartFailure(LogLevel startFailureLevel, Exception ex, string failure, string? awayPoolId)
     {
         if (startFailureLevel == LogLevel.Information)
-            PluginInstanceManager.LogStartWaitsForPool(Logger, instanceId, pluginTypeId, awayPoolId!);
+            PluginInstanceManager.LogStartWaitsForPool(Logger, instanceId, pluginTypeId, awayPoolId!, (ex as Pools.Pooled.PooledPluginCallException)?.Absence!);
         else if (Logger.IsEnabled(startFailureLevel))
         {
             if (compatibilityWarning is null)

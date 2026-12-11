@@ -1140,8 +1140,8 @@ public sealed partial class PluginInstanceManager(
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} ended without starting.")]
     internal static partial void LogRecoveryStartEndedWithoutStart(ILogger logger, Guid instanceId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId}, which is not connected.")]
-    internal static partial void LogStartWaitsForPool(ILogger logger, Guid instanceId, string pluginTypeId, string poolId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId}, which is {Absence}.")]
+    internal static partial void LogStartWaitsForPool(ILogger logger, Guid instanceId, string pluginTypeId, string poolId, string absence);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.")]
     internal static partial void LogRecoveryStartMetNoPool(ILogger logger, Exception exception, Guid instanceId);

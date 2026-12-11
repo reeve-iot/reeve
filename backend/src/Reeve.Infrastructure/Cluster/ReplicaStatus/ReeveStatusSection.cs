@@ -21,8 +21,7 @@ public sealed class ReeveStatusSection(
     HeldUnitKinds heldKinds,
     IManagedConfigurationErrors configurationErrors,
     IAppliedSnapshotDeclarations snapshotDeclarations,
-    PoolAbsenceRule poolAbsence,
-    PoolLaunches poolLaunches) : IStatusSectionSource
+    PoolAbsenceRule poolAbsence) : IStatusSectionSource
 {
     public const string SectionName = "reeve";
 
@@ -80,9 +79,9 @@ public sealed class ReeveStatusSection(
         var awayPools = new Dictionary<string, (PoolPresence Presence, int Waiting)>(StringComparer.Ordinal);
         foreach (var fault in standing)
         {
-            if (fault.AwayPoolId is null)
+            if (!poolAbsence.Carries(fault.PluginTypeId, fault))
                 faults.Add(new FaultedPluginStatus(fault.InstanceId, fault.PluginTypeId, fault.Message));
-            else if (poolAbsence.Of(fault.PluginTypeId, fault) is { } absence && poolLaunches.Connects(absence.PoolId))
+            else if (poolAbsence.Of(fault.PluginTypeId, fault) is { } absence)
                 awayPools[absence.PoolId] = (absence.Presence, awayPools.GetValueOrDefault(absence.PoolId).Waiting + 1);
         }
 
