@@ -14,6 +14,8 @@ import { resetLeafletMockState } from './leafletMockState'
 import { installCameraSocketMock, resetCameraSocketMock } from './cameraSocketMock'
 import { installCameraWebRtcMock, resetCameraWebRtcMock } from './cameraWebRtcMock'
 
+Object.assign(window, { L_DISABLE_3D: true })
+
 configure({ asyncUtilTimeout: 5000 })
 
 queryClient.setDefaultOptions({
