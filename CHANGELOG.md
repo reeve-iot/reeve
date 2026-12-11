@@ -14,11 +14,11 @@ Upgrading:
   and now holds for every pool: a pool that connects ran at a fixed 5 seconds before, whatever the old key said, and
   the grace after a lost session (30 seconds with the default heartbeat) follows the setting. The old key is ignored,
   so a value set under it has no effect; see [plugin pools](docs/operations/configuration.md#plugin-pools).
-- The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below the pool grace,
+- The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below
   [the pool grace](docs/architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace); with the default
-  heartbeat and safety margin that is a time to live of 33 seconds or more.
-  Raise `Plugins:Pools:HeartbeatSeconds` or lower `ClusterMutex:TimeToLive`. The refusal holds for every host, also one
-  whose only pool is the launched default pool.
+  heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
+  lower `ClusterMutex:TimeToLive`. The refusal holds for every host, also one whose only pool is the launched default
+  pool.
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
   that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the
