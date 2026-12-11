@@ -152,14 +152,14 @@ The SonarQube Cloud analysis runs on a pull request and a push to `main` that ch
 analyses, the .NET build files, `.github/` and the root configuration files), and on a run started by hand; a change
 to the docs alone skips it, and so does the nightly run. It reuses the work the pipeline already does: the build job
 starts the analysis before it builds the solution and the contracts code generator, then uploads the `.sonarqube`
-folder; the .NET unit test jobs (amd64), the frontend job and the matter-bridge job (amd64) collect coverage and upload
+folder, which also holds the scanner's home; the .NET unit test jobs (amd64), the frontend job and the matter-bridge job (amd64) collect coverage and upload
 their OpenCover and LCOV reports; the `sonar` job downloads all of them into the same workspace paths and runs the
 scanner's `end` step. A run that analyses forces the build job, and on a push to `main` also every job that reports
 coverage, so the analysis of `main` always carries the coverage of every language. The `sonar` job runs only when
 every job it waits for passed or was skipped, so a failed test never uploads partial coverage. Without the
 `SONAR_TOKEN` secret, as on a fork's pull request, nothing begins, no coverage is collected and the job is skipped. It
-never waits for the quality gate. The scanner turns warnings-as-errors off for the build it wraps; the test jobs build
-the same projects with them on. A .NET test project reports coverage only when it references `coverlet.collector`.
+never waits for the quality gate. The scanner turns warnings-as-errors off for the build it wraps; the libraries that
+make analyzer warnings errors are built again, with them on, by the unit test jobs. A .NET test project reports coverage only when it references `coverlet.collector`.
 The Vitest LCOV reports write their paths relative to the repository root, which is where SonarQube Cloud resolves
 them.
 

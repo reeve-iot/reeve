@@ -36,8 +36,9 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
-      # The SonarQube Cloud analysis wraps this build; the sonar job finishes it. The JRE comes from the sonar
-      # job's setup-java, because a JRE provisioned here would not exist on that job's runner.
+      # The SonarQube Cloud analysis wraps this build; the sonar job finishes it on another runner. The scanner
+      # records absolute paths to what it downloads, so its home lives in .sonarqube and travels with the
+      # artifact; the JRE comes from the sonar job's setup-java instead.
       - name: Begin the SonarQube Cloud analysis
         if: needs.changes.outputs.sonar == 'true'
         env:
@@ -49,10 +50,12 @@ jobs:
             /o:"reeve-iot" \
             /d:sonar.host.url="https://sonarcloud.io" \
             /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.userHome="$GITHUB_WORKSPACE/.sonarqube/home" \
             /d:sonar.scanner.skipJreProvisioning=true \
             /s:"$GITHUB_WORKSPACE/.github/sonarqube/SonarQube.Analysis.xml"
       - run: dotnet build Reeve.slnx
-      - run: dotnet build backend/contracts-codegen.Tests/ContractsCodegen.Tests.csproj
+      - if: needs.changes.outputs.sonar == 'true'
+        run: dotnet build backend/contracts-codegen.Tests/ContractsCodegen.Tests.csproj
       - name: Roll harness self-tests
         run: |
           python3 tools/roll-pair.py --self-test
