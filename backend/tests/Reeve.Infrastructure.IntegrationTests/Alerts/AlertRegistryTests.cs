@@ -518,10 +518,10 @@ public sealed class AlertRegistryTests
         await Registry(db).RaiseAsync(request);
         await Registry(db).ClearAsync(hash, T0.AddMinutes(1));
 
-        await using var holder = await HoldLockAsync(connection, hash);
+        await using var holder = await AdvisoryLockHolder.HoldAsync(connection, hash);
         await using var other = NewContext(connection);
         var running = Task.Run(() => Registry(other).RunMaintenanceAsync(TimeSpan.FromDays(30), T0.AddDays(40)));
-        await WaitForLockWaiterAsync(connection, running);
+        await AdvisoryLockHolder.WaitForWaiterAsync(connection, running);
         await ExecuteAsync(holder, "UPDATE core.alerts SET active = true, last_seen_at_utc = @at WHERE fingerprint = @f", hash, T0.AddDays(39));
         await holder.Transaction.CommitAsync();
         var result = await running.WaitAsync(TimeSpan.FromSeconds(30));
@@ -540,10 +540,10 @@ public sealed class AlertRegistryTests
         await Registry(db).RaiseAsync(request);
         await Registry(db).SnoozeAsync(hash, TimeSpan.FromHours(1), null, null, T0);
 
-        await using var holder = await HoldLockAsync(connection, hash);
+        await using var holder = await AdvisoryLockHolder.HoldAsync(connection, hash);
         await using var other = NewContext(connection);
         var running = Task.Run(() => Registry(other).RunMaintenanceAsync(TimeSpan.FromDays(30), T0.AddHours(2)));
-        await WaitForLockWaiterAsync(connection, running);
+        await AdvisoryLockHolder.WaitForWaiterAsync(connection, running);
         await ExecuteAsync(holder, "UPDATE core.alert_suppressions SET until_utc = @at WHERE fingerprint = @f AND mode = 'Snoozed'", hash, T0.AddDays(1));
         await holder.Transaction.CommitAsync();
         var result = await running.WaitAsync(TimeSpan.FromSeconds(30));
@@ -679,7 +679,7 @@ public sealed class AlertRegistryTests
         var hash = request.Fingerprint.Hash;
         await Registry(db).RaiseAsync(request);
 
-        await using var holder = await HoldLockAsync(connection, hash);
+        await using var holder = await AdvisoryLockHolder.HoldAsync(connection, hash);
         await using (var command = new NpgsqlCommand(
             "UPDATE core.alerts SET metadata_json = CAST(@m AS jsonb) WHERE fingerprint = @f", holder.Connection, holder.Transaction))
         {
@@ -690,7 +690,7 @@ public sealed class AlertRegistryTests
 
         await using var other = NewContext(connection);
         var running = Task.Run(() => Registry(other).ClearRollAsync(hash, older, T0.AddSeconds(5)));
-        await WaitForLockWaiterAsync(connection, running);
+        await AdvisoryLockHolder.WaitForWaiterAsync(connection, running);
         await holder.Transaction.CommitAsync();
         var cleared = await running.WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -730,51 +730,12 @@ public sealed class AlertRegistryTests
         return services.BuildServiceProvider();
     }
 
-    private sealed class LockHolder(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
-    {
-        public NpgsqlConnection Connection { get; } = connection;
-        public NpgsqlTransaction Transaction { get; } = transaction;
-
-        public async ValueTask DisposeAsync()
-        {
-            await Transaction.DisposeAsync();
-            await Connection.DisposeAsync();
-        }
-    }
-
-    private static async Task<LockHolder> HoldLockAsync(string connectionString, string fingerprint)
-    {
-        var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        var transaction = await connection.BeginTransactionAsync();
-        await using var command = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@f, 0))", connection, transaction);
-        command.Parameters.AddWithValue("f", fingerprint);
-        await command.ExecuteScalarAsync();
-        return new LockHolder(connection, transaction);
-    }
-
-    private static async Task ExecuteAsync(LockHolder holder, string sql, string fingerprint, DateTimeOffset at)
+    private static async Task ExecuteAsync(AdvisoryLockHolder holder, string sql, string fingerprint, DateTimeOffset at)
     {
         await using var command = new NpgsqlCommand(sql, holder.Connection, holder.Transaction);
         command.Parameters.AddWithValue("f", fingerprint);
         command.Parameters.AddWithValue("at", at);
         (await command.ExecuteNonQueryAsync()).Should().Be(1);
-    }
-
-    private static async Task WaitForLockWaiterAsync(string connectionString, Task running)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync();
-        for (var attempt = 0; attempt < 200 && !running.IsCompleted; attempt++)
-        {
-            await using var command = new NpgsqlCommand(
-                "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database " +
-                "WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database()", connection);
-            if ((long)(await command.ExecuteScalarAsync())! > 0) return;
-            await Task.Delay(50);
-        }
-
-        throw new InvalidOperationException("The maintenance pass never waited on the fingerprint lock.");
     }
 
     private static EfAlertRegistry Registry(ReeveDbContext db) => new(db, Substitute.For<IAlertChangeNotifier>());

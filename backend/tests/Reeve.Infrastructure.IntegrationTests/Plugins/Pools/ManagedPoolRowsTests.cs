@@ -165,11 +165,11 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     public async Task An_apply_that_waited_for_the_lock_reads_the_rows_the_holder_wrote_and_changes_nothing()
     {
         var declaration = Declare(Pool("garage", "Garage", TokenA, "acme-lock"));
-        await using var holder = await HoldApplyLockAsync();
+        await using var holder = await AdvisoryLockHolder.HoldAsync(world.ConnectionString, "managed-pools-apply");
         await WriteDeclaredRowsAsync(holder);
 
         var running = Task.Run(() => ApplyAsync(declaration));
-        await WaitForLockWaiterAsync(running);
+        await AdvisoryLockHolder.WaitForWaiterAsync(world.ConnectionString, running);
         running.IsCompleted.Should().BeFalse("the apply waits while another connection holds the lock");
         await holder.Transaction.CommitAsync();
         var entries = await running.WaitAsync(TimeSpan.FromSeconds(30));
@@ -274,29 +274,7 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
         entries.Should().Contain(("plugin_pool_assignment", "acme-lock"));
     }
 
-    private sealed class LockHolder(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
-    {
-        public NpgsqlConnection Connection { get; } = connection;
-        public NpgsqlTransaction Transaction { get; } = transaction;
-
-        public async ValueTask DisposeAsync()
-        {
-            await Transaction.DisposeAsync();
-            await Connection.DisposeAsync();
-        }
-    }
-
-    private async Task<LockHolder> HoldApplyLockAsync()
-    {
-        var connection = new NpgsqlConnection(world.ConnectionString);
-        await connection.OpenAsync();
-        var transaction = await connection.BeginTransactionAsync();
-        await using var command = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended('managed-pools-apply', 0))", connection, transaction);
-        await command.ExecuteScalarAsync();
-        return new LockHolder(connection, transaction);
-    }
-
-    private static async Task WriteDeclaredRowsAsync(LockHolder holder)
+    private static async Task WriteDeclaredRowsAsync(AdvisoryLockHolder holder)
     {
         await using var pool = new NpgsqlCommand(
             "INSERT INTO integration.plugin_pools (id, name, token_hash, created_at_utc) VALUES ('garage', 'Garage', @hash, @at)",
@@ -309,22 +287,6 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
             holder.Connection, holder.Transaction);
         assignment.Parameters.AddWithValue("at", Moment);
         await assignment.ExecuteNonQueryAsync();
-    }
-
-    private async Task WaitForLockWaiterAsync(Task running)
-    {
-        await using var connection = new NpgsqlConnection(world.ConnectionString);
-        await connection.OpenAsync();
-        for (var attempt = 0; attempt < 200 && !running.IsCompleted; attempt++)
-        {
-            await using var command = new NpgsqlCommand(
-                "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database " +
-                "WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database()", connection);
-            if ((long)(await command.ExecuteScalarAsync())! > 0) return;
-            await Task.Delay(50);
-        }
-
-        throw new InvalidOperationException("The apply never waited on the managed-pools-apply lock.");
     }
 
     private async Task AssertNoTokenInAuditAsync(params string[] tokens)
