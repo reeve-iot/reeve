@@ -270,7 +270,7 @@ public sealed class PluginArtifactRetentionPostgresTests
         var locks = new StubLockProvider(deny: 1, onAcquire: async () =>
         {
             evictedWhenWaitBegan |= reconciler.ReceivedCalls().Any();
-            tombstonedWhenWaitBegan |= await db.PluginUninstallTombstones.AsNoTracking().AnyAsync(t => t.TypeId == PluginTypeId.ToLower());
+            tombstonedWhenWaitBegan |= await db.PluginUninstallTombstones.AsNoTracking().AnyAsync(t => t.TypeId == PluginTypeId);
             recordGoneWhenWaitBegan |= !await db.PluginInstallations.AsNoTracking().AnyAsync(i => i.PluginTypeId == PluginTypeId);
             request.Cancel();
         });
@@ -323,9 +323,9 @@ public sealed class PluginArtifactRetentionPostgresTests
     }
 
     [Fact]
-    public async Task Uninstall_frees_the_releases_of_the_type_whatever_casing_the_caller_typed()
+    public async Task Uninstall_frees_the_releases_of_the_type()
     {
-        await using var db = await TestDbContextFactory.CreateAsync(nameof(Uninstall_frees_the_releases_of_the_type_whatever_casing_the_caller_typed));
+        await using var db = await TestDbContextFactory.CreateAsync(nameof(Uninstall_frees_the_releases_of_the_type));
         var older = new string('1', 64);
         var installed = new string('3', 64);
         var repositoryId = Guid.NewGuid();
@@ -342,7 +342,7 @@ public sealed class PluginArtifactRetentionPostgresTests
         var store = await StoreHolding((older, LongSettled), (installed, LongSettled));
         var service = CreateService(db, store, new StubLockProvider(), now: Now);
 
-        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId.ToUpperInvariant(), CancellationToken.None);
+        await service.UninstallTypeAsync(Guid.NewGuid(), PluginTypeId, CancellationToken.None);
 
         (await store.GetAsync(older, CancellationToken.None)).Should().BeNull("the record's spelling finds the releases");
         (await store.GetAsync(installed, CancellationToken.None)).Should().BeNull("the digest the record named");

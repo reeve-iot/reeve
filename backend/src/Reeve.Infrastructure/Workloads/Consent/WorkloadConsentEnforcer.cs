@@ -302,9 +302,8 @@ public sealed partial class WorkloadConsentEnforcer(
 
     private async Task<List<Guid>> ModuleInstanceIdsAsync(string moduleId, CancellationToken cancellationToken)
     {
-        var key = moduleId.Trim().ToLowerInvariant();
         return await db.PluginInstances.AsNoTracking()
-            .Where(instance => instance.PluginTypeId.Trim().ToLower() == key)
+            .Where(instance => instance.PluginTypeId == moduleId)
             .Select(instance => instance.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }

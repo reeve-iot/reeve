@@ -174,6 +174,15 @@ the broker or the distributed cache.
 A long-lived host component that holds state derived from a plugin (an observation holder, session, checkpointer,
 timer, cache or subscription) keeps the plugin instance id and load number and resolves the live plugin on every call through `IPluginDataFrameRouter`. It never stores the plugin object or any object, delegate or `Type` from the plugin's load context, and a resolve that finds the instance stopped or reloaded ends its work. A stored reference outlives the instance it came from.
 
+### A plugin type id has one form and is compared exactly
+
+A plugin type id is lower case and has no leading or trailing whitespace (`PluginTypeIdForm`). The install refuses
+any other form (`non_canonical_plugin_type_id`), the rows keyed by a type id refuse one when they are built, the
+managed pool list refuses one, and boot refuses a database whose installations, instances, grants or auto-update
+subscriptions hold one, naming the table and the id. Every query compares the stored id exactly: a query site never
+trims, lower-cases or compares case-blind, and a requested id in another form names no plugin type. The `lower()`
+unique indexes on installations and auto-update subscriptions stay as a backstop.
+
 ### A plugin's entry, hash, signature and floor come from one resolver
 
 Everything the host reads off a release manifest goes through `PluginEntryResolver`: the hash, signature and

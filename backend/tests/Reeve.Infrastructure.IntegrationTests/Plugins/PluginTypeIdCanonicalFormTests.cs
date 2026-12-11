@@ -1,0 +1,89 @@
+using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
+using Xunit;
+
+namespace Reeve.Infrastructure.IntegrationTests.Plugins;
+
+[Collection("InfrastructureIntegration")]
+public sealed class PluginTypeIdCanonicalFormTests
+{
+    private const string TypeId = "acme-agent";
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Boot_passes_a_database_whose_plugin_type_ids_are_canonical()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        SeedPlugin(db, Guid.NewGuid());
+        await db.SaveChangesAsync();
+
+        var check = () => PluginTypeIdStartupCheck.RunAsync(db, CancellationToken.None);
+
+        await check.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task Boot_refuses_a_database_holding_a_non_canonical_plugin_type_id_and_names_where_it_is()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (installation, instance) = SeedPlugin(db, Guid.NewGuid());
+        db.Entry(installation).Property(row => row.PluginTypeId).CurrentValue = "Acme-Agent";
+        db.Entry(instance).Property(row => row.PluginTypeId).CurrentValue = " acme-agent";
+        await db.SaveChangesAsync();
+
+        var check = () => PluginTypeIdStartupCheck.RunAsync(db, CancellationToken.None);
+
+        var refusal = (await check.Should().ThrowAsync<InvalidOperationException>()).Which;
+        refusal.Message.Should().Contain("integration.plugin_installations 'Acme-Agent'")
+            .And.Contain("integration.plugin_instances ' acme-agent'")
+            .And.Contain("Uninstall the listed plugin types")
+            .And.NotContain("plugin_grants");
+    }
+
+    [Fact]
+    public async Task The_install_lock_path_finds_the_oldest_instance_by_its_canonical_id_only()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var (_, instance) = SeedPlugin(db, Guid.NewGuid());
+        await db.SaveChangesAsync();
+
+        (await PluginInstallLocks.OldestInstanceAsync(db, TypeId, CancellationToken.None))!.Id.Should().Be(instance.Id);
+        (await PluginInstallLocks.OldestInstanceAsync(db, "Acme-Agent", CancellationToken.None)).Should().BeNull();
+        PluginInstallLocks.UpdateStartLockKey(TypeId).Should().Be("plugin-update-start:acme-agent");
+    }
+
+    [Fact]
+    public async Task Another_source_of_the_type_is_found_and_retired_by_its_canonical_id_only()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var installedFrom = Guid.NewGuid();
+        var otherSource = Guid.NewGuid();
+        SeedPlugin(db, installedFrom);
+        db.PluginInstallations.Add(new PluginInstallation(otherSource, "acme-agent-two", "1.0.0", Guid.NewGuid(), Now));
+        await db.SaveChangesAsync();
+
+        (await PluginInstallationWriter.HoldsOtherSourceAsync(db, otherSource, TypeId, CancellationToken.None)).Should().BeTrue();
+        (await PluginInstallationWriter.HoldsOtherSourceAsync(db, otherSource, "ACME-AGENT", CancellationToken.None)).Should().BeFalse();
+
+        await PluginInstallationWriter.RetireOtherSourcesAsync(db, otherSource, TypeId, CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        db.ChangeTracker.Clear();
+        (await db.PluginInstallations.AsNoTracking().Select(row => row.PluginTypeId).ToListAsync())
+            .Should().Equal("acme-agent-two");
+        (await db.PluginGrants.AsNoTracking().CountAsync()).Should().Be(0);
+    }
+
+    private static (PluginInstallation Installation, PluginInstance Instance) SeedPlugin(ReeveDbContext db, Guid repositoryId)
+    {
+        var installation = new PluginInstallation(repositoryId, TypeId, "1.0.0", Guid.NewGuid(), Now);
+        var instance = new PluginInstance(Guid.NewGuid(), TypeId, "Kitchen agent", true, Now);
+        db.PluginInstallations.Add(installation);
+        db.PluginInstances.Add(instance);
+        db.PluginGrants.Add(new PluginGrant(repositoryId, TypeId, ["devices.read"], [], [], Now));
+        return (installation, instance);
+    }
+}

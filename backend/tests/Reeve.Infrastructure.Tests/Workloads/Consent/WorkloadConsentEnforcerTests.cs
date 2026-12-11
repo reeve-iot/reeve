@@ -777,17 +777,6 @@ public sealed class WorkloadConsentEnforcerTests : IDisposable
     }
 
     [Fact]
-    public async Task Module_ids_match_the_plugin_instances_without_regard_to_case()
-    {
-        var instanceId = SeedInstance(moduleId: "ACME.Zwave ");
-        SeedRows(instanceId, Deployed(Privileged: false));
-
-        await Enforcer().EnforceModuleAsync(ModuleId, default);
-
-        lifecycle.Calls.Should().Equal($"suspend {instanceId}");
-    }
-
-    [Fact]
     public async Task Enforcing_everything_visits_modules_in_ordinal_order()
     {
         var later = SeedInstance(moduleId: "acme.b");
@@ -804,7 +793,7 @@ public sealed class WorkloadConsentEnforcerTests : IDisposable
     public async Task A_module_whose_enforcement_throws_is_held_and_the_other_modules_are_still_enforced()
     {
         var first = SeedInstance(moduleId: "acme.first");
-        var sibling = SeedInstance(moduleId: "ACME.first");
+        var sibling = SeedInstance(moduleId: "acme.first");
         var second = SeedInstance(moduleId: "acme.second");
         var failing = SeedRows(first, Deployed(Privileged: false, moduleId: "acme.first"));
         inputs.GetInputsAsync(failing, Arg.Any<CancellationToken>())

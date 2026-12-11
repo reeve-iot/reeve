@@ -117,9 +117,8 @@ public sealed class WorkloadUpdateReviewService(
     public async Task<WorkloadUpdateReview> ReviewTypeAsync(string pluginTypeId, Guid? preferredInstanceId,
         string candidateVersion, DeploymentManifest? candidate = null, CancellationToken cancellationToken = default)
     {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         var allInstances = await db.PluginInstances.AsNoTracking()
-            .Where(i => i.PluginTypeId.Trim().ToLower() == key && i.DeletingSinceUtc == null)
+            .Where(i => i.PluginTypeId == pluginTypeId && i.DeletingSinceUtc == null)
             .OrderBy(i => i.CreatedAtUtc).ThenBy(i => i.Id).Select(i => i.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
         return await ReviewMembersAsync(allInstances, preferredInstanceId, candidateVersion, candidate, cancellationToken)
             .ConfigureAwait(false);

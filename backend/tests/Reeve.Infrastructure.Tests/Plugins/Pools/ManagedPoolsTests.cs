@@ -31,13 +31,13 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
-    public void A_valid_declaration_passes_and_builds_the_config_with_folded_type_ids()
+    public void A_valid_declaration_passes_and_builds_the_config_with_its_type_ids()
     {
         var options = new ManagedPoolsOptions
         {
             Pools =
             [
-                Pool("garage", "Garage", TokenOf('a'), " Acme-Camera ", "ACME-Lock"),
+                Pool("garage", "Garage", TokenOf('a'), "acme-camera", "acme-lock"),
                 Pool("attic", null, TokenOf('b')),
             ],
         };
@@ -221,13 +221,15 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
-    public void A_type_under_two_pools_after_folding_is_refused_at_its_second_place()
+    public void A_type_id_that_is_not_canonical_is_refused_where_it_is_declared()
     {
         var problems = Validate(
             Pool("garage", token: TokenOf('a'), types: "Acme-Lock"),
             Pool("attic", token: TokenOf('b'), types: [" acme-lock "]));
 
-        problems.Should().ContainSingle().Which.Should().StartWith("Pools:1:Types:0").And.Contain("Pools:0:Types:0");
+        problems.Should().HaveCount(2);
+        problems[0].Should().StartWith("Pools:0:Types:0 'Acme-Lock'").And.Contain("lower case");
+        problems[1].Should().StartWith("Pools:1:Types:0 ' acme-lock '").And.Contain("whitespace");
     }
 
     [Fact]

@@ -20,20 +20,16 @@ internal sealed class PluginInstallLocks(
     private const string UnresolvedIdentityKeyPart = "*unresolved*";
 
     internal static string InstallLockKey(Guid repositoryId, string? pluginTypeId)
-        => $"plugin-install:{repositoryId:N}:{(string.IsNullOrWhiteSpace(pluginTypeId) ? UnresolvedIdentityKeyPart : pluginTypeId.Trim().ToLowerInvariant())}";
+        => $"plugin-install:{repositoryId:N}:{(string.IsNullOrWhiteSpace(pluginTypeId) ? UnresolvedIdentityKeyPart : pluginTypeId)}";
 
     internal static string UpdateStartLockKey(string pluginTypeId)
-        => $"plugin-update-start:{pluginTypeId.Trim().ToLowerInvariant()}";
-
-    internal static string NormalizePluginTypeId(string pluginTypeId)
-        => pluginTypeId.Trim().ToLowerInvariant();
+        => $"plugin-update-start:{pluginTypeId}";
 
     internal static Task<PluginInstance?> OldestInstanceAsync(
         ReeveDbContext db, string pluginTypeId, CancellationToken cancellationToken)
     {
-        var key = NormalizePluginTypeId(pluginTypeId);
         return db.PluginInstances.AsNoTracking()
-            .Where(i => i.PluginTypeId.Trim().ToLower() == key && i.DeletingSinceUtc == null)
+            .Where(i => i.PluginTypeId == pluginTypeId && i.DeletingSinceUtc == null)
             .OrderBy(i => i.CreatedAtUtc).ThenBy(i => i.Id)
             .FirstOrDefaultAsync(cancellationToken);
     }

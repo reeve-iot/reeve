@@ -15,10 +15,9 @@ internal sealed class EfEnabledPluginInstanceIds(IServiceScopeFactory scopes) : 
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var pluginTypeIdKey = pluginTypeId.Trim().ToLowerInvariant();
         var enabled = await db.PluginInstances
             .AsNoTracking()
-            .Where(p => p.PluginTypeId.Trim().ToLower() == pluginTypeIdKey && p.IsEnabled)
+            .Where(p => p.PluginTypeId == pluginTypeId && p.IsEnabled)
             .Select(p => p.Id)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

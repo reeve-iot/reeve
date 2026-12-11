@@ -52,8 +52,9 @@ public sealed class PluginInstallationSchemaTests
             repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
         await db.SaveChangesAsync();
 
-        db.PluginInstallations.Add(new PluginInstallation(
-            repositoryId, "My-Plugin", "2.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
+        var otherCase = new PluginInstallation(repositoryId, "my-plugin", "2.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        db.PluginInstallations.Add(otherCase);
+        db.Entry(otherCase).Property(row => row.PluginTypeId).CurrentValue = "My-Plugin";
 
         var act = async () => await db.SaveChangesAsync();
 

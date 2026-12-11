@@ -158,9 +158,6 @@ public sealed class WorkloadAutoUpdateParkStore(ReeveDbContext db, ISystemClock 
         }
     }
 
-    private IQueryable<PluginAutoUpdateSubscription> Subscriptions(string pluginTypeId)
-    {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
-        return db.PluginAutoUpdateSubscriptions.Where(row => row.PluginTypeId.Trim().ToLower() == key);
-    }
+    private IQueryable<PluginAutoUpdateSubscription> Subscriptions(string pluginTypeId) =>
+        db.PluginAutoUpdateSubscriptions.Where(row => row.PluginTypeId == pluginTypeId);
 }

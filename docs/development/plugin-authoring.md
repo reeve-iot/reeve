@@ -37,7 +37,7 @@ Reference only the published packages: the plugin abstractions, the contracts, t
 
 | Field | Required | Notes |
 |---|---|---|
-| `pluginTypeId` | yes | Stable identity. It must equal the plugin type id the assembly exports: an assembly that exports no plugin of that id is refused `type_not_found` at the first use of the type. Install rejects leading or trailing whitespace (`padded_plugin_type_id`), an id containing `:` and the ids `.` and `..` (`reserved_storage_namespace`, because the id is the plugin's object-storage namespace). The id `system` and the `api/plugins` route segments (`types`, `instances`, `repositories`, `marketplace`, `config-flow`, `oauth`, `diagnostics`) are reserved (`reserved_plugin_type_id`). `reeve-plugindev validate` refuses all of these too. |
+| `pluginTypeId` | yes | Stable identity. It must equal the plugin type id the assembly exports: an assembly that exports no plugin of that id is refused `type_not_found` at the first use of the type. It is lower case: install rejects an upper-case letter (`non_canonical_plugin_type_id`) and leading or trailing whitespace (`padded_plugin_type_id`), an id containing `:` and the ids `.` and `..` (`reserved_storage_namespace`, because the id is the plugin's object-storage namespace). The id `system` and the `api/plugins` route segments (`types`, `instances`, `repositories`, `marketplace`, `config-flow`, `oauth`, `diagnostics`) are reserved (`reserved_plugin_type_id`). `reeve-plugindev validate` refuses all of these too. |
 | `version` | yes | Strict three-part semantic version. |
 | `displayName` | yes | Shown to operators. |
 | `loader` | no | `native` (default) or `wasm`. The `wasm` lane is [experimental](../architecture/plugins.md#the-wasm-lane-is-experimental). |

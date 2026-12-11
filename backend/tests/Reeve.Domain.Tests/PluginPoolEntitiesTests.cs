@@ -86,9 +86,9 @@ public sealed class PluginPoolEntitiesTests
     }
 
     [Fact]
-    public void An_assignment_folds_the_type_id_and_keeps_its_pool()
+    public void An_assignment_keeps_its_type_id_and_its_pool()
     {
-        var assignment = new PluginPoolAssignment("  Acme.Driver ", "edge", T0);
+        var assignment = new PluginPoolAssignment("acme.driver", "edge", T0);
 
         assignment.PluginTypeId.Should().Be("acme.driver");
         assignment.PoolId.Should().Be("edge");

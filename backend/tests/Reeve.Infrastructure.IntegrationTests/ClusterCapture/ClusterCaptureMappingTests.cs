@@ -51,19 +51,19 @@ public sealed class ClusterCaptureMappingTests(ClusterCaptureWorld world) : ICla
             w => new SceneAccessTimeWindow(Guid.NewGuid(), w.UserId, w.SceneId, DayOfWeek.Monday, new TimeOnly(8, 0), new TimeOnly(17, 0)),
             "access", w => w.UserId.ToString()),
         ["PluginInstallation"] = Adds(
-            w => new PluginInstallation(Guid.NewGuid(), "Added-Installation-Type", "1.0.0", w.UserId, Later),
+            w => new PluginInstallation(Guid.NewGuid(), "added-installation-type", "1.0.0", w.UserId, Later),
             "plugin_type", _ => "added-installation-type"),
         ["PluginUninstallTombstone"] = Adds(
             _ => new PluginUninstallTombstone("added-tombstone-type"), "plugin_type", _ => "added-tombstone-type"),
         ["PluginInstance"] = Adds(
             _ => new PluginInstance(AddedInstanceId, "added-plugin", "Added", true, Later), "plugin_instance", _ => AddedInstanceId.ToString()),
         ["PluginGrant"] = Adds(
-            _ => new PluginGrant(Guid.NewGuid(), "Added-Grant-Type", ["a"], [], [], Later), "plugin_grant", _ => "added-grant-type"),
+            _ => new PluginGrant(Guid.NewGuid(), "added-grant-type", ["a"], [], [], Later), "plugin_grant", _ => "added-grant-type"),
         ["PluginPoolAssignment"] = new(
             (_, db) =>
             {
                 db.Add(new PluginPool("added-pool", "Added pool", "hash", Later));
-                db.Add(new PluginPoolAssignment("Added-Assigned-Type", "added-pool", Later));
+                db.Add(new PluginPoolAssignment("added-assigned-type", "added-pool", Later));
                 return Task.CompletedTask;
             },
             "plugin_pool_assignment", _ => "added-assigned-type"),

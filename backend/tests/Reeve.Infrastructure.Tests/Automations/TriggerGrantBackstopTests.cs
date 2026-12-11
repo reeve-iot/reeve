@@ -31,7 +31,7 @@ namespace Reeve.Infrastructure.Tests.Automations;
 
 public sealed class TriggerGrantBackstopTests : IAsyncLifetime
 {
-    private const string TypeId = "GrantScoped";
+    private const string TypeId = "grant-scoped";
     private const string OtherTypeId = "other.type";
 
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-09-27T10:00:00Z");

@@ -74,14 +74,6 @@ public sealed class PluginInstallationVerifiedBadgeTests
     }
 
     [Fact]
-    public void The_type_match_folds_case_the_way_every_other_plugin_type_match_does()
-    {
-        var rows = new[] { Verified("Acme.Thermostat", TrustedKey, DateTimeOffset.UnixEpoch) };
-
-        PluginManagementService.IsVerified(rows, TypeId, Trusted(TrustedKey)).Should().BeTrue();
-    }
-
-    [Fact]
     public void A_stale_verified_row_does_not_outvote_a_newer_unsigned_one()
     {
         var stale = Verified(TypeId, TrustedKey, DateTimeOffset.UnixEpoch);

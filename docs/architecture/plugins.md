@@ -77,7 +77,7 @@ such a copy current.
 
 Auto-update subscriptions and permission grants describe the artifact, not a configured instance, so both are
 addressed by plugin type and are reachable while a type has no instance. A subscription is unique on the
-plugin type case-blind, with the repository it follows as an ordinary column: two instances of one type
+plugin type, with the repository it follows as an ordinary column: two instances of one type
 cannot run different versions, so one type cannot follow two sources. Only an uninstall retires a
 subscription. A re-subscribe re-points a surviving subscription at the repository the installation record
 names and leaves the version baseline alone.
@@ -1879,7 +1879,7 @@ and ending with a letter or digit; `default` is reserved), its name, the hash of
 entity `PluginPool` is where the backend's rule on the shape of an id lives; the pool process checks its own `--pool`
 argument at its own edge.
 
-The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id, folded to lower case,
+The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id
 and the id of a pool that has a row, which a foreign key keeps (a pool with an assignment cannot be deleted). A type
 with no row runs in the default pool, and a row never names the default pool, so that "no row" is the one representation
 of it. `IPoolAssignments.PoolOf` answers the pool of a type: the row's pool, or `default` for a type with no row, and
@@ -3880,8 +3880,8 @@ whole wanted state. Each entry of `Pools` has an `Id`, an optional `Name` (the i
 `Token_FILE` or `Token_REF`, and `Types`, the plugin type ids the pool runs. The validation names an entry by its index
 and never prints a token: it refuses an id that is not a pool id or is `default`, a repeated id, a name outside the
 rule of the create request, a missing or repeated token source, a token that is not a pool token, two pools with one
-token, a blank type id or one longer than 256 characters, a type declared twice after folding (under two pools or twice
-under one), and any pool on a clustered host. The token is made by the operator: `rpt_` and 43 characters of the
+token, a blank type id or one longer than 256 characters, a type id that is not lower case or has surrounding whitespace, a
+type declared twice (under two pools or twice under one), and any pool on a clustered host. The token is made by the operator: `rpt_` and 43 characters of the
 URL-safe base64 alphabet.
 
 After `ExtraPoolsBootCheck`, `ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` equal to the

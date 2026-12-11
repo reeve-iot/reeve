@@ -276,20 +276,6 @@ public sealed class PluginVersionPrunerTests : IDisposable
         Directory.GetDirectories(Path.Combine(_root, other.ToString("D"))).Should().HaveCount(4);
     }
 
-    [Fact]
-    public async Task A_padded_stored_type_id_still_counts_as_the_record()
-    {
-        OwnersExample();
-        _records.Clear();
-        var padded = _records.AddStoredAs(Type + " ", "1.3.0");
-        typeof(Reeve.Domain.Entities.PluginInstallation).GetProperty(nameof(Reeve.Domain.Entities.PluginInstallation.RepositoryId))!
-            .SetValue(padded, _repository);
-
-        await Prune("1.3.0", "1.2.0");
-
-        OnDisk().Should().Equal("1.1.0", "1.2.0", "1.3.0");
-    }
-
     private sealed class StagesAnUpdateInTheGate(IActivePluginUpdates updates, Action write) : IPluginInstallGate
     {
         public ValueTask<IDisposable> EnterAsync(string t, CancellationToken c) => throw new NotSupportedException();

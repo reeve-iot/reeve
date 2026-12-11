@@ -222,12 +222,11 @@ public sealed class PluginMarketplaceService(
         var countByVersion = installCounts.ToDictionary(c => c.Version, c => c.Count, StringComparer.OrdinalIgnoreCase);
         var totalInstalls = installCounts.Sum(c => c.Count);
 
-        var manifestTypeIdKey = manifest.PluginTypeId?.Trim().ToLowerInvariant();
         var installedInstances = string.IsNullOrWhiteSpace(manifest.PluginTypeId)
             ? new List<PluginInstance>()
             : await db.PluginInstances
                 .AsNoTracking()
-                .Where(i => i.PluginTypeId.Trim().ToLower() == manifestTypeIdKey)
+                .Where(i => i.PluginTypeId == manifest.PluginTypeId)
                 .OrderBy(i => i.CreatedAtUtc)
                 .ThenBy(i => i.Id)
                 .ToListAsync(cancellationToken);
@@ -411,9 +410,8 @@ public sealed class PluginMarketplaceService(
     private static async Task<PluginAutoUpdateSubscription?> FindSubscriptionAsync(
         ReeveDbContext db, string pluginTypeId, bool tracked, CancellationToken cancellationToken)
     {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         var query = tracked ? db.PluginAutoUpdateSubscriptions : db.PluginAutoUpdateSubscriptions.AsNoTracking();
-        return await query.FirstOrDefaultAsync(s => s.PluginTypeId.Trim().ToLower() == key, cancellationToken);
+        return await query.FirstOrDefaultAsync(s => s.PluginTypeId == pluginTypeId, cancellationToken);
     }
 
     private async Task EnsureBrowsePermissionAsync(Guid actorUserId, CancellationToken cancellationToken)

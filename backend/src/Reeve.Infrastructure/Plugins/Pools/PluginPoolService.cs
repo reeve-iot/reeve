@@ -288,7 +288,6 @@ public sealed class PluginPoolService(
         }
 
         var typeId = factory.PluginTypeId;
-        var folded = PluginTypeState.Fold(typeId);
 
         if (!PluginPool.HasShape(poolId))
         {
@@ -300,7 +299,7 @@ public sealed class PluginPoolService(
             throw PoolAssignmentRefusals.PoolUnknown(typeId, poolId);
         }
 
-        var row = await db.PluginPoolAssignments.SingleOrDefaultAsync(assignment => assignment.PluginTypeId == folded, cancellationToken);
+        var row = await db.PluginPoolAssignments.SingleOrDefaultAsync(assignment => assignment.PluginTypeId == typeId, cancellationToken);
         var current = row?.PoolId ?? PoolIds.Default;
         if (current == poolId)
         {
@@ -330,7 +329,7 @@ public sealed class PluginPoolService(
         }
         else if (row is null)
         {
-            db.PluginPoolAssignments.Add(new PluginPoolAssignment(folded, poolId, clock.UtcNow));
+            db.PluginPoolAssignments.Add(new PluginPoolAssignment(typeId, poolId, clock.UtcNow));
         }
         else
         {
@@ -347,8 +346,7 @@ public sealed class PluginPoolService(
             return false;
         }
 
-        var folded = PluginTypeState.Fold(pluginTypeId);
-        var row = await db.PluginPoolAssignments.SingleOrDefaultAsync(assignment => assignment.PluginTypeId == folded, cancellationToken);
+        var row = await db.PluginPoolAssignments.SingleOrDefaultAsync(assignment => assignment.PluginTypeId == pluginTypeId, cancellationToken);
         if (row is null)
         {
             return false;
@@ -356,7 +354,7 @@ public sealed class PluginPoolService(
 
         var current = row.PoolId;
         db.PluginPoolAssignments.Remove(row);
-        await SaveAssignmentAsync(actorUserId, folded, current, PoolIds.Default, cancellationToken);
+        await SaveAssignmentAsync(actorUserId, pluginTypeId, current, PoolIds.Default, cancellationToken);
         return true;
     }
 
@@ -388,9 +386,9 @@ public sealed class PluginPoolService(
 
     private PooledPluginFactory FindPooledFactory(string pluginTypeId, string poolId)
     {
-        if (string.IsNullOrWhiteSpace(pluginTypeId))
+        if (!PluginTypeIdForm.IsCanonical(pluginTypeId))
         {
-            throw new PluginTypeNotFoundException(string.Empty);
+            throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
         }
 
         var entry = pluginTypeStateView.TryGet()?.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));

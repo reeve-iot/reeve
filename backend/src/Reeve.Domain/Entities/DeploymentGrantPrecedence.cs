@@ -33,7 +33,7 @@ public static class DeploymentGrantPrecedence
     }
 
     private static bool MatchesModule(PluginGrant grant, string moduleId)
-        => string.Equals(grant.PluginTypeId, moduleId?.Trim(), StringComparison.OrdinalIgnoreCase);
+        => string.Equals(grant.PluginTypeId, moduleId, StringComparison.Ordinal);
 
     public static bool PermitsDeployment(PluginGrant grant)
     {
