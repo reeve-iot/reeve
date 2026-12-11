@@ -207,6 +207,30 @@ public abstract class PooledScopeEndToEndTests(PoolTransport transport) : Pooled
         return scope;
     }
 
+    [Fact]
+    public async Task A_scope_opened_after_the_relaunch_works()
+    {
+        var first = await container.ReplicaAsync();
+        var before = await OpenAsync();
+        var observed = new ObservedReplicas(container.PoolDirectory);
+        await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>(), observed).StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(HangGuard);
+        var beforeEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        before.Ended.Register(() => beforeEnded.TrySetResult());
+
+        await container.LosePoolAsync();
+        var second = await container.PoolReturnsAsync();
+        var after = await OpenAsync();
+
+        second.ReplicaId.Should().NotBe(first.ReplicaId);
+        await beforeEnded.Task.WaitAsync(HangGuard);
+        after.ReplicaId.Should().Be(second.ReplicaId);
+        after.Ended.IsCancellationRequested.Should().BeFalse();
+        container.Bindings.Find(after.BindingId, second.ReplicaId).Should().NotBeNull();
+        await after.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        container.Bindings.Find(after.BindingId, second.ReplicaId).Should().BeNull();
+    }
+
     private Task EchoAsync(string value)
     {
         var plugin = manager.GetInputPlugin(_instanceId) ?? throw new InvalidOperationException("The instance is not running.");
@@ -281,33 +305,6 @@ public sealed class PooledScopeEndToEndTestsOverPipes() : PooledScopeEndToEndTes
         {
             restarts.Should().Equal(_instanceId);
         }
-    }
-
-    [Fact]
-    public async Task A_scope_opened_after_the_relaunch_works()
-    {
-        var first = await container.ReplicaAsync();
-        var before = await OpenAsync();
-        var observed = new ObservedReplicas(container.PoolDirectory);
-        await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>(), observed).StartAsync(CancellationToken.None);
-        await observed.FirstServedAsync(HangGuard);
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        first.Lost.Register(() => lost.TrySetResult());
-        var beforeEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        before.Ended.Register(() => beforeEnded.TrySetResult());
-
-        Kill(first);
-        await lost.Task.WaitAsync(HangGuard);
-        var second = await container.ReplicaAsync();
-        var after = await OpenAsync();
-
-        second.ReplicaId.Should().NotBe(first.ReplicaId);
-        await beforeEnded.Task.WaitAsync(HangGuard);
-        after.ReplicaId.Should().Be(second.ReplicaId);
-        after.Ended.IsCancellationRequested.Should().BeFalse();
-        container.Bindings.Find(after.BindingId, second.ReplicaId).Should().NotBeNull();
-        await after.DisposeAsync().AsTask().WaitAsync(HangGuard);
-        container.Bindings.Find(after.BindingId, second.ReplicaId).Should().BeNull();
     }
 
     private static void Kill(PoolReplica replica)

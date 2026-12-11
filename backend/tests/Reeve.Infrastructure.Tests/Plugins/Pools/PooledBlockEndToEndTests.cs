@@ -342,6 +342,24 @@ public abstract partial class PooledBlockEndToEndTests(PoolTransport transport)
         }
     }
 
+    [Fact]
+    public async Task Killing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy()
+    {
+        await using var rig = await PooledBlockEngineRig.StartAsync(transport);
+        var probe = rig.NewProbe();
+        var first = await rig.Container.ReplicaAsync();
+        var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
+            .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path)), NoRetry, EmitError)
+            .Capture("failed", "park", new Take("Code", "_error", "$.code"), new Take("Type", "_error", "$.exceptionType")));
+        await probe.WaitForLineAsync("entered");
+
+        await rig.Container.LosePoolAsync();
+        await run.WaitAsync(Guard);
+
+        rig.Capture.Of("failed")["Code"].Should().Be("plugin-pool-lost");
+        rig.Capture.Of("failed")["Type"].Should().Be(nameof(PooledBlockPoolLostException));
+    }
+
     [GeneratedRegex("^\"\\d+:\\d+\"$")]
     private static partial Regex QuotedPair();
 }
@@ -369,24 +387,6 @@ public sealed class PooledBlockEndToEndTestsOverPipes() : PooledBlockEndToEndTes
         (await rig.Container.ReplicaAsync()).ReplicaId.Should().NotBe(first.ReplicaId);
         rig.Container.Launcher.Launched.Should().HaveCount(2);
     }
-
-    [Fact]
-    public async Task Killing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy()
-    {
-        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
-        var probe = rig.NewProbe();
-        var first = await rig.Container.ReplicaAsync();
-        var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
-            .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path)), NoRetry, EmitError)
-            .Capture("failed", "park", new Take("Code", "_error", "$.code"), new Take("Type", "_error", "$.exceptionType")));
-        await probe.WaitForLineAsync("entered");
-
-        await rig.Container.LosePoolAsync();
-        await run.WaitAsync(Guard);
-
-        rig.Capture.Of("failed")["Code"].Should().Be("plugin-pool-lost");
-        rig.Capture.Of("failed")["Type"].Should().Be(nameof(PooledBlockPoolLostException));
-    }
 }
 
 public sealed class PooledBlockEndToEndTestsOverWebSocket() : PooledBlockEndToEndTests(PoolTransport.WebSocket)
@@ -401,5 +401,23 @@ public sealed class PooledBlockEndToEndTestsOverWebSocket() : PooledBlockEndToEn
             .Capture("counted", "count", new Take("Process", "Process")));
 
         rig.Capture.Of("counted")["Process"].Should().Be((long)rig.Container.ConnectedProcess!.ProcessId);
+    }
+
+    [Fact]
+    public async Task A_retrying_node_whose_pool_is_lost_runs_out_of_retries_while_no_pool_is_connected()
+    {
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
+        var probe = rig.NewProbe();
+        var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
+            .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path)), Retrying, EmitError)
+            .Capture("failed", "park", new Take("Code", "_error", "$.code"), new Take("Type", "_error", "$.exceptionType")));
+        await probe.WaitForLineAsync("entered");
+
+        await rig.Container.LosePoolAsync();
+        await run.WaitAsync(Guard);
+
+        rig.Capture.Of("failed")["Code"].Should().Be("plugin-pool-lost");
+        rig.Capture.Of("failed")["Type"].Should().Be(nameof(PooledBlockPoolLostException));
+        probe.Lines().Count(line => line == "entered").Should().Be(1, "no replica exists until the grace has passed, so no retry reached a pool");
     }
 }

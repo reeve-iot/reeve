@@ -151,16 +151,10 @@ public abstract class PooledTriggerEndToEndTests(PoolTransport transport)
         live.Runner.ArmFailures.Should().BeEmpty();
     }
 
-    private static IReadOnlyList<string> SharedLines(IEnumerable<ProbeFile> probes) =>
-        [.. probes.SelectMany(probe => probe.Lines()).Where(line => line.StartsWith("shared:", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
-}
-
-public sealed class PooledTriggerEndToEndTestsOverPipes() : PooledTriggerEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
     public async Task Killing_the_pool_re_arms_the_trigger_after_the_relaunch_without_an_unarmed_alert()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         await rig.AddTriggerAsync(Firing, ("probe", probe.Path));
@@ -184,7 +178,7 @@ public sealed class PooledTriggerEndToEndTestsOverPipes() : PooledTriggerEndToEn
     [Fact]
     public async Task A_kill_leaves_one_run_for_the_fire_of_each_process()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
         var live = rig.Live!;
         var probe = rig.NewProbe();
         await rig.AddTriggerAsync(Firing, ("probe", probe.Path), ("fire", "start"), ("payload", "process"));
@@ -204,6 +198,13 @@ public sealed class PooledTriggerEndToEndTestsOverPipes() : PooledTriggerEndToEn
             "one run for the fire the killed process made before it died and one for the fire of the relaunched process");
         probe.Lines().Count(line => line == "stop").Should().Be(0, "the killed process never ran the old arm's stop");
     }
+
+    private static IReadOnlyList<string> SharedLines(IEnumerable<ProbeFile> probes) =>
+        [.. probes.SelectMany(probe => probe.Lines()).Where(line => line.StartsWith("shared:", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+}
+
+public sealed class PooledTriggerEndToEndTestsOverPipes() : PooledTriggerEndToEndTests(PoolTransport.Pipes)
+{
 }
 
 public sealed class PooledTriggerEndToEndTestsOverWebSocket() : PooledTriggerEndToEndTests(PoolTransport.WebSocket)

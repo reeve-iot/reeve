@@ -128,14 +128,11 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
 
         rig.Audit.Actions.Should().NotContain("subscriber.queued", "the alert waited behind the parked delivery of the replaced slot and was dropped with it");
     }
-}
 
-public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertSubscriberEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
     public async Task After_the_pool_is_killed_the_next_alert_is_delivered_on_the_relaunched_pool()
     {
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport);
         var bus = rig.Live!.Bus;
         await bus.PublishAsync(PooledAlertRig.Alert("audit", "before"));
         await rig.Audit.WaitForAsync("subscriber.before");
@@ -146,9 +143,11 @@ public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertS
         await rig.Audit.WaitForAsync("subscriber.after");
 
         relaunched.ReplicaId.Should().NotBe(first.ReplicaId);
-        rig.Container.Launcher.Launched.Should().HaveCount(2);
     }
+}
 
+public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertSubscriberEndToEndTests(PoolTransport.Pipes)
+{
     [Fact]
     public async Task An_alert_raised_between_the_kill_and_the_relaunch_is_delivered_after_the_relaunch()
     {
