@@ -36,8 +36,6 @@ public sealed class PluginUninstallTypeTests
         db.PluginInstallations.Add(NewInstallation(PluginTypeId));
         db.PluginInstallations.Add(NewInstallation(OtherPluginTypeId));
         db.PluginGrants.Add(NewGrant(PluginTypeId));
-
-        db.PluginGrants.Add(NewGrant("ACME-Agent"));
         db.PluginGrants.Add(NewGrant(OtherPluginTypeId));
         await db.SaveChangesAsync();
 
@@ -64,7 +62,7 @@ public sealed class PluginUninstallTypeTests
     {
         await using var db = await TestDbContextFactory.CreateAsync();
         db.PluginInstallations.Add(NewInstallation(PluginTypeId));
-        db.PluginAutoUpdateSubscriptions.Add(NewSubscription(db, "ACME-Agent"));
+        db.PluginAutoUpdateSubscriptions.Add(NewSubscription(db, PluginTypeId));
         db.PluginAutoUpdateSubscriptions.Add(NewSubscription(db, OtherPluginTypeId));
         await db.SaveChangesAsync();
 
@@ -73,8 +71,7 @@ public sealed class PluginUninstallTypeTests
         db.ChangeTracker.Clear();
         var remaining = await db.PluginAutoUpdateSubscriptions.AsNoTracking().ToListAsync();
         remaining.Should().ContainSingle("the uninstalled type's subscription is what has to go").Which
-            .PluginTypeId.Should().Be(OtherPluginTypeId,
-                "case is not identity, so the other spelling of the uninstalled type had to go too");
+            .PluginTypeId.Should().Be(OtherPluginTypeId);
     }
 
     [Fact]

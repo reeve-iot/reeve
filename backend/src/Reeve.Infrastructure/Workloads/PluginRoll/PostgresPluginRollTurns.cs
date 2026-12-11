@@ -79,12 +79,11 @@ public sealed class PostgresPluginRollTurns(
 
     public async Task<PluginRollRow?> ReadAsync(string pluginTypeId, CancellationToken ct)
     {
-        var type = Folded(pluginTypeId);
         var maxHold = MaxHold;
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var read = await db.PluginRollTurns.AsNoTracking()
-            .Where(t => t.PluginTypeId == type)
+            .Where(t => t.PluginTypeId == pluginTypeId)
             .Select(t => new Shape(
                 t.IntentId, t.ReplicaId, t.TurnId, t.TargetVersion, t.Outcome, t.OutcomeReason,
                 DateTimeOffset.UtcNow - t.ClaimedAtUtc,
@@ -104,9 +103,8 @@ public sealed class PostgresPluginRollTurns(
     public async Task<bool> AdoptAsync(
         string pluginTypeId, Guid intentId, string targetVersion, Guid? checkedOwner, CancellationToken ct)
     {
-        var type = Folded(pluginTypeId);
         var written = await QueryAsync<Guid>(
-            AdoptSql, ct, Text("type", type), Uuid("intent", intentId), Uuid("fresh_turn", Guid.NewGuid()),
+            AdoptSql, ct, Text("type", pluginTypeId), Uuid("intent", intentId), Uuid("fresh_turn", Guid.NewGuid()),
             Text("target", targetVersion), Uuid("checked_owner", checkedOwner), Interval("max_hold", MaxHold));
         if (written.Count > 0)
         {
@@ -116,19 +114,18 @@ public sealed class PostgresPluginRollTurns(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         var owners = await db.PluginRollTurns.AsNoTracking()
-            .Where(t => t.PluginTypeId == type).Select(t => t.IntentId).ToListAsync(ct);
+            .Where(t => t.PluginTypeId == pluginTypeId).Select(t => t.IntentId).ToListAsync(ct);
         return owners.Count > 0 && owners[0] == intentId;
     }
 
     public async Task<bool> ClaimAsync(
         string pluginTypeId, Guid intentId, string targetVersion, string replicaId, Guid turnId, CancellationToken ct)
     {
-        var type = Folded(pluginTypeId);
         var lease = Lease;
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         return await db.PluginRollTurns
-            .Where(t => t.PluginTypeId == type && t.IntentId == intentId && t.TargetVersion == targetVersion
+            .Where(t => t.PluginTypeId == pluginTypeId && t.IntentId == intentId && t.TargetVersion == targetVersion
                 && t.ReleasedAtUtc != null && t.HaltedAtUtc == null && t.GivenUpAtUtc == null)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(t => t.TurnId, turnId)
@@ -142,12 +139,11 @@ public sealed class PostgresPluginRollTurns(
 
     public async Task<RenewResult> RenewAsync(string pluginTypeId, Guid intentId, Guid turnId, CancellationToken ct)
     {
-        var type = Folded(pluginTypeId);
         var (lease, budget) = (Lease, TurnBudget);
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         if (await db.PluginRollTurns
-                .Where(t => t.PluginTypeId == type && t.IntentId == intentId && t.TurnId == turnId && t.ReleasedAtUtc == null
+                .Where(t => t.PluginTypeId == pluginTypeId && t.IntentId == intentId && t.TurnId == turnId && t.ReleasedAtUtc == null
                     && t.ExpiresAtUtc > DateTimeOffset.UtcNow && DateTimeOffset.UtcNow < t.ClaimedAtUtc + budget)
                 .ExecuteUpdateAsync(set => set.SetProperty(t => t.ExpiresAtUtc, t => DateTimeOffset.UtcNow + lease), ct) > 0)
         {
@@ -157,7 +153,7 @@ public sealed class PostgresPluginRollTurns(
         try
         {
             var spent = await db.PluginRollTurns.AsNoTracking()
-                .Where(t => t.PluginTypeId == type)
+                .Where(t => t.PluginTypeId == pluginTypeId)
                 .Select(t => t.IntentId == intentId && t.TurnId == turnId && t.ReleasedAtUtc == null
                     && DateTimeOffset.UtcNow >= t.ClaimedAtUtc + budget)
                 .ToListAsync(ct);
@@ -173,7 +169,6 @@ public sealed class PostgresPluginRollTurns(
         string pluginTypeId, Guid intentId, Guid turnId, string replicaId,
         TurnOutcome outcome, string reason, Guid newHaltId, CancellationToken ct)
     {
-        var type = Folded(pluginTypeId);
         var wire = TurnOutcomeFunction.Wire(outcome);
         var failed = wire == "failed";
         var interrupted = wire == "interrupted";
@@ -182,7 +177,7 @@ public sealed class PostgresPluginRollTurns(
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         return await db.PluginRollTurns
-            .Where(t => t.PluginTypeId == type && t.IntentId == intentId && t.TurnId == turnId && t.ReleasedAtUtc == null)
+            .Where(t => t.PluginTypeId == pluginTypeId && t.IntentId == intentId && t.TurnId == turnId && t.ReleasedAtUtc == null)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(t => t.ReleasedAtUtc, t => DateTimeOffset.UtcNow)
                 .SetProperty(t => t.Outcome, wire)
@@ -207,7 +202,7 @@ public sealed class PostgresPluginRollTurns(
         Guid haltId, string reason, string replicaId, CancellationToken ct)
     {
         var written = await QueryAsync<Guid>(
-            RecordFaultsSql, ct, Text("type", Folded(pluginTypeId)), Uuid("intent", intentId), Uuid("read_halt", readHaltId),
+            RecordFaultsSql, ct, Text("type", pluginTypeId), Uuid("intent", intentId), Uuid("read_halt", readHaltId),
             new NpgsqlParameter("faults", NpgsqlDbType.Jsonb) { Value = RollFaults.EncodeFaults(faults) },
             Uuid("halt", haltId), Text("reason", reason), Text("replica", replicaId));
         return written.Count > 0 ? written[0] : null;
@@ -215,17 +210,16 @@ public sealed class PostgresPluginRollTurns(
 
     public async Task<bool> RetryAsync(string pluginTypeId, Guid intentId, Guid shownHaltId, string actor, CancellationToken ct) =>
         (await QueryAsync<Guid>(
-            RetrySql, ct, Text("type", Folded(pluginTypeId)), Uuid("intent", intentId), Uuid("shown", shownHaltId),
+            RetrySql, ct, Text("type", pluginTypeId), Uuid("intent", intentId), Uuid("shown", shownHaltId),
             Text("actor", actor), Interval("max_hold", MaxHold))).Count > 0;
 
     public async Task<bool> GiveUpAsync(string pluginTypeId, Guid intentId, string actor, CancellationToken ct)
     {
-        var type = Folded(pluginTypeId);
         var maxHold = MaxHold;
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         return await db.PluginRollTurns
-            .Where(t => t.PluginTypeId == type && t.IntentId == intentId && t.GivenUpAtUtc == null
+            .Where(t => t.PluginTypeId == pluginTypeId && t.IntentId == intentId && t.GivenUpAtUtc == null
                 && (t.ReleasedAtUtc != null || t.ExpiresAtUtc + maxHold <= DateTimeOffset.UtcNow))
             .ExecuteUpdateAsync(set => set
                 .SetProperty(t => t.GivenUpAtUtc, t => DateTimeOffset.UtcNow)
@@ -264,7 +258,6 @@ public sealed class PostgresPluginRollTurns(
         FenceBoundUtc = r.FenceBoundUtc,
     };
 
-    private static string Folded(string pluginTypeId) => pluginTypeId.Trim().ToLowerInvariant();
 
     private static NpgsqlParameter Text(string name, string value) =>
         new(name, NpgsqlDbType.Text) { Value = value };

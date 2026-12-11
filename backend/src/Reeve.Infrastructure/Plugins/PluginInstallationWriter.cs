@@ -19,9 +19,8 @@ public static class PluginInstallationWriter
             return null;
         }
 
-        var foldedTypeId = pluginTypeId.Trim().ToLowerInvariant();
         var tombstones = await db.PluginUninstallTombstones
-            .Where(tombstone => tombstone.TypeId == foldedTypeId)
+            .Where(tombstone => tombstone.TypeId == pluginTypeId)
             .ToListAsync(cancellationToken);
         db.PluginUninstallTombstones.RemoveRange(tombstones);
 
@@ -68,15 +67,14 @@ public static class PluginInstallationWriter
     public static async Task RetireOtherSourcesAsync(
         ReeveDbContext db, Guid repositoryId, string pluginTypeId, CancellationToken cancellationToken)
     {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         var others = await db.PluginInstallations
-            .Where(i => i.RepositoryId != repositoryId && i.PluginTypeId.Trim().ToLower() == key)
+            .Where(i => i.RepositoryId != repositoryId && i.PluginTypeId == pluginTypeId)
             .ToListAsync(cancellationToken);
         db.PluginInstallations.RemoveRange(others);
 
         var staleGrants = await db.PluginGrants
             .Where(g => g.RepositoryId != repositoryId && g.RepositoryId != PluginGrant.BundledRepositoryId
-                && g.PluginTypeId.Trim().ToLower() == key)
+                && g.PluginTypeId == pluginTypeId)
             .ToListAsync(cancellationToken);
         db.PluginGrants.RemoveRange(staleGrants);
     }
@@ -84,17 +82,15 @@ public static class PluginInstallationWriter
     public static async Task<bool> HoldsOtherSourceAsync(
         ReeveDbContext db, Guid repositoryId, string pluginTypeId, CancellationToken cancellationToken)
     {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         return await db.PluginInstallations
-            .AnyAsync(i => i.RepositoryId != repositoryId && i.PluginTypeId.Trim().ToLower() == key, cancellationToken);
+            .AnyAsync(i => i.RepositoryId != repositoryId && i.PluginTypeId == pluginTypeId, cancellationToken);
     }
 
     private static async Task FollowInstallAsync(
         ReeveDbContext db, string pluginTypeId, IAuditWriter? audit, CancellationToken cancellationToken)
     {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         var subscription = await db.PluginAutoUpdateSubscriptions
-            .FirstOrDefaultAsync(s => s.PluginTypeId.Trim().ToLower() == key, cancellationToken);
+            .FirstOrDefaultAsync(s => s.PluginTypeId == pluginTypeId, cancellationToken);
         if (subscription is null)
         {
             return;

@@ -470,9 +470,9 @@ public sealed class TestController : ControllerBase
             request.Version,
             1));
 
-        var pluginTypeId = request.PluginTypeId.Trim();
+        var pluginTypeId = request.PluginTypeId;
         if (!await _dbContext.PluginInstallations.AnyAsync(
-                row => row.RepositoryId == request.RepositoryId && row.PluginTypeId.ToLower() == pluginTypeId.ToLower(),
+                row => row.RepositoryId == request.RepositoryId && row.PluginTypeId == pluginTypeId,
                 cancellationToken))
         {
             _dbContext.PluginInstallations.Add(new Reeve.Domain.Entities.PluginInstallation(

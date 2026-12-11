@@ -105,7 +105,7 @@ public sealed class WorkloadAutoUpdateParkStoreTests : IDisposable
     {
         await SeedAsync(installedVersion: "2.53.0", parkedVersion: null);
 
-        var outcome = await Store().ParkAsync(pluginTypeId.ToUpperInvariant(), "2.65.0", Reasons(), CancellationToken.None);
+        var outcome = await Store().ParkAsync(pluginTypeId, "2.65.0", Reasons(), CancellationToken.None);
 
         outcome.Should().Be(WorkloadAutoUpdateParkOutcome.Parked);
         var sub = await db.PluginAutoUpdateSubscriptions.SingleAsync();

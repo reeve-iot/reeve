@@ -47,6 +47,10 @@ Upgrading:
 - `Workflow:ExecutionHistory:*` enforces the ranges [the configuration reference](docs/operations/configuration.md) lists
   for it: a value outside them (for example `RetentionDays: 0`) refuses the start where it was accepted unchecked. Fix
   such a value before upgrading.
+- A plugin type id is lower case and compared exactly. Installing a release whose `pluginTypeId` has an upper-case
+  letter is refused (`non_canonical_plugin_type_id`), the managed pool list refuses such a type, and the migration step
+  refuses a database that holds one from an earlier install and names it; [upgrading](docs/operations/upgrading.md)
+  says what to do. Every plugin Reeve publishes already declares a lower-case id.
 - The frontend container runs as the unprivileged `nginx` user (uid 101) and listens on port 8080 instead of 80. The
   chart and `deploy/docker-compose.yml` follow; the chart's frontend Service port is unchanged. Move anything that
   reaches the container's port 80 directly to 8080: a Compose override that publishes or probes it, a proxy that

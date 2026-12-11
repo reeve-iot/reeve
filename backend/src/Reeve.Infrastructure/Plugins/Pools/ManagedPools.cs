@@ -116,7 +116,7 @@ public static class ManagedPools
             pool.Id!,
             PoolNames.TryNormalise(pool.Name, out var name) ? name : pool.Id!,
             new DeclaredPoolToken(pool.Token!),
-            (pool.Types ?? []).Select(type => PluginTypeState.Fold(type!)).ToList())).ToList());
+            (pool.Types ?? []).Select(type => type!).ToList())).ToList());
 
     internal static ManagedPoolsOptions Bind(IConfigurationSection section, ManagedSecretBindings secrets)
     {
@@ -191,14 +191,18 @@ public static class ManagedPools
             {
                 problems.Add($"{name} is blank");
             }
-            else if (type.Trim().Length > MaxTypeIdLength)
+            else if (type.Length > MaxTypeIdLength)
             {
                 problems.Add($"{name} is longer than {MaxTypeIdLength} characters");
             }
-            else if (!types.TryAdd(PluginTypeState.Fold(type), (position, typePosition)))
+            else if (!PluginTypeIdForm.IsCanonical(type))
             {
-                var first = types[PluginTypeState.Fold(type)];
-                problems.Add($"{name} is a type that Pools:{first.Pool}:Types:{first.Type} declares already, whatever its case");
+                problems.Add($"{name} '{type}' is not a plugin type id as installed: {PluginTypeIdForm.Rule}");
+            }
+            else if (!types.TryAdd(type, (position, typePosition)))
+            {
+                var first = types[type];
+                problems.Add($"{name} is a type that Pools:{first.Pool}:Types:{first.Type} declares already");
             }
         }
     }

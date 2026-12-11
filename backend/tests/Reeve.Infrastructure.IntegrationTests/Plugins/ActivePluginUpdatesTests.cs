@@ -16,14 +16,14 @@ public sealed class ActivePluginUpdatesTests
     private readonly Guid repositoryId = Guid.NewGuid();
 
     [Fact]
-    public async Task An_open_update_is_found_with_the_module_id_in_another_case_and_the_source_in_another_format()
+    public async Task An_open_update_is_found_with_the_source_in_another_format()
     {
         var workloads = TestDbContextFactory.Create(
-            nameof(An_open_update_is_found_with_the_module_id_in_another_case_and_the_source_in_another_format)).Workloads();
+            nameof(An_open_update_is_found_with_the_source_in_another_format)).Workloads();
         var instanceId = Guid.NewGuid();
         var intentId = Guid.NewGuid();
-        workloads.WorkloadGroups.Add(WorkloadGroup.Record("Matter", repositoryId.ToString("B").ToUpperInvariant(), "2.0.0", Now));
-        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), instanceId, "MATTER", "controller", Now));
+        workloads.WorkloadGroups.Add(WorkloadGroup.Record("matter", repositoryId.ToString("B").ToUpperInvariant(), "2.0.0", Now));
+        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), instanceId, "matter", "controller", Now));
         workloads.WorkloadUpdateIntents.Add(WorkloadUpdateIntent.Create(intentId, instanceId, "2.0.0", "2.1.0", Now));
         await workloads.SaveChangesAsync();
 
@@ -68,7 +68,7 @@ public sealed class ActivePluginUpdatesTests
             nameof(The_types_open_update_is_read_with_where_it_rolls_and_when_its_phase_began)).Workloads();
         var open = Guid.NewGuid();
         var intentId = Guid.NewGuid();
-        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), open, "Matter", "controller", Now));
+        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), open, "matter", "controller", Now));
         workloads.WorkloadUpdateIntents.Add(WorkloadUpdateIntent.Create(intentId, open, "2.0.0", "2.1.0", Now));
         var ended = Guid.NewGuid();
         workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), ended, "zwave", "controller", Now));
@@ -78,7 +78,7 @@ public sealed class ActivePluginUpdatesTests
         workloads.WorkloadUpdateIntents.Add(done);
         await workloads.SaveChangesAsync();
 
-        var found = await Checker(workloads).ForTypeAsync(" matter ", CancellationToken.None);
+        var found = await Checker(workloads).ForTypeAsync("matter", CancellationToken.None);
 
         found.Should().NotBeNull();
         found!.IntentId.Should().Be(intentId);
@@ -98,7 +98,7 @@ public sealed class ActivePluginUpdatesTests
         var third = Guid.NewGuid();
         var other = Guid.NewGuid();
         workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), third, "matter", "controller", Now));
-        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), first, "Matter", "controller", Now));
+        workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), first, "matter", "controller", Now));
         workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), second, "matter", "controller", Now));
         workloads.WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), other, "zwave", "controller", Now));
 
@@ -114,7 +114,7 @@ public sealed class ActivePluginUpdatesTests
         await workloads.SaveChangesAsync();
         var checker = Checker(workloads);
 
-        var outcome = await checker.RolloutOutcomeAsync(" MATTER ", "2.1.0", Now.AddHours(-1), CancellationToken.None);
+        var outcome = await checker.RolloutOutcomeAsync("matter", "2.1.0", Now.AddHours(-1), CancellationToken.None);
 
         outcome.Should().NotBeNull();
         outcome!.State.Should().Be(PluginUpdateOutcomeState.Abandoned, "the operator's abandon on either instance decides the version");

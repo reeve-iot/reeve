@@ -265,14 +265,6 @@ public sealed class WorkloadNetworkParameterReseedApiTests : IAsyncLifetime
         await AssertConfigAsync(a, "a-config");
         await AssertConfigAsync(b, "b-updated");
 
-        using (var scope = factory.Services.CreateScope())
-        {
-            var dbContext = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var instance = await dbContext.PluginInstances.SingleAsync(row => row.Id == a);
-            dbContext.Entry(instance).Property(row => row.PluginTypeId).CurrentValue = pluginTypeId.ToUpperInvariant();
-            await dbContext.SaveChangesAsync();
-        }
-
         var unnamed = await PostUpdateAsync(repoId, new InstallPluginFromRepositoryRequest("1.0.0", "Unnamed",
             AcknowledgedAnomalies: new[] { "unsigned_install" }, WorkloadConsentAcknowledged: true,
             DeploymentParameters: new Dictionary<string, string?> { [DeclaredParameter] = "unnamed" }));

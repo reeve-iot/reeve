@@ -20,7 +20,7 @@ public sealed class InMemoryPluginRollTurns(TimeSpan lease, TimeSpan budget, Tim
     {
         lock (_gate)
         {
-            var row = _rows[Fold(pluginTypeId)];
+            var row = _rows[pluginTypeId];
             row.HaltedFaults ??= new Dictionary<string, Stored>(StringComparer.Ordinal);
             row.HaltedFaults[key] = new Stored(null, 1, "corrupt", "r?");
         }
@@ -30,7 +30,7 @@ public sealed class InMemoryPluginRollTurns(TimeSpan lease, TimeSpan budget, Tim
     {
         lock (_gate)
         {
-            if (!_rows.TryGetValue(Fold(pluginTypeId), out var t))
+            if (!_rows.TryGetValue(pluginTypeId, out var t))
             {
                 return Task.FromResult<PluginRollRow?>(null);
             }
@@ -75,7 +75,7 @@ public sealed class InMemoryPluginRollTurns(TimeSpan lease, TimeSpan budget, Tim
     {
         lock (_gate)
         {
-            var type = Fold(pluginTypeId);
+            var type = pluginTypeId;
             var now = Now;
             if (!_rows.TryGetValue(type, out var t))
             {
@@ -271,10 +271,8 @@ public sealed class InMemoryPluginRollTurns(TimeSpan lease, TimeSpan budget, Tim
         }
     }
 
-    private static string Fold(string pluginTypeId) => pluginTypeId.Trim().ToLowerInvariant();
-
     private bool Owned(string pluginTypeId, Guid intentId, out Row row) =>
-        _rows.TryGetValue(Fold(pluginTypeId), out row!) && row.IntentId == intentId;
+        _rows.TryGetValue(pluginTypeId, out row!) && row.IntentId == intentId;
 
     private sealed record Stored(long? LatestSequence, int Count, string Reason, string ReplicaId);
 

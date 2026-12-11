@@ -16,7 +16,7 @@ public sealed partial class PluginTypeStateReconciler(ReconcileDbContextFactory 
         var installations = await db.PluginInstallations.ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var uninstalled = await db.PluginUninstallTombstones
-            .Where(tombstone => !db.PluginInstallations.Any(installation => installation.PluginTypeId.Trim().ToLower() == tombstone.TypeId))
+            .Where(tombstone => !db.PluginInstallations.Any(installation => installation.PluginTypeId == tombstone.TypeId))
             .Select(tombstone => new { tombstone.TypeId, tombstone.UninstalledUtc })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 

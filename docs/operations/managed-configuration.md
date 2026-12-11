@@ -366,7 +366,7 @@ only](#features-read-at-start-only)).
 | `Id` | yes | | A pool id: 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit, unique, and not `default` |
 | `Name` | no | the id | 1 to 100 characters, not blank, with no control or invisible formatting character |
 | `Token`, `Token_FILE`, `Token_REF` | yes, one of them | | The pool's token, in the three [secret forms](#secrets): `rpt_` and 43 URL-safe base64 characters, unique across the list. A file or reference belongs to the pool with that `Id` |
-| `Types` | no | none | Plugin type ids the pool runs. A type is declared once, whatever its case, and an id is at most 256 characters |
+| `Types` | no | none | Plugin type ids the pool runs, as installed: lower case with no surrounding whitespace. A type is declared once, and an id is at most 256 characters |
 
 A token is made by you; [plugin pools](plugin-pools.md#the-token-and-its-rotation) has a command that makes one. The
 section can be written as environment variables, with the token read from a file of a Compose stack ([the

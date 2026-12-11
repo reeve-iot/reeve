@@ -31,7 +31,7 @@ namespace Reeve.Infrastructure.Tests.Plugins.Repairs;
 
 public sealed class AlertSubscriberGrantBackstopTests : IAsyncLifetime
 {
-    private const string TypeId = "GrantScoped";
+    private const string TypeId = "grant-scoped";
     private const string OtherTypeId = "other.type";
     private const string FirstAlert = "first-alert";
     private const string SecondAlert = "second-alert";

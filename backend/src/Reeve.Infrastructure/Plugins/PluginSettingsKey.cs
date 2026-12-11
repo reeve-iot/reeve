@@ -11,12 +11,11 @@ internal static class PluginSettingsKey
 
     internal static string ForType(string pluginTypeId)
     {
-        var typeId = pluginTypeId.Trim().ToLowerInvariant();
-        if (typeId.Length > MaxPluginTypeIdLength)
+        if (pluginTypeId.Length > MaxPluginTypeIdLength)
         {
             throw new PluginPermissionDeniedException(PluginPermissions.Settings,
                 $"a plugin type id longer than {MaxPluginTypeIdLength} characters has no settings key");
         }
-        return TypePrefix + typeId;
+        return TypePrefix + pluginTypeId;
     }
 }

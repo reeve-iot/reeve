@@ -118,7 +118,7 @@ public sealed class PluginPermissionsService(
     private async Task<(Guid RepositoryId, PluginManifestPermissions Requested)> ResolveIdentityAsync(
         string pluginTypeId, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(pluginTypeId)) throw new PluginTypeNotFoundException(string.Empty);
+        if (!PluginTypeIdForm.IsCanonical(pluginTypeId)) throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
 
         var pinned = pluginTypeStateView.TryGet();
         var entry = pinned?.Types.GetValueOrDefault(PluginTypeState.Fold(pluginTypeId));
@@ -134,13 +134,12 @@ public sealed class PluginPermissionsService(
         var (repositoryId, requested) = await PluginRequestedPermissionsResolver.ResolveAsync(
             db, pluginTypeId, builtInFallback, cancellationToken);
 
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         if (repositoryId == PluginGrant.BundledRepositoryId
             && builtInFactory is null
             && !await db.PluginInstallations
-                .AnyAsync(i => i.PluginTypeId.Trim().ToLower() == key, cancellationToken)
+                .AnyAsync(i => i.PluginTypeId == pluginTypeId, cancellationToken)
             && !await db.PluginInstances
-                .AnyAsync(i => i.PluginTypeId.Trim().ToLower() == key, cancellationToken))
+                .AnyAsync(i => i.PluginTypeId == pluginTypeId, cancellationToken))
         {
             throw new PluginTypeNotFoundException(pluginTypeId.Trim());
         }

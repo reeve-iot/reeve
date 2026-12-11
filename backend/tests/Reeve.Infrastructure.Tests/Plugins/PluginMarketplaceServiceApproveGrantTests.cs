@@ -174,7 +174,7 @@ public sealed class PluginMarketplaceServiceApproveGrantTests : IDisposable
             grantedTypes: ["Light"]);
         var newer = new PluginInstance(Guid.Parse("00000000-0000-0000-0000-000000000001"), PluginTypeId, "Newer", true,
             DateTimeOffset.UnixEpoch.AddHours(1));
-        var older = new PluginInstance(Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"), PluginTypeId.ToUpperInvariant(), "Older", true,
+        var older = new PluginInstance(Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff"), PluginTypeId, "Older", true,
             DateTimeOffset.UnixEpoch);
         db.PluginInstances.AddRange(newer, older);
         db.SaveChanges();

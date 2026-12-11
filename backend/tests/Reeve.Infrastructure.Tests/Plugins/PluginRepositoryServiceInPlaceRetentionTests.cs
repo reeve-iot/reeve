@@ -31,15 +31,6 @@ public sealed class PluginRepositoryServiceInPlaceRetentionTests
     }
 
     [Fact]
-    public void A_padded_stored_type_id_still_names_the_replaced_version()
-    {
-        var before = Before("1.2.0", "acme ");
-        typeof(PluginInstallation).GetProperty(nameof(PluginInstallation.PluginTypeId))!.SetValue(before[0], "acme ");
-
-        PluginReleaseInstaller.ReplacedByInPlaceUpdate(Response(), before).Should().Be("1.2.0");
-    }
-
-    [Fact]
     public void A_first_install_replaced_nothing()
     {
         PluginReleaseInstaller.ReplacedByInPlaceUpdate(Response(), []).Should().BeNull();

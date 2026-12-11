@@ -17,7 +17,7 @@ public class PluginSensitiveConfigMigrator(
     public async Task EncryptAsync(string pluginTypeId, IReadOnlyCollection<string> sensitiveFieldNames, CancellationToken ct)
     {
         var ids = await db.PluginInstances.AsNoTracking()
-            .Where(instance => instance.PluginTypeId.ToLower() == pluginTypeId.ToLower())
+            .Where(instance => instance.PluginTypeId == pluginTypeId)
             .Select(instance => instance.Id)
             .OrderBy(id => id)
             .ToListAsync(ct).ConfigureAwait(false);
@@ -48,7 +48,7 @@ public class PluginSensitiveConfigMigrator(
                 .FromSql($"SELECT * FROM integration.plugin_instances WHERE \"Id\" = {instanceId} FOR NO KEY UPDATE")
                 .AsNoTracking()
                 .SingleOrDefaultAsync(ct).ConfigureAwait(false);
-            if (instance is null || !string.Equals(instance.PluginTypeId, pluginTypeId, StringComparison.OrdinalIgnoreCase))
+            if (instance is null || instance.PluginTypeId != pluginTypeId)
             {
                 await transaction.CommitAsync(ct).ConfigureAwait(false);
                 return;

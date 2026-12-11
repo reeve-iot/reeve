@@ -6,9 +6,8 @@ public static class PluginInstallationPrecedence
     {
         ArgumentNullException.ThrowIfNull(installations);
 
-        var wanted = pluginTypeId?.Trim();
         return installations
-            .Where(i => string.Equals(i.PluginTypeId?.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+            .Where(i => string.Equals(i.PluginTypeId, pluginTypeId, StringComparison.Ordinal))
             .OrderByDescending(i => i.UpdatedAtUtc)
             .ThenBy(i => i.RepositoryId)
             .FirstOrDefault();

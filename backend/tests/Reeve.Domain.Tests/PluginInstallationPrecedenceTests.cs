@@ -8,19 +8,22 @@ public sealed class PluginInstallationPrecedenceTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
-    [Fact]
-    public void Pick_matches_the_type_id_without_regard_to_case()
+    [Theory]
+    [InlineData("My-Plugin")]
+    [InlineData(" my-plugin ")]
+    public void Pick_compares_the_type_id_exactly(string asked)
     {
-        var installation = new PluginInstallation(Guid.NewGuid(), "My-Plugin", "1.0.0", Guid.NewGuid(), Now);
+        var installation = new PluginInstallation(Guid.NewGuid(), "my-plugin", "1.0.0", Guid.NewGuid(), Now);
 
         PluginInstallationPrecedence.Pick(new[] { installation }, "my-plugin").Should().BeSameAs(installation);
+        PluginInstallationPrecedence.Pick(new[] { installation }, asked).Should().BeNull();
     }
 
     [Fact]
     public void Pick_prefers_the_most_recently_updated_row_when_two_rows_mean_one_type()
     {
         var older = new PluginInstallation(Guid.NewGuid(), "my-plugin", "1.0.0", Guid.NewGuid(), Now);
-        var newer = new PluginInstallation(Guid.NewGuid(), "My-Plugin", "2.0.0", Guid.NewGuid(), Now);
+        var newer = new PluginInstallation(Guid.NewGuid(), "my-plugin", "2.0.0", Guid.NewGuid(), Now);
         newer.SetInstalledVersion("2.0.0", Now.AddHours(1));
 
         PluginInstallationPrecedence.Pick(new[] { older, newer }, "my-plugin").Should().BeSameAs(newer);
@@ -32,16 +35,6 @@ public sealed class PluginInstallationPrecedenceTests
         var other = new PluginInstallation(Guid.NewGuid(), "other-plugin", "1.0.0", Guid.NewGuid(), Now);
 
         PluginInstallationPrecedence.Pick(new[] { other }, "my-plugin").Should().BeNull();
-    }
-
-    [Fact]
-    public void Pick_matches_a_stored_type_id_with_surrounding_whitespace()
-    {
-        var installation = new PluginInstallation(Guid.NewGuid(), "acme", "1.0.0", Guid.NewGuid(), Now);
-        typeof(PluginInstallation).GetProperty(nameof(PluginInstallation.PluginTypeId))!
-            .SetValue(installation, " acme ");
-
-        PluginInstallationPrecedence.Pick(new[] { installation }, "acme").Should().BeSameAs(installation);
     }
 
     [Fact]

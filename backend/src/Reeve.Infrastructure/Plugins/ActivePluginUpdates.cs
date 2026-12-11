@@ -62,9 +62,8 @@ public sealed class ActivePluginUpdates(
     public async Task<PluginUpdateOutcome?> RolloutOutcomeAsync(
         string pluginTypeId, string version, DateTimeOffset since, CancellationToken cancellationToken)
     {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         var instanceIds = workloads.WorkloadInstances.AsNoTracking()
-            .Where(row => row.GroupId.ToLower() == key)
+            .Where(row => row.GroupId == pluginTypeId)
             .Select(row => row.GroupInstanceId);
 
         var rollout = await workloads.WorkloadUpdateIntents.AsNoTracking()
@@ -162,9 +161,8 @@ public sealed class ActivePluginUpdates(
 
     public async Task<ActivePluginUpdate?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         var instanceIds = await workloads.WorkloadInstances.AsNoTracking()
-            .Where(row => row.GroupId.ToLower() == key)
+            .Where(row => row.GroupId == pluginTypeId)
             .Select(row => row.GroupInstanceId)
             .Distinct()
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -218,7 +216,7 @@ public sealed class ActivePluginUpdates(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var sourcedHere = moduleRows
             .Where(module => Guid.TryParse(module.SourceKey, out var source) && source == repositoryId)
-            .Select(module => module.GroupId.ToLowerInvariant())
+            .Select(module => module.GroupId)
             .Distinct()
             .ToList();
         if (sourcedHere.Count == 0)
@@ -227,7 +225,7 @@ public sealed class ActivePluginUpdates(
         }
 
         var naming = workloads.WorkloadInstances
-            .Where(row => sourcedHere.Contains(row.GroupId.ToLower()))
+            .Where(row => sourcedHere.Contains(row.GroupId))
             .Select(row => row.GroupInstanceId);
         var rows = await workloads.WorkloadInstances.AsNoTracking()
             .Where(row => naming.Contains(row.GroupInstanceId))
@@ -238,7 +236,7 @@ public sealed class ActivePluginUpdates(
         return
         [
             .. rows.GroupBy(row => row.GroupInstanceId)
-                .Where(instance => sourcedHere.Contains(instance.First().GroupId.ToLowerInvariant()))
+                .Where(instance => sourcedHere.Contains(instance.First().GroupId))
                 .Select(instance => instance.Key),
         ];
     }

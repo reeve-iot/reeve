@@ -98,7 +98,7 @@ Both are properties of the artifact, so both are addressed by the plugin type an
 writable while the type has no instance at all:
 
 - `GET`/`POST /api/plugins/types/{pluginTypeId}/auto-update`, plus `/approve` and `/reject`.
-  `PluginAutoUpdateSubscription` carries `PluginTypeId` and is unique on it, case-blind — two instances
+  `PluginAutoUpdateSubscription` carries `PluginTypeId` and is unique on it — two instances
   of one type cannot sit on different versions, so there is one subscription and one decision per type.
   `/approve` and `/reject` take `{ "version": "<parked version>" }`: the version the caller reviewed. When
   another version is parked by then (a sync pass re-parked a newer release, or a second tab decided first),

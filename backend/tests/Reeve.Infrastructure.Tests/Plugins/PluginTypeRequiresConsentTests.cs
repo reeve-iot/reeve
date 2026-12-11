@@ -51,13 +51,6 @@ public sealed class PluginTypeRequiresConsentTests
     }
 
     [Fact]
-    public void Matches_the_grant_case_blind_and_trimmed()
-    {
-        PluginManagementService.RequiresConsent([Grant("ACME.Thermostat")], Repo, "  acme.thermostat  ")
-            .Should().BeFalse();
-    }
-
-    [Fact]
     public void A_grant_from_another_repository_does_not_count()
     {
         var other = new PluginGrant(

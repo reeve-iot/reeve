@@ -56,21 +56,6 @@ public sealed class PluginInstallationWriterTests : IDisposable
     }
 
     [Fact]
-    public async Task A_differently_cased_type_id_moves_the_same_record()
-    {
-        var repositoryId = Guid.NewGuid();
-        await PluginInstallationWriter.UpsertAsync(db, repositoryId, "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
-        await db.SaveChangesAsync();
-
-        await PluginInstallationWriter.UpsertAsync(
-            db, repositoryId, "My-Plugin", "2.0.0", Guid.NewGuid(), Now.AddHours(1), default);
-        await db.SaveChangesAsync();
-
-        var record = await db.PluginInstallations.SingleAsync();
-        record.InstalledVersion.Should().Be("2.0.0");
-    }
-
-    [Fact]
     public async Task The_same_type_from_another_repository_is_its_own_record()
     {
         await PluginInstallationWriter.UpsertAsync(db, Guid.NewGuid(), "my-plugin", "1.0.0", Guid.NewGuid(), Now, default);
@@ -684,17 +669,6 @@ public sealed class PluginInstallationWriterTests : IDisposable
 
         other.BaselineVersion.Should().Be("1.0.0");
         other.LastAppliedVersion.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_differently_cased_type_id_still_finds_the_subscription()
-    {
-        await InstallAsync("3.10.0");
-        var sub = Subscribe("3.10.0");
-
-        await InstallAsync("4.0.0", typeId: "My-Plugin");
-
-        sub.BaselineVersion.Should().Be("4.0.0");
     }
 
     [Fact]

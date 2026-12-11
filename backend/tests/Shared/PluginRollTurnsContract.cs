@@ -43,12 +43,15 @@ public abstract class PluginRollTurnsContract
     }
 
     [Fact]
-    public async Task A_type_id_is_folded_at_the_port()
+    public async Task A_type_id_is_compared_exactly_at_the_port()
     {
-        (await Turns.AdoptAsync("  Roll-Plugin ", _a, V, null, _ct)).Should().BeTrue();
+        (await Turns.AdoptAsync(Type, _a, V, null, _ct)).Should().BeTrue();
 
+        (await Turns.ReadAsync("Roll-Plugin", _ct)).Should().BeNull();
+        (await Turns.ReadAsync(" roll-plugin ", _ct)).Should().BeNull();
+        (await Turns.ClaimAsync("ROLL-PLUGIN", _a, V, "r1", Guid.NewGuid(), _ct)).Should().BeFalse();
         (await Turns.ReadAsync(Type, _ct))!.IntentId.Should().Be(_a);
-        (await Turns.ClaimAsync("ROLL-PLUGIN", _a, V, "r1", Guid.NewGuid(), _ct)).Should().BeTrue();
+        (await Turns.ClaimAsync(Type, _a, V, "r1", Guid.NewGuid(), _ct)).Should().BeTrue();
     }
 
     [Fact]

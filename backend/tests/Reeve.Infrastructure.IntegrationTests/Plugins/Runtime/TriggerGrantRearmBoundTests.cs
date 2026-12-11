@@ -24,7 +24,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins.Runtime;
 [Collection("InfrastructureIntegration")]
 public sealed class TriggerGrantRearmBoundTests : PluginInstanceManagerExitTestBase
 {
-    private const string GrantTypeId = "GrantScoped";
+    private const string GrantTypeId = "grant-scoped";
 
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-09-27T10:00:00Z");
 

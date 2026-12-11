@@ -15,13 +15,12 @@ internal sealed class EfPluginUninstallTombstoneReader(IServiceScopeFactory scop
     public async Task<DateTimeOffset?> FindConfirmedUninstallAsync(
         string pluginTypeId, CancellationToken cancellationToken)
     {
-        var folded = pluginTypeId.Trim().ToLowerInvariant();
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         return await db.PluginUninstallTombstones.AsNoTracking()
-            .Where(tombstone => tombstone.TypeId == folded
+            .Where(tombstone => tombstone.TypeId == pluginTypeId
                 && !db.PluginInstallations.AsNoTracking()
-                    .Any(installation => installation.PluginTypeId.Trim().ToLower() == tombstone.TypeId))
+                    .Any(installation => installation.PluginTypeId == tombstone.TypeId))
             .Select(tombstone => (DateTimeOffset?)tombstone.UninstalledUtc)
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);

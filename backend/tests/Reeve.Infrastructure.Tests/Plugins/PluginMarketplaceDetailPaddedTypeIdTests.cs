@@ -65,23 +65,4 @@ public sealed class PluginMarketplaceDetailPaddedTypeIdTests : IDisposable
             .Which.PluginInstanceId.Should().Be(instanceId);
     }
 
-    [Fact]
-    public async Task Detail_lists_the_installed_instance_whose_type_id_differs_only_by_case()
-    {
-        db.PluginInstances.Add(new PluginInstance(instanceId, "ACME.Foo", "Acme Foo", isEnabled: true, DateTimeOffset.UnixEpoch));
-        db.PluginRepositories.Add(new PluginRepository(repoId, "acme/foo", "Acme Foo", null, true,
-            PluginRepositoryProvider.GitHub, actorId, DateTimeOffset.UnixEpoch));
-        db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-            Guid.NewGuid(), repoId, "1.0.0", DateTimeOffset.UnixEpoch,
-            """{"pluginTypeId":"acme.foo","displayName":"Acme Foo"}""",
-            "https://example.com/a.dll", new string('a', 64), isYanked: false, DateTimeOffset.UnixEpoch));
-        await db.SaveChangesAsync();
-
-        var detail = await CreateSut().GetDetailAsync(actorId, repoId, CancellationToken.None);
-
-        detail.Should().NotBeNull();
-        detail!.InstalledInstances.Should().ContainSingle(
-            "the registry treats the two spellings as one plugin type, so the page must too")
-            .Which.PluginInstanceId.Should().Be(instanceId);
-    }
 }

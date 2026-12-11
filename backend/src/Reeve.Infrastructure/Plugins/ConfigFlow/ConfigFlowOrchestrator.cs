@@ -159,7 +159,7 @@ public sealed partial class ConfigFlowOrchestrator(
     public async Task<(string FlowId, ConfigFlowStep FirstStep)> StartAsync(Guid userId, string pluginTypeId, CancellationToken ct)
     {
         deploymentCapabilities.Ensure(CapabilitySwitches.PluginInstall, CapabilityCaller.Actor, "Adding a plugin instance is refused.");
-        var factory = await ResolveTypeAsync(pluginTypeId, ct)
+        var factory = (Reeve.Domain.Entities.PluginTypeIdForm.IsCanonical(pluginTypeId) ? await ResolveTypeAsync(pluginTypeId, ct) : null)
             ?? throw new ArgumentException($"Plugin type '{pluginTypeId}' not found.", nameof(pluginTypeId));
 
         var pendingInstanceId = Guid.NewGuid();

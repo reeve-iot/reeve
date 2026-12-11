@@ -216,18 +216,6 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
     }
 
     [Fact]
-    public async Task A_case_variant_installation_record_still_matches_the_prior_version_on_disk()
-    {
-        WritePriorWasmInstall(PluginTypeId);
-        SeedInstalledWithNoInstance("Zigbee2MQTT");
-
-        var act = async () => await InstallAsync();
-
-        var thrown = await act.Should().ThrowAsync<PluginInstallRequiresConfirmationException>();
-        thrown.Which.Anomalies.Select(a => a.Code).Should().Contain(PluginAnomalyCodes.LoaderChanged);
-    }
-
-    [Fact]
     public async Task A_first_install_with_nothing_on_disk_raises_no_prior_version_anomaly()
     {
         SeedInstalledWithNoInstance(PluginTypeId);

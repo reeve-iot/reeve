@@ -386,9 +386,8 @@ public sealed partial class WorkloadParameterEditGate(
         try
         {
             var recorded = grant.ConsentedProfile.Workloads;
-            var typeKey = instance.GroupId.Trim().ToLowerInvariant();
             var siblingIds = await db.PluginInstances.AsNoTracking()
-                .Where(other => other.PluginTypeId.Trim().ToLower() == typeKey && other.Id != instance.GroupInstanceId)
+                .Where(other => other.PluginTypeId == instance.GroupId && other.Id != instance.GroupInstanceId)
                 .Select(other => other.Id)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
             var recordable = await SiblingConsentJoin.RecordableAsync(
