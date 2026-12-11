@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.DependencyInjection;
@@ -48,6 +49,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     private readonly ServiceProvider provider;
     private readonly List<PoolLossRecovery> recoveries = [];
+    private readonly List<PoolPublishRecovery> publishRecoveries = [];
     private readonly List<ConnectedPoolProcess> externalProcesses = [];
     private readonly List<string> externalTokens = [];
     private readonly ConcurrentQueue<Exception> externalServeFaults = new();
@@ -302,6 +304,16 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         return recovery;
     }
 
+    public async Task StartPublishRecoveryAsync(PluginInstanceManager manager, PluginRuntimeRecords records)
+    {
+        records.MarkBootFinished();
+        var recovery = new PoolPublishRecovery(
+            PoolDirectory, manager, provider.GetRequiredService<IPoolAssignments>(), new SafeModeState(false, null), records,
+            provider.GetRequiredService<PoolLaunches>(), provider.GetRequiredService<ILogger<PoolPublishRecovery>>());
+        publishRecoveries.Add(recovery);
+        await recovery.StartAsync(CancellationToken.None).WaitAsync(Guard);
+    }
+
     public IReadOnlyList<string> ErrorsOf<T>() =>
         Logs.Categorized
             .Where(entry => entry.Level >= LogLevel.Error && entry.Category == typeof(T).FullName)
@@ -347,13 +359,23 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         loss = new Loss(replica, launches, restartTimers);
     }
 
-    public async Task<PoolReplica> PoolReturnsAsync()
+    public async Task<PoolReplica> PoolReturnsAsync(Func<Task>? whileAbsent = null)
     {
         graceClock?.ThrowIfFaulted();
         var lost = loss ?? throw new InvalidOperationException("The pool of this container was not lost; call LosePoolAsync first.");
+        if (whileAbsent is not null && Options.Transport == PoolTransport.Pipes && Options.Clock is null)
+        {
+            throw new InvalidOperationException("A pipes container without a Clock relaunches its pool after a real delay; there is no window in which the pool is absent and the test can act.");
+        }
+
         if (Options.Transport == PoolTransport.WebSocket)
         {
             await PassGraceAsync(lost.Replica);
+            if (whileAbsent is not null)
+            {
+                await whileAbsent();
+            }
+
             ConnectedProcess = await StartExternalPoolAsync(PoolIds.Default);
         }
         else
@@ -362,6 +384,11 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             if (AdvanceableClock() is { } observed)
             {
                 await Within(observed.WaitForTimerAsync(RestartDelay, lost.RestartTimers + 1), "the supervisor to wait out its restart delay");
+                if (whileAbsent is not null)
+                {
+                    await whileAbsent();
+                }
+
                 await AdvanceAsync(observed, RestartDelay);
             }
 
@@ -476,6 +503,11 @@ internal sealed class PoolHostContainer : IAsyncDisposable
                 await recovery.StopAsync(CancellationToken.None).WaitAsync(Guard);
             }
 
+            foreach (var recovery in publishRecoveries)
+            {
+                await recovery.StopAsync(CancellationToken.None).WaitAsync(Guard);
+            }
+
             if (started)
             {
                 await StopSupervisorAsync();
@@ -496,6 +528,11 @@ internal sealed class PoolHostContainer : IAsyncDisposable
                 finally
                 {
                     foreach (var recovery in recoveries)
+                    {
+                        recovery.Dispose();
+                    }
+
+                    foreach (var recovery in publishRecoveries)
                     {
                         recovery.Dispose();
                     }

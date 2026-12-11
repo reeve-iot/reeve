@@ -144,31 +144,25 @@ public abstract class PooledAlertSubscriberEndToEndTests(PoolTransport transport
 
         relaunched.ReplicaId.Should().NotBe(first.ReplicaId);
     }
-}
 
-public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertSubscriberEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
     public async Task An_alert_raised_between_the_kill_and_the_relaunch_is_delivered_after_the_relaunch()
     {
         var clock = new ObservedTimeProvider();
-        await using var rig = await PooledBlockEngineRig.StartLiveAsync(PoolTransport.Pipes, clock);
+        await using var rig = await PooledBlockEngineRig.StartLiveAsync(transport, clock);
         var bus = rig.Live!.Bus;
         await bus.PublishAsync(PooledAlertRig.Alert("audit", "before")).WaitAsync(Guard);
         await rig.Audit.WaitForAsync("subscriber.before");
         var killed = await rig.Container.ReplicaAsync();
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        killed.Lost.Register(() => lost.TrySetResult());
-        var restartTimers = clock.CreatedCount(PoolHostContainer.RestartDelay);
 
         await rig.Container.LosePoolAsync();
-        await lost.Task.WaitAsync(Guard);
-        await clock.WaitForTimerAsync(PoolHostContainer.RestartDelay, restartTimers + 1);
-        var boundTimers = clock.CreatedCount(PooledAlertSubscriber.DeliveryBound);
-        await bus.PublishAsync(PooledAlertRig.Alert("audit", "between")).WaitAsync(Guard);
-        await clock.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, boundTimers + 1);
-        rig.Audit.Actions.Should().NotContain("subscriber.between", "no replica is published before the restart delay ends");
-        clock.Advance(PoolHostContainer.RestartDelay);
+        await rig.Container.PoolReturnsAsync(async () =>
+        {
+            var boundTimers = clock.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+            await bus.PublishAsync(PooledAlertRig.Alert("audit", "between")).WaitAsync(Guard);
+            await clock.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, boundTimers + 1);
+            rig.Audit.Actions.Should().NotContain("subscriber.between", "no replica is published before the pool returns");
+        });
         await bus.PublishAsync(PooledAlertRig.Alert("audit", "after")).WaitAsync(Guard);
         await rig.Audit.WaitForAsync("subscriber.after");
 
@@ -176,6 +170,10 @@ public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertS
             ["subscriber.before", "subscriber.between", "subscriber.after"]);
         (await rig.Container.ReplicaAsync()).ReplicaId.Should().NotBe(killed.ReplicaId);
     }
+}
+
+public sealed class PooledAlertSubscriberEndToEndTestsOverPipes() : PooledAlertSubscriberEndToEndTests(PoolTransport.Pipes)
+{
 }
 
 public sealed class PooledAlertSubscriberEndToEndTestsOverWebSocket() : PooledAlertSubscriberEndToEndTests(PoolTransport.WebSocket)

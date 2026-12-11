@@ -10,6 +10,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Tests.Automations;
@@ -91,6 +92,12 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
         {
             throw new InvalidOperationException($"The call did not succeed: {result}");
         }
+    }
+
+    private protected async Task InstanceStartsOnTheReturnedPoolAsync(PluginInstanceManager manager, ProbeFile probe, PoolReplica returned)
+    {
+        await probe.WaitForLineAsync($"started {returned.ProcessId}");
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(PoolHostContainer.Guard));
     }
 
     protected void HostServicesAre(IPluginHostServices host) =>
