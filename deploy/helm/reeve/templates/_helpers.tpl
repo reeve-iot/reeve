@@ -2362,3 +2362,64 @@ the id has the shape of a pool id.
 {{- end -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+One container that runs the plugin host program as a pool that connects, in the image of the backend.
+Input: dict "root" $ "name" <container name> "id" <pool id> "url" <backend URL> "command" <list of words>
+"resources" <resources map> "tokenVolume" "filesVolume" "tmpVolume" <volume names>.
+*/}}
+{{- define "reeve.pool.container" -}}
+{{- $words := list }}
+{{- range .command }}
+{{- $words = append $words (quote .) }}
+{{- end -}}
+- name: {{ .name }}
+  {{- /* Exactly the backend's image and tag: the handshake refuses any other build. */}}
+  image: {{ include "reeve.image" (merge (dict "defaultTag" .root.Chart.AppVersion) .root.Values.image.backend) | quote }}
+  imagePullPolicy: {{ .root.Values.image.backend.pullPolicy }}
+  {{- /* The image starts the backend by default; the pool is the plugin host program. */}}
+  command: [{{ join ", " $words }}]
+  {{- with .root.Values.securityContext }}
+  securityContext:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  env:
+    - name: REEVE_POOL_ID
+      value: {{ .id | quote }}
+    - name: REEVE_POOL_URL
+      value: {{ .url | quote }}
+    - name: REEVE_POOL_TOKEN_FILE
+      value: /run/reeve-secrets/pool/token
+    - name: REEVE_POOL_FILES_DIR
+      value: /var/lib/reeve
+  volumeMounts:
+    - name: {{ .tokenVolume }}
+      mountPath: /run/reeve-secrets/pool
+      readOnly: true
+    - name: {{ .filesVolume }}
+      mountPath: /var/lib/reeve
+    - name: {{ .tmpVolume }}
+      mountPath: /tmp
+  resources:
+    {{- toYaml .resources | nindent 4 }}
+{{- end }}
+
+{{/*
+The volumes of a pool container: its token from a Secret, the plugin files it fetches and its temporary files.
+Input: dict "tokenVolume" "filesVolume" "tmpVolume" <volume names> "secretName" <Secret> "secretKey" <key in it>.
+*/}}
+{{- define "reeve.pool.volumes" -}}
+- name: {{ .tokenVolume }}
+  secret:
+    secretName: {{ .secretName }}
+    items:
+      - key: {{ .secretKey }}
+        path: token
+{{- /* Where the pool keeps the plugin files it fetches from the backend. */}}
+- name: {{ .filesVolume }}
+  emptyDir: {}
+{{- /* Temporary files. */}}
+- name: {{ .tmpVolume }}
+  emptyDir:
+    sizeLimit: 1Gi
+{{- end }}
