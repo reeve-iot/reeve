@@ -145,14 +145,23 @@ package tests, the frontend tests and lint, the Matter bridge typecheck and test
 check, the Helm checks and the Compose configurations. On a pull request and a push to `main` each job runs
 only when a path it depends on changed: a change to the docs alone runs none of them, and a change to the frontend
 alone skips the backend build and the integration tests. The `changes` job in `ci.yml` lists the paths behind each job;
-when a job starts reading files from a new place, add that place to its list. A change to `ci.yml` or `e2e.yml` runs
-every job, and so do the nightly run and a run started by hand. A pull request needs a green pipeline to merge.
-The `sonar` job runs on every pull request, a push to `main` and a run started by hand, independent of the `changes`
-job: it builds, runs the .NET unit test projects under `backend/`, `mobile/`, `services/` and `tools/`, the frontend
-tests and the matter-bridge tests with coverage, and uploads the analysis to SonarQube Cloud. It is skipped when the
-`SONAR_TOKEN` secret is absent and never waits for the quality gate. A .NET test project reports coverage only when it
-references `coverlet.collector`. The Vitest LCOV reports write their paths relative to the repository root, which is
-where SonarQube Cloud resolves them.
+when a job starts reading files from a new place, add that place to its list; the `sonar` list names every path the
+SonarQube Cloud analysis reads. A change to `ci.yml` or `e2e.yml` runs every job, and so do the nightly run and a run
+started by hand. A pull request needs a green pipeline to merge.
+The SonarQube Cloud analysis runs on a pull request and a push to `main` that change a path it reads (every folder it
+analyses, the .NET build files, `.github/` and the root configuration files), and on a run started by hand; a change
+to the docs alone skips it, and so does the nightly run. It reuses the work the pipeline already does: the build job
+starts the analysis before it builds the solution and the contracts code generator, then uploads the `.sonarqube`
+folder, which also holds the scanner's home; the .NET unit test jobs (amd64), the frontend job and the matter-bridge job (amd64) collect coverage and upload
+their OpenCover and LCOV reports; the `sonar` job downloads all of them into the same workspace paths and runs the
+scanner's `end` step. A run that analyses forces the build job, and on a push to `main` also every job that reports
+coverage, so the analysis of `main` always carries the coverage of every language. The `sonar` job runs only when
+every job it waits for passed or was skipped, so a failed test never uploads partial coverage. Without the
+`SONAR_TOKEN` secret, as on a fork's pull request, nothing begins, no coverage is collected and the job is skipped. It
+never waits for the quality gate. The scanner turns warnings-as-errors off for the build it wraps; the libraries that
+make analyzer warnings errors are built again, with them on, by the unit test jobs. A .NET test project reports coverage only when it references `coverlet.collector`.
+The Vitest LCOV reports write their paths relative to the repository root, which is where SonarQube Cloud resolves
+them.
 
 Every language uses the built-in **Sonar way comprehensive** quality profile. Everything else about the analysis lives
 in `.github/sonarqube/SonarQube.Analysis.xml`, which the scanner reads through `/s:`: the exclusions, coverage settings

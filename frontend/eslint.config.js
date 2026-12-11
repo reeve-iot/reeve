@@ -131,7 +131,7 @@ const percentTextSelectors = [
 ].map((selector) => ({ selector, message: PERCENT_TEXT_MESSAGE }))
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'coverage']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
