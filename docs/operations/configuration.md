@@ -1459,7 +1459,7 @@ No PostgreSQL is bundled; the chart expects an external server, by default a Clo
 |---|---|---|
 | `postgresql.waitImage` | `busybox:1.38.0` | Image of the `wait-for-postgres` init container that holds the backend and the migration Job until the database accepts TCP connections. |
 | `postgresql.external.host` | `reeve-db-rw` | Host. The default is the read-write Service of a CloudNativePG cluster named `reeve-db` in the release namespace. |
-| `postgresql.external.{port,username,database}` | `5432`, `reeve`, `reeve` | Connection details, ignored while `useCnpgSecret` is on. `port` is also the port `wait-for-postgres` probes, in both modes, so with `useCnpgSecret` it must equal the port in the CNPG secret. |
+| `postgresql.external.{port,username,database}` | `5432`, `reeve`, `reeve` | Connection details, ignored while `useCnpgSecret` is on; the CNPG secret's own values are used instead, and `wait-for-postgres` probes the host and port from that secret. With `useCnpgSecret` off, `port` is the port `wait-for-postgres` probes. |
 | `postgresql.external.existingSecret` | `reeve-db-app` | Secret with the connection details or the password (the CNPG `*-app` secret by default). |
 | `postgresql.external.existingSecretPasswordKey` | `password` | Key of the password in that Secret. |
 | `postgresql.external.useCnpgSecret` | `true` | Reads host, port, database name, user and password from the CNPG `*-app` secret and assembles the connection string in the pod, so the configuration survives an operator-driven password rotation. Set `false` to use the individual fields above. |
@@ -1792,8 +1792,8 @@ when:
   `your-secret-here`, `your-secure-password`, `placeholder`, `replace-me`, `todo`, `<changeme>` and `<placeholder>`.
   The other secrets are not compared with these lists, and the chart does not judge strength.
 - a `ref` is given where it is refused, or `dataProtection.*` uses `value` or `externalSecret`;
-- a `secretProviders` entry is malformed (see its row), or an `egressSecretProviders` entry lacks a CIDR or has a
-  port outside 1-65535;
+- a `secretProviders` entry is malformed (see its row), or any `networkPolicy` value is set: the chart ships no
+  network policies (see [Network policy](deployment.md#network-policy));
 - `backend.extraEnv` sets `SecretProviders__*`, `REEVE_SECRET_REF_TIMEOUT_SECONDS` or `Database__StartupWaitSeconds`;
 - the startup budgets do not fit (see [Probes, start-up and shutdown](#probes-start-up-and-shutdown)), or
   `startupProbe` is off while startup secret references exist;

@@ -1117,7 +1117,23 @@ refuses "(u-2) networkPolicy.enabled is refused, saying the chart ships no netwo
 refuses "(u-2) networkPolicy.enabled=false is refused too" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=false
 refuses "(u-2) a left-over networkPolicy.egressSecretProviders is refused" "$NP_REFUSAL" "${SETS[@]}" --set-json 'networkPolicy.egressSecretProviders=[{"cidr":"192.0.2.10/32","port":8443}]'
 refuses "(u-2) the refusal points at the documentation section" "docs/operations/deployment.md#network-policy" "${SETS[@]}" --set networkPolicy.egressAllowOidc=true
-refuses "(u-3) the refusal also reaches the perReplica StatefulSet" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica
+U_PER_REPLICA=(--set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)
+refuses "(u-3) the refusal fires when only backend-deployment.yaml is selected" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true -s templates/backend-deployment.yaml
+refuses "(u-3) the refusal fires when only backend-statefulset.yaml is selected" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true -s templates/backend-statefulset.yaml
+refuses "(u-3) the refusal also reaches the perReplica StatefulSet" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true "${U_PER_REPLICA[@]}"
+refuses "(u-3) the refusal fires in perReplica mode with only backend-deployment.yaml selected" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true "${U_PER_REPLICA[@]}" -s templates/backend-deployment.yaml
+refuses "(u-3) the refusal fires in perReplica mode with only backend-statefulset.yaml selected" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true "${U_PER_REPLICA[@]}" -s templates/backend-statefulset.yaml
+u_component() {
+  local label="$1" want="$2" pod="$3"
+  if podlabels "$pod" | grep -qx "app.kubernetes.io/component: $want"; then
+    ok "(u-5) $label has app.kubernetes.io/component: $want"
+  else
+    bad "(u-5) $label must carry app.kubernetes.io/component: $want"
+  fi
+}
+u_component "a backend pod" backend "$(tmpl backend-deployment.yaml)"
+u_component "the built-in Redis pod" redis "$(doc "$(tmpl redis-builtin.yaml)" StatefulSet '^redis$')"
+u_component "an extra pool pod" plugin-pool "$(tmpl pool-deployment.yaml "${POOL_SETS[@]}")"
 NP_PORTS=(--set redis.builtin.enabled=false --set redis.external.enabled=true --set redis.external.host=redis.example.com
   --set redis.external.port=6380 --set postgresql.external.port=6432 --set postgresql.external.useCnpgSecret=false)
 WAIT_PG="$(initc "$(tmpl backend-deployment.yaml "${NP_PORTS[@]}")" wait-for-postgres)"

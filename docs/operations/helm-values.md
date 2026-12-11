@@ -57,7 +57,7 @@ postgresql:
     useCnpgSecret: true
 ```
 
-`postgresql.external.port` must equal the port in that Secret, because `wait-for-postgres` probes it.
+With `useCnpgSecret`, the host and port come from that Secret, `wait-for-postgres` probes them, and `postgresql.external.port` is not read.
 
 ### Using another PostgreSQL
 

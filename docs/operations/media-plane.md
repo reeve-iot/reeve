@@ -32,9 +32,9 @@ The deployment rules, each enforced by a render-time guard on Kubernetes:
   configuration changes, which ends every live session. Adding and removing camera paths, which the
   backend does per viewer, costs nothing.
 - **The control API and the signalling API are backend-only.** Both sit on a ClusterIP Service no ingress
-  reaches, both are behind an account whose password only the backend has. The chart creates no network
-  policy, so the password is required at render time, because a ClusterIP is reachable from every pod in the
-  namespace, the workloads Reeve orchestrates included. A policy of your own inside the cluster has to name
+  reaches, both are behind an account whose password only the backend has. The password is required at
+  render time, because a ClusterIP is reachable from every pod in the namespace, the workloads Reeve
+  orchestrates included. The chart creates no network policy. A policy of your own inside the cluster has to name
   these ports; see [Network policy](deployment.md#network-policy).
 - **The credential has a character set.** MediaMTX accepts only letters, digits and
   ``! $ ( ) * + . ; < = > [ ] ^ _ - { } @ # &`` in the account name and the password, checks them when it

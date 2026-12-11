@@ -397,9 +397,9 @@ Label the nodes that carry hardware, then pin the workloads that need it: `reeve
 The chart creates no NetworkPolicy. Its pods are therefore open to each other and to every destination outward
 unless you add policies of your own. The chart cannot write them for you: what a policy has to allow depends on
 the plugins you run, the cameras and devices they dial and the ports those use, and an on/off switch cannot
-express that. A policy takes effect only where the cluster's network plugin enforces NetworkPolicy (Cilium and
-Calico do, Flannel does not); a cluster whose plugin does not accepts the objects and ignores them, so check
-enforcement on your cluster before you rely on a policy.
+express that. A policy takes effect only where the cluster's network plugin enforces NetworkPolicy; a cluster whose
+plugin does not accepts the objects and ignores them, so check enforcement on your cluster before you rely on a
+policy.
 
 Setting any `networkPolicy.*` value is refused at render, with a message that points here.
 
@@ -420,8 +420,13 @@ either end.
 |---|---|---|---|
 | Ingress controller | Backend pods | TCP 8080 (the pod's port; the backend Service's `service.backend.port`, default 80, targets it) | Ingress in use |
 | Ingress controller | Frontend pods | TCP 8080 | Ingress in use |
-| Backend pods | PostgreSQL | `postgresql.external.port` (default TCP 5432) | Always |
-| Migration Job | PostgreSQL | `postgresql.external.port` | Always |
+| Frontend pods | Backend pods | TCP 8080 (the frontend proxies to the backend Service, whose `service.backend.port` targets it) | Always |
+| Frontend pods | Cluster DNS | UDP and TCP 53 | Always |
+| Matter bridge | Backend pods | TCP 8080 (the bridge dials the backend Service; with `adapters.matterBridge.hostNetwork` the traffic leaves from the node, so pod-selector rules do not match it) | `adapters.matterBridge.enabled` |
+| Matter bridge | Cluster DNS | UDP and TCP 53 | `adapters.matterBridge.enabled` |
+| Prometheus | Backend pods | TCP 8080, path `/metrics` | `prometheus.enabled` and `prometheus.serviceMonitor.enabled` |
+| Backend pods | PostgreSQL | The port in the CNPG Secret with `useCnpgSecret`, else `postgresql.external.port` (default TCP 5432) | Always |
+| Migration Job | PostgreSQL | The same port | Always |
 | Backend pods | Built-in Redis pod | TCP 6379 | `redis.builtin.enabled` |
 | Backend pods | External Redis | `redis.external.port` | `redis.external.enabled` |
 | Backend pods | MQTT broker the integrations name | TCP 1883 and 8883 (a broker on another port needs its own rule) | An MQTT integration |
@@ -438,7 +443,7 @@ either end.
 | Pool pods | Cluster DNS | UDP and TCP 53 | `pools` set |
 | Pool pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | `pools` set |
 | Default pool sidecar | Backend pods (its own pod's address) | `backend.poolEgressProxy.port` | `pools` set and the default pool a sidecar. Whether a pod's traffic to its own address passes a policy depends on the network plugin, so allow the backend pods to reach that port on the backend pods |
-| Sidecar workload pods | Backend Service (the workload gateway) | `service.backend.port` | Orchestrated sidecar workloads |
+| Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
 
 Nothing dials the pool pods. With `pools` unset and the default pool a sidecar, the proxy listens on the loopback
 address and no pool hop crosses the pod network. A host-network pod (the Matter bridge, a host-network adapter)
@@ -449,8 +454,8 @@ egresses from the node's own namespace, and pod-selector rules do not cover it.
 The three policies below are examples, not a recommended configuration. Each one cuts off traffic that your
 installation may need, as stated with it. Replace `my-release` with your release name and check the namespace.
 
-Reach the built-in Redis from the backend pods only. This cuts off the migration Job, an exporter or debugging
-pod, and plugin workloads, which is the point; a host-network pod on the Redis node is not covered by a pod
+Reach the built-in Redis from the backend pods only. This cuts off an exporter or debugging pod and plugin
+workloads, which is the point; a host-network pod on the Redis node is not covered by a pod
 selector, and `redis.builtin.passwordSource` covers it.
 
 ```yaml
@@ -520,8 +525,9 @@ spec:
 ```
 
 Accept traffic to the backend pods from the ingress controller only. This cuts off everything else that dials the
-backend: the extra pool pods and the default pool sidecar (add rules for the ports in the table), the media plane
-when it ingests from the backend, sidecar workloads and a Prometheus scrape. Adjust the namespace and pod labels
+backend: the frontend, the Matter bridge, the extra pool pods and the default pool sidecar (add rules for the
+ports in the table), the media plane when it ingests from the backend, sidecar workloads and a Prometheus scrape.
+Add the frontend and the Matter bridge as sources when they run. Adjust the namespace and pod labels
 to your controller's.
 
 ```yaml
@@ -553,7 +559,7 @@ spec:
 Sidecar pods that the backend orchestrates are not pods of the chart. Under a default-deny policy of your own they
 need exactly one application egress, the backend Service, plus name resolution. Select them by the installation or
 workload-instance label. Never open broker egress for a sidecar: its control plane is a backend-terminated
-WebSocket session, not a broker topic. The workload pods are not covered by any policy of the chart.
+WebSocket session, not a broker topic.
 
 ### Ingress
 
