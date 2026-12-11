@@ -63,7 +63,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
-        {{- include "reeve.pool.container" (dict "root" $ "name" "plugin-pool" "id" $pool.id "url" (printf "http://%s.%s.svc:%v" (include "reeve.backend.serviceName" $) $.Release.Namespace $.Values.service.backend.port) "command" (list "dotnet" "/app/Reeve.PluginHost.dll") "resources" ($pool.resources | default $.Values.resources.backend) "tokenVolume" "pool-token" "filesVolume" "pool-files" "tmpVolume" "tmp") | nindent 8 }}
+        {{- include "reeve.pool.container" (dict "root" $ "name" "plugin-pool" "id" $pool.id "url" (printf "http://%s.%s.svc:%v" (include "reeve.backend.serviceName" $) $.Release.Namespace $.Values.service.backend.port) "command" (list "dotnet" "/app/Reeve.PluginHost.dll") "resources" ($pool.resources | default $.Values.resources.backend) "tokenVolume" "pool-token" "filesVolume" "pool-files" "tmpVolume" "tmp" "ready" true) | nindent 8 }}
       volumes:
         {{- include "reeve.pool.volumes" (dict "tokenVolume" "pool-token" "filesVolume" "pool-files" "tmpVolume" "tmp" "secretName" $secretName "secretKey" $secretKey) | nindent 8 }}
 {{- end }}

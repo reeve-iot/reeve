@@ -3053,6 +3053,23 @@ for po_id in edge lab; do
   else
     bad "(pool-6) pool $po_id must mount an emptyDir at /var/lib/reeve and one at /tmp"
   fi
+  if poenv REEVE_POOL_READY_FILE "$po_dep" '/tmp/reeve-pool-ready' \
+    && [[ "$(grep -c 'name: REEVE_POOL_READY_FILE$' <<<"$po_dep")" -eq 1 ]] \
+    && ! grep -q 'REEVE_POOL_READY_FILE' <<<"$po_backend"; then
+    ok "(pool-21) pool $po_id: the ready file is in the pod's /tmp, and the backend does not set it"
+  else
+    bad "(pool-21) pool $po_id must set REEVE_POOL_READY_FILE to a file in /tmp and the backend must not set it"
+  fi
+  if [[ "$(grep -c 'readinessProbe:' <<<"$po_dep")" -eq 1 ]] \
+    && grep -qxF "          readinessProbe:" <<<"$po_dep" \
+    && grep -qxF "            exec:" <<<"$po_dep" \
+    && grep -qxF "                - /bin/sh" <<<"$po_dep" && grep -qxF "                - -c" <<<"$po_dep" \
+    && grep -qxF "                - '[ -f \"\$REEVE_POOL_READY_FILE\" ]'" <<<"$po_dep" \
+    && ! grep -qE 'livenessProbe|startupProbe' <<<"$po_dep"; then
+    ok "(pool-22) pool $po_id: readiness is the existence of the ready file, with no liveness and no startup probe"
+  else
+    bad "(pool-22) pool $po_id must probe readiness with /bin/sh -c '[ -f \"\$REEVE_POOL_READY_FILE\" ]' and set no other probe"
+  fi
 done
 
 po_secrets="$(doc "$po_all" Secret '-pool-')"

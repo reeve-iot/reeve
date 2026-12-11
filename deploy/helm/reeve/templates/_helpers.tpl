@@ -2366,7 +2366,8 @@ the id has the shape of a pool id.
 {{/*
 One container that runs the plugin host program as a pool that connects, in the image of the backend.
 Input: dict "root" $ "name" <container name> "id" <pool id> "url" <backend URL> "command" <list of words>
-"resources" <resources map> "tokenVolume" "filesVolume" "tmpVolume" <volume names>.
+"resources" <resources map> "tokenVolume" "filesVolume" "tmpVolume" <volume names>, and "ready" true to
+mark the pool ready while its session is accepted and to probe that mark.
 */}}
 {{- define "reeve.pool.container" -}}
 {{- $words := list }}
@@ -2392,6 +2393,18 @@ Input: dict "root" $ "name" <container name> "id" <pool id> "url" <backend URL> 
       value: /run/reeve-secrets/pool/token
     - name: REEVE_POOL_FILES_DIR
       value: /var/lib/reeve
+    {{- if .ready }}
+    - name: REEVE_POOL_READY_FILE
+      value: /tmp/reeve-pool-ready
+    {{- end }}
+  {{- if .ready }}
+  readinessProbe:
+    exec:
+      command:
+        - /bin/sh
+        - -c
+        - '[ -f "$REEVE_POOL_READY_FILE" ]'
+  {{- end }}
   volumeMounts:
     - name: {{ .tokenVolume }}
       mountPath: /run/reeve-secrets/pool

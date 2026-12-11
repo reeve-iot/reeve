@@ -810,6 +810,14 @@ image's files are read-only. An `emptyDir` holds the plugin files the pool fetch
 (`REEVE_POOL_FILES_DIR`) and another holds `/tmp`. A plugin writes no file beside its own assemblies. The pool dials the
 backend Service (`REEVE_POOL_URL`).
 
+The chart sets `REEVE_POOL_READY_FILE` to a file in the pod's `/tmp` and gives the container a readiness probe that runs
+`/bin/sh -c '[ -f "$REEVE_POOL_READY_FILE" ]'` ([the variable](plugin-pools.md#settings-of-the-pool)). The pod is
+ready from the moment the backend accepts the pool's handshake until its session ends. That is a convenience for
+rollouts: the file does not say that the backend has published the pool's replica, and a plugin in the pool could
+remove or create it. The pod of a pool that does not exist in the backend is never ready, so `helm install --wait` or
+`helm upgrade --wait` with such an entry does not finish: create the pool first. The probe has no setting, and the
+chart sets no liveness and no startup probe.
+
 The chart refuses to render when:
 
 - an `id` is not a pool id (1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a
