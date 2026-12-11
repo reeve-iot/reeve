@@ -3687,6 +3687,7 @@ none: the backend reads them as plain lines and logs each with its own time.
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
 | `REEVE_POOL_FILES_DIR` | An absolute path below which the pool keeps the plugin files it fetches (below) |
+| `REEVE_POOL_READY_FILE` | Optional, an absolute path: the file the pool writes while it holds an accepted session ([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)) |
 
 Exactly one of the two token variables is set, and a token has only visible ASCII characters. A
 `REEVE_POOL_FILES_DIR` that is not set, or is not an absolute path, is a setting that is wrong. A setting that is wrong

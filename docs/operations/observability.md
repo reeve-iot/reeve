@@ -77,7 +77,9 @@ id, not a health response.
 Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
-No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
+No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation.
+A pool that connects can keep a file that says its handshake was accepted
+([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it. A
 replica whose launched pool does not start stays ready; its signals are the `Faulted` instances (on a host with
 `Coordination:Clustered` unset, or a clustered host whose roster read fails, the system status line of each pooled
 instance that found the pool away when it started, with the cause `Pool`, linking to the Pools tab; an instance whose

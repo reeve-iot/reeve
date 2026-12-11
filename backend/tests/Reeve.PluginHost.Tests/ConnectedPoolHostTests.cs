@@ -595,6 +595,35 @@ public sealed class ConnectedPoolHostTests
         rig.Logs.Entries.Any(entry => (entry.Message + entry.Exception).Contains(rig.Token, StringComparison.Ordinal)).Should().BeFalse("no log line holds a secret");
     }
 
+    [Fact]
+    public async Task The_ready_marker_exists_once_the_session_is_accepted_and_is_gone_when_it_has_ended()
+    {
+        await using var rig = await Rig.StartAsync(withReadyMarker: true);
+        rig.Start();
+        var accepted = await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => null);
+        await using var host = rig.StartServerSession(accepted.Stream);
+        await host.Session.CallAsync(PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse).WaitAsync(HangGuard);
+        await rig.Logs.WaitForAsync(entry => entry.Level == LogLevel.Information && entry.Message.Contains("accepted", StringComparison.Ordinal)).WaitAsync(HangGuard);
+
+        var whileRunning = File.Exists(rig.ReadyFile);
+        await host.EndAsync();
+        await rig.Run!.WaitAsync(HangGuard);
+
+        whileRunning.Should().BeTrue("the session is accepted and still runs");
+        File.Exists(rig.ReadyFile).Should().BeFalse("the session has ended");
+    }
+
+    [Fact]
+    public async Task The_ready_marker_is_not_there_while_the_handshake_is_refused_and_retried()
+    {
+        await using var rig = await Rig.StartAsync(withReadyMarker: true);
+        rig.Start();
+        await rig.AcceptAsync(await rig.Gateway.NextAsync(), _ => "pool_already_connected");
+        await rig.Time.WhenTimerCreated(Rig.FirstDelay).WaitAsync(HangGuard);
+
+        File.Exists(rig.ReadyFile).Should().BeFalse("no session was accepted");
+    }
+
     private const int Unauthorized = 401;
 
     private sealed class Rig : IAsyncDisposable
@@ -622,8 +651,9 @@ public sealed class ConnectedPoolHostTests
         public RecordingLoggerFactory Logs { get; } = new();
         public ConnectedPoolHost? Host { get; private set; }
         public Task<int>? Run { get; private set; }
+        public string ReadyFile => filesRoot.Combine("ready");
 
-        public static async Task<Rig> StartAsync(string scheme = "ws", string basePath = "", bool listening = true, string? token = null)
+        public static async Task<Rig> StartAsync(string scheme = "ws", string basePath = "", bool listening = true, string? token = null, bool withReadyMarker = false)
         {
             var gateway = await LoopbackPoolGateway.StartAsync();
             var url = $"{scheme}://127.0.0.1:{gateway.Address.Port}{basePath}";
@@ -641,6 +671,11 @@ public sealed class ConnectedPoolHostTests
                 [PoolConnectSettings.TokenVariable] = token,
                 [PoolConnectSettings.FilesDirectoryVariable] = filesRoot.Root,
             };
+            if (withReadyMarker)
+            {
+                variables[PoolConnectSettings.ReadyFileVariable] = filesRoot.Combine("ready");
+            }
+
             PoolConnectSettings.TryRead(name => variables.GetValueOrDefault(name), _ => null, out var settings, out var error).Should().BeTrue(error);
             return new Rig(gateway, settings!, token, filesRoot);
         }
@@ -650,7 +685,7 @@ public sealed class ConnectedPoolHostTests
             var bound = new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null);
             var directory = settings.FilesDirectory;
             directory.Prepare();
-            var runner = new PoolHostRunner(Time, Logs, bound, connectsFromOutside: true, filesDirectory: directory);
+            var runner = new PoolHostRunner(Time, Logs, bound, connectsFromOutside: true, filesDirectory: directory, readyMarker: settings.ReadyMarker);
             Host = new ConnectedPoolHost(settings, Time, Logs, runner, new ReconnectBackoff(nextUnitSample: () => 0.5));
             Run = Host.RunAsync(stop.Token);
         }

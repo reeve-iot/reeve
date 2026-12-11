@@ -25,7 +25,8 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
   the pool from the very image Compose built for the backend of its stack, which makes the two one build.
 - **No readiness check.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves the replica
   ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
-  ([what "not connected" means](#what-not-connected-means)).
+  ([what "not connected" means](#what-not-connected-means)). A pool that connects can keep a file for whatever starts
+  it to read ([`REEVE_POOL_READY_FILE`](#settings-of-the-pool)); the backend does not read it.
 - **The backend does not run it.** The backend neither starts, supervises nor kills an extra pool. Only the container's
   runtime reads its exit codes and restarts it, the container has its own memory limit and environment, and a child
   process a plugin started ends with the container ([what a pool does not get from the backend][not-get]).
@@ -168,6 +169,7 @@ dial](../architecture/plugins.md#what-the-pool-host-does-in-the-connect-mode)).
 | `REEVE_POOL_TOKEN` | The token; for `default` the value of `Plugins:Pools:Default:Token`. Set this or `REEVE_POOL_TOKEN_FILE`, never both |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token, read once, one trailing line break dropped. A missing or empty file is an error: the pool does not wait for a secret that is not mounted yet |
 | `REEVE_POOL_FILES_DIR` | Required. A base directory: the pool keeps the plugin files it fetched in `reeve-pool-files/<pool id>` below it and empties only that directory at each start. It must be absolute, writable for the image's user and allow mapped executables (not `noexec`) |
+| `REEVE_POOL_READY_FILE` | Optional, an absolute path, read by a pool that connects (the pool the backend launches ignores it). The pool deletes the file when it starts, writes it, empty, once the backend has accepted its handshake, and removes it when the session ends, however it ends. The file says that the handshake was accepted, not that the backend has published the pool's replica, and the backend never reads it. A plugin in the pool runs as the same user and could remove or create it. A path that is not absolute, or a file that cannot be deleted at the start (its directory has to exist), ends the process with exit code 2 and a line that names the variable |
 
 Prefer the token file: a token in an environment variable is visible to `docker inspect` and in the Compose
 configuration. The file keeps it out of both; a plugin in the pool can read either, since it runs in the same process.

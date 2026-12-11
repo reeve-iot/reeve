@@ -13,6 +13,7 @@ public sealed partial class PoolConnectSettingsTests
     private const string TokenVariable = "REEVE_POOL_TOKEN";
     private const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
     private const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
+    private const string ReadyFileVariable = "REEVE_POOL_READY_FILE";
 
     private readonly string token = NewToken();
 
@@ -45,6 +46,43 @@ public sealed partial class PoolConnectSettingsTests
 
         read.Settings.Should().BeNull();
         read.Error.Should().Contain(FilesDirectoryVariable).And.Contain("plugin files").And.NotContain(token);
+    }
+
+    [Fact]
+    public void Without_the_ready_file_variable_there_is_no_marker()
+    {
+        var read = Read(Environment_(token: token));
+
+        read.Error.Should().BeNull();
+        read.Settings!.ReadyMarker.Should().BeNull();
+    }
+
+    [Fact]
+    public void An_absolute_ready_file_is_read_as_the_path_of_the_marker()
+    {
+        var path = Path.GetFullPath("pool-ready");
+        var variables = Environment_(token: token);
+        variables[ReadyFileVariable] = path;
+
+        var read = Read(variables);
+
+        read.Error.Should().BeNull();
+        read.Settings!.ReadyMarker!.Path.Should().Be(path);
+    }
+
+    [Theory]
+    [InlineData("pool-ready")]
+    [InlineData("./pool-ready")]
+    [InlineData("")]
+    public void A_ready_file_that_is_not_an_absolute_path_is_refused_by_the_name_of_its_variable(string path)
+    {
+        var variables = Environment_(token: token);
+        variables[ReadyFileVariable] = path;
+
+        var read = Read(variables);
+
+        read.Settings.Should().BeNull();
+        read.Error.Should().Contain(ReadyFileVariable).And.NotContain(token);
     }
 
     [Fact]

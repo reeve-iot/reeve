@@ -707,7 +707,8 @@ another's tokens, configuration, egress grant and leases, and set its OAuth refr
 ([why](../architecture/plugins.md#the-pool-process-is-the-unit-of-isolation)).
 
 No health check reads the pool process: a replica whose pool does not start stays ready
-([the signals to watch instead](observability.md#health-checks)).
+([the signals to watch instead](observability.md#health-checks)). A pool that connects can keep a file that says its
+handshake was accepted ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it.
 
 Each replica runs the egress proxy of its pools. A listener on `127.0.0.1` on a free port serves the default pool while
 the backend launches it, because its process shares the backend's network namespace, and cannot be turned off. With

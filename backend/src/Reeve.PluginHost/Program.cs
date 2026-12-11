@@ -21,6 +21,16 @@ static async Task<int> RunHostAsync(string[] args)
 
         try
         {
+            settings.ReadyMarker?.Lower();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            await Console.Error.WriteLineAsync($"{PoolConnectSettings.ReadyFileVariable} names a file that cannot be removed: {exception.Message}");
+            return PoolHostExitCodes.BadArguments;
+        }
+
+        try
+        {
             settings.FilesDirectory.Prepare();
         }
         catch (PoolFileDirectoryException exception)
@@ -31,7 +41,7 @@ static async Task<int> RunHostAsync(string[] args)
 
         return await RunUntilStoppedAsync(utcTimestamp: true, (loggerFactory, stop) =>
         {
-            var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: true, filesDirectory: settings.FilesDirectory);
+            var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: true, filesDirectory: settings.FilesDirectory, readyMarker: settings.ReadyMarker);
             return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
         });
     }

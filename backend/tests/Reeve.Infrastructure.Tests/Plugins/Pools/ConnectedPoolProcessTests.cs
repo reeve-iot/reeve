@@ -172,6 +172,119 @@ public sealed class ConnectedPoolProcessTests
         }
     }
 
+    [Fact]
+    public async Task A_ready_marker_left_by_an_earlier_process_is_gone_before_the_first_dial()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-ready-stale-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var marker = Path.Combine(root, "ready");
+            await File.WriteAllTextAsync(marker, string.Empty);
+            await using var gateway = await LoopbackPoolGateway.StartAsync();
+            var variables = Variables(gateway);
+            variables[PoolConnectSettings.ReadyFileVariable] = marker;
+            await using var process = ConnectedPoolProcess.Start(variables);
+
+            await gateway.NextAsync();
+
+            File.Exists(marker).Should().BeFalse("the process deletes the marker before it dials");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task The_ready_marker_exists_once_the_session_is_accepted_and_is_gone_when_the_session_has_ended()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-ready-session-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var marker = Path.Combine(root, "ready");
+            await using var gateway = await LoopbackPoolGateway.StartAsync();
+            var variables = Variables(gateway);
+            variables[PoolConnectSettings.ReadyFileVariable] = marker;
+            await using var process = ConnectedPoolProcess.Start(variables);
+            var connection = await gateway.NextAsync();
+            var stream = await connection.AcceptAsync();
+            File.Exists(marker).Should().BeFalse("the session is not accepted yet");
+            await PoolHandshake.AcceptAsync(stream, stream, PoolBuild.Current, HeartbeatSeconds, _ => null, TimeProvider.System, CancellationToken.None).WaitAsync(HangGuard);
+            await process.WaitForErrorAsync("accepted the handshake");
+
+            var whileRunning = File.Exists(marker);
+            await stream.DisposeAsync();
+            var exitCode = await process.ExitCodeAsync();
+
+            whileRunning.Should().BeTrue("the session is accepted and still runs");
+            exitCode.Should().Be(4);
+            File.Exists(marker).Should().BeFalse("the session has ended");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_ready_file_that_is_a_relative_path_ends_the_process_with_exit_code_2_and_a_line_that_names_the_variable()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        var variables = Variables(gateway);
+        variables[PoolConnectSettings.ReadyFileVariable] = "ready";
+        await using var process = ConnectedPoolProcess.Start(variables);
+
+        var exitCode = await process.ExitCodeAsync();
+
+        exitCode.Should().Be(2);
+        process.ErrorText.Should().Contain(PoolConnectSettings.ReadyFileVariable);
+        process.ErrorText.Contains(token, StringComparison.Ordinal).Should().BeFalse("the error text holds no secret");
+        gateway.HasPending.Should().BeFalse("the process never dialled");
+    }
+
+    [Fact]
+    public async Task A_ready_file_in_a_directory_that_does_not_exist_ends_the_process_with_exit_code_2_and_a_line_that_names_the_variable()
+    {
+        await using var gateway = await LoopbackPoolGateway.StartAsync();
+        var variables = Variables(gateway);
+        variables[PoolConnectSettings.ReadyFileVariable] = Path.Combine(Path.GetTempPath(), "pool-ready-missing-" + Guid.NewGuid().ToString("N"), "ready");
+        await using var process = ConnectedPoolProcess.Start(variables);
+
+        var exitCode = await process.ExitCodeAsync();
+
+        exitCode.Should().Be(2);
+        process.ErrorText.Should().Contain(PoolConnectSettings.ReadyFileVariable);
+        gateway.HasPending.Should().BeFalse("the process never dialled");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_pipe_mode_ignores_the_ready_file_variable(bool absoluteAndPresent)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pool-ready-pipe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var marker = Path.Combine(root, "ready");
+            await File.WriteAllTextAsync(marker, string.Empty);
+            var variables = new Dictionary<string, string> { [PoolConnectSettings.ReadyFileVariable] = absoluteAndPresent ? marker : "relative-ready" };
+            await using var process = ConnectedPoolProcess.Start(variables, arguments: ["--pool", "default", "--replica", Guid.NewGuid().ToString("D"), "--in", "999999", "--out", "999998"]);
+
+            var exitCode = await process.ExitCodeAsync();
+
+            exitCode.Should().Be(2);
+            process.ErrorText.Should().Contain("--in").And.NotContain(PoolConnectSettings.ReadyFileVariable);
+            File.Exists(marker).Should().BeTrue("the pipe mode neither deletes nor writes the marker");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private Dictionary<string, string> Variables(LoopbackPoolGateway gateway) => new()
     {
         [PoolConnectSettings.PoolIdVariable] = "garage",
