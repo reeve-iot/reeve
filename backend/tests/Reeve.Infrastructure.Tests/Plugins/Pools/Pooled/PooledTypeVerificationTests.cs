@@ -622,7 +622,7 @@ public sealed class PooledTypeVerificationTests
     }
 
     [Fact]
-    public async Task A_refusal_reads_the_same_in_the_fault_the_block_failure_and_the_occurrence()
+    public async Task A_refusal_reads_the_same_in_the_fault_and_the_block_failure_and_the_occurrence_leaves_the_kept_sentence_out()
     {
         pool.Answer(Described(WithBlock(Block() with { DisplayName = "Changed" })));
 
@@ -631,7 +631,7 @@ public sealed class PooledTypeVerificationTests
 
         refused.Message.Should().Be($"{refused.Code}: {refused.VerificationProblem}");
         refused.Message.Should().EndWith(KeptSentence);
-        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Be(refused.Message.Replace($" {KeptSentence}", string.Empty));
+        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Be($"{refused.Code}: {raised.Single().Problem}");
         var failure = PooledBlockFailures.Map(refused, EchoId);
         failure.Should().BeOfType<PooledBlockException>().Which.Message.Should().Be(refused.Message);
     }
@@ -871,6 +871,24 @@ public sealed class PooledTypeVerificationTests
 
         var again = await Assert.ThrowsAsync<PooledPluginCallException>(
             () => connecting.EnsureAsync(pool.Publish(poolId: PoolIds.Default), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal after the pool reconnected");
+
+        pool.Requests.Should().ContainSingle();
+        first.Message.Should().EndWith(KeptSentence);
+        again.Message.Should().EndWith(KeptSentence);
+        again.Code.Should().Be(PluginCallCodes.TypeNotFound);
+    }
+
+    [Fact]
+    public async Task A_refusal_of_the_default_pool_the_backend_launches_survives_the_loss_of_its_replica_and_says_what_ends_it()
+    {
+        var lost = new CancellationTokenSource();
+        pool.Fail(new PoolCallException(PluginCallCodes.TypeNotFound, "The assembly Verified exports no plugin type 'verified-type'."));
+        var first = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(PoolIds.Default, lost.Token), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the first refusal");
+        await lost.CancelAsync();
+
+        var again = await Assert.ThrowsAsync<PooledPluginCallException>(
+            () => verification.EnsureAsync(pool.Publish(poolId: PoolIds.Default), Source(PooledFactories.MinimalDeclaration), CancellationToken.None)).GuardedAsync("the refusal after the pool process restarted");
 
         pool.Requests.Should().ContainSingle();
         first.Message.Should().EndWith(KeptSentence);

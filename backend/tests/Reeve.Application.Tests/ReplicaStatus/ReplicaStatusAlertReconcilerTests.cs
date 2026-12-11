@@ -257,6 +257,17 @@ public sealed class ReplicaStatusAlertReconcilerTests
     }
 
     [Fact]
+    public async Task A_pool_away_on_two_replicas_that_both_had_it_says_the_later_of_the_two_times()
+    {
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-5), 2)]));
+        reports.Set(Report("reeve-1", pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-2), 1)]));
+
+        await Pass();
+
+        PoolAlert("garage")!.Payload.Message.Should().Be("The pool 'garage' is not available on reeve-0, reeve-1: it was last available until 2026-10-09 07:58:00Z. Plugin instances waiting for it: 2.");
+    }
+
+    [Fact]
     public async Task A_pool_that_no_replica_ever_had_says_it_has_not_been_available_since_the_backend_started()
     {
         reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", null, 1)]));
