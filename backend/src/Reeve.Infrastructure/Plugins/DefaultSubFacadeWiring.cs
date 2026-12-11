@@ -154,6 +154,7 @@ internal sealed class DefaultSubFacadeWiring(
                     using (var scope = scopeFactory.CreateScope())
                         bag[typeof(IPeerPluginInvoke)] = new PluginPeerInvokeAccess(
                             instanceId,
+                            context.PluginTypeId,
                             scope.ServiceProvider.GetRequiredService<IPluginInstanceManager>(),
                             new PluginAuditSink(scopeFactory, context.PluginTypeId, instanceId));
                     break;

@@ -4,6 +4,7 @@ namespace Reeve.Infrastructure.Plugins;
 
 internal sealed class PluginPeerInvokeAccess(
     Guid pluginInstanceId,
+    string callerPluginTypeId,
     IPluginInstanceManager pluginInstanceManager,
     IPluginAuditSink auditSink) : IPeerPluginInvoke
 {
@@ -48,8 +49,7 @@ internal sealed class PluginPeerInvokeAccess(
             throw new PeerInvokeException($"Peer call depth limit ({PeerCallDepth.Max}) exceeded.");
         }
 
-        var callerTypeId = pluginInstanceManager.GetPluginTypeId(pluginInstanceId) ?? "unknown";
-        var caller = new PeerCallContext(callerTypeId, pluginInstanceId);
+        var caller = new PeerCallContext(callerPluginTypeId, pluginInstanceId);
 
         using var depth = PeerCallDepth.Enter(PeerCallDepth.Current + 1);
         try

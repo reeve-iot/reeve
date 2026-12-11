@@ -23,11 +23,11 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
         new(PluginHostServicesFlow.SteadyState, Instance, true, RepositoryId: Guid.NewGuid(), PluginTypeId: "p.type",
             Requested: PluginManifestPermissions.Empty, SystemUserId: SystemUser, Logger: NullLogger.Instance);
 
-    private static (DefaultSubFacadeWiring Wiring, PluginDeviceOwnershipIndex Index) Build()
+    private static (DefaultSubFacadeWiring Wiring, PluginDeviceOwnershipIndex Index) Build(IPluginInstanceManager? manager = null)
     {
         var index = new PluginDeviceOwnershipIndex();
         var services = new ServiceCollection();
-        services.AddSingleton(Substitute.For<IPluginInstanceManager>());
+        services.AddSingleton(manager ?? Substitute.For<IPluginInstanceManager>());
         services.AddSingleton(new DeviceIngestViewCache(
             (_, _) => Task.FromResult<DeviceIngestView?>(null),
             Substitute.For<Reeve.Application.Abstractions.ISystemClock>(), Substitute.For<Reeve.Application.Abstractions.IClusterBus>(),
@@ -64,6 +64,34 @@ public sealed class DefaultSubFacadeWiringDeviceAxisTests
         bag[typeof(IDeviceReadAccess)].Should().BeOfType<PluginDeviceReadAccess>();
         bag[typeof(IDeviceControlAccess)].Should().BeOfType<PluginDeviceControlAccess>();
         bag[typeof(IPeerPluginInvoke)].Should().BeOfType<PluginPeerInvokeAccess>();
+    }
+
+    [Fact]
+    public async Task Wire_hands_the_context_plugin_type_to_the_peer_as_the_caller_type()
+    {
+        PeerCallContext? received = null;
+        var peerId = Guid.NewGuid();
+        var manager = Substitute.For<IPluginInstanceManager>();
+        manager.GetPeerCallableInstances().Returns(
+            [(peerId, "peer.type", new CapturingPeer(caller => received = caller))]);
+        var (wiring, _) = Build(manager);
+        var bag = wiring.Wire(
+            new[] { PluginPermissions.PluginsInvoke }, PluginDeviceTypeScope.AllTypes, PluginEgressScope.DenyAll, Ctx());
+
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await ((IPeerPluginInvoke)bag[typeof(IPeerPluginInvoke)]).InvokeAsync("peer.type", "{}", null, guard.Token);
+
+        received.Should().NotBeNull();
+        received!.CallerPluginTypeId.Should().Be("p.type");
+    }
+
+    private sealed class CapturingPeer(Action<PeerCallContext> capture) : IPeerCallHandler
+    {
+        public Task<string> HandlePeerCallAsync(PeerCallContext caller, string payload, CancellationToken ct)
+        {
+            capture(caller);
+            return Task.FromResult("ok");
+        }
     }
 
     [Fact]

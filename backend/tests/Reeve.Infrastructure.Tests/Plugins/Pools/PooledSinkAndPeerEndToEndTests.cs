@@ -143,7 +143,7 @@ public abstract class PooledSinkAndPeerEndToEndTests(PoolTransport transport) : 
     {
         var fakes = PoolHostFakes.Create();
         fakes.Host.Has<IPeerPluginInvoke>().Returns(true);
-        fakes.Host.TryGet<IPeerPluginInvoke>().Returns(new PluginPeerInvokeAccess(id, manager, fakes.Audit));
+        fakes.Host.TryGet<IPeerPluginInvoke>().Returns(new PluginPeerInvokeAccess(id, FixtureTypeId, manager, fakes.Audit));
         return fakes;
     });
 

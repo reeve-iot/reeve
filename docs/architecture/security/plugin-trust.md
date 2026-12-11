@@ -73,7 +73,7 @@ that was admitted:
 | That it is alive | A frame of any kind within three heartbeat intervals, else the session ends | `PoolSession` |
 | The shape of a payload | A record that does not match its type is answered `malformed_request` and no handler runs | `PoolSession`, the serializer contexts of the protocol library |
 
-Three things the backend takes on trust without a bound:
+Six things the backend takes on trust without a bound:
 
 - The count of log entries in a frame. Each entry is cut, and the frame is at most 1 MiB, but the backend writes every
   entry to the log of the instance's binding, so a pool can fill that log at the speed of the session.
@@ -85,6 +85,15 @@ Three things the backend takes on trust without a bound:
 - A peer that sends heartbeats and does not read. Any frame received counts as liveness and a write has no time limit of
   its own, so nothing ends such a session: the backend's calls through it end at their own deadlines, and the operator
   ends it by rotating the token or deleting the pool.
+- The budget of a plugin. The limits on outstanding and queued calls per owner are kept by the side that sends the call,
+  which for a host call is the pool. The backend bounds the host calls of a pool as a whole, at most 64 at a time as
+  the table above says, and holds no budget of outstanding or queued calls per plugin or per binding, because a pool
+  can name any binding it holds.
+- The deadline of a host call. It is the one the pool sends: a request without one ends with its handler, a cancel frame
+  or the session, and a deadline of zero or less ends the session. A handler that runs another party, such as a pooled
+  peer, carries a bound of its own.
+- The depth of a peer call. The backend takes the depth `host.peers.invoke` carries as given within 0 to 8 and refuses
+  another with `malformed_request`; a pool that sends a lower depth lifts the limit of 8 for its calls.
 
 The trust runs the other way for one item: a request that names an assembly (`ScopeGrant`, `DescribeTypeRequest`)
 carries the backend's absolute path, which a pool opens as given, except for a pool that connects from outside. A pool
