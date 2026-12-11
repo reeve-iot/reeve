@@ -69,7 +69,7 @@ internal sealed class ObservedSlots(FakeSlots inner, Func<IReadOnlyCollection<in
         {
             var acquired = list.LastOrDefault(slot => slot.Kind == "acquire" && slot.Key == key && slot.Outcome == "Acquired");
             var after = list.Where(slot => slot.Key == key && slot.Sequence > (acquired?.Sequence ?? 0)).ToList();
-            return after.Any(slot => slot.Kind == "release") || after.Count(slot => slot.Kind == "renew") >= renewals;
+            return after.Any(slot => slot.Kind == "release") || after.Count(slot => slot.Kind == "renew" && slot.Outcome == "Renewed") >= renewals;
         });
 
     public Task WhenAttemptedAsync(string key, int count) =>

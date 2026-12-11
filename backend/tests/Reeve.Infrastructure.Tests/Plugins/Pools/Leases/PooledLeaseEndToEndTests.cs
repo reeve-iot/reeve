@@ -75,7 +75,9 @@ public sealed class PooledLeaseEndToEndTests
 
         await cluster.PassAsync(TimeSpan.FromMilliseconds(1));
         await cluster.Observed.WhenReleasedAsync(instance.LeaseKey, backend, "the slot to be released at the time to live after the pool was lost");
-        (await backend.LeaseLogger.WaitForAsync(UnlistedRelease(instance, backend), LeaseCluster.Guard)).Should().NotBeNull("the backend logs that no check listed the lease for the time to live");
+        var unlisted = await backend.LeaseLogger.WaitForAsync(UnlistedRelease(instance, backend), LeaseCluster.Guard);
+        unlisted.Should().NotBeNull("the backend logs that no check listed the lease for the time to live");
+        unlisted!.Value.Level.Should().Be(LogLevel.Warning);
         var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
         release.ExitedProcessIds.Should().Contain(replica.ProcessId, "the pool process had exited when the slot was released");
         cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(0);
@@ -140,7 +142,7 @@ public sealed class PooledLeaseEndToEndTests
         await instance.Probe.WaitForAsync("acquired", "the plugin to acquire its connection lease");
         var stopped = await backend.ReplicaAsync();
         var process = backend.Container.ConnectedProcesses.Single(connected => connected.ProcessId == stopped.ProcessId);
-        var lossDeadlines = cluster.Time.CreatedCount(TimeSpan.FromSeconds(2));
+        var lossDeadlines = cluster.Time.CreatedCount(PooledLeaseLimits.LossDeliveryDeadline);
         var graceTimers = cluster.Time.CreatedCount(backend.Container.ExternalSessions.Grace);
         var stoppedAt = cluster.Time.GetUtcNow();
         Stop(stopped.ProcessId);
@@ -149,11 +151,11 @@ public sealed class PooledLeaseEndToEndTests
         backend.Phase.Set(ReplicaPhase.Fencing);
         await cluster.Time.WaitForTimerAsync(PooledLeaseLimits.LossBatchWindow, windows + 1);
         await cluster.AdvanceAsync(PooledLeaseLimits.LossBatchWindow);
-        await cluster.Time.WaitForTimerAsync(TimeSpan.FromSeconds(2), lossDeadlines + 1);
+        await cluster.Time.WaitForTimerAsync(PooledLeaseLimits.LossDeliveryDeadline, lossDeadlines + 1);
         cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(1, "the lease is not released while the pool may still act on it");
         backend.Directory.Find(stopped.ReplicaId).Should().NotBeNull("the pool is still published until its deadline passes");
 
-        await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1999));
+        await cluster.AdvanceAsync(PooledLeaseLimits.LossDeliveryDeadline - TimeSpan.FromMilliseconds(1));
         backend.Directory.Find(stopped.ReplicaId).Should().NotBeNull("the pool is given its whole 2 s");
         await cluster.AdvanceAsync(TimeSpan.FromMilliseconds(1));
         await backend.WhenLoggedAsync(LogLevel.Error, "is abandoned: it did not acknowledge a lost connection lease", "the backend to abandon the pool after its 2 s deadline passed without an acknowledgement");
@@ -169,7 +171,7 @@ public sealed class PooledLeaseEndToEndTests
         var release = cluster.Observed.Events.Single(slot => slot.Kind == "release" && slot.Key == instance.LeaseKey);
         release.ExitedProcessIds.Should().NotContain(stopped.ProcessId, "the backend sees no exit of a pool that connects; the stopped process still exists");
         process.ExitObserved.Should().BeFalse();
-        backend.Container.ConnectedProcesses.Should().ContainSingle("nobody starts a new process of the pool");
+        backend.Directory.TryGetLocal(PoolIds.Default).Should().BeNull("nobody starts a new process, so no default replica is published after the abandonment");
         cluster.Slots.ValidRows(instance.LeaseKey).Should().Be(0);
     }
 

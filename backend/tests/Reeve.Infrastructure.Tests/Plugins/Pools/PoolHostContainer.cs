@@ -409,6 +409,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         graceClock?.ThrowIfFaulted();
         var lost = loss ?? throw new InvalidOperationException("The pool of this container was not lost; call LosePoolAsync first.");
         await PassGraceAsync(lost);
+        loss = null;
     }
 
     public async Task<PoolReplica> PoolReturnsAsync(Func<Task>? whileAbsent = null)
