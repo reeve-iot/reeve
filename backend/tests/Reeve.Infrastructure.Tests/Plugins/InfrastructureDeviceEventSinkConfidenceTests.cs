@@ -99,6 +99,46 @@ public sealed class InfrastructureDeviceEventSinkConfidenceTests
             });
 
     [Fact]
+    public async Task A_plate_longer_than_the_history_column_is_dropped_but_its_score_and_the_event_still_arrive()
+    {
+        var (feed, realtime) = await EmitAsync(
+            DeviceEventTypeTokens.CameraPlateRecognized,
+            new DeviceEventPayload(Zone: "gate")
+            {
+                Plate = new string('W', DeviceEventLog.MaxPlateLength + 1),
+                PlateScore = 0.9,
+            });
+
+        feed.Should().NotBeNull();
+        feed.Payload.Plate.Should().BeNull();
+        feed.Payload.PlateScore.Should().Be(0.9);
+        realtime.Should().NotBeNull();
+        realtime.Payload.Plate.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_plate_as_long_as_the_history_column_holds_arrives_untouched()
+    {
+        var plate = new string('W', DeviceEventLog.MaxPlateLength);
+
+        var (feed, _) = await EmitAsync(
+            DeviceEventTypeTokens.CameraPlateRecognized, new DeviceEventPayload(Zone: "gate") { Plate = plate });
+
+        feed!.Payload.Plate.Should().Be(plate);
+    }
+
+    [Theory]
+    [InlineData(DeviceEventTypeTokens.CameraMotionStarted)]
+    [InlineData(DeviceEventTypeTokens.CameraMotionStopped)]
+    public async Task An_event_only_the_host_publishes_is_refused_from_a_plugin(string eventType)
+    {
+        var (feed, realtime) = await EmitAsync(eventType, new DeviceEventPayload(Zone: "gate"));
+
+        feed.Should().BeNull();
+        realtime.Should().BeNull();
+    }
+
+    [Fact]
     public async Task An_event_time_far_in_the_future_is_held_to_the_source_time_window()
     {
         var window = new Reeve.Infrastructure.Configuration.TelemetryIngestOptions().SourceTimeWindow;
