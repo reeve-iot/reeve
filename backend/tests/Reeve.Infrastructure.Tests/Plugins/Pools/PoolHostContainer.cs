@@ -218,7 +218,11 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     {
         started = true;
         await Proxy.StartAsync(CancellationToken.None).WaitAsync(Guard);
-        await Supervisor.StartAsync(CancellationToken.None).WaitAsync(Guard);
+        if (!Options.HostStartsServices)
+        {
+            await Supervisor.StartAsync(CancellationToken.None).WaitAsync(Guard);
+        }
+
         if (Options.Transport == PoolTransport.WebSocket)
         {
             ConnectedProcess = await StartExternalPoolAsync(PoolIds.Default);
@@ -231,7 +235,11 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         if (externalGateway is null)
         {
             var sessions = provider.GetRequiredService<ExternalPoolSessions>();
-            await sessions.StartAsync(CancellationToken.None);
+            if (!Options.HostStartsServices)
+            {
+                await sessions.StartAsync(CancellationToken.None);
+            }
+
             externalGateway = await LoopbackPoolGateway.StartServingAsync(connection => ServeExternalAsync(sessions, connection));
         }
 
@@ -737,6 +745,8 @@ internal sealed record PoolHostContainerOptions
     public PoolEgressProxyOptions? EgressProxy { get; init; }
 
     public bool CaptureCreates { get; init; }
+
+    public bool HostStartsServices { get; init; }
 
     public string? PluginsDirectory { get; init; }
 

@@ -100,10 +100,10 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
-    public async Task Stopping_the_host_stops_the_instances_of_a_pool_that_connects_before_the_pool_is_told_to_shut_down_and_the_pool_exits_with_zero()
+    public async Task Stopping_the_host_asks_a_pool_that_connects_to_shut_down_then_stops_its_instances_before_its_Lost_and_the_pool_exits_with_zero()
     {
         var lifetime = new TestHostApplicationLifetime();
-        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root, Lifetime = lifetime });
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { PluginsDirectory = _root, Lifetime = lifetime, HostStartsServices = true });
         probe = new ProbeFile();
         probes.Add(probe);
         InstallPoolFixture();
@@ -114,13 +114,18 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         instances = container.Bindings;
         var manager = NewManager(pooledTypes: container.Types);
         var spy = Substitute.For<IPluginInstanceManager>();
-        spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(call => manager.StopAllAsync(call.Arg<CancellationToken>()));
-        await container.StartAsync();
-        var replica = await container.ReplicaAsync();
-        var process = container.ConnectedProcess!;
+        var askedWhenInstancesStop = false;
+        spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            askedWhenInstancesStop = lifetime.ApplicationStopping.IsCancellationRequested;
+            return manager.StopAllAsync(call.Arg<CancellationToken>());
+        });
         host = new HostBuilder().ConfigureServices(services => Register(services, spy)).Build();
         await host.StartAsync().WaitAsync(HangGuard);
         host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(lifetime.StopApplication);
+        await container.StartAsync();
+        var replica = await container.ReplicaAsync();
+        var process = container.ConnectedProcess!;
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         await probe.WaitForLineAsync($"started {process.ProcessId}");
         var runningWhenLost = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -128,7 +133,8 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
 
         await host.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        (await runningWhenLost.Task.WaitAsync(HangGuard)).Should().BeFalse("the instance is stopped before the pool is shut down");
+        (await runningWhenLost.Task.WaitAsync(HangGuard)).Should().BeFalse("the instances are stopped before the pool's replica is lost");
+        askedWhenInstancesStop.Should().BeTrue("the pool is asked to shut down when the host begins to stop, before the instances are stopped");
         (await process.ExitCodeAsync()).Should().Be(0);
         probe.Lines().Should().ContainInOrder("stopped", "disposed");
         process.ErrorText.Should().Contain("The backend asked the pool default to shut down");
