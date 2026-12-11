@@ -532,6 +532,43 @@ public sealed class PluginHealthViewTests
         health.Message.Should().Be("The pool 'garage' that runs this plugin is not connected. Its last session ended at 2026-11-05 21:28:00Z.");
     }
 
+    [Fact]
+    public async Task An_instance_with_a_fault_of_its_own_in_the_default_pool_that_is_not_running_keeps_its_own_cause()
+    {
+        RegisterPooledType();
+        standingFaults.Add(new StandingPluginFault(Instance.Id, Instance.PluginTypeId, "sdk_too_old: update the plugin.", null));
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
+
+        var health = await ReadLiveAsync(PluginHealthStatus.Faulted, "sdk_too_old: update the plugin.");
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "sdk_too_old: update the plugin.", "reeve-0"));
+    }
+
+    [Fact]
+    public async Task An_instance_whose_fault_carries_the_default_pool_that_is_not_running_has_the_cause_Pool()
+    {
+        RegisterPooledType();
+        standingFaults.Add(new StandingPluginFault(Instance.Id, Instance.PluginTypeId, "not running (pool_not_running)", "default"));
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
+
+        var health = await ReadLiveAsync(PluginHealthStatus.Faulted, "not running (pool_not_running)");
+
+        health.Should().Be(new ComposedPluginHealth(
+            PluginHealthStatus.Faulted, "The pool 'default' that runs this plugin is not running.", null, PluginHealthCause.Pool));
+    }
+
+    [Fact]
+    public async Task An_instance_whose_fault_carries_another_pool_than_its_own_keeps_its_own_cause_in_the_default_pool_that_is_not_running()
+    {
+        RegisterPooledType();
+        standingFaults.Add(new StandingPluginFault(Instance.Id, Instance.PluginTypeId, "not connected (pool_not_running)", "garage"));
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
+
+        var health = await ReadLiveAsync(PluginHealthStatus.Faulted, "not connected (pool_not_running)");
+
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "not connected (pool_not_running)", "reeve-0"));
+    }
+
     private void RegisterPooledType()
     {
         var descriptor = new PluginTypeDescriptor(

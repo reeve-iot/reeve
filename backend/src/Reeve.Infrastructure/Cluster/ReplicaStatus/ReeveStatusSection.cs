@@ -79,7 +79,7 @@ public sealed class ReeveStatusSection(
         var awayPools = new Dictionary<string, (PoolPresence Presence, int Waiting)>(StringComparer.Ordinal);
         foreach (var fault in standing)
         {
-            if (fault.AwayPoolId is null)
+            if (fault.AwayPoolId is null || !poolAbsence.Carries(fault.PluginTypeId, fault))
                 faults.Add(new FaultedPluginStatus(fault.InstanceId, fault.PluginTypeId, fault.Message));
             else if (poolAbsence.Of(fault.PluginTypeId, fault) is { } absence)
                 awayPools[absence.PoolId] = (absence.Presence, awayPools.GetValueOrDefault(absence.PoolId).Waiting + 1);

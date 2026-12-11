@@ -3484,7 +3484,8 @@ connected](#a-pool-that-is-not-connected-raises-one-alert)); a restart that thre
 
 While the pool a pooled instance is assigned to has no published replica, the health this replica composes for the
 instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not running.",
-whatever the plugin's own report or a failed workload says; for a pool that connects from outside the text reads "The
+whatever the plugin's own report or a failed workload says, unless the instance has a standing fault that names no pool
+or another pool, which keeps its own cause (the fault is also a faulted plugin in the status report); for a pool that connects from outside the text reads "The
 pool '{id}' that runs this plugin is not connected." followed by " Its last session ended at {time}." when the pool was
 published since the process started and by " It has not connected since the backend started." otherwise (the time comes
 from `IPoolPresence`, which the replica directory implements: the time of the last publish while a replica is published,
@@ -3809,14 +3810,14 @@ that is away and has at least one faulted instance whose fault carries that pool
 (`AwayPoolId`, kept with the fault in the manager's fault map and handed out with it by `IPluginFaultSnapshot`), and
 leaves those instances out of `FaultedPlugins`, so a fault is in exactly one of the two lists and these instances raise
 no `plugin.load_fault`; an instance with any other fault keeps its own alert. "Its pool
-is away" is one rule, `PoolAbsenceRule`, which `PluginHealthView` asks for the cause `Pool` too: for an instance of a
-pool that connects from outside that has a standing fault, the pool is away only when that fault carries it, so the
+is away" is one rule, `PoolAbsenceRule`, which `PluginHealthView` asks for the cause `Pool` too: for an instance
+with a standing fault, whichever way its pool is launched, the pool is away only when that fault carries it, so the
 status box and the alert read one input. An instance refused for its own release is refused before any pool is looked
 for, carries no pool and keeps the alert that tells the operator to update the plugin.
 
-An instance whose fault carries a pool that is present again, or a pool its type was moved away from, is in neither list
-until its next start attempt (up to one recovery sweep): it is not counted under the pool and raises no
-`plugin.load_fault`. The title is "Plugin pool not available" and the text names the pool, the replicas that
+An instance whose fault carries a pool that is present again is in neither list until its next start attempt (up to one
+recovery sweep): it is not counted under the pool and raises no `plugin.load_fault`. An instance whose fault carries a
+pool its type was moved away from is a faulted plugin with that fault. The title is "Plugin pool not available" and the text names the pool, the replicas that
 report it away, "it was last available until {time}" or "it has not been available since the backend started", and the
 number of waiting instances. On a clustered host the time is the latest any reporting replica last had the pool, the
 text says "it has not been available since the backend started" only when none ever had it, and the number is the

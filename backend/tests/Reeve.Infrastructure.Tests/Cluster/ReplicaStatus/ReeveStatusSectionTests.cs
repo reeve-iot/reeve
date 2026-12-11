@@ -406,6 +406,20 @@ public sealed class ReeveStatusSectionTests
     }
 
     [Fact]
+    public void An_instance_whose_fault_names_another_pool_than_its_own_stays_a_faulted_plugin_whichever_way_its_pool_is_launched()
+    {
+        PooledType("default-type", PoolIds.Default);
+        PoolAbsent(PoolIds.Default, Start.AddMinutes(-1), everPublished: true);
+        var fault = Away("default-type", "garage");
+        plugins.StandingFaults().Returns([fault]);
+
+        var values = Section().Collect();
+
+        values.FaultedPlugins.Should().ContainSingle().Which.InstanceId.Should().Be(fault.InstanceId);
+        values.PoolsNotConnected.Should().BeEmpty();
+    }
+
+    [Fact]
     public void An_instance_whose_fault_names_a_pool_that_is_connected_again_is_in_neither_list()
     {
         PooledType("garage-type", "garage");
