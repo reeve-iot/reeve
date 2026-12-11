@@ -233,8 +233,9 @@ defaultPool:
   # the <fullname>-default-pool-token Secret and reuses it on upgrade (refused under argocd.enabled, where lookup cannot
   # see the Secret). Used only while the pool runs as a sidecar.
   tokenSource: null
-  # Environment of the sidecar container, rendered last so it wins: the sidecar gets none of backend.extraEnv, so a
-  # DOTNET_* setting the child pool received through the backend's environment goes here.
+  # Environment of the sidecar container, rendered last so it wins: the sidecar gets none of backend.extraEnv, so what the
+  # child pool received through the backend's environment (DOTNET_*, TZ, LANG, LC_ALL, SSL_CERT_FILE, SSL_CERT_DIR,
+  # HOME, TMPDIR) goes here.
   extraEnv: []
   resources:
     requests:

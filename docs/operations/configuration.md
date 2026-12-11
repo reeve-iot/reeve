@@ -690,8 +690,9 @@ embedded inside a free-text value is not caught.
 
 With `Plugins:Pools:Default:Launch` at its default, `Child`, each replica starts one `Reeve.PluginHost` child process
 and restarts it when it dies; see [the default pool process](../architecture/plugins.md#the-default-pool-process). A
-value outside its range, or a missing host file, stops the backend at start with a message that names the key. On Helm,
-set these through `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`. An extra pool you run yourself is a
+value outside its range, or a missing host file, stops the backend at start with a message that names the key. On Helm
+with `defaultPool.mode=child`, set these through `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`; the sidecar
+is set up as described in [the chart's default pool](helm-values.md#the-default-pool). An extra pool you run yourself is a
 container of its own, described in [plugin pools](plugin-pools.md); of these settings only `Plugins:Pools:EgressProxy`
 concerns it.
 
@@ -1780,7 +1781,7 @@ policy permits in full.
 
 | Key | Default | Effect |
 |---|---|---|
-| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the Matter bridge needs `workloadTokenSource`; the render fails without it. |
+| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the render fails without `workloadTokenSource` (with the Matter bridge), `cluster.ask.keySource` and, while the default pool is a sidecar, `defaultPool.tokenSource`. |
 
 ### Render-time validation
 

@@ -811,11 +811,14 @@ readiness or liveness probe. A pool that is away is reported the way every pool 
 
 The sidecar connects to the backend at `http://127.0.0.1:8080` as every pool that connects, with the id `default`. It
 mounts a Secret volume that holds the token and nothing else, an `emptyDir` of its own for the plugin files it fetches
-(`REEVE_POOL_FILES_DIR`) and an `emptyDir` of its own for `/tmp`. It mounts none of the backend's volumes: not
+(`REEVE_POOL_FILES_DIR`) and an `emptyDir` of its own for `/tmp`, capped at 1Gi. It mounts none of the backend's volumes: not
 `backend.extraVolumes`, not the plugins volume, not the secrets and the managed configuration the backend reads. It
 gets none of the backend's environment and none of the pod's service account token. Its security context is the
 backend's. Its environment is `XDG_CACHE_HOME` (the cache of the WebAssembly plugins) and `defaultPool.extraEnv`, which
-renders last and wins: an operator's `DOTNET_*` settings go there, since they reach the sidecar from no other place.
+renders last and wins: the variables the child pool received from the backend's environment (`DOTNET_*`, `TZ`, `LANG`,
+`LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`, listed in
+[the default pool process](configuration.md#the-default-pool-process)) reach the sidecar from no other place, so set
+them there.
 `defaultPool.resources` is the sidecar's resources, a request and no limit by default; they are not taken from
 `resources.backend`.
 

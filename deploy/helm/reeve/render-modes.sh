@@ -3317,7 +3317,7 @@ dp_tokvol="$(dp_volume "$dp_vols" default-pool-token)"
 if [[ "$(grep -c -- '- key:' <<<"$dp_tokvol")" -eq 1 ]] && grep -qx '                path: token' <<<"$dp_tokvol" \
   && grep -qxF '            secretName: rel-reeve-default-pool-token' <<<"$dp_tokvol" \
   && [[ "$(grep -c 'name: default-pool-token$' <<<"$dp_pod")" -eq 3 ]] \
-  && ! grep -qF "rpt_" <<<"$(grep -v -F "$DEFAULT_POOL_TOKEN" <<<"$dp_pod")"; then
+  && ! grep -qF "$DEFAULT_POOL_TOKEN" <<<"$dp_pod"; then
   ok "(dp-2) the token volume holds one key, is mounted by the backend container and the sidecar only, and no token is in the Deployment"
 else
   bad "(dp-2) the token volume must hold the one key, be mounted by the backend and the sidecar alone and carry no token in the Deployment"
@@ -3562,7 +3562,7 @@ fi
 dp_stub date 'echo 1000'
 cat >"$dp_stubs/dotnet" <<STUB
 #!/bin/sh
-trap 'echo term >>"\$DP_LOG"; kill "\$s" 2>/dev/null; exit 0' TERM
+trap 'trap "" TERM; echo term >>"\$DP_LOG"; kill "\$s" 2>/dev/null; exit 0' TERM
 $dp_real_sleep 300 &
 s=\$!
 echo up >"\$DP_FIFO"
@@ -3582,6 +3582,26 @@ if [[ "$dp_up" = "up" && "$dp_rc" -eq 0 && "$(cat "$TMP/dp-log" 2>/dev/null)" = 
   ok "(dp-13) SIGTERM reaches the running pool program, and once it has ended the loop ends with 0 and starts nothing again"
 else
   bad "(dp-13) SIGTERM must be passed to the pool program and end the loop with 0 after it (started '$dp_up', rc $dp_rc, log '$(cat "$TMP/dp-log" 2>/dev/null)')"
+fi
+cat >"$dp_stubs/dotnet" <<'STUB'
+#!/bin/sh
+exit 1
+STUB
+dp_stub sleep 'echo $$ >"$DP_PAUSE_PID"; echo up >"$DP_FIFO"; exec '"$dp_real_sleep"' 300'
+rm -f "$TMP/dp-fifo" "$TMP/dp-pause-pid"; mkfifo "$TMP/dp-fifo"
+DP_FIFO="$TMP/dp-fifo" DP_PAUSE_PID="$TMP/dp-pause-pid" PATH="$dp_stubs:$PATH" sh "$dp_script" &
+dp_pid=$!
+dp_up="$(timeout 30 head -n 1 "$TMP/dp-fifo")"
+dp_sleep_pid="$(cat "$TMP/dp-pause-pid" 2>/dev/null)"
+kill -TERM "$dp_pid" 2>/dev/null
+( "$dp_real_sleep" 30; kill -KILL "$dp_pid" 2>/dev/null ) &
+dp_guard=$!
+wait "$dp_pid"; dp_rc=$?
+kill "$dp_guard" 2>/dev/null; wait "$dp_guard" 2>/dev/null
+if [[ "$dp_up" = "up" && -n "$dp_sleep_pid" && "$dp_rc" -eq 0 ]] && ! kill -0 "$dp_sleep_pid" 2>/dev/null; then
+  ok "(dp-13) SIGTERM during the pause ends the loop with 0 and leaves no pause running"
+else
+  bad "(dp-13) SIGTERM during the pause must end the loop with 0 and end the pause (started '$dp_up', rc $dp_rc, pause pid '$dp_sleep_pid')"
 fi
 fi
 

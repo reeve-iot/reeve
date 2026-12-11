@@ -196,7 +196,7 @@ values most installs set:
 ## The default pool
 
 The default pool, where every plugin type runs unless it is assigned elsewhere, runs as a container of its own in the
-backend pod: a native sidecar that connects to the backend as every pool that connects, so the plugins no longer share
+backend pod: a native sidecar that connects to the backend as every pool that connects, so the plugins do not share
 the backend container, its files, its processes or its ServiceAccount token. The pod sets
 `automountServiceAccountToken: false` and only the backend container mounts the token, the CA bundle and the namespace
 at `/var/run/secrets/kubernetes.io/serviceaccount`. The sidecar's container runs a loop that starts the pool program
