@@ -331,8 +331,6 @@ public sealed class PluginMarketplaceService(
             throw new ArgumentException($"Unsupported auto-update mode '{mode}'. Allowed: None, FollowLatestPatch, FollowLatestMinor.", nameof(mode));
         if (string.IsNullOrWhiteSpace(pluginTypeId))
             throw new ArgumentException("Plugin type id is required.", nameof(pluginTypeId));
-        if (!PluginTypeIdForm.IsCanonical(pluginTypeId))
-            throw new PluginTypeNotFoundException(pluginTypeId);
 
         var existing = await FindSubscriptionAsync(db, pluginTypeId, tracked: true, cancellationToken);
 
@@ -376,7 +374,7 @@ public sealed class PluginMarketplaceService(
         if (installation is null)
         {
             throw new InvalidOperationException(
-                $"Plugin type '{pluginTypeId.Trim()}' has no record of the repository and version it was installed " +
+                $"Plugin type '{pluginTypeId}' has no record of the repository and version it was installed " +
                 "from, so auto-update has no source to follow and no baseline to follow it from. Install it from a " +
                 "marketplace repository to enable auto-update.");
         }

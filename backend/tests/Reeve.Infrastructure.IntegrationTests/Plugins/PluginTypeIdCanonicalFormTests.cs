@@ -43,8 +43,26 @@ public sealed class PluginTypeIdCanonicalFormTests
         var refusal = (await check.Should().ThrowAsync<InvalidOperationException>()).Which;
         refusal.Message.Should().Contain("integration.plugin_installations 'Acme-Agent'")
             .And.Contain("integration.plugin_instances ' acme-agent'")
-            .And.Contain("Uninstall the listed plugin types")
-            .And.NotContain("plugin_grants");
+            .And.Contain("uninstall these plugin types")
+            .And.NotContain("Rows that only refer");
+    }
+
+    [Fact]
+    public async Task Boot_refuses_a_grant_that_names_an_installed_plugin_in_another_case_and_asks_for_a_rewrite_only()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        SeedPlugin(db, Guid.NewGuid());
+        var stray = new PluginGrant(Guid.NewGuid(), TypeId, [], [], [], Now);
+        db.PluginGrants.Add(stray);
+        db.Entry(stray).Property(row => row.PluginTypeId).CurrentValue = "ACME-Agent";
+        await db.SaveChangesAsync();
+
+        var check = () => PluginTypeIdStartupCheck.RunAsync(db, db.Workloads(), CancellationToken.None);
+
+        var refusal = (await check.Should().ThrowAsync<InvalidOperationException>()).Which;
+        refusal.Message.Should().Contain("integration.plugin_grants 'ACME-Agent'")
+            .And.Contain("Rewrite each value to the lower-case id")
+            .And.NotContain("uninstall these plugin types");
     }
 
     [Fact]
@@ -59,7 +77,8 @@ public sealed class PluginTypeIdCanonicalFormTests
         var refusal = (await check.Should().ThrowAsync<InvalidOperationException>()).Which;
         refusal.Message.Should().Contain("workload_modules 'Acme-Agent'")
             .And.Contain("workload_instances 'Acme-Agent'")
-            .And.Contain("Do not rewrite the values in place");
+            .And.Contain("Do not rewrite these values")
+            .And.Contain("Rewrite each value to the lower-case id");
     }
 
     [Fact]
