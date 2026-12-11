@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -97,7 +98,14 @@ public abstract class PooledManagerTestBase : PluginInstanceManagerExitTestCore
     private protected async Task InstanceStartsOnTheReturnedPoolAsync(PluginInstanceManager manager, ProbeFile probe, PoolReplica returned)
     {
         await probe.WaitForLineAsync($"started {returned.ProcessId}");
-        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(PoolHostContainer.Guard));
+        var (how, completion) = manager.RequestStart(_instanceId);
+        if (how == PluginInstanceManager.StartRequest.Enqueued)
+        {
+            throw new InvalidOperationException("The plugin instance was not started by the recovery after the pool returned; the probe showed its start, yet no start was in flight and the instance was not running.");
+        }
+
+        RequireOk((await completion.WaitAsync(PoolHostContainer.Guard)).Result);
+        manager.GetHealth(_instanceId).Status.Should().Be(PluginHealthStatus.Healthy);
     }
 
     protected void HostServicesAre(IPluginHostServices host) =>
