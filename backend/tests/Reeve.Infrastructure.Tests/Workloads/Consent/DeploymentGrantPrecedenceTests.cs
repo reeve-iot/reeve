@@ -72,15 +72,15 @@ public sealed class DeploymentGrantPrecedenceTests
     }
 
     [Fact]
-    public void Module_ids_that_differ_only_by_case_are_one_module()
+    public void Module_ids_are_compared_exactly()
     {
         var repositoryId = Guid.NewGuid();
 
         var ordered = DeploymentGrantPrecedence.Order(
-            [Grant(repositoryId, moduleId: "Reeve.Spotify")],
-            ModuleId);
+            [Grant(repositoryId, moduleId: ModuleId)],
+            "Reeve.Spotify");
 
-        ordered.Should().ContainSingle().Which.RepositoryId.Should().Be(repositoryId);
+        ordered.Should().BeEmpty();
     }
 
     [Fact]
@@ -104,14 +104,14 @@ public sealed class DeploymentGrantPrecedenceTests
     }
 
     [Fact]
-    public void A_source_keyed_lookup_also_ignores_case()
+    public void A_source_keyed_lookup_also_compares_exactly()
     {
         var repositoryId = Guid.NewGuid();
 
         var found = DeploymentGrantPrecedence.ForSource(
-            [Grant(repositoryId, moduleId: "Reeve.Spotify")], repositoryId, ModuleId);
+            [Grant(repositoryId, moduleId: ModuleId)], repositoryId, " reeve.spotify ");
 
-        found!.RepositoryId.Should().Be(repositoryId);
+        found.Should().BeNull();
     }
 
     [Fact]

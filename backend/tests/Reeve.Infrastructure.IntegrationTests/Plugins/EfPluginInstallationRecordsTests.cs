@@ -31,23 +31,6 @@ public sealed class EfPluginInstallationRecordsTests
     }
 
     [Fact]
-    public async Task A_stored_type_id_comes_back_as_stored_padding_and_case_included()
-    {
-        await using var db = await TestDbContextFactory.CreateAsync();
-        var padded = Installation(db, "acme.matter", "1.0.0");
-        await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlAsync(
-            $"""UPDATE integration.plugin_installations SET "PluginTypeId" = '  ACME.Matter ' WHERE "Id" = {padded.Id}""");
-
-        var rows = await Read(db);
-
-        rows.Should().ContainSingle().Which.PluginTypeId.Should().Be("  ACME.Matter ",
-            "the readers fold case and padding themselves, and a read that trimmed or filtered would make that match for them");
-        PluginInstallationPrecedence.Pick(rows, "acme.matter").Should().NotBeNull();
-        PluginOrphanArtifactBootReporter.InstalledTypeIds(rows).Should().Contain("acme.matter");
-    }
-
-    [Fact]
     public async Task The_rows_are_read_untracked()
     {
         await using var db = await TestDbContextFactory.CreateAsync();

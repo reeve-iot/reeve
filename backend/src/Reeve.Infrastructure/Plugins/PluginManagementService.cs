@@ -432,6 +432,10 @@ public sealed partial class PluginManagementService(
     {
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Creating a plugin instance is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
+        if (!PluginTypeIdForm.IsCanonical(request.PluginTypeId))
+        {
+            throw new PluginTypeNotFoundException(request.PluginTypeId ?? string.Empty);
+        }
 
         var factory = typeResolver is not null
             ? await typeResolver.ResolveAsync(request.PluginTypeId, ct)
@@ -869,11 +873,10 @@ public sealed partial class PluginManagementService(
                     await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
                     dbContext.PluginInstances.Remove(instance);
 
-                    var pluginTypeIdKey = instance.PluginTypeId.Trim().ToLowerInvariant();
                     var otherInstancesOfType = await dbContext.PluginInstances
-                        .AnyAsync(pi => pi.PluginTypeId.Trim().ToLower() == pluginTypeIdKey && pi.Id != instanceId, afterTeardown);
+                        .AnyAsync(pi => pi.PluginTypeId == instance.PluginTypeId && pi.Id != instanceId, afterTeardown);
                     var typeStaysInstalled = await dbContext.PluginInstallations
-                        .AnyAsync(i => i.PluginTypeId.Trim().ToLower() == pluginTypeIdKey, afterTeardown);
+                        .AnyAsync(i => i.PluginTypeId == instance.PluginTypeId, afterTeardown);
                     if (!otherInstancesOfType && !typeStaysInstalled)
                     {
                         var allGrants = await dbContext.PluginGrants.ToListAsync(afterTeardown);
@@ -884,7 +887,7 @@ public sealed partial class PluginManagementService(
                         await consentStore.RemoveAsync(instance.PluginTypeId, afterTeardown);
 
                         var poolAssignments = await dbContext.PluginPoolAssignments
-                            .Where(a => a.PluginTypeId == pluginTypeIdKey)
+                            .Where(a => a.PluginTypeId == instance.PluginTypeId)
                             .ToListAsync(afterTeardown);
                         if (poolAssignments.Count > 0)
                             dbContext.PluginPoolAssignments.RemoveRange(poolAssignments);
@@ -1068,53 +1071,49 @@ public sealed partial class PluginManagementService(
         capabilities.Ensure(CapabilitySwitches.PluginInstall, caller, "Uninstalling a plugin type is refused.");
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        var trimmedTypeId = pluginTypeId.Trim();
-        var loweredTypeId = trimmedTypeId.ToLowerInvariant();
-
-        if (PlatformOwnedPluginInstance.IsPlatformOwned(loweredTypeId))
+        if (!PluginTypeIdForm.IsCanonical(pluginTypeId) || PlatformOwnedPluginInstance.IsPlatformOwned(pluginTypeId))
         {
-            throw new PluginTypeNotFoundException(trimmedTypeId);
+            throw new PluginTypeNotFoundException(pluginTypeId);
         }
 
         var blocking = await dbContext.PluginInstances
-            .Where(pi => pi.PluginTypeId.Trim().ToLower() == loweredTypeId)
+            .Where(pi => pi.PluginTypeId == pluginTypeId)
             .OrderBy(pi => pi.DisplayName)
             .Select(pi => pi.DisplayName)
             .ToListAsync(ct);
         if (blocking.Count > 0)
         {
-            throw new PluginTypeHasInstancesException(trimmedTypeId, blocking);
+            throw new PluginTypeHasInstancesException(pluginTypeId, blocking);
         }
 
         var installations = await dbContext.PluginInstallations
-            .Where(i => i.PluginTypeId.Trim().ToLower() == loweredTypeId)
+            .Where(i => i.PluginTypeId == pluginTypeId)
             .ToListAsync(ct);
         if (installations.Count == 0)
         {
-            throw new PluginTypeNotFoundException(trimmedTypeId);
+            throw new PluginTypeNotFoundException(pluginTypeId);
         }
 
         var freedArtifacts = await FreedArtifactsAsync(installations, ct);
 
         dbContext.PluginInstallations.RemoveRange(installations);
-        var foldedTypeId = trimmedTypeId.ToLowerInvariant();
         var hasTombstone = await dbContext.PluginUninstallTombstones
-            .AnyAsync(tombstone => tombstone.TypeId == foldedTypeId, ct);
+            .AnyAsync(tombstone => tombstone.TypeId == pluginTypeId, ct);
         if (!hasTombstone)
         {
             dbContext.PluginUninstallTombstones.Add(
-                new PluginUninstallTombstone(foldedTypeId));
+                new PluginUninstallTombstone(pluginTypeId));
         }
 
         var allGrants = await dbContext.PluginGrants.ToListAsync(ct);
-        var grants = DeploymentGrantPrecedence.Order(allGrants, trimmedTypeId);
+        var grants = DeploymentGrantPrecedence.Order(allGrants, pluginTypeId);
         if (grants.Count > 0)
         {
             dbContext.PluginGrants.RemoveRange(grants);
         }
 
         var poolAssignments = await dbContext.PluginPoolAssignments
-            .Where(a => a.PluginTypeId == loweredTypeId)
+            .Where(a => a.PluginTypeId == pluginTypeId)
             .ToListAsync(ct);
         if (poolAssignments.Count > 0)
         {
@@ -1122,36 +1121,36 @@ public sealed partial class PluginManagementService(
         }
 
         var subscriptions = await dbContext.PluginAutoUpdateSubscriptions
-            .Where(s => s.PluginTypeId.Trim().ToLower() == loweredTypeId)
+            .Where(s => s.PluginTypeId == pluginTypeId)
             .ToListAsync(ct);
         if (subscriptions.Count > 0)
         {
             dbContext.PluginAutoUpdateSubscriptions.RemoveRange(subscriptions);
         }
 
-        await consentStore.RemoveAsync(trimmedTypeId, ct);
+        await consentStore.RemoveAsync(pluginTypeId, ct);
         dbContext.AuditEntries.Add(Auditing.AuditWriter.Entity(
-            new ApplicationAuditEntry(actorUserId, TypeUninstalledAuditEvent, "PluginInstallation", null, new { pluginTypeId = trimmedTypeId }),
+            new ApplicationAuditEntry(actorUserId, TypeUninstalledAuditEvent, "PluginInstallation", null, new { pluginTypeId = pluginTypeId }),
             systemClock.UtcNow));
         await dbContext.SaveChangesAsync(ct);
 
         Task<Runtime.BlockRetirementOutcome>? retirement = null;
-        using (await activationGate.EnterAsync(trimmedTypeId, CancellationToken.None))
+        using (await activationGate.EnterAsync(pluginTypeId, CancellationToken.None))
         {
-            artifactDeleter?.TryDeleteInstalledArtifact(trimmedTypeId);
+            artifactDeleter?.TryDeleteInstalledArtifact(pluginTypeId);
 
-            var evictedWasm = wasmRegistryReconciler?.Evict(trimmedTypeId) ?? false;
+            var evictedWasm = wasmRegistryReconciler?.Evict(pluginTypeId) ?? false;
             if (!evictedWasm)
             {
-                pluginRegistry.Unregister(trimmedTypeId);
-                pluginRegistry.ClearInstanceless(trimmedTypeId);
-                pooledTypeRelease?.Release(trimmedTypeId);
-                retirement = blockRetirements?.Begin(trimmedTypeId);
+                pluginRegistry.Unregister(pluginTypeId);
+                pluginRegistry.ClearInstanceless(pluginTypeId);
+                pooledTypeRelease?.Release(pluginTypeId);
+                retirement = blockRetirements?.Begin(pluginTypeId);
             }
 
-            runtimeRecords.ForgetPartSwaps(trimmedTypeId);
+            runtimeRecords.ForgetPartSwaps(pluginTypeId);
             if (alertSubscribers is not null)
-                await alertSubscribers.WithdrawOwnedAsync(trimmedTypeId);
+                await alertSubscribers.WithdrawOwnedAsync(pluginTypeId);
         }
 
         try
@@ -1163,7 +1162,7 @@ public sealed partial class PluginManagementService(
         {
             logger.LogWarning(ex,
                 "Reclaiming the stored artifacts of uninstalled plugin type '{PluginTypeId}' failed; the objects stay in storage.",
-                LogValue.Safe(trimmedTypeId));
+                LogValue.Safe(pluginTypeId));
         }
 
         return retirement is null
@@ -1574,9 +1573,8 @@ public sealed partial class PluginManagementService(
 
     private async Task RefuseInstanceDuringOpenCohortAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
-        var typeKey = pluginTypeId.Trim().ToLowerInvariant();
         var instanceIds = await dbContext.PluginInstances.AsNoTracking()
-            .Where(instance => instance.PluginTypeId.Trim().ToLower() == typeKey)
+            .Where(instance => instance.PluginTypeId == pluginTypeId)
             .Select(instance => instance.Id)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

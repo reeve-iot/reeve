@@ -398,29 +398,6 @@ public sealed class PluginMarketplaceServiceDbTests : IDisposable
     }
 
     [Fact]
-    public async Task The_auto_update_baseline_matches_the_installation_record_without_regard_to_case()
-    {
-        SeedRepoWithRelease("octocat/case", "Case-Plugin", enabled: true);
-        await db.SaveChangesAsync();
-        var repositoryId = await db.PluginRepositories.Where(r => r.Slug == "octocat/case").Select(r => r.Id).FirstAsync();
-        var instance = new PluginInstance(Guid.NewGuid(), "Case-Plugin", "Case", true, DateTimeOffset.UnixEpoch);
-        db.PluginInstances.Add(instance);
-        db.PluginInstallations.Add(new PluginInstallation(
-            repositoryId, "case-plugin", "1.4.2", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
-        await db.SaveChangesAsync();
-
-        await Service().SetAutoUpdateModeAsync(actorId, "Case-Plugin", "FollowLatestPatch", CancellationToken.None);
-
-        var subscription = await db.PluginAutoUpdateSubscriptions.AsNoTracking().SingleAsync();
-        subscription.BaselineVersion.Should().Be("1.4.2",
-            "the installation row was written in a different case than the instance's PluginTypeId, and the " +
-            "match must be case-insensitive like every other reader of the record");
-        subscription.RepositoryId.Should().Be(repositoryId,
-            "a case-sensitive filter would drop the installation row and refuse to arm auto-update for a " +
-            "plugin that is installed");
-    }
-
-    [Fact]
     public async Task The_auto_update_baseline_matches_the_installation_record_when_its_repository_is_disabled()
     {
         SeedRepoWithRelease("octocat/disabled", "disabled-baseline-plugin", enabled: false);
@@ -609,17 +586,18 @@ public sealed class PluginMarketplaceServiceDbTests : IDisposable
     }
 
     [Fact]
-    public async Task GetAutoUpdateSubscriptionAsync_matches_the_type_id_without_regard_to_case()
+    public async Task GetAutoUpdateSubscriptionAsync_compares_the_type_id_exactly()
     {
         db.PluginAutoUpdateSubscriptions.Add(new PluginAutoUpdateSubscription(
-            Guid.NewGuid(), "Case-Plugin", Guid.NewGuid(), "1.0.0",
+            Guid.NewGuid(), "case-plugin", Guid.NewGuid(), "1.0.0",
             PluginAutoUpdateMode.FollowLatestMinor, DateTimeOffset.UnixEpoch));
         await db.SaveChangesAsync();
 
         var dto = await Service().GetAutoUpdateSubscriptionAsync(actorId, "case-plugin", default);
+        var otherCase = await Service().GetAutoUpdateSubscriptionAsync(actorId, "Case-Plugin", default);
 
-        dto.Should().NotBeNull("the unique index folds case, so a case-sensitive read would miss its own row");
         dto!.Mode.Should().Be(nameof(PluginAutoUpdateMode.FollowLatestMinor));
+        otherCase.Should().BeNull("a plugin type id is canonical, and an id in another case names no plugin type");
     }
 
     [Fact]
@@ -740,24 +718,6 @@ public sealed class PluginMarketplaceServiceDbTests : IDisposable
         var page = await Service().SearchAsync(actorId, null, Array.Empty<string>(), null, PluginMarketplaceSort.Name, 1, 20, CancellationToken.None);
 
         page.Items.Single(i => i.Slug == "octocat/never").IsInstalled.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task InstalledVersion_is_found_even_when_the_installation_row_disagrees_in_case_with_the_manifest()
-    {
-        SeedRepoWithRelease("octocat/casing", "Camera-Plugin-X", enabled: true);
-        await db.SaveChangesAsync();
-        var repositoryId = await db.PluginRepositories.Where(r => r.Slug == "octocat/casing").Select(r => r.Id).FirstAsync();
-        db.PluginInstallations.Add(new PluginInstallation(
-            repositoryId, "camera-plugin-x", "2.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
-        await db.SaveChangesAsync();
-
-        var page = await Service().SearchAsync(actorId, null, Array.Empty<string>(), null, PluginMarketplaceSort.Name, 1, 20, CancellationToken.None);
-
-        var item = page.Items.Single(i => i.Slug == "octocat/casing");
-        item.IsInstalled.Should().BeTrue();
-        item.InstalledVersion.Should().Be("2.0.0",
-            "the version lookup must match the type id case-insensitively, like every other reader of it");
     }
 
     [Fact]

@@ -9,11 +9,11 @@ public sealed class PluginInstallationTests
     private static readonly DateTimeOffset Now = DateTimeOffset.UnixEpoch;
 
     [Fact]
-    public void Constructor_trims_the_identity_and_the_version()
+    public void Constructor_keeps_the_canonical_identity_and_trims_the_version()
     {
         var repositoryId = Guid.NewGuid();
 
-        var installation = new PluginInstallation(repositoryId, "  my-plugin  ", "  1.2.3  ", Guid.NewGuid(), Now);
+        var installation = new PluginInstallation(repositoryId, "my-plugin", "  1.2.3  ", Guid.NewGuid(), Now);
 
         installation.RepositoryId.Should().Be(repositoryId);
         installation.PluginTypeId.Should().Be("my-plugin");

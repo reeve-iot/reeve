@@ -1,3 +1,5 @@
+using Reeve.Domain.Entities;
+
 namespace Reeve.Infrastructure.Persistence;
 
 public sealed class PluginUninstallTombstone
@@ -6,7 +8,7 @@ public sealed class PluginUninstallTombstone
 
     public PluginUninstallTombstone(string typeId)
     {
-        TypeId = typeId.Trim().ToLowerInvariant();
+        TypeId = PluginTypeIdForm.Require(typeId, nameof(typeId));
     }
 
     public string TypeId { get; private set; } = string.Empty;

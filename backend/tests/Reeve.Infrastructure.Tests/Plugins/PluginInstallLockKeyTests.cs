@@ -13,19 +13,18 @@ public sealed class PluginInstallLockKeyTests
     [Theory]
     [InlineData("reeve.example.matter", "REEVE.Example.Matter")]
     [InlineData("matter", " matter ")]
-    public void Two_spellings_of_one_plugin_type_take_the_same_key(string first, string second)
+    public void Another_spelling_takes_another_key(string first, string second)
     {
         PluginInstallLocks.InstallLockKey(RepositoryId, first)
-            .Should().Be(PluginInstallLocks.InstallLockKey(RepositoryId, second),
-                "DeploymentGrantPrecedence matches module ids trimmed and case-blind, so a lock that did not "
-                + "would leave two spellings of one plugin installing in parallel");
+            .Should().NotBe(PluginInstallLocks.InstallLockKey(RepositoryId, second),
+                "a plugin type id is canonical and the readers of the rows the lock protects compare it exactly");
     }
 
     [Fact]
     public void The_key_matches_exactly_what_the_grant_readers_call_one_module()
     {
         var grant = new PluginGrant(
-            RepositoryId, "Reeve.Example.Matter", Array.Empty<string>(), Array.Empty<string>(),
+            RepositoryId, "reeve.example.matter", Array.Empty<string>(), Array.Empty<string>(),
             Array.Empty<string>(), DateTimeOffset.UnixEpoch);
 
         DeploymentGrantPrecedence.IsFor(grant, RepositoryId, "reeve.example.matter").Should().BeTrue();
@@ -34,12 +33,13 @@ public sealed class PluginInstallLockKeyTests
     }
 
     [Fact]
-    public void The_fold_agrees_with_the_grant_readers_in_BOTH_directions()
+    public void The_key_agrees_with_the_grant_readers_in_BOTH_directions()
     {
+        string[] stored = ["matter", "matter-i", "matter-ı", "zigbee"];
         string[] candidates =
             ["matter", "MATTER", "Matter", " matter ", "matter-i", "matter-I", "matter-ı", "matter-İ", "zigbee"];
 
-        foreach (var left in candidates)
+        foreach (var left in stored)
         {
             foreach (var right in candidates)
             {

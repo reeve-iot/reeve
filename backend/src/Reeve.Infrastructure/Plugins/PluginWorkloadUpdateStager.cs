@@ -152,9 +152,8 @@ internal sealed partial class PluginWorkloadUpdateStager(
             return false;
         }
 
-        var typeKey = sub.PluginTypeId.Trim().ToLowerInvariant();
         var instanceIds = await db.PluginInstances.AsNoTracking()
-            .Where(instance => instance.PluginTypeId.Trim().ToLower() == typeKey)
+            .Where(instance => instance.PluginTypeId == sub.PluginTypeId)
             .OrderBy(instance => instance.CreatedAtUtc).ThenBy(instance => instance.Id)
             .Select(instance => instance.Id)
             .ToListAsync(cancellationToken);
@@ -178,8 +177,7 @@ internal sealed partial class PluginWorkloadUpdateStager(
         IReadOnlyDictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements> target,
         CancellationToken cancellationToken)
     {
-        var typeKey = pluginTypeId.Trim().ToLowerInvariant();
-        var ids = await db.PluginInstances.AsNoTracking().Where(i => i.PluginTypeId.Trim().ToLower() == typeKey)
+        var ids = await db.PluginInstances.AsNoTracking().Where(i => i.PluginTypeId == pluginTypeId)
             .OrderBy(i => i.CreatedAtUtc).ThenBy(i => i.Id).Select(i => i.Id).ToListAsync(cancellationToken);
         return await TypeWorkloadRequirementsJoin.ReadAsync(ids, targetId, pluginTypeId, version, target,
             workloadInstanceRepository, workloadRequirements!, logger, cancellationToken);
@@ -242,9 +240,8 @@ internal sealed partial class PluginWorkloadUpdateStager(
         IReadOnlyCollection<Guid> preparedMemberIds,
         CancellationToken cancellationToken)
     {
-        var normalizedTypeId = PluginInstallLocks.NormalizePluginTypeId(pluginTypeId);
         var typeInstances = await db.PluginInstances.AsNoTracking()
-            .Where(instance => instance.PluginTypeId.Trim().ToLower() == normalizedTypeId && instance.DeletingSinceUtc == null)
+            .Where(instance => instance.PluginTypeId == pluginTypeId && instance.DeletingSinceUtc == null)
             .ToListAsync(cancellationToken);
         var currentMembers = new HashSet<Guid>();
         foreach (var instance in typeInstances)

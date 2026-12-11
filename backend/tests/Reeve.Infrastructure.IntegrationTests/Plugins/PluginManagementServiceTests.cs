@@ -208,7 +208,7 @@ public sealed class PluginManagementServiceTests
         var (service, dbContext) = CreateService(
             nameof(Deleting_an_instance_while_an_update_of_its_type_is_being_started_is_refused_and_deletes_nothing), locks: locks);
         var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "Plugin.Test ", "Starting", true, systemClock.UtcNow));
+        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "plugin.test", "Starting", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
 
         var delete = () => service.DeleteInstanceAsync(actorUserId, instanceId, CancellationToken.None);
@@ -480,14 +480,14 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
-    public async Task CreateInstanceAsync_refuses_while_the_cohort_initiator_holds_the_normalized_type_lock()
+    public async Task CreateInstanceAsync_refuses_while_the_cohort_initiator_holds_the_type_lock()
     {
         var factory = CreateFactory("plugin.cohort");
         var factories = new Dictionary<string, IPluginFactory> { ["plugin.cohort"] = factory };
         var locks = new InMemoryLocks();
-        await using var held = locks.Hold(PluginInstallLocks.UpdateStartLockKey("PLUGIN.COHORT"));
+        await using var held = locks.Hold(PluginInstallLocks.UpdateStartLockKey("plugin.cohort"));
         var (service, dbContext) = CreateService(
-            nameof(CreateInstanceAsync_refuses_while_the_cohort_initiator_holds_the_normalized_type_lock), factories,
+            nameof(CreateInstanceAsync_refuses_while_the_cohort_initiator_holds_the_type_lock), factories,
             locks: locks);
         var request = new CreatePluginInstanceRequest(
             factory.PluginTypeId, "New Instance", false, new Dictionary<string, string> { ["host"] = "localhost" });
@@ -500,18 +500,18 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
-    public async Task CreateInstanceAsync_stores_the_factory_spelling_of_the_plugin_type_id()
+    public async Task CreateInstanceAsync_treats_a_request_spelled_in_another_case_as_an_unknown_type()
     {
         var factory = CreateFactory("plugin.case");
         var factories = new Dictionary<string, IPluginFactory> { ["plugin.case"] = factory };
-        var (service, dbContext) = CreateService(nameof(CreateInstanceAsync_stores_the_factory_spelling_of_the_plugin_type_id), factories);
+        var (service, dbContext) = CreateService(nameof(CreateInstanceAsync_treats_a_request_spelled_in_another_case_as_an_unknown_type), factories);
 
         var request = new CreatePluginInstanceRequest("PLUGIN.Case", "Odd Spelling", false, new Dictionary<string, string> { ["host"] = "localhost" });
 
-        var result = await service.CreateInstanceAsync(actorUserId, request, CancellationToken.None);
+        var refused = async () => await service.CreateInstanceAsync(actorUserId, request, CancellationToken.None);
 
-        dbContext.PluginInstances.Single(i => i.Id == result.Id).PluginTypeId.Should().Be("plugin.case",
-            "the row must carry the one identity every case-folding reader resolves the factory under.");
+        (await refused.Should().ThrowAsync<PluginTypeNotFoundException>()).Which.Message.Should().Contain("PLUGIN.Case");
+        dbContext.PluginInstances.Should().NotContain(instance => instance.DisplayName == "Odd Spelling");
     }
 
     private static IPluginFactory CreateIntegerFieldFactory(string typeId)
@@ -1207,54 +1207,6 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
-    public async Task DeleteInstanceAsync_keeps_the_grant_while_an_instance_differing_only_by_case_remains()
-    {
-        var (service, dbContext) = CreateService(nameof(DeleteInstanceAsync_keeps_the_grant_while_an_instance_differing_only_by_case_remains));
-
-        var repoId = Guid.NewGuid();
-        var deleted = Guid.NewGuid();
-        var survivor = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(deleted, "acme-agent", "A", true, systemClock.UtcNow));
-        dbContext.PluginInstances.Add(new PluginInstance(survivor, "ACME-Agent", "B", true, systemClock.UtcNow));
-        dbContext.PluginGrants.Add(new PluginGrant(repoId, "acme-agent",
-            new[] { Reeve.PluginAbstractions.PluginPermissions.DevicesRead }, Array.Empty<string>(), Array.Empty<string>(), systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        await service.DeleteInstanceAsync(actorUserId, deleted, CancellationToken.None);
-
-        dbContext.PluginGrants.Any(g => g.PluginTypeId == "acme-agent").Should().BeTrue(
-            "a live instance of the same type still runs under the grant the case-folding readers would match.");
-    }
-
-    [Fact]
-    public async Task DeleteInstanceAsync_keeps_the_consent_while_an_instance_differing_only_by_case_remains()
-    {
-        var (service, dbContext) = CreateService(nameof(DeleteInstanceAsync_keeps_the_consent_while_an_instance_differing_only_by_case_remains));
-
-        var repoId = Guid.NewGuid();
-        var deleted = Guid.NewGuid();
-        var survivor = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(deleted, "acme-agent", "A", true, systemClock.UtcNow));
-        dbContext.PluginInstances.Add(new PluginInstance(survivor, "ACME-Agent", "B", true, systemClock.UtcNow));
-        dbContext.PluginGrants.Add(new PluginGrant(repoId, "acme-agent",
-            new[] { Reeve.PluginAbstractions.PluginPermissions.WorkloadsDeploy }, Array.Empty<string>(), Array.Empty<string>(), systemClock.UtcNow));
-        dbContext.PluginGrants.Local.Single(g => g.RepositoryId == repoId).SetConsentedProfile(
-            new Reeve.Domain.Workloads.ConsentedDeploymentProfile(
-                new Dictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements>(StringComparer.Ordinal)
-                {
-                    ["camera"] = new() { Kind = Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadKind.Service },
-                }),
-            systemClock.UtcNow);
-        await dbContext.SaveAllAsync();
-
-        await service.DeleteInstanceAsync(actorUserId, deleted, CancellationToken.None);
-
-        dbContext.ChangeTracker.Clear();
-        (await Reeve.Workloads.Testing.HostModuleStore.ConsentStore(dbContext).GetProfileAsync(repoId, "acme-agent", CancellationToken.None)).Should().NotBeNull(
-            "the module is still installed under the other spelling, so nothing revoked its approval.");
-    }
-
-    [Fact]
     public async Task Deleting_the_last_instance_of_an_installed_type_keeps_its_grant_and_consent()
     {
         var (service, dbContext) = CreateService(nameof(Deleting_the_last_instance_of_an_installed_type_keeps_its_grant_and_consent));
@@ -1928,27 +1880,6 @@ public sealed class PluginManagementServiceTests
         mapped.InstalledVersion.Should().BeNull();
     }
 
-    [Fact]
-    public async Task GetInstancesAsync_ReturnsInstalledVersion_WhenInstallationRecordCaseDiffersFromInstance()
-    {
-        var factory = CreateFactory("Acme.CaseTest");
-        var factories = new Dictionary<string, IPluginFactory> { ["Acme.CaseTest"] = factory };
-        var (service, dbContext) = CreateService(
-            nameof(GetInstancesAsync_ReturnsInstalledVersion_WhenInstallationRecordCaseDiffersFromInstance), factories);
-
-        var instanceId = Guid.NewGuid();
-        dbContext.PluginInstances.Add(new PluginInstance(instanceId, "Acme.CaseTest", "Case Test", true, systemClock.UtcNow));
-        dbContext.PluginInstallations.Add(new PluginInstallation(
-            Guid.NewGuid(), "acme.casetest", "3.4.5", Guid.NewGuid(), systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var result = await service.GetInstancesAsync(actorUserId, CancellationToken.None);
-
-        var mapped = result.Should().ContainSingle(i => i.Id == instanceId).Subject;
-        mapped.InstalledVersion.Should().Be("3.4.5",
-            because: "the installation record's PluginTypeId case must not have to match the instance's exactly");
-    }
-
     private const string ConsentTypeId = "plugin.consent.grant.test";
 
     private static IPluginFactory CreateHttpOutboundFactory(string typeId)
@@ -2490,43 +2421,26 @@ public sealed class PluginManagementServiceTests
     }
 
     [Fact]
-    public async Task UninstallType_refuses_when_the_stored_id_differs_by_case_and_the_request_is_padded()
+    public async Task UninstallType_treats_a_request_cased_differently_as_an_unknown_type_and_removes_nothing()
     {
         var (service, dbContext) = CreateService(
-            nameof(UninstallType_refuses_when_the_stored_id_differs_by_case_and_the_request_is_padded));
-
-        dbContext.PluginInstances.Add(new PluginInstance(
-            Guid.NewGuid(), "ACME-Agent", "Kitchen agent", true, systemClock.UtcNow));
-        await dbContext.SaveAllAsync();
-
-        var act = () => service.UninstallTypeAsync(actorUserId, "  acme-agent  ", CancellationToken.None);
-
-        var thrown = await act.Should().ThrowAsync<PluginTypeHasInstancesException>(
-            "the row still belongs to the type being uninstalled once Postgres, not LINQ, evaluates the match");
-        thrown.Which.InstanceNames.Should().ContainSingle().Which.Should().Be("Kitchen agent");
-        thrown.Which.PluginTypeId.Should().Be("acme-agent",
-            "padding is transport noise, and a refusal that renders it reads as a different plugin id");
-    }
-
-    [Fact]
-    public async Task UninstallType_refuses_a_request_cased_differently_and_quotes_it_back_as_spelled()
-    {
-        var (service, dbContext) = CreateService(
-            nameof(UninstallType_refuses_a_request_cased_differently_and_quotes_it_back_as_spelled));
+            nameof(UninstallType_treats_a_request_cased_differently_as_an_unknown_type_and_removes_nothing));
 
         dbContext.PluginInstallations.Add(new PluginInstallation(
             Guid.NewGuid(), "acme-agent", "1.0.0", actorUserId, systemClock.UtcNow));
         dbContext.PluginInstances.Add(new PluginInstance(
             Guid.NewGuid(), "acme-agent", "Kitchen agent", true, systemClock.UtcNow));
         await dbContext.SaveAllAsync();
+        var installationsBefore = await dbContext.PluginInstallations.AsNoTracking().CountAsync();
+        var instancesBefore = await dbContext.PluginInstances.AsNoTracking().CountAsync();
 
         var act = () => service.UninstallTypeAsync(actorUserId, "ACME-Agent", CancellationToken.None);
 
-        var thrown = await act.Should().ThrowAsync<PluginTypeHasInstancesException>(
-            "the stored row and the requested id name one plugin, so the instance still blocks the uninstall");
-        thrown.Which.InstanceNames.Should().ContainSingle().Which.Should().Be("Kitchen agent");
-        thrown.Which.PluginTypeId.Should().Be("ACME-Agent",
-            "the refusal quotes the id back the way the operator spelled it, so they recognise what they asked for");
+        var thrown = await act.Should().ThrowAsync<PluginTypeNotFoundException>(
+            "a plugin type id is canonical, so an id in another case names no installed plugin type");
+        thrown.Which.Message.Should().Contain("ACME-Agent");
+        (await dbContext.PluginInstallations.AsNoTracking().CountAsync()).Should().Be(installationsBefore);
+        (await dbContext.PluginInstances.AsNoTracking().CountAsync()).Should().Be(instancesBefore);
     }
 
     [Fact]
@@ -2550,48 +2464,4 @@ public sealed class PluginManagementServiceTests
             "the instance that caused the refusal is the one record the refusal must not touch");
     }
 
-    [Fact]
-    public async Task UninstallType_refuses_when_the_stored_id_carries_padding_and_names_them_ordered()
-    {
-        var (service, dbContext) = CreateService(
-            nameof(UninstallType_refuses_when_the_stored_id_carries_padding_and_names_them_ordered));
-
-        var zebra = new PluginInstance(Guid.NewGuid(), "acme-agent", "Zebra agent", true, systemClock.UtcNow);
-        var alpha = new PluginInstance(Guid.NewGuid(), "acme-agent", "Alpha agent", true, systemClock.UtcNow);
-        dbContext.PluginInstances.AddRange(zebra, alpha);
-
-        dbContext.Entry(zebra).Property(pi => pi.PluginTypeId).CurrentValue = "  ACME-Agent  ";
-        dbContext.Entry(alpha).Property(pi => pi.PluginTypeId).CurrentValue = "  acme-agent  ";
-        await dbContext.SaveAllAsync();
-
-        var act = () => service.UninstallTypeAsync(actorUserId, "acme-agent", CancellationToken.None);
-
-        var thrown = await act.Should().ThrowAsync<PluginTypeHasInstancesException>(
-            "Postgres has to fold BOTH sides, or a padded stored row hides from the guard entirely");
-        thrown.Which.InstanceNames.Should().Equal(["Alpha agent", "Zebra agent"],
-            "the ordering is the database's to do, so it is the database that has to be asked for it");
-    }
-
-    [Fact]
-    public async Task UninstallType_removes_an_installation_stored_padded_and_differently_cased()
-    {
-        var artifactDeleter = Substitute.For<IPluginInstalledArtifactDeleter>();
-        var (service, dbContext) = CreateService(
-            nameof(UninstallType_removes_an_installation_stored_padded_and_differently_cased),
-            artifactDeleter: artifactDeleter);
-
-        var installation = new PluginInstallation(
-            Guid.NewGuid(), "acme-agent", "1.0.0", actorUserId, systemClock.UtcNow);
-        dbContext.PluginInstallations.Add(installation);
-
-        dbContext.Entry(installation).Property(i => i.PluginTypeId).CurrentValue = "  ACME-Agent  ";
-        await dbContext.SaveAllAsync();
-
-        await service.UninstallTypeAsync(actorUserId, "acme-agent", CancellationToken.None);
-
-        dbContext.ChangeTracker.Clear();
-        (await dbContext.PluginInstallations.CountAsync()).Should().Be(0,
-            "Postgres has to fold both sides of the match, or the record survives the uninstall it authorised");
-        artifactDeleter.Received(1).TryDeleteInstalledArtifact("acme-agent");
-    }
 }

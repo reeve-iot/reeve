@@ -248,26 +248,6 @@ public sealed class PluginOrphanArtifactBootReporterTests : IDisposable
         TypeIdsOnDisk(installRoot).Should().ContainSingle().Which.Should().Be(OrphanTypeId);
     }
 
-    [Fact]
-    public async Task A_row_differing_from_the_manifest_by_case_and_padding_counts_as_installed()
-    {
-        var records = new FakePluginInstallationRecords();
-        records.AddStoredAs("  " + InstalledTypeId.ToUpperInvariant() + "  ");
-
-        var bundledRoot = CreateRoot();
-        var installRoot = CreateRoot();
-        WriteInstall(installRoot, InstalledTypeId);
-        var logger = new RecordingLogger();
-
-        var reported = await Reporter(records, bundledRoot, installRoot, logger).ReportAsync(CancellationToken.None);
-
-        reported.Should().Be(0,
-            "an installed plugin whose row spells its id differently is still installed, and reporting it as "
-            + "unaccounted for is a false alarm an operator would eventually act on");
-        logger.Warnings.Should().BeEmpty();
-        TypeIdsOnDisk(installRoot).Should().ContainSingle().Which.Should().Be(InstalledTypeId);
-    }
-
     private sealed class RecordingLogger : ILogger<PluginOrphanArtifactBootReporter>
     {
         private readonly List<(LogLevel Level, string Text)> _entries = new();

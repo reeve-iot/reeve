@@ -167,10 +167,9 @@ public sealed class WorkloadConsentRenewalService(
 
     private async Task<Judged> JudgeAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(pluginTypeId)) throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
-        var key = pluginTypeId.Trim().ToLowerInvariant();
+        if (!PluginTypeIdForm.IsCanonical(pluginTypeId)) throw new PluginTypeNotFoundException(pluginTypeId ?? string.Empty);
         var instanceIds = await db.PluginInstances.AsNoTracking()
-            .Where(instance => instance.PluginTypeId.Trim().ToLower() == key)
+            .Where(instance => instance.PluginTypeId == pluginTypeId)
             .OrderBy(instance => instance.CreatedAtUtc).ThenBy(instance => instance.Id)
             .Select(instance => instance.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);

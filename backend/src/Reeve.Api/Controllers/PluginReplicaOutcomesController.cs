@@ -17,5 +17,5 @@ public sealed class PluginReplicaOutcomesController(PluginReplicaOutcomes outcom
     [ProducesResponseType<PluginReplicaOutcomesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<PluginReplicaOutcomesResponse>> Get(string pluginTypeId, CancellationToken cancellationToken) =>
-        Ok(await outcomes.ReadOutcomesAsync(pluginTypeId.Trim(), cancellationToken));
+        Ok(await outcomes.ReadOutcomesAsync(pluginTypeId, cancellationToken));
 }

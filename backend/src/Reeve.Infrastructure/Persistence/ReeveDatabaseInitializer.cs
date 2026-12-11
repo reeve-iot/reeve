@@ -72,6 +72,7 @@ public sealed partial class ReeveDatabaseInitializer(
         await dataProtectionKeyBootstrapper.EnsureActiveKeyAsync(cancellationToken);
 
         await MigrateWorkloadsAsync(cancellationToken);
+        await Reeve.Infrastructure.Plugins.PluginTypeIdStartupCheck.RunAsync(dbContext, workloadsDbContext, cancellationToken);
 
         await EnsureReplicaBootStateTableAsync(cancellationToken);
 

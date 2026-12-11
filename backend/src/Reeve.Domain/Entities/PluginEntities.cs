@@ -59,7 +59,7 @@ public sealed class PluginInstance
     public PluginInstance(Guid id, string pluginTypeId, string displayName, bool isEnabled, DateTimeOffset createdAtUtc)
     {
         Id = id == Guid.Empty ? throw new ArgumentException("Plugin instance id is required.", nameof(id)) : id;
-        PluginTypeId = NormalizeRequired(pluginTypeId, nameof(pluginTypeId));
+        PluginTypeId = PluginTypeIdForm.Require(pluginTypeId, nameof(pluginTypeId));
         DisplayName = NormalizeRequired(displayName, nameof(displayName));
         IsEnabled = isEnabled;
         CreatedAtUtc = createdAtUtc;
@@ -149,7 +149,7 @@ public sealed class PluginGrant
     {
         RepositoryId = repositoryId == Guid.Empty
             ? throw new ArgumentException("Repository id is required.", nameof(repositoryId)) : repositoryId;
-        PluginTypeId = NormalizeRequired(pluginTypeId, nameof(pluginTypeId));
+        PluginTypeId = PluginTypeIdForm.Require(pluginTypeId, nameof(pluginTypeId));
         GrantedCodesCsv = Join(grantedCodes);
         GrantedDeviceTypesCsv = Join(grantedDeviceTypes);
         GrantedHostsCsv = Join(grantedHosts);

@@ -34,7 +34,7 @@ public sealed class PluginRollActionsTests
         _port = _db;
         IntentIs(PluginRollStage.StageId);
         _workloads.ListByPluginInstanceAsync(_instance, Arg.Any<CancellationToken>())
-            .Returns([WorkloadInstance.Create(Guid.NewGuid(), _instance, " Com.Example.Sink ", "adapter", DateTimeOffset.UtcNow)]);
+            .Returns([WorkloadInstance.Create(Guid.NewGuid(), _instance, Type, "adapter", DateTimeOffset.UtcNow)]);
         _db.AdoptAsync(Type, _intent, Target, null, default).GetAwaiter().GetResult();
     }
 

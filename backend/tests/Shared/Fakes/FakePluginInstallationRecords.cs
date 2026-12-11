@@ -30,14 +30,6 @@ internal sealed class FakePluginInstallationRecords : IPluginInstallationRecords
             rows.Clear();
     }
 
-    public PluginInstallation AddStoredAs(string storedPluginTypeId, string installedVersion = "1.0.0")
-    {
-        var installation = Add(storedPluginTypeId.Trim(), installedVersion);
-        typeof(PluginInstallation).GetProperty(nameof(PluginInstallation.PluginTypeId))!
-            .SetValue(installation, storedPluginTypeId);
-        return installation;
-    }
-
     public Task<IReadOnlyList<PluginInstallation>> ReadAllAsync(CancellationToken cancellationToken)
     {
         lock (gate)

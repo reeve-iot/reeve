@@ -16,7 +16,7 @@ public sealed class PluginInstallation
             throw new ArgumentException("A bundled plugin has no installation row.", nameof(repositoryId));
         }
         RepositoryId = repositoryId;
-        PluginTypeId = NormalizeRequired(pluginTypeId, nameof(pluginTypeId));
+        PluginTypeId = PluginTypeIdForm.Require(pluginTypeId, nameof(pluginTypeId));
         InstalledVersion = NormalizeRequired(installedVersion, nameof(installedVersion));
         InstalledByUserId = installedByUserId;
         InstalledUtc = installedUtc;

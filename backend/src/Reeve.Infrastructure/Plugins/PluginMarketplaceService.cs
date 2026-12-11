@@ -222,12 +222,11 @@ public sealed class PluginMarketplaceService(
         var countByVersion = installCounts.ToDictionary(c => c.Version, c => c.Count, StringComparer.OrdinalIgnoreCase);
         var totalInstalls = installCounts.Sum(c => c.Count);
 
-        var manifestTypeIdKey = manifest.PluginTypeId?.Trim().ToLowerInvariant();
         var installedInstances = string.IsNullOrWhiteSpace(manifest.PluginTypeId)
             ? new List<PluginInstance>()
             : await db.PluginInstances
                 .AsNoTracking()
-                .Where(i => i.PluginTypeId.Trim().ToLower() == manifestTypeIdKey)
+                .Where(i => i.PluginTypeId == manifest.PluginTypeId)
                 .OrderBy(i => i.CreatedAtUtc)
                 .ThenBy(i => i.Id)
                 .ToListAsync(cancellationToken);
@@ -375,7 +374,7 @@ public sealed class PluginMarketplaceService(
         if (installation is null)
         {
             throw new InvalidOperationException(
-                $"Plugin type '{pluginTypeId.Trim()}' has no record of the repository and version it was installed " +
+                $"Plugin type '{pluginTypeId}' has no record of the repository and version it was installed " +
                 "from, so auto-update has no source to follow and no baseline to follow it from. Install it from a " +
                 "marketplace repository to enable auto-update.");
         }
@@ -411,9 +410,8 @@ public sealed class PluginMarketplaceService(
     private static async Task<PluginAutoUpdateSubscription?> FindSubscriptionAsync(
         ReeveDbContext db, string pluginTypeId, bool tracked, CancellationToken cancellationToken)
     {
-        var key = pluginTypeId.Trim().ToLowerInvariant();
         var query = tracked ? db.PluginAutoUpdateSubscriptions : db.PluginAutoUpdateSubscriptions.AsNoTracking();
-        return await query.FirstOrDefaultAsync(s => s.PluginTypeId.Trim().ToLower() == key, cancellationToken);
+        return await query.FirstOrDefaultAsync(s => s.PluginTypeId == pluginTypeId, cancellationToken);
     }
 
     private async Task EnsureBrowsePermissionAsync(Guid actorUserId, CancellationToken cancellationToken)

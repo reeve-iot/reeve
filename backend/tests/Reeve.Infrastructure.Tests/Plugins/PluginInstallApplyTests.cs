@@ -57,20 +57,14 @@ public sealed class PluginInstallApplyTests
     }
 
     [Fact]
-    public async Task A_catch_up_and_a_broadcast_spelling_the_type_differently_take_one_lock()
+    public async Task An_install_naming_the_type_in_another_spelling_is_declined_and_activates_nothing()
     {
         var installation = Record(Version);
-        var keys = new List<string>();
-        var locks = Substitute.For<IClusterMutexProvider>();
-        locks.TryAcquireAsync(Arg.Do<string>(keys.Add), Arg.Any<CancellationToken>())
-            .Returns(_ => Task.FromResult<IClusterMutex?>(Substitute.For<IClusterMutex>()));
-        var broadcaster = Build(locks);
 
-        await broadcaster.ApplyInstallAsync(Event(installation), CancellationToken.None);
-        await broadcaster.ApplyInstallAsync(Event(installation) with { PluginTypeId = " ACME.Driver" }, CancellationToken.None);
+        var outcome = await Build().ApplyInstallAsync(Event(installation) with { PluginTypeId = "ACME.Driver" }, CancellationToken.None);
 
-        keys.Should().HaveCount(2);
-        keys.Distinct().Should().ContainSingle("a catch-up keyed from the record and a broadcast keyed from the manifest must exclude each other");
+        outcome.DidNotRun.Should().Be(DidNotRunReason.Declined, "a plugin type id is canonical, so another spelling names no installed type");
+        await activator.DidNotReceiveWithAnyArgs().EnsureLocalAndActivateAsync(default!, default);
     }
 
     [Fact]

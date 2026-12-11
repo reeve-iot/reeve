@@ -130,6 +130,7 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
     [InlineData("types", "reserved_plugin_type_id")]
     [InlineData("acme/agent", "unroutable_plugin_type_id")]
     [InlineData("acme:agent", "reserved_storage_namespace")]
+    [InlineData("Acme-Agent", "non_canonical_plugin_type_id")]
     public async Task A_release_whose_plugin_type_id_cannot_be_hosted_is_refused(string pluginTypeId, string reason)
     {
         SeedRelease(Manifest(pluginTypeId: pluginTypeId));
@@ -139,6 +140,17 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
         refusal.Reason.Should().Be(reason);
         AuditTrailEndsWithFailure(
             $$"""{"Slug":"{{Slug}}","Version":"{{Version}}","reason":"{{reason}}","PluginTypeId":"{{pluginTypeId}}"}""");
+    }
+
+    [Fact]
+    public async Task A_release_whose_plugin_type_id_has_upper_case_is_refused_naming_the_canonical_form()
+    {
+        SeedRelease(Manifest(pluginTypeId: "Acme-Agent"));
+
+        var refusal = await RefusedInstallAsync();
+
+        refusal.Reason.Should().Be("non_canonical_plugin_type_id");
+        refusal.Message.Should().Contain("'Acme-Agent'").And.Contain("'acme-agent'");
     }
 
     [Fact]

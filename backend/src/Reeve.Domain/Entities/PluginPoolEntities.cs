@@ -67,9 +67,7 @@ public sealed class PluginPoolAssignment
 
     public PluginPoolAssignment(string pluginTypeId, string poolId, DateTimeOffset assignedAtUtc)
     {
-        PluginTypeId = string.IsNullOrWhiteSpace(pluginTypeId)
-            ? throw new ArgumentException("Plugin type id is required.", nameof(pluginTypeId))
-            : pluginTypeId.Trim().ToLowerInvariant();
+        PluginTypeId = PluginTypeIdForm.Require(pluginTypeId, nameof(pluginTypeId));
         PoolId = RequireAssignable(poolId, nameof(poolId));
         AssignedAtUtc = assignedAtUtc;
     }

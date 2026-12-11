@@ -131,9 +131,8 @@ internal sealed class PluginInstallWorkloadGates(
     internal async Task<Reeve.Workloads.Abstractions.Contracts.WorkloadProviderId> ResolveConsentProviderAsync(
         string pluginTypeId, CancellationToken cancellationToken)
     {
-        var typeKey = pluginTypeId.Trim().ToLowerInvariant();
         var instanceIds = await db.PluginInstances.AsNoTracking()
-            .Where(instance => instance.PluginTypeId.Trim().ToLower() == typeKey)
+            .Where(instance => instance.PluginTypeId == pluginTypeId)
             .OrderBy(instance => instance.CreatedAtUtc).ThenBy(instance => instance.Id)
             .Select(instance => instance.Id)
             .ToListAsync(cancellationToken);

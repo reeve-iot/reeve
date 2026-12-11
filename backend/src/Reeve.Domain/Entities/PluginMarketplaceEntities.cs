@@ -52,9 +52,7 @@ public sealed class PluginAutoUpdateSubscription
         Id = id == Guid.Empty
             ? throw new ArgumentException("Subscription id is required.", nameof(id))
             : id;
-        PluginTypeId = string.IsNullOrWhiteSpace(pluginTypeId)
-            ? throw new ArgumentException("Plugin type id is required.", nameof(pluginTypeId))
-            : pluginTypeId.Trim();
+        PluginTypeId = PluginTypeIdForm.Require(pluginTypeId, nameof(pluginTypeId));
         RepositoryId = repositoryId == Guid.Empty
             ? throw new ArgumentException("Repository id is required.", nameof(repositoryId))
             : repositoryId;

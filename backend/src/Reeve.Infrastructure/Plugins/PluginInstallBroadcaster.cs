@@ -204,7 +204,7 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
     internal async Task<ActivationOutcome> RunUnderInstallLockCoreAsync(
         PluginInstallEvent installEvent, Func<CancellationToken, Task<ActivationOutcome>> body, CancellationToken cancellationToken)
     {
-        var lockKey = $"plugin-install-broadcast:{_replicaIdentity.ReplicaId}:{installEvent.RepositoryId.Trim().ToLowerInvariant()}:{installEvent.PluginTypeId.Trim().ToLowerInvariant()}";
+        var lockKey = $"plugin-install-broadcast:{_replicaIdentity.ReplicaId}:{installEvent.RepositoryId.Trim().ToLowerInvariant()}:{installEvent.PluginTypeId}";
         var target = installEvent.Version;
         IClusterMutex? handle = null;
         try
@@ -334,7 +334,7 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
                 if (!stillUninstalled(typeId))
                     continue;
 
-                var lockKey = $"plugin-uninstall-broadcast:{_replicaIdentity.ReplicaId}:{typeId.Trim().ToLowerInvariant()}";
+                var lockKey = $"plugin-uninstall-broadcast:{_replicaIdentity.ReplicaId}:{typeId}";
                 IClusterMutex? handle = null;
                 IDisposable? localGate = null;
                 try

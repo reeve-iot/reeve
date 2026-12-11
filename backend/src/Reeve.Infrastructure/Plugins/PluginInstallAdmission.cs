@@ -54,6 +54,10 @@ internal sealed class PluginInstallAdmission(
             "padded_plugin_type_id",
             pluginTypeId => $"pluginTypeId '{pluginTypeId}' is declared with leading or trailing whitespace. "
                 + "It would be stored trimmed under a different identity — strip the whitespace and re-release the plugin."),
+        (manifest => !PluginTypeIdForm.IsCanonical(manifest.PluginTypeId),
+            "non_canonical_plugin_type_id",
+            pluginTypeId => $"pluginTypeId '{pluginTypeId}' is not canonical: {PluginTypeIdForm.Rule}. "
+                + $"Declare it as '{pluginTypeId.Trim().ToLowerInvariant()}' and re-release the plugin."),
     ];
 
     public async Task<PluginInstallAttempt> AdmitAsync(
@@ -206,7 +210,7 @@ internal sealed class PluginInstallAdmission(
             ? await db.PluginInstances.FirstOrDefaultAsync(p => p.Id == requestedInstanceId, cancellationToken)
             : null;
         if (request.InstanceId is not null && (requestedTargetInstance is null
-            || !string.Equals(requestedTargetInstance.PluginTypeId, manifest.PluginTypeId, StringComparison.OrdinalIgnoreCase)))
+            || requestedTargetInstance.PluginTypeId != manifest.PluginTypeId))
         {
             await auditWriter.WriteAsync(
                 attempt.Failed(new { repo.Slug, release.Version, reason = "instance_not_found", requestedInstanceId = request.InstanceId }),
@@ -217,10 +221,9 @@ internal sealed class PluginInstallAdmission(
         if (requestedTargetInstance is { IsDeleting: true })
             throw new PluginInstanceDeletingException(requestedTargetInstance.Id);
 
-        var typeKey = PluginInstallLocks.NormalizePluginTypeId(manifest.PluginTypeId);
-        attempt.TypeInstances = (await db.PluginInstances.AsNoTracking().ToListAsync(cancellationToken))
-            .Where(p => PluginInstallLocks.NormalizePluginTypeId(p.PluginTypeId) == typeKey)
-            .OrderBy(p => p.CreatedAtUtc).ThenBy(p => p.Id).ToList();
+        attempt.TypeInstances = await db.PluginInstances.AsNoTracking()
+            .Where(p => p.PluginTypeId == manifest.PluginTypeId)
+            .OrderBy(p => p.CreatedAtUtc).ThenBy(p => p.Id).ToListAsync(cancellationToken);
         if (request.InstanceId is null && attempt.TypeInstances.Count > 0)
         {
             await auditWriter.WriteAsync(

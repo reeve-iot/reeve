@@ -635,7 +635,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         db.PluginPoolAssignments.Add(new PluginPoolAssignment("acme-gone", "edge", Now.AddDays(-1)));
         await db.SaveChangesAsync();
 
-        await AssignAsync(PoolIds.Default, pluginTypeId: "Acme-Gone");
+        await AssignAsync(PoolIds.Default, pluginTypeId: "acme-gone");
 
         (await db.PluginPoolAssignments.CountAsync()).Should().Be(0);
         var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
@@ -1024,7 +1024,7 @@ public sealed class PluginPoolServiceTests : IDisposable
     [Fact]
     public async Task A_type_this_host_does_not_offer_is_listed_under_its_pool_without_a_name()
     {
-        db.PluginPoolAssignments.Add(new PluginPoolAssignment("Acme-Ghost", "edge", Now));
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment("acme-ghost", "edge", Now));
         db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
         db.PluginInstances.Add(new PluginInstance(Guid.NewGuid(), TypeId, "Hall", true, Now));
         await db.SaveChangesAsync();

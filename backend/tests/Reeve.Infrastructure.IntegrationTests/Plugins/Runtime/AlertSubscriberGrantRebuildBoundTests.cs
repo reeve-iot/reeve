@@ -26,7 +26,7 @@ namespace Reeve.Infrastructure.IntegrationTests.Plugins.Runtime;
 [Collection("InfrastructureIntegration")]
 public sealed class AlertSubscriberGrantRebuildBoundTests : PluginInstanceManagerExitTestBase
 {
-    private const string GrantTypeId = "GrantScoped";
+    private const string GrantTypeId = "grant-scoped";
 
     private static readonly PluginManifestPermissions Requested = new(
         [PluginPermissions.DevicesRead, PluginPermissions.HttpOutbound],

@@ -51,7 +51,7 @@ public sealed class PluginRepositoryServiceDeleteRepositoryTests : IDisposable
             repoId, "registry.example/reeve/reeve-plugin-matter", "Matter", null, true, PluginRepositoryProvider.Oci,
             actorId, DateTimeOffset.UnixEpoch));
         db.PluginInstallations.Add(new PluginInstallation(repoId, PluginType, "2.0.0", actorId, Now));
-        db.PluginInstances.Add(new PluginInstance(instanceId, " Matter", "Matter", true, Now));
+        db.PluginInstances.Add(new PluginInstance(instanceId, PluginType, "Matter", true, Now));
         db.SaveChanges();
     }
 
@@ -198,10 +198,10 @@ public sealed class PluginRepositoryServiceDeleteRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task A_module_id_in_another_case_and_a_source_in_another_format_still_block_the_delete()
+    public async Task A_source_in_another_format_still_blocks_the_delete()
     {
-        SeedModule("Matter", repoId.ToString("B").ToUpperInvariant());
-        UpdateInProgress("MATTER");
+        SeedModule(PluginType, repoId.ToString("B").ToUpperInvariant());
+        UpdateInProgress();
 
         var refusal = (await FluentActions.Awaiting(DeleteAsync).Should().ThrowAsync<PluginUpdateInProgressException>()).Which;
 

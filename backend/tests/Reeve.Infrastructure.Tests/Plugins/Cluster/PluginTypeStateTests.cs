@@ -18,12 +18,12 @@ public sealed class PluginTypeStateTests
     }
 
     [Fact]
-    public void An_installation_becomes_an_entry_keyed_by_the_folded_type_id()
+    public void An_installation_becomes_an_entry_keyed_by_its_type_id()
     {
-        var state = PluginTypeState.Build([Install(" Acme.Driver ", " 1.2.0 ")], NoUninstalls, null);
+        var state = PluginTypeState.Build([Install("acme.driver", " 1.2.0 ")], NoUninstalls, null);
 
         var entry = state.Types["acme.driver"];
-        entry.TypeId.Should().Be("Acme.Driver");
+        entry.TypeId.Should().Be("acme.driver");
         entry.InstalledVersion.Should().Be("1.2.0");
         entry.RepositoryId.Should().Be(Repo);
         entry.IsInstalled.Should().BeTrue();
@@ -64,19 +64,6 @@ public sealed class PluginTypeStateTests
         var second = PluginTypeState.Build([], [("acme.gone", at)], first);
 
         second.Types["acme.gone"].Should().BeSameAs(first.Types["acme.gone"]);
-    }
-
-    [Fact]
-    public void Precedence_decides_between_rows_that_differ_only_in_case()
-    {
-        var older = Install("Acme.Driver", "1.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-        var newer = Install("acme.driver", "2.0.0", Guid.NewGuid(), DateTimeOffset.UnixEpoch.AddHours(1));
-
-        var state = PluginTypeState.Build([older, newer], NoUninstalls, null);
-
-        state.Types.Should().ContainSingle();
-        state.Types["acme.driver"].InstalledVersion.Should().Be("2.0.0");
-        state.Types["acme.driver"].RepositoryId.Should().Be(newer.RepositoryId);
     }
 
     [Fact]

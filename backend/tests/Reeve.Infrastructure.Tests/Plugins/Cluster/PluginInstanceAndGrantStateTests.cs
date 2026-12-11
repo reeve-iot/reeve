@@ -50,17 +50,6 @@ public sealed class PluginInstanceAndGrantStateTests
         new(repository, typeId, codes, [], [], DateTimeOffset.UtcNow);
 
     [Fact]
-    public async Task The_grant_store_answers_the_committed_row_for_the_type_whatever_its_case()
-    {
-        var repository = Guid.NewGuid();
-        var store = new GenerationPluginGrantStore(PluginGrantState.Build([Grant(repository, "Acme.Driver", "devices.read")], null));
-
-        var row = await store.LoadAsync(repository, "  acme.DRIVER ", CancellationToken.None);
-
-        row!.Value.Codes.Should().Equal("devices.read");
-    }
-
-    [Fact]
     public async Task The_grant_store_answers_no_row_for_a_source_or_type_with_none()
     {
         var repository = Guid.NewGuid();

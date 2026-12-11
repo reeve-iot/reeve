@@ -423,7 +423,7 @@ public sealed class WorkloadHostBootStepTests : IDisposable
     {
         SeedGrant(installedVersion: "2.0.0", permitsDeployment: false);
 
-        (await WorkloadInstallSource.ResolveAsync(db, "ACME.ZWAVE", default)).Should().Be((SourceId.ToString("D"), "2.0.0"));
+        (await WorkloadInstallSource.ResolveAsync(db, ModuleId, CancellationToken.None)).Should().Be((SourceId.ToString("D"), "2.0.0"));
     }
 
     [Fact]

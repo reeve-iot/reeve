@@ -50,7 +50,7 @@ public sealed class ManagedPoolsLiveTests : IDisposable
     [Fact]
     public async Task The_declared_pools_are_the_record_and_the_feature_is_managed_and_refuses_writes()
     {
-        await BootAsync(Document(Item("garage", Plain(TokenA), "Acme-Lock")));
+        await BootAsync(Document(Item("garage", Plain(TokenA), "acme-lock")));
 
         harness.Pools.IsManaged.Should().BeTrue();
         harness.ManagedFeatures.Keys.Should().Contain(FeatureKeys.PluginPools);
