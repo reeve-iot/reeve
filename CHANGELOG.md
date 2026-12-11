@@ -213,7 +213,7 @@ Upgrading:
   away, the time it was last available ("it has not been available since the backend started" for a pool that has not
   been available since then) and the number of waiting instances. Those instances raise no `plugin.load_fault` of
   their own; an instance with another fault keeps its own alert. The alert clears at the first pass after the pool
-  connects. During a roll, a replica of an older 1.4.0 build reports its own waiting instances of a pool the backend
+  is back. During a roll, a replica of an older 1.4.0 build reports its own waiting instances of a pool the backend
   launches as faults, which raise `plugin.load_fault` naming that replica, and a reconciler of an older build writes
   the pool alert with its older text.
 - The refusal of an assignment to a pool that has no live session (`pool_not_connected`) and the Pools tab say "not

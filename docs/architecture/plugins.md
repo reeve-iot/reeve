@@ -3842,9 +3842,15 @@ comes up or redials within it raises nothing. A report without the member raises
 pool alert clears.
 
 A pool the backend launches is reported the same way as a pool that connects: one entry in the report and one alert for
-the pool, the cause `Pool` on its instances, one Information line and one recorded occurrence per stretch of starts that
-met no pool, and no "requires restart" badge; no `plugin.load_fault` is raised per instance, and the rule
-`PluginPoolRestarting` names a crash loop. The words in the log line, in the health text and in the refusal of an
+the pool, and for an instance whose pool is away when it starts the cause `Pool`, one Information line and one recorded
+occurrence per stretch of starts that met no pool, no "requires restart" badge, no error count and no
+`plugin.load_fault`. An instance whose own create, start or describe was running when its pool ended is not counted
+under the pool: it keeps its own text and cause, raises its `plugin.load_fault`, counts in
+`reeve_plugin_errors_total` and backs off, and that is what a crash-looping launched pool mostly produces. The rule
+`PluginPoolRestarting` names the crash loop. While a pool crash-loops, the pool's alert can clear and be raised again:
+the pool is published for a few seconds of every cycle, and a reconciler pass that reads a report written in that window
+finds no instance waiting for it. Each raise notifies, so `PluginPoolRestarting` is the steady signal of a crash loop,
+and the alert is not. The words in the log line, in the health text and in the refusal of an
 assignment, "not running" for a pool the backend launches and "not connected" for a pool that connects, come from
 `PoolFailures`, and the Pools tab words a pool the same way by its `connectsFromOutside`: "Running" and "Not running"
 for a pool the backend launches, "Connected" and "Not connected" for a pool that connects.
