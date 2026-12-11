@@ -151,7 +151,7 @@ public sealed class PluginRollActions(
     private async Task<string?> TypeOfAsync(WorkloadUpdateIntentResponse intent, CancellationToken cancellationToken)
     {
         var rows = await workloads.ListByPluginInstanceAsync(intent.GroupInstanceId, cancellationToken).ConfigureAwait(false);
-        return rows.Select(row => row.GroupId).FirstOrDefault()?.Trim().ToLowerInvariant();
+        return rows.Select(row => row.GroupId).FirstOrDefault();
     }
 
     private async Task<PluginRollActionResult> LostRaceAsync(Guid intentId, string type, CancellationToken cancellationToken)

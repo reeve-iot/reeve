@@ -331,6 +331,8 @@ public sealed class PluginMarketplaceService(
             throw new ArgumentException($"Unsupported auto-update mode '{mode}'. Allowed: None, FollowLatestPatch, FollowLatestMinor.", nameof(mode));
         if (string.IsNullOrWhiteSpace(pluginTypeId))
             throw new ArgumentException("Plugin type id is required.", nameof(pluginTypeId));
+        if (!PluginTypeIdForm.IsCanonical(pluginTypeId))
+            throw new PluginTypeNotFoundException(pluginTypeId);
 
         var existing = await FindSubscriptionAsync(db, pluginTypeId, tracked: true, cancellationToken);
 

@@ -178,9 +178,11 @@ timer, cache or subscription) keeps the plugin instance id and load number and r
 
 A plugin type id is lower case and has no leading or trailing whitespace (`PluginTypeIdForm`). The install refuses
 any other form (`non_canonical_plugin_type_id`), the rows keyed by a type id refuse one when they are built, the
-managed pool list refuses one, and boot refuses a database whose installations, instances, grants or auto-update
-subscriptions hold one, naming the table and the id. Every query compares the stored id exactly: a query site never
-trims, lower-cases or compares case-blind, and a requested id in another form names no plugin type. The `lower()`
+managed pool list refuses one, and the migration step refuses a database whose installations, instances, grants,
+auto-update subscriptions, workload modules or workload instances hold one, naming the table and the id. Every
+database query and lock key uses the stored id exactly: a query site never trims, lower-cases or compares case-blind,
+and a requested id in another form names no plugin type. In-memory maps keyed by the type id may still be case-blind;
+with canonical ids they answer the same. The `lower()`
 unique indexes on installations and auto-update subscriptions stay as a backstop.
 
 ### A plugin's entry, hash, signature and floor come from one resolver

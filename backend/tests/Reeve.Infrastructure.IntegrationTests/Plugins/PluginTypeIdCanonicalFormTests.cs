@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Workloads.Abstractions.Domain.Entities;
+using Reeve.Workloads.Testing;
 using Xunit;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
@@ -19,8 +21,10 @@ public sealed class PluginTypeIdCanonicalFormTests
         await using var db = await TestDbContextFactory.CreateAsync();
         SeedPlugin(db, Guid.NewGuid());
         await db.SaveChangesAsync();
+        SeedWorkload(db, TypeId);
+        await db.Workloads().SaveChangesAsync();
 
-        var check = () => PluginTypeIdStartupCheck.RunAsync(db, CancellationToken.None);
+        var check = () => PluginTypeIdStartupCheck.RunAsync(db, db.Workloads(), CancellationToken.None);
 
         await check.Should().NotThrowAsync();
     }
@@ -34,13 +38,28 @@ public sealed class PluginTypeIdCanonicalFormTests
         db.Entry(instance).Property(row => row.PluginTypeId).CurrentValue = " acme-agent";
         await db.SaveChangesAsync();
 
-        var check = () => PluginTypeIdStartupCheck.RunAsync(db, CancellationToken.None);
+        var check = () => PluginTypeIdStartupCheck.RunAsync(db, db.Workloads(), CancellationToken.None);
 
         var refusal = (await check.Should().ThrowAsync<InvalidOperationException>()).Which;
         refusal.Message.Should().Contain("integration.plugin_installations 'Acme-Agent'")
             .And.Contain("integration.plugin_instances ' acme-agent'")
             .And.Contain("Uninstall the listed plugin types")
             .And.NotContain("plugin_grants");
+    }
+
+    [Fact]
+    public async Task Boot_refuses_a_workload_of_a_plugin_whose_type_id_is_not_canonical()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        SeedWorkload(db, "Acme-Agent");
+        await db.Workloads().SaveChangesAsync();
+
+        var check = () => PluginTypeIdStartupCheck.RunAsync(db, db.Workloads(), CancellationToken.None);
+
+        var refusal = (await check.Should().ThrowAsync<InvalidOperationException>()).Which;
+        refusal.Message.Should().Contain("workload_modules 'Acme-Agent'")
+            .And.Contain("workload_instances 'Acme-Agent'")
+            .And.Contain("Do not rewrite the values in place");
     }
 
     [Fact]
@@ -75,6 +94,12 @@ public sealed class PluginTypeIdCanonicalFormTests
         (await db.PluginInstallations.AsNoTracking().Select(row => row.PluginTypeId).ToListAsync())
             .Should().Equal("acme-agent-two");
         (await db.PluginGrants.AsNoTracking().CountAsync()).Should().Be(0);
+    }
+
+    private static void SeedWorkload(ReeveDbContext db, string groupId)
+    {
+        db.Workloads().WorkloadGroups.Add(WorkloadGroup.Record(groupId, Guid.NewGuid().ToString(), "1.0.0", Now));
+        db.Workloads().WorkloadInstances.Add(WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), groupId, "agent", Now));
     }
 
     private static (PluginInstallation Installation, PluginInstance Instance) SeedPlugin(ReeveDbContext db, Guid repositoryId)
