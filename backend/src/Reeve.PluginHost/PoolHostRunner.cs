@@ -132,8 +132,8 @@ public sealed partial class PoolHostRunner
         var exitCode = end == PoolSessionEnd.Closed || Volatile.Read(ref shutdownRequested)
             ? PoolHostExitCodes.Ok
             : PoolHostExitCodes.SessionLost;
-        ready?.Dispose();
         exitBound.Arm(exitCode);
+        ready?.Dispose();
         var sessionEnd = new TeardownClock(PoolInstanceHost.ShutdownBudget, timeProvider);
         await types.CloseAllAsync(sessionEnd).ConfigureAwait(false);
         await instances.StopAllAsync(sessionEnd).ConfigureAwait(false);

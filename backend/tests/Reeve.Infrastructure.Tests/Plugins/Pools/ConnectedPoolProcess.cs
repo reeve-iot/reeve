@@ -10,7 +10,6 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
     public const string UrlVariable = "REEVE_POOL_URL";
     public const string TokenVariable = "REEVE_POOL_TOKEN";
     public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
-    public const string ReadyFileVariable = "REEVE_POOL_READY_FILE";
 
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 

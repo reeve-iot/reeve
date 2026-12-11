@@ -14,6 +14,14 @@ internal sealed class PoolReadyMarker(string path)
 
     private sealed class Raised(PoolReadyMarker marker) : IDisposable
     {
-        public void Dispose() => marker.Lower();
+        private int disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+            {
+                marker.Lower();
+            }
+        }
     }
 }
