@@ -229,11 +229,8 @@ in [Secrets](secrets.md).
 
 `docker-compose.default-pool.yml` is an overlay, not a profile: it runs the default pool as the service `default-pool`,
 on a network of its own that the backend joins, in place of the child process the backend starts in its own container.
-It needs the file `secrets/default-pool-token`, which `bootstrap-secrets.sh` creates. Run it with the base file and the
-overlay (`docker compose -f docker-compose.yml -f docker-compose.default-pool.yml up -d`); it is not combined with the
-multi-replica overlay, and it combines with the extra pool's overlay below. [Plugin
-pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) says what it sets and what the service shares with
-the backend.
+[Plugin pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) says how to run it, what it sets and what
+the service shares with the backend.
 
 ### An extra plugin pool
 

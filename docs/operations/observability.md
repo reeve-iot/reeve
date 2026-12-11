@@ -95,7 +95,7 @@ rules do not see a pool that never connected, since it has no lost session and n
 `plugin.pool_not_connected` and the health cause `Pool` do. The chart's default pool, a sidecar of the backend pod, and
 the `default-pool` service of the Compose overlay are pools that connect: these are their signals, and the backend
 writes no `Pool default replica … ended` and no `Pool default: <line>` for them. A pool that is away does not change the
-pod's readiness.
+backend pod's readiness on Kubernetes.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older

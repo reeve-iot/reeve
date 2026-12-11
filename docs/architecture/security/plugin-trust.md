@@ -41,7 +41,7 @@ it. The three differ in what a plugin of the pool reaches of the backend:
 | Processes and environment | The backend's `/proc`: its process list and its environment, with the user the backend runs as | Its own `/proc`: the pod does not share its process namespace. Its environment is its own, the chart's and `defaultPool.extraEnv`, and none of `backend.extraEnv` | Its own, as the sidecar |
 | Memory | The memory limit of the backend's container | Its own container's resources (`defaultPool.resources`, by default a request and no limit) | Its own limit of 1G |
 | Network | The backend's, loopback included | The pod's network namespace, so the backend's loopback and the backend's network policy: the database, Redis and the other peers the policy admits | The network `plugin-pools` only: the backend and the other services of that network, not the database or Redis |
-| IPC namespace, user id | The backend's | The pod's namespace, and the user id of the backend's security context | Its own |
+| IPC namespace, user id | The backend's | The pod's namespace, and the user id of the backend's security context | Its own IPC namespace; the image's user, the same as the backend's |
 | ServiceAccount token | Reads the backend's, which the backend container mounts | None: the pod mounts no token by itself, and only the backend container holds the projected token | Not applicable |
 
 Containers of a pod share its network namespace and can use inter-process communication between them

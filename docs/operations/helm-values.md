@@ -679,9 +679,9 @@ the backend (ASP.NET Core temporary files and the WebAssembly plugin compile cac
 frontend. The frontend container listens on port 8080; the frontend Service keeps its own `service.frontend.port`.
 
 The backend pod sets `automountServiceAccountToken: false`, and the backend container mounts what the platform's
-automount would give it, read-only at `/var/run/secrets/kubernetes.io/serviceaccount`: a projected volume with the
-account's token (`token`), the cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the pod's
-namespace (`namespace`). No other container of the pod mounts it, whether the default pool runs as a
+automount would give it ([service accounts](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/)),
+read-only at `/var/run/secrets/kubernetes.io/serviceaccount`: a projected volume with the account's token (`token`), the
+cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the pod's namespace (`namespace`). No other container of the pod mounts it, whether the default pool runs as a
 [sidecar](#the-default-pool) or as a child of the backend.
 
 ## Network policy

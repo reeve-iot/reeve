@@ -3,7 +3,7 @@ set -u
 
 CHART="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+trap '[[ $BASHPID == '"$$"' ]] && rm -rf "$TMP"' EXIT
 SETS=(
   --set "secrets.jwtSigningKey.value=render-modes-harness-jwt-key-not-a-real-secret-48c"
   --set "secrets.bootstrapAdminPassword.value=Sup3rStr0ngP@ss-x9"
