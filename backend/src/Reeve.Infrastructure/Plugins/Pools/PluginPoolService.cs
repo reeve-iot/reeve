@@ -308,7 +308,7 @@ public sealed class PluginPoolService(
 
         if (sessions.IsInGrace(current))
         {
-            throw PoolAssignmentRefusals.PoolInGrace(current);
+            throw PoolAssignmentRefusals.PoolInGrace(current, sessions.Grace);
         }
 
         if (await factory.WouldRefuseForMissingProxyAddressAsync(poolId, cancellationToken))

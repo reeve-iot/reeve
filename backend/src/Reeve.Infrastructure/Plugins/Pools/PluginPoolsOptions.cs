@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools.External;
+using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
@@ -9,9 +10,14 @@ public sealed class PluginPoolsOptions
 {
     public const string SectionName = "Plugins:Pools";
 
+    public int HeartbeatSeconds { get; set; } = PoolLiveness.DefaultHeartbeatSeconds;
+
     public DefaultPoolOptions Default { get; set; } = new();
 
     public PoolEgressProxyOptions? EgressProxy { get; set; }
+
+    public TimeSpan SessionGrace() =>
+        TimeSpan.FromSeconds(HeartbeatSeconds) * PoolLiveness.Multiple + PoolDeadlines.SessionEndExit;
 }
 
 public sealed class PoolEgressProxyOptions
@@ -51,8 +57,6 @@ public sealed class DefaultPoolOptions
 
     public TimeSpan ShutdownTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
-    public int HeartbeatSeconds { get; set; } = 5;
-
     public string ResolveHostPath() =>
         Path.GetFullPath(HostPath ?? Path.Combine(AppContext.BaseDirectory, HostFileName));
 }
@@ -67,6 +71,11 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
     {
         var pool = options.Default;
         var failures = new List<string>();
+        if (options.HeartbeatSeconds is < 1 or > 30)
+        {
+            failures.Add($"{PluginPoolsOptions.SectionName}:{nameof(PluginPoolsOptions.HeartbeatSeconds)} must be between 1 and 30 seconds.");
+        }
+
         if (!Enum.IsDefined(pool.Launch))
         {
             failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.Launch)} must be Child or None.");
@@ -122,10 +131,6 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
         Require(failures, nameof(DefaultPoolOptions.RestartDelayMax), pool.RestartDelayMax <= TimeSpan.FromMinutes(5), "at most 5 minutes");
         Require(failures, nameof(DefaultPoolOptions.StableAfter), pool.StableAfter >= pool.RestartDelayMax, "at least RestartDelayMax");
         Require(failures, nameof(DefaultPoolOptions.ShutdownTimeout), pool.ShutdownTimeout >= TimeSpan.FromSeconds(1) && pool.ShutdownTimeout <= TimeSpan.FromSeconds(60), "between 1 and 60 seconds");
-        if (pool.HeartbeatSeconds is < 1 or > 30)
-        {
-            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.HeartbeatSeconds)} must be between 1 and 30 seconds.");
-        }
     }
 
     private static void ValidateEgressProxy(List<string> failures, PoolEgressProxyOptions? section)

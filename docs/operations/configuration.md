@@ -314,7 +314,7 @@ because a host started with another content root has no `appsettings.json`.
 | `Cluster:LeaseTtl`, `SafetyMargin`, `StopBudget`, `RenewTimeout`, `RenewInterval` | the library's | Leave at the library's defaults. The termination grace period and `Hosting:ShutdownTimeoutSeconds` must cover `StopBudget` + `ProxyReadTimeout` + 2 x `RenewTimeout` plus the member-request drain, 5/16 of `Hosting:ShutdownTimeoutSeconds` |
 | `Cluster:StatusReportInterval` | `RenewInterval` | How often a replica writes its status sections. 3 s to 22.5 s, or the host refuses to start: the replica roster and the plugin roll census count a `reeve` section only while it is at most 45 s old, and the section reads the plugins' health for up to 2 s |
 | `Cluster:CheckSynchronousReplication` | `true` | When the database has a standby and `synchronous_standby_names` is empty or `synchronous_commit` is `local` or `off`, every replica warns in its log and its `replication` status section that an acknowledged write may be lost on a failover. Readiness is never affected; `false` silences the warning |
-| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken |
+| `ClusterMutex:TimeToLive` | `00:00:30` | Lease of a cluster mutex, and so the bound on how long a crashed holder's key stays taken. `TimeToLive` minus the cluster `SafetyMargin` must also be below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace), or the host refuses to start: with the default heartbeat and safety margin a time to live of 33 s or more is refused ([why](#the-default-pool-process)) |
 | `ClusterMutex:RenewInterval` | `00:00:10` | Its renewal cadence. `TimeToLive` minus the cluster `SafetyMargin` must allow two renewals, and `TimeToLive` minus `SafetyMargin` minus `RenewInterval` must be at least 12 s, or the host refuses to start ([why](#the-default-pool-process)) |
 
 ### Coordination and replica identity
@@ -686,6 +686,14 @@ embedded inside a free-text value is not caught.
   background, not at boot, so readiness does not wait for downloads. An offline source is a normal condition of
   an old install.
 
+### Plugin pools
+
+One setting holds for every pool, the default pool whether the backend launches it or it connects, and every extra pool.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `Plugins:Pools:HeartbeatSeconds` | `5` | The heartbeat interval of every pool session: both sides send a heartbeat this often, and the session ends when no whole frame arrives for three intervals. The backend gives the value to the pool in the handshake. A value outside 1 to 30 stops the backend at start with a message that names the key. A pool that has lost its session stays in its grace, 30 s with the default heartbeat; see [one session per pool, the slot and the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace). The grace must be longer than `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin`, or the host refuses to start; with the default mutex (30 s, margin 3 s) the usable range is 5 to 30 |
+
 ### The default pool process
 
 With `Plugins:Pools:Default:Launch` at its default, `Child`, each replica starts one `Reeve.PluginHost` child process
@@ -729,14 +737,13 @@ of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-poole
 | Setting | Default | Effect |
 |---|---|---|
 | `Plugins:Pools:Default:Launch` | `Child` | `Child` launches the default pool as a child process of the backend. `None` launches nothing: a pool process that connects with the pool id `default` and the token of `Plugins:Pools:Default:Token` is the default pool. Any other value stops the backend at start. A clustered host (`Coordination:Clustered`) refuses `None` at start, because each replica launches its own default pool. In safe mode the gateway is fenced and plugins do not start, so with `None` no pool connects in safe mode |
-| `Plugins:Pools:Default:Token` | unset | A secret setting (`_FILE` and `_REF` work as for the others). Required with `None`, in the form of every pool token (`rpt_` followed by 43 URL-safe base64 characters); refused with `Child`. It must not be the token of a pool you created or declared: the backend refuses the start naming that pool, and a declared pool with this token fails its validation. A changed token needs a restart of the backend and of the pool, which each read it once. With `None` the other `Plugins:Pools:Default:*` keys below are ignored (`HostPath` need not exist) and the session's heartbeat is the fixed `PoolLiveness.DefaultHeartbeatSeconds` of every pool that connects |
+| `Plugins:Pools:Default:Token` | unset | A secret setting (`_FILE` and `_REF` work as for the others). Required with `None`, in the form of every pool token (`rpt_` followed by 43 URL-safe base64 characters); refused with `Child`. It must not be the token of a pool you created or declared: the backend refuses the start naming that pool, and a declared pool with this token fails its validation. A changed token needs a restart of the backend and of the pool, which each read it once. With `None` the other `Plugins:Pools:Default:*` keys below are ignored (`HostPath` need not exist) |
 | `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |
 | `Plugins:Pools:Default:StartTimeout` | `00:00:30` | How long a launched process may take to say hello before it is killed and counted as a failed start. 1 s to 5 min |
 | `Plugins:Pools:Default:RestartDelay` | `00:00:01` | The wait before the first restart. 100 ms up to `RestartDelayMax` |
 | `Plugins:Pools:Default:RestartDelayMax` | `00:00:30` | The ceiling the restart wait doubles up to after each consecutive failed start or early end. At most 5 min |
 | `Plugins:Pools:Default:StableAfter` | `00:01:00` | How long a pool must have been running before its end resets the restart wait to `RestartDelay`. At least `RestartDelayMax` |
 | `Plugins:Pools:Default:ShutdownTimeout` | `00:00:15` | At shutdown, both the deadline of the shutdown request and how long the backend then waits for the process to exit before it kills it. The pool ends its own work within 5 s of its session ending, and the session then drains for up to 5 s: a value of 10 s or less leaves no margin and can kill the pool in the middle of that teardown. 1 s to 60 s |
-| `Plugins:Pools:Default:HeartbeatSeconds` | `5` | The heartbeat interval of the session. The session ends when no whole frame arrives for three intervals. 1 to 30 |
 | `Plugins:Pools:EgressProxy:ListenAddress` | unset | The address of the network listener: an IP address literal such as `0.0.0.0`, with no brackets and no port. An IPv4 address is four decimal numbers without leading zeros. Use an address of this host that only the pools' network can reach |
 | `Plugins:Pools:EgressProxy:Port` | unset | The port of the network listener, 1 to 65535, and the port the pools are told to dial. It must be free on `ListenAddress` and must not be the backend's own port, and a Compose port mapping or a Kubernetes Service has to map it to the same number |
 | `Plugins:Pools:EgressProxy:AdvertisedHost` | unset | The host the pools are told to dial: a host name or an IP address literal of at most 253 characters, a bracketed IPv6 literal such as `[::1]` included. Each pool resolves a host name itself, so it has to resolve in the pool's network |
@@ -780,13 +787,20 @@ pool every 5 s and a check can wait its whole 5 s deadline, so the mutex must st
 renewal interval (the check interval, the check deadline and 2 s of margin). The host refuses to start, when
 `ClusterMutex:TimeToLive` minus the cluster `SafetyMargin` minus `ClusterMutex:RenewInterval` is below that, whether or
 not a plugin is installed, with `ClusterMutex leaves {seconds} s of validity after a renewal interval; pooled plugins
-check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. A pool that does not
+check their connection leases every 5 s and need at least 12 s.` The defaults leave 17 s. The host also refuses to
+start, with every pool configuration and also when its only pool is the launched default pool, when `ClusterMutex:TimeToLive`
+minus `SafetyMargin` is not below [the pool grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace): the backend frees the
+leases of a pool that connects at the end of that grace without knowing whether its process has exited, and a pool
+treats a lease as valid for at most that validity. The refusal says `A pool's grace is {seconds} s (3 × Plugins:Pools:HeartbeatSeconds + 15 s)
+and ClusterMutex gives a holder {seconds} s (ClusterMutex:TimeToLive minus Cluster:SafetyMargin); the grace must be the
+longer one. Raise Plugins:Pools:HeartbeatSeconds or lower ClusterMutex:TimeToLive.` With the defaults the grace is 30 s
+and the validity 27 s. A pool that does not
 acknowledge a lost lease within 2 s is killed and restarted, and every instance in it restarts. The backend logs at
 Warning `The pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is
 abandoned.` and at Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
 backend logs at Error `Pool default process <pid> did not exit within 00:00:05 after it was killed.` when a killed pool
 process has not exited after 5 s. The instances are restarted and the pool's leases are released after that anyway, the
-one case in which a release can come while the process could still run.
+one case in which a release can come before the pool's own deadline has passed.
 
 ### Plugin configuration flows
 

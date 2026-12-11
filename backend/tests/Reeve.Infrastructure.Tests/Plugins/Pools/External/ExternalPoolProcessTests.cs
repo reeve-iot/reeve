@@ -53,7 +53,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     private readonly TestHostApplicationLifetime lifetime = new();
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly TimerLog convergenceTime = new();
-    private readonly GraceClock graceClock = new();
+    private readonly GraceClock graceClock = new(new PluginPoolsOptions().SessionGrace());
     private readonly List<ProbeFile> probes = [];
     private readonly List<PooledScope> opened = [];
     private PoolHostContainer container = null!;
@@ -465,6 +465,9 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         private readonly FakeTimeProvider grace = new();
         private readonly object gate = new();
         private TaskCompletionSource? expected;
+        private readonly TimeSpan sessionGrace;
+
+        public GraceClock(TimeSpan sessionGrace) => this.sessionGrace = sessionGrace;
 
         public Task ExpectGraceTimer()
         {
@@ -475,7 +478,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
             }
         }
 
-        public void PassGrace() => grace.Advance(ExternalPoolSessions.Grace);
+        public void PassGrace() => grace.Advance(sessionGrace);
 
         public override DateTimeOffset GetUtcNow() => System.GetUtcNow();
 
@@ -488,7 +491,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
             TaskCompletionSource? signal = null;
             lock (gate)
             {
-                if (dueTime == ExternalPoolSessions.Grace && expected is not null)
+                if (dueTime == sessionGrace && expected is not null)
                 {
                     signal = expected;
                     expected = null;

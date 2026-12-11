@@ -85,4 +85,15 @@ public sealed class ExtraPoolsBootRefusalTests(ReeveApiFactory factory) : IAsync
         failure.Should().Contain($"The pool '{PoolId}' has the token of Plugins:Pools:Default:Token")
             .And.NotContain(shared.Raw).And.NotContain(shared.Hash);
     }
+
+    [Fact]
+    public void A_heartbeat_whose_grace_does_not_outlast_the_mutex_validity_fails_the_boot_and_names_the_three_keys()
+    {
+        using var shortHeartbeat = factory.WithWebHostBuilder(builder => builder.UseSetting("Plugins:Pools:HeartbeatSeconds", "4"));
+
+        var start = () => shortHeartbeat.CreateClient();
+
+        var failure = start.Should().Throw<Exception>().Which.ToString();
+        failure.Should().Contain("Plugins:Pools:HeartbeatSeconds").And.Contain("ClusterMutex:TimeToLive").And.Contain("Cluster:SafetyMargin");
+    }
 }

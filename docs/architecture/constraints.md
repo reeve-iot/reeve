@@ -857,15 +857,23 @@ How each kind of holder learns of the loss:
 
 Code that releases a connection lease held for a pooled instance does so only on one of these facts: the pool released
 it, the pool acknowledged that it is lost, no check from the pool listed it for `ClusterMutex:TimeToLive` (the pool's
-own deadline has passed), or the pool process has exited. Never release on the replica being unpublished alone. A killed
-pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the process has
-not exited by then it is logged at Error and the leases are released anyway, the one case in which a release can come
-while the process could still run. While the host is stopping, `Lost` is signalled before the process is gone, so leave
+own deadline has passed), or the pool cannot act on it any more. For a launched pool that is the process having exited:
+a killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the
+process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a
+release can come before the pool's own deadline has passed. For a pool that connects the backend cannot see the
+process, and the release comes when the grace of the pool's session has ended and signals the replica's `Lost` token.
+[The grace](plugins.md#one-session-per-pool-the-slot-and-the-grace) must be longer than the validity `ClusterMutex`
+gives a holder, `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin`, and the host refuses to start otherwise: a pool
+treats a lease as valid for at most that long after the check that listed it, and its last check is not later than the
+end of its session, so at the end of the grace the pool's own deadline has passed even when the process stalled and did
+not exit. The refusal holds for every host, also one whose only pool is the launched default pool. Never release on the
+replica being unpublished alone. While the host is stopping, `Lost` is signalled before the process is gone, so leave
 the lease to lapse at its time to live, and never abandon a pool over a loss notice it did not acknowledge: its
 instances are being stopped together and the notice can expire in their queue. Count a pool-side deadline from the
 moment the question was sent, never from the answer. Keep the mutex timing at 12 s of validity or more after a renewal
-interval, because a pool checks every 5 s, a check can wait its whole 5 s deadline, and 2 s are margin; the host refuses
-to start otherwise.
+interval, because a pool checks every 5 s, a check can wait its whole 5 s deadline, and 2 s are margin, and keep
+`ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` below the grace, which with the default heartbeat and safety
+margin means a time to live under 33 s; the host refuses to start otherwise.
 
 ### The forwarded mark travels in the request
 

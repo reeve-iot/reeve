@@ -16,6 +16,7 @@ using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.PluginAbstractions;
 using Reeve.Application.Authorization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -49,6 +50,51 @@ public sealed class ExternalPoolSessionsTests
         await dial.Accept.WaitAsync(HangGuard);
         rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Information && entry.Message == $"Pool garage replica {minted} connected.");
         rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("is running as process", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_acknowledgement_of_a_session_that_connects_carries_the_configured_heartbeat()
+    {
+        await using var rig = new Rig(heartbeatSeconds: 10);
+
+        var dial = await rig.ConnectAsync("garage");
+
+        dial.Ack.Accepted.Should().BeTrue();
+        dial.Ack.HeartbeatSeconds.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task The_refusal_acknowledgement_while_the_backend_stops_carries_the_configured_heartbeat()
+    {
+        await using var rig = new Rig(heartbeatSeconds: 10);
+        await rig.Lifetime.SignalStoppingAsync();
+
+        var refused = await rig.ConnectAsync("garage");
+        await refused.Accept.WaitAsync(HangGuard);
+
+        refused.Ack.Refusal.Should().Be(PoolRefusals.BackendStopping);
+        refused.Ack.HeartbeatSeconds.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task The_grace_follows_the_configured_heartbeat()
+    {
+        await using var rig = new Rig(heartbeatSeconds: 10);
+        var dial = await rig.ConnectAsync("garage");
+        var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var lost = Rig.WhenCancelled(replica.Lost);
+        await dial.ClosePeerAsync();
+        await dial.Accept.WaitAsync(HangGuard);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
+
+        rig.Sessions.Grace.Should().Be(TimeSpan.FromSeconds(45));
+        rig.Time.Advance(TimeSpan.FromSeconds(30));
+        rig.Sessions.IsInGrace("garage").Should().BeTrue("30 seconds is not the grace of a 10 second heartbeat");
+        lost.IsCompleted.Should().BeFalse();
+
+        rig.Time.Advance(TimeSpan.FromSeconds(15));
+        await lost.WaitAsync(HangGuard);
+        (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot is free after 45 seconds");
     }
 
     [Fact]
@@ -138,7 +184,7 @@ public sealed class ExternalPoolSessionsTests
         var first = await rig.ConnectAsync("garage", replicaId: minted);
         await first.ClosePeerAsync();
         await first.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
 
         var refused = await rig.ConnectAsync("orchard", replicaId: minted);
         await refused.Accept.WaitAsync(HangGuard);
@@ -207,10 +253,10 @@ public sealed class ExternalPoolSessionsTests
 
         await dial.ClosePeerAsync();
         await dial.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
 
         rig.Directory.TryGetLocal("garage").Should().BeNull();
-        rig.Time.Advance(ExternalPoolSessions.Grace - TimeSpan.FromMilliseconds(1));
+        rig.Time.Advance(rig.Sessions.Grace - TimeSpan.FromMilliseconds(1));
         replica.Lost.IsCancellationRequested.Should().BeFalse("the grace has not elapsed");
         lost.IsCompleted.Should().BeFalse();
 
@@ -231,10 +277,10 @@ public sealed class ExternalPoolSessionsTests
 
         await dial.ClosePeerAsync();
         await dial.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
 
         rig.Sessions.IsInGrace("garage").Should().BeTrue();
-        rig.Time.Advance(ExternalPoolSessions.Grace);
+        rig.Time.Advance(rig.Sessions.Grace);
         await lost.WaitAsync(HangGuard);
         (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue();
         rig.Sessions.IsInGrace("garage").Should().BeFalse("the pool connected again");
@@ -249,11 +295,11 @@ public sealed class ExternalPoolSessionsTests
         var lost = Rig.WhenCancelled(replica.Lost);
         await dial.ClosePeerAsync();
         await dial.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
 
         var during = await rig.ConnectAsync("garage");
         await during.Accept.WaitAsync(HangGuard);
-        rig.Time.Advance(ExternalPoolSessions.Grace);
+        rig.Time.Advance(rig.Sessions.Grace);
         await lost.WaitAsync(HangGuard);
         var after = await rig.ConnectAsync("garage");
 
@@ -274,14 +320,14 @@ public sealed class ExternalPoolSessionsTests
 
         var closed = await rig.Sessions.CloseAsync("garage", "its token was rotated");
         await dial.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
 
         closed.Should().BeTrue();
         rig.Directory.TryGetLocal("garage").Should().BeNull();
         replica.Lost.IsCancellationRequested.Should().BeFalse();
         rig.Logs.Entries.Should().Contain(entry => entry.Level == LogLevel.Information && entry.Message == $"Pool garage replica {replica.ReplicaId.Value} is closed: its token was rotated.");
         rig.Restarts("garage").Should().Be(0);
-        rig.Time.Advance(ExternalPoolSessions.Grace);
+        rig.Time.Advance(rig.Sessions.Grace);
         await lost.WaitAsync(HangGuard);
     }
 
@@ -300,7 +346,7 @@ public sealed class ExternalPoolSessionsTests
         var dial = await rig.ConnectAsync("garage");
         await dial.ClosePeerAsync();
         await dial.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
 
         (await rig.Sessions.CloseAsync("garage", "its token was rotated")).Should().BeFalse();
     }
@@ -348,7 +394,7 @@ public sealed class ExternalPoolSessionsTests
         var dial = await rig.ConnectAsync("garage");
         await dial.ClosePeerAsync();
         await dial.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
 
         var closed = await rig.Sessions.CloseAsync("garage", "its token was rotated").WaitAsync(HangGuard);
 
@@ -534,7 +580,7 @@ public sealed class ExternalPoolSessionsTests
         var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
         await dial.ClosePeerAsync();
         await dial.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
         replica.Lost.IsCancellationRequested.Should().BeFalse();
 
         await rig.Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
@@ -581,7 +627,7 @@ public sealed class ExternalPoolSessionsTests
         go.SetResult();
         await Task.WhenAll(closing, peer).WaitAsync(HangGuard);
         await dial.Accept.WaitAsync(HangGuard);
-        await rig.Time.WaitForTimerAsync(ExternalPoolSessions.Grace);
+        await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
 
         var warnings = rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Warning && entry.Message.Contains("is not connected", StringComparison.Ordinal));
         var closed = rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.Contains("is closed", StringComparison.Ordinal));
@@ -950,7 +996,7 @@ public sealed class ExternalPoolSessionsTests
         private readonly MeterListener listener = new();
         private readonly object gate = new();
 
-        internal Rig()
+        internal Rig(int heartbeatSeconds = PoolLiveness.DefaultHeartbeatSeconds)
         {
             loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
             Directory = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>(), Time);
@@ -961,7 +1007,8 @@ public sealed class ExternalPoolSessionsTests
                 Metrics,
                 Lifetime,
                 Time,
-                loggerFactory.CreateLogger<ExternalPoolSessions>());
+                loggerFactory.CreateLogger<ExternalPoolSessions>(),
+                Options.Create(new PluginPoolsOptions { HeartbeatSeconds = heartbeatSeconds }));
             listener.InstrumentPublished = (instrument, subscription) =>
             {
                 if (ReferenceEquals(instrument.Meter.Scope, Metrics))

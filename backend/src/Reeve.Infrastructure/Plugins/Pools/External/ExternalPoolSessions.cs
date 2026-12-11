@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
 using Reeve.PluginHost.Protocol.Messages;
@@ -11,6 +12,8 @@ namespace Reeve.Infrastructure.Plugins.Pools.External;
 public interface IExternalPoolSessions
 {
     bool IsInGrace(string poolId);
+
+    TimeSpan Grace { get; }
 
     long CloseStamp(string poolId);
 
@@ -27,7 +30,8 @@ internal sealed partial class ExternalPoolSessions(
     PoolMetrics metrics,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
-    ILogger<ExternalPoolSessions> logger) : IExternalPoolSessions, IHostedService, IDisposable
+    ILogger<ExternalPoolSessions> logger,
+    IOptions<PluginPoolsOptions> pools) : IExternalPoolSessions, IHostedService, IDisposable
 {
     internal static readonly TimeSpan ShutdownBound = TimeSpan.FromSeconds(5);
 
@@ -72,7 +76,9 @@ internal sealed partial class ExternalPoolSessions(
     private CancellationTokenRegistration stoppingRegistration;
     private bool stopping;
 
-    internal static TimeSpan Grace => TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds) * PoolLiveness.Multiple + PoolDeadlines.SessionEndExit;
+    private readonly int heartbeatSeconds = pools.Value.HeartbeatSeconds;
+
+    public TimeSpan Grace { get; } = pools.Value.SessionGrace();
 
     public bool IsInGrace(string poolId)
     {
@@ -102,7 +108,7 @@ internal sealed partial class ExternalPoolSessions(
                 socket,
                 socket,
                 PoolBuild.Current,
-                PoolLiveness.DefaultHeartbeatSeconds,
+                heartbeatSeconds,
                 hello => Admit(slot, hello, closeStamp),
                 PoolHandshake.Timeout,
                 timeProvider,
@@ -128,7 +134,7 @@ internal sealed partial class ExternalPoolSessions(
             if (!admitted)
             {
                 await PoolHandshake.RefuseAsync(
-                    socket, PoolBuild.Current, PoolLiveness.DefaultHeartbeatSeconds, PoolRefusals.BackendStopping, aborted).ConfigureAwait(false);
+                    socket, PoolBuild.Current, heartbeatSeconds, PoolRefusals.BackendStopping, aborted).ConfigureAwait(false);
             }
 
             return;
@@ -315,7 +321,7 @@ internal sealed partial class ExternalPoolSessions(
                     hello.ProcessId,
                     socket,
                     socket,
-                    TimeSpan.FromSeconds(PoolLiveness.DefaultHeartbeatSeconds),
+                    TimeSpan.FromSeconds(heartbeatSeconds),
                     end => SessionEndedAsync(slot, end, ended),
                     stop => stop.CancelSession(),
                     replica =>

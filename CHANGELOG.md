@@ -10,6 +10,15 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- The heartbeat of a pool session moved from `Plugins:Pools:Default:HeartbeatSeconds` to `Plugins:Pools:HeartbeatSeconds`
+  and now holds for every pool: a pool that connects ran at a fixed 5 seconds before, whatever the old key said, and
+  the grace after a lost session (30 seconds with the default heartbeat) follows the setting. The old key is ignored,
+  so a value set under it has no effect; see [plugin pools](docs/operations/configuration.md#plugin-pools).
+- The host refuses to start when `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` is not below
+  [the pool grace](docs/architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace); with the default
+  heartbeat and safety margin that is a time to live of 33 seconds or more. Raise `Plugins:Pools:HeartbeatSeconds` or
+  lower `ClusterMutex:TimeToLive`. The refusal holds for every host, also one whose only pool is the launched default
+  pool.
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
   that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the
@@ -161,10 +170,10 @@ Upgrading:
 - **Moving a type to a pool** (`PUT api/plugins/pools/{id}/types/{pluginTypeId}`) refuses before it changes anything
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
   the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
-  session less than 30 seconds ago), `egress_proxy_not_configured`, `verification_refused`, `pool_not_answering`,
-  `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default` looks the type up and,
-  when it is not installed or not offered, removes the type's row, when it has one; it is the way to free a pool of
-  such a row.
+  session less than 30 seconds ago with the default heartbeat), `egress_proxy_not_configured`, `verification_refused`,
+  `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default`
+  looks the type up and, when it is not installed or not offered, removes the type's row, when it has one; it is the
+  way to free a pool of such a row.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
   before its old copy stops (the build refused by this host, by its manifest or by the pool's verification,
   `egress_proxy_not_configured`, or a target pool that is not connected, which the move retries until it connects)

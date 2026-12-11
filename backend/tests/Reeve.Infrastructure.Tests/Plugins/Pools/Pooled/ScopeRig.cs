@@ -79,7 +79,7 @@ internal sealed class ScopeRig : IAsyncDisposable
             new BlockHostEndpoints(hostEndpoints, Handles),
             new TriggerHostEndpoints(hostEndpoints, Arms),
         ];
-        supervisor = Supervisor = new SupervisorRig(options => options.HeartbeatSeconds = SessionHeartbeatSeconds, endpoints);
+        supervisor = Supervisor = new SupervisorRig(SessionHeartbeatSeconds, null, endpoints);
         Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, launches, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
     }
 

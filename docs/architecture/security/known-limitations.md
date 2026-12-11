@@ -151,8 +151,8 @@ See [egress of a pooled plugin](network-egress.md#egress-of-a-pooled-plugin).
 ### A pool frozen for longer than the grace runs old copies
 
 The backend cannot kill a pool that connects from outside. When its session ends, the backend unpublishes the replica at
-once and releases its instances, bindings and leases only after a grace of 30 s, the pool's liveness timeout plus the
-bound on its exit, counting on the pool to have exited by then
+once and releases its instances, bindings and leases only after a grace, the pool's liveness timeout plus the
+bound on its exit (30 s with the default heartbeat), counting on the pool to have exited by then
 ([the grace](../plugins.md#one-session-per-pool-the-slot-and-the-grace)). A pool that is frozen for longer than the
 grace, such as a paused container, can run its old copies of the instances for a moment after the backend released them
 and started them again. Their calls to the backend fail, because their session is gone, but what they do on their own,

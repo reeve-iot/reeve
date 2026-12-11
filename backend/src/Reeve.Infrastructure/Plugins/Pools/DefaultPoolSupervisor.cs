@@ -207,7 +207,7 @@ internal sealed partial class DefaultPoolSupervisor(
                 process.ProcessId,
                 process.FromPool,
                 process.ToPool,
-                TimeSpan.FromSeconds(pool.HeartbeatSeconds),
+                TimeSpan.FromSeconds(options.Value.HeartbeatSeconds),
                 end =>
                 {
                     replicaEnd.SessionEnd = end;
@@ -265,7 +265,7 @@ internal sealed partial class DefaultPoolSupervisor(
             process.FromPool,
             process.ToPool,
             PoolBuild.Current,
-            pool.HeartbeatSeconds,
+            options.Value.HeartbeatSeconds,
             hello => Admit(hello, replicaId),
             pool.StartTimeout,
             timeProvider,

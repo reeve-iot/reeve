@@ -7,9 +7,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Infrastructure.Automations.Seams;
+using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Repairs;
@@ -61,6 +63,17 @@ public sealed class PoolRegistrationTests
 
         provider.GetRequiredService<IPoolProcessLauncher>().Should().BeOfType<DotnetPoolProcessLauncher>();
         provider.GetRequiredService<DefaultPoolSupervisor>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_heartbeat_whose_grace_does_not_outlast_the_mutex_validity_stops_the_host_and_names_the_three_keys()
+    {
+        using var provider = BuildLeaseProvider(settings: new Dictionary<string, string?> { ["Plugins:Pools:HeartbeatSeconds"] = "4" });
+
+        var read = () => provider.GetRequiredService<IOptions<ClusterMutexOptions>>().Value;
+
+        read.Should().Throw<OptionsValidationException>().Which.Message.Should()
+            .Contain("Plugins:Pools:HeartbeatSeconds").And.Contain("ClusterMutex:TimeToLive").And.Contain("Cluster:SafetyMargin");
     }
 
     [Fact]
@@ -201,7 +214,7 @@ public sealed class PoolRegistrationTests
             Task.FromResult((TResponse)(object)answer);
     }
 
-    private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null)
+    private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null, IReadOnlyDictionary<string, string?>? settings = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -213,7 +226,7 @@ public sealed class PoolRegistrationTests
             ["Redis:ConnectionString"] = "127.0.0.1:1",
             ["Plugins:Pools:Default:HostPath"] = hostPath,
             ["Plugins:PluginsDirectory"] = hostPath is null ? null : Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")),
-        }).Build();
+        }.Concat(settings ?? new Dictionary<string, string?>()).ToDictionary()).Build();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
