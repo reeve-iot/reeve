@@ -143,6 +143,65 @@ if any(port.get("target") != 8080 for port in services["backend"].get("ports", [
     sys.exit("the backend publishes a port besides its HTTP port")
 '
 
+printf 'Checking the default pool overlay needs no REEVE_POOL_ID and runs the backend image as the pool that connects as default\n'
+env -u REEVE_POOL_ID docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
+  -f docker-compose.default-pool.yml config --format json \
+  | python3 -c '
+import json, sys
+config = json.load(sys.stdin)
+services = config["services"]
+backend = services["backend"]
+pool = services["default-pool"]
+built = config["name"] + "-backend"
+if "build" not in backend or pool.get("image") != built:
+    sys.exit("the default pool does not run the image the base backend builds (%r): %r" % (built, pool.get("image")))
+if list(pool["networks"]) != ["plugin-pools"]:
+    sys.exit("the default pool is on networks other than plugin-pools: %r" % list(pool["networks"]))
+if not config["networks"]["plugin-pools"].get("internal"):
+    sys.exit("the plugin-pools network is not internal")
+if sorted(backend["networks"]) != ["default", "plugin-pools"]:
+    sys.exit("the backend is not on both default and plugin-pools: %r" % list(backend["networks"]))
+if any(port.get("target") != 8080 for port in backend.get("ports", [])):
+    sys.exit("the backend publishes a port besides its HTTP port")
+if backend["environment"]["Plugins__Pools__Default__Launch"] != "None":
+    sys.exit("the backend still launches the default pool")
+token_file = "/run/secrets/default_pool_token"
+if backend["environment"]["Plugins__Pools__Default__Token_FILE"] != token_file:
+    sys.exit("the backend does not read the default pool token from its secret file")
+if "Plugins__Pools__Default__Token" in backend["environment"]:
+    sys.exit("the backend holds the default pool token in a value")
+if pool["environment"]["REEVE_POOL_ID"] != "default" or pool["environment"]["REEVE_POOL_TOKEN_FILE"] != token_file:
+    sys.exit("the default pool does not connect as default with the same token file: %r" % pool["environment"])
+if "REEVE_POOL_TOKEN" in pool["environment"]:
+    sys.exit("the default pool holds its token in a value")
+for name, service in (("backend", backend), ("default-pool", pool)):
+    if "default_pool_token" not in [secret["source"] for secret in service["secrets"]]:
+        sys.exit("%s does not mount the default pool token" % name)
+if not pool.get("read_only") or pool.get("cap_drop") != ["ALL"]:
+    sys.exit("the default pool is not read-only without capabilities")
+'
+
+printf 'Checking the default pool overlay and the plugin pool overlay combine, with one egress proxy section\n'
+docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
+  -f docker-compose.default-pool.yml -f docker-compose.plugin-pool.yml config --format json \
+  | python3 -c '
+import json, sys
+config = json.load(sys.stdin)
+services = config["services"]
+if not {"default-pool", "plugin-pool"} <= set(services):
+    sys.exit("the combined overlays lack a pool service: %r" % sorted(services))
+if sorted(services["backend"]["networks"]) != ["default", "plugin-pools"]:
+    sys.exit("the backend is not on both default and plugin-pools: %r" % list(services["backend"]["networks"]))
+held = {name: sorted(secret["source"] for secret in services[name]["secrets"])
+        for name in ("backend", "default-pool", "plugin-pool")}
+if "default_pool_token" not in held["backend"] or "plugin_pool_token" in held["backend"]:
+    sys.exit("the combined backend does not hold exactly the default pool token: %r" % held["backend"])
+if held["default-pool"] != ["default_pool_token"] or held["plugin-pool"] != ["plugin_pool_token"]:
+    sys.exit("a pool holds a token that is not its own: %r" % held)
+if services["plugin-pool"]["environment"]["REEVE_POOL_ID"] != "probe-pool":
+    sys.exit("the plugin pool lost its id")
+'
+
 check 'Default' \
   -f docker-compose.yml
 check 'Docker workloads' \
@@ -157,6 +216,10 @@ check 'Matter DAC key overlay' \
   -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml -f docker-compose.matter-dac-key-secrets.yml
 check 'Plugin pool' \
   -f docker-compose.yml -f docker-compose.plugin-pool.yml
+check 'Default pool' \
+  -f docker-compose.yml -f docker-compose.default-pool.yml
+check 'Default pool with a plugin pool' \
+  -f docker-compose.yml -f docker-compose.default-pool.yml -f docker-compose.plugin-pool.yml
 check 'Multi-replica' \
   -f docker-compose.yml -f docker-compose.multi.yml
 check 'Profiles' \
@@ -206,6 +269,10 @@ check_values 'Matter DAC key overlay' \
   -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml -f docker-compose.matter-dac-key-secrets.yml
 check_values 'Plugin pool' \
   -f docker-compose.yml -f docker-compose.plugin-pool.yml
+check_values 'Default pool' \
+  -f docker-compose.yml -f docker-compose.default-pool.yml
+check_values 'Default pool with a plugin pool' \
+  -f docker-compose.yml -f docker-compose.default-pool.yml -f docker-compose.plugin-pool.yml
 check_values 'Multi-replica' \
   -f docker-compose.yml -f docker-compose.multi.yml
 check_values 'Profiles' \
