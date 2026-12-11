@@ -1295,7 +1295,7 @@ public sealed class ExternalPoolSessionsTests
         {
             var streams = new DuplexStreams();
             Stream server = new DuplexStream(streams.AInput, blockedWrite ?? (unwritable ? new UnwritableStream() : streams.AOutput));
-            var accept = Sessions.AcceptAsync(route, tokenHash, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, tokenHash is null ? null : currentTokenHash ?? Answers(tokenHash), handshakeAccepted);
+            var accept = Sessions.AcceptAsync(route, tokenHash, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, currentTokenHash ?? (tokenHash is null ? null : Answers(tokenHash)), handshakeAccepted);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;
             dial = new Dial(
