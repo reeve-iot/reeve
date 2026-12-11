@@ -290,7 +290,7 @@ public sealed class PooledInstanceContractsTests
         var operatorBound = TimeSpan.FromSeconds(45);
         var factory = PooledFactories.FactoriesOver(
             rig.Replicas,
-            new PoolCalls(() => rig.Replicas),
+            new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()),
             rig.Bindings,
             rig.Time,
             new PluginsOptions { Diagnostics = new PluginDiagnosticsOptions { CollectTimeoutSeconds = (int)operatorBound.TotalSeconds } })

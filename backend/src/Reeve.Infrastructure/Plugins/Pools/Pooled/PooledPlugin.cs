@@ -102,13 +102,15 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         this.loggerFactory = loggerFactory;
         this.handles = handles;
         this.egress = egress;
-        health = new PooledHealth(ReadHealthAsync, () => PooledCallFailures.PoolNotRunningText(PoolForFailures), timeProvider);
+        health = new PooledHealth(ReadHealthAsync, () => calls.Failures.PoolNotRunningText(PoolForFailures), timeProvider);
         Menu = new PooledMenu(ReadMenuAsync, loggerFactory.CreateLogger<PooledMenu>(), instanceId);
     }
 
     public Guid InstanceId { get; }
 
     internal string? PoolId => poolId;
+
+    internal PoolFailures Failures => calls.Failures;
 
     internal string PoolForFailures => poolId ?? assignments.PoolOf(pluginTypeId);
 
@@ -144,7 +146,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var (running, assemblySha256) = await VerifyTypeAsync(
-            replicas, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
+            replicas, calls.Launches, timeProvider, verification, hashes, pluginTypeId, assignments.PoolOf(pluginTypeId), version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         var offer = await offers.ForAsync(running, pluginTypeId, assemblyPath, cancellationToken).ConfigureAwait(false);
         poolId = running.PoolId;
         var replicaId = running.ReplicaId;
@@ -225,6 +227,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     internal static async Task<(PoolReplica Replica, string AssemblySha256)> VerifyTypeAsync(
         IPoolReplicas replicas,
+        PoolLaunches launches,
         TimeProvider timeProvider,
         IPooledTypeVerification verification,
         PluginAssemblyHashes hashes,
@@ -235,16 +238,14 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         PluginDeclaration declared,
         CancellationToken cancellationToken)
     {
-        var running = StartWaitsFor(poolId)
-            ? await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false)
-            : replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId);
+        var running = launches.Connects(poolId)
+            ? replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId)
+            : await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
 
         var assemblySha256 = await VerifyTypeInAsync(
             running, verification, hashes, pluginTypeId, version, assemblyPath, declared, cancellationToken).ConfigureAwait(false);
         return (running, assemblySha256);
     }
-
-    internal static bool StartWaitsFor(string poolId) => !PoolIds.ConnectsFromOutside(poolId);
 
     private static async Task<PoolReplica> WaitForDefaultPoolAsync(
         IPoolReplicas replicas, TimeProvider timeProvider, string pluginTypeId, string poolId, CancellationToken cancellationToken)
@@ -331,7 +332,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
         return calls.IsPublished(current.ReplicaId)
             ? health.Read()
-            : new PluginHealthReport(PluginHealthStatus.Faulted, PooledCallFailures.PoolNotRunningText(PoolForFailures), timeProvider.GetUtcNow());
+            : new PluginHealthReport(PluginHealthStatus.Faulted, calls.Failures.PoolNotRunningText(PoolForFailures), timeProvider.GetUtcNow());
     }
 
     public T? TryGetCapability<T>()
@@ -439,7 +440,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         TimeSpan deadline,
         CancellationToken cancellationToken) =>
         await InvokeAsync(
-            RunningOn() ?? throw PooledCallFailures.PoolNotRunning(PoolForFailures),
+            RunningOn() ?? throw calls.Failures.PoolNotRunning(PoolForFailures),
             target,
             request,
             requestInfo,
@@ -465,7 +466,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         }
         catch (PoolCallException exception)
         {
-            throw PooledCallFailures.Map(exception, PoolForFailures);
+            throw calls.Failures.Map(exception, PoolForFailures);
         }
     }
 
@@ -504,7 +505,7 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
 
     private async Task<PluginHealthReport> ReadHealthAsync() =>
         await calls.CallAsync(
-            ((started ? startedBinding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, PooledCallFailures.PoolNotRunningText(PoolForFailures))).ReplicaId,
+            ((started ? startedBinding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, calls.Failures.PoolNotRunningText(PoolForFailures))).ReplicaId,
             LifecycleTargets.Health,
             new InstanceRef(InstanceId),
             PoolPluginJson.Default.InstanceRef,

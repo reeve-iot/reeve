@@ -65,7 +65,7 @@ public static class ManagedPools
     public static ManagedFeatureBinding<ManagedPoolsOptions, PoolsConfig> CreateBinding(IConfiguration configuration) =>
         new(
             ManagedPoolsOptions.SectionName,
-            options => Validate(options, IsClustered(configuration)),
+            options => Validate(options, IsClustered(configuration), DefaultToken(configuration)),
             Build,
             services =>
             {
@@ -81,7 +81,7 @@ public static class ManagedPools
             Bind,
             readAtStartOnly: true);
 
-    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, bool clustered)
+    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, bool clustered, string? defaultToken = null)
     {
         var problems = new List<string>();
         if (clustered && options.Pools.Count > 0)
@@ -104,7 +104,7 @@ public static class ManagedPools
                 problems.Add($"{at}:Name: {PoolRequestRefusals.PoolNameRuleText}");
             }
 
-            ValidateToken(pool, at, position, tokens, problems);
+            ValidateToken(pool, at, position, tokens, defaultToken, problems);
             ValidateTypes(pool, at, position, types, problems);
         }
 
@@ -133,6 +133,9 @@ public static class ManagedPools
         return options;
     }
 
+    private static string? DefaultToken(IConfiguration configuration) =>
+        configuration[$"{PluginPoolsOptions.SectionName}:Default:{nameof(DefaultPoolOptions.Token)}"];
+
     private static bool IsClustered(IConfiguration configuration) =>
         OwnershipCoordinationMode.IsClusteredBy(configuration.GetSection(CoordinationOptions.SectionName).Get<CoordinationOptions>());
 
@@ -142,7 +145,7 @@ public static class ManagedPools
         {
             problems.Add($"{at}:Id is not a pool id. {PluginPool.ShapeText}");
         }
-        else if (!PoolIds.ConnectsFromOutside(pool.Id))
+        else if (string.Equals(pool.Id, PluginPool.ReservedId, StringComparison.Ordinal))
         {
             problems.Add($"{at}:Id is the reserved id of the default pool, which has no declaration");
         }
@@ -152,7 +155,7 @@ public static class ManagedPools
         }
     }
 
-    private static void ValidateToken(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> tokens, List<string> problems)
+    private static void ValidateToken(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> tokens, string? defaultToken, List<string> problems)
     {
         if (pool.TokenRefusal is { } refusal)
         {
@@ -165,6 +168,10 @@ public static class ManagedPools
         else if (!PoolTokens.TryParse(pool.Token))
         {
             problems.Add($"{at}:Token is not a pool token: it is rpt_ followed by 43 URL-safe base64 characters");
+        }
+        else if (defaultToken is not null && PoolTokens.Same(pool.Token, defaultToken))
+        {
+            problems.Add(PoolTokens.SharedWithDefault(at));
         }
         else if (!tokens.TryAdd(pool.Token, position))
         {

@@ -82,9 +82,9 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var types = PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments,
-            offers: new PoolFileOffers(lists, NullLogger<PoolFileOffers>.Instance));
+            offers: new PoolFileOffers(lists, TestPoolLaunches.Child(), NullLogger<PoolFileOffers>.Instance));
         manager = NewManager(pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -117,7 +117,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var types = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: types);
 
         var start = manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -152,7 +152,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolNotRunning(PoolIds.Default)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().PoolNotRunning(PoolIds.Default)));
 
         await RecoverAsync();
         await RecoverAsync();
@@ -165,7 +165,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, PoolIds.Default, PooledTypeVerification.DescribeBudget)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().DescribeOverran(FixtureTypeId, PoolIds.Default, PooledTypeVerification.DescribeBudget)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -186,7 +186,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.DescribeOverran(FixtureTypeId, "second", PooledTypeVerification.DescribeBudget)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().DescribeOverran(FixtureTypeId, "second", PooledTypeVerification.DescribeBudget)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -202,7 +202,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId, "second")));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification(FixtureTypeId, "second")));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -216,7 +216,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), "second");
+        var failure = TestPoolLaunches.ChildFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), "second");
         manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -231,7 +231,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
+        var failure = TestPoolLaunches.ChildFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
         manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -244,7 +244,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        var failure = PooledCallFailures.Map(new PoolCallException(PoolCallCodes.DeadlineExceeded, "late"), "second");
+        var failure = TestPoolLaunches.ChildFailures().Map(new PoolCallException(PoolCallCodes.DeadlineExceeded, "late"), "second");
         manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -259,7 +259,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: TypesWhoseStartFails(PooledCallFailures.PoolEndedDuringVerification(FixtureTypeId, PoolIds.Default)));
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(TestPoolLaunches.ChildFailures().PoolEndedDuringVerification(FixtureTypeId, PoolIds.Default)));
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -398,7 +398,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var noPool = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root });
         var types = new SwitchableTypes(noPool);
         manager = NewManager(logger: logger, pooledTypes: types);
@@ -422,7 +422,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         var noPoolTime = new ObservedTimeProvider();
         var noPool = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, noPoolTime,
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, noPoolTime,
             options: new PluginsOptions { PluginsDirectory = _root });
         var types = new SwitchableTypes(noPool);
         manager = NewManager(logger: logger, pooledTypes: types);
@@ -590,10 +590,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         replicas.TryGetLocal("second").Returns(new PoolReplica("second", PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), lost.Token));
         var audit = new ServiceCollection().AddSingleton(Substitute.For<Reeve.Application.Auditing.IAuditWriter>()).BuildServiceProvider();
         var verification = new PooledTypeVerification(
-            TimeProvider.System, new PoolCalls(() => replicas), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
+            TimeProvider.System, new PoolCalls(() => replicas, TestPoolLaunches.Child()), InertFileOffers.Instance, () => TestPluginRuntimeRecords.Create(),
             audit.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(), NullLogger<PooledTypeVerification>.Instance);
         var types = PooledFactories.TypesOver(
-            replicas, new PoolCalls(() => replicas), rig.Bindings, rig.Time,
+            replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: verification);
         manager = NewManager(logger: logger, pooledTypes: types);
 
@@ -614,7 +614,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         manager = NewManager(
             metrics: new Reeve.Application.Telemetry.DomainMetrics(meters),
             pooledTypes: PooledFactories.TypesOver(
-                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
                 options: new PluginsOptions { PluginsDirectory = _root }));
 
         await StartMeetingNoPoolAsync(1);
@@ -663,7 +663,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         rig.Assignments.Assign(FixtureTypeId, "ghost");
         var waiting = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root });
         var types = new SwitchableTypes(ManagerTypesAssigned());
         manager = NewManager(pooledTypes: types);
@@ -731,7 +731,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         InstallPoolFixture();
         SetConfig();
         var noPool = PooledFactories.TypesOver(
-            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+            new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root });
         return (noPool, new SwitchableTypes(noPool));
     }
@@ -753,7 +753,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         return NewManager(
             logger: logger,
             pooledTypes: PooledFactories.TypesOver(
-                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas()), rig.Bindings, rig.Time,
+                new NeverPublishedReplicas(), new PoolCalls(() => new NeverPublishedReplicas(), TestPoolLaunches.Child()), rig.Bindings, rig.Time,
                 options: new PluginsOptions { PluginsDirectory = _root }));
     }
 
@@ -1034,10 +1034,10 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         SetConfig();
         Install("2.0.0", "PluginForPool/PluginForPool", FixtureTypeId);
         var registry = PooledFactories.EmptyRegistry(rig.Time);
-        var newer = PooledFactories.FactoriesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time)
+        var newer = PooledFactories.FactoriesOver(rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time)
             .Create(FixtureTypeId, "2.0.0", Path.Combine(_root, "repo", "2.0.0", "PluginForPool.dll"), rig.Factory.Declared);
         registry.TryRegister(newer, PluginFactoryOrigin.HotNativeInstall, "2.0.0").Should().BeTrue();
-        var types = PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, registry, new PluginsOptions { PluginsDirectory = _root });
+        var types = PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time, registry, new PluginsOptions { PluginsDirectory = _root });
         manager = NewManager(pooledTypes: types);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None);
@@ -1414,7 +1414,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
     private PooledPluginTypes SigningTypes() =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root, RequireSignature = true },
             installRecords: InstallRecordScopes());
 
@@ -1434,11 +1434,11 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     private PooledPluginTypes ManagerTypes() =>
-        PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
+        PooledFactories.TypesOver(rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time, options: new PluginsOptions { PluginsDirectory = _root });
 
     private PooledPluginTypes ManagerTypesAssigned() =>
         PooledFactories.TypesOver(
-            rig.Replicas, new PoolCalls(() => rig.Replicas), rig.Bindings, rig.Time,
+            rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
             options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications);
 
     private static async Task AdvanceUntilCompletedAsync(TimerCountingTimeProvider clock, Task<CallResult> start)

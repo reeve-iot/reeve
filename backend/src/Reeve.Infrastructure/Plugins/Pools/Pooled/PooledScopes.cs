@@ -142,7 +142,7 @@ internal sealed partial class PooledScopes(
         catch (PoolCallException exception) when (exception.Code is not PoolCallCodes.DeadlineExceeded)
         {
             bindings.Unbind(bound);
-            throw PooledCallFailures.Map(exception, replica.PoolId);
+            throw calls.Failures.Map(exception, replica.PoolId);
         }
         catch (Exception exception)
         {
@@ -150,7 +150,7 @@ internal sealed partial class PooledScopes(
             _ = PooledScope.CloseRemoteAsync(calls, logger, bound.ReplicaId, bound.BindingId, request.PluginTypeId);
             if (exception is PoolCallException unanswered)
             {
-                throw PooledCallFailures.Map(unanswered, replica.PoolId);
+                throw calls.Failures.Map(unanswered, replica.PoolId);
             }
 
             throw;
@@ -192,9 +192,9 @@ internal sealed partial class PooledScopes(
     private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken)
     {
         var poolId = assignments.PoolOf(pluginTypeId);
-        if (PoolIds.ConnectsFromOutside(poolId))
+        if (calls.Launches.Connects(poolId))
         {
-            return replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotRunningForOpen(poolId);
+            return replicas.TryGetLocal(poolId) ?? throw calls.Failures.PoolNotRunningForOpen(poolId);
         }
 
         return await replicas.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);

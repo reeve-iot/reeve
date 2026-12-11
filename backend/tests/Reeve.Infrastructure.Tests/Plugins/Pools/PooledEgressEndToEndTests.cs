@@ -292,7 +292,7 @@ public sealed class PooledEgressEndToEndTestsOverWebSocket() : PooledEgressEndTo
         await FetchAsync();
 
         probe.Lines().Should().Contain($"started {container.ConnectedProcess!.ProcessId}");
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.PoolId.Should().Be(PoolIds.Default);
         replica.ProcessId.Should().Be(container.ConnectedProcess.ProcessId);
         probe.Lines().Should().Contain("fetch 200");
         container.Creates.Created.Count.Should().Be(1);

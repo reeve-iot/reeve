@@ -25,6 +25,15 @@ public sealed class PoolTokensTests
     }
 
     [Fact]
+    public void Two_spellings_of_one_token_are_the_same_and_two_tokens_are_not()
+    {
+        var token = PoolTokens.Generate();
+
+        PoolTokens.Same(token.Raw, new string(token.Raw)).Should().BeTrue();
+        PoolTokens.Same(token.Raw, PoolTokens.Generate().Raw).Should().BeFalse();
+    }
+
+    [Fact]
     public void Two_generated_tokens_differ_in_raw_form_and_in_hash()
     {
         var first = PoolTokens.Generate();

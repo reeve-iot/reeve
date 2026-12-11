@@ -309,7 +309,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
                 InertFileOffers.Instance,
                 directory,
                 new FixedPoolAssignments(),
-                new PoolCalls(() => directory),
+                new PoolCalls(() => directory, TestPoolLaunches.Child()),
                 new PooledBindings(),
                 TimeProvider.System,
                 Egress,
@@ -324,7 +324,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
         return new PluginPoolService(
             db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, directory, view,
             DeploymentCapabilities.All, directory, sessions, Substitute.For<IOwnershipCoordinationMode>(),
-            Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>());
+            Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child());
     }
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock

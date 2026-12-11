@@ -18,7 +18,7 @@ Severities are Info, Warning, Error and Critical.
 | `plugin.issue` | plugins | set by the plugin | condition | `integrations.manage` | A plugin instance reported a problem. Follow the fix hint on the alert. See [repairs](repairs.md#which-alert-an-issue-becomes). |
 | `plugin.secret_unreadable` | plugins | Error | condition | `integrations.manage` / `secrets.bind` | The instance cannot start because a secret reference does not resolve. Fix the secret on the Secrets page. |
 | `plugin.load_fault` | plugins | Error | condition | `integrations.manage` | The instance failed to start on one or more replicas. Open its diagnostics page. |
-| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A pool that connects from outside is not connected and at least one plugin instance waits for it; after a backend start, only once the first-dial window has passed. Start the pool or read its log. See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
+| `plugin.pool_not_connected` | plugins | Error | condition | `integrations.manage` | A [pool that connects](../architecture/plugins.md#a-pool-that-connects-from-outside) is not connected and at least one plugin instance waits for it; after a backend start, only once the first-dial window has passed. Start the pool or read its log. See [plugin pools](../operations/plugin-pools.md#what-not-connected-means). |
 | `plugin.roll_incomplete` | roll | Warning while the roll waits, Error when halted | condition | `integrations.manage` / `workloads.approve` | A plugin update did not finish for one workload. Retry or give up on the Plugins page. See [a plugin update that halts](../operations/upgrading.md#a-plugin-update-that-halts). |
 | `workload.diagnostic` | workloads | set by the raise | condition | `integrations.manage` / `workloads.approve` | A workload container reported a problem. Open the instance's deployment page. |
 | `workload.rollback_failed` | roll | set by the raise | condition | `integrations.manage` / `workloads.approve` | Rolling a workload back failed. Open the instance's deployment page. |
@@ -333,7 +333,7 @@ A refused certificate raises the alert with the subsystem, the host and the cert
 The checked connections are:
 
 - the guarded outbound handler (subsystems such as `core:oci`, `core:webhook` and `plugin:{type}:{instance id}`)
-- the client of a plugin in the default pool, which reports its verdicts to the backend
+- the client of a plugin in a pool, which reports its verdicts to the backend
   (subsystem `plugin:{type}:{id}:pool`, so it never clears an alert the backend raised under `plugin:{type}:{id}`)
 - every other HTTP client without a validation callback of its own (the subsystem is the client name)
 - Vault secret providers (`secret-provider:{id}`)

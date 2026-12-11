@@ -115,7 +115,7 @@ public sealed class PooledPeerTextTests
                 PoolHostFakes.Create().Host,
                 replicas,
                 new FixedPoolAssignments(),
-                new PoolCalls(() => replicas),
+                new PoolCalls(() => replicas, TestPoolLaunches.Child()),
                 new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,

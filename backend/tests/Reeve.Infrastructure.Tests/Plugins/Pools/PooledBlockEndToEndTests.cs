@@ -360,7 +360,7 @@ public sealed class PooledBlockEndToEndTestsOverPipes() : PooledBlockEndToEndTes
             .Capture("parked", "park", new Take("Done", "Done")));
         await probe.WaitForLineAsync("entered");
 
-        PooledBlockEngineRig.KillPool(first);
+        rig.Container.KillPool(first);
         await probe.WaitForLineAsync("entered", 2);
         PooledBlockEngineRig.Open(gate);
         await run.WaitAsync(Guard);
@@ -381,7 +381,7 @@ public sealed class PooledBlockEndToEndTestsOverPipes() : PooledBlockEndToEndTes
             .Capture("failed", "park", new Take("Code", "_error", "$.code"), new Take("Type", "_error", "$.exceptionType")));
         await probe.WaitForLineAsync("entered");
 
-        PooledBlockEngineRig.KillPool(first);
+        rig.Container.KillPool(first);
         await run.WaitAsync(Guard);
 
         rig.Capture.Of("failed")["Code"].Should().Be("plugin-pool-lost");

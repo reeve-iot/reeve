@@ -39,6 +39,7 @@ public sealed class PluginHealthViewTests
     private readonly Dictionary<string, ReplicaStatusReport> published = new(StringComparer.Ordinal);
     private readonly FakeTimeProvider time = new(Now);
     private HostStartMoment hostStart;
+    private DefaultPoolLaunch launch = DefaultPoolLaunch.Child;
     private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
     private readonly IPoolPresence poolPresence = Substitute.For<IPoolPresence>();
     private readonly FixedPoolAssignments assignments = new();
@@ -372,6 +373,41 @@ public sealed class PluginHealthViewTests
     }
 
     [Fact]
+    public async Task A_default_pool_that_connects_and_never_connected_is_not_shown_as_absent_inside_the_first_dial_window()
+    {
+        launch = DefaultPoolLaunch.None;
+        RegisterPooledType();
+        assignments.Assign(Instance.PluginTypeId, PoolIds.Default);
+        poolPresence.Of(PoolIds.Default).Returns(new PoolPresence(null, Now, false));
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
+        time.Advance(PooledPlugin.FirstDialWindow - TimeSpan.FromSeconds(1));
+
+        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
+
+        health.Status.Should().Be(PluginHealthStatus.Unknown);
+        health.Cause.Should().NotBe(PluginHealthCause.Pool);
+    }
+
+    [Fact]
+    public async Task A_default_pool_that_connects_and_never_connected_is_reported_once_the_first_dial_window_has_passed()
+    {
+        launch = DefaultPoolLaunch.None;
+        RegisterPooledType();
+        assignments.Assign(Instance.PluginTypeId, PoolIds.Default);
+        poolPresence.Of(PoolIds.Default).Returns(new PoolPresence(null, Now, false));
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "reeve-0", AdapterSessionReading.Present);
+        time.Advance(PooledPlugin.FirstDialWindow);
+
+        var health = await ReadLiveAsync(PluginHealthStatus.Unknown, "Nothing reported yet.");
+
+        health.Should().Be(new ComposedPluginHealth(
+            PluginHealthStatus.Faulted,
+            "The pool 'default' that runs this plugin is not connected. It has not connected since the backend started.",
+            null,
+            PluginHealthCause.Pool));
+    }
+
+    [Fact]
     public async Task A_pool_that_connects_from_outside_is_not_shown_as_absent_before_the_host_has_started()
     {
         hostStart = StartedHosts.NotStarted(time);
@@ -506,7 +542,7 @@ public sealed class PluginHealthViewTests
             descriptor,
             PoolFixtureAssemblies.PathOf("PluginForPool"),
             replicas,
-            new PoolCalls(() => replicas),
+            new PoolCalls(() => replicas, TestPoolLaunches.Child()),
             new PooledBindings(),
             TimeProvider.System,
             PooledEgressParts.WithoutGates,
@@ -580,7 +616,8 @@ public sealed class PluginHealthViewTests
         roster.ReadAsync(Arg.Any<CancellationToken>()).Returns(_ => ReplicaRoster.Compose(replicaId, true, [],
             published.Keys.Append(replicaId).Distinct().Select(id => new ReplicaMember(id, "8.2.3", Now)).ToArray(),
             new Dictionary<string, ReplicaStatusReport>(published, StringComparer.Ordinal), Now, TimeSpan.FromMinutes(15)));
+        var launches = TestPoolLaunches.Of(launch);
         return new PluginHealthView(plugins, new ReplicaIdentity(replicaId), coordination, roster, workloads, sessions, presence, time,
-            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart), NullLogger<PluginHealthView>.Instance);
+            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart, launches), new PoolFailures(launches), NullLogger<PluginHealthView>.Instance);
     }
 }

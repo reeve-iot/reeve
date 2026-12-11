@@ -293,7 +293,7 @@ public sealed class PooledCameraEndToEndTestsOverWebSocket() : PooledCameraEndTo
         _ = await StartAsync();
 
         var replica = await container.ReplicaAsync().GuardedAsync("the connecting pool replica");
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.PoolId.Should().Be(PoolIds.Default);
         replica.ProcessId.Should().Be(container.ConnectedProcess!.ProcessId);
     }
 }

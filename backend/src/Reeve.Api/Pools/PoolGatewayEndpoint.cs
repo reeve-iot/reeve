@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Reeve.Api.Http;
 using Reeve.Api.Workloads;
 using Reeve.Infrastructure.Cluster;
@@ -35,7 +36,7 @@ public static partial class PoolGatewayEndpoint
         }
 
         var poolId = context.Request.RouteValues["poolId"]?.ToString();
-        if (!PluginPool.HasShape(poolId) || !PoolIds.ConnectsFromOutside(poolId))
+        if (!PluginPool.HasShape(poolId) || !context.RequestServices.GetRequiredService<PoolLaunches>().Connects(poolId))
         {
             await RejectAsync(context, StatusCodes.Status404NotFound, "Unknown pool.");
             return;
@@ -77,7 +78,7 @@ public static partial class PoolGatewayEndpoint
 
         var sessions = context.RequestServices.GetRequiredService<IExternalPoolSessions>();
         var closeStamp = sessions.CloseStamp(poolId);
-        var owner = await FindOwnerAsync(context, rawToken);
+        var owner = await FindOwnerAsync(context, poolId, rawToken);
         if (owner is null)
         {
             LogCredentialInvalid(logger, poolId);
@@ -103,11 +104,17 @@ public static partial class PoolGatewayEndpoint
         }
     }
 
-    private static async Task<string?> FindOwnerAsync(HttpContext context, string rawToken)
+    private static async Task<string?> FindOwnerAsync(HttpContext context, string poolId, string rawToken)
     {
         if (!PoolTokens.TryParse(rawToken))
         {
             return null;
+        }
+
+        if (string.Equals(poolId, PluginPool.ReservedId, StringComparison.Ordinal))
+        {
+            var configured = context.RequestServices.GetRequiredService<IOptions<PluginPoolsOptions>>().Value.Default.Token;
+            return configured is not null && PoolTokens.Same(rawToken, configured) ? poolId : null;
         }
 
         var hash = PoolTokens.Hash(rawToken);

@@ -12,7 +12,7 @@ internal interface IPoolFileOffers
 
 internal readonly record struct PoolFileOffer(string AssemblyPath, string? FilesDigest);
 
-internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<PoolFileOffers> logger) : IPoolFileOffers
+internal sealed partial class PoolFileOffers(IPluginFileLists lists, PoolLaunches launches, ILogger<PoolFileOffers> logger) : IPoolFileOffers
 {
     [SingleNodeState("The builds this process named to its own pool replicas, dropped with each replica's session. A peer replica names builds to the replicas connected to it, and a restarted process starts with none and names each build again before a pool asks for it.")]
     private readonly ConcurrentDictionary<PoolReplicaId, ReplicaOffers> replicas = new();
@@ -20,7 +20,7 @@ internal sealed partial class PoolFileOffers(IPluginFileLists lists, ILogger<Poo
     public async ValueTask<PoolFileOffer> ForAsync(
         PoolReplica replica, string pluginTypeId, string assemblyPath, CancellationToken cancellationToken)
     {
-        if (!PoolIds.ConnectsFromOutside(replica.PoolId))
+        if (!launches.Connects(replica.PoolId))
         {
             return new PoolFileOffer(assemblyPath, null);
         }

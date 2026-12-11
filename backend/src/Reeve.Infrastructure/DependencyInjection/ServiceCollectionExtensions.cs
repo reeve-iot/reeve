@@ -918,6 +918,7 @@ public static class ServiceCollectionExtensions
             .Bind(configuration.GetSection(Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>, Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptionsValidator>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolLaunches>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher, Reeve.Infrastructure.Plugins.Pools.DotnetPoolProcessLauncher>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments, Reeve.Infrastructure.Plugins.Pools.PoolAssignments>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>();
@@ -936,6 +937,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.DefaultPoolSupervisor(
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher>(),
             sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolLaunches>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>(),
             sp.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>(),
@@ -945,7 +947,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.IExternalPoolSessions>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolHandshakeRateLimiter>();
-        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.PoolCalls(sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>));
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.PoolCalls(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolReplicas>,
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolLaunches>()));
+        services.AddSingleton(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolCalls>().Failures);
         services.AddPooledInstances();
         Reeve.Infrastructure.Plugins.Pools.Leases.PoolLeaseRegistration.AddPoolLeases(services);
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginTypes(

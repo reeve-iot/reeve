@@ -148,6 +148,12 @@ Upgrading:
   `sdk_floor_below_build` once its signature verifies.
 - The system status response carries `sdkVersion`, the status page shows it beside the application version, and the
   install dialog shows the plugin's minimum Reeve SDK beside the SDK this Reeve provides.
+- **The backend can launch no default pool.** `Plugins:Pools:Default:Launch` is `Child` by default, which changes
+  nothing. With `None` the backend starts no child process, and a pool process that connects with the pool id
+  `default` and the token of `Plugins:Pools:Default:Token` is the default pool. That pool has no row, so the Pools tab
+  shows no New token and no Delete for it, and its token changes with the secret and a restart of the backend and the
+  pool. A clustered host refuses `None`. [Configuration](docs/operations/configuration.md#the-default-pool-process)
+  lists the settings and [plugin pools](docs/operations/plugin-pools.md) describes the pool that connects.
 
 ### Changed
 

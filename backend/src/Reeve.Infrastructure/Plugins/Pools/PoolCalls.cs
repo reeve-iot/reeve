@@ -3,9 +3,13 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
 
-internal sealed class PoolCalls(Func<IPoolReplicas> resolve)
+internal sealed class PoolCalls(Func<IPoolReplicas> resolve, PoolLaunches launches)
 {
     private readonly Lazy<IPoolReplicas> replicas = new(resolve, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    public PoolLaunches Launches { get; } = launches;
+
+    public PoolFailures Failures { get; } = new(launches);
 
     public async Task<TResponse> CallAsync<TRequest, TResponse>(
         PoolReplicaId replicaId,

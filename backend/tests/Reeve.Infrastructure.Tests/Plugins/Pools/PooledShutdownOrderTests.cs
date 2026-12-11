@@ -128,6 +128,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
             {
                 Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
             }),
+            TestPoolLaunches.Child(),
             TimeProvider.System,
             NullLoggerFactory.Instance,
             new TestHostApplicationLifetime(),
@@ -139,7 +140,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
                 NullLoggerFactory.Instance),
             metrics);
         var types = PooledFactories.TypesOver(
-            directory, new PoolCalls(() => directory), instances, TimeProvider.System, options: new PluginsOptions { PluginsDirectory = _root });
+            directory, new PoolCalls(() => directory, TestPoolLaunches.Child()), instances, TimeProvider.System, options: new PluginsOptions { PluginsDirectory = _root });
         var manager = NewManager(pooledTypes: types);
         var spy = Substitute.For<IPluginInstanceManager>();
         spy.StopAllAsync(Arg.Any<CancellationToken>()).Returns(async call =>
@@ -164,6 +165,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         services.AddSingleton<IPoolReplicas>(directory!);
         services.AddSingleton<IPoolPublications>(directory!);
         services.AddSingleton(metrics!);
+        services.AddSingleton(TestPoolLaunches.Child());
         services.AddSingleton(new PoolSessionHost(directory!, [], TimeProvider.System, NullLoggerFactory.Instance));
         services.AddSingleton<ExternalPoolSessions>();
         services.AddSingleton<IExternalPoolSessions>(sp => sp.GetRequiredService<ExternalPoolSessions>());

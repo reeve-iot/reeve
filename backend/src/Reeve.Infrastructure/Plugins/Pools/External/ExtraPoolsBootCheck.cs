@@ -10,12 +10,30 @@ public static class ExtraPoolsBootCheck
 {
     public static async Task EnforceAsync(IServiceProvider services, CancellationToken cancellationToken = default)
     {
-        if (!services.GetRequiredService<IOwnershipCoordinationMode>().IsClustered)
+        var pools = services.GetRequiredService<IOptions<PluginPoolsOptions>>().Value;
+        var launches = services.GetRequiredService<PoolLaunches>();
+        if (services.GetRequiredService<IOwnershipCoordinationMode>().IsClustered)
         {
-            return;
+            await EnforceClusteredAsync(services, pools, launches, cancellationToken);
         }
 
-        if (services.GetRequiredService<IOptions<PluginPoolsOptions>>().Value.EgressProxy is { IsSet: true })
+        if (!launches.LaunchesDefault && pools.Default.Token is { } token)
+        {
+            await EnforceDefaultTokenAsync(services, token, cancellationToken);
+        }
+    }
+
+    private static async Task EnforceClusteredAsync(
+        IServiceProvider services, PluginPoolsOptions pools, PoolLaunches launches, CancellationToken cancellationToken)
+    {
+        if (!launches.LaunchesDefault)
+        {
+            throw new InvalidOperationException(
+                "This host is clustered and Plugins:Pools:Default:Launch is None. A clustered host launches its own default pool on every replica: "
+                + "set Plugins:Pools:Default:Launch to Child, or unset Coordination:Clustered.");
+        }
+
+        if (pools.EgressProxy is { IsSet: true })
         {
             throw new InvalidOperationException(
                 "This host is clustered and Plugins:Pools:EgressProxy is set. A clustered host runs no pools that connect from outside, "
@@ -33,6 +51,22 @@ public static class ExtraPoolsBootCheck
             throw new InvalidOperationException(
                 $"This host is clustered and has extra plugin pools ({string.Join(", ", ids)}). "
                 + "A clustered host runs the default pool only: delete the pools on a host that is not clustered, or unset Coordination:Clustered.");
+        }
+    }
+
+    private static async Task EnforceDefaultTokenAsync(IServiceProvider services, string token, CancellationToken cancellationToken)
+    {
+        var hash = PoolTokens.Hash(token);
+        using var scope = services.CreateScope();
+        var shared = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools
+            .AsNoTracking()
+            .Where(pool => pool.TokenHash == hash)
+            .OrderBy(pool => pool.Id)
+            .Select(pool => pool.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (shared is not null)
+        {
+            throw new InvalidOperationException(PoolTokens.SharedWithDefault($"The pool '{shared}'"));
         }
     }
 }

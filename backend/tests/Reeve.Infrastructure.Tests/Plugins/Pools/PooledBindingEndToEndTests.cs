@@ -138,7 +138,7 @@ public sealed class PooledBindingEndToEndTestsOverWebSocket() : PooledBindingEnd
         var (replica, probe) = await StartInstanceAsync();
 
         await probe.WaitForLineAsync($"started {container.ConnectedProcess!.ProcessId}");
-        replica.PoolId.Should().Be(PoolHostContainer.ConnectingPoolId);
+        replica.PoolId.Should().Be(PoolIds.Default);
         container.Bindings.FindInstance(_instanceId, replica.ReplicaId).Should().NotBeNull();
     }
 }

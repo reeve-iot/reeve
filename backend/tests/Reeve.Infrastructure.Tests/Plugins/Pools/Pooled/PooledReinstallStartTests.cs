@@ -35,7 +35,7 @@ public sealed class PooledReinstallStartTests : IDisposable
     {
         var options = new PluginsOptions { PluginsDirectory = root };
         var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
-        var calls = new PoolCalls(() => replicas);
+        var calls = new PoolCalls(() => replicas, TestPoolLaunches.Child());
         var factories = PooledFactories.FactoriesOver(replicas, calls, new PooledBindings(), TimeProvider.System, options);
         var types = PooledFactories.TypesOver(replicas, calls, new PooledBindings(), TimeProvider.System, registry, options);
 
@@ -110,7 +110,7 @@ public sealed class PooledReinstallStartTests : IDisposable
         var options = new PluginsOptions { PluginsDirectory = bundledRoot, CustomPluginsDirectory = installRoot };
         var records = EmptyInstallRecords.Scopes(TypeId, Version, recorded);
         var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
-        var calls = new PoolCalls(() => replicas);
+        var calls = new PoolCalls(() => replicas, TestPoolLaunches.Child());
         var factories = PooledFactories.FactoriesOver(replicas, calls, new PooledBindings(), TimeProvider.System, options);
         var types = PooledFactories.TypesOver(replicas, calls, new PooledBindings(), TimeProvider.System, registry, options);
 

@@ -52,7 +52,7 @@ public sealed class PluginFlowsRoutingTests
             PluginDeclarationSchema.Current,
             new PluginFactoryDescriptor("Routed", "A routed type", PluginCategory.InputOutput, [], [], [], [], [], true),
             new PluginPartsDescriptor([], [], []));
-        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas), new PooledBindings(), TimeProvider.System)
+        var factory = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(), TimeProvider.System)
             .Create(TypeId, version, InstalledPath, declared);
         registry.TryRegister(factory, PluginFactoryOrigin.HotNativeInstall, version).Should().BeTrue();
         return factory;
@@ -165,7 +165,7 @@ public sealed class PluginFlowsRoutingTests
             PoolHostFakes.Create().Host,
             replicas,
             new FixedPoolAssignments(),
-            new PoolCalls(() => replicas),
+            new PoolCalls(() => replicas, TestPoolLaunches.Child()),
             new PooledBindings(),
             TimeProvider.System,
             PooledEgressParts.WithoutGates,

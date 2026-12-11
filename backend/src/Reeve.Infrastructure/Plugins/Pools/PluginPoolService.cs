@@ -32,7 +32,8 @@ public sealed class PluginPoolService(
     IExternalPoolSessions sessions,
     IOwnershipCoordinationMode coordinationMode,
     IPoolPlacements placements,
-    IFeatureConfig<PoolsConfig> poolsConfig) : IPluginPoolService
+    IFeatureConfig<PoolsConfig> poolsConfig,
+    PoolLaunches launches) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -56,7 +57,7 @@ public sealed class PluginPoolService(
             throw PoolRequestRefusals.PoolIdInvalid();
         }
 
-        if (!PoolIds.ConnectsFromOutside(poolId))
+        if (string.Equals(poolId, PluginPool.ReservedId, StringComparison.Ordinal))
         {
             throw PoolRequestRefusals.PoolReserved();
         }
@@ -239,7 +240,7 @@ public sealed class PluginPoolService(
     }
 
     private async Task<PluginPool> FindRowAsync(string poolId, CancellationToken cancellationToken) =>
-        (PluginPool.HasShape(poolId) && PoolIds.ConnectsFromOutside(poolId)
+        (PluginPool.HasShape(poolId) && !string.Equals(poolId, PluginPool.ReservedId, StringComparison.Ordinal)
             ? await db.PluginPools.SingleOrDefaultAsync(pool => pool.Id == poolId, cancellationToken)
             : null)
         ?? throw PoolRequestRefusals.PoolUnknown(poolId);
@@ -249,7 +250,7 @@ public sealed class PluginPoolService(
         var state = presence.Of(poolId);
         var connected = state.Replica is not null;
         return new PluginPoolView(
-            poolId, name, PoolIds.ConnectsFromOutside(poolId), connected,
+            poolId, name, launches.Connects(poolId), connected,
             state.EverPublished ? state.Since : null, state.Replica?.ReplicaId.Value,
             connected ? PoolBuild.Current : null, types);
     }

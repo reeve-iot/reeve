@@ -13,6 +13,7 @@ internal sealed partial class PoolPublishRecovery(
     IPoolAssignments assignments,
     ISafeModeState safeModeState,
     PluginRuntimeRecords runtimeRecords,
+    PoolLaunches launches,
     ILogger<PoolPublishRecovery> logger) : BackgroundService
 {
     [SingleNodeState("The start of the waiting instances for each pool replica this process observed. A peer replica starts the instances it holds when it observes its own publication, and a restarted process has none under way.")]
@@ -29,7 +30,7 @@ internal sealed partial class PoolPublishRecovery(
         {
             using var observation = publications.Observe(replica =>
             {
-                if (PoolIds.ConnectsFromOutside(replica.PoolId) || runtimeRecords.IsBootFinished)
+                if (launches.Connects(replica.PoolId) || runtimeRecords.IsBootFinished)
                 {
                     Track(Task.Run(() => StartWaitingAsync(replica, stoppingToken), CancellationToken.None));
                 }

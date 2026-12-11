@@ -172,6 +172,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             {
                 Default = { HostPath = Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"), RestartDelay = TimeSpan.FromMilliseconds(100) },
             }),
+            TestPoolLaunches.Child(),
             TimeProvider.System,
             NullLoggerFactory.Instance,
             new TestHostApplicationLifetime(),
@@ -219,7 +220,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
             proxy.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         }
 
-        return (new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes), proxy);
+        return (new PoolEgressAccess(grants, proxy, options, Substitute.For<IPluginGrantStore>(), scopes, TestPoolLaunches.Child()), proxy);
     }
 
     private async Task ReplaceConfigAsync(Guid instanceId, ProbeFile probe)
@@ -242,7 +243,7 @@ public sealed class PooledStartIntegrationTests : PluginInstanceManagerExitTestB
     private PooledPluginTypes NewTypes(IPoolReplicas? replicas = null)
     {
         var activeReplicas = replicas ?? directory!;
-        var calls = new PoolCalls(() => activeReplicas);
+        var calls = new PoolCalls(() => activeReplicas, TestPoolLaunches.Child());
         var hashes = new PluginAssemblyHashes(NullLogger<PluginAssemblyHashes>.Instance);
         var factories = new PooledPluginFactories(
             Reeve.Tests.Shared.InertTypeVerification.Instance,

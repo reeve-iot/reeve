@@ -19,7 +19,7 @@ public sealed class TriggerPoolAbsenceTests
     private static void FailAway(TriggerStartHarness h, bool first)
     {
         var plugin = first ? h.Plugin(0) : h.AddPlugin();
-        plugin.Fail(PooledCallFailures.PoolNotRunning("ghost"));
+        plugin.Fail(TestPoolLaunches.ChildFailures().PoolNotRunning("ghost"));
     }
 
     [Fact]

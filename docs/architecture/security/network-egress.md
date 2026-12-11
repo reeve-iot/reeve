@@ -160,44 +160,46 @@ which closes every private address.
 
 ## Egress of a pooled plugin
 
-A plugin that runs in a pool, the [default pool process](../plugins.md#the-default-pool-process) or a pool that
-connects from outside, holds no sockets the backend judges: the vended `IHttpEgress` client in the pool sends every
-request through a SOCKS5 proxy that the backend runs, and the backend decides what that proxy reaches. The pool process
-performs no authorization. It asks the backend before a dial only to choose the exception the plugin sees; the proxy
-enforces the grant and the address rule whatever the pool asked.
+A plugin that runs in a pool, a pool the backend launches (the [default pool
+process](../plugins.md#the-default-pool-process)) or a pool that connects from outside, holds no sockets the backend
+judges: the vended `IHttpEgress` client in the pool sends every request through a SOCKS5 proxy that the backend runs,
+and the backend decides what that proxy reaches. The pool process performs no authorization. It asks the backend before
+a dial only to choose the exception the plugin sees; the proxy enforces the grant and the address rule whatever the pool
+asked.
 
 ### The proxy
 
 Each replica runs one proxy, started with the host, with up to two listeners. The loopback listener is always there. It
-listens on `127.0.0.1` on a port the system chooses and serves the default pool, whose process shares the backend's
-loopback. The network listener exists only when the section `Plugins:Pools:EgressProxy` is set and the host is not in
-safe mode. It listens on the configured address and port and serves the pools that connect from outside. Both speak
-SOCKS5 `CONNECT` only and have the same limits, but each has its own pending-handshake places and its own connections.
-Each offers username and password authentication only and never selects "no authentication", even when a client offers
-nothing else. Another command is answered `CommandNotSupported`.
+listens on `127.0.0.1` on a port the system chooses and serves a pool the backend launches, whose process shares the
+backend's loopback; with `Plugins:Pools:Default:Launch` at `None` it starts and serves no pool. The network listener
+exists only when the section `Plugins:Pools:EgressProxy` is set and the host is not in safe mode. It listens on the
+configured address and port and serves the [pools that connect](../plugins.md#a-pool-that-connects-from-outside). Both
+speak SOCKS5 `CONNECT` only and have the same limits, but each has its own pending-handshake places and its own
+connections. Each offers username and password authentication only and never selects "no authentication", even when a
+client offers nothing else. Another command is answered `CommandNotSupported`.
 
 The user name is the binding's subject id (format `N`): the instance id, or the subject id of a type scope. The password
 is 32 random bytes, drawn at each start of the instance or open of the scope and kept in memory only. The backend opens
 the credentials before it creates the instance or opens the scope in the pool and sends them with the create or open
-request, together with the proxy's address, the connect timeout and the client's response buffer cap. A binding of the
-default pool is sent `127.0.0.1` and the loopback listener's port. A binding of a pool that connects from outside is
-sent the advertised host and the port of the network listener: it dials that address, which the pool does not check and
-resolves itself when it is a name. A binding with an egress gate in such a pool, on a host without the section, is
-refused before any credentials are made, with the code `egress_proxy_not_configured` and the text "The plugin type
-'{type}' uses network egress and runs in the pool '{pool}', which connects from outside, but no egress proxy address is
-configured for such pools (Plugins:Pools:EgressProxy)."; a binding with no egress gate is sent no proxy settings. The
-assignment of such a type to the pool and the reload of an instance of it are refused with the same code before anything
-stops ([a move reports](../plugins.md#a-move-reports)). The credentials stop authenticating when the binding is unbound:
-the instance is disposed or its start fails or is cancelled, the scope is closed or its open fails or is cancelled, and
-when the replica's `Lost` is signalled, which on a lost session or an abandoned replica is after the pool process has
-exited or the 5 s exit wait has passed, and the connections opened with them are closed at that moment. A restart or an
-open draws a new password. The credentials are valid on the replica that supervises the binding, and on the listener of
-the binding's pool only: another replica's proxy knows nothing of them, and the other listener of the same proxy answers
-them as wrong credentials, so a password of a default-pool binding does not open the network listener. The password of a
-pool that connects from outside crosses the pools' network in clear, as SOCKS5 username and password authentication
-does, and so do every destination host name and port and the whole request and answer of a plain-HTTP target (TLS on
-`REEVE_POOL_URL` does not cover this port); it protects one binding and its allowlist, not the backend, and the port is
-to be reachable from the pools' network only ([known
+request, together with the proxy's address, the connect timeout and the client's response buffer cap. A binding of a
+pool the backend launches is sent `127.0.0.1` and the loopback listener's port. A binding of a pool that connects from
+outside is sent the advertised host and the port of the network listener: it dials that address, which the pool does not
+check and resolves itself when it is a name. A binding with an egress gate in such a pool, on a host without the
+section, is refused before any credentials are made, with the code `egress_proxy_not_configured` and the text "The
+plugin type '{type}' uses network egress and runs in the pool '{pool}', which connects from outside, but no egress proxy
+address is configured for such pools (Plugins:Pools:EgressProxy)."; a binding with no egress gate is sent no proxy
+settings. The assignment of such a type to the pool and the reload of an instance of it are refused with the same code
+before anything stops ([a move reports](../plugins.md#a-move-reports)). The credentials stop authenticating when the
+binding is unbound: the instance is disposed or its start fails or is cancelled, the scope is closed or its open fails
+or is cancelled, and when the replica's `Lost` is signalled, which on a lost session or an abandoned replica is after
+the pool process has exited or the 5 s exit wait has passed, and the connections opened with them are closed at that
+moment. A restart or an open draws a new password. The credentials are valid on the replica that supervises the binding,
+and on the listener of the binding's pool only: another replica's proxy knows nothing of them, and the other listener of
+the same proxy answers them as wrong credentials, so a password of a binding of a pool the backend launches does not
+open the network listener. The password of a pool that connects from outside crosses the pools' network in clear, as
+SOCKS5 username and password authentication does, and so do every destination host name and port and the whole request
+and answer of a plain-HTTP target (TLS on `REEVE_POOL_URL` does not cover this port); it protects one binding and its
+allowlist, not the backend, and the port is to be reachable from the pools' network only ([known
 limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
 
 The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
@@ -323,7 +325,7 @@ the line of a failed request. A proxy whose port drops packets therefore shows a
 the plugin's own timeout, and the line cannot say which side did not answer. The line is written only when the connect
 timeout (`SsrfGuard:ConnectTimeout`, 10 s by default) ends the request: a plugin whose own request timeout, such as
 `HttpClient.Timeout`, is not longer than the connect timeout leaves no line in the binding's log at all, only its own
-timeout, and a request the plugin cancels itself leaves none either. The default pool writes no timeout line.
+timeout, and a request the plugin cancels itself leaves none either. A pool the backend launches writes no timeout line.
 
 ### Admission before a dial
 
@@ -521,12 +523,11 @@ another's rejection. A pooled plugin's reports have a subsystem of their own, de
 
 ## Limits, stated plainly
 
-**A native plugin that constructs its own HTTP client bypasses the guard and the block log entirely.**
-Such a call is neither blocked nor recorded. Containing it is an infrastructure concern (a Kubernetes
-network policy or an egress firewall; a plugin in the default pool is no exception, because its own sockets do not
-pass the proxy), and interception in the application layer is deliberately not
-attempted, because a half-scoped version would create false confidence. The hard boundary for
-untrusted code is the sandboxed plugin lane; see [plugin trust](plugin-trust.md) and
+**A native plugin that constructs its own HTTP client bypasses the guard and the block log entirely.** Such a call is
+neither blocked nor recorded. Containing it is an infrastructure concern (a Kubernetes network policy or an egress
+firewall; a plugin in a pool the backend launches is no exception, because its own sockets do not pass the proxy), and
+interception in the application layer is deliberately not attempted, because a half-scoped version would create false
+confidence. The hard boundary for untrusted code is the sandboxed plugin lane; see [plugin trust](plugin-trust.md) and
 [the constraint](../constraints.md#only-the-vended-http-client-is-gated).
 
 ## Rules for contributors

@@ -161,7 +161,7 @@ internal sealed class PooledPartsRig : IDisposable
     public NativeRegistrar NativeRegistrar(PooledPartsRegistrar parts, IPooledTypeVerification? verification = null) =>
         new(
             NativeCatalogues.Over(new PluginsOptions()),
-            PooledFactories.FactoriesOver(Replicas, new PoolCalls(() => Replicas), new PooledBindings(), Time),
+            PooledFactories.FactoriesOver(Replicas, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), new PooledBindings(), Time),
             Plugins, NullLogger<NativeRegistrar>.Instance, new FakeTargetableTypes(), Records, Ledger, Blocks, AlertSubscribers,
             parts, verification ?? InertTypeVerification.Instance);
 

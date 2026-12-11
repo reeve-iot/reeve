@@ -85,7 +85,7 @@ internal sealed partial class PooledBlockEngineRig
         var launches = Container.Launcher.Launched.Count;
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         killed.Lost.Register(() => lost.TrySetResult());
-        KillPool(killed);
+        Container.KillPool(killed);
         await lost.Task.WaitAsync(Guard);
         await Container.Launcher.WaitForLaunchesAsync(launches + 1).WaitAsync(Guard);
         return await Container.ReplicaAsync();

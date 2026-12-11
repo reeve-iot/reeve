@@ -1,19 +1,22 @@
 # Plugin pools
 
-Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private
-session. The backend starts one pool itself, the default pool, and every plugin type runs in it unless you assign
-the type elsewhere. An extra pool is a pool you run as a container of your own, which connects to the backend with
-a token. It gives a plugin type a process and a container limit of its own, and on another machine hardware of its
-own. How the session works inside is in
-[a pool that connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
+Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private session.
+The backend starts one pool itself, the default pool, and every plugin type runs in it unless you assign the type
+elsewhere. An extra pool is a pool you run as a container of your own, which connects to the backend with a token. It
+gives a plugin type a process and a container limit of its own, and on another machine hardware of its own. How the
+session works inside is in [a pool that connects from
+outside](../architecture/plugins.md#a-pool-that-connects-from-outside). With `Plugins:Pools:Default:Launch` at `None`
+the backend starts no pool and the default pool is a pool that connects as well, which has no row and takes its token
+from the backend's configuration ([configuration](configuration.md#the-default-pool-process)).
 
 An extra pool is meant to run on the network of the site the backend manages, which is at most one complex of
 buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.
 
 ## What an extra pool is, and what it is not
 
-- **One backend.** A pool keeps one session with one backend. A clustered host (`Coordination:Clustered`) refuses
-  extra pools in every place that could create one, so [a clustered install][clustered] runs the default pool only.
+- **One backend.** A pool keeps one session with one backend. A clustered host (`Coordination:Clustered`) refuses every
+  pool that connects in every place that could create one, `Plugins:Pools:Default:Launch` at `None` included, so [a
+  clustered install][clustered] runs the launched default pool only.
 - **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
   ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
@@ -42,6 +45,13 @@ Open Plugins, then the Pools tab (`/app/admin/plugin-pools`). The tab needs the 
 creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting a pool do not
 ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). It lists the default pool and
 every extra pool with whether it is connected, since when, and the plugin types it holds with their instances.
+
+The default pool has no row, so its card has no New token and no Delete, and a request to rotate or delete it or to
+create a pool with its id is refused ([what a pool request
+answers](../architecture/plugins.md#what-a-pool-request-answers)). With `Plugins:Pools:Default:Launch` at `Child` the
+card says the backend runs the pool. With `None` the card does not say so and says instead that the pool's token is
+`Plugins:Pools:Default:Token`; changing it is described under [the default pool
+process](configuration.md#the-default-pool-process).
 
 1. Choose Add pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
    letter or digit (`default` is reserved) and the name is 1 to 100 characters. The id is what the pool presents when
@@ -150,9 +160,9 @@ dial](../architecture/plugins.md#what-the-pool-host-does-in-the-connect-mode)).
 
 | Variable | Meaning |
 |---|---|
-| `REEVE_POOL_ID` | The pool's id, as created. Not `default` |
+| `REEVE_POOL_ID` | The pool's id, as created. `default` only for the default pool that connects, with `Plugins:Pools:Default:Launch` at `None` |
 | `REEVE_POOL_URL` | The backend's absolute URL. The scheme is `http`, `https`, `ws` or `wss`; `http` and `https` are dialled as `ws` and `wss`, and the path of the URL is kept below the route `/ws/pools/<id>` |
-| `REEVE_POOL_TOKEN` | The token. Set this or `REEVE_POOL_TOKEN_FILE`, never both |
+| `REEVE_POOL_TOKEN` | The token; for `default` the value of `Plugins:Pools:Default:Token`. Set this or `REEVE_POOL_TOKEN_FILE`, never both |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token, read once, one trailing line break dropped. A missing or empty file is an error: the pool does not wait for a secret that is not mounted yet |
 | `REEVE_POOL_FILES_DIR` | Required. A base directory: the pool keeps the plugin files it fetched in `reeve-pool-files/<pool id>` below it and empties only that directory at each start. It must be absolute, writable for the image's user and allow mapped executables (not `noexec`) |
 
@@ -320,11 +330,11 @@ backend started, and from the moment its session ends.
 - **The start.** A start for a pool that is not connected does not wait: it fails at once with `pool_not_running` and
   the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected (pool_not_running).", and the
   instance starts when the pool connects or at the first sweep after. The backend logs one Information line per stretch,
-  "Plugin instance <id> (<type>) waits for the pool <pool>, which is not connected.", where it logs an Error for the
-  default pool. Whatever pass met the absent pool (the start pass after a boot, the restart after a lost session or the
-  sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug; the instance's
-  fault list records one occurrence for the stretch and not one per sweep. The default pool's start waits up to 20
-  seconds and keeps its text.
+  "Plugin instance <id> (<type>) waits for the pool <pool>, which is not connected.", where it logs an Error for a pool
+  the backend launches. Whatever pass met the absent pool (the start pass after a boot, the restart after a lost session
+  or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug; the
+  instance's fault list records one occurrence for the stretch and not one per sweep. The start for a pool the backend
+  launches waits up to 20 seconds and keeps its text.
 - **Triggers, blocks and alerts.** A trigger and a block of a type in a pool that connects from outside do not wait for
   it, because such a pool is away until its container runs again. The triggers of its types are not armed until it
   connects: the trigger sync logs one Information line per trigger for the stretch and no Error,
@@ -335,9 +345,10 @@ backend started, and from the moment its session ends.
   belong in the pool whose absence it must announce. A flow step answers `Retry` or fails at once.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
-- **The default pool.** For the default pool, which the supervisor launches again within seconds, the box shows the
-  cause `Pool`, each instance raises `plugin.load_fault`, and the rule `PluginPoolRestarting` reads the restart
-  counter. No per-pool alert exists for it, since a pool that stays down is a crash loop the rule names.
+- **A pool the backend launches.** For the default pool the backend launches, which the supervisor launches again within
+  seconds, the box shows the cause `Pool`, each instance raises `plugin.load_fault`, and the rule `PluginPoolRestarting`
+  reads the restart counter. No per-pool alert exists for it, since a pool that stays down is a crash loop the rule
+  names. The default pool with `Launch` at `None` is a pool that connects and follows the rules above.
 
 ## Declaring pools in managed configuration
 

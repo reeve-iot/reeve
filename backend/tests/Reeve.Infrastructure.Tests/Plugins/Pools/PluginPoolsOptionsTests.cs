@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost.Instances;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
@@ -293,6 +294,72 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         var options = WithSection("0.0.0.0", 9000, advertisedHost);
 
         new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    private static string ConnectingToken => PoolTokens.Prefix + new string('a', 43);
+
+    [Fact]
+    public void A_launch_value_that_names_no_mode_is_refused_naming_its_key()
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { Default = { HostPath = hostFile, Launch = (DefaultPoolLaunch)7 } };
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Launch").And.Contain("Child").And.Contain("None");
+    }
+
+    [Fact]
+    public void With_no_launch_a_missing_host_file_is_not_a_failure_and_the_token_is_enough()
+    {
+        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, HostPath = hostFile, Token = ConnectingToken } };
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public void With_no_launch_the_keys_of_a_launched_pool_are_not_validated()
+    {
+        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, Token = ConnectingToken, HeartbeatSeconds = 0, StartTimeout = TimeSpan.Zero } };
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public void With_no_launch_a_missing_token_is_refused_naming_its_key_and_what_to_set()
+    {
+        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None } };
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token").And.Contain("Plugins:Pools:Default:Launch");
+    }
+
+    [Theory]
+    [InlineData("rpt_short")]
+    [InlineData("not-a-pool-token-at-all")]
+    public void With_no_launch_a_token_of_the_wrong_shape_is_refused_without_echoing_it(string token)
+    {
+        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, Token = token } };
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token").And.Contain("rpt_").And.NotContain(token);
+    }
+
+    [Fact]
+    public void With_a_launch_a_token_is_refused_naming_its_key_and_never_echoed()
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { Default = { HostPath = hostFile, Token = ConnectingToken } };
+
+        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token").And.Contain("Plugins:Pools:Default:Launch").And.NotContain(ConnectingToken);
     }
 
     public void Dispose()

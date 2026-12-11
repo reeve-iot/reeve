@@ -10,11 +10,11 @@ namespace Reeve.Infrastructure.Plugins.Pools.Egress;
 
 internal sealed class PoolEgressAccess(
     PoolEgressGrants grants, PoolEgressProxy proxy, IOptions<SsrfGuardOptions> guardOptions, IPluginGrantStore grantStore,
-    IServiceScopeFactory scopeFactory)
+    IServiceScopeFactory scopeFactory, PoolLaunches launches)
 {
     public async Task<bool> WouldRefuseStartAsync(IPluginFactory factory, string poolId, CancellationToken cancellationToken)
     {
-        if (!PoolIds.ConnectsFromOutside(poolId) || proxy.AdvertisedEndPoint is not null)
+        if (!launches.Connects(poolId) || proxy.AdvertisedEndPoint is not null)
         {
             return false;
         }
@@ -31,7 +31,7 @@ internal sealed class PoolEgressAccess(
 
     public PoolEgressSettings? Open(PooledBinding binding, string poolId)
     {
-        var outside = PoolIds.ConnectsFromOutside(poolId);
+        var outside = launches.Connects(poolId);
         (string Host, int Port)? advertised = null;
         if (outside)
         {

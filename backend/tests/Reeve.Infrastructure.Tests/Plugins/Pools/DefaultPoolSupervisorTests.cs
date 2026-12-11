@@ -1,5 +1,7 @@
+using System.Diagnostics.Metrics;
 using System.Text.Json;
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Frames;
@@ -12,6 +14,63 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools;
 public sealed class DefaultPoolSupervisorTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
+
+    [Fact]
+    public async Task With_no_launch_the_supervisor_asks_the_launcher_for_nothing_publishes_nothing_and_counts_no_restart()
+    {
+        await using var rig = new SupervisorRig(DefaultPoolLaunch.None);
+        var restarts = new List<string>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscribed) =>
+        {
+            if (instrument.Name == "reeve_pool_restarts_total" && ReferenceEquals(instrument.Meter.Scope, rig.Metrics))
+            {
+                subscribed.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (tag.Key == "pool_id")
+                {
+                    lock (restarts)
+                    {
+                        restarts.Add(tag.Value as string ?? string.Empty);
+                    }
+                }
+            }
+        });
+        listener.Start();
+
+        await rig.StartAsync();
+        await rig.Supervisor.ExecuteTask!.WaitAsync(HangGuard);
+
+        rig.Launcher.Requests.Should().BeEmpty();
+        rig.Replicas.Published.Should().BeEmpty();
+        rig.Replicas.TryGetLocal(PoolIds.Default).Should().BeNull();
+        lock (restarts)
+        {
+            restarts.Should().BeEmpty();
+            rig.Metrics.Restarted("probe");
+            restarts.Should().Equal("probe");
+        }
+    }
+
+    [Fact]
+    public async Task With_no_launch_the_default_pool_stays_unretired_and_a_wait_completes_when_a_pool_connects()
+    {
+        await using var rig = new SupervisorRig(DefaultPoolLaunch.None);
+        await rig.StartAsync();
+        await rig.Supervisor.ExecuteTask!.WaitAsync(HangGuard);
+        var waiting = rig.Replicas.WaitForLocalAsync(PoolIds.Default, CancellationToken.None);
+        var replica = new PoolReplica(PoolIds.Default, PoolReplicaId.New(), Environment.ProcessId, Substitute.For<IPoolCaller>(), CancellationToken.None);
+
+        waiting.IsCompleted.Should().BeFalse("a retired pool would have answered with a cancellation");
+        using var publication = rig.Replicas.Publish(replica, _ => { }, CancellationToken.None);
+
+        (await waiting.WaitAsync(HangGuard)).Should().BeSameAs(replica);
+    }
 
     [Fact]
     public async Task The_replica_is_published_after_the_handshake()
@@ -278,7 +337,7 @@ public sealed class DefaultPoolSupervisorTests
             new PoolCallOptions(),
             CancellationToken.None);
         await pool.WaitForParkedAsync(1).WaitAsync(HangGuard);
-        var calls = new PoolCalls(() => rig.Replicas);
+        var calls = new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child());
 
         process.ClosePoolSide();
         var failure = await call.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolCallException>();

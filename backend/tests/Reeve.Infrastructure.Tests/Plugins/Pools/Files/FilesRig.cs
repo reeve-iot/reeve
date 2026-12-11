@@ -18,12 +18,12 @@ internal sealed class FilesRig : IAsyncDisposable
     private readonly List<SessionPair> pairs = [];
     private readonly Dictionary<SessionPair, Task> dropped = [];
 
-    public FilesRig(IPluginFileLists? lists = null, ILogger<PluginFilesHostEndpoints>? endpointLogger = null)
+    public FilesRig(IPluginFileLists? lists = null, ILogger<PluginFilesHostEndpoints>? endpointLogger = null, PoolLaunches? launches = null)
     {
         Root = System.IO.Directory.CreateTempSubdirectory("pool-file-offers-").FullName;
         Directory = System.IO.Directory.CreateDirectory(Path.Combine(Root, "build")).FullName;
         Lists = lists ?? new PluginFileLists(NullLogger<PluginFileLists>.Instance, new PluginFileHashCache());
-        Offers = new PoolFileOffers(Lists, NullLogger<PoolFileOffers>.Instance);
+        Offers = new PoolFileOffers(Lists, launches ?? TestPoolLaunches.Child(), NullLogger<PoolFileOffers>.Instance);
         Endpoints = new PluginFilesHostEndpoints(Offers, endpointLogger ?? NullLogger<PluginFilesHostEndpoints>.Instance);
     }
 

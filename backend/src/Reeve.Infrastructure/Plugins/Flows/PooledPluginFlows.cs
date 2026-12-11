@@ -306,11 +306,11 @@ internal sealed partial class PooledPluginFlows(
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && expiry.IsCancellationRequested)
         {
-            return onLoss is null ? throw PooledCallFailures.PoolNotRunning(type.AssignedPool) : onLoss();
+            return onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool) : onLoss();
         }
         catch (PooledPluginCallException exception) when (PooledCallFailures.MetNoPoolAtOpen(exception))
         {
-            return onLoss is null ? throw PooledCallFailures.PoolNotRunning(type.AssignedPool) : onLoss();
+            return onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool) : onLoss();
         }
         catch (PooledPluginCallException exception) when (onLoss is not null && exception.Code == PoolCallCodes.SessionEnded)
         {

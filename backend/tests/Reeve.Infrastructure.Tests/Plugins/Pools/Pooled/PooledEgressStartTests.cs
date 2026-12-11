@@ -74,6 +74,41 @@ public sealed class PooledEgressStartTests
     }
 
     [Fact]
+    public async Task An_instance_with_http_outbound_in_the_default_pool_that_connects_is_refused_while_no_proxy_address_is_configured()
+    {
+        await using var rig = await Rig.StartAsync(launches: TestPoolLaunches.None());
+        var instance = rig.NewInstance(withGate: true);
+
+        var failure = await FailureOf(() => instance.Plugin.StartAsync(CancellationToken.None));
+
+        failure.Code.Should().Be(PooledCallFailures.EgressProxyNotConfigured);
+        failure.Message.Should().Be(
+            "The plugin type 'p.type' uses network egress and runs in the pool 'default', which connects from outside, "
+            + "but no egress proxy address is configured for such pools (Plugins:Pools:EgressProxy).");
+        rig.Parts.Grants.Count.Should().Be(0);
+        rig.Caller.Created.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_instance_with_http_outbound_in_the_default_pool_that_connects_dials_the_network_listener()
+    {
+        var section = new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "egress.pools.test" };
+        await using var rig = await Rig.StartAsync(launches: TestPoolLaunches.None(), section: section);
+        var instance = rig.NewInstance(withGate: true);
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        var settings = rig.Caller.Created.Single().Grant.Egress!;
+        settings.ProxyHost.Should().Be("egress.pools.test");
+        settings.ProxyPort.Should().Be(rig.Parts.Proxy.AdvertisedEndPoint!.Value.Port);
+        var username = Encoding.UTF8.GetBytes(settings.Username);
+        var password = Encoding.UTF8.GetBytes(settings.Password);
+        (rig.Parts.Grants.Authenticate(PoolEgressListener.Loopback, username, password) is null).Should().BeTrue("the loopback listener refuses a credential made for the network listener");
+        (rig.Parts.Grants.Authenticate(PoolEgressListener.Network, username, password) is not null).Should().BeTrue("the network listener accepts it");
+        await instance.Plugin.DisposeAsync();
+    }
+
+    [Fact]
     public async Task An_instance_without_http_outbound_in_a_pool_that_connects_from_outside_starts_without_proxy_settings()
     {
         await using var rig = await Rig.StartAsync(poolId: OutsidePool);
@@ -262,7 +297,7 @@ public sealed class PooledEgressStartTests
     {
         await using var parts = await PooledEgressParts.StartAsync();
         var timeout = days < 0 ? TimeSpan.FromMilliseconds(-5) : TimeSpan.FromDays(days);
-        var access = new PoolEgressAccess(parts.Grants, parts.Proxy, Options.Create(new SsrfGuardOptions { ConnectTimeout = timeout }), Substitute.For<IPluginGrantStore>(), PooledEgressParts.EmptyScopes());
+        var access = new PoolEgressAccess(parts.Grants, parts.Proxy, Options.Create(new SsrfGuardOptions { ConnectTimeout = timeout }), Substitute.For<IPluginGrantStore>(), PooledEgressParts.EmptyScopes(), TestPoolLaunches.Child());
         var instanceId = Guid.NewGuid();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
@@ -328,7 +363,7 @@ public sealed class PooledEgressStartTests
         private readonly CancellationTokenSource lost = new();
         private readonly Replica replica;
 
-        private Rig(PooledEgressParts parts, bool bindFailsWhenReplacing, string poolId)
+        private Rig(PooledEgressParts parts, bool bindFailsWhenReplacing, string poolId, PoolLaunches launches)
         {
             Parts = parts;
             Cleanup = new RecordingCleanup(throws: bindFailsWhenReplacing);
@@ -342,7 +377,7 @@ public sealed class PooledEgressStartTests
             Replicas = replica;
             var assignments = new FixedPoolAssignments();
             assignments.Assign("p.type", poolId);
-            Factory = PooledFactories.Of(Descriptor(), PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
+            Factory = PooledFactories.Of(Descriptor(), PoolFixtureAssemblies.PathOf("PluginForPool"), Replicas, new PoolCalls(() => Replicas, launches), Bindings, TimeProvider.System, parts.Access, NullLoggerFactory.Instance, TimeSpan.FromSeconds(3), PooledTestBudgets.Defaults, new PooledHandles(TimeProvider.System, NullLogger<PooledHandles>.Instance), 10_000, assignments: assignments);
         }
 
         public PooledEgressParts Parts { get; }
@@ -361,8 +396,12 @@ public sealed class PooledEgressStartTests
 
         public PooledPluginFactory Factory { get; }
 
-        public static async Task<Rig> StartAsync(bool bindFailsWhenReplacing = false, string poolId = PoolIds.Default) =>
-            new(await PooledEgressParts.StartAsync(), bindFailsWhenReplacing, poolId);
+        public static async Task<Rig> StartAsync(
+            bool bindFailsWhenReplacing = false, string poolId = PoolIds.Default, PoolLaunches? launches = null, PoolEgressProxyOptions? section = null)
+        {
+            var chosen = launches ?? TestPoolLaunches.Child();
+            return new(await PooledEgressParts.StartAsync(section, launches: chosen), bindFailsWhenReplacing, poolId, chosen);
+        }
 
         public StartedInstance NewInstance(bool withGate, Guid? instanceId = null, bool namesFacades = false, bool loseReplicaAtGateLookup = false)
         {

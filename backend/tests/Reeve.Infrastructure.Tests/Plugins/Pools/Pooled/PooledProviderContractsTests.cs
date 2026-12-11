@@ -50,7 +50,7 @@ public sealed class PooledProviderContractsTests
             rig.Descriptor,
             PoolFixtureAssemblies.PathOf("PluginForPool"),
             rig.Replicas,
-            new PoolCalls(() => rig.Replicas),
+            new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()),
             rig.Bindings,
             rig.Time,
             PooledEgressParts.WithoutGates,

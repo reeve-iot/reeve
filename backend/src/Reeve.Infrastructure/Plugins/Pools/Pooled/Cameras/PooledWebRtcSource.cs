@@ -24,7 +24,7 @@ internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handl
         var binding = owner.Binding;
         if (binding is null || binding.Ended.IsCancellationRequested)
         {
-            throw PooledCallFailures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
         }
 
         var sessionId = Guid.NewGuid();
@@ -39,11 +39,11 @@ internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handl
         }
         catch (PoolCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown)
         {
-            throw PooledCallFailures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
         }
         catch (PoolCallException exception)
         {
-            throw PooledCallFailures.Map(exception, owner.PoolForFailures);
+            throw owner.Failures.Map(exception, owner.PoolForFailures);
         }
 
         WebRtcOpenAnswer answer;
@@ -78,7 +78,7 @@ internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handl
         {
             await handles.CloseAsync(binding, sessionId).ConfigureAwait(false);
             CloseInBackground(sessionId);
-            throw PooledCallFailures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
         }
 
         return CameraWebRtcOpening.Open(new PooledWebRtcSession(owner, binding, sessionId, handles, sessionLogger));

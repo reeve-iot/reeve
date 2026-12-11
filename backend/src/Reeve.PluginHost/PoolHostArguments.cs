@@ -5,7 +5,6 @@ namespace Reeve.PluginHost;
 
 public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId, string InHandle, string OutHandle)
 {
-    internal const string DefaultPoolId = "default";
     internal const string PoolIdShape = @"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z";
 
     private const string PoolOption = "--pool";

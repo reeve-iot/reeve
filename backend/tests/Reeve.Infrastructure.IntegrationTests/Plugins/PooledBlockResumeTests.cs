@@ -30,8 +30,7 @@ using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.IntegrationTests.Plugins;
 
-[Collection("InfrastructureIntegration")]
-public sealed class PooledBlockResumeTests : IAsyncLifetime
+public abstract class PooledBlockResumeTests(PoolTransport transport) : IAsyncLifetime
 {
     private const string FixtureTypeId = "pool-fixture";
     private const string Echoed = "echoed-by-the-pool";
@@ -44,13 +43,13 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
     private readonly IServiceProvider serviceProvider = Substitute.For<IServiceProvider>();
     private readonly IWorkflowExecutionNotifier notifier = Substitute.For<IWorkflowExecutionNotifier>();
     private readonly SelectedPaths paths = new();
-    private PoolHostContainer container = null!;
+    private protected PoolHostContainer container = null!;
     private WorkflowBlockFacadeScope facadeScope = null!;
     private PooledPartsOwner owner = null!;
 
     public async ValueTask InitializeAsync()
     {
-        container = PoolHostContainer.Build(new PoolHostContainerOptions());
+        container = PoolHostContainer.Build(new PoolHostContainerOptions { Transport = transport });
         await container.StartAsync();
         await container.ReplicaAsync();
         owner = new PooledPartsOwner(
@@ -87,12 +86,19 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
     [Fact]
     public async Task A_parked_run_is_resumed_once_the_blocks_are_registered()
     {
-        var db = TestDbContextFactory.Create(nameof(A_parked_run_is_resumed_once_the_blocks_are_registered));
+        var outputs = await ResumeParkedRunAsync(EchoDefinitionJson(), EchoedOutputs, nameof(A_parked_run_is_resumed_once_the_blocks_are_registered));
+
+        outputs["echoed"].GetString().Should().Be(Echoed);
+    }
+
+    private protected async Task<Dictionary<string, JsonElement>> ResumeParkedRunAsync(string definitionJson, string declaredOutputs, string testName)
+    {
+        var db = TestDbContextFactory.Create($"{testName}_{transport}");
         WorkflowContextForTests.ServedBy(serviceProvider, db);
         var userId = Guid.NewGuid();
         await db.SeedUserAsync(userId);
         var workflow = SeededWorkflow.New(
-            Guid.NewGuid(), "PooledBlockResume", null, DefinitionJson(), null, DeclaredOutputs, true, userId, DateTimeOffset.UtcNow);
+            Guid.NewGuid(), "PooledBlockResume", null, definitionJson, null, declaredOutputs, true, userId, DateTimeOffset.UtcNow);
         await db.SeedWorkflowAsync(workflow);
         await db.SeedWaitableTriggerAsync(workflow.Id, userId, TriggerId);
         var beforeTheRestart = Registrar(new WorkflowBlockRegistry([new WaitForTriggerBlockFactory()], []), out var firstRegistry);
@@ -123,12 +129,36 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
         resumed.Should().Be(WorkflowResumeOutcome.Resumed);
         var log = await db.WorkflowStore().WorkflowExecutionLogs.AsNoTracking().SingleAsync(row => row.Id == suspension.ExecutionLogId);
         log.Status.Should().Be(WorkflowExecutionStatus.Succeeded);
-        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(log.OutputsJson!)!["echoed"].GetString().Should().Be(Echoed);
+        return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(log.OutputsJson!)!;
     }
 
-    private static string DeclaredOutputs => """[{"name":"echoed","type":"String"}]""";
+    private protected static string EchoedOutputs => """[{"name":"echoed","type":"String"}]""";
 
-    private static string DefinitionJson() => JsonSerializer.Serialize(new
+    private protected static string ProcessOutputs => """[{"name":"process","type":"Int"}]""";
+
+    private protected static string CountingDefinitionJson() => JsonSerializer.Serialize(new
+    {
+        nodes = new object[]
+        {
+            new { id = "start", blockTypeId = "WorkflowInput" },
+            new
+            {
+                id = "waiter",
+                blockTypeId = "WaitForTrigger",
+                configuration = new Dictionary<string, object?> { ["TriggerIds"] = TriggerId.ToString(), ["TimeoutSeconds"] = 600 },
+            },
+            new { id = "count", blockTypeId = "pool-fixture.counting" },
+            new { id = "wo", blockTypeId = "WorkflowOutput" },
+        },
+        edges = new object[]
+        {
+            new { id = "c1", sourceNodeId = "start", targetNodeId = "waiter" },
+            new { id = "c2", sourceNodeId = "waiter", targetNodeId = "count" },
+            new { id = "c3", sourceNodeId = "count", targetNodeId = "wo", mappings = new[] { new { sourceOutput = "Process", targetInput = "process" } } },
+        },
+    });
+
+    private static string EchoDefinitionJson() => JsonSerializer.Serialize(new
     {
         nodes = new object[]
         {
@@ -187,5 +217,20 @@ public sealed class PooledBlockResumeTests : IAsyncLifetime
             selections.TryGetValue(pluginTypeId, out var selection) ? selection : new PluginAssemblyPathSelection.Missing(false);
 
         public (string? Pin, bool ReadFailed) ReadPinnedInstalledVersion(string pluginTypeId) => (null, false);
+    }
+}
+
+[Collection("InfrastructureIntegration")]
+public sealed class PooledBlockResumeTestsOverPipes() : PooledBlockResumeTests(PoolTransport.Pipes);
+
+[Collection("InfrastructureIntegration")]
+public sealed class PooledBlockResumeTestsOverWebSocket() : PooledBlockResumeTests(PoolTransport.WebSocket)
+{
+    [Fact]
+    public async Task A_resumed_run_executes_its_block_in_the_connecting_process()
+    {
+        var outputs = await ResumeParkedRunAsync(CountingDefinitionJson(), ProcessOutputs, nameof(A_resumed_run_executes_its_block_in_the_connecting_process));
+
+        outputs["process"].GetInt64().Should().Be((long)container.ConnectedProcess!.ProcessId);
     }
 }

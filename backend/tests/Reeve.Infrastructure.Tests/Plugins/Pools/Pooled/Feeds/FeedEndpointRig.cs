@@ -47,7 +47,7 @@ internal sealed class FeedEndpointRig : IAsyncDisposable
         var endpoints = new FeedHostEndpoints(
             new HostEndpoints(Bindings, NullLogger<HostEndpoints>.Instance),
             Handles,
-            new PoolCalls(() => replicas),
+            new PoolCalls(() => replicas, TestPoolLaunches.Child()),
             Clock,
             loggerFactory.CreateLogger<FeedHostEndpoints>());
         endpoints.Register(Pair.A, ReplicaId);

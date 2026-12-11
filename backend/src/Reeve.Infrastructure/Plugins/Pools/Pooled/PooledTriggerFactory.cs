@@ -6,7 +6,7 @@ using ReeveWorkflow.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed record PooledTriggerServices(IPooledScopes Scopes, PooledBindings Bindings, IPoolReplicas Replicas, IPoolAssignments Assignments, PooledTriggerArms Arms, ILoggerFactory Loggers);
+internal sealed record PooledTriggerServices(IPooledScopes Scopes, PooledBindings Bindings, IPoolReplicas Replicas, IPoolAssignments Assignments, PooledTriggerArms Arms, ILoggerFactory Loggers, PoolFailures Failures);
 
 internal sealed class PooledTriggerFactory : ITriggerPluginFactory
 {

@@ -404,7 +404,7 @@ public sealed class PooledPluginTypesFactoryAtTests : IDisposable
         new(PooledFactories.EmptyRegistry(TimeProvider.System), catalogue,
             PooledFactories.FactoriesOver(replicas, Calls(), new PooledBindings(), TimeProvider.System));
 
-    private PoolCalls Calls() => new(() => replicas);
+    private PoolCalls Calls() => new(() => replicas, TestPoolLaunches.Child());
 
     private PooledPluginTypes Types(PluginRegistry registry) =>
         PooledFactories.TypesOver(replicas, Calls(), new PooledBindings(), TimeProvider.System, registry, new PluginsOptions { PluginsDirectory = root });
