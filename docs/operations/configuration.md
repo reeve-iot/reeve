@@ -696,6 +696,13 @@ is set up as described in [the chart's default pool](helm-values.md#the-default-
 container of its own, described in [plugin pools](plugin-pools.md); of these settings only `Plugins:Pools:EgressProxy`
 concerns it.
 
+With `Launch` at `None` the default pool is a pool that connects: the chart's default runs it as a container of the
+backend pod, and `docker-compose.default-pool.yml` runs it as a service of its own ([plugin
+pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own)). What it then shares with the backend is in
+[plugin trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The
+rest of this section, the environment and the memory limit of the pool process, describes the child the backend
+launches.
+
 The pool process receives only these environment variables of the backend: `PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
 `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME` and `SystemRoot`, plus every variable
 whose name starts with `DOTNET_`. A setting supplied to the backend under a `DOTNET_`-prefixed name therefore reaches
@@ -1198,7 +1205,7 @@ default may be left out.
 | `ANALYTICS__RAWRETENTIONDAYS`, `ANALYTICS__HOURLYRETENTIONDAYS`, `ANALYTICS__ROUTINGTHRESHOLDDAYS` | `90`, `1825`, `7` | `Analytics__*` | See [history and retention](#history-and-retention) |
 | `CAMERAMOTION__PTZQUIETSECONDS` | `10` | `CameraMotion__PtzQuietSeconds` | |
 | `REEVE_POOL_ID` | none; required by `docker-compose.plugin-pool.yml` | the pool container's `REEVE_POOL_ID` | The id of the extra plugin pool the overlay runs, as created in the panel. The token is never set here: it is the file `secrets/plugin-pool-token` ([plugin pools](plugin-pools.md#run-it-beside-the-backends-compose-stack)) |
-| `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of the backend's egress proxy for the pool, on the pools' network only. The pool host's own variables (`REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`, `REEVE_POOL_FILES_DIR`) are in [plugin pools](plugin-pools.md#settings-of-the-pool) |
+| `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of the backend's egress proxy for the pools of both pool overlays, on the pools' network only. The pool host's own variables (`REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`, `REEVE_POOL_FILES_DIR`) are in [plugin pools](plugin-pools.md#settings-of-the-pool) |
 | `DATABASE__POOL__MAXSIZE` | `20` | `Database__Pool__MaxSize` | Raise with Postgres `max_connections` |
 | `DOCKER_GID` | none; required by `docker-compose.docker-workloads.yml` | the backend's supplementary group | The group owning `/var/run/docker.sock` on the host (`stat -c '%g' /var/run/docker.sock`). Read only by the Docker workloads overlay |
 | `COMPOSE_FILE` | unset | Compose itself | `docker-compose.yml:docker-compose.docker-workloads.yml` keeps the Docker workloads overlay in every later `docker compose` command run in `deploy/` |
@@ -1228,6 +1235,7 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.matter-bridge-secrets.yml` | Reads the bridge token from `secrets/matter-bridge-workload-token` instead of `.env`, for both `MatterBridge__WorkloadToken_FILE` and the bridge's `REEVE_WORKLOAD_TOKEN_FILE` |
 | `docker-compose.matter-dac-key-secrets.yml` | Supplies the bridge's production attestation key as `MATTER_DAC_KEY_FILE` |
 | `docker-compose.media-plane-secrets.yml` | Reads the plane password and ingest secret from files (`Cameras__MediaPlane__Password_FILE`, `IngestSecret_FILE`). MediaMTX itself takes no `_FILE` form, so the plane's own copy stays an environment value |
+| `docker-compose.default-pool.yml` | Opt-in. Runs the default pool as the service `default-pool` of the backend's image instead of a child process of the backend: the backend gets `Plugins__Pools__Default__Launch` `None` and the token from `secrets/default-pool-token`, and the service is on the internal network `plugin-pools` that the backend joins, with the backend's egress proxy listening on it (`REEVE_POOL_EGRESS_PORT`, default 1080). Combines with `docker-compose.plugin-pool.yml`. Not for the multi-replica overlay. See [plugin pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) |
 | `docker-compose.plugin-pool.yml` | Opt-in. One extra plugin pool beside the backend, on a network of its own (`plugin-pools`, internal) that the backend joins, with the backend's egress proxy listening on it (`REEVE_POOL_EGRESS_PORT`, default 1080). Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Not for the multi-replica overlay |
 | `docker-compose.multi.yml` | Three backend replicas behind a balancer; see [running multiple replicas](running-multiple-replicas.md) |
 | `docker-compose.multi.profile-secrets.yml` | The bridge token and media-plane secret files for `backend2` and `backend3` of the multi-replica overlay |
@@ -1248,7 +1256,7 @@ test values; the product defaults are 250 ms and 60 s.
 
 ### Secret files
 
-`scripts/bootstrap-secrets.sh` creates the first six files below in a directory only its owner can enter and never
+`scripts/bootstrap-secrets.sh` creates the first seven files below in a directory only its owner can enter and never
 replaces an existing file. You create the Matter bridge and media-plane files yourself.
 
 | File | Used as |
@@ -1259,6 +1267,7 @@ replaces an existing file. You create the Matter bridge and media-plane files yo
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
 | `secrets/redis-password` | Redis's `requirepass` (fed to the server on stdin, never on its command line) and `Redis__Password_FILE` |
 | `secrets/cluster-ask-key` | `Cluster__Redis__AskAuthenticationKey_FILE`, the key that authenticates requests between replicas |
+| `secrets/default-pool-token` | With the default pool overlay: `Plugins__Pools__Default__Token_FILE` of the backend and `REEVE_POOL_TOKEN_FILE` of the `default-pool` service. The script writes `rpt_` and 43 characters, the form of a pool token |
 | `secrets/matter-bridge-workload-token` | With the bridge secrets overlays |
 | `secrets/cameras-media-plane-password`, `secrets/cameras-media-plane-ingest-secret` | With the media-plane secrets overlays |
 
@@ -1395,7 +1404,7 @@ list item.
 
 | Key | Default | Effect |
 |---|---|---|
-| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits, shared with the pool process. |
+| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits, shared with the pool process while the default pool is a child; the sidecar has `defaultPool.resources` of its own. |
 | `resources.backend.requests.{cpu,memory}` | `250m`, `512Mi` | Backend requests. |
 | `resources.frontend.limits.{cpu,memory}` | `500m`, `256Mi` | Frontend limits. |
 | `resources.frontend.requests.{cpu,memory}` | `100m`, `128Mi` | Frontend requests. |

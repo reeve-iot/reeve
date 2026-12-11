@@ -252,16 +252,15 @@ The check never changes readiness and needs no extra database role.
 library and rendered as the `/api` Ingress `proxy-read-timeout`. The render fails above 120, the fixed read timeout of
 the frontend nginx and the Compose balancer, and when `ingress.annotations` sets a `proxy-read-timeout` below it.
 
-`cluster.fullStopUpgrade` (default `false`) controls how a release rolls. Off, the backend Deployment uses
-`strategy: RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` (a clustered backend only, a single replica
-always renders `Recreate`), and the backend StatefulSet (`persistence.plugins.mode: perReplica`) uses
-`updateStrategy: RollingUpdate`. A release inside the running build's window then rolls replica by replica with no
-full stop, see
-[Upgrading](upgrading.md#upgrading-a-release-rolls-replica-by-replica). The controller
-replaces the next StatefulSet pod only after the new one is ready, and readiness is the cluster library's serving
-state. `cluster.rollingUpdate.partition` (default `0`) becomes the StatefulSet's `rollingUpdate.partition`, so only
-pods with an ordinal at or above it take the new template. It is ignored under the full stop.
-`podDisruptionBudget` renders by default above one replica.
+`cluster.fullStopUpgrade` (default `false`) controls how a release rolls. Off, the backend Deployment uses `strategy:
+RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1` (a clustered backend only, a single replica always renders
+`Recreate`), and the backend StatefulSet (`persistence.plugins.mode: perReplica`) uses `updateStrategy: RollingUpdate`.
+A release inside the running build's window then rolls replica by replica with no full stop, see
+[Upgrading](upgrading.md#upgrading-a-release-rolls-replica-by-replica). The controller replaces the next StatefulSet pod
+only after the new one is ready, and readiness is the cluster library's serving state; the default pool's sidecar has no
+probe, so a pool that is away does not hold the roll. `cluster.rollingUpdate.partition` (default `0`) becomes the
+StatefulSet's `rollingUpdate.partition`, so only pods with an ordinal at or above it take the new template. It is
+ignored under the full stop. `podDisruptionBudget` renders by default above one replica.
 
 Set `cluster.fullStopUpgrade: true` for a release that needs the full stop, or a jump from a build below the new
 build's window. The Deployment then renders `Recreate` and the StatefulSet `OnDelete`. Under `OnDelete`, a new chart or

@@ -460,17 +460,17 @@ where they are not (the list ends with it):
    unless the instance has a standing fault that does not carry that pool ([a pool that is not connected raises one
    alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the verdict is Faulted with the
    text "The pool '<id>' that runs this plugin is not running.", the cause `Pool` and no replica id. For a pool that
-   connects from outside ([plugin pools](../operations/plugin-pools.md)) the text
-   reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>."
-   or " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
+   connects, the default pool of the chart's sidecar included ([plugin pools](../operations/plugin-pools.md)) the text
+   reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>." or
+   " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
    reports: the workload reasons and the plugin's own text are left out of the message. The session-lost fact still
-   passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A
-   clustered host whose roster is read never reads this input: it shows the plugin's own report. The default pool,
-   when it has not been published since the process started, counts as absent only after 20 seconds have passed since
-   the start; until then the report of the first three inputs stands. A pool that connects from outside and has not
+   passes through. A Healthy, Degraded or NotConfigured report keeps the verdict of the first three inputs. A clustered
+   host whose roster is read never reads this input: it shows the plugin's own report. The default pool the backend
+   launches, when it has not been published since the process started, counts as absent only after 20 seconds have
+   passed since the start; until then the report of the first three inputs stands. A pool that connects and has not
    connected since the backend started counts as absent only after the first-dial window after the backend's start
-   ([what "not connected" means](../operations/plugin-pools.md#what-not-connected-means)); a pool that was published
-   and lost counts as absent at once.
+   ([what "not connected" means](../operations/plugin-pools.md#what-not-connected-means)); a pool that was published and
+   lost counts as absent at once.
 
 Without the fourth input the status is the worst of the three, and the message puts the host's reasons before the
 plugin's own text (`… Plugin: <report>`). A disabled instance reads Unknown, "The instance is disabled.", on every

@@ -77,10 +77,10 @@ id, not a health response.
 Only `ready`-tagged checks affect `/health/ready`. Redis start-up is checked separately: the host does not start until
 Redis answers PING within `Redis:StartupWaitSeconds` and reports version 8.4 or later.
 
-No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation.
-A pool that connects can keep a file that says its handshake was accepted
-([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it. A
-replica whose launched pool does not start stays ready; its signals are the `Faulted` instances (on a host with
+No check reads a pool, so that one crashing plugin, or a pool that is away, does not take the replica out of rotation. A
+pool that connects can keep a file that says its handshake was accepted
+([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it. A replica whose
+launched pool does not start stays ready; its signals are the `Faulted` instances (on a host with
 `Coordination:Clustered` unset, or a clustered host whose roster read fails, the system status line of each pooled
 instance that found the pool away when it started, with the cause `Pool`, linking to the Pools tab; an instance whose
 own call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which
@@ -92,7 +92,10 @@ connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is 
 instances, the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means)
 has passed) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus
 rules do not see a pool that never connected, since it has no lost session and no error count; the alert
-`plugin.pool_not_connected` and the health cause `Pool` do.
+`plugin.pool_not_connected` and the health cause `Pool` do. The chart's default pool, a sidecar of the backend pod, and
+the `default-pool` service of the Compose overlay are pools that connect: these are their signals, and the backend
+writes no `Pool default replica … ended` and no `Pool default: <line>` for them. A pool that is away does not change the
+pod's readiness.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older
@@ -276,11 +279,12 @@ reaches the exporters up to five seconds after the plugin records it.
 - **The warning `The pool dropped <n> plugin measurements before they reached the backend.`** means the pool left out or
   lost n measurements since its last report: a measurement over a limit (a whole-number value beyond 2^53 included), a
   value that is not finite, a negative delta on a counter, or a report the backend did not receive or refused.
-- **The pool's own warnings.** A pool process the backend launches writes them to its output, and the backend logs
-  each line of that output at Information as `Pool default: <line>`, with the pool's level and category in the line. The
-  output of a pool that connects is not in the backend's log: it is in the log of the pool's own container. An
-  installation that keeps Warning and above sees none of them, only the backend's warning above; to read the cause, keep
-  Information for the pool supervisor (see [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:
+- **The pool's own warnings.** A pool process the backend launches writes them to its output, and the backend logs each
+  line of that output at Information as `Pool default: <line>`, with the pool's level and category in the line. The
+  output of a pool that connects is not in the backend's log: it is in the log of the pool's own container, which for
+  the default pool the chart or the Compose overlay runs is the `default-pool` container or service. An installation
+  that keeps Warning and above sees none of them, only the backend's warning above; to read the cause, keep Information
+  for the pool supervisor (see [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:
   - `The instrument <name> of the meter <meter> is not collected: <reason>.` names an instrument the pool refuses,
     among other reasons because the pool has used every identifier it can number meters and instruments with.
   - `An instrument of a plugin meter could not be handled and is not collected.` an instrument that failed while the

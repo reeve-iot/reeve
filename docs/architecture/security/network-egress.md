@@ -171,7 +171,9 @@ asked.
 
 Each replica runs one proxy, started with the host, with up to two listeners. The loopback listener is always there. It
 listens on `127.0.0.1` on a port the system chooses and serves a pool the backend launches, whose process shares the
-backend's loopback; with `Plugins:Pools:Default:Launch` at `None` it starts and serves no pool. The network listener
+backend's loopback; with `Plugins:Pools:Default:Launch` at `None` it starts and serves no pool, because the default pool
+then connects through the network listener (the chart sets the section for its sidecar, to the loopback address unless
+it runs extra pools too, and the Compose overlay sets it to the backend on the pools' network). The network listener
 exists only when the section `Plugins:Pools:EgressProxy` is set and the host is not in safe mode. It listens on the
 configured address and port and serves the [pools that connect](../plugins.md#a-pool-that-connects-from-outside). Both
 speak SOCKS5 `CONNECT` only and have the same limits, but each has its own pending-handshake places and its own

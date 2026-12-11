@@ -15,6 +15,35 @@ Upgrading:
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the
   backend through the frontend's nginx, one hop more. With `pools` set the chart also adds the proxy's port
   to the backend Service, as [the chart settings](docs/operations/helm-values.md#extra-plugin-pools) describe.
+- **The chart runs the default pool as a container of the backend pod.** `defaultPool.mode` is empty by default, which
+  means `sidecar`, or `child` when the backend is clustered; `child` keeps the process the backend launches.
+  [The default pool](docs/operations/helm-values.md#the-default-pool) has the rules; what changes for an install that
+  moves to the sidecar:
+  - The upgrade restarts the backend pod. The first upgrade creates the Secret `<fullname>-default-pool-token`, which
+    holds the generated token, and the pod gains a container that requests 100m CPU and 256Mi of memory, has no memory
+    limit (`defaultPool.resources`) and has a `/tmp` of its own capped at 1Gi.
+  - With `argocd.enabled` the render is refused until `defaultPool.tokenSource` is set, or `defaultPool.mode` is
+    `child`. A token from `existingSecret` or `externalSecret` is read once at start by the backend and the sidecar:
+    after a rotation, restart the backend pod. `helm template`, `helm install --dry-run` and `helm diff` without access
+    to the cluster show a new generated token on every run, because the chart reads the kept one from the cluster.
+  - The render is refused while `backend.extraEnv` holds a `Plugins__Pools__Default__*` or
+    `Plugins__Pools__EgressProxy__*` name, which the chart sets itself in this mode: move the settings to
+    `defaultPool` and `backend.poolEgressProxy`, or set `defaultPool.mode=child`.
+  - The sidecar gets none of the backend's environment. What the child received from it (`DOTNET_*`, `TZ`, `LANG`,
+    `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`) no longer reaches the default pool: set what plugins
+    need in `defaultPool.extraEnv`.
+  - With `pools`, the proxy for the pools is advertised as the pod's own address instead of the backend Service's name.
+  - The default pool is a pool that connects, and it is reported as every pool that connects is
+    ([plugin pools](docs/operations/plugin-pools.md#what-not-connected-means)): a start of a plugin type of the default
+    pool no longer waits 20 seconds for the pool but fails at once while the pool is away, a workflow block fails at
+    once with the retryable `plugin-pool-lost`, the triggers of its types stay unarmed until it is back, the Pools tab
+    says "Connected" and "Not connected", and after a backend start the alert and the health cause wait 50 seconds
+    for it. The backend no longer logs `Pool default replica … ended` or `Pool default: <line>`: the pool's output is
+    in the log of the `default-pool` container, and `PluginPoolRestarting` counts lost sessions.
+- A Compose stack is unchanged: the default pool stays a child process of the backend. The new overlay
+  `deploy/docker-compose.default-pool.yml` moves it to a service of its own, with the token in
+  `secrets/default-pool-token`, which `scripts/bootstrap-secrets.sh` now creates; run the script again on an existing
+  stack that uses the overlay.
 - `Workflow:ExecutionHistory:*` enforces the ranges [the configuration reference](docs/operations/configuration.md) lists
   for it: a value outside them (for example `RetentionDays: 0`) refuses the start where it was accepted unchecked. Fix
   such a value before upgrading.
@@ -88,6 +117,23 @@ Upgrading:
   and ending with a letter or digit. Creating a pool and moving a type need the capability `PluginInstall`; rotating a
   token and deleting a pool do not, so a deployment that switched it off can still revoke a leaked token.
   [Plugin pools](docs/operations/plugin-pools.md) describes it.
+- **The default pool as a sidecar.** On Kubernetes the chart runs the default pool as a native sidecar container of the
+  backend pod, connected as every pool that connects, so that a plugin of the default pool no longer shares the
+  backend's container, files, `/proc`, memory limit, environment or ServiceAccount token. Only the backend container
+  holds the token: the pod mounts none itself. The container's own loop starts the pool process again after each exit,
+  so a pool that is away does not take the pod out of its Service. A clustered backend keeps the child process. The
+  settings are `defaultPool.mode`, `defaultPool.tokenSource`, `defaultPool.extraEnv` and `defaultPool.resources`; what a
+  plugin shares with the backend in each mode is in [plugin
+  trust](docs/architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
+- **The default pool as a Compose service.** `deploy/docker-compose.default-pool.yml` runs the default pool as the
+  service `default-pool` on the internal network `plugin-pools`, with the backend's egress proxy section of the extra
+  pool's overlay, so that both overlays combine. [Plugin
+  pools](docs/operations/plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) describes it.
+- **`REEVE_POOL_READY_FILE`.** A pool that connects keeps this file, when the variable is set, while the backend holds
+  its session: the pool deletes it at start, writes it when the handshake was accepted and removes it when the session
+  ends. The chart sets it for the pods of its `pools` and gives them a readiness probe on it, so such a pod is ready
+  while its pool has a session. The backend never reads the file;
+  [the variable](docs/operations/plugin-pools.md#settings-of-the-pool) says what it does not prove.
 - **Running a pool.** `deploy/docker-compose.plugin-pool.yml` adds one pool to the Compose stack, on a network of its
   own (`plugin-pools`, internal) that the backend joins, with `REEVE_POOL_ID` in `.env` and the token in
   `secrets/plugin-pool-token`; the chart's `pools` list runs one Deployment per pool; the frontend's nginx proxies
@@ -173,10 +219,10 @@ Upgrading:
   instance whose pool is not running now reads `Faulted` with the text "The pool '…' that runs this plugin is not
   running.", instead of a fault with the pool process's message. The system status carries the cause `Pool` and links
   the instance to the Pools tab, for every pool; the plugin page shows the status and the text only. A pool that has not
-  been published since the process started is reported only after 20 seconds, for the default pool; until then the
-  instance keeps its own report. For a pool that connects from outside the text reads "The pool '…' that runs this
-  plugin is not connected.", followed by "Its last session ended at …." or "It has not connected since the backend
-  started.".
+  been published since the process started is reported only after 20 seconds, for the default pool the backend
+  launches; until then the instance keeps its own report. For a pool that connects from outside the text reads "The
+  pool '…' that runs this plugin is not connected.", followed by "Its last session ended at …." or "It has not
+  connected since the backend started.".
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default". The texts of
   a type's verification say what ended it: "The plugin type '…' cannot be verified while the pool '…' is not running
@@ -206,7 +252,8 @@ Upgrading:
   after the boot has finished starts its instances.
 - A start for a pool that connects from outside does not wait for the pool: with no live replica it fails at once with
   `pool_not_running` and the text "The plugin type '…' cannot start while the pool '…' is not connected
-  (pool_not_running).". The start of the default pool still waits up to 20 seconds and keeps its text.
+  (pool_not_running).". The start of the default pool the backend launches still waits up to 20 seconds and keeps its
+  text.
 - A pool that is not running or not connected, whether the backend launches it or it connects from outside, raises one
   alert, `plugin.pool_not_connected`, while at least one plugin instance waits for it; a pool no instance waits for
   raises nothing. The alert is titled "Plugin pool not available" and names the pool, the replicas that report it
@@ -228,11 +275,11 @@ Upgrading:
   `plugin.pool_not_connected`) until 50 seconds have passed since the backend started.
 - A start that meets no pool logs one Information line per stretch, "Plugin instance … waits for the pool …, which is
   not running." (or "… not connected." for a pool that connects from outside), whatever pass met the absent pool, and no
-  Warning for it; the start of the default pool still waits up to 20 seconds. A plugin grant convergence does not end
-  the stretch. `reeve_plugin_errors_total` is recorded only for a start logged at Error, so a start that met no pool is
-  never recorded and a start that was running when its pool ended is, as before; a dashboard that counted every
-  retry of the default pool shows fewer. A publication whose replica is lost when the boot finishes starts nothing and
-  logs nothing.
+  Warning for it; the start of the default pool the backend launches still waits up to 20 seconds. A plugin grant
+  convergence does not end the stretch. `reeve_plugin_errors_total` is recorded only for a start logged at Error, so a
+  start that met no pool is never recorded and a start that was running when its pool ended is, as before; a dashboard
+  that counted every retry of the default pool shows fewer. A publication whose replica is lost when the boot finishes
+  starts nothing and logs nothing.
 - The lines of the egress proxy that name a listener now name its end point: "The egress proxy on <end point> is
   refusing connections: …" (both lines), "The egress proxy on <end point> stopped accepting connections", "The SOCKS5
   server on <end point> failed to accept a connection and tries again." and "A SOCKS5 client presented credentials that

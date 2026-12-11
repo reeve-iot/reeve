@@ -180,8 +180,10 @@ secrets:
 - The stack reads `deploy/secrets/postgres-password`, `jwt-signing-key`, `bootstrap-admin-password`,
   `oidc-state-signing-key`, `redis-password` and `cluster-ask-key`. The last one authenticates the requests replicas
   send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
-  multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is shared by PostgreSQL and the
-  backend; the backend receives a non-secret connection string plus `Database__Password_FILE`.
+  multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is
+  shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus
+  `Database__Password_FILE`. The script also creates `default-pool-token`, which only the [default pool
+  overlay](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) reads.
 - `bootstrap-secrets.sh` keeps `deploy/secrets/` at mode 0700 and the files at 0644, so the non-root
   backend user can read the bind-mounted secrets while other host users cannot enter the directory. It
   corrects the modes of an existing directory without changing contents. `deploy/secrets/` is ignored by
@@ -222,6 +224,16 @@ in [Secrets](secrets.md).
 | `media-plane` | MediaMTX and the go2rtc remux | `docker-compose.media-plane-secrets.yml`, `CAMERAS_MEDIA_PLANE_PASSWORD`, and the backend flag; see [the camera media plane](media-plane.md) |
 
 `--profile '*'` enables both.
+
+### The default pool as a service
+
+`docker-compose.default-pool.yml` is an overlay, not a profile: it runs the default pool as the service `default-pool`,
+on a network of its own that the backend joins, in place of the child process the backend starts in its own container.
+It needs the file `secrets/default-pool-token`, which `bootstrap-secrets.sh` creates. Run it with the base file and the
+overlay (`docker compose -f docker-compose.yml -f docker-compose.default-pool.yml up -d`); it is not combined with the
+multi-replica overlay, and it combines with the extra pool's overlay below. [Plugin
+pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) says what it sets and what the service shares with
+the backend.
 
 ### An extra plugin pool
 
