@@ -404,7 +404,7 @@ public sealed class PooledBlockEndToEndTestsOverWebSocket() : PooledBlockEndToEn
     }
 
     [Fact]
-    public async Task A_retrying_node_whose_pool_is_lost_runs_out_of_retries_while_no_pool_is_connected()
+    public async Task A_retrying_node_whose_pool_is_lost_fails_without_waiting_for_a_pool_to_connect()
     {
         await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
         var probe = rig.NewProbe();
