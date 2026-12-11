@@ -536,7 +536,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child());
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures());
 
         var act = () => AssignAsync(poolId, service);
 
@@ -738,7 +738,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child());
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures());
 
         var act = () => AssignAsync(poolId, service);
 
@@ -1163,7 +1163,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child());
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures());
 
         await ((Func<Task>)(() => service.CreateAsync(actor, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -1349,7 +1349,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         }.ToFrozenDictionary()));
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, PoolLaunches? launches = null) =>
-        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, launches ?? TestPoolLaunches.Child());
+        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, launches ?? TestPoolLaunches.Child(), new PoolFailures(launches ?? TestPoolLaunches.Child()));
 
     private (PluginPoolService Service, IPoolCaller Caller) ServiceOverARefusingEdgePool()
     {

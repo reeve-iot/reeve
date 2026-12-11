@@ -33,7 +33,8 @@ public sealed class PluginPoolService(
     IOwnershipCoordinationMode coordinationMode,
     IPoolPlacements placements,
     IFeatureConfig<PoolsConfig> poolsConfig,
-    PoolLaunches launches) : IPluginPoolService
+    PoolLaunches launches,
+    PoolFailures failures) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -318,7 +319,7 @@ public sealed class PluginPoolService(
 
         if (replicas.TryGetLocal(poolId) is not { } replica)
         {
-            throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId, new PoolFailures(launches).Absent(poolId));
+            throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId, failures.Absent(poolId), launches.Connects(poolId));
         }
 
         await VerifyAsync(factory, replica, typeId, poolId, cancellationToken);

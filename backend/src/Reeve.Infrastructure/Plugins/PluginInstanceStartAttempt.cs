@@ -588,7 +588,7 @@ internal sealed class PluginInstanceStartAttempt(
     private void LogStartFailure(LogLevel startFailureLevel, Exception ex, string failure, string? awayPoolId)
     {
         if (startFailureLevel == LogLevel.Information)
-            PluginInstanceManager.LogStartWaitsForPool(Logger, instanceId, pluginTypeId, awayPoolId!, (ex as Pools.Pooled.PooledPluginCallException)?.Absence ?? "away");
+            PluginInstanceManager.LogStartWaitsForPool(Logger, instanceId, pluginTypeId, awayPoolId!, (ex as Pools.Pooled.PooledPluginCallException)?.Absence!);
         else if (Logger.IsEnabled(startFailureLevel))
         {
             if (compatibilityWarning is null)
