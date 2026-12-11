@@ -520,6 +520,19 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
+    public async Task A_start_in_the_default_pool_that_is_away_carries_the_pool_and_the_words_not_running()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        await rig.Scopes.LoseReplicaAsync();
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(rig.NewPlugin(Guid.NewGuid()), rig));
+
+        failure.Code.Should().Be(PoolCallCodes.SessionEnded);
+        failure.UnsettledPoolId.Should().Be(PoolIds.Default);
+        failure.Absence.Should().Be(PoolFailures.NotRunningWords);
+    }
+
+    [Fact]
     public async Task A_start_of_a_type_in_the_default_pool_whose_verification_met_no_pool_fails_with_it_and_is_not_armed_again()
     {
         await using var rig = await PooledTriggerRig.StartAsync();

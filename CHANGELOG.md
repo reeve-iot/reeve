@@ -186,9 +186,10 @@ Upgrading:
 - A pool keeps one context of a type per build: the pool host finds it by the entry assembly's hash and, in a pool that
   connects from outside, the digest of the build's files, in the default pool the path, so a context never serves
   another build and an update that leaves the entry's bytes unchanged loads the new files.
-- An update whose start or reload met no pool, whichever way the pool is launched, sets no *Requires restart* and no
-  badge, and neither does one whose failure was only a pool that connects from outside (its session ended during the
-  call, or the verification overran): a restart of the backend does not bring such a pool back.
+- An update whose start or reload met no pool, or whose pool's session ended during the call or whose verification
+  overran, sets no *Requires restart* and no badge, whichever way the pool is launched: a restart of the backend does
+  not bring such a pool back. A trigger whose pool is away logs one Information line per stretch and Debug after it,
+  whichever way the pool is launched.
 - A rotation or a deletion of a pool sends the pool a shutdown request that carries the reason ("its token was
   rotated", "the pool was deleted"), and the pool ends with exit code 0 and one Information line that names it. The
   backend logs the restart of the pool's instances after such a close at Information, "Pool … was closed (…);

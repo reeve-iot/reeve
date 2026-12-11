@@ -173,7 +173,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         failed.Version.Should().BeNull("an overrun is not the version's own failure");
         failed.RepeatsOnBoot.Should().BeFalse();
         failed.Reason.Should().Contain(FixtureTypeId).And.NotContain("not running");
-        failed.UnsettledPoolId.Should().BeNull("a restart of the backend does bring the default pool back");
+        failed.UnsettledPoolId.Should().Be(PoolIds.Default);
         failed.AwayPoolId.Should().BeNull();
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(FixtureTypeId).And.NotContain("not running");
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal([_instanceId], "the first retry of a failed start is due at once");
@@ -227,7 +227,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_start_whose_session_ended_in_the_default_pool_carries_no_pool()
+    public async Task A_start_whose_session_ended_in_the_default_pool_carries_the_pool()
     {
         InstallPoolFixture();
         SetConfig();
@@ -236,7 +236,29 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
-        result.Should().BeOfType<CallResult.Failed>().Which.UnsettledPoolId.Should().BeNull();
+        var failed = result.Should().BeOfType<CallResult.Failed>().Subject;
+        failed.UnsettledPoolId.Should().Be(PoolIds.Default);
+        failed.AwayPoolId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_hot_activation_whose_start_ended_with_the_default_pool_asks_for_no_restart_and_names_the_pool_in_the_install_log()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        var failure = TestPoolLaunches.ChildFailures().Map(new PoolCallException(PoolCallCodes.SessionEnded, "ended"), PoolIds.Default);
+        manager = NewManager(pooledTypes: TypesWhoseStartFails(failure));
+        var install = new RecordingLogger<PluginInstanceManager>();
+        var registration = new ActivationCall(
+            CallKind.Registration, new FaultSubject.Registration(FixtureTypeId), new CallResult.Ok("1.0.0"));
+
+        var outcome = await PluginHotActivation.HotLoadNativeInstanceAsync(
+            manager, _instanceId, isEnabled: true, "1.0.0", registration, install, CancellationToken.None).WaitAsync(HangGuard);
+
+        outcome.Remedy.Should().Be(ActivationRemedy.None);
+        manager.GetRequiresRestart(_instanceId).Should().BeNull();
+        var line = install.Entries.Should().ContainSingle(entry => entry.Message.StartsWith("Plugin install:", StringComparison.Ordinal)).Subject.Message;
+        line.Should().Contain("did not start in the pool 'default' (").And.NotContain("own code");
     }
 
     [Fact]

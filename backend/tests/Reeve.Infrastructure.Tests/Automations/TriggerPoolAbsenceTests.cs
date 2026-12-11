@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins;
 using Xunit;
@@ -16,10 +17,10 @@ public sealed class TriggerPoolAbsenceTests
         await h.Runner.RunCycleAsync(CancellationToken.None).WaitAsync(WaitBound);
     }
 
-    private static void FailAway(TriggerStartHarness h, bool first)
+    private static void FailAway(TriggerStartHarness h, bool first, string poolId = "ghost")
     {
         var plugin = first ? h.Plugin(0) : h.AddPlugin();
-        plugin.Fail(TestPoolLaunches.ChildFailures().PoolNotRunning("ghost"));
+        plugin.Fail(TestPoolLaunches.ChildFailures().PoolNotRunning(poolId));
     }
 
     [Fact]
@@ -40,6 +41,26 @@ public sealed class TriggerPoolAbsenceTests
         logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
         logger.Logged.Where(entry => entry.Level >= LogLevel.Information).Should().OnlyContain(entry => entry.Exception == null);
         h.Runner.ArmFailures[h.TriggerIds[0]].Reason.Should().Be(TriggerArmFailureReason.Faulted);
+    }
+
+    [Fact]
+    public async Task A_trigger_whose_launched_pool_is_away_logs_one_Information_line_with_the_words_not_running_then_Debug_and_no_Error()
+    {
+        var logger = new RecordingLogger<TriggerSyncRunner>();
+        await using var h = await TriggerStartHarness.CreateAsync(1, logger);
+
+        FailAway(h, first: true, PoolIds.Default);
+        await CycleAsync(h);
+        FailAway(h, first: false, PoolIds.Default);
+        await CycleAsync(h);
+        FailAway(h, first: false, PoolIds.Default);
+        await CycleAsync(h);
+
+        h.FactoryCreateCalls.Should().Be(3);
+        var information = logger.Entries.Where(entry => entry.Level == LogLevel.Information && entry.Message.Contains(PoolIds.Default, StringComparison.Ordinal)).ToList();
+        information.Should().ContainSingle().Which.Message.Should().Contain(PoolFailures.NotRunningWords).And.NotContain(PoolFailures.NotConnectedWords);
+        logger.Entries.Count(entry => entry.Level == LogLevel.Debug && entry.Message.Contains(PoolIds.Default, StringComparison.Ordinal)).Should().Be(2);
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
     }
 
     [Fact]

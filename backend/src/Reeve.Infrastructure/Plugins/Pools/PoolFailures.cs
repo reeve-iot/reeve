@@ -58,9 +58,9 @@ public sealed class PoolFailures(PoolLaunches launches)
             UnsettledOf(poolId));
 
     public PooledPluginCallException PoolNotRunning(string poolId) =>
-        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId)) { UnsettledPoolId = UnsettledOf(poolId) };
+        new(PoolCallCodes.SessionEnded, PoolNotRunningText(poolId)) { UnsettledPoolId = UnsettledOf(poolId), Absence = Absent(poolId) };
 
-    private string? UnsettledOf(string poolId) => launches.Connects(poolId) ? poolId : null;
+    private static string UnsettledOf(string poolId) => poolId;
 
     private string PoolNoun(string poolId) => launches.Connects(poolId) ? "pool" : "pool process";
 
