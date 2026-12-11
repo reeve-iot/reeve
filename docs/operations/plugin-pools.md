@@ -317,8 +317,10 @@ backend started, and from the moment its session ends.
   since the backend started." The system status lists it with a link to the Pools tab. The first-dial window below
   applies to the health cause as it does to the alert.
 - **The alert.** `plugin.pool_not_connected` is raised for a pool that connects from outside while at least one of its
-  instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the time its
-  last session ended ("it has not connected since the backend started" otherwise) and the number of waiting instances.
+  instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the replicas
+  that report it away, the time it was last available (on several replicas the latest time any of them had it; "it has not
+  been available since the backend started" when none ever had it) and the number of waiting instances (on several
+  replicas the largest count).
   Those instances raise no `plugin.load_fault` of their own, and an instance with another fault keeps its own alert. A
   pool nothing waits for raises nothing, so a pool just created or an idle one that fell away is silent. The check runs
   every 30 seconds and clears at the first pass after the pool connects. After a start of the backend, neither the alert

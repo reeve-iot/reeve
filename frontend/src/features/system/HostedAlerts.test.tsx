@@ -136,7 +136,7 @@ describe('Alerts a line of a box stands for', () => {
   })
 
   it('lists the alert of a pool that is not connected as a row beside the issue of its instance, which no line claims', async () => {
-    const message = "The pool 'garage' is not connected: it has not connected since the backend started. Plugin instances waiting for it: 1."
+    const message = "The pool 'garage' is not available on reeve-0: it has not been available since the backend started. Plugin instances waiting for it: 1."
     server.use(
       filedAlerts([{ boxId: 'plugins', alert: wireAlert({ id: NATIVE_ALERT, kind: 'plugin.pool_not_connected', box: boxInfo('plugins').area, severity: 'Error', parameters: { poolId: 'garage' }, message }) }]),
       http.get('/api/system/status', () => HttpResponse.json(statusResponse({

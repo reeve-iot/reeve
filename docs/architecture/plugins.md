@@ -3814,11 +3814,14 @@ for, carries no pool and keeps the alert that tells the operator to update the p
 
 An instance whose fault carries a pool that is present again, or a pool its type was moved away from, is in neither list
 until its next start attempt (up to one recovery sweep): it is not counted under the pool and raises no
-`plugin.load_fault`. The text names the pool, "its last session ended at {time}" or "it has not connected since the
-backend started", and the number of waiting instances. A pool that is not connected and keeps no instance from starting
-raises nothing, so a pool just created, which is not connected by definition, does not teach operators to ignore the
-kind. The alert clears at the reconciler's first pass after the pool is published, under the rule that clears
-`plugin.load_fault` (no silent replica, faults known), and the reconciler runs every 30 s, so it outlives the reconnect
+`plugin.load_fault`. The title is "Plugin pool not available" and the text names the pool, the replicas that
+report it away, "it was last available until {time}" or "it has not been available since the backend started", and the
+number of waiting instances. On a clustered host the time is the latest any reporting replica last had the pool, the
+text says "it has not been available since the backend started" only when none ever had it, and the number is the
+largest count any replica reports. A build that predates the widened text raises the alert with its older wording.
+A pool that is not connected and keeps no instance from starting raises nothing, so a pool just created, which is not
+connected by definition, does not teach operators to ignore the kind. The alert clears at the reconciler's first pass
+after the pool is published, under the rule that clears `plugin.load_fault` (no silent replica, faults known), and the reconciler runs every 30 s, so it outlives the reconnect
 by up to that long. After a start of the backend the pool is not counted until `PooledPlugin.FirstDialWindow` has passed
 (`PoolAbsenceRule` is the one place), so a pool that redials within it raises nothing. A report without the member
 raises and clears nothing. A pool the backend launches raises no such alert: it is launched again within seconds, its

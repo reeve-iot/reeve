@@ -207,9 +207,10 @@ Upgrading:
   `pool_not_running` and the text "The plugin type '…' cannot start while the pool '…' is not connected
   (pool_not_running).". The start of the default pool still waits up to 20 seconds and keeps its text.
 - A pool that connects from outside and is not connected raises one alert, `plugin.pool_not_connected`, while at least
-  one plugin instance waits for it; a pool no instance waits for raises nothing. The alert names the pool, the time its
-  last session ended ("it has not connected since the backend started" for a pool that has not connected since then) and
-  the number of waiting instances. Those instances raise no `plugin.load_fault` of their own; an instance with another
+  one plugin instance waits for it; a pool no instance waits for raises nothing. The alert is titled "Plugin pool not
+  available" and names the pool, the replicas that report it away, the time it was last available ("it has not been
+  available since the backend started" for a pool that has not been available since then) and the number of waiting
+  instances. Those instances raise no `plugin.load_fault` of their own; an instance with another
   fault keeps its own alert. The alert clears at the first pass after the pool connects.
 - While a pool that connects from outside is not connected, a type assigned to it stays quiet: the triggers of its
   types are not armed and the trigger sync logs one Information line per trigger for the stretch and no Error, a
