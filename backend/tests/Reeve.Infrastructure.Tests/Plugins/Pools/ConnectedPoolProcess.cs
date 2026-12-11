@@ -92,7 +92,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         }
     }
 
-    public static ConnectedPoolProcess Start(IReadOnlyDictionary<string, string> variables, bool addFilesDirectory = true)
+    public static ConnectedPoolProcess Start(IReadOnlyDictionary<string, string> variables, bool addFilesDirectory = true, IReadOnlyList<string>? arguments = null)
     {
         var startInfo = new ProcessStartInfo(DotnetPath())
         {
@@ -104,6 +104,11 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
             WorkingDirectory = AppContext.BaseDirectory,
         };
         startInfo.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Reeve.PluginHost.dll"));
+        foreach (var argument in arguments ?? [])
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
         startInfo.Environment.Clear();
         foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
         {

@@ -747,12 +747,14 @@ backend log at Information.
 ## The default pool process
 
 The backend starts one child process, `Reeve.PluginHost`, and keeps it running, unless `Plugins:Pools:Default:Launch` is
-`None` (below). The process is the default pool: the pool whose id is `default`, in which a native plugin type runs
-unless it is assigned to another pool ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type)). A
-pool that an operator runs as a process of its own and that connects with a token is described in [a pool that connects
-from outside](#a-pool-that-connects-from-outside); this section and those below describe what the backend does with the
-process it launches, and say where a rule holds for every pool. The backend loads no native plugin assembly. A WASM type
-runs as the rest of this page describes. Each replica starts its own pool process and none is shared between replicas.
+`None` (below), which is how the Helm chart runs the default pool by default and how the Compose overlay
+`docker-compose.default-pool.yml` runs it. The process is the default pool: the pool whose id is `default`, in which a
+native plugin type runs unless it is assigned to another pool ([pools and the assignment of a
+type](#pools-and-the-assignment-of-a-type)). A pool that an operator runs as a process of its own and that connects with
+a token is described in [a pool that connects from outside](#a-pool-that-connects-from-outside); this section and those
+below describe what the backend does with the process it launches, and say where a rule holds for every pool. The
+backend loads no native plugin assembly. A WASM type runs as the rest of this page describes. Each replica starts its
+own pool process and none is shared between replicas.
 
 The replica a pool publishes is held by the pool replica directory, which answers `IPoolReplicas` (the lookup by pool
 id or by replica id, the wait for a pool's next replica and `Abandon`) and `IPoolPublications` (the replicas published
@@ -769,7 +771,11 @@ pending until a replica of it is published, as for any pool that connects. A poo
 that token is the one credential no row holds; the backend refuses the start when it equals the token of a pool with a
 row, and a declared pool whose token equals it is refused. A clustered host refuses `None` at boot, because each replica
 launches its own default pool. A change of the token needs a restart of the backend. Whether the backend launches a pool
-is asked of `PoolLaunches`, and of nothing else.
+is asked of `PoolLaunches`, and of nothing else. A pool process that connects ends whenever its session ends, so what
+starts it again is the container's own: the chart's sidecar runs a loop that does it
+([the default pool](../operations/helm-values.md#the-default-pool)), and the Compose service has a restart policy. What
+a plugin of the default pool shares with the backend in each way to run it is in [plugin
+trust](security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 
 One class, `PoolSessionHost`, holds what happens to a session once the pool has been accepted, whoever launched the
 pool: it builds the session with a liveness timeout of the heartbeat times `PoolLiveness.Multiple` (3), registers the
@@ -1855,7 +1861,8 @@ mistakes and are not a boundary.
 
 The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them, in
 either kind of pool. In a pool the backend launches they isolate a binding only from other local processes. In a pool
-that connects they cross the network between the pool and the proxy in clear and protect one binding and its allowlist,
+that connects they cross the network between the pool and the proxy in clear (inside the pod for the default pool as a
+sidecar, on the loopback address unless the chart runs extra pools as well) and protect one binding and its allowlist,
 not the backend. That hop carries in clear, besides the credentials, every destination host name and port and the whole
 request and answer of a plain-HTTP target, and TLS on `REEVE_POOL_URL` does not cover its port. A type runs in the pool
 it is assigned to ([pools and the assignment of a type][pool-assignment]), and every type of one pool shares that
@@ -3687,6 +3694,7 @@ none: the backend reads them as plain lines and logs each with its own time.
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
 | `REEVE_POOL_FILES_DIR` | An absolute path below which the pool keeps the plugin files it fetches (below) |
+| `REEVE_POOL_READY_FILE` | Optional, an absolute path: the file the pool writes while it holds an accepted session ([settings of the pool](../operations/plugin-pools.md#settings-of-the-pool)) |
 
 Exactly one of the two token variables is set, and a token has only visible ASCII characters. A
 `REEVE_POOL_FILES_DIR` that is not set, or is not an absolute path, is a setting that is wrong. A setting that is wrong
@@ -4053,7 +4061,7 @@ use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend 
   it on every exit code. The image starts no init process for its container; the Compose overlay sets `init: true` and
   the chart's pod shares its process namespace for the reaping
   ([plugin pools](../operations/plugin-pools.md)).
-- No readiness or liveness check reads a pool, and there is no metric beside `reeve_pool_restarts_total`, no dashboard
+- No readiness or liveness check of the backend reads a pool, and there is no metric beside `reeve_pool_restarts_total`, no dashboard
   and no route for one pool. The pool's name has no request that changes it, the list is not paged, an issue with the
   cause `Pool` carries no pool id (the Pools tab shows every pool with its state), and `Managed:Pools` is not applied
   while the backend runs.

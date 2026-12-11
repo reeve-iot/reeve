@@ -105,6 +105,18 @@ spec:
           port: 8080
         - protocol: TCP
           port: {{ include "reeve.pools.egressPort" . }}
+    {{- if eq (include "reeve.defaultPool.mode" .) "sidecar" }}
+    {{- /* The pools reach the sidecar's proxy on this pod's own address: whether a pod's traffic to its own address
+           passes a policy depends on the cluster's network plugin, so the backend pods are admitted to the port. */}}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: {{ include "reeve.pools.egressPort" . }}
+    {{- end }}
     {{- end }}
   egress:
     - to:
@@ -199,6 +211,16 @@ spec:
         - protocol: TCP
           port: {{ .Values.cameras.mediaPlane.remux.apiPort }}
         {{- end }}
+    {{- end }}
+    {{- if and .Values.pools (eq (include "reeve.defaultPool.mode" .) "sidecar") }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "reeve.selectorLabels" . | nindent 14 }}
+              app.kubernetes.io/component: backend
+      ports:
+        - protocol: TCP
+          port: {{ include "reeve.pools.egressPort" . }}
     {{- end }}
     {{- if .Values.workloads.kubernetes.enabled }}
     - to: []

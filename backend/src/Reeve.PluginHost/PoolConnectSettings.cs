@@ -10,6 +10,7 @@ internal sealed class PoolConnectSettings
     public const string TokenVariable = "REEVE_POOL_TOKEN";
     public const string TokenFileVariable = "REEVE_POOL_TOKEN_FILE";
     public const string FilesDirectoryVariable = "REEVE_POOL_FILES_DIR";
+    public const string ReadyFileVariable = "REEVE_POOL_READY_FILE";
 
     private const char FirstVisibleAscii = '!';
     private const char LastVisibleAscii = '~';
@@ -29,6 +30,8 @@ internal sealed class PoolConnectSettings
     public string Token { get; }
 
     public PoolFileDirectory FilesDirectory { get; }
+
+    public PoolReadyMarker? ReadyMarker { get; private init; }
 
     public static bool TryRead(Func<string, string?> lookup, Func<string, string?> readFile, [NotNullWhen(true)] out PoolConnectSettings? settings, [NotNullWhen(false)] out string? error)
     {
@@ -64,7 +67,17 @@ internal sealed class PoolConnectSettings
             return false;
         }
 
-        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase));
+        var readyFile = lookup(ReadyFileVariable);
+        if (readyFile is not null && !Path.IsPathFullyQualified(readyFile))
+        {
+            error = $"{ReadyFileVariable} must be an absolute path.";
+            return false;
+        }
+
+        settings = new PoolConnectSettings(poolId, url, token, PoolFileDirectory.Resolve(poolId, filesBase))
+        {
+            ReadyMarker = readyFile is null ? null : new PoolReadyMarker(readyFile),
+        };
         return true;
     }
 

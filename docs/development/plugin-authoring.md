@@ -495,8 +495,9 @@ Motion on a camera is an event, not a state, and the host decides when a stretch
 
 ## Write as if the plugin ran in its own process
 
-A native plugin runs in a pool process: the default pool, a child of the backend in its container, or a pool the
-operator runs in a container of its own. The code does not share a process with the host.
+A native plugin runs in a pool process: the default pool, a child of the backend in its container or, as the Helm chart
+and the Compose overlay run it, a container of its own, or a pool the operator runs in a container of its own. The code
+does not share a process with the host.
 The unit is one package. Every instance of the package and its type-level parts (trigger and workflow-block
 registrations, alert subscribers, config, repair and action flows) share it, and nothing else is guaranteed to share
 it, neither the host nor another package. Do not rely on static state either way: an instance runs in a load context of
@@ -517,16 +518,18 @@ What a plugin notices in a pool:
   rule is the platform's and binds every plugin in every pool; what a pool does about a file written there, and what it
   does not detect, is in [known
   limitations](../architecture/security/known-limitations.md#a-native-plugin-is-not-contained).
-- **Environment.** The default pool process sees only the environment variables of
+- **Environment.** The default pool process the backend launches sees only the environment variables of
   [the allowlist](../operations/configuration.md#the-default-pool-process) (`PATH`, `HOME`, `USER`, `TMPDIR`, `TMP`,
   `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_`
   variable, so any other variable set for the container, `LD_LIBRARY_PATH` included, does not reach it. Take
-  configuration from the plugin's own settings, not from the environment. A plugin in a pool that connects from outside
-  sees the environment of the pool's container, including the variable that may hold the pool's credential.
-- **Machine name.** `Environment.MachineName` is the backend's in the default pool, being its child process in the same
-  container; in a pool that connects from outside it is that pool's container.
-- **Memory.** The default pool shares the backend container's memory limit with the host, so a leak in a pooled plugin
-  can end the replica; a pool that connects from outside has the limit of its own container.
+  configuration from the plugin's own settings, not from the environment. A plugin in a pool that connects, the default
+  pool of the chart's sidecar and of the Compose overlay included, sees the environment of the pool's container,
+  including the variable that may hold the pool's credential.
+- **Machine name.** `Environment.MachineName` is the backend's in the default pool the backend launches, being its child
+  process in the same container; in a pool that connects it is that pool's container.
+- **Memory.** The default pool the backend launches shares the backend container's memory limit with the host, so a leak
+  in a pooled plugin can end the replica; a pool that connects, the default pool as a sidecar or service included, has
+  the limit of its own container.
 - **Metrics.** A `Meter` you create is collected from the pool ([how the pool collects your
   meter](#how-the-pool-collects-your-meter)).
 - **Traces.** The pool exports no span: a call through the vended client is a log line, and an `Activity` your code

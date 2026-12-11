@@ -84,16 +84,18 @@ The Compose stack's limits are a working starting point for a typical installati
 | Media plane, go2rtc remux | 512 MiB each |
 
 The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in the default
-pool process, a child of the backend in the same container, so their memory counts against that limit, unless you assign
-the type to an [extra pool](plugin-pools.md), which has the limit of its own container; an install or update holds its
-new artifact beside what is already resident. Raise the backend's limit with the number of plugins. In
-one measurement with 17 plugin types installed and 15 instances running, none of them attached to a real device, the
-pool process held about 160 MiB, flat over two hours, and the container's memory, which is what the limit counts, was
-between 434 and 552 MiB in the samples, about half of the chart's 1 GiB limit; the measured stack set no limit. Devices
-and their traffic add to that, and this is one measurement, not a guarantee. The cluster library's default timings are
-sized for a small node of the Raspberry Pi 4 class; see [Running multiple
-replicas](running-multiple-replicas.md#timings). Disk use is dominated by telemetry history and its retention; see
-[History and retention](configuration.md#history-and-retention).
+pool. As a child process of the backend, in the same container (the Compose default, `defaultPool.mode=child` and a
+clustered chart install), their memory counts against that limit. As the chart's sidecar they run in a container of
+their own that requests 100m CPU and 256 MiB and has no limit (`defaultPool.resources`), so the backend and the sidecar
+request 350m CPU and 768 MiB between them. An [extra pool](plugin-pools.md) has the limit of its own container too; an
+install or update holds its new artifact beside what is already resident. Raise the limit of the container the pool runs
+in with the number of plugins. In one measurement of the child process with 17 plugin types installed and 15 instances
+running, none of them attached to a real device, the pool process held about 160 MiB, flat over two hours, and the
+container's memory, which is what the limit counts, was between 434 and 552 MiB in the samples, about half of the
+chart's 1 GiB limit; the measured stack set no limit. Devices and their traffic add to that, and this is one
+measurement, not a guarantee. The cluster library's default timings are sized for a small node of the Raspberry Pi 4
+class; see [Running multiple replicas](running-multiple-replicas.md#timings). Disk use is dominated by telemetry history
+and its retention; see [History and retention](configuration.md#history-and-retention).
 
 ## Database
 

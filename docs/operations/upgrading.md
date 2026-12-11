@@ -143,6 +143,17 @@ connection still reaches the backend through the frontend's nginx, which proxies
 but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
 that runs no extra pool needs nothing.
 
+### The chart runs the default pool as a sidecar
+
+A chart install that is not clustered runs the default pool as a container of the backend pod from this release on
+(`defaultPool.mode`, [the default pool](helm-values.md#the-default-pool)); a clustered install and
+`defaultPool.mode=child` keep the process the backend launches. The upgrade restarts the backend pod, and what an
+install has to look at is in the [changelog](../../CHANGELOG.md): a token source under `argocd.enabled`, pool settings
+that an install put in `backend.extraEnv`, the `DOTNET_*` and locale settings that the child received from the backend's
+environment and the sidecar gets from `defaultPool.extraEnv` only, and the resources of the new container. The Compose
+stack keeps the child process until the overlay `docker-compose.default-pool.yml` is added ([plugin
+pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own)).
+
 ### Migrations that refuse
 
 A migration that meets data it cannot resolve stops rather than guess, and applies nothing. The changelog names a release whose migration can do that, with the query that finds the offending rows beforehand.
@@ -178,7 +189,11 @@ In this page `<fullname>` is the release name, or `<release>-reeve` when the rel
 
 ### Helm, StatefulSet (`persistence.plugins.mode: perReplica`)
 
-The StatefulSet renders `updateStrategy: RollingUpdate`. Apply the new chart version, or set the image tag, and the controller replaces the pods from the highest ordinal down, one at a time. It replaces the next pod only after the new one is ready. Readiness is the cluster library's serving state, so the new replica has joined and been admitted by then.
+The StatefulSet renders `updateStrategy: RollingUpdate`. Apply the new chart version, or set the image tag, and the
+controller replaces the pods from the highest ordinal down, one at a time. It replaces the next pod only after the new
+one is ready. Readiness is the cluster library's serving state, so the new replica has joined and been admitted by then.
+The default pool's sidecar has no probe, so a pool that is away does not hold the roll ([the default
+pool](helm-values.md#the-default-pool)).
 
 ```bash
 helm upgrade <release> oci://ghcr.io/reeve-iot/charts/reeve --version <version> -f values.yaml

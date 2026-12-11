@@ -374,6 +374,34 @@ public sealed class PoolHostRunnerTests
         await run.WaitAsync(HangGuard);
     }
 
+    [Fact]
+    public async Task The_ready_marker_is_gone_when_the_run_fails_after_the_acceptance()
+    {
+        using var directory = new Files.FilesTestDirectory();
+        var marker = new PoolReadyMarker(directory.Combine("ready"));
+        await using var streams = new DuplexStreams();
+        var endpoints = new FailingEndpoints(marker.Path);
+        var runner = new PoolHostRunner(new FakeTimeProvider(), NullLoggerFactory.Instance, new PoolExitBound(new FakeTimeProvider(), _ => { }, TextWriter.Null), connectsFromOutside: true, [endpoints], readyMarker: marker);
+        var run = runner.RunOnceAsync(streams.AInput, streams.AOutput, "garage", ReplicaId, CancellationToken.None);
+
+        await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, PoolBuild.Current, HeartbeatSeconds, _ => null, new FakeTimeProvider(), CancellationToken.None).WaitAsync(HangGuard);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => run.WaitAsync(HangGuard));
+        endpoints.MarkerExistedWhenItFailed.Should().BeTrue("the marker is written when the session is accepted");
+        File.Exists(marker.Path).Should().BeFalse("the run failed");
+    }
+
+    private sealed class FailingEndpoints(string markerPath) : IPoolInstanceEndpoints
+    {
+        public bool MarkerExistedWhenItFailed { get; private set; }
+
+        public void Register(PoolSession session, PoolInstanceHost instances)
+        {
+            MarkerExistedWhenItFailed = File.Exists(markerPath);
+            throw new InvalidOperationException("registration failed");
+        }
+    }
+
     private sealed class RecordingEndpoints(string target) : IPoolInstanceEndpoints
     {
         public string Target { get; } = target;

@@ -214,11 +214,33 @@ backend:
     gracePeriodSeconds: 214
     preStopSleepSeconds: 5
 
-  # The port of the proxy the backend offers extra plugin pools (see `pools`). Used only with `pools` set: the backend
-  # listens on it on every address and the backend Service carries it. It must differ from the backend's own HTTP
-  # port, 8080, and from service.backend.port.
+  # The port of the proxy a pool that connects reaches the network through. With the default pool as a sidecar the
+  # backend listens on it on the loopback address of its pod; with `pools` set it listens on every address, the backend
+  # Service carries it and it must also differ from service.backend.port. It must not be the backend's own HTTP port,
+  # 8080. Not used while the default pool is a child and `pools` is empty.
   poolEgressProxy:
     port: 1080
+
+# Where the default pool, the pool every plugin type runs in unless it is assigned elsewhere, runs. "sidecar" runs it as a
+# container of its own in the backend pod, started again by a loop in the container when its process ends, and connects it
+# to the backend as every pool that connects; only the backend container holds the ServiceAccount token. "child" leaves
+# it to the backend, which launches it as a process inside its own container. Empty means "sidecar", or "child" when the
+# backend is clustered: a clustered backend launches its own pool on every replica and refuses "sidecar".
+defaultPool:
+  mode: ""
+  # The token the backend and the sidecar share, `rpt_` and 43 characters of letters, digits, hyphen and underscore:
+  # value, existingSecret or externalSecret (file and ref are refused). With none the chart generates a token, keeps it in
+  # the <fullname>-default-pool-token Secret and reuses it on upgrade (refused under argocd.enabled, where lookup cannot
+  # see the Secret). Used only while the pool runs as a sidecar.
+  tokenSource: null
+  # Environment of the sidecar container, rendered last so it wins: the sidecar gets none of backend.extraEnv, so what the
+  # child pool received through the backend's environment (DOTNET_*, TZ, LANG, LC_ALL, SSL_CERT_FILE, SSL_CERT_DIR,
+  # HOME, TMPDIR) goes here.
+  extraEnv: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
 
 # Extra plugin pools the chart runs beside the backend: one Deployment and, for `token`, one Secret per entry. A pool
 # is created in the panel (the Pools tab) or declared in managed configuration; the chart does not declare it to the

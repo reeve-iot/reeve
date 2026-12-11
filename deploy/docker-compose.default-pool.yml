@@ -1,0 +1,52 @@
+services:
+  backend:
+    secrets: [default_pool_token]
+    networks:
+      default: {}
+      plugin-pools: {}
+    environment:
+      Plugins__Pools__Default__Launch: None
+      Plugins__Pools__Default__Token_FILE: /run/secrets/default_pool_token
+      Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
+      Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
+      Plugins__Pools__EgressProxy__AdvertisedHost: backend
+
+  default-pool:
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    entrypoint: ["dotnet", "/app/Reeve.PluginHost.dll"]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    secrets: [default_pool_token]
+    environment:
+      REEVE_POOL_ID: default
+      REEVE_POOL_URL: http://backend:8080
+      REEVE_POOL_TOKEN_FILE: /run/secrets/default_pool_token
+      REEVE_POOL_FILES_DIR: /var/lib/reeve
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    tmpfs:
+      - /tmp
+    volumes:
+      - default-pool-files:/var/lib/reeve
+    networks:
+      plugin-pools: {}
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  default-pool-files:
+
+networks:
+  plugin-pools:
+    internal: true
+
+secrets:
+  default_pool_token:
+    file: ./secrets/default-pool-token

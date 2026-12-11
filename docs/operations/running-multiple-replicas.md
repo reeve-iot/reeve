@@ -734,7 +734,9 @@ Reeve ships no broker, and scaling the backend scales none. Every replica's MQTT
 ## Extra plugin pools
 
 An [extra plugin pool](plugin-pools.md) keeps one session with one backend, so a clustered host runs the default pool
-only. It refuses extra pools where a pool could be created or used:
+only, as a child process of every replica: it refuses `Plugins:Pools:Default:Launch` at `None` too, because a pool that
+connects as the default pool would be one pool for every replica. It refuses extra pools where a pool could be created
+or used:
 
 - The start refuses a host with `Coordination:Clustered` whose database already holds an extra pool (a boot failure that
   names the ids and ends the process with exit code 75 when the watchdog is on, as
@@ -746,8 +748,10 @@ only. It refuses extra pools where a pool could be created or used:
 - Creating a pool and assigning a type to any pool, `default` included, answer `pools_clustered` (409), and the pool
   gateway answers 409 to a pool that dials.
 
-The Compose overlay for a pool is not combined with `docker-compose.multi.yml`, and the chart refuses to render `pools`
-with `replicaCount` above 1 or `coordination.clustered` set.
+The Compose overlays for a pool (`docker-compose.plugin-pool.yml` and `docker-compose.default-pool.yml`) are not
+combined with `docker-compose.multi.yml`. The chart refuses to render `pools` with `replicaCount` above 1 or
+`coordination.clustered` set, and on a clustered backend `defaultPool.mode` empty means `child` and `sidecar` is
+refused ([the default pool](helm-values.md#the-default-pool)).
 
 ## The Docker workload provider
 

@@ -8,7 +8,7 @@ SECRET_SETTINGS = (
     "Database__Password", "Redis__Password", "Authentication__Jwt__SigningKey",
     "Authentication__Oidc__StateSigningKey",
     "BootstrapAdmin__InitialPassword", "Metrics__BearerToken", "Plugins__GitHubToken",
-    "MatterBridge__WorkloadToken", "REEVE_POOL_TOKEN",
+    "MatterBridge__WorkloadToken", "REEVE_POOL_TOKEN", "Plugins__Pools__Default__Token",
     "Cameras__MediaPlane__Password", "Cameras__MediaPlane__IngestSecret",
     "DataProtection__Kek", "DataProtection__KekPrevious",
     "Cluster__Redis__AskAuthenticationKey", "Cluster__Redis__AskAuthenticationPreviousKey", "REEVE_WORKLOAD_TOKEN", "MATTER_DAC_KEY",
@@ -51,6 +51,9 @@ def self_test():
         ({"Database__Password": "", "Database__Password_REF": ""}, []),
         ({"Database__Password": "", "Database__Password_FILE": "/run/secrets/db"}, []),
         ({"Database__Password": "", "Database__Password_FILE": None}, []),
+        ({"Plugins__Pools__Default__Token": "rpt_x", "Plugins__Pools__Default__Token_FILE": "/run/secrets/t"},
+         ["backend: Plugins__Pools__Default__Token has multiple sources (value, file)"]),
+        ({"Plugins__Pools__Default__Token_FILE": "/run/secrets/t"}, []),
     )
     for environment, expected in cases:
         errors = list(conflicts({"services": {"backend": {"environment": environment}}}))

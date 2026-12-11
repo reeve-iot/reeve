@@ -1,13 +1,17 @@
 # Plugin pools
 
 Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private session.
-The backend starts one pool itself, the default pool, and every plugin type runs in it unless you assign the type
-elsewhere. An extra pool is a pool you run as a container of your own, which connects to the backend with a token. It
-gives a plugin type a process and a container limit of its own, and on another machine hardware of its own. How the
-session works inside is in [a pool that connects from
-outside](../architecture/plugins.md#a-pool-that-connects-from-outside). With `Plugins:Pools:Default:Launch` at `None`
-the backend starts no pool and the default pool is a pool that connects as well, which has no row and takes its token
-from the backend's configuration ([configuration](configuration.md#the-default-pool-process)).
+The default pool is the pool every plugin type runs in unless you assign the type elsewhere. The backend starts it as a
+child process, or, with `Plugins:Pools:Default:Launch` at `None`, starts no pool and the default pool is a pool that
+connects, which has no row and takes its token from the backend's configuration
+([configuration](configuration.md#the-default-pool-process)). The Helm chart runs it that way by default, as a container
+of its own in the backend pod ([the default pool](helm-values.md#the-default-pool)), and the Compose overlay
+`docker-compose.default-pool.yml` runs it as a service of its own
+([below](#run-the-default-pool-as-a-service-of-its-own)). Each way has its own answer to what a plugin of the default
+pool shares with the backend: [plugin trust](../architecture/security/plugin-trust.md) states it. An extra pool is a
+pool you run as a container of your own, which connects to the backend with a token. It gives a plugin type a process
+and a container limit of its own, and on another machine hardware of its own. How the session works inside is in [a
+pool that connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
 
 An extra pool is meant to run on the network of the site the backend manages, which is at most one complex of
 buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.
@@ -16,7 +20,8 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 
 - **One backend.** A pool keeps one session with one backend. A clustered host (`Coordination:Clustered`) refuses every
   pool that connects in every place that could create one, `Plugins:Pools:Default:Launch` at `None` included, so [a
-  clustered install][clustered] runs the launched default pool only.
+  clustered install][clustered] runs the launched default pool only, and the chart's default pool is then a child
+  process ([the default pool](helm-values.md#the-default-pool)).
 - **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
   ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
@@ -25,7 +30,9 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
   the pool from the very image Compose built for the backend of its stack, which makes the two one build.
 - **No readiness check.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves the replica
   ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
-  ([what "not connected" means](#what-not-connected-means)).
+  ([what "not connected" means](#what-not-connected-means)). A pool that connects can keep a file for whatever starts
+  it to read ([`REEVE_POOL_READY_FILE`](#settings-of-the-pool)); the backend does not read it. The chart's sidecar for
+  the default pool has no probe.
 - **The backend does not run it.** The backend neither starts, supervises nor kills an extra pool. Only the container's
   runtime reads its exit codes and restarts it, the container has its own memory limit and environment, and a child
   process a plugin started ends with the container ([what a pool does not get from the backend][not-get]).
@@ -116,6 +123,37 @@ client still work, because the backend dials them. Remove `internal` or add a ne
 you need that, and read first the known limitation [a plugin reaches the network through the proxy only by its vended
 client][proxy-limit].
 
+## Run the default pool as a service of its own
+
+The overlay `deploy/docker-compose.default-pool.yml` runs the default pool as the service `default-pool`, a pool that
+connects, instead of a child process of the backend's container. Without it the stack keeps the child process. The
+overlay sets `Plugins__Pools__Default__Launch` to `None` and the token file on the backend, runs the service from the
+image Compose built for the backend with the id `default`, and reads the token from the file
+`deploy/secrets/default-pool-token`, which `scripts/bootstrap-secrets.sh` creates with the others (it creates only the
+files that are missing). The token is `rpt_` and 43 characters, as [above](#the-token-and-its-rotation). Start it from
+`deploy/`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.default-pool.yml up -d
+```
+
+Adding the overlay recreates the backend's container, so every plugin instance restarts once, in the new service. The
+service has the hardening, the restart policy, the stop grace period and the files volume of the extra pool's overlay,
+for the same reasons ([above](#run-it-beside-the-backends-compose-stack)), a volume of its own, `default-pool-files`,
+and a memory limit of 1G that the backend's does not share. It is on the internal network `plugin-pools` only, which the
+backend joins. The egress proxy section of the backend is the extra pool's overlay's, so the two overlays combine: use
+both for the default pool and an extra pool. Neither is combined with `docker-compose.multi.yml`, because a clustered
+backend refuses `Launch` at `None` and the egress section and does not start.
+
+What a plugin of the default pool shares with the backend in each mode is in [plugin
+trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). Here the
+service shares neither the backend's files nor its secrets nor its environment, and has no route to the database or
+Redis. The token is read once at start by the backend and by the service: after a change to the file, recreate both
+(`docker compose up -d --force-recreate backend default-pool`). The service's output is in its own log (`docker compose
+logs default-pool`) and not in the backend's. A pool that is away is reported as every pool that connects is ([what "not
+connected" means](#what-not-connected-means)); the stack's `restart: unless-stopped` starts the service again after
+every exit.
+
 ## Run it on another machine of the site
 
 The dialog's second road is a Compose file with one service for a machine that does not run the backend's stack. It
@@ -149,10 +187,10 @@ beside the database, which the overlay avoids.
 
 The dialog's Helm values and the chart's `pools` list give each pool a Deployment of one replica that runs the
 backend's image and tag, with no service account token, a shared process namespace in place of an init process, and
-30 seconds to end its plugins. The chart does not declare the pool to the backend: create it in the panel or in
-`Managed:Pools` first. The settings, the refusals at render time and the network policy are in
-[the chart's extra plugin pools](helm-values.md#extra-plugin-pools). The pool dials the backend Service inside the
-cluster.
+30 seconds to end its plugins. The chart does not
+declare the pool to the backend: create it in the panel or in `Managed:Pools` first. The settings, the pod's readiness,
+the refusals at render time and the network policy are in [the chart's extra plugin pools](helm-values.md#extra-plugin-pools). The pool
+dials the backend Service inside the cluster.
 
 ## Settings of the pool
 
@@ -168,6 +206,7 @@ dial](../architecture/plugins.md#what-the-pool-host-does-in-the-connect-mode)).
 | `REEVE_POOL_TOKEN` | The token; for `default` the value of `Plugins:Pools:Default:Token`. Set this or `REEVE_POOL_TOKEN_FILE`, never both |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token, read once, one trailing line break dropped. A missing or empty file is an error: the pool does not wait for a secret that is not mounted yet |
 | `REEVE_POOL_FILES_DIR` | Required. A base directory: the pool keeps the plugin files it fetched in `reeve-pool-files/<pool id>` below it and empties only that directory at each start. It must be absolute, writable for the image's user and allow mapped executables (not `noexec`) |
+| `REEVE_POOL_READY_FILE` | Optional, an absolute path, read by a pool that connects (the pool the backend launches ignores it). The pool deletes the file when it starts, writes it, empty, once the backend has accepted its handshake, and removes it when the session ends, however the session ends; a process that is killed leaves the file, and the next start deletes it before it dials. A file that cannot be written when a session is accepted ends the process with exit code 1. The file says that the handshake was accepted, not that the backend has published the pool's replica, and the backend never reads it. A plugin in the pool runs as the same user and could remove or create it. A path that is not absolute, or a file that cannot be deleted at the start (its directory has to exist), ends the process with exit code 2 and a line that names the variable |
 
 Prefer the token file: a token in an environment variable is visible to `docker inspect` and in the Compose
 configuration. The file keeps it out of both; a plugin in the pool can read either, since it runs in the same process.
@@ -363,8 +402,8 @@ backend started, and from the moment its session ends.
   counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and the rule
   `PluginPoolRestarting` reads the restart counter and names a crash loop. The health text, the log line and the refusal
   of an assignment say "not running" for it, and the Pools tab says "Running" and "Not running", where a pool that
-  connects says "Connected" and "Not connected". The default pool with `Launch` at `None` is a pool that connects and
-  follows the rules above.
+  connects says "Connected" and "Not connected". The default pool with `Launch` at `None`, which is the chart's
+  sidecar and the Compose service, is a pool that connects and follows the rules above.
 
 ## Declaring pools in managed configuration
 
@@ -404,12 +443,13 @@ The section, its fields and what a declaration does to the database are in
 ## Stops, upgrades and the way back
 
 A stop of the backend sends every pool a shutdown request and ends its session, and the pool ends with exit code 0 and
-starts again with its restart policy. A pool dials again with a growing delay until the backend answers, so it comes
-back after a backend restart without being touched.
+starts again with its restart policy (for the chart's sidecar, the loop in its container). A pool dials again with a
+growing delay until the backend answers, so it comes back after a backend restart without being touched.
 
-The pool and the backend are always the same build. Upgrade the backend and every pool's image together; a pool of
-another build is refused with `build_mismatch` until it runs the backend's. The way back from this release is the
-backup taken before the upgrade, which holds no pool and no assignment ([upgrading](upgrading.md#the-full-stop)).
+The pool and the backend are always the same build. Upgrade the backend and every pool's image together, which the
+chart's sidecar and the overlay's service do by running the backend's own image; a pool of another build is refused with
+`build_mismatch` until it runs the backend's. The way back from this release is the backup taken before the upgrade,
+which holds no pool and no assignment ([upgrading](upgrading.md#the-full-stop)).
 
 ## Reverse proxies
 
