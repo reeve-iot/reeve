@@ -146,9 +146,9 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
     [Fact]
     public void ShouldEvictIngestView_is_true_when_the_stored_health_is_absent_or_differs_from_the_report()
     {
-        InfrastructureDeviceEventSink.ShouldEvictIngestView(SourceHealth.Online, ContractSourceHealth.Online).Should().BeFalse();
-        InfrastructureDeviceEventSink.ShouldEvictIngestView(SourceHealth.Offline, ContractSourceHealth.Online).Should().BeTrue();
-        InfrastructureDeviceEventSink.ShouldEvictIngestView(null, ContractSourceHealth.Online).Should().BeTrue();
+        SourceHealthLedger.ShouldEvictIngestView(SourceHealth.Online, ContractSourceHealth.Online).Should().BeFalse();
+        SourceHealthLedger.ShouldEvictIngestView(SourceHealth.Offline, ContractSourceHealth.Online).Should().BeTrue();
+        SourceHealthLedger.ShouldEvictIngestView(null, ContractSourceHealth.Online).Should().BeTrue();
     }
 
     [Fact]
