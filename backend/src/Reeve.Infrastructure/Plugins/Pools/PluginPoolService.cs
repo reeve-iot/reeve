@@ -318,7 +318,7 @@ public sealed class PluginPoolService(
 
         if (replicas.TryGetLocal(poolId) is not { } replica)
         {
-            throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId);
+            throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId, new PoolFailures(launches).Absent(poolId));
         }
 
         await VerifyAsync(factory, replica, typeId, poolId, cancellationToken);

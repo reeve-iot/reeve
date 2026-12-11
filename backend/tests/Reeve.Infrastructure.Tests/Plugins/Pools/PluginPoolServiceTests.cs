@@ -248,6 +248,34 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_launched_default_pool_with_no_published_replica_is_refused_as_not_running()
+    {
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var act = () => AssignAsync(PoolIds.Default);
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotConnectedCode);
+        refused.Message.Should().Contain("the pool is not running").And.NotContain("not connected").And.NotContain("Start the pool");
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_default_pool_that_connects_from_outside_is_refused_as_not_connected()
+    {
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+
+        var act = () => AssignAsync(PoolIds.Default, Sut(launches: TestPoolLaunches.None()));
+
+        var refused = (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+        refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotConnectedCode);
+        refused.Message.Should().Contain("the pool is not connected. Start the pool and try again.");
+    }
+
+    [Fact]
     public async Task An_assignment_of_a_type_with_egress_to_an_outside_pool_without_the_section_is_refused_and_changes_nothing()
     {
         await using var parts = await PooledEgressParts.StartAsync();

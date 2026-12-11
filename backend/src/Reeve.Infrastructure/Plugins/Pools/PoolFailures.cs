@@ -63,5 +63,5 @@ public sealed class PoolFailures(PoolLaunches launches)
 
     private string PoolNoun(string poolId) => launches.Connects(poolId) ? "pool" : "pool process";
 
-    private string Absent(string poolId) => launches.Connects(poolId) ? NotConnectedWords : NotRunningWords;
+    public string Absent(string poolId) => launches.Connects(poolId) ? NotConnectedWords : NotRunningWords;
 }
