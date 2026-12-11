@@ -692,7 +692,7 @@ One setting holds for every pool, the default pool whether the backend launches 
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:HeartbeatSeconds` | `5` | The heartbeat interval of every pool session: both sides send a heartbeat this often, and the session ends when no whole frame arrives for three intervals. The backend gives the value to the pool in the handshake. A value outside 1 to 30 stops the backend at start with a message that names the key. A pool that has lost its session is in its grace for three intervals plus 15 s, see [one session per pool, the slot and the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace) |
+| `Plugins:Pools:HeartbeatSeconds` | `5` | The heartbeat interval of every pool session: both sides send a heartbeat this often, and the session ends when no whole frame arrives for three intervals. The backend gives the value to the pool in the handshake. A value outside 1 to 30 stops the backend at start with a message that names the key. A pool that has lost its session is in its grace for one grace (30 s with the default heartbeat), see [one session per pool, the slot and the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace) |
 
 ### The default pool process
 

@@ -3581,7 +3581,7 @@ decides after it, in this order:
 | The hello names another pool than the route, or the pool was closed after the close stamp the gateway took | `pool_unexpected` | Warning: the pool and the code | the code |
 | The replica id the hello names belongs to a replica published now or to a slot the backend holds, one in its grace or one still in its handshake | `replica_unexpected` | Warning: the pool and the code | the code |
 | The pool's slot is taken, also during the grace below | `pool_already_connected` | Warning: the pool and the code | the code |
-| None of the above | the acknowledgement admits, with the heartbeat of 5 s | Information: the pool and the replica id | the session starts |
+| None of the above | the acknowledgement admits, with the heartbeat of `Plugins:Pools:HeartbeatSeconds` (5 s by default) | Information: the pool and the replica id | the session starts |
 
 The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it was. A
 caller who needs no credential can tell the launch mode from the route `default`: it answers 404 while the backend
@@ -3638,7 +3638,7 @@ When a session ends the replica is unpublished at once, so no lookup finds it an
 token is cancelled only after the grace: the pool's liveness timeout (the heartbeat, `Plugins:Pools:HeartbeatSeconds`
 and 5 s by default, times `PoolLiveness.Multiple`, 3) plus `PoolDeadlines.SessionEndExit` (15 s), which is 30 s with the
 default heartbeat. `PluginPoolsOptions.SessionGrace()` is the one place that computes it, and `ExternalPoolSessions`
-reads it once at start. The same heartbeat is the interval of every session the backend runs with a pool, a launched
+reads it once, when it is built. The same heartbeat is the interval of every session the backend runs with a pool, a launched
 pool included. The slot is free again after `Lost`. The grace is there because the
 backend cannot kill the pool: it may see the session end up to one liveness timeout before the pool does, and the
 pool then exits within its bound ([a lost session ends the

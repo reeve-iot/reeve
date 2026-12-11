@@ -166,10 +166,9 @@ Upgrading:
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
   the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
   session less than 30 seconds ago with the default heartbeat), `egress_proxy_not_configured`, `verification_refused`,
-  `pool_not_answering`,
-  `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default` looks the type up and,
-  when it is not installed or not offered, removes the type's row, when it has one; it is the way to free a pool of
-  such a row.
+  `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default`
+  looks the type up and, when it is not installed or not offered, removes the type's row, when it has one; it is the
+  way to free a pool of such a row.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
   before its old copy stops (the build refused by this host, by its manifest or by the pool's verification,
   `egress_proxy_not_configured`, or a target pool that is not connected, which the move retries until it connects)

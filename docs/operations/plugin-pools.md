@@ -231,9 +231,9 @@ after the pool's handshake was accepted and before the backend published its ses
 pool ends with exit code 4 instead; the effect is the same.
 
 The backend frees the pool's leases and bindings, and restarts its instances, one grace after the session ends (30
-seconds with the default heartbeat: the pool's liveness timeout of three heartbeats plus the 15 s it has to end its
-plugins), because it cannot kill a pool and has to wait until the pool's copies are gone. The heartbeat is
-`Plugins:Pools:HeartbeatSeconds` of the backend, [one setting for every
+seconds with the default heartbeat, see
+[the grace](../architecture/plugins.md#one-session-per-pool-the-slot-and-the-grace)), because it cannot kill a pool and
+has to wait until the pool's copies are gone. The heartbeat is `Plugins:Pools:HeartbeatSeconds` of the backend, [one setting for every
 pool](configuration.md#plugin-pools).
 
 ## Exit codes
@@ -253,8 +253,8 @@ that tops out at 30 seconds.
 
 ## The session and the gateway's limits
 
-- **Heartbeat and grace.** Both sides send a heartbeat every 5 seconds with the default heartbeat
-  (`Plugins:Pools:HeartbeatSeconds`) and end the session when no whole frame arrives for three intervals. When a
+- **Heartbeat and grace.** Both sides send a heartbeat every `Plugins:Pools:HeartbeatSeconds`
+  (5 seconds by default) and end the session when no whole frame arrives for three intervals. When a
   session ends the pool is not connected at once, and the backend frees its leases and bindings, and restarts its
   instances, one grace later (30 seconds with the default heartbeat), because it cannot kill the pool.
 - **The handshake limit.** The pool gateway counts the attempts of each source address in a window of its own, with
