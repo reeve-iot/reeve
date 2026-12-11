@@ -332,7 +332,7 @@ public sealed partial class PluginInstanceManager
             return Task.Run(work);
     }
 
-    private RunningEntry? Detach(Guid id)
+    internal RunningEntry? Detach(Guid id)
     {
         runningPlugins.TryRemove(id, out var entry);
         instanceGrantedCodes.TryRemove(id, out _);
@@ -343,7 +343,7 @@ public sealed partial class PluginInstanceManager
         return entry;
     }
 
-    private bool TryPublish(Guid id, InstanceLane lane, LaneOperation operation, RunningEntry entry,
+    internal bool TryPublish(Guid id, InstanceLane lane, LaneOperation operation, RunningEntry entry,
         IReadOnlyCollection<string> granted, PluginGrantSnapshot? snapshot, RunningInstanceRevision revision, Reeve.Cluster.IGeneration? builtOn) =>
         generationGuard.TryRegister(id, builtOn, () =>
         {
@@ -386,33 +386,7 @@ public sealed partial class PluginInstanceManager
         }
         catch (Exception ex)
         {
-            var detached = operation.TakeDetached();
-            if (detached is { } entry)
-            {
-                try { await StopCoreAsync(id, entry, operation.StopToken).ConfigureAwait(false); }
-                catch (Exception stopEx) { logger.LogError(stopEx, "Stopping the detached plugin instance {InstanceId} after failure failed", id); }
-            }
-            if (ex is OperationCanceledException && (operation.StartToken.IsCancellationRequested || IsStopping))
-                exit = CallExit.Abandon();
-            else
-            {
-                logger.LogError(ex, "The {Kind} of plugin instance {InstanceId} failed unexpectedly", operation.Kind, id);
-                var pluginTypeId = detached?.PluginTypeId ?? GetPluginTypeId(id)
-                    ?? (faultedPlugins.TryGetValue(id, out var standingFault) ? standingFault.PluginTypeId : null)
-                    ?? runtimeRecords.Get(id)?.PluginTypeId ?? string.Empty;
-                faultedPlugins[id] = new StandingFault(pluginTypeId, ex.Message);
-                if (pluginTypeId.Length > 0)
-                {
-                    try { exit = Faulted(id, pluginTypeId, null, null, ex.Message) with { Failure = ExceptionDispatchInfo.Capture(ex) }; }
-                    catch (Exception recordEx)
-                    {
-                        logger.LogWarning(recordEx, "Recording the failed {Kind} of plugin instance {InstanceId} failed", operation.Kind, id);
-                        exit = new CallExit(new CallResult.Failed(ex.Message, null), ExceptionDispatchInfo.Capture(ex));
-                    }
-                }
-                else
-                    exit = new CallExit(new CallResult.Failed(ex.Message, null), ExceptionDispatchInfo.Capture(ex));
-            }
+            exit = await ExitAfterFailureAsync(id, operation, ex).ConfigureAwait(false);
         }
         finally
         {
@@ -432,6 +406,33 @@ public sealed partial class PluginInstanceManager
                 lane.Pending.Remove(operation);
                 operation.Complete(outcome);
             }
+        }
+    }
+
+    private async Task<CallExit> ExitAfterFailureAsync(Guid id, LaneOperation operation, Exception ex)
+    {
+        var detached = operation.TakeDetached();
+        if (detached is { } entry)
+        {
+            try { await StopCoreAsync(id, entry, operation.StopToken).ConfigureAwait(false); }
+            catch (Exception stopEx) { logger.LogError(stopEx, "Stopping the detached plugin instance {InstanceId} after failure failed", id); }
+        }
+        if (ex is OperationCanceledException && (operation.StartToken.IsCancellationRequested || IsStopping))
+            return CallExit.Abandon();
+
+        logger.LogError(ex, "The {Kind} of plugin instance {InstanceId} failed unexpectedly", operation.Kind, id);
+        var pluginTypeId = detached?.PluginTypeId ?? GetPluginTypeId(id)
+            ?? (faultedPlugins.TryGetValue(id, out var standingFault) ? standingFault.PluginTypeId : null)
+            ?? runtimeRecords.Get(id)?.PluginTypeId ?? string.Empty;
+        faultedPlugins[id] = new StandingFault(pluginTypeId, ex.Message);
+        if (pluginTypeId.Length == 0)
+            return new CallExit(new CallResult.Failed(ex.Message, null), ExceptionDispatchInfo.Capture(ex));
+
+        try { return Faulted(id, pluginTypeId, null, null, ex.Message) with { Failure = ExceptionDispatchInfo.Capture(ex) }; }
+        catch (Exception recordEx)
+        {
+            logger.LogWarning(recordEx, "Recording the failed {Kind} of plugin instance {InstanceId} failed", operation.Kind, id);
+            return new CallExit(new CallResult.Failed(ex.Message, null), ExceptionDispatchInfo.Capture(ex));
         }
     }
 
@@ -481,7 +482,7 @@ public sealed partial class PluginInstanceManager
             return CallExit.Abandon();
         if (!runningPlugins.ContainsKey(id))
         {
-            await ForgetWorkloadIngestionAsync(id).ConfigureAwait(false);
+            await WorkloadIngestion.ForgetAsync(id).ConfigureAwait(false);
             runtimeRecords.Remove(id);
         }
         return new CallExit(new CallResult.NotApplicable(), null);

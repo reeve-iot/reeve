@@ -33,21 +33,35 @@ public sealed partial class WorkloadParameterTypeVocabularyGuardTests
         return attr!.Name;
     }
 
-    private static MethodInfo ParserMethod(string name)
+    private static (WorkloadParameter? Parameter, IReadOnlyList<DeploymentValidationError> Errors) ParseParameter(string wire)
     {
-        var method = typeof(DeploymentManifestParser)
-            .GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static);
-        method.Should().NotBeNull(
-            $"DeploymentManifestParser.{name} is one of the four WorkloadParameterType mirrors; if it was " +
-            "renamed or removed, this guard must be re-pointed at its replacement, not deleted.");
-        return method!;
+        object parameter = wire == AttributeWire(WorkloadParameterType.Enum)
+            ? new { name = "VALUE", type = wire, required = false, enumValues = new[] { "on", "off" } }
+            : new { name = "VALUE", type = wire, required = false };
+        var manifest = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            workloads = new object[]
+            {
+                new
+                {
+                    id = "adapter",
+                    displayName = "Adapter",
+                    image = new
+                    {
+                        @ref = "registry.example.com/adapter",
+                        digest = "sha256:" + new string('0', 64),
+                    },
+                    kind = "service",
+                    parameters = new[] { parameter },
+                    health = new { mode = "container" },
+                },
+            },
+        });
+        var deployment = DeploymentManifestParser.Parse(JsonElement.Parse(manifest), [], out var errors);
+        return (deployment?.Workloads.Single().Parameters.Single(), errors);
     }
 
-    private static string EmittedName(WorkloadParameterType type) =>
-        (string)ParserMethod("ParameterTypeName").Invoke(null, [type])!;
-
-    private static WorkloadParameterType? ParsedType(string? wire) =>
-        (WorkloadParameterType?)ParserMethod("ParseParameterType").Invoke(null, [wire]);
     [Theory]
     [MemberData(nameof(AllParameterTypes))]
     public void Every_parameter_type_carries_a_well_formed_wire_attribute(WorkloadParameterType type)
@@ -75,16 +89,29 @@ public sealed partial class WorkloadParameterTypeVocabularyGuardTests
             "— the wire enum is serialized by attribute, never by ToString().");
     }
     [Theory]
+    [MemberData(nameof(AllParameterTypes))]
+    public void The_parser_reads_every_parameter_type_wire_as_its_type(WorkloadParameterType type)
+    {
+        var wire = AttributeWire(type);
+
+        var (parameter, errors) = ParseParameter(wire);
+
+        errors.Should().BeEmpty($"a manifest declaring a '{wire}' parameter must parse");
+        parameter!.Type.Should().Be(type, $"the wire '{wire}' must parse to WorkloadParameterType.{type}");
+    }
+    [Theory]
     [MemberData(nameof(AllNetworkModes))]
-    public void No_parser_switch_maps_a_network_mode_wire(WorkloadNetworkMode mode)
+    public void No_parameter_type_accepts_a_network_mode_wire(WorkloadNetworkMode mode)
     {
         var wire = AttributeWire(mode);
 
-        ParsedType(wire).Should().BeNull(
-            $"ParseParameterType('{wire}') must NOT resolve — the parser's two switches map parameter TYPES, " +
-            "and WorkloadNetworkMode is not one of them.");
+        var (_, errors) = ParseParameter(wire);
 
-        Enum.GetValues<WorkloadParameterType>().Select(EmittedName).Should().NotContain(wire,
-            $"ParameterTypeName must never emit '{wire}' — a WorkloadNetworkMode wire is not a parameter type.");
+        var error = errors.Should().ContainSingle(
+            $"a parameter typed '{wire}' must be refused: a WorkloadNetworkMode wire is not a parameter type").Which;
+        error.Code.Should().Be(DeploymentValidationCodes.UnknownEnumValue);
+        error.Path.Should().EndWith("parameters[0].type");
+        Enum.GetValues<WorkloadParameterType>().Select(AttributeWire).Should().NotContain(wire,
+            $"no WorkloadParameterType may share the wire '{wire}' with a WorkloadNetworkMode");
     }
 }

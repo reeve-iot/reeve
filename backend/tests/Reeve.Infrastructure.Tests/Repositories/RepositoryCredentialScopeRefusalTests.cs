@@ -172,7 +172,7 @@ public sealed class RepositoryCredentialScopeRefusalTests
         var repo = new BlueprintRepository(Guid.NewGuid(), "bp", repoUrl, "main", "/", null, true,
             BlueprintTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
-        await BlueprintRepositoryService.GetCurrentCommitShaAsync(new HttpClient(handler), repo, "glpat-secret", CancellationToken.None);
+        await BlueprintRevisionProbe.GetCurrentCommitShaAsync(new HttpClient(handler), repo, "glpat-secret", CancellationToken.None);
 
         var request = handler.Requests.Should().ContainSingle().Subject;
         request.RequestUri.Should().Be(new Uri(expectedRequest));
@@ -189,7 +189,10 @@ public sealed class RepositoryCredentialScopeRefusalTests
             BlueprintTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch, credentialId: CredentialId);
 
         using var db = InMemoryDb();
-        var act = () => Blueprints(handler, db).SyncRepositoryToStagingAsync(db, repo, fetchWhenRevisionUnknown: true, CancellationToken.None);
+        var staging = new BlueprintRepositoryStaging(
+            new SingleClientFactory(handler), Credentials(), clock: null!, options: null!,
+            new BlueprintCacheBlobs(objectStorageProvider: null!), scopeFactory: null!);
+        var act = () => staging.SyncToStagingAsync(db, repo, fetchWhenRevisionUnknown: true, CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<Exception>();
         (thrown.Which is RepositoryCredentialWithheldException).Should().Be(withheld);

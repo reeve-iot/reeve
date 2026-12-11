@@ -188,7 +188,7 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
     {
         SeedLiveEntry("gone");
         handler.Manifest = $$"""{"schemaVersion":1,"blueprints":[{{ValidEntry}}]}""";
-        syncLocks.TryAcquireAsync(BlueprintRepositoryService.SyncLockKey(repo.Id), Arg.Any<CancellationToken>())
+        syncLocks.TryAcquireAsync(BlueprintRepositorySynchronizer.SyncLockKey(repo.Id), Arg.Any<CancellationToken>())
             .Returns((Reeve.Infrastructure.Cluster.Mutex.IClusterMutex?)null);
 
         var act = () => CreateService().SyncRepositoryAsync(Guid.NewGuid(), repo.Id);
@@ -206,7 +206,7 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
         using var lease = new CancellationTokenSource();
         var heldLock = Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutex>();
         heldLock.Lost.Returns(lease.Token);
-        syncLocks.TryAcquireAsync(BlueprintRepositoryService.SyncLockKey(repo.Id), Arg.Any<CancellationToken>())
+        syncLocks.TryAcquireAsync(BlueprintRepositorySynchronizer.SyncLockKey(repo.Id), Arg.Any<CancellationToken>())
             .Returns(heldLock);
         handler.OnBlueprintFile = lease.Cancel;
 

@@ -53,6 +53,34 @@ public sealed class EgressBoundaryAttributionServiceTests
     }
 
     [Fact]
+    public async Task Blueprint_add_with_a_template_on_a_blocked_host_records_the_template_host_and_names_the_template()
+    {
+        var recorder = new FakeRecorder();
+        var actor = Guid.NewGuid();
+        var service = new BlueprintRepositoryService(
+            db: null!, workflowDb: null!, modelRevalidator: null!, workflowTransaction: null!, workflowService: null!,
+            draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: null!,
+            clock: null!, httpClientFactory: null!,
+            bindingValidator: null!, options: null!, objectStorageProvider: null!, authorizationService: null!,
+            hostPolicy: null!, credentialStore: null!, ssrfGuard: GuardRejectingHost(), blockedEgressRecorder: recorder,
+            scopeFactory: null!, NSubstitute.Substitute.For<Reeve.Cluster.IChangeLog>(), indexesConfig: NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.IndexesConfig>>(), capabilities: DeploymentCapabilities.All, blockRegistry: null!, syncLocks: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(), marketplaceOptions: Microsoft.Extensions.Options.Options.Create(new Reeve.Infrastructure.Configuration.BlueprintMarketplaceOptions()), logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Blueprints.BlueprintRepositoryService>.Instance);
+        const string template = "https://evil.example.com/raw/{branch}/{path}";
+
+        var act = () => service.AddRepositoryAsync(
+            actor,
+            new AddBlueprintRepositoryRequest("bp", "https://allowed.example.com/repo", "main", "Community", RawUrlTemplate: template),
+            cancellationToken: CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidBlueprintRepositoryUrlException>())
+            .Which.Message.Should().StartWith($"The URL '{template}' is not allowed.");
+        var signal = recorder.Signals.Should().ContainSingle().Subject;
+        signal.Subsystem.Should().Be("core:blueprints");
+        signal.Host.Should().Be("evil.example.com");
+        signal.Scheme.Should().Be("https");
+        signal.ActorUserId.Should().Be(actor);
+    }
+
+    [Fact]
     public async Task Widget_add_boundary_block_records_signal_with_core_widgets_and_preserves_wrap()
     {
         var recorder = new FakeRecorder();

@@ -46,7 +46,9 @@ public sealed class PostCommitPublishDoorTests
             .Where(t => t.GetConstructors().Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(WorkflowDraftPublisher))))
             .Select(t => t.Name);
 
-        publishers.Should().BeEquivalentTo(Enum.GetNames<Door>(), "a new caller of the publisher is a new door this class must drive");
+        publishers.Should().BeEquivalentTo(
+            [.. Enum.GetNames<Door>(), nameof(Reeve.Infrastructure.Blueprints.BlueprintInstaller)],
+            "a new caller of the publisher is a new door this class must drive, and the blueprint installer is driven through the BlueprintRepositoryService door that builds it");
     }
 
     [Theory]
