@@ -395,10 +395,10 @@ row that matches is the answer.
 |---|---|---|---|
 | A call failed with a reason that begins `sdk_too_old` (the backend provides an older SDK than the build's floor), carries a major mismatch that a newer Reeve cures, or begins `target_framework_unsupported` (the build targets a .NET major the backend does not support) | *Backend too old* | That reason | The response (`hostUpgradeReason`), the badge and the replica's log |
 | A registration, start or reload was refused and the refusal repeats on boot | *Rejected* | The refusal's text | The response (`artifactRejectedReason`), the badge and the replica's log |
-| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool that connects from outside, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`) or, for a pool that connects from outside, a start or reload that met no connected pool, whose pool's session ended during the call, or whose describe overran its budget (a restart of the backend ends every pool's session and does not bring such a pool back) | No outcome | None; the badge is cleared | The instance's health and the replica's log; for a reload refused for the address, whose running copy keeps its status and is not marked faulted, the instance's occurrence at the target version and the replica's Information line |
+| The activation failed with no host failure, and every call that did not succeed is a start or reload that failed at the target version or that waits for a pool, such as a failure in the plugin's own code, a saved secret that cannot be decrypted, a required field that a WASM configuration lacks, a type id that differs from the manifest's, the pool's refusal of the instance id (`previous_copy_running`, `instance_exists`), a native assembly that is missing, a start or reload refused for a missing egress proxy address (`egress_proxy_not_configured`), a start or reload that met no pool (the pool is away, whichever way it is launched) or, for a pool that connects from outside, whose pool's session ended during the call, or whose describe overran its budget (a restart of the backend ends every pool's session and does not bring such a pool back) | No outcome | None; the badge is cleared | The instance's health and the replica's log; for a reload refused for the address, whose running copy keeps its status and is not marked faulted, the instance's occurrence at the target version and the replica's Information line |
 | It succeeded, and a part answered after restart (alert subscribers; a native type only) | *Requires restart* | `Version <v> is registered, but some of its parts load only after a restart. (<parts>)` | The badge and the replica's log |
 | It succeeded otherwise | None | None; the badge is cleared | Nothing to name |
-| Anything else: a call failed for another reason (a lost pool the backend launches, `pool_not_running` or `session_ended`; a verification describe that overran its budget in such a pool, `deadline_exceeded`; a refusal that does not repeat on boot, such as `manifest_missing`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
+| Anything else: a call failed for another reason (a pool the backend launches whose session ended during the call, `session_ended`; a verification describe that overran its budget in such a pool, `deadline_exceeded`; a refusal that does not repeat on boot, such as `manifest_missing`; a WASM host step), a call left an instance at another version, or the activation was cancelled or interrupted | *Requires restart* | Native: "Native plugin updated but could not be loaded without a service restart." when the instance's own start or reload fell short, otherwise "Native plugin updated, but its type could not be registered without a service restart." WASM: the activation's reason, which is the text of its first failure, or the registration's decline reason | The replica's log, and a WASM instance's badge; the response carries only `requiresRestart` |
 
 The table is the road without a workload. An update of a type with a workload is answered 201 with an intent and no
 outcome, and the pool judges the release when the roll's first turn reloads an instance; a refusal of the build there
@@ -2047,7 +2047,7 @@ behind it. `PoolLaunches.Connects` is the one predicate that says whether a star
 bound in ("started in pool {PoolId}"). A start that met no pool (`pool_not_running`, from the wait for the pool or from
 a verification that found its replica already lost) records no failure in the recovery's backoff: the instance is due at
 every sweep while the pool is away, each sweep costs one start (which waits up to `PoolComesUp` for a pool the backend
-launches and fails at once for a pool that connects, and for such a pool records an occurrence for the first start of a
+launches and fails at once for a pool that connects, and for either records an occurrence for the first start of a
 stretch only, so each stretch leaves one occurrence and not one per sweep), and the instance starts when the pool is
 published (`PoolPublishRecovery`) or at the first sweep after the pool is back, whichever comes first. The publication
 starts every enabled instance that is not running, is due by its recovery back-off, runs in a pool and whose type is
@@ -2078,18 +2078,19 @@ the pool '{id}' did not describe it within 30 s) is a failure of the instance to
 and the describe holds a pool thread until the plugin's code returns, so the backoff bounds how often it is repeated.
 `PooledCallFailures.MetNoPool` is the predicate for a start that met no pool; `PooledCallFailures.CarriesNoVersion`
 covers `pool_not_running`, `session_ended` and the overrun, the failures that no version is held to. The first failed
-start of a stretch of "met no pool" failures of an instance is logged at Error for a pool the backend launches, and at
-Information for a pool that connects, as "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId},
-which is not connected." (the failure carries the pool, `AwayPoolId`, which the two places that end a start with
-`pool_not_running` for such a pool set: the missing replica of the start, and the verification whose replica was lost
-before the describe). One Information line per instance and stretch is written whatever pass met the absent pool. The
-boot pass's line and the loss walk's Warning for a restart that did not succeed are Debug for such a start, the
-convergence's Warning for a start that did not take its row is not written for it, and the sweep's "re-attempting start"
-line, the repeated failure and the sweep's outcome line are Debug while the stretch lasts, for either kind of pool.
-`reeve_plugin_errors_total` is recorded only for a start logged at Error, so a start that waits for a pool that connects
-from outside is never counted. The stretch ends when a start of the instance succeeds or fails for another reason, when
-the instance is stopped or started explicitly, or, for a pool the backend launches, when a plugin grant convergence
-resets the recovery backoffs; the next "met no pool" is logged again at its level. A pool that is away is told to the
+start of a stretch of "met no pool" failures of an instance is logged at Information, whichever way the pool is launched,
+as "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId}, which is {not running or not
+connected}." (the words come from `PoolFailures`; the failure carries the pool, `AwayPoolId`, which the places that end
+a start with `pool_not_running` set: the wait for a pool the backend launches that did not come up within `PoolComesUp`,
+the missing replica of a pool that connects, and the verification whose replica was lost before the describe). One
+Information line per instance and stretch is written whatever pass met the absent pool. The boot pass's line and the
+loss walk's Warning for a restart that did not succeed are Debug for such a start, the convergence's Warning for a
+start that did not take its row is not written for it, and the sweep's "re-attempting start" line, the repeated
+failure and the sweep's outcome line are Debug while the stretch lasts. `reeve_plugin_errors_total` is recorded only
+for a start logged at Error, so a start that met no pool is never counted. The stretch ends when a start of the
+instance succeeds or fails for another reason, or when the instance is stopped or started explicitly; a plugin grant
+convergence, which resets the recovery backoffs, does not end it; the next "met no pool" is logged again at its level.
+A pool that is away is told to the
 operator by [its alert](#a-pool-that-is-not-connected-raises-one-alert). The report has its own state in
 `PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the instance. The rest of the start
 is the identity check, the sensitive fields and configuration, the host services, and the lifecycle-bounded start, in
@@ -3478,7 +3479,7 @@ plugin instances.", with the reason the backend kept when it closed the session,
 once for the replica's id. A session that was lost and an abandoned replica keep the Warning "Pool {PoolId} was lost;
 restarting its {Count} plugin instances."; an abandonment keeps its Error, its session-end Warning and its count as
 well. A restart that did not succeed is a Warning that names the instance and the result, and a restart that met no pool
-of a pool that connects from outside is Debug, as the pool's alert tells the operator ([a pool that is not
+is Debug, as the pool's alert tells the operator ([a pool that is not
 connected](#a-pool-that-is-not-connected-raises-one-alert)); a restart that threw is an Error.
 
 While the pool a pooled instance is assigned to has no published replica, the health this replica composes for the
@@ -3803,10 +3804,11 @@ Neither the token nor its hash is written to an audit entry. Two simultaneous cr
 The alert kind `plugin.pool_not_connected` has the fingerprint `poolId`, the severity Error, the lifecycle Condition,
 the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler`, which sees a pool only
 through the replica's report, raises it from the member `PoolsNotConnected` (the pool, the time its last session ended
-and the number of waiting instances). The report's writer lists a pool that connects from outside, is away and has at
-least one faulted instance whose fault carries that pool as the pool its start met away (`AwayPoolId`, kept with the
-fault in the manager's fault map and handed out with it by `IPluginFaultSnapshot`), and leaves those instances out of
-`FaultedPlugins`, so they raise no `plugin.load_fault`; an instance with any other fault keeps its own alert. "Its pool
+and the number of waiting instances), for every pool, whichever way it is launched. The report's writer lists a pool
+that is away and has at least one faulted instance whose fault carries that pool as the pool its start met away
+(`AwayPoolId`, kept with the fault in the manager's fault map and handed out with it by `IPluginFaultSnapshot`), and
+leaves those instances out of `FaultedPlugins`, so a fault is in exactly one of the two lists and these instances raise
+no `plugin.load_fault`; an instance with any other fault keeps its own alert. "Its pool
 is away" is one rule, `PoolAbsenceRule`, which `PluginHealthView` asks for the cause `Pool` too: for an instance of a
 pool that connects from outside that has a standing fault, the pool is away only when that fault carries it, so the
 status box and the alert read one input. An instance refused for its own release is refused before any pool is looked
@@ -3818,15 +3820,19 @@ until its next start attempt (up to one recovery sweep): it is not counted under
 report it away, "it was last available until {time}" or "it has not been available since the backend started", and the
 number of waiting instances. On a clustered host the time is the latest any reporting replica last had the pool, the
 text says "it has not been available since the backend started" only when none ever had it, and the number is the
-largest count any replica reports. A build that predates the widened text raises the alert with its older wording.
+largest count any replica reports. A build that predates the widened text raises the alert with its older wording; an older 1.4.0 build that reads the
+report raises the pool alert with its older text and still raises `plugin.load_fault` per instance beside it, for a
+pool the backend launches as well.
 A pool that is not connected and keeps no instance from starting raises nothing, so a pool just created, which is not
 connected by definition, does not teach operators to ignore the kind. The alert clears at the reconciler's first pass
 after the pool is published, under the rule that clears `plugin.load_fault` (no silent replica, faults known), and the reconciler runs every 30 s, so it outlives the reconnect
 by up to that long. After a start of the backend the pool is not counted until `PooledPlugin.FirstDialWindow` has passed
 (`PoolAbsenceRule` is the one place), so a pool that redials within it raises nothing. A report without the member
-raises and clears nothing. A pool the backend launches raises no such alert: it is launched again within seconds, its
-absence shows as the cause `Pool` and one `plugin.load_fault` per instance, and the rule `PluginPoolRestarting` names a
-crash loop.
+raises and clears nothing. A pool the backend launches is reported the same way as a pool that connects: one entry in
+the report and one alert for the pool, the cause `Pool` on its instances, one Information line and one recorded
+occurrence per stretch of starts that met no pool, and no "requires restart" badge; no `plugin.load_fault` is raised per
+instance, and the rule `PluginPoolRestarting` names a crash loop. The words in the log line and in the health text,
+"not running" for a pool the backend launches and "not connected" for a pool that connects, come from `PoolFailures`.
 
 ### A clustered host refuses extra pools
 

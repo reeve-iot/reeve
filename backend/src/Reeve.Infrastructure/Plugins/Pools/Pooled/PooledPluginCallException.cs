@@ -18,10 +18,10 @@ public sealed class PooledPluginCallException : Exception
         Data = data;
     }
 
-    internal static PooledPluginCallException OfVerification(string code, string problem, string? awayPoolId = null, string? unsettledPoolId = null) =>
+    internal static PooledPluginCallException OfVerification(string code, string problem, string? awayPoolId = null, string? unsettledPoolId = null, string? absence = null) =>
         new(code, NativePluginRefusals.Occurrence(code, problem), NoData)
         {
-            VerificationProblem = problem, AwayPoolId = awayPoolId, UnsettledPoolId = unsettledPoolId,
+            VerificationProblem = problem, AwayPoolId = awayPoolId, UnsettledPoolId = unsettledPoolId, Absence = absence,
         };
 
     public string Code { get; }
@@ -29,6 +29,8 @@ public sealed class PooledPluginCallException : Exception
     internal string? VerificationProblem { get; private init; }
 
     internal string? AwayPoolId { get; init; }
+
+    internal string? Absence { get; init; }
 
     internal string? UnsettledPoolId { get; init; }
 

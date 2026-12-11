@@ -81,12 +81,14 @@ No check reads a pool, so that one crashing plugin, or a pool that is away, does
 replica whose launched pool does not start stays ready; its signals are the `Faulted` instances (on a host with
 `Coordination:Clustered` unset, or a clustered host whose roster read fails, the system status line of each pooled
 instance with the cause `Pool`, linking to the Pools tab), the Error entry `Pool default replica … ended` (or `Pool
-default could not be run.` when the launch itself throws, with no `ended` entry after it) and `PluginPoolRestarting`.
-For a [pool that connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is not connected, the
-signals are the same instances, the alert `plugin.pool_not_connected` while an instance waits for it (after a backend
-start, once [the first-dial window](plugin-pools.md#what-not-connected-means) has passed) and the Warning "Pool … is not
-connected: its session ended" of the backend's log. The shipped Prometheus rules do not see a pool that never connected,
-since it has no lost session and no error count; the alert `plugin.pool_not_connected` and the health cause `Pool` do.
+default could not be run.` when the launch itself throws, with no `ended` entry after it), the alert
+`plugin.pool_not_connected` while an instance waits for the pool ([what "not connected"
+means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a [pool that
+connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is not connected, the signals are the same
+instances, the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means)
+has passed) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus
+rules do not see a pool that never connected, since it has no lost session and no error count; the alert
+`plugin.pool_not_connected` and the health cause `Pool` do.
 
 The permission-filtered `GET /api/system/status` adds what a probe should not expose: the security box reports
 key-ring posture, the active and oldest key-encryption-key versions and the count of key rows still wrapped by an older
@@ -106,7 +108,7 @@ with a `home.manage` credential. Degraded checks never pull a pod out of rotatio
 | `HighErrorRate` | Server errors above 5 % of requests. A device command's `502` (the plugin did not carry it out) or `504` (adapter timeout) is a device outcome and is not counted; `reeve_device_commands_total` covers device health | 5 min | Critical |
 | `WorkflowExecutionFailureSpike` | Automation failure rate above 10 % | 2 min | Warning |
 | `UncaughtWorkflowErrors` | `reeve_workflow_node_errors_total{caught="false"}` above 0.1 per second | 5 min | Warning |
-| `PluginUnhealthy` | `reeve_plugin_errors_total` above 0.1 per second | 2 min | Warning |
+| `PluginUnhealthy` | `reeve_plugin_errors_total` above 0.1 per second; a pool that is away increments the counter once per stretch at most, so the pool's alert `plugin.pool_not_connected` and `PluginPoolRestarting` are what name it | 2 min | Warning |
 | `DbConnectionsExhausted` | `pg_stat_activity_count` above 80 (needs a PostgreSQL exporter) | 1 min | Critical |
 | `BackendDown` | `absent(reeve_workload_instances)`: the workload gauge is observed on every scrape, so it is present whenever the backend is | 2 min | Critical |
 | `PluginPoolRestarting` | `reeve_pool_restarts_total` (label `pool_id`, present from the first relaunch or lost session of a backend process) rose by 3 or more in 15 minutes on one replica: a pool the backend launches fails to start or a plugin crashes or hangs it, or a pool that connects keeps losing its session | (the 15 minute window) | Warning |

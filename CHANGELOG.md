@@ -186,9 +186,9 @@ Upgrading:
 - A pool keeps one context of a type per build: the pool host finds it by the entry assembly's hash and, in a pool that
   connects from outside, the digest of the build's files, in the default pool the path, so a context never serves
   another build and an update that leaves the entry's bytes unchanged loads the new files.
-- An update whose start or reload failed only because of a pool that connects from outside (it met no such pool, its
-  session ended during the call, or the verification overran) sets no *Requires restart* and no badge: a restart of the
-  backend does not bring the pool back.
+- An update whose start or reload met no pool, whichever way the pool is launched, sets no *Requires restart* and no
+  badge, and neither does one whose failure was only a pool that connects from outside (its session ended during the
+  call, or the verification overran): a restart of the backend does not bring such a pool back.
 - A rotation or a deletion of a pool sends the pool a shutdown request that carries the reason ("its token was
   rotated", "the pool was deleted"), and the pool ends with exit code 0 and one Information line that names it. The
   backend logs the restart of the pool's instances after such a close at Information, "Pool … was closed (…);
@@ -206,24 +206,26 @@ Upgrading:
 - A start for a pool that connects from outside does not wait for the pool: with no live replica it fails at once with
   `pool_not_running` and the text "The plugin type '…' cannot start while the pool '…' is not connected
   (pool_not_running).". The start of the default pool still waits up to 20 seconds and keeps its text.
-- A pool that connects from outside and is not connected raises one alert, `plugin.pool_not_connected`, while at least
-  one plugin instance waits for it; a pool no instance waits for raises nothing. The alert is titled "Plugin pool not
+- A pool that is not running or not connected, whether the backend launches it or it connects from outside, raises one
+  alert, `plugin.pool_not_connected`, while at least one plugin instance waits for it; a pool no instance waits for raises nothing. The alert is titled "Plugin pool not
   available" and names the pool, the replicas that report it away, the time it was last available ("it has not been
   available since the backend started" for a pool that has not been available since then) and the number of waiting
   instances. Those instances raise no `plugin.load_fault` of their own; an instance with another
-  fault keeps its own alert. The alert clears at the first pass after the pool connects.
+  fault keeps its own alert. The alert clears at the first pass after the pool connects. A replica of an older 1.4.0
+  build that reads the report raises the alert with its older wording and still raises `plugin.load_fault` per instance
+  beside it.
 - While a pool that connects from outside is not connected, a type assigned to it stays quiet: the triggers of its
   types are not armed and the trigger sync logs one Information line per trigger for the stretch and no Error, a
   workflow block of such a type fails at once with the retryable `plugin-pool-lost`, and the opening of a type scope for
   such a pool fails at once. The starts of its instances record one occurrence for the stretch and not one per sweep.
   After a backend start, a pool that has not connected since is not reported (the health cause and
   `plugin.pool_not_connected`) until 50 seconds have passed since the backend started.
-- A start for a pool that connects from outside and is not connected logs one Information line per stretch, "Plugin
-  instance … waits for the pool …, which is not connected.", whatever pass met the absent pool, and no Warning for it.
-  `reeve_plugin_errors_total` is recorded only for a start logged at Error: for the default pool that is the first start
-  of a stretch that met no pool, not its quiet repeats, so a dashboard that counted every retry shows fewer; for a start
-  that waits for a pool that connects from outside it is never recorded, so a pool that is away raises no
-  `PluginUnhealthy` through its retries. A publication whose replica is lost when the boot finishes starts nothing and
+- A start that meets no pool logs one Information line per stretch, "Plugin instance … waits for the pool …, which is
+  not running." (or "… not connected." for a pool that connects from outside), whatever pass met the absent pool, and no
+  Warning for it; the start of the default pool still waits up to 20 seconds. A plugin grant convergence does not end
+  the stretch. `reeve_plugin_errors_total` is recorded only for a start logged at Error, so a start that met no pool is
+  never recorded and a pool that is away raises no `PluginUnhealthy` through its retries; a dashboard that counted
+  every retry of the default pool shows fewer. A publication whose replica is lost when the boot finishes starts nothing and
   logs nothing.
 - The lines of the egress proxy that name a listener now name its end point: "The egress proxy on <end point> is
   refusing connections: …" (both lines), "The egress proxy on <end point> stopped accepting connections", "The SOCKS5

@@ -6,6 +6,9 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 
 public sealed class PoolFailures(PoolLaunches launches)
 {
+    public const string NotRunningWords = "not running";
+    public const string NotConnectedWords = "not connected";
+
     public Exception Map(PoolCallException exception, string poolId) => exception.Code switch
     {
         PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
@@ -21,7 +24,8 @@ public sealed class PoolFailures(PoolLaunches launches)
         PooledPluginCallException.OfVerification(
             PluginCallCodes.PoolNotRunning,
             $"The plugin type '{pluginTypeId}' cannot be verified while the pool '{poolId}' is {Absent(poolId)}: {reason}.",
-            launches.Connects(poolId) ? poolId : null);
+            poolId,
+            absence: Absent(poolId));
 
     public string PoolNotRunningHealth(string poolId, PoolPresence presence)
     {
@@ -60,5 +64,5 @@ public sealed class PoolFailures(PoolLaunches launches)
 
     private string PoolNoun(string poolId) => launches.Connects(poolId) ? "pool" : "pool process";
 
-    private string Absent(string poolId) => launches.Connects(poolId) ? "not connected" : "not running";
+    private string Absent(string poolId) => launches.Connects(poolId) ? NotConnectedWords : NotRunningWords;
 }

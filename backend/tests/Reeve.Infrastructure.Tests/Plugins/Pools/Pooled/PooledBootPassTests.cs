@@ -101,7 +101,7 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_boot_pass_keeps_its_Error_for_the_default_pool()
+    public async Task The_boot_pass_logs_no_Error_for_an_instance_that_waits_for_the_default_pool()
     {
         InstallPoolFixture();
         manager = NewManager(pooledTypes: PooledFactories.TypesOver(
@@ -116,7 +116,8 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
         rig.Time.Advance(PooledPlugin.PoolComesUp);
         await startup.WaitSettledAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error && entry.Message.Contains("during startup", StringComparison.Ordinal));
+        logger.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Warning);
+        logger.Entries.Should().Contain(entry => entry.Level == LogLevel.Debug && entry.Message.Contains("during startup", StringComparison.Ordinal));
     }
 
     private void InstallBareTypeWith(IReadOnlyCollection<Guid> instanceIds)

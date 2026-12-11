@@ -316,8 +316,8 @@ backend started, and from the moment its session ends.
   that runs this plugin is not connected.", followed by "Its last session ended at <time>." or "It has not connected
   since the backend started." The system status lists it with a link to the Pools tab. The first-dial window below
   applies to the health cause as it does to the alert.
-- **The alert.** `plugin.pool_not_connected` is raised for a pool that connects from outside while at least one of its
-  instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the replicas
+- **The alert.** `plugin.pool_not_connected` is raised for a pool, whichever way it is launched, while at least one of
+  its instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the replicas
   that report it away, the time it was last available (on several replicas the latest time any of them had it; "it has not
   been available since the backend started" when none ever had it) and the number of waiting instances (on several
   replicas the largest count).
@@ -329,14 +329,14 @@ backend started, and from the moment its session ends.
   handshake of at most 10 seconds each. A pool that redials within it raises nothing, and one that connected and was
   lost is named at once. After a type is moved, an instance whose fault names the pool it left is in neither list until
   its next start attempt, which is up to one recovery sweep (`Plugins:InstanceSweepInterval`, 60 seconds by default).
-- **The start.** A start for a pool that is not connected does not wait: it fails at once with `pool_not_running` and
-  the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected (pool_not_running).", and the
-  instance starts when the pool connects or at the first sweep after. The backend logs one Information line per stretch,
-  "Plugin instance <id> (<type>) waits for the pool <pool>, which is not connected.", where it logs an Error for a pool
-  the backend launches. Whatever pass met the absent pool (the start pass after a boot, the restart after a lost session
-  or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug; the
-  instance's fault list records one occurrence for the stretch and not one per sweep. The start for a pool the backend
-  launches waits up to 20 seconds and keeps its text.
+- **The start.** A start for a pool that connects and is not connected does not wait: it fails at once with
+  `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
+  (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The start for a pool
+  the backend launches waits up to 20 seconds and keeps its text ("... is not running ..."). For either pool the backend
+  logs one Information line per stretch, "Plugin instance <id> (<type>) waits for the pool <pool>, which is not running."
+  or "... not connected.". Whatever pass met the absent pool (the start pass after a boot, the restart after a lost
+  session or the sweep) writes that one line and no Warning for the start, and the repeats of the stretch are Debug; the
+  instance's fault list records one occurrence for the stretch and not one per sweep.
 - **Triggers, blocks and alerts.** A trigger and a block of a type in a pool that connects from outside do not wait for
   it, because such a pool is away until its container runs again. The triggers of its types are not armed until it
   connects: the trigger sync logs one Information line per trigger for the stretch and no Error,
@@ -348,9 +348,10 @@ backend started, and from the moment its session ends.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
 - **A pool the backend launches.** For the default pool the backend launches, which the supervisor launches again within
-  seconds, the box shows the cause `Pool`, each instance raises `plugin.load_fault`, and the rule `PluginPoolRestarting`
-  reads the restart counter. No per-pool alert exists for it, since a pool that stays down is a crash loop the rule
-  names. The default pool with `Launch` at `None` is a pool that connects and follows the rules above.
+  seconds, the box shows the cause `Pool` and the pool's alert names it as it names any pool; its instances raise no
+  `plugin.load_fault`, and the rule `PluginPoolRestarting` reads the restart counter and names a crash loop. The health
+  text and the log line say "not running" for it, where a pool that connects says "not connected". The default pool with
+  `Launch` at `None` is a pool that connects and follows the rules above.
 
 ## Declaring pools in managed configuration
 

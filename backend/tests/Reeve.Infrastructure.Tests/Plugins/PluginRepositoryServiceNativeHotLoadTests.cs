@@ -766,8 +766,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var line = logger.Lines.Should().ContainSingle().Subject;
         line.Should().StartWith(
-            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second', "
-            + "which connects from outside (");
+            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second' (");
         line.Should().Contain("is not connected");
         line.Should().EndWith("); its health shows the fault, and the replica retries the start.");
         line.Should().NotContain("own code");
@@ -792,8 +791,7 @@ public sealed class PluginRepositoryServiceNativeHotLoadTests
 
         var line = logger.Lines.Should().ContainSingle().Subject;
         line.Should().StartWith(
-            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second', "
-            + "which connects from outside (");
+            $"Plugin install: native plugin at {Target} is registered; instance {instanceId} did not start in the pool 'second' (");
         line.Should().Contain("did not describe the type");
         line.Should().EndWith("); its health shows the fault, and the replica retries the start.");
         line.Should().NotContain("own code");
