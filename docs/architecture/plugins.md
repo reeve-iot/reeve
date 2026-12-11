@@ -4054,7 +4054,7 @@ use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend 
   it on every exit code. The image starts no init process for its container; the Compose overlay sets `init: true` and
   the chart's pod shares its process namespace for the reaping
   ([plugin pools](../operations/plugin-pools.md)).
-- No readiness or liveness check reads a pool, and there is no metric beside `reeve_pool_restarts_total`, no dashboard
+- No readiness or liveness check of the backend reads a pool, and there is no metric beside `reeve_pool_restarts_total`, no dashboard
   and no route for one pool. The pool's name has no request that changes it, the list is not paged, an issue with the
   cause `Pool` carries no pool id (the Pools tab shows every pool with its state), and `Managed:Pools` is not applied
   while the backend runs.

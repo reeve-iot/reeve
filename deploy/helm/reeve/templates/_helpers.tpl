@@ -2486,6 +2486,7 @@ list of environment entries rendered after the pool's own).
         - /bin/sh
         - -c
         - '[ -f "$REEVE_POOL_READY_FILE" ]'
+    failureThreshold: 1
   {{- end }}
   volumeMounts:
     - name: {{ .tokenVolume }}

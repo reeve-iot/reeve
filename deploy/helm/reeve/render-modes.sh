@@ -3067,6 +3067,7 @@ for po_id in edge lab; do
     && grep -qxF "            exec:" <<<"$po_dep" \
     && grep -qxF "                - /bin/sh" <<<"$po_dep" && grep -qxF "                - -c" <<<"$po_dep" \
     && grep -qxF "                - '[ -f \"\$REEVE_POOL_READY_FILE\" ]'" <<<"$po_dep" \
+    && grep -qxF "            failureThreshold: 1" <<<"$po_dep" \
     && ! grep -qE 'livenessProbe|startupProbe' <<<"$po_dep"; then
     ok "(pool-22) pool $po_id: readiness is the existence of the ready file, with no liveness and no startup probe"
   else

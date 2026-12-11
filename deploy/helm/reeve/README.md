@@ -236,11 +236,8 @@ is not a pool id (1 to 63 lowercase letters, digits and hyphens, beginning and e
 name of more than 63 characters with the release's name, or is `default` (the default pool is run by `defaultPool`), a duplicate id, both or neither of `token` and
 `existingSecret`, a clustered backend, and a `backend.poolEgressProxy.port` (default 1080) that equals 8080 or
 `service.backend.port`. With `pools` set the backend offers that port as the proxy the pools reach the network through,
-and the backend Service carries it. With `networkPolicy.enabled` the pool pods may reach only the backend and DNS. A
-pool pod is ready while the backend has accepted its handshake
-([`REEVE_POOL_READY_FILE`](../../../docs/operations/plugin-pools.md#settings-of-the-pool)), so the pod of a pool the
-backend does not know is never ready and `helm install --wait` with such an entry does not finish: create the pool
-first. The details are in [Helm chart settings](../../../docs/operations/helm-values.md#extra-plugin-pools).
+and the backend Service carries it. With `networkPolicy.enabled` the pool pods may reach only the backend and DNS. The
+pod's readiness and the details are in [Helm chart settings](../../../docs/operations/helm-values.md#extra-plugin-pools).
 
 ## Updating
 

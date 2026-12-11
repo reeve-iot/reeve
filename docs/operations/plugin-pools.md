@@ -150,11 +150,9 @@ beside the database, which the overlay avoids.
 
 The dialog's Helm values and the chart's `pools` list give each pool a Deployment of one replica that runs the
 backend's image and tag, with no service account token, a shared process namespace in place of an init process, and
-30 seconds to end its plugins. The pod is ready while the backend has accepted the pool's handshake
-([`REEVE_POOL_READY_FILE`](#settings-of-the-pool)), which is a convenience for rollouts; a pod of a pool that does not
-exist in the backend is never ready, so `helm install --wait` with its entry does not finish. The chart does not
-declare the pool to the backend: create it in the panel or in `Managed:Pools` first. The settings, the refusals at
-render time and the network policy are in [the chart's extra plugin pools](helm-values.md#extra-plugin-pools). The pool
+30 seconds to end its plugins. The chart does not
+declare the pool to the backend: create it in the panel or in `Managed:Pools` first. The settings, the pod's readiness,
+the refusals at render time and the network policy are in [the chart's extra plugin pools](helm-values.md#extra-plugin-pools). The pool
 dials the backend Service inside the cluster.
 
 ## Settings of the pool
