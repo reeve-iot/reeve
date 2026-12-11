@@ -143,11 +143,10 @@ every backend workload template so the guard fires regardless of which workload 
 {{- end -}}
 {{- end }}
 
-{{- /* TCP port of the backend DSN host, for the NetworkPolicy egress rule. */ -}}
-{{- define "reeve.errorReporting.backendPort" -}}
-{{- $url := urlParse .Values.errorReporting.backend.dsn -}}
-{{- $hostPort := splitList ":" $url.host -}}
-{{- if gt (len $hostPort) 1 -}}{{ last $hostPort }}{{- else if eq $url.scheme "http" -}}80{{- else -}}443{{- end -}}
+{{- define "reeve.networkPolicy.validate" -}}
+{{- if hasKey .Values "networkPolicy" -}}
+{{- fail "networkPolicy.* values are not accepted: the chart ships no network policies. Remove them from your values and write policies of your own; docs/operations/deployment.md#network-policy lists who dials whom." -}}
+{{- end -}}
 {{- end }}
 
 {{- define "reeve.redis.validateMode" -}}
@@ -595,7 +594,7 @@ template:
           {{- /* The remux turns a plane path into progressive fMP4 and a JPEG still — the transports a
                  camera that publishes only into the plane has never had. Its API takes no credential
                  (the image ignores the fields), so it is ClusterIP-only and the backend is its one
-                 caller; a NetworkPolicy is what narrows that further. */}}
+                 caller. */}}
           - name: Cameras__MediaPlane__RemuxAddress
             value: "http://{{ include "reeve.fullname" . }}-media-plane-control:{{ .Values.cameras.mediaPlane.remux.apiPort }}/"
           {{- /* Resolved in the REMUX's namespace, not this one: it shares the plane's, so loopback is
@@ -856,10 +855,6 @@ template:
 {{- if eq $method "approle" -}}{{- $a := $auth.approle | default dict -}}{{- range $key := list "roleId" "secretId" -}}{{- $source := get $a $key | default dict -}}{{- if or (not $source.existingSecret) (not $source.existingSecret.name) (not $source.existingSecret.key) -}}{{- fail (printf "secretProviders[%d] approle.%s requires existingSecret.name and existingSecret.key." $i $key) -}}{{- end -}}{{- end -}}{{- end -}}
 {{- if eq $method "token" -}}{{- $t := $auth.token | default dict -}}{{- if or (not $t.existingSecret) (not $t.existingSecret.name) (not $t.existingSecret.key) -}}{{- fail (printf "secretProviders[%d] token auth requires existingSecret.name and existingSecret.key." $i) -}}{{- end -}}{{- end -}}
 {{- with $p.caBundle }}{{- if or (not (or .configMap .secret)) (not .key) }}{{- fail (printf "secretProviders[%d].parameters.caBundle requires configMap or secret and key." $i) }}{{- end }}{{- if and .configMap .secret }}{{- fail (printf "secretProviders[%d].parameters.caBundle accepts only one of configMap or secret." $i) }}{{- end }}{{- end }}
-{{- end -}}
-{{- range $i, $rule := .Values.networkPolicy.egressSecretProviders -}}
-{{- if not $rule.cidr -}}{{- fail (printf "networkPolicy.egressSecretProviders[%d].cidr is required." $i) -}}{{- end -}}
-{{- if and $rule.port (or (lt (int $rule.port) 1) (gt (int $rule.port) 65535)) -}}{{- fail (printf "networkPolicy.egressSecretProviders[%d].port must be between 1 and 65535." $i) -}}{{- end -}}
 {{- end -}}
 {{- $secretTimeout := int .Values.backend.secretReferenceTimeoutSeconds -}}
 {{- $startupBudget := add (int .Values.startupProbe.initialDelaySeconds) (mul (int .Values.startupProbe.periodSeconds) (int .Values.startupProbe.failureThreshold)) -}}

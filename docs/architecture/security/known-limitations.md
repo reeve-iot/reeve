@@ -504,8 +504,9 @@ position, or a file or device the remux container can read) and extra ffmpeg arg
 which can also make ffmpeg write files the container may write. go2rtc refuses `exec:`, `echo:` and `expr:`
 sources and any source containing whitespace from its API, so a caller cannot start another program. The source
 URLs it lists carry no password: the remux reads the plane anonymously from loopback.
-Mitigation: on Kubernetes set `networkPolicy.enabled` (off by default; needs a CNI that enforces NetworkPolicy),
-which admits only the backend to the control, signalling and remux ports; under Compose keep untrusted containers
+Mitigation: on Kubernetes add a network policy of your own (the chart creates none; it takes effect only on a CNI that
+enforces NetworkPolicy) that admits only the backend to the control, signalling and remux ports, see
+[Network policy](../../operations/deployment.md#network-policy); under Compose keep untrusted containers
 off the stack's network.
 
 ## Mobile client

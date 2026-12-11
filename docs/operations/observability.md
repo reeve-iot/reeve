@@ -217,8 +217,8 @@ guard like every outbound client, and follows no redirects, because its authenti
 A service on a private address needs a `PrivateHost` entry in the egress allowlist (the panel, or `Managed:Egress`);
 a `Host` entry also works, but any `Host` entry rejects every host not on the list. A refused post shows in the blocked-egress log under the subsystem `core:error-reporting`. Events carry no
 user, cookies or request bodies. The SDK does not wrap the backend's other HTTP clients, so plugin and workflow calls
-get no trace headers or breadcrumbs from it. With `networkPolicy.enabled`, the chart opens egress to the DSN host's
-port.
+get no trace headers or breadcrumbs from it. A network policy of your own has to allow egress to the DSN host's port; see
+[Network policy](deployment.md#network-policy).
 
 **Browser.** At start the application reads `GET /api/client-config`, which answers without a session because the
 sign-in screen reports too; it carries only the frontend DSN, tunnel, environment and release (values every visitor's

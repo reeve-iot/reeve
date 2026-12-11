@@ -304,14 +304,14 @@ internet access, accept blank tiles or provide a tile source.
 
 ## Cameras and media
 
-### A camera tile stays dark with NetworkPolicy enabled
+### A camera tile stays dark under a network policy
 
-Cause: a hop the camera path needs is not allowed. A denied hop reports no error anywhere: the camera registers and the
+Cause: a hop the camera path needs is not allowed by a network policy of your own. A denied hop reports no error anywhere: the camera registers and the
 pull never connects.
 
 Fix: allow the missing hop (the media plane to the backend for a camera the plane cannot dial, egress for STUN), and
 check that the camera's Service exists: a Service that is not rendered does not resolve, and the client logs a single
-warning. See [Deployment](operations/deployment.md).
+warning. See [Network policy](operations/deployment.md#network-policy).
 
 ### go2rtc fails with `yaml: line N: did not find expected key` or `exec: rtsp module disabled`
 

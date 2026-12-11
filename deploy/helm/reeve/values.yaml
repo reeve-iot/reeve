@@ -568,18 +568,6 @@ adapters:
         cpu: 100m
         memory: 192Mi
 
-networkPolicy:
-  enabled: false
-  ingressNamespaceSelector:
-    matchLabels:
-      name: ingress-nginx
-  ingressPodSelector:
-    matchLabels:
-      app.kubernetes.io/name: ingress-nginx
-  egressAllowOidc: false
-  egressExternalServicesCidr: "0.0.0.0/0"
-  egressSecretProviders: []
-
 prometheus:
   enabled: true
   serviceMonitor:
