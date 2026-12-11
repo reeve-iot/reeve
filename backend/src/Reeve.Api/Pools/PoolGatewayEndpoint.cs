@@ -103,15 +103,20 @@ public static partial class PoolGatewayEndpoint
                 closeStamp,
                 stream,
                 context.RequestAborted,
-                () => limiter.ReleaseAsync(source, CancellationToken.None),
-                cancellationToken => CurrentTokenHashAsync(context, poolId, cancellationToken));
+                found.TokenHash is null ? null : cancellationToken => CurrentTokenHashAsync(context, poolId, cancellationToken),
+                () => limiter.ReleaseAsync(source, CancellationToken.None));
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
         }
     }
 
-    private readonly record struct PoolMatch(string PoolId, string? TokenHash);
+    private readonly struct PoolMatch(string poolId, string? tokenHash)
+    {
+        internal string PoolId { get; } = poolId;
+
+        internal string? TokenHash { get; } = tokenHash;
+    }
 
     private static async Task<PoolMatch?> FindOwnerAsync(HttpContext context, string poolId, string rawToken)
     {

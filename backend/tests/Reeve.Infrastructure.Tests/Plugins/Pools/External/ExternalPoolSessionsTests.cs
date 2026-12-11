@@ -1112,7 +1112,8 @@ public sealed class ExternalPoolSessionsTests
 
         failure.Should().BeNull();
         rig.Directory.Published.Should().BeEmpty();
-        rig.Logs.Entries.Should().NotContain(entry => entry.Message.Contains("hash-a", StringComparison.Ordinal));
+        rig.Logs.Entries.Where(entry => entry.Level == LogLevel.Error).Should().ContainSingle()
+            .Which.Message.Should().Be("Pool garage is closed before it went live: its token could not be read again.");
         (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot of the failed read is free");
     }
 
@@ -1294,7 +1295,7 @@ public sealed class ExternalPoolSessionsTests
         {
             var streams = new DuplexStreams();
             Stream server = new DuplexStream(streams.AInput, blockedWrite ?? (unwritable ? new UnwritableStream() : streams.AOutput));
-            var accept = Sessions.AcceptAsync(route, tokenHash, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, handshakeAccepted, currentTokenHash);
+            var accept = Sessions.AcceptAsync(route, tokenHash, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, tokenHash is null ? null : currentTokenHash ?? Answers(tokenHash), handshakeAccepted);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;
             dial = new Dial(

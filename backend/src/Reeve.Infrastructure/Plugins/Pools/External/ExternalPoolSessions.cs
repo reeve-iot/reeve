@@ -23,8 +23,8 @@ public interface IExternalPoolSessions
         long closeStamp,
         Stream socket,
         CancellationToken aborted,
-        Func<Task>? handshakeAccepted = null,
-        Func<CancellationToken, Task<string?>>? currentTokenHash = null);
+        Func<CancellationToken, Task<string?>>? currentTokenHash,
+        Func<Task>? handshakeAccepted = null);
 
     Task<bool> CloseAsync(string poolId, string reason);
 
@@ -113,9 +113,14 @@ internal sealed partial class ExternalPoolSessions(
         long closeStamp,
         Stream socket,
         CancellationToken aborted,
-        Func<Task>? handshakeAccepted = null,
-        Func<CancellationToken, Task<string?>>? currentTokenHash = null)
+        Func<CancellationToken, Task<string?>>? currentTokenHash,
+        Func<Task>? handshakeAccepted = null)
     {
+        if (tokenHash is not null)
+        {
+            ArgumentNullException.ThrowIfNull(currentTokenHash);
+        }
+
         var slot = new Slot(poolId, tokenHash);
 
         PoolHandshakeResult result;
@@ -195,7 +200,7 @@ internal sealed partial class ExternalPoolSessions(
         }
 
         string? revoked = null;
-        if (slot.TokenHash is not null && currentTokenHash is not null)
+        if (currentTokenHash is not null && slot.TokenHash is not null)
         {
             try
             {
@@ -572,7 +577,7 @@ internal sealed partial class ExternalPoolSessions(
     [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} session failed.")]
     private static partial void LogSessionFailed(ILogger logger, Exception exception, string poolId);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} was not admitted: its token could not be read again.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Pool {PoolId} is closed before it went live: its token could not be read again.")]
     private static partial void LogTokenReadFailed(ILogger logger, Exception exception, string poolId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Pool {PoolId} did not take the shutdown request ({ExceptionType}, {Code}): its session is ended at once.")]

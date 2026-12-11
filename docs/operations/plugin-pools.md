@@ -231,8 +231,8 @@ after the pool's handshake was accepted and before the backend published its ses
 pool ends with exit code 4 instead; the effect is the same.
 
 Creating a pool, rotating its token and deleting it are configuration writes: the answer comes once every running
-backend has applied them. When that wait runs out the answer is `202 write_unconfirmed`. The change is made, and a
-rotation's answer then does not show the new token: rotate again to get one. How a write that was not confirmed
+backend has applied them. When that wait runs out the answer is `202 write_unconfirmed`. The change is made. A create or a
+rotation answered so shows no token: rotate the pool's token to get one. How a write that was not confirmed
 behaves is described in [how configuration reaches every replica](running-multiple-replicas.md#how-configuration-reaches-every-replica).
 
 The backend frees the pool's leases and bindings, and restarts its instances, one grace after the session ends (30

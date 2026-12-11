@@ -3827,8 +3827,8 @@ text that names the rule, so that a caller that does not go through HTTP meets t
 Creating, rotating and deleting a pool are configuration writes, because a pool row is captured
 ([the pool rows](#pools-and-the-assignment-of-a-type)). The request is answered once every serving replica applied
 the write, and when that wait runs out it is answered `202 write_unconfirmed`, an error envelope in place of the body
-of the request: the pool exists, the hash is replaced or the row is gone, and no token is shown. After a rotation the
-operator rotates again to get a token he can read. The answer and the wait are those of every configuration write
+of the request: the pool exists, the hash is replaced or the row is gone, and no token is shown. A create or a
+rotation answered so shows no token: rotate the pool's token to get one. The answer and the wait are those of every configuration write
 ([configuration writes](cluster.md#configuration-writes)).
 
 The list answers, for each pool, whether it is connected, the replica's id and the build of a connected pool, `Since`
