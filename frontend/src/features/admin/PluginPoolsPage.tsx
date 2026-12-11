@@ -56,6 +56,10 @@ function sortedPools(pools: PluginPoolResponse[]): PluginPoolResponse[] {
   ]
 }
 
+function absentLabel(pool: PluginPoolResponse): string {
+  return pool.connectsFromOutside ? 'Not connected' : 'Not running'
+}
+
 function PoolState({ pool }: { pool: PluginPoolResponse }) {
   return (
     <>
@@ -74,11 +78,15 @@ function PoolState({ pool }: { pool: PluginPoolResponse }) {
         </Typography>
       ) : pool.since ? (
         <Typography variant="body2" color="textSecondary">
-          Not connected since <Timestamp value={pool.since} />
+          {absentLabel(pool)} since <Timestamp value={pool.since} />
+        </Typography>
+      ) : pool.connectsFromOutside ? (
+        <Typography variant="body2" color="textSecondary">
+          Has not connected since the backend started
         </Typography>
       ) : (
         <Typography variant="body2" color="textSecondary">
-          Has not connected since the backend started
+          Not running since the backend started
         </Typography>
       )}
     </>
@@ -392,7 +400,7 @@ export function PluginPoolsPage() {
               <Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{pool.name}</Typography>
-                  <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : 'Not connected'} color={pool.connected ? 'success' : 'warning'} />
+                  <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : absentLabel(pool)} color={pool.connected ? 'success' : 'warning'} />
                 </Stack>
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{pool.id}</Typography>
                 <PoolState pool={pool} />

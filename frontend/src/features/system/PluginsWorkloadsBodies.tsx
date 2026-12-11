@@ -8,7 +8,7 @@ import {
 } from '../../contracts/generated/ops'
 import { workloadVolumeStatusSchema } from '../../contracts/generated/workloads'
 import type { Alert } from '../../contracts/alertContracts'
-import { alertsOfFault, alertsOfSecretWait, alertsOfUnhealthy, alertsOfVolumesAwaitingDecision, firstComeMarks } from './alertClaims'
+import { alertsOfFault, alertsOfSecretWait, alertsOfVolumesAwaitingDecision, firstComeMarks } from './alertClaims'
 import { NativeAlertMarks } from './NativeAlertMarks'
 import { usePluginInstances } from './usePluginNames'
 import { Timestamp } from '../../lib/Timestamp'
@@ -46,7 +46,6 @@ export function PluginsBody({ detail, alerts = [] }: { detail: PluginsDetail; al
               <Link component={RouterLink} variant="body2" to={unhealthyLink(issue)} sx={{ fontWeight: 600 }}>{nameOf(issue.instanceId)}</Link>
               <Chip size="small" color={issue.healthStatus === 'Degraded' || issue.healthStatus === 'NotConfigured' ? 'warning' : 'error'} variant="outlined" label={issue.healthStatus} />
               {issue.message ? <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{issue.message}</Typography> : null}
-              <NativeAlertMarks alerts={fresh(alertsOfUnhealthy(alerts, issue))} boxId="plugins" />
             </Stack>
           ))}
         </Stack>

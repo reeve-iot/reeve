@@ -85,14 +85,6 @@ const NATIVE_LINES = [
     detail: (present: boolean) => ({ faults: present ? [{ replicaId: 'reeve-1', instanceId: INSTANCE_A, pluginTypeId: 'matter', message: 'Assembly failed to load' }] : [], waitingForSecrets: [] }),
   },
   {
-    name: 'a plugin instance whose pool is not running', path: 'plugins', permissions: PLUGINS, box: 'plugins', kind: 'plugin.load_fault', parameters: { pluginInstanceId: INSTANCE_A },
-    detail: (present: boolean) => ({
-      faults: [],
-      waitingForSecrets: [],
-      unhealthy: present ? [{ replicaId: null, instanceId: INSTANCE_A, healthStatus: 'Faulted', message: "The pool 'default' that runs this plugin is not running.", cause: 'Pool' }] : [],
-    }),
-  },
-  {
     name: 'a plugin instance waiting for a secret', path: 'plugins', permissions: PLUGINS, box: 'plugins', kind: 'plugin.secret_unreadable', parameters: { pluginInstanceId: INSTANCE_A },
     detail: (present: boolean) => ({ faults: [], waitingForSecrets: present ? [{ replicaId: 'reeve-1', instanceId: INSTANCE_A, reason: 'vault is down' }] : [] }),
   },
@@ -153,6 +145,27 @@ describe('Alerts a line of a box stands for', () => {
 
     expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.getByText("The pool 'garage' that runs this plugin is not connected.")).toBeInTheDocument()
+    expect(screen.queryByTestId(`native-alert-${NATIVE_ALERT}`)).not.toBeInTheDocument()
+  })
+
+  it('lists the load fault alert of an instance whose issue reads the pool as a row and marks no line with it', async () => {
+    const message = 'Message of plugin.load_fault.'
+    server.use(
+      filedAlerts([{ boxId: 'plugins', alert: wireAlert({ id: NATIVE_ALERT, kind: 'plugin.load_fault', box: boxInfo('plugins').area, severity: 'Error', parameters: { pluginInstanceId: INSTANCE_A }, message }) }]),
+      http.get('/api/system/status', () => HttpResponse.json(statusResponse({
+        boxes: [wireBox('plugins', 'Attention', '1 item needs attention', {
+          faults: [],
+          waitingForSecrets: [],
+          unhealthy: [{ replicaId: null, instanceId: INSTANCE_A, healthStatus: 'Faulted', message: "The pool 'default' that runs this plugin is not running.", cause: 'Pool' }],
+        })],
+      }))),
+      http.get('/api/plugins/instances', () => HttpResponse.json([])),
+    )
+
+    await renderApp({ path: '/app/system/plugins', user: buildUser(PLUGINS, ['Operator']) })
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByText("The pool 'default' that runs this plugin is not running.")).toBeInTheDocument()
     expect(screen.queryByTestId(`native-alert-${NATIVE_ALERT}`)).not.toBeInTheDocument()
   })
 
