@@ -3137,12 +3137,17 @@ plugin, once, in the answer to `plugin.create`, and a later change of it is not 
 again. `host.peers.invoke` carries the depth of the peer calls that led to the call, `plugin.peer.call` carries it back,
 and the pool keeps it in an `AsyncLocal` as the backend does, so the limit of 8 holds across processes. The depth a pool
 sends is taken as given within 0 to 8: `host.peers.invoke` refuses another depth, and a plugin type id that is empty,
-blank or longer than 512 characters, with `malformed_request`. The limit stops an accidental loop; a deliberate loop is
-bounded by the 16 outstanding calls of an owner and the 30 s deadline. A handler in the pool that throws
-`PeerInvokeException` reaches the caller as a `PeerInvokeException` with its message, cut to the error message limit;
-any other failure of the handler is the backend's "failed to handle the call", and a handler that answers `null` fails
-the call with "The peer handler answered nothing." A handler that throws `OperationCanceledException` while its token is
-not cancelled fails the call.
+blank or longer than 512 characters, with `malformed_request`. The limit stops an accidental loop. A deliberate loop is
+bounded at each hop by the gate of the side that sends it: the pool's gate keeps at most 16 outstanding
+`host.peers.invoke` calls for the calling instance as owner, each with a 30 s deadline, and the backend's gate keeps at
+most 16 outstanding `plugin.peer.call` calls for the target instance as owner, each with the 30 s of
+`PoolDeadlines.Call`. A target that runs in the backend's process or as a WebAssembly module has no backend deadline.
+What the backend takes on trust from the depth and the deadline a pool sends is listed in [what the backend takes on
+trust from a pool](security/plugin-trust.md#what-the-backend-takes-on-trust-from-a-pool). A handler in the pool that
+throws `PeerInvokeException` reaches the caller as a `PeerInvokeException` with its message, cut to the error message
+limit; any other failure of the handler is the backend's "failed to handle the call", and a handler that answers `null`
+fails the call with "The peer handler answered nothing." A handler that throws `OperationCanceledException` while its
+token is not cancelled fails the call.
 
 A plugin registers its OAuth refresh context with `OAuthRefreshContextRegistry.Register`, from `StartAsync` or from a
 task it started there. In the pool the registration is a blocking call to the backend, which sets the context in the
