@@ -13,7 +13,7 @@ had. For deployment and settings see the [media plane operator guide](../operati
 Both of the plane's APIs are reachable only from the backend, and the viewer is never told the plane exists. The
 control API accepts arbitrary source addresses and returns a camera's own password when read, so a plugin that could
 reach it could point a camera at anything. The APIs sit on a Service no ingress reaches, behind an account only the
-backend holds, and behind a network policy naming the backend's pods when the chart's policies are on. A plugin
+backend holds, and, where you add one, behind a network policy naming the backend's pods. A plugin
 granted the plane's host could still dial a ClusterIP, which is a LAN address, and the account is what stops it.
 
 UDP and TCP media share one port number, so the ports a firewall must name do not grow with cameras or viewers. The
@@ -184,8 +184,8 @@ What follows holds for the pinned go2rtc image.
   `yaml: line N: did not find expected key`. The seed carries no such key.
 - It enforces `api.username` and `api.password` for callers outside loopback, but the chart and Compose configure
   none and the backend has no setting for one, and its API dials any address a caller names. Reachability is the
-  whole of its access control, which is why it sits in the plane's pod, on the plane's Service and behind the
-  plane's network policy rule for the backend.
+  whole of its access control, which is why it sits in the plane's pod, on the plane's Service and, where you add
+  one, behind a network policy that names the backend.
 
 The plane's Compose service has no healthcheck, because the image is a static binary on an empty base with no shell,
 so a `CMD-SHELL` probe can only fail.

@@ -117,7 +117,7 @@ and its retention; see [History and retention](configuration.md#history-and-rete
 - **One origin.** Browsers reach the frontend, which proxies the API; the backend is not published on its
   own. A reverse proxy in front must pass WebSocket upgrades on `/hubs`, `/ws/workloads` and `/ws/pools`, keep read
   timeouts above the 25-second workload heartbeat, and must not compress the API or hub paths; see
-  [Network policy and ingress](deployment.md#network-policy-and-ingress).
+  [Ingress](deployment.md#ingress).
 - **A hybrid key exchange at your TLS edge.** The edge should offer X25519MLKEM768 (X25519 combined with ML-KEM-768),
   so that recorded traffic stays unreadable to a future quantum computer; current Chrome, Firefox and Safari offer it.
   nginx built with OpenSSL 3.5 or newer does by default, and so do Traefik and Caddy built with Go 1.24 or newer, unless

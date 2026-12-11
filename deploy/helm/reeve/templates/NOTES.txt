@@ -44,21 +44,6 @@
    namespace instead — AND set the same namespace under Integrations → Workloads.
    The chart value only moves the RBAC; the backend reads its target namespace
    from the settings row, so if the two disagree every API call 403s.
-  {{- if .Values.networkPolicy.enabled }}
-
-   NetworkPolicy is enforced: backend egress to the Kubernetes API server
-   (:443/:6443) was opened so in-cluster config can connect. Note that
-   orchestrated SIDECAR pods are NOT covered by this chart's NetworkPolicy — in a
-   default-deny cluster give each sidecar exactly one egress rule to the backend
-   Service (the workload gateway).
-  {{- end }}
-{{- end }}
-{{- if and .Values.networkPolicy.enabled (gt (len .Values.secretProviders) 0) }}
-
-Secret-provider egress: NetworkPolicy cannot target provider DNS names. Add the provider's resolved
-destination CIDR and port under networkPolicy.egressSecretProviders, then refresh it when DNS changes.
-In-cluster Services cannot be selected by ClusterIP with the chart's ipBlock-only provider rules; use
-a permitted pod-CIDR rule if your CNI applies ipBlock to pod traffic, or leave this policy disabled.
 {{- end }}
 {{- if eq (include "reeve.plugins.mode" .) "perReplica" }}
 {{- if .Values.cluster.fullStopUpgrade }}

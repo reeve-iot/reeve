@@ -81,16 +81,6 @@ doc() {
 clusterroles() { awk '/^kind: ClusterRole$/{c=1;next} /^kind: /{c=0} c' <<<"$1"; }
 nrules() { printf '%s\n' "$1" | grep -cE '^ *- apiGroups:'; }
 
-npcomponents() {
-  awk '
-    $1 == "policyTypes:" { exit }
-    $1 == "matchExpressions:" { e = 1; next }
-    e && $1 == "-" && $2 == "key:" { k = ($3 == "app.kubernetes.io/component"); v = 0; op = ""; next }
-    e && k && $1 == "operator:" { op = $2; next }
-    e && k && $1 == "values:" { v = 1; next }
-    e && k && v && $1 == "-" && op == "In" { print $2 }
-  ' <<<"$1"
-}
 podlabels() {
   awk '
     function ind(s) { match(s, /^ */); return RLENGTH }
@@ -99,32 +89,7 @@ podlabels() {
     l { if (ind($0) <= li) exit; line = $0; sub(/^ +/, "", line); print line }
   ' <<<"$1"
 }
-egressselector() {
-  awk -v wanted="$2" '
-    function emit() { if (port == wanted) { printf "%s", labels; printed = 1 } }
-    /^  egress:/ { active = 1; next }
-    active && /^  [^ ]/ { active = 0 }
-    active && /^    - to:/ { if (rule) emit(); rule = 1; port = ""; labels = ""; capture = 0; next }
-    rule && $1 == "port:" { port = $2 }
-    rule && $1 == "matchLabels:" { capture = 1; next }
-    rule && capture {
-      if ($0 ~ /^              [^ ]/) { line = $0; sub(/^ +/, "", line); labels = labels line "\n"; next }
-      capture = 0
-    }
-    END { if (rule && !printed) emit() }
-  ' <<<"$1"
-}
-egressselects() {
-  local selector labels pair
-  selector="$(egressselector "$1" "$2")"
-  labels="$(podlabels "$3")"
-  [[ -n "$selector" ]] && [[ -n "$labels" ]] || return 1
-  while IFS= read -r pair; do
-    grep -qxF "$pair" <<<"$labels" || return 1
-  done <<<"$selector"
-}
 poenv() { grep -A1 "name: $1\$" <<<"$2" | grep -qE "value: \"?$3\"?\$"; }
-podcomponent() { podlabels "$1" | awk '$1 == "app.kubernetes.io/component:" { print $2 }'; }
 
 env_order_ok() {
   awk '
@@ -893,13 +858,11 @@ doc "$SM_OPEN" ServiceMonitor 'rel-reeve-backend' | grep -q 'authorization:' \
 refuses "a file token source is refused for the ServiceMonitor" "bearerTokenSource.file" \
   "${SETS[@]}" "${SM[@]}" --set metrics.bearerTokenSource.file=/run/csi/metrics-token
 
-echo "== (n) Workloads DISABLED by default: no workloads RBAC, no API-server egress =="
+echo "== (n) Workloads DISABLED by default: no workloads RBAC =="
 WL_RBAC_OFF="$(tmpl workloads-rbac.yaml --set serviceAccount.create=true)"
 empty "$WL_RBAC_OFF" && ok "workloads-rbac renders empty by default" || bad "workloads-rbac should be empty when workloads disabled"
-NP_OFF="$(tmpl networkpolicy.yaml --set networkPolicy.enabled=true)"
-echo "$NP_OFF" | grep -q "6443" && bad "API-server egress should NOT render when workloads disabled" || ok "no API-server (:6443) egress when workloads disabled"
 
-echo "== (o) Workloads ENABLED (release ns): Role + RoleBinding + API-server egress =="
+echo "== (o) Workloads ENABLED (release ns): Role + RoleBinding =="
 WLSET=(--namespace reeve-rel --set workloads.kubernetes.enabled=true --set serviceAccount.create=true)
 WL_RBAC="$(tmpl workloads-rbac.yaml "${WLSET[@]}")"
 echo "$WL_RBAC" | grep -q "^kind: Role" && ok "workloads Role renders" || bad "workloads Role should render when enabled"
@@ -940,9 +903,6 @@ echo "$WL_RBAC" | grep -q 'resources: \["nodes"\]' && ok "always-on ClusterRole 
 echo "$WL_RBAC" | awk '/resources: \["nodes"\]/{getline; print}' | grep -Eq "$K_RE_GET_LIST" && ok "nodes is get/list (read-only) on default install" || bad "nodes should be get/list"
 echo "$WL_RBAC" | awk '/^kind: ClusterRoleBinding$/{b=1} b&&/namespace:/{print; exit}' | grep -q "namespace: reeve-rel" && ok "nodes ClusterRoleBinding subject SA lives in the release namespace" || bad "nodes ClusterRoleBinding subject SA should be in the release namespace"
 echo "$WL_RBAC" | awk '/^kind: Role$/{r=1} r&&/namespace:/{print; exit}' | grep -q "namespace: reeve-rel" && ok "Role namespace defaults to release namespace" || bad "Role should default to release namespace"
-NP_ON="$(tmpl networkpolicy.yaml --set networkPolicy.enabled=true "${WLSET[@]}")"
-echo "$NP_ON" | grep -q "port: 6443" && ok "API-server egress (:6443) renders" || bad "API-server egress (:6443) should render when workloads enabled"
-echo "$NP_ON" | awk '/^ *- to: \[\]$/{d=1;next} d&&/^ *- to:/{d=0} d&&/port: 6443/{print "TO-OK"; exit}' | grep -q "TO-OK" && ok "API-server egress uses to:[] all-destinations" || bad "API-server egress should use to:[]"
 BE="$(tmpl backend-deployment.yaml --set persistence.plugins.enabled=true --set persistence.plugins.mode=ephemeral "${WLSET[@]}")"
 echo "$BE" | grep -q "Workloads__Kubernetes__" && bad "backend env must NOT export Workloads__Kubernetes__* — nothing binds them" || ok "backend env omits the unbound Workloads__Kubernetes__* block"
 echo "$BE" | grep -q "Workloads__Kubernetes__AllowKubeconfig" && bad "backend env must NOT expose the AllowKubeconfig dev seam" || ok "backend env omits the AllowKubeconfig dev seam"
@@ -1145,134 +1105,25 @@ echo "$DEP_ING" | grep -q "Authentication__WebAuthn__AllowedOrigins__" && bad "(
 fi
 
 if want u; then
-echo "== (u) NetworkPolicy podSelector: the backend only — sibling pods sharing reeve.selectorLabels are NOT captured =="
-NPS=(--set networkPolicy.enabled=true --set adapters.matterBridge.enabled=true --set redis.builtin.enabled=true)
-NP="$(tmpl networkpolicy.yaml "${NPS[@]}")"
-echo "$NP" | grep -q "^kind: NetworkPolicy" && ok "(u-1) the policy renders with networkPolicy.enabled=true" || bad "(u-1) the policy should render with networkPolicy.enabled=true"
-
-SEL="$(awk '/^  podSelector:/{p=1;next} p&&/^  [^ ]/{exit} p' <<<"$NP")"
-grep -q "app.kubernetes.io/name: reeve" <<<"$SEL" && ok "(u-2) podSelector still carries app.kubernetes.io/name" || bad "(u-2) podSelector should still carry app.kubernetes.io/name"
-grep -q "app.kubernetes.io/instance: release-name" <<<"$SEL" && ok "(u-2) podSelector still carries app.kubernetes.io/instance" || bad "(u-2) podSelector should still carry app.kubernetes.io/instance"
-
-ADMITS="$(npcomponents "$NP")"
-[[ -n "$ADMITS" ]] && ok "(u-3) podSelector constrains app.kubernetes.io/component (an unconstrained selector admits EVERY pod in the release)" || bad "(u-3) podSelector must constrain app.kubernetes.io/component — without it the policy selects every pod this chart ships"
-[[ "$(printf '%s\n' "$ADMITS" | sort | tr '\n' ',')" = "backend,db-migration," ]] && ok "(u-3) the admitted components are exactly backend + db-migration" || bad "(u-3) the admitted components should be exactly backend + db-migration, got: $(printf '%s' "$ADMITS" | tr '\n' ' ')"
-
-selects() {
-  local labels c
-  labels="$(podlabels "$1")"
-  grep -qxF "app.kubernetes.io/name: reeve" <<<"$labels" || return 1
-  grep -qxF "app.kubernetes.io/instance: release-name" <<<"$labels" || return 1
-  [[ -z "$ADMITS" ]] && return 0
-  c="$(podcomponent "$1")"
-  [[ -n "$c" ]] && grep -qxF "$c" <<<"$ADMITS"
-}
-
-BE_DEP="$(tmpl backend-deployment.yaml "${NPS[@]}")"
-selects "$BE_DEP" && ok "(u-4) the backend Deployment IS selected" || bad "(u-4) the backend Deployment should be selected (component: $(podcomponent "$BE_DEP"))"
-BE_SS="$(tmpl backend-statefulset.yaml "${NPS[@]}" --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica)"
-selects "$BE_SS" && ok "(u-4) the perReplica backend StatefulSet IS selected" || bad "(u-4) the perReplica backend StatefulSet should be selected (component: $(podcomponent "$BE_SS"))"
-
-MIG="$(tmpl backend-migration-job.yaml "${NPS[@]}")"
-selects "$MIG" && ok "(u-5) the db-migration Job IS selected (it needs the Postgres + DNS egress this policy grants)" || bad "(u-5) the db-migration Job should be selected (component: $(podcomponent "$MIG"))"
-
-excluded() {
-  local row="$1" file="$2" want="$3" why="$4" out got
-  out="$(tmpl "$file" "${NPS[@]}" "${@:5}")"
-  got="$(podcomponent "$out")"
-  if [[ "$got" != "$want" ]]; then
-    bad "($row) expected $file to render a pod template with component: $want, read: '${got:-<nothing>}'"
-    return
-  fi
-  if selects "$out"; then
-    bad "($row) the $want pod is STILL selected by the backend policy — $why"
-  else
-    ok "($row) the $want pod is NOT selected by the backend policy"
-  fi
-}
-
-excluded u-6 matter-bridge-deployment.yaml matter-bridge \
-  "it would lose egress to the backend Service (the workload gateway) the moment hostNetwork is turned off"
-
-excluded u-7 frontend-deployment.yaml frontend \
-  "this policy carries no rule the frontend needs"
-
-excluded u-9 pool-deployment.yaml plugin-pool \
-  "it would be given the backend's egress to the database and Redis, and the pool runs plugins" "${POOL_SETS[@]}"
-REDIS_POD="$(tmpl redis-builtin.yaml "${NPS[@]}")"
-egressselects "$NP" 6379 "$REDIS_POD" \
-  && ok "(u-7) the Redis egress selector matches the built-in Redis pod labels" \
-  || bad "(u-7) the Redis egress selector must match the built-in Redis pod labels"
-redis_policy_selector() { awk '/^  podSelector:/{p=1;next} p&&/^  [^ ]/{exit} p&&/^      [a-z]/{sub(/^ +/,""); print}' <<<"$1"; }
-redis_policy_peers() { awk '/^  ingress:/{p=1;next} p&&/^  [^ ]/{exit} p&&/^              [a-z]/{sub(/^ +/,""); print}' <<<"$1"; }
-labels_match() {
-  local selector="$1" labels pair
-  labels="$(podlabels "$2")"
-  [[ -n "$selector" ]] || return 1
-  while IFS= read -r pair; do grep -qxF "$pair" <<<"$labels" || return 1; done <<<"$selector"
-}
-REDIS_NP="$(doc "$NP" NetworkPolicy '-redis$')"
-REDIS_PEERS="$(redis_policy_peers "$REDIS_NP")"
-if labels_match "$(redis_policy_selector "$REDIS_NP")" "$REDIS_POD" \
-  && ! labels_match "$(redis_policy_selector "$REDIS_NP")" "$BE_DEP" \
-  && [[ "$(sed -n '/^  policyTypes:/,/^  ingress:/p' <<<"$REDIS_NP" | grep -c '^    - ')" -eq 1 ]] \
-  && grep -q '^    - Ingress$' <<<"$REDIS_NP"; then
-  ok "(u-8) with networkPolicy.enabled a policy selects the built-in Redis pod, and only it, for ingress"
+echo "== (u) The chart ships no NetworkPolicy, and a networkPolicy value left in the values is refused =="
+u_all="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" "${PLANE_ON[@]}" --set cameras.mediaPlane.ingest.enabled=true --set cameras.mediaPlane.ingest.secretSource.value=IngestValueSource-21 --set adapters.matterBridge.enabled=true --set workloads.kubernetes.enabled=true --set ingress.enabled=true --set errorReporting.backend.enabled=true --set errorReporting.backend.dsn=https://public@errors.example.com/1 2>&1)"
+if grep -q '^kind: Deployment$' <<<"$u_all" && ! grep -q '^kind: NetworkPolicy$' <<<"$u_all"; then
+  ok "(u-1) a render with the media plane, pools, workloads and the Matter bridge on contains no NetworkPolicy"
 else
-  bad "(u-8) networkPolicy.enabled must render an ingress policy selecting the built-in Redis pod"
+  bad "(u-1) a full render must not contain a NetworkPolicy"
 fi
-if [[ "$(grep -c '^    - from:' <<<"$REDIS_NP")" -eq 1 ]] && labels_match "$REDIS_PEERS" "$BE_DEP" && labels_match "$REDIS_PEERS" "$BE_SS" \
-  && ! labels_match "$REDIS_PEERS" "$MIG" && ! labels_match "$REDIS_PEERS" "$(tmpl frontend-deployment.yaml "${NPS[@]}")" \
-  && ! labels_match "$REDIS_PEERS" "$(tmpl matter-bridge-deployment.yaml "${NPS[@]}")" \
-  && ! grep -q 'namespaceSelector\|ipBlock' <<<"$REDIS_NP" \
-  && [[ "$(grep -c '^ *port: ' <<<"$REDIS_NP")" -eq 1 ]] && grep -q '^ *port: 6379$' <<<"$REDIS_NP"; then
-  ok "(u-8) only backend pods reach the built-in Redis, on 6379; plugin workloads and other release pods do not"
-else
-  bad "(u-8) the Redis policy must admit backend pods on 6379 and nothing else"
-fi
-empty "$(doc "$(tmpl networkpolicy.yaml --set networkPolicy.enabled=false)" NetworkPolicy '-redis$')" \
-  && empty "$(doc "$(tmpl networkpolicy.yaml "${NPS[@]}" --set redis.builtin.enabled=false --set redis.external.enabled=true --set redis.external.host=redis.example.com)" NetworkPolicy '-redis$')" \
-  && ok "(u-8) no Redis policy without networkPolicy.enabled or without the built-in Redis" \
-  || bad "(u-8) the Redis policy must render only with networkPolicy.enabled and the built-in Redis"
-brokeregress() {
-  awk -v cidr="cidr: $2" '
-    function check() { if (index(rule, cidr "\n") && index(rule, "port: 1883\n") && index(rule, "port: 8883\n")) found = 1 }
-    /^  egress:/ { active = 1; next }
-    active && /^  [^ ]/ { active = 0 }
-    active && /^    - to:/ { check(); rule = ""; next }
-    active { line = $0; sub(/^ +/, "", line); rule = rule line "\n" }
-    END { check(); exit !found }
-  ' <<<"$1"
-}
-brokeregress "$NP" 0.0.0.0/0 \
-  && ok "(u-7) the backend may reach an operator's MQTT broker on 1883 and 8883" \
-  || bad "(u-7) the backend policy must allow egress to an operator's MQTT broker on 1883 and 8883"
-brokeregress "$(tmpl networkpolicy.yaml "${NPS[@]}" --set networkPolicy.egressExternalServicesCidr=192.0.2.0/24)" 192.0.2.0/24 \
-  && ok "(u-7) the broker egress follows networkPolicy.egressExternalServicesCidr" \
-  || bad "(u-7) the broker egress must follow networkPolicy.egressExternalServicesCidr"
-egressrule() {
-  awk -v cidr="cidr: $2" -v port="port: $3" '
-    function check() { if (index(rule, cidr "\n") && index(rule, port "\n")) found = 1 }
-    /^  egress:/ { active = 1; next }
-    active && /^  [^ ]/ { active = 0 }
-    active && /^    - to:/ { check(); rule = ""; next }
-    active { line = $0; sub(/^ +/, "", line); rule = rule line "\n" }
-    END { check(); exit !found }
-  ' <<<"$1"
-}
-NP_PORTS=(--set networkPolicy.enabled=true --set networkPolicy.egressExternalServicesCidr=192.0.2.0/24
-  --set redis.builtin.enabled=false --set redis.external.enabled=true --set redis.external.host=redis.example.com
+NP_REFUSAL="the chart ships no network policies"
+refuses "(u-2) networkPolicy.enabled is refused, saying the chart ships no network policies" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true
+refuses "(u-2) networkPolicy.enabled=false is refused too" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=false
+refuses "(u-2) a left-over networkPolicy.egressSecretProviders is refused" "$NP_REFUSAL" "${SETS[@]}" --set-json 'networkPolicy.egressSecretProviders=[{"cidr":"192.0.2.10/32","port":8443}]'
+refuses "(u-2) the refusal points at the documentation section" "docs/operations/deployment.md#network-policy" "${SETS[@]}" --set networkPolicy.egressAllowOidc=true
+refuses "(u-3) the refusal also reaches the perReplica StatefulSet" "$NP_REFUSAL" "${SETS[@]}" --set networkPolicy.enabled=true --set persistence.plugins.enabled=true --set persistence.plugins.mode=perReplica
+NP_PORTS=(--set redis.builtin.enabled=false --set redis.external.enabled=true --set redis.external.host=redis.example.com
   --set redis.external.port=6380 --set postgresql.external.port=6432 --set postgresql.external.useCnpgSecret=false)
-NP_EXT="$(tmpl networkpolicy.yaml "${NP_PORTS[@]}")"
-egressrule "$NP_EXT" 192.0.2.0/24 6380 && egressrule "$NP_EXT" 192.0.2.0/24 6432 \
-  && ! grep -qE 'port: (6379|5432)$' <<<"$NP_EXT" \
-  && ok "(u-7) external PostgreSQL and Redis on non-default ports get egress on those ports, not 5432 and 6379" \
-  || bad "(u-7) the egress to external PostgreSQL and Redis must use postgresql.external.port and redis.external.port"
 WAIT_PG="$(initc "$(tmpl backend-deployment.yaml "${NP_PORTS[@]}")" wait-for-postgres)"
 grep -q 'until nc -z reeve-db-rw 6432;' <<<"$WAIT_PG" \
-  && ok "(u-7) wait-for-postgres probes the port the egress rule opens" \
-  || bad "(u-7) wait-for-postgres must probe postgresql.external.port"
-
+  && ok "(u-4) wait-for-postgres probes postgresql.external.port" \
+  || bad "(u-4) wait-for-postgres must probe postgresql.external.port"
 fi
 
 echo
@@ -1529,14 +1380,6 @@ printf '%s\n' "$(doc "$rung_off" ConfigMap "$K_RE_MEDIA_PLANE_CONFIG")" | grep -
   && bad "(y-14b) an anonymous reader is left behind with nothing to read" \
   || ok "(y-14b) and no anonymous reader"
 
-rung_np="$(helm template rel "$CHART" "${SETS[@]}" "${PLANE_ON[@]}" \
-  --set networkPolicy.enabled=true -s templates/networkpolicy.yaml 2>&1)"
-printf '%s\n' "$(doc "$rung_np" NetworkPolicy "$K_RE_MEDIA_PLANE")" | grep -qE "port: ${rung_api}\b" \
-  && ok "(y-15) the plane's policy admits the backend on the remux API port" \
-  || bad "(y-15) the remux API is denied to the backend under a policy"
-empty "$(doc "$rung_np" NetworkPolicy '-media-remux$')" \
-  && ok "(y-16) and no second policy exists for a second pod that no longer does" \
-  || bad "(y-16) a media-remux NetworkPolicy is rendered for a pod that is not deployed"
 fi
 
 
@@ -2293,13 +2136,6 @@ stun_c6="$(stun_cfg "$(stun_render --set "$K_STUN_URLS_SET" --set cameras.mediaP
 printf '%s\n' "$stun_c6" | grep -q 'webrtcSTUNGatherTimeout: "6s"' \
   && ok "(stun-8) the largest allowed gather timeout renders" || bad "(stun-8) 6s was refused or not rendered"
 
-stun_np="$(doc "$(stun_render --set networkPolicy.enabled=true --set "$K_STUN_URLS_SET")" NetworkPolicy "$K_RE_MEDIA_PLANE")"
-if [[ -n "$stun_np" ]] && ! printf '%s\n' "$stun_np" | grep -q 'Egress' \
-    && printf '%s\n' "$stun_np" | grep -A1 'protocol: UDP' | grep -q 'port: 8189'; then
-  ok "(stun-9) the plane's policy leaves egress unrestricted and admits the media port with STUN on"
-else
-  bad "(stun-9) the plane's NetworkPolicy restricts egress or drops the media port"
-fi
 fi
 
 echo "== (coord) explicit ownership mode follows replicaCount and operator override =="
@@ -2547,37 +2383,10 @@ refuses "(er-4) the backend switched on without a DSN refuses the render" "error
   "${SETS[@]}" --set errorReporting.backend.enabled=true
 refuses "(er-4) the frontend switched on without a DSN refuses the render" "errorReporting.frontend.dsn" \
   "${SETS[@]}" --set errorReporting.frontend.enabled=true
-erport() {
-  local np off; np="$(tmpl networkpolicy.yaml --set networkPolicy.enabled=true \
-    --set errorReporting.backend.enabled=true --set errorReporting.backend.dsn="$1")"
-  off="$(tmpl networkpolicy.yaml --set networkPolicy.enabled=true)"
-  comm -13 <(grep -oE 'port: [0-9]+' <<<"$off" | sort) <(grep -oE 'port: [0-9]+' <<<"$np" | sort) \
-    | awk '{print $2}' | grep -qx "$2" \
-    && ok "(er-5) egress to the DSN host on $2 ($1)" || bad "(er-5) egress for $1 should be port $2"
-}
-erport "$ER_DSN" 443
-erport "http://public@errors.monitoring.svc:8000/1" 8000
-erport "http://public@errors/1" 80
-diff -q <(tmpl networkpolicy.yaml --set networkPolicy.enabled=true) \
-  <(tmpl networkpolicy.yaml --set networkPolicy.enabled=true --set errorReporting.frontend.enabled=true \
-    --set errorReporting.frontend.dsn="$ER_DSN") >/dev/null \
-  && ok "(er-6) the frontend alone adds no backend egress" || bad "(er-6) the frontend alone should add no backend egress"
 fi
 
 echo "== (providers) mounted provider configuration =="
 provider_kube="$(helm template rel "$CHART" "${SETS[@]}" --set databaseMigration.enabled=true --set-json 'secretProviders=[{"id":"bao","type":"vault","parameters":{"address":"https://bao.example","kvMount":"kv","caBundle":{"configMap":"bao-ca","key":"ca.crt"},"auth":{"method":"kubernetes","kubernetes":{"mountPath":"k8s","role":"reeve","audience":"openbao","expirationSeconds":7200}},"allowedPrefixes":["reeve/","home/"]}}]' 2>&1)"
-provider_np="$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.enabled=true --set-json 'secretProviders=[{"id":"bao","type":"vault","parameters":{"address":"https://192.0.2.4:8200","kvMount":"kv","auth":{"method":"token","token":{"existingSecret":{"name":"token","key":"token"}}}}}]' -s templates/networkpolicy.yaml 2>&1)"
-grep -q 'port: 8200' <<<"$provider_np" \
-  && ok "(providers-np-1) provider address port is allowed by backend egress" \
-  || bad "(providers-np-1) provider address port should be allowed by backend egress"
-provider_np_default="$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.enabled=true --set-json 'secretProviders=[{"id":"bao","type":"vault","parameters":{"address":"https://192.0.2.4","kvMount":"kv","auth":{"method":"token","token":{"existingSecret":{"name":"token","key":"token"}}}}}]' -s templates/networkpolicy.yaml 2>&1)"
-grep -q 'port: 443' <<<"$provider_np_default" \
-  && ok "(providers-np-2) HTTPS provider defaults to port 443" \
-  || bad "(providers-np-2) HTTPS provider should default to port 443"
-provider_np_cidr="$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.enabled=true --set-json 'networkPolicy.egressSecretProviders=[{"cidr":"192.0.2.10/32","port":8443}]' -s templates/networkpolicy.yaml 2>&1)"
-grep -q '192.0.2.10/32' <<<"$provider_np_cidr" && grep -q 'port: 8443' <<<"$provider_np_cidr" \
-  && ok "(providers-np-3) explicit provider CIDR and port are allowed" \
-  || bad "(providers-np-3) explicit provider CIDR/port rule is missing"
 provider_kube_job="$(doc "$provider_kube" Job "$K_RE_DB_MIGRATE")"
 provider_kube_backend="$(doc "$provider_kube" StatefulSet "$K_RE_BACKEND")"; [[ -n "$provider_kube_backend" ]] || provider_kube_backend="$(doc "$provider_kube" Deployment "$K_RE_BACKEND")"
 if grep -q 'SecretProviders__0__Parameters__Auth__Kubernetes__ServiceAccountTokenFile' <<<"$provider_kube_backend" \
@@ -3004,8 +2813,8 @@ grep -q 'WorkloadProviders' <<<"$mg_wl_cm" && grep -q 'WorkloadOrchestrator' <<<
   || bad "(managed) the workload sections must render into the managed ConfigMap"
 
 if want pool; then
-echo "== (pool) extra plugin pools: a Deployment and a token Secret each, the proxy port, the ingress path, the policies =="
-po_all="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true --set ingress.enabled=true 2>&1)"
+echo "== (pool) extra plugin pools: a Deployment and a token Secret each, the proxy port, the ingress path =="
+po_all="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set ingress.enabled=true 2>&1)"
 po_backend="$(doc "$po_all" Deployment "$K_RE_REL_BACKEND")"
 po_deps="$(doc "$po_all" Deployment '-pool-')"
 
@@ -3094,14 +2903,14 @@ else
   bad "(pool-8) an entry with existingSecret must render no Secret and mount the Secret and key it names"
 fi
 
-po_default="$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.enabled=true --set ingress.enabled=true 2>&1)"
+po_default="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true 2>&1)"
 if ! grep -q 'plugin-pool' <<<"$po_default" && ! grep -q 'pool-egress' <<<"$po_default" \
   && ! grep -q '0\.0\.0\.0' <<<"$(grep -A1 'Plugins__Pools__EgressProxy' <<<"$po_default")"; then
   ok "(pool-9) without pools nothing of a pool renders: no Deployment, Secret, Service port or proxy on every address"
 else
   bad "(pool-9) without pools the chart must render no pool Deployment or Secret, no Service port and no proxy on every address"
 fi
-po_default_child="$(helm template rel "$CHART" "${SETS[@]}" --set defaultPool.mode=child --set networkPolicy.enabled=true --set ingress.enabled=true 2>&1)"
+po_default_child="$(helm template rel "$CHART" "${SETS[@]}" --set defaultPool.mode=child --set ingress.enabled=true 2>&1)"
 if ! grep -q 'plugin-pool' <<<"$po_default_child" && ! grep -q 'Plugins__Pools__' <<<"$po_default_child" \
   && ! grep -q 'pool-egress' <<<"$po_default_child"; then
   ok "(pool-9) without pools and with the default pool a child nothing of a pool renders, no backend variable included"
@@ -3132,13 +2941,12 @@ if grep -qx '    - port: 1080' <<<"$po_svc" && grep -qx '      targetPort: 1080'
 else
   bad "(pool-11) the backend Service must carry the proxy port, targeting the same number"
 fi
-po_port="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true --set backend.poolEgressProxy.port=3128 2>&1)"
+po_port="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set backend.poolEgressProxy.port=3128 2>&1)"
 if poenv Plugins__Pools__EgressProxy__Port "$(doc "$po_port" Deployment "$K_RE_REL_BACKEND")" 3128 \
-  && grep -qx '    - port: 3128' <<<"$(doc "$po_port" Service "$K_RE_REL_BACKEND")" \
-  && grep -qx '          port: 3128' <<<"$(doc "$po_port" NetworkPolicy 'rel-reeve-pool$')"; then
-  ok "(pool-12) backend.poolEgressProxy.port moves the backend variable, the Service port and the policy"
+  && grep -qx '    - port: 3128' <<<"$(doc "$po_port" Service "$K_RE_REL_BACKEND")"; then
+  ok "(pool-12) backend.poolEgressProxy.port moves the backend variable and the Service port"
 else
-  bad "(pool-12) backend.poolEgressProxy.port must move the backend variable, the Service port and the policy"
+  bad "(pool-12) backend.poolEgressProxy.port must move the backend variable and the Service port"
 fi
 
 po_ing="$(helm template rel "$CHART" "${SETS[@]}" --set ingress.enabled=true -s templates/ingress.yaml 2>&1)"
@@ -3150,47 +2958,6 @@ if grep -qx '          - path: /ws/pools' <<<"$po_long" \
   ok "(pool-13) /ws/pools is in the long Ingress, to the backend, and not in the ordinary one"
 else
   bad "(pool-13) /ws/pools must be in the long Ingress to the backend and not in the ordinary one"
-fi
-
-po_np="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true 2>&1)"
-po_be_np="$(doc "$po_np" NetworkPolicy 'rel-reeve$')"
-po_rule="$(awk '
-  /^  ingress:/ { p = 1; next }
-  /^  egress:/ { p = 0 }
-  p && /^    - from:/ { if (r ~ /plugin-pool/) printf "%s", r; r = "" }
-  p { r = r $0 "\n" }
-  END { if (r ~ /plugin-pool/) printf "%s", r }
-' <<<"$po_be_np")"
-if [[ -n "$po_rule" ]] && grep -qx '          port: 8080' <<<"$po_rule" && grep -qx '          port: 1080' <<<"$po_rule" \
-  && [[ "$(grep -c 'port:' <<<"$po_rule")" -eq 2 ]] \
-  && [[ "$(npcomponents "$po_be_np" | sort | tr '\n' ',')" = "backend,db-migration," ]]; then
-  ok "(pool-14) the backend's policy admits the pool pods on 8080 and the proxy port, and still selects only the backend and the migration Job"
-else
-  bad "(pool-14) the backend's policy must admit the pool pods on 8080 and the proxy port and nothing more"
-fi
-
-po_pol="$(doc "$po_np" NetworkPolicy 'rel-reeve-pool$')"
-po_pod="$(doc "$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" -s templates/pool-deployment.yaml 2>&1)" Deployment 'pool-edge$')"
-po_sel="$(awk '/^  podSelector:/ { p = 1; next } p && /^  [^ ]/ { exit } p && /^      [a-z]/ { sub(/^ +/, ""); print }' <<<"$po_pol")"
-po_labels="$(podlabels "$po_pod")"
-po_sel_ok=1
-while IFS= read -r po_pair; do grep -qxF "$po_pair" <<<"$po_labels" || po_sel_ok=0; done <<<"$po_sel"
-if [[ -n "$po_pol" ]] && [[ "$po_sel_ok" -eq 1 ]] && grep -qx 'app.kubernetes.io/component: plugin-pool' <<<"$po_sel" \
-  && [[ "$(sed -n '/^  policyTypes:/,/^  egress:/p' <<<"$po_pol" | grep -c '^    - ')" -eq 2 ]] \
-  && ! grep -q '^  ingress:' <<<"$po_pol" \
-  && [[ "$(grep -c '^    - to:' <<<"$po_pol")" -eq 2 ]] \
-  && egressselects "$po_pol" 1080 "$po_backend" \
-  && grep -q 'kubernetes.io/metadata.name: kube-system' <<<"$po_pol" \
-  && ! grep -q 'ipBlock' <<<"$po_pol"; then
-  ok "(pool-15) the pool pods have a policy of their own: egress to the backend and to DNS, no ingress"
-else
-  bad "(pool-15) the pool pods must have a policy selecting them by their component with egress to the backend's ports and to DNS only and no ingress"
-fi
-if empty "$(doc "$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" 2>&1)" NetworkPolicy 'rel-reeve-pool$')" \
-  && ! grep -q 'plugin-pool' <<<"$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.enabled=true -s templates/networkpolicy.yaml 2>&1)"; then
-  ok "(pool-16) no pool policy and no backend rule without networkPolicy.enabled or without pools"
-else
-  bad "(pool-16) the pool policy and the backend's rule must render only with networkPolicy.enabled and pools"
 fi
 
 poolrefuses() {
@@ -3281,7 +3048,7 @@ fi
 
 if want dp; then
 echo "== (dp) the default pool: a sidecar of the backend pod, its token, its loop, its egress and its refusals =="
-dp_all="$(helm template rel "$CHART" "${SETS[@]}" --set networkPolicy.enabled=true 2>&1)"
+dp_all="$(helm template rel "$CHART" "${SETS[@]}" 2>&1)"
 dp_pod="$(doc "$dp_all" Deployment "$K_RE_REL_BACKEND")"
 dp_init="$(awk '/^      containers:/ { exit } { print }' <<<"$dp_pod")"
 dp_main="$(awk '/^      containers:/ { p = 1 } /^      volumes:/ { p = 0 } p' <<<"$dp_pod")"
@@ -3447,22 +3214,14 @@ fi
 if poenv Plugins__Pools__EgressProxy__ListenAddress "$dp_main" '127\.0\.0\.1' && poenv Plugins__Pools__EgressProxy__Port "$dp_main" 1080 \
   && poenv Plugins__Pools__EgressProxy__AdvertisedHost "$dp_main" '127\.0\.0\.1' \
   && ! grep -q 'pool-egress' <<<"$dp_all" && ! grep -q 'port: 1080' <<<"$dp_all"; then
-  ok "(dp-10) without pools the proxy listens and is advertised on the loopback address, with no Service port and no policy rule"
+  ok "(dp-10) without pools the proxy listens and is advertised on the loopback address, with no Service port"
 else
-  bad "(dp-10) without pools the proxy must be on 127.0.0.1 alone, with no Service port and no policy rule"
+  bad "(dp-10) without pools the proxy must be on 127.0.0.1 alone, with no Service port"
 fi
-dp_po="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" --set networkPolicy.enabled=true 2>&1)"
+dp_po="$(helm template rel "$CHART" "${SETS[@]}" "${POOL_SETS[@]}" 2>&1)"
 dp_po_pod="$(doc "$dp_po" Deployment "$K_RE_REL_BACKEND")"
-dp_po_np="$(doc "$dp_po" NetworkPolicy 'rel-reeve$')"
 dp_ip_line="$(grep -n 'name: REEVE_POD_IP$' <<<"$dp_po_pod" | cut -d: -f1)"
 dp_host_line="$(grep -n 'name: Plugins__Pools__EgressProxy__AdvertisedHost$' <<<"$dp_po_pod" | cut -d: -f1)"
-dp_in_rule="$(awk '
-  /^  ingress:/ { p = 1; next }
-  /^  egress:/ { p = 0 }
-  p && /^    - from:/ { if (r ~ /component: backend/) printf "%s", r; r = "" }
-  p { r = r $0 "\n" }
-  END { if (r ~ /component: backend/) printf "%s", r }
-' <<<"$dp_po_np")"
 if [[ "$(grep -c 'name: REEVE_POD_IP$' <<<"$dp_po_pod")" -eq 1 ]] && [[ -n "$dp_ip_line" && -n "$dp_host_line" && "$dp_ip_line" -lt "$dp_host_line" ]] \
   && poenv Plugins__Pools__EgressProxy__ListenAddress "$dp_po_pod" '0\.0\.0\.0' \
   && poenv Plugins__Pools__EgressProxy__AdvertisedHost "$dp_po_pod" '\$\(REEVE_POD_IP\)' \
@@ -3470,13 +3229,6 @@ if [[ "$(grep -c 'name: REEVE_POD_IP$' <<<"$dp_po_pod")" -eq 1 ]] && [[ -n "$dp_
   ok "(dp-10) with pools the proxy listens on every address and is advertised as the pod's own address, which is defined once, before it"
 else
   bad "(dp-10) with pools the proxy must be advertised as \$(REEVE_POD_IP), defined once and before the egress variables"
-fi
-if [[ -n "$dp_in_rule" ]] && grep -qx '          port: 1080' <<<"$dp_in_rule" && [[ "$(grep -c 'port:' <<<"$dp_in_rule")" -eq 1 ]] \
-  && egressselects "$dp_po_np" 1080 "$dp_po_pod" \
-  && [[ "$(grep -c -x '          port: 1080' <<<"$dp_po_np")" -ge 3 ]]; then
-  ok "(dp-10) with pools the backend's policy gains an ingress rule and an egress rule for the backend pods on the proxy port"
-else
-  bad "(dp-10) with pools the backend's policy must admit and allow the backend pods on the proxy port"
 fi
 dp_media="$(helm template rel "$CHART" "${SETS[@]}" --set cameras.mediaPlane.enabled=true --set cameras.mediaPlane.auth.passwordSource.value=SafePass1 --set cameras.mediaPlane.ingest.enabled=true --set cameras.mediaPlane.ingest.secretSource.value=IngestValueSource-21 2>&1)"
 dp_media_pod="$(doc "$dp_media" Deployment "$K_RE_REL_BACKEND")"

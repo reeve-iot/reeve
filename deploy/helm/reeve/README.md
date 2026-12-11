@@ -18,8 +18,8 @@ this page covers installation and the settings that need explaining.
   read-write Service `reeve-db-rw` and the application Secret `reeve-db-app`, from which it reads host, port, database
   name, user and password. Until the database answers, the backend pods and the migration Job wait in
   `wait-for-postgres`.
-- An ingress controller, if you want to reach Reeve from outside the cluster. The chart's ingress annotations and
-  network policy defaults assume ingress-nginx.
+- An ingress controller, if you want to reach Reeve from outside the cluster. The chart's ingress annotations assume
+  ingress-nginx.
 
 ## Installation
 
@@ -189,7 +189,6 @@ values most installs set:
 | `secrets.*`, `database.password.*` | Where the signing keys and the passwords come from |
 | `replicaCount`, `coordination.clustered` | More than one backend replica |
 | `persistence.plugins.mode` | Where installed plugins are stored |
-| `networkPolicy.*` | Network policy and the address ranges it opens |
 | `defaultPool.*` | Where the default pool runs (a sidecar of the backend pod or a child of the backend), its token, environment and resources |
 | `pools`, `backend.poolEgressProxy.port` | Extra plugin pools the chart runs, and the port of the proxy the pools that connect use |
 
@@ -236,7 +235,8 @@ is not a pool id (1 to 63 lowercase letters, digits and hyphens, beginning and e
 name of more than 63 characters with the release's name, or is `default` (the default pool is run by `defaultPool`), a duplicate id, both or neither of `token` and
 `existingSecret`, a clustered backend, and a `backend.poolEgressProxy.port` (default 1080) that equals 8080 or
 `service.backend.port`. With `pools` set the backend offers that port as the proxy the pools reach the network through,
-and the backend Service carries it. With `networkPolicy.enabled` the pool pods may reach only the backend and DNS. The
+and the backend Service carries it. The chart creates no network policy; the hops one of yours has to keep are in
+[Network policy](../../../docs/operations/deployment.md#network-policy). The
 pod's readiness and the details are in [Helm chart settings](../../../docs/operations/helm-values.md#extra-plugin-pools).
 
 ## Updating

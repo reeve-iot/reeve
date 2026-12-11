@@ -93,6 +93,12 @@ Upgrading:
   `DeviceHistoryQuery`, `SceneResponse` or another of those types, or reads a member the records dropped
   (`BasicTilePreferences`, scene and room `Icon`, scene `Color`, room `SortOrder`), is edited to the record.
   [Upgrading](docs/operations/upgrading.md#the-plugin-sdk-comes-from-its-own-repository) names the replacements.
+- **Breaking for chart users: the Helm chart no longer ships any NetworkPolicy.** `networkPolicy.enabled` and the other
+  `networkPolicy.*` values are removed, and a render that still sets one is refused with a message saying so. An install
+  that set `networkPolicy.enabled` loses the policies the chart rendered (the backend, the media plane, the built-in
+  Redis and the extra plugin pools), so its pods are open to each other and outward until you add policies of your own.
+  A policy has effect only where the cluster's network plugin enforces NetworkPolicy. [Network
+  policy](docs/operations/deployment.md#network-policy) lists who dials whom on which port and gives examples to adapt.
 
 ### Breaking changes for plugins
 
