@@ -604,7 +604,7 @@ public sealed partial class PluginInstanceManager(
     }
 
     internal Task<CallExit> StopCoreAsync(Guid instanceId, RunningEntry? detached, CancellationToken cancellationToken, bool preserveStandingFault = false) =>
-        new PluginInstanceTeardown(this, instanceId).StopAsync(detached, cancellationToken, preserveStandingFault);
+        new PluginInstanceTeardown(this, instanceId).StopAsync(detached, preserveStandingFault, cancellationToken);
 
     internal async Task RequestSessionResyncAsync(Guid instanceId)
     {
