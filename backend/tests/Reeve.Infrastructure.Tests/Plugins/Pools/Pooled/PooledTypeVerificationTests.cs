@@ -631,7 +631,7 @@ public sealed class PooledTypeVerificationTests
 
         refused.Message.Should().Be($"{refused.Code}: {refused.VerificationProblem}");
         refused.Message.Should().EndWith(KeptSentence);
-        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Be($"{refused.Code}: {raised.Single().Problem}");
+        records.Occurrences.ForType(TypeId).Single().LatestReason.Should().Be($"{refused.Code}: {raised.Single().Problem}").And.NotContain(KeptSentence);
         var failure = PooledBlockFailures.Map(refused, EchoId);
         failure.Should().BeOfType<PooledBlockException>().Which.Message.Should().Be(refused.Message);
     }
