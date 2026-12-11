@@ -195,6 +195,17 @@ describe('PluginPoolsPage', () => {
       .not.toBeInTheDocument()
   })
 
+  it('words a pool the backend runs that is up as running and not as connected', async () => {
+    listPools([defaultPool])
+
+    await renderApp({ path: PATH })
+
+    const card = await screen.findByTestId('pool-default')
+    expect(within(card).getByText('Running')).toBeInTheDocument()
+    expect(within(card).getByText(/running since/i)).toBeInTheDocument()
+    expect(within(card).queryByText(/connected/i)).not.toBeInTheDocument()
+  })
+
   it('words a pool the backend runs that never ran since the backend started as not running', async () => {
     listPools([{ ...defaultPool, connected: false, since: null, build: null }])
 

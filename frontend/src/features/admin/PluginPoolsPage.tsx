@@ -56,6 +56,10 @@ function sortedPools(pools: PluginPoolResponse[]): PluginPoolResponse[] {
   ]
 }
 
+function presentLabel(pool: PluginPoolResponse): string {
+  return pool.connectsFromOutside ? 'Connected' : 'Running'
+}
+
 function absentLabel(pool: PluginPoolResponse): string {
   return pool.connectsFromOutside ? 'Not connected' : 'Not running'
 }
@@ -73,7 +77,7 @@ function PoolState({ pool }: { pool: PluginPoolResponse }) {
       )}
       {pool.connected ? (
         <Typography variant="body2" color="textSecondary">
-          Connected since <Timestamp value={pool.since} />
+          {presentLabel(pool)} since <Timestamp value={pool.since} />
           {pool.build ? <>. Build {pool.build}.</> : null}
         </Typography>
       ) : pool.since ? (
@@ -400,7 +404,7 @@ export function PluginPoolsPage() {
               <Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{pool.name}</Typography>
-                  <Chip size="small" variant="outlined" label={pool.connected ? 'Connected' : absentLabel(pool)} color={pool.connected ? 'success' : 'warning'} />
+                  <Chip size="small" variant="outlined" label={pool.connected ? presentLabel(pool) : absentLabel(pool)} color={pool.connected ? 'success' : 'warning'} />
                 </Stack>
                 <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>{pool.id}</Typography>
                 <PoolState pool={pool} />
