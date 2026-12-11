@@ -352,6 +352,45 @@ public sealed class InfrastructureDeviceEventSinkCanonicalStateTests
     }
 
     [Fact]
+    public async Task Raw_state_writes_one_sample_per_scalar_member_under_its_normalised_name()
+    {
+        await using var db = await TestDbContextFactory.CreateAsync();
+        var clock = new TestClock(At);
+        var notifier = Substitute.For<IDeviceRealtimeNotifier>();
+        var provider = CreateProvider(db, clock, notifier);
+
+        var instanceId = Guid.NewGuid();
+        db.SeedPluginInstance(instanceId);
+
+        var deviceId = Guid.NewGuid();
+        LogicalDeviceTestBuilder.AddLogicalDevice(
+            db, deviceId, "sensor-mixed", "Probe", "Sensor", null, DeviceAvailability.Online, clock.UtcNow, instanceId);
+        await db.SaveChangesAsync();
+
+        await using (var sink = CreateSink(provider, instanceId, clock, notifier))
+        {
+            await sink.DeviceStateChangedAsync("sensor-mixed",
+                """{" LinkQuality ":87,"Humidity":40.5,"Window Open":true,"tamper":false,"mode":" auto ","blank":"  ","nested":{"a":1},"list":[1],"nothing":null}""",
+                CancellationToken.None);
+            await sink.WaitForSinkFlushAsync();
+        }
+
+        db.ChangeTracker.Clear();
+        var rows = await db.TelemetrySamples
+            .Where(t => t.LogicalDeviceId == deviceId)
+            .Select(t => new { t.MetricName, t.NumericValue, t.TextValue, t.BoolValue, t.Unit })
+            .ToListAsync();
+        rows.Should().BeEquivalentTo(new[]
+        {
+            new { MetricName = "linkquality", NumericValue = (double?)87, TextValue = (string?)null, BoolValue = (bool?)null, Unit = (string?)"lqi" },
+            new { MetricName = "humidity", NumericValue = (double?)40.5, TextValue = (string?)null, BoolValue = (bool?)null, Unit = (string?)"%" },
+            new { MetricName = "window_open", NumericValue = (double?)null, TextValue = (string?)null, BoolValue = (bool?)true, Unit = (string?)null },
+            new { MetricName = "tamper", NumericValue = (double?)null, TextValue = (string?)null, BoolValue = (bool?)false, Unit = (string?)null },
+            new { MetricName = "mode", NumericValue = (double?)null, TextValue = (string?)"auto", BoolValue = (bool?)null, Unit = (string?)null },
+        }, "a scalar member becomes a sample under its trimmed, lower-cased, underscored name; blanks, objects, arrays and nulls do not");
+    }
+
+    [Fact]
     public async Task Older_source_time_does_not_overwrite_newer_current_state_but_newer_does()
     {
         await using var db = await TestDbContextFactory.CreateAsync();

@@ -471,7 +471,7 @@ describe('PluginPoolsPage', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: /create new token/i }))
 
     const field = await screen.findByTestId('pool-token')
-    expect((field as HTMLInputElement).value === NEW_TOKEN).toBe(true)
+    expect(field).toHaveValue(NEW_TOKEN)
     expect(rotations).toBe(1)
   })
 

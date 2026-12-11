@@ -451,8 +451,9 @@ internal sealed partial class ExternalPoolSessions(
         {
             if (logger.IsEnabled(LogLevel.Debug))
             {
+                var exceptionType = exception.GetType().Name;
                 var code = (exception as PoolCallException)?.Code ?? "none";
-                LogShutdownFailed(logger, slot.PoolId, exception.GetType().Name, code);
+                LogShutdownFailed(logger, slot.PoolId, exceptionType, code);
             }
         }
     }

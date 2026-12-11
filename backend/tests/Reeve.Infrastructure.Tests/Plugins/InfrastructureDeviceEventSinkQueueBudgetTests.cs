@@ -377,11 +377,11 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
     [Theory]
     [MemberData(nameof(Failures))]
     public void Only_a_store_that_cannot_be_reached_is_waited_out(Exception error, bool waitsOut) =>
-        InfrastructureDeviceEventSink.IsTransientStoreFailure(error, CancellationToken.None).Should().Be(waitsOut);
+        DeviceIngestQueue.IsTransientStoreFailure(error, CancellationToken.None).Should().Be(waitsOut);
 
     [Fact]
     public void Any_failure_during_shutdown_is_not_counted() =>
-        InfrastructureDeviceEventSink.IsTransientStoreFailure(new ArgumentException("x"), new CancellationToken(true)).Should().BeTrue();
+        DeviceIngestQueue.IsTransientStoreFailure(new ArgumentException("x"), new CancellationToken(true)).Should().BeTrue();
 
     private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan? within = null)
     {
@@ -820,7 +820,7 @@ public sealed class InfrastructureDeviceEventSinkQueueBudgetTests
         public async Task RunRetriesAsync(int failedPasses, int alreadyRun = 0)
         {
             for (var pass = alreadyRun + 1; pass <= alreadyRun + failedPasses; pass++)
-                await Clock.AdvanceOnceCreatedAsync(pass, InfrastructureDeviceEventSink.FailedPassRetryDelay);
+                await Clock.AdvanceOnceCreatedAsync(pass, DeviceIngestQueue.FailedPassRetryDelay);
         }
 
         public TimerCountingTimeProvider Clock { get; } = clock;

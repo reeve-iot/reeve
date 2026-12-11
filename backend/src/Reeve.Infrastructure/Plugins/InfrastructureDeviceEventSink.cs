@@ -1,16 +1,11 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
-using System.Data.Common;
-using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Channels;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
-using StackExchange.Redis;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
 using Reeve.Application.Devices.Canonical;
@@ -32,12 +27,13 @@ using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
 using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
 using CanonicalDevice = Reeve.Contracts.Devices.Canonical.CanonicalDevice;
 using CapabilityAvailabilityDescriptor = Reeve.Contracts.Devices.Canonical.CapabilityAvailabilityDescriptor;
-using DeclaredChannelNumbersHelper = Reeve.Contracts.Devices.Canonical.DeclaredChannelNumbersHelper;
-using CapabilityKind = Reeve.Contracts.Devices.Canonical.CapabilityKind;
 using CanonicalCapabilityStateValue = Reeve.Contracts.Devices.Canonical.CanonicalCapabilityStateValue;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
-using CanonicalContracts = Reeve.Contracts.Devices.Canonical;
-using Reeve.Contracts.Devices.Canonical.Generated;
+using FeedKey = Reeve.Infrastructure.Plugins.DeviceIngestQueue.FeedKey;
+using QueuedFeedPublish = Reeve.Infrastructure.Plugins.DeviceIngestQueue.QueuedFeedPublish;
+using StateReadingOrigin = Reeve.Infrastructure.Plugins.DeviceStateTelemetry.StateReadingOrigin;
+using StateUpsert = Reeve.Infrastructure.Plugins.DeviceCurrentStateUpsert.StateUpsert;
+using StorableState = Reeve.Infrastructure.Plugins.DeviceCurrentStateUpsert.StorableState;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -61,121 +57,52 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private readonly AutomationFreshnessOptions freshness;
     private readonly TelemetryIngestOptions telemetryIngest;
     private readonly DeviceIngestOptions deviceIngest;
-    private readonly Reeve.Application.Telemetry.DomainMetrics? metrics;
     private readonly DeviceReportRejectionAlerts reportRejections;
-    private const string StateKey = "state";
-    private const int MaxStateBatchSize = 50;
 
-    private const int MaxDeviceStateJsonDepth = 24;
-
-    private const int StateUpdateCapacity = 10000;
-    private readonly Channel<QueuedStateUpdate> _stateUpdateChannel = Channel.CreateBounded<QueuedStateUpdate>(new BoundedChannelOptions(StateUpdateCapacity) { FullMode = BoundedChannelFullMode.Wait });
-    private readonly DeviceIngestQueueBudget _queueBudget;
+    private readonly DeviceIngestQueue _ingestQueue;
     private readonly RealtimePushQueueBudget _realtimeBudget;
-    private readonly object _stateQueueGate = new();
-    private readonly Channel<bool> _workSignal = Channel.CreateBounded<bool>(
-        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
-    private readonly ConcurrentDictionary<string, QueuedStateUpdate> _latestDroppedStates = new();
-    private readonly ConcurrentDictionary<string, long> _latestStateSequences = new();
-    private const int MaxPoisonStateRetries = 3;
-    private const long FailureLogIntervalMs = 60_000;
-    internal static readonly TimeSpan FailedPassRetryDelay = TimeSpan.FromSeconds(1);
-    private long _queuedStateBytes;
-    private long _queueSequence;
     private readonly CancellationTokenSource _cts = new();
     private int _disposed;
     private readonly Task _processingTask;
 
-    private const int FeedMirrorCapacity = 10000;
     private const int RealtimePushCapacity = 10000;
     private const int RealtimeLogicalDevicePushBytes = 4096;
     private const int RealtimeCanonicalValueBytes = 128;
     private readonly RealtimePushQueue _realtimePushes;
-    private readonly Channel<QueuedFeedPublish> _feedMirrorChannel;
     private readonly Task _feedMirrorTask;
-    private int _pendingFeedPublishes;
-    private readonly Channel<bool> _feedWakeSignal = Channel.CreateBounded<bool>(
-        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
-    private long _queuedFeedBytes;
-    private readonly ConcurrentDictionary<FeedKey, QueuedFeedPublish> _latestDroppedFeedPublishes = new();
-    private readonly ConcurrentDictionary<FeedKey, long> _latestFeedSequences = new();
 
-    private int _pendingStateUpdates;
+    internal int ParkedLoopCount => _ingestQueue.ParkedLoopCount;
 
-    private int _parkedLoops;
-
-    internal int ParkedLoopCount => Volatile.Read(ref _parkedLoops);
-
-    internal int PendingStateUpdateCount =>
-        Volatile.Read(ref _pendingStateUpdates) + Volatile.Read(ref _pendingFeedPublishes)
-        + _latestDroppedStates.Count + _latestDroppedFeedPublishes.Count + _realtimePushes.Pending;
+    internal int PendingStateUpdateCount => _ingestQueue.PendingCount + _realtimePushes.Pending;
 
     internal int PendingRealtimePushCount => _realtimePushes.Pending;
 
-    internal long QueuedStateBytes => Interlocked.Read(ref _queuedStateBytes);
-    internal int UnreadStateUpdateCount => _stateUpdateChannel.Reader.Count;
-    internal long QueuedFeedBytes => Interlocked.Read(ref _queuedFeedBytes);
-    internal int LatestStateSequenceCount => _latestStateSequences.Count;
-    internal int LatestFeedSequenceCount => _latestFeedSequences.Count;
-    private long _droppedUpdateCount;
-    internal long DroppedUpdateCount => Interlocked.Read(ref _droppedUpdateCount);
+    internal long QueuedStateBytes => _ingestQueue.QueuedStateBytes;
+    internal int UnreadStateUpdateCount => _ingestQueue.UnreadStateUpdateCount;
+    internal long QueuedFeedBytes => _ingestQueue.QueuedFeedBytes;
+    internal int LatestStateSequenceCount => _ingestQueue.LatestStateSequenceCount;
+    internal long DroppedUpdateCount => _ingestQueue.DroppedUpdateCount;
     internal Action<string, string, bool>? ProcessedStateUpdateObserver { get; set; }
     internal Func<CancellationToken, Task>? BeforeProcessBatchAsync { get; set; }
     internal Func<CancellationToken, Task>? AfterCommitBatchAsync { get; set; }
 
     private readonly StripedAsyncLock _deviceLocks = new();
     internal StripedAsyncLock DeviceLocks => _deviceLocks;
-    private SemaphoreSlim GetDeviceLock(string sourceId) => _deviceLocks.For(CanonicalSourceKey(sourceId));
+    private SemaphoreSlim GetDeviceLock(string sourceId) => _deviceLocks.For(_sources.CanonicalSourceKey(sourceId));
     private ITelemetryLastValueStore? _telemetryLastValueStore;
-    private readonly ConcurrentDictionary<string, PluginDeviceRuntimeResolution> _knownLogicalSources = new();
-    internal int KnownLogicalSourceCount => _knownLogicalSources.Count;
-    private readonly object _aliasGate = new();
-    private readonly Dictionary<string, string> _aliasBySourceId = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _sourceIdByAlias = new(StringComparer.Ordinal);
-    internal int OfflineReportCount => _offlineSince.Count;
-    internal int KnownAliasCount { get { lock (_aliasGate) return _aliasBySourceId.Count; } }
+    private readonly PluginSourceResolutions _sources;
+    private readonly SourceHealthLedger _health;
+    internal int KnownLogicalSourceCount => _sources.KnownLogicalSourceCount;
+    internal int OfflineReportCount => _health.OfflineReportCount;
+    internal int KnownAliasCount => _sources.KnownAliasCount;
     private readonly DeviceIngestViewCache _ingestViewCache;
     private readonly TelemetryStreamPredecessors _streamPredecessors = new();
-    private static readonly TimeSpan HealthDedupTtl = TimeSpan.FromMinutes(5);
-    private readonly ConcurrentDictionary<string, (ContractSourceHealth Health, DateTimeOffset CachedAtUtc)> _lastKnownHealth = new();
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _offlineSince = new(StringComparer.Ordinal);
-    private readonly UndeclaredChannelWarningLog _undeclaredChannelWarningLog = new();
+    private readonly DeviceEventPayloadSanitiser _payloads;
+    private readonly ChannelDeclarationWarnings _channelWarnings;
+    private readonly DeviceStateTelemetry _telemetry;
     private readonly ConcurrentDictionary<string, byte> _collapseWithoutDescriptorWarned = new(StringComparer.Ordinal);
     private readonly CameraMotionRepeaters _motionRepeaters;
     private readonly TimeProvider _timeProvider;
-    private const string CurrentStateUpsertStatement = """
-        INSERT INTO core.device_current_states
-            (device_source_id, raw_payload_json, typed_state_json, "CapturedAtUtc", "LastSeenAtUtc", source_observed_at_utc, state_version)
-        SELECT @device_source_id, @raw_payload_json, @typed_state_json, @captured_at, @captured_at, @source_observed_at, 1
-        FROM core.device_sources source
-        WHERE source."Id" = @device_source_id AND source."LogicalDeviceId" = @logical_device_id
-            ON CONFLICT (device_source_id) DO UPDATE SET
-            raw_payload_json = EXCLUDED.raw_payload_json,
-            typed_state_json = EXCLUDED.typed_state_json,
-            "CapturedAtUtc" = EXCLUDED."CapturedAtUtc",
-            "LastSeenAtUtc" = EXCLUDED."LastSeenAtUtc",
-            source_observed_at_utc = EXCLUDED.source_observed_at_utc,
-            state_version = core.device_current_states.state_version + 1
-        WHERE core.device_current_states.source_observed_at_utc IS NULL
-           OR EXCLUDED.source_observed_at_utc IS NULL
-           OR EXCLUDED.source_observed_at_utc >= core.device_current_states.source_observed_at_utc
-        """;
-    private const string CurrentStateUpsertSql = CurrentStateUpsertStatement + """
-
-        RETURNING state_version AS "StateVersion",
-            old.typed_state_json::text AS "OldTypedStateJson"
-        """;
-    internal const string CurrentStateUpsertCameraSql = CurrentStateUpsertStatement + """
-
-        RETURNING state_version AS "StateVersion",
-            old.typed_state_json::text AS "OldTypedStateJson",
-            CASE WHEN jsonb_typeof(old.typed_state_json -> 'pan') = 'number' THEN (old.typed_state_json ->> 'pan')::double precision END AS "OldPan",
-            CASE WHEN jsonb_typeof(old.typed_state_json -> 'tilt') = 'number' THEN (old.typed_state_json ->> 'tilt')::double precision END AS "OldTilt",
-            CASE WHEN jsonb_typeof(old.typed_state_json -> 'zoom') = 'number' THEN (old.typed_state_json ->> 'zoom')::double precision END AS "OldZoom",
-            CASE WHEN jsonb_typeof(old.typed_state_json -> 'ptzPreset') = 'string' THEN old.typed_state_json ->> 'ptzPreset' END AS "OldPtzPreset",
-            CASE WHEN jsonb_typeof(old.typed_state_json -> 'ptzMoving') = 'boolean' THEN (old.typed_state_json ->> 'ptzMoving')::boolean END AS "OldPtzMoving",
-            old.typed_state_json IS NOT NULL AS "OldHadState"
-        """;
 
     public InfrastructureDeviceEventSink(
         Guid instanceId,
@@ -203,23 +130,30 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         this.freshness = ResolveFreshnessOptions(serviceScopeFactory);
         this.telemetryIngest = ResolveTelemetryIngestOptions(serviceScopeFactory);
         this.deviceIngest = ResolveDeviceIngestOptions(serviceScopeFactory);
-        _queueBudget = ResolveQueueBudget(serviceScopeFactory);
+        var queueBudget = ResolveQueueBudget(serviceScopeFactory);
         _realtimeBudget = ResolveRealtimeBudget(serviceScopeFactory);
-        this.metrics = ResolveMetrics(serviceScopeFactory);
+        var metrics = ResolveMetrics(serviceScopeFactory);
         reportRejections = new DeviceReportRejectionAlerts(instanceId,
             new Repairs.PluginIssueRegistry(instanceId, serviceScopeFactory, systemClock, logger, ResolveAlertBus(serviceScopeFactory)),
             ResolveOpenAlertReader(serviceScopeFactory), systemClock, logger);
         _timeProvider = timeProvider ?? TimeProvider.System;
         _motionRepeaters = new CameraMotionRepeaters(instanceId, serviceScopeFactory, ingestViewCache, _timeProvider, logger);
+        _sources = new PluginSourceResolutions(instanceId, ingestViewCache);
+        _health = new SourceHealthLedger(ingestViewCache, _sources);
+        _payloads = new DeviceEventPayloadSanitiser(instanceId, logger);
+        _channelWarnings = new ChannelDeclarationWarnings(instanceId, logger);
+        _telemetry = new DeviceStateTelemetry(instanceId, logger);
+        _ingestQueue = new DeviceIngestQueue(instanceId, this.pluginTypeId, deviceIngest, queueBudget, metrics, logger, _timeProvider);
 
-        _feedMirrorChannel = Channel.CreateBounded<QueuedFeedPublish>(
-            new BoundedChannelOptions(FeedMirrorCapacity) { FullMode = BoundedChannelFullMode.Wait });
-        _feedMirrorTask = Task.Run(() => DrainFeedMirrorLoopAsync(_cts.Token), CancellationToken.None);
+        _feedMirrorTask = Task.Run(() => _ingestQueue.DrainFeedMirrorLoopAsync(_cts.Token), CancellationToken.None);
         _realtimePushes = new RealtimePushQueue(
             RealtimePushCapacity, deviceIngest.SinkQueueByteBudget, _realtimeBudget, deviceIngest.RealtimeProcessQueueByteBudget,
-            reason => RecordQueueDrop("realtime", reason), logger, instanceId);
-        _processingTask = Task.Run(() => ProcessUpdatesLoopAsync(_cts.Token), CancellationToken.None);
+            reason => _ingestQueue.RecordQueueDrop("realtime", reason), logger, instanceId);
+        _processingTask = Task.Run(() => _ingestQueue.ProcessUpdatesLoopAsync(ProcessBatchAsync, _cts.Token), CancellationToken.None);
     }
+
+    internal void EnqueueFeedPublishForTest(string sourceId, Func<CancellationToken, Task> action, long bytes) =>
+        _ingestQueue.EnqueueFeedPublishes([new QueuedFeedPublish(new FeedKey(false, sourceId), action, bytes, 0)]);
 
     private static Reeve.PluginAbstractions.Alerts.ISystemAlertBus? ResolveAlertBus(IServiceScopeFactory serviceScopeFactory)
     {
@@ -316,12 +250,12 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return;
         }
 
-        @event = SanitisePayload(@event, deviceSourceId);
+        @event = _payloads.SanitisePayload(@event, deviceSourceId);
 
         using var scope = serviceScopeFactory.CreateScope();
         var runtimeService = scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>();
 
-        var resolution = await ResolveOwnedSourceAsync(runtimeService, deviceSourceId, cancellationToken);
+        var resolution = await _sources.ResolveOwnedSourceAsync(runtimeService, deviceSourceId, cancellationToken);
         if (resolution is null)
         {
             logger.LogWarning("Plugin instance {InstanceId}: event for unknown source {SourceId} ignored.", instanceId, deviceSourceId);
@@ -348,7 +282,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return;
         }
 
-        @event = SanitisePayload(@event, logicalDeviceId.ToString());
+        @event = _payloads.SanitisePayload(@event, logicalDeviceId.ToString());
 
         using var scope = serviceScopeFactory.CreateScope();
 
@@ -378,66 +312,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             scope, logicalDeviceId, @event with { OccurredAtUtc = occurredAtUtc }, rawPayload, observedAtUtc, cancellationToken);
     }
 
-    private Reeve.Contracts.DeviceEventOccurredEvent SanitisePayload(
-        Reeve.Contracts.DeviceEventOccurredEvent @event,
-        string deviceSourceId)
-    {
-        var payload = @event.Payload;
-
-        var eventId = NormaliseOptional(payload.EventId);
-        if (!string.Equals(eventId, payload.EventId, StringComparison.Ordinal))
-        {
-            payload = payload with { EventId = eventId };
-        }
-
-        var plate = NormaliseOptional(payload.Plate);
-        if (!string.Equals(plate, payload.Plate, StringComparison.Ordinal))
-        {
-            payload = payload with { Plate = plate };
-        }
-
-        if (plate is { Length: > DeviceEventLog.MaxPlateLength })
-        {
-            logger.LogWarning(
-                "Plugin instance {InstanceId}: device event {EventType} from {SourceId} reported a plate of {Length} characters, longer than the {Max} the history column holds; the plate was dropped and the event delivered without it.",
-                instanceId, @event.EventType, deviceSourceId, plate.Length, DeviceEventLog.MaxPlateLength);
-            payload = payload with { Plate = null };
-        }
-
-        var soundClass = NormaliseOptional(payload.SoundClass);
-        if (!string.Equals(soundClass, payload.SoundClass, StringComparison.Ordinal))
-        {
-            payload = payload with { SoundClass = soundClass };
-        }
-
-        if (!IsInUnitRange(payload.Confidence))
-        {
-            WarnOutOfRange(@event.EventType, deviceSourceId, nameof(payload.Confidence), payload.Confidence!.Value,
-                "The plugin is likely reporting a percentage where a fraction is expected.");
-            payload = payload with { Confidence = null };
-        }
-
-        if (!IsInUnitRange(payload.PlateScore))
-        {
-            WarnOutOfRange(@event.EventType, deviceSourceId, nameof(payload.PlateScore), payload.PlateScore!.Value,
-                "The plate itself is kept; only the reader's score is dropped.");
-            payload = payload with { PlateScore = null };
-        }
-
-        return ReferenceEquals(payload, @event.Payload) ? @event : @event with { Payload = payload };
-    }
-
-    private static string? NormaliseOptional(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private static bool IsInUnitRange(double? value)
-        => value is null || (value.Value >= 0.0 && value.Value <= 1.0);
-
-    private void WarnOutOfRange(string eventType, string deviceSourceId, string member, double value, string hint)
-        => logger.LogWarning(
-            "Plugin instance {InstanceId}: device event {EventType} from {SourceId} reported {Member} {Value}, outside the documented 0..1 range; the value was dropped and the event delivered without it. {Hint}",
-            instanceId, eventType, deviceSourceId, member, value, hint);
-
     private bool RefusedAfterDispose(string member)
     {
         if (Volatile.Read(ref _disposed) == 0)
@@ -451,10 +325,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _motionRepeaters.DisposeAsync();
         await _cts.CancelAsync();
-        _stateUpdateChannel.Writer.TryComplete();
-        _feedMirrorChannel.Writer.TryComplete();
-        _workSignal.Writer.TryComplete();
-        _feedWakeSignal.Writer.TryComplete();
+        _ingestQueue.Complete();
         try
         {
             await _processingTask;
@@ -470,27 +341,9 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         {
         }
         await _realtimePushes.DisposeAsync();
-        lock (_stateQueueGate)
-        {
-            while (_stateUpdateChannel.Reader.TryRead(out var state)) ReleaseState(state);
-            while (_feedMirrorChannel.Reader.TryRead(out var feed)) ReleaseFeedPublish(feed);
-        }
+        _ingestQueue.ReleaseQueued();
         _cts.Dispose();
     }
-
-    private static readonly Dictionary<string, string> MetricUnits = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["battery"] = "%",
-        ["humidity"] = "%",
-        ["temperature"] = "°C",
-        ["local_temperature"] = "°C",
-        ["occupied_heating_setpoint"] = "°C",
-        ["power"] = "W",
-        ["energy"] = "kWh",
-        ["voltage"] = "V",
-        ["current"] = "A",
-        ["linkquality"] = "lqi"
-    };
 
     public async Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken cancellationToken)
     {
@@ -707,10 +560,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             logger.LogWarning("Plugin instance {InstanceId}: collapse into {DeviceId} could not carry a mapping: {Reason}", instanceId, collapsed.NewDeviceId, message);
         foreach (var removed in collapsed.RemovedSources)
         {
-            ForgetLogicalSource(removed.ExternalId);
+            _sources.ForgetLogicalSource(removed.ExternalId);
             ownershipIndex.Remove(instanceId, removed.ExternalId);
-            _lastKnownHealth.TryRemove(removed.ExternalId, out _);
-            _offlineSince.TryRemove(removed.ExternalId.Trim(), out _);
+            _health.ForgetHealth(removed.ExternalId);
+            _health.ForgetOffline(removed.ExternalId.Trim());
             await reportRejections.ClearAsync(removed.ExternalId, cancellationToken).ConfigureAwait(false);
         }
         _streamPredecessors.Forget(collapsed.RemovedSources.Select(removed => removed.SourceId).ToList());
@@ -733,7 +586,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         LogPluginInstanceBufferingStateChange(logger, instanceId, deviceSourceId);
 
         var now = systemClock.UtcNow;
-        Enqueue(new DeviceStateUpdate(deviceSourceId, stateJson, now, SourceObservedAtUtc: sourceObservedAtUtc));
+        _ingestQueue.Enqueue(new DeviceStateUpdate(deviceSourceId, stateJson, now, SourceObservedAtUtc: sourceObservedAtUtc));
 
         return Task.CompletedTask;
     }
@@ -745,92 +598,9 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         LogPluginInstanceBufferingCanonicalState(logger, instanceId, deviceSourceId);
 
         var now = systemClock.UtcNow;
-        Enqueue(new DeviceStateUpdate(deviceSourceId, rawVendorPayload ?? string.Empty, now, state, state.LastUpdateUtc));
+        _ingestQueue.Enqueue(new DeviceStateUpdate(deviceSourceId, rawVendorPayload ?? string.Empty, now, state, state.LastUpdateUtc));
 
         return Task.CompletedTask;
-    }
-
-    private void Enqueue(DeviceStateUpdate update)
-    {
-        var bytes = Encoding.UTF8.GetByteCount(update.StateJson) + deviceIngest.QueueItemOverheadBytes;
-        if (bytes > deviceIngest.SinkQueueByteBudget)
-        {
-            RecordQueueDrop(StateKey, "oversized");
-            return;
-        }
-        lock (_stateQueueGate)
-        {
-            var queued = new QueuedStateUpdate(update, Interlocked.Increment(ref _queueSequence), bytes);
-            _latestStateSequences[update.DeviceSourceId] = queued.Sequence;
-            if (_latestDroppedStates.TryGetValue(update.DeviceSourceId, out var recovery) && recovery.Sequence < queued.Sequence)
-                _latestDroppedStates.TryRemove(update.DeviceSourceId, out _);
-            Interlocked.Increment(ref _pendingStateUpdates);
-            while (_stateUpdateChannel.Reader.Count >= StateUpdateCapacity || !CanReserveState(queued.Bytes)
-                || !_queueBudget.TryReserve(queued.Bytes, deviceIngest.ProcessQueueByteBudget))
-            {
-                if (!DropOldestQueuedItem())
-                {
-                    Interlocked.Decrement(ref _pendingStateUpdates);
-                    RecordQueueDrop(StateKey, "budget");
-                    SlotState(queued);
-                    return;
-                }
-            }
-            Interlocked.Add(ref _queuedStateBytes, queued.Bytes);
-            queued.Reserved = 1;
-            if (_stateUpdateChannel.Writer.TryWrite(queued))
-                _workSignal.Writer.TryWrite(true);
-            else
-            {
-                ReleaseState(queued);
-                Interlocked.Decrement(ref _pendingStateUpdates);
-            }
-        }
-    }
-
-    private void SlotState(QueuedStateUpdate dropped)
-    {
-        _latestDroppedStates[dropped.Update.DeviceSourceId] = dropped with { StateOnly = true };
-        _workSignal.Writer.TryWrite(true);
-    }
-
-    private bool CanReserveState(long bytes) => Interlocked.Read(ref _queuedStateBytes) + Interlocked.Read(ref _queuedFeedBytes) + bytes <= deviceIngest.SinkQueueByteBudget
-        && _queueBudget.ReservedBytes + bytes <= deviceIngest.ProcessQueueByteBudget;
-
-    private void ReleaseState(QueuedStateUpdate update)
-    {
-        if (Interlocked.Exchange(ref update.Reserved, 0) == 1)
-        {
-            Interlocked.Add(ref _queuedStateBytes, -update.Bytes);
-            _queueBudget.Release(update.Bytes);
-        }
-    }
-
-    private void DropQueuedState(QueuedStateUpdate dropped)
-    {
-        ReleaseState(dropped);
-        Interlocked.Decrement(ref _pendingStateUpdates);
-        RecordQueueDrop(StateKey, "evicted");
-        var isLatest = _latestStateSequences.TryGetValue(dropped.Update.DeviceSourceId, out var sequence)
-            && sequence == dropped.Sequence;
-        if (isLatest) SlotState(dropped);
-        _latestStateSequences.TryRemove(new KeyValuePair<string, long>(dropped.Update.DeviceSourceId, dropped.Sequence));
-    }
-
-    private bool DropOldestQueuedItem()
-    {
-        var hasState = _stateUpdateChannel.Reader.TryPeek(out var state);
-        var hasFeed = _feedMirrorChannel.Reader.TryPeek(out var feed);
-        if (!hasState && !hasFeed) return false;
-        if (hasState && (!hasFeed || state!.Sequence <= feed!.Sequence))
-        {
-            if (_stateUpdateChannel.Reader.TryRead(out var droppedState)) DropQueuedState(droppedState);
-        }
-        else if (_feedMirrorChannel.Reader.TryRead(out var droppedFeed))
-        {
-            DropFeedPublish(droppedFeed);
-        }
-        return true;
     }
 
     public async Task DeviceCapabilitiesChangedAsync(string deviceSourceId, CapabilityAvailabilityDescriptor descriptor, CancellationToken cancellationToken)
@@ -855,7 +625,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         await deviceLock.WaitAsync(cancellationToken);
         try
         {
-            var logicalResolution = await ResolveOwnedSourceAsync(runtimeService, deviceSourceId, cancellationToken);
+            var logicalResolution = await _sources.ResolveOwnedSourceAsync(runtimeService, deviceSourceId, cancellationToken);
             if (logicalResolution == null)
             {
                 logger.LogWarning("Plugin instance {InstanceId}: capability descriptor for unknown source {SourceId} ignored.", instanceId, deviceSourceId);
@@ -878,7 +648,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             if (applied.Rehome is { } rehome)
             {
                 effectiveResolution = logicalResolution with { LogicalDeviceId = rehome.TargetDeviceId };
-                CacheRehomedSource(effectiveResolution);
+                _sources.CacheRehomedSource(effectiveResolution);
                 ownershipIndex.Upsert(logicalResolution.ExternalId.Trim(), new OwnedDevice(instanceId, rehome.TargetDeviceId, descriptor.DeviceType.ToString()));
                 await runtimeService.NotifyRehomedAsync(rehome.OldDeviceId, rehome.TargetDeviceId, DeferLogicalDevicePush, cancellationToken);
             }
@@ -956,7 +726,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         {
             if (descriptor is not null && ChannelDeclarationRules.HasInvalidDeclaration(descriptor, out var capabilityKey, out var reason))
             {
-                LogInvalidChannelDeclaration(sourceId, descriptor, capabilityKey, reason);
+                _channelWarnings.LogInvalidChannelDeclaration(sourceId, descriptor, capabilityKey, reason);
                 await reportRejections.RejectedAsync(sourceId, capabilityKey, reason, cancellationToken).ConfigureAwait(false);
                 return true;
             }
@@ -985,7 +755,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         {
             await reportRejections.ClearAsync(deviceSourceId, cancellationToken).ConfigureAwait(false);
             await StopMotionRepeaterAsync(deviceSourceId);
-            var resolution = await ResolveLogicalSourceAsync(runtimeService, deviceSourceId, cancellationToken);
+            var resolution = await _sources.ResolveLogicalSourceAsync(runtimeService, deviceSourceId, cancellationToken);
             if (resolution == null) return;
 
             var currentOwner = await dbContext.DeviceSources.AsNoTracking()
@@ -994,7 +764,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 .FirstOrDefaultAsync(cancellationToken);
             if (currentOwner is not { } ownerNow || !await dbContext.LogicalDevices.AnyAsync(d => d.Id == ownerNow, cancellationToken))
             {
-                ForgetLogicalSource(deviceSourceId);
+                _sources.ForgetLogicalSource(deviceSourceId);
                 ownershipIndex.Remove(instanceId, deviceSourceId);
                 return;
             }
@@ -1075,7 +845,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     {
         if (removal.LogicalDevice is not { } logicalDevice)
         {
-            ForgetLogicalSource(deviceSourceId);
+            _sources.ForgetLogicalSource(deviceSourceId);
             ownershipIndex.Remove(instanceId, deviceSourceId);
             return;
         }
@@ -1110,10 +880,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                 .SyncDevicesAsync([logicalDevice.Id], cancellationToken);
         }
 
-        _offlineSince.TryRemove(CanonicalSourceKey(deviceSourceId), out _);
-        ForgetLogicalSource(deviceSourceId);
+        _health.ForgetOffline(_sources.CanonicalSourceKey(deviceSourceId));
+        _sources.ForgetLogicalSource(deviceSourceId);
         ownershipIndex.Remove(instanceId, deviceSourceId);
-        _lastKnownHealth.TryRemove(deviceSourceId, out _);
+        _health.ForgetHealth(deviceSourceId);
 
         _streamPredecessors.Forget(removal.TelemetryCacheSourceIds);
     }
@@ -1131,272 +901,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         public bool DeviceDeleted { get; set; }
 
         public bool ModelRemovalRecorded { get; set; }
-    }
-
-    private async Task ProcessUpdatesLoopAsync(CancellationToken cancellationToken)
-    {
-        var batcher = new StateUpdateBatcher<QueuedStateUpdate>(
-            _stateUpdateChannel.Reader, MaxStateBatchSize, deviceIngest.BatchWindow, TimeProvider.System);
-        var poisonFailures = new Dictionary<string, int>();
-        var failedPasses = new FailedPasses();
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var updates = new List<QueuedStateUpdate>();
-            var committed = new StrongBox<bool>();
-            try
-            {
-                await ProcessNextStateBatchAsync(batcher, updates, committed, poisonFailures, failedPasses, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                LogFailedPass(failedPasses, ex);
-                ReslotFailedBatch(updates, poisonFailures, ex, committed.Value, cancellationToken);
-                await Task.Delay(FailedPassRetryDelay, _timeProvider, cancellationToken);
-            }
-        }
-    }
-
-    private async Task ProcessNextStateBatchAsync(
-        StateUpdateBatcher<QueuedStateUpdate> batcher,
-        List<QueuedStateUpdate> updates,
-        StrongBox<bool> committed,
-        Dictionary<string, int> poisonFailures,
-        FailedPasses failedPasses,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await WaitForStateWorkAsync(cancellationToken);
-            await batcher.ReadAsync(updates, cancellationToken, waitForFirst: false);
-            foreach (var item in updates) { ReleaseState(item); _latestStateSequences.TryRemove(new KeyValuePair<string, long>(item.Update.DeviceSourceId, item.Sequence)); }
-            RecoverLatestDroppedStates(updates);
-            if (updates.Count == 0) return;
-            metrics?.RecordDeviceIngestBatch(pluginTypeId, updates.Count);
-            await ProcessBatchAsync(updates.Select(x => x.StateOnly
-                ? x.Update with { StateOnly = true }
-                : x.Update).ToArray(), committed, cancellationToken);
-            foreach (var item in updates) poisonFailures.Remove(item.Update.DeviceSourceId);
-            if (failedPasses.Count > 0)
-            {
-                LogStateProcessingRecovered(logger, instanceId, failedPasses.Count);
-                failedPasses.Count = 0;
-            }
-        }
-        finally
-        {
-            foreach (var item in updates) ReleaseState(item);
-            Interlocked.Add(ref _pendingStateUpdates, -updates.Count);
-        }
-    }
-
-    private void RecoverLatestDroppedStates(List<QueuedStateUpdate> updates)
-    {
-        if (_latestDroppedStates.IsEmpty) return;
-        var newestInBatch = updates.GroupBy(x => x.Update.DeviceSourceId)
-            .ToDictionary(g => g.Key, g => g.Max(x => x.Sequence));
-        foreach (var pair in _latestDroppedStates.ToArray())
-        {
-            if (newestInBatch.TryGetValue(pair.Key, out var sequence) && sequence >= pair.Value.Sequence)
-            {
-                _latestDroppedStates.TryRemove(pair.Key, out _);
-                continue;
-            }
-            if (_latestDroppedStates.TryRemove(pair.Key, out var recovered))
-            {
-                Interlocked.Increment(ref _pendingStateUpdates);
-                _latestStateSequences.TryRemove(new KeyValuePair<string, long>(recovered.Update.DeviceSourceId, recovered.Sequence));
-                updates.Add(recovered with { StateOnly = true });
-            }
-        }
-    }
-
-    private void LogFailedPass(FailedPasses failedPasses, Exception error)
-    {
-        failedPasses.Count++;
-        var now = Environment.TickCount64;
-        var logDue = now - failedPasses.LastLogTicks >= FailureLogIntervalMs;
-        if (failedPasses.Count == 1)
-            logger.LogError(error, "Plugin instance {InstanceId}: error in device state processing loop; retrying.", instanceId);
-        else if (logDue)
-            logger.LogWarning("Plugin instance {InstanceId}: device state processing has failed {Passes} passes in a row; last error {Error}.", instanceId, failedPasses.Count, error.GetType().Name);
-        if (failedPasses.Count == 1 || logDue) failedPasses.LastLogTicks = now;
-    }
-
-    private sealed class FailedPasses
-    {
-        public int Count { get; set; }
-
-        public long LastLogTicks { get; set; }
-    }
-
-    private void ReslotFailedBatch(
-        List<QueuedStateUpdate> failed, Dictionary<string, int> poisonFailures, Exception error, bool committed, CancellationToken stopping)
-    {
-        if (committed)
-        {
-            foreach (var update in failed) poisonFailures.Remove(update.Update.DeviceSourceId);
-            return;
-        }
-        var counts = !IsTransientStoreFailure(error, stopping);
-        foreach (var group in failed.GroupBy(x => x.Update.DeviceSourceId))
-        {
-            var newest = group.MaxBy(x => x.Sequence)!;
-            var source = group.Key;
-            if (counts)
-            {
-                poisonFailures[source] = poisonFailures.GetValueOrDefault(source) + 1;
-                if (poisonFailures[source] > MaxPoisonStateRetries)
-                {
-                    poisonFailures.Remove(source);
-                    RecordQueueDrop(StateKey, "failed");
-                    continue;
-                }
-            }
-            lock (_stateQueueGate)
-            {
-                var newerQueued = _latestStateSequences.TryGetValue(source, out var queued) && queued > newest.Sequence;
-                var newerSlotted = _latestDroppedStates.TryGetValue(source, out var slotted) && slotted.Sequence >= newest.Sequence;
-                if (!newerQueued && !newerSlotted) SlotState(newest);
-            }
-        }
-    }
-
-    internal static bool IsTransientStoreFailure(Exception error, CancellationToken stopping)
-    {
-        if (stopping.IsCancellationRequested) return true;
-        var chain = FlattenExceptions(error);
-        if (chain.Any(IsRejectedData)) return false;
-        return chain.Any(IsStoreSideFailure);
-    }
-
-    private static List<Exception> FlattenExceptions(Exception error)
-    {
-        var all = new List<Exception>();
-        var pending = new Stack<Exception>();
-        pending.Push(error);
-        while (pending.Count > 0 && all.Count < 32)
-        {
-            var e = pending.Pop();
-            all.Add(e);
-            if (e is AggregateException aggregate) foreach (var inner in aggregate.InnerExceptions) pending.Push(inner);
-            else if (e.InnerException is { } next) pending.Push(next);
-        }
-        return all;
-    }
-
-    private static bool IsRejectedData(Exception e) =>
-        e is PostgresException { SqlState: { Length: 5 } state }
-        && (state.StartsWith("22", StringComparison.Ordinal) || state.StartsWith("23", StringComparison.Ordinal));
-
-    private static bool IsStoreSideFailure(Exception e) => e switch
-    {
-        PostgresException pg => pg.IsTransient || pg.SqlState is "25006" or "57014"
-            || pg.SqlState.StartsWith("08", StringComparison.Ordinal) || pg.SqlState.StartsWith("53", StringComparison.Ordinal)
-            || pg.SqlState.StartsWith("57P", StringComparison.Ordinal),
-        NpgsqlException => true,
-        DbException { IsTransient: true } => true,
-        TimeoutException or IOException or SocketException or OperationCanceledException => true,
-        RedisConnectionException or RedisTimeoutException => true,
-        _ => false,
-    };
-
-    private async Task WaitForStateWorkAsync(CancellationToken cancellationToken)
-    {
-        while (true)
-        {
-            if (_stateUpdateChannel.Reader.Count > 0 || !_latestDroppedStates.IsEmpty) return;
-            Interlocked.Increment(ref _parkedLoops);
-            try
-            {
-                if (!await _workSignal.Reader.WaitToReadAsync(cancellationToken)) throw new OperationCanceledException(cancellationToken);
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _parkedLoops);
-            }
-            _workSignal.Reader.TryRead(out _);
-        }
-    }
-
-    private async Task WaitForFeedWorkAsync(CancellationToken cancellationToken)
-    {
-        while (true)
-        {
-            if (_feedMirrorChannel.Reader.Count > 0 || !_latestDroppedFeedPublishes.IsEmpty) return;
-            Interlocked.Increment(ref _parkedLoops);
-            try
-            {
-                if (!await _feedWakeSignal.Reader.WaitToReadAsync(cancellationToken)) throw new OperationCanceledException(cancellationToken);
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _parkedLoops);
-            }
-            _feedWakeSignal.Reader.TryRead(out _);
-        }
-    }
-
-    private async Task DrainFeedMirrorLoopAsync(CancellationToken cancellationToken)
-    {
-        while (true)
-        {
-            await WaitForFeedWorkAsync(cancellationToken);
-            if (_feedMirrorChannel.Reader.TryRead(out var publish))
-            {
-                try
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    await publish.Action(cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Plugin instance {InstanceId}: error publishing to the device state feed.", instanceId);
-                }
-                finally
-                {
-                    ReleaseFeedPublish(publish);
-                    _latestFeedSequences.TryRemove(new KeyValuePair<FeedKey, long>(publish.Key, publish.Sequence));
-                    Interlocked.Decrement(ref _pendingFeedPublishes);
-                }
-            }
-            await DrainLatestDroppedFeedPublishesAsync(cancellationToken);
-        }
-    }
-
-    private async Task DrainLatestDroppedFeedPublishesAsync(CancellationToken cancellationToken)
-    {
-        if (_latestDroppedFeedPublishes.IsEmpty) return;
-        foreach (var pair in _latestDroppedFeedPublishes.OrderBy(p => p.Value.Sequence).ToArray())
-        {
-            if (!_latestDroppedFeedPublishes.TryRemove(pair.Key, out var publish)) continue;
-            _latestFeedSequences.TryRemove(new KeyValuePair<FeedKey, long>(publish.Key, publish.Sequence));
-            Interlocked.Increment(ref _pendingFeedPublishes);
-            try
-            {
-                var action = publish.Action;
-                if (!cancellationToken.IsCancellationRequested && action is not null)
-                {
-                    await action(cancellationToken);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Plugin instance {InstanceId}: error publishing recovered device state.", instanceId);
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _pendingFeedPublishes);
-            }
-        }
     }
 
     private static QueuedFeedPublish PublishState(InfrastructureDeviceStateFeed feed, DeviceStateSnapshot snapshot, Automations.Triggers.DeviceStateWrite? write, int overhead) =>
@@ -1425,88 +929,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         + deviceIngest.QueueItemOverheadBytes;
 
     private readonly record struct QueuedRealtimePush(Func<CancellationToken, Task> Push, long Bytes);
-
-    private void EnqueueFeedPublishes(List<QueuedFeedPublish> feedPublishes)
-    {
-        lock (_stateQueueGate)
-        {
-            foreach (var original in feedPublishes)
-            {
-                if (original.Bytes > deviceIngest.SinkQueueByteBudget)
-                {
-                    RecordQueueDrop("feed", "oversized");
-                    continue;
-                }
-                var publish = original with { Sequence = Interlocked.Increment(ref _queueSequence) };
-                _latestFeedSequences[publish.Key] = publish.Sequence;
-                _latestDroppedFeedPublishes.TryRemove(publish.Key, out _);
-                Interlocked.Increment(ref _pendingFeedPublishes);
-                var dropped = false;
-                while (_feedMirrorChannel.Reader.Count >= FeedMirrorCapacity
-                    || Interlocked.Read(ref _queuedStateBytes) + Interlocked.Read(ref _queuedFeedBytes) + publish.Bytes > deviceIngest.SinkQueueByteBudget
-                    || !_queueBudget.TryReserve(publish.Bytes, deviceIngest.ProcessQueueByteBudget))
-                {
-                    if (!DropOldestQueuedItem())
-                    {
-                        Interlocked.Decrement(ref _pendingFeedPublishes);
-                        RecordQueueDrop("feed", "budget");
-                        _latestDroppedFeedPublishes[publish.Key] = publish;
-                        _feedWakeSignal.Writer.TryWrite(true);
-                        dropped = true;
-                        break;
-                    }
-                }
-                if (dropped) continue;
-                Interlocked.Add(ref _queuedFeedBytes, publish.Bytes);
-                publish.Reserved = 1;
-                if (_feedMirrorChannel.Writer.TryWrite(publish))
-                    _feedWakeSignal.Writer.TryWrite(true);
-                else
-                {
-                    ReleaseFeedPublish(publish);
-                    Interlocked.Decrement(ref _pendingFeedPublishes);
-                }
-            }
-        }
-    }
-
-    internal void EnqueueFeedPublishForTest(string sourceId, Func<CancellationToken, Task> action, long bytes) =>
-        EnqueueFeedPublishes([new QueuedFeedPublish(new FeedKey(false, sourceId), action, bytes, 0)]);
-
-    private long _lastDropWarningTicks;
-
-    private void RecordQueueDrop(string kind, string reason)
-    {
-        _queueBudget.RecordDropped();
-        Interlocked.Increment(ref _droppedUpdateCount);
-        metrics?.RecordDeviceIngestQueueDropped(kind, reason);
-        var now = Environment.TickCount64;
-        var previous = Interlocked.Read(ref _lastDropWarningTicks);
-        if (now - previous >= 60_000 && Interlocked.CompareExchange(ref _lastDropWarningTicks, now, previous) == previous)
-            logger.LogWarning("Plugin instance {InstanceId}: device ingest {QueueKind} queue dropped an item ({Reason}).", instanceId, kind, reason);
-    }
-
-    private void ReleaseFeedPublish(QueuedFeedPublish publish)
-    {
-        if (Interlocked.Exchange(ref publish.Reserved, 0) == 1)
-        {
-            Interlocked.Add(ref _queuedFeedBytes, -publish.Bytes);
-            _queueBudget.Release(publish.Bytes);
-        }
-    }
-
-    private void DropFeedPublish(QueuedFeedPublish publish)
-    {
-        ReleaseFeedPublish(publish);
-        Interlocked.Decrement(ref _pendingFeedPublishes);
-        RecordQueueDrop("feed", "evicted");
-        if (_latestFeedSequences.TryGetValue(publish.Key, out var sequence) && sequence == publish.Sequence)
-        {
-            _latestDroppedFeedPublishes[publish.Key] = publish;
-            _feedWakeSignal.Writer.TryWrite(true);
-        }
-        _latestFeedSequences.TryRemove(new KeyValuePair<FeedKey, long>(publish.Key, publish.Sequence));
-    }
 
     private async Task ProcessBatchAsync(IReadOnlyCollection<DeviceStateUpdate> updates, StrongBox<bool> committed, CancellationToken cancellationToken)
     {
@@ -1558,7 +980,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var telemetry = new TelemetryBatch();
         foreach (var row in plan.Rows)
         {
-            WarnIfTextShortened(row.Reading);
+            _telemetry.WarnIfTextShortened(row.Reading);
             telemetry.Add(row.Sample);
         }
 
@@ -1576,7 +998,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         if (AfterCommitBatchAsync is { } afterCommit)
             await afterCommit(cancellationToken);
 
-        EnqueueFeedPublishes(feedPublishes);
+        _ingestQueue.EnqueueFeedPublishes(feedPublishes);
 
         foreach (var notification in notifications) _realtimePushes.Enqueue(notification.Push, notification.Bytes);
     }
@@ -1613,18 +1035,18 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var deviceSourceId = update.DeviceSourceId;
         var now = update.CapturedAtUtc;
 
-        var logicalResolution = await ResolveOwnedSourceAsync(batch.RuntimeService, deviceSourceId, cancellationToken);
+        var logicalResolution = await _sources.ResolveOwnedSourceAsync(batch.RuntimeService, deviceSourceId, cancellationToken);
         if (logicalResolution == null)
         {
             return;
         }
 
-        var predatesOffline = PredatesOfflineReport(deviceSourceId, now);
+        var predatesOffline = _health.PredatesOfflineReport(deviceSourceId, now);
         var healthResult = predatesOffline
             ? (HealthChanged: false, PersistedHealthDiffers: false)
-            : await RecordSourceHealthIfChangedAsync(
-                batch.RuntimeService, deviceSourceId, logicalResolution, ContractSourceHealth.Online, now, cancellationToken,
-                DeferLogicalDevicePush);
+            : await _health.RecordSourceHealthIfChangedAsync(
+                batch.RuntimeService, deviceSourceId, logicalResolution, ContractSourceHealth.Online, now,
+                DeferLogicalDevicePush, cancellationToken);
         if (healthResult.PersistedHealthDiffers)
         {
             batch.DeviceViews.Evict(logicalResolution.LogicalDeviceId);
@@ -1633,7 +1055,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var device = await batch.DeviceViews.GetAsync(logicalResolution.LogicalDeviceId, cancellationToken);
         if (device is null)
         {
-            InvalidateLogicalSourceOwner(deviceSourceId);
+            _sources.InvalidateLogicalSourceOwner(deviceSourceId);
             await StopMotionRepeaterAsync(deviceSourceId);
             return;
         }
@@ -1645,14 +1067,14 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
         var sourceObservedAtUtc = TelemetrySampleIdentity.StateOrderingInstant(
             update.CanonicalState?.LastUpdateUtc, now, telemetryIngest.SourceTimeWindow);
-        var upsert = await UpsertCurrentStateAsync(
+        var upsert = await DeviceCurrentStateUpsert.UpsertCurrentStateAsync(
             batch.DbContext, logicalResolution, device, update, storable, sourceObservedAtUtc, cancellationToken);
 
         if (upsert.StateVersion < 0
-            || (upsert.StateVersion == 0 && !await SourceBelongsToAsync(batch.DbContext, logicalResolution, cancellationToken)))
+            || (upsert.StateVersion == 0 && !await DeviceCurrentStateUpsert.SourceBelongsToAsync(batch.DbContext, logicalResolution, cancellationToken)))
         {
             batch.DeviceViews.Evict(logicalResolution.LogicalDeviceId);
-            InvalidateLogicalSourceOwner(deviceSourceId);
+            _sources.InvalidateLogicalSourceOwner(deviceSourceId);
             await StopMotionRepeaterAsync(deviceSourceId);
             LogSourceLeftLogicalDevice(logger, instanceId, deviceSourceId, logicalResolution.LogicalDeviceId);
             return;
@@ -1681,20 +1103,20 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
     private StorableState? ReadStorableState(DeviceStateUpdate update)
     {
-        var rawRead = ReadRawState(update.StateJson, update.CanonicalState is not null, out var rawForDb, out var stateElement);
-        if (rawRead == RawStateRead.Refused)
+        var rawRead = DeviceStateText.ReadRawState(update.StateJson, update.CanonicalState is not null, out var rawForDb, out var stateElement);
+        if (rawRead == DeviceStateText.RawStateRead.Refused)
         {
             logger.LogWarning(
                 "Plugin instance {InstanceId}: device {DeviceSourceId} reported an unparseable or too-deeply-nested (> {MaxDepth}) state payload; skipping this update.",
-                instanceId, update.DeviceSourceId, MaxDeviceStateJsonDepth);
+                instanceId, update.DeviceSourceId, DeviceStateText.MaxDeviceStateJsonDepth);
             return null;
         }
-        if (rawRead == RawStateRead.VendorPayloadDiscarded)
+        if (rawRead == DeviceStateText.RawStateRead.VendorPayloadDiscarded)
         {
             LogVendorPayloadDiscarded(logger, instanceId, update.DeviceSourceId);
         }
 
-        if (!TryPrepareStateText(rawForDb, update.CanonicalState, out var typedStateJson, out var refusal))
+        if (!DeviceStateText.TryPrepareStateText(rawForDb, update.CanonicalState, out var typedStateJson, out var refusal))
         {
             logger.LogWarning(
                 "Plugin instance {InstanceId}: device {DeviceSourceId} reported a state that cannot be stored ({Reason}); skipping this update.",
@@ -1703,43 +1125,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
 
         return new StorableState(rawForDb, stateElement, typedStateJson);
-    }
-
-    private static async Task<StateUpsert> UpsertCurrentStateAsync(
-        ReeveDbContext dbContext,
-        PluginDeviceRuntimeResolution resolution,
-        DeviceIngestView device,
-        DeviceStateUpdate update,
-        StorableState storable,
-        DateTimeOffset? sourceObservedAtUtc,
-        CancellationToken cancellationToken)
-    {
-        var upsertParameters = new object[]
-        {
-            new Npgsql.NpgsqlParameter("device_source_id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = resolution.DeviceSourceId },
-            new Npgsql.NpgsqlParameter("logical_device_id", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = resolution.LogicalDeviceId },
-            new Npgsql.NpgsqlParameter("raw_payload_json", NpgsqlTypes.NpgsqlDbType.Jsonb) { Value = (object?)storable.RawForDb ?? DBNull.Value },
-            new Npgsql.NpgsqlParameter("typed_state_json", NpgsqlTypes.NpgsqlDbType.Jsonb) { Value = (object?)storable.TypedStateJson ?? DBNull.Value },
-            new Npgsql.NpgsqlParameter("captured_at", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = update.CapturedAtUtc },
-            new Npgsql.NpgsqlParameter("source_observed_at", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = (object?)sourceObservedAtUtc ?? DBNull.Value },
-        };
-        try
-        {
-            if (MotionGateDecision.IsCameraType(device.DeviceType) && update.CanonicalState is Reeve.Contracts.Devices.Canonical.CameraDevice)
-            {
-                var replacedCamera = (await dbContext.Database.SqlQueryRaw<CameraStateUpsertResult>(CurrentStateUpsertCameraSql, upsertParameters)
-                    .ToListAsync(cancellationToken)).FirstOrDefault();
-                return new StateUpsert(replacedCamera?.StateVersion ?? 0, replacedCamera?.OldTypedStateJson, replacedCamera);
-            }
-
-            var replaced = (await dbContext.Database.SqlQueryRaw<StateUpsertResult>(CurrentStateUpsertSql, upsertParameters)
-                .ToListAsync(cancellationToken)).FirstOrDefault();
-            return new StateUpsert(replaced?.StateVersion ?? 0, replaced?.OldTypedStateJson, ReplacedPtz: null);
-        }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
-        {
-            return new StateUpsert(StateVersion: -1, ReplacedTypedStateJson: null, ReplacedPtz: null);
-        }
     }
 
     private async Task ApplyFreshStateAsync(
@@ -1785,48 +1170,17 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             return;
         }
 
+        var origin = new StateReadingOrigin(
+            applied.Device.Id, applied.Resolution.DeviceSourceId, update.CapturedAtUtc, update.SourceObservedAtUtc);
         if (applied.CanonicalStateMap is not null && update.CanonicalState is { } canonicalForTelemetry)
         {
-            CollectCanonicalTelemetry(
-                readings, applied.Device.Id, applied.Resolution.DeviceSourceId,
-                applied.CanonicalStateMap, applied.ActiveDescriptor, canonicalForTelemetry.Type, update.SourceObservedAtUtc,
-                update.CapturedAtUtc, canonicalForTelemetry.ReportedKeys);
+            DeviceStateTelemetry.CollectCanonicalTelemetry(
+                readings, origin, applied.CanonicalStateMap, applied.ActiveDescriptor, canonicalForTelemetry.Type,
+                canonicalForTelemetry.ReportedKeys);
             return;
         }
 
-        CollectRawTelemetry(readings, applied);
-    }
-
-    private void CollectRawTelemetry(List<TelemetryReading> readings, AppliedState applied)
-    {
-        var update = applied.Update;
-        foreach (var metric in ExtractScalarValues(applied.Storable.StateElement).Values)
-        {
-            if (metric.MetricName.Length > TelemetrySample.MaxMetricNameLength)
-            {
-                logger.LogWarning(
-                    "Plugin instance {InstanceId}: device {DeviceSourceId} reported a metric name of {Length} characters, longer than the {Max} the telemetry column holds; that sample was dropped and the rest of the batch kept. A metric name is the series key, so it cannot be shortened without merging two series into one.",
-                    instanceId, update.DeviceSourceId, metric.MetricName.Length, TelemetrySample.MaxMetricNameLength);
-                continue;
-            }
-
-            readings.Add(new TelemetryReading(
-                new TelemetrySeriesKey(applied.Resolution.DeviceSourceId, metric.MetricName),
-                applied.Device.Id,
-                metric switch
-                {
-                    { NumericValue: not null } => TelemetryValueKind.Number,
-                    { BoolValue: not null } => TelemetryValueKind.Bool,
-                    _ => TelemetryValueKind.Text,
-                },
-                metric.ComparableValue,
-                metric.NumericValue,
-                metric.TextValue,
-                metric.BoolValue,
-                metric.Unit,
-                update.CapturedAtUtc,
-                update.SourceObservedAtUtc));
-        }
+        _telemetry.CollectRawTelemetry(readings, origin, update.DeviceSourceId, applied.Storable.StateElement);
     }
 
     private void QueueStatePublishes(StateBatch batch, AppliedState applied)
@@ -1834,7 +1188,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var update = applied.Update;
         var device = applied.Device;
         var now = update.CapturedAtUtc;
-        LogUndeclaredStateChannels(logger, applied.Resolution.DeviceSourceId,
+        _channelWarnings.LogUndeclaredStateChannels(applied.Resolution.DeviceSourceId,
             update.CanonicalState, applied.ReportingDescriptor);
         var stateChanged = new DeviceStateChangedEvent(
             device.Id,
@@ -1903,10 +1257,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         List<QueuedRealtimePush> Notifications,
         List<QueuedFeedPublish> FeedPublishes,
         List<TelemetryReading> Readings);
-
-    private sealed record StorableState(string? RawForDb, JsonElement? StateElement, string? TypedStateJson);
-
-    private sealed record StateUpsert(long StateVersion, string? ReplacedTypedStateJson, CameraStateUpsertResult? ReplacedPtz);
 
     private sealed record AppliedState(
         DeviceStateUpdate Update,
@@ -1991,72 +1341,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
     }
 
-    private static Task<bool> SourceBelongsToAsync(
-        ReeveDbContext dbContext,
-        PluginDeviceRuntimeResolution resolution,
-        CancellationToken cancellationToken) =>
-        dbContext.DeviceSources.AnyAsync(
-            s => s.Id == resolution.DeviceSourceId && EF.Property<Guid?>(s, "LogicalDeviceId") == resolution.LogicalDeviceId,
-            cancellationToken);
-
-    private async Task<(bool HealthChanged, bool PersistedHealthDiffers)> RecordSourceHealthIfChangedAsync(
-        IPluginDeviceRuntimeService runtimeService,
-        string deviceSourceId,
-        PluginDeviceRuntimeResolution resolution,
-        ContractSourceHealth health,
-        DateTimeOffset now,
-        CancellationToken cancellationToken,
-        Action<Func<CancellationToken, Task>>? deferPush = null)
-    {
-        var persistedView = await _ingestViewCache.GetAsync(resolution.LogicalDeviceId, cancellationToken);
-        var persistedHealth = persistedView?.Sources.FirstOrDefault(source => source.Id == resolution.DeviceSourceId)?.Health;
-        var persistedHealthDiffers = ShouldEvictIngestView(persistedHealth, health);
-        if (persistedHealth == (Reeve.Domain.Entities.SourceHealth)health
-            && _lastKnownHealth.TryGetValue(deviceSourceId, out var last) && last.Health == health)
-        {
-            if (now - last.CachedAtUtc < HealthDedupTtl)
-            {
-                return (false, false);
-            }
-
-            var rowsAffected = await runtimeService.ReassertSourceHealthAsync(
-                resolution.LogicalDeviceId,
-                resolution.DeviceSourceId,
-                health,
-                now,
-                cancellationToken);
-
-            _lastKnownHealth[deviceSourceId] = (health, now);
-
-            if (rowsAffected > 0)
-            {
-                await runtimeService.RecordSourceHealthAsync(
-                    resolution.LogicalDeviceId,
-                    resolution.DeviceSourceId,
-                    health,
-                    now,
-                    deferPush,
-                    cancellationToken);
-            }
-
-            return (rowsAffected > 0, persistedHealthDiffers);
-        }
-
-        await runtimeService.RecordSourceHealthAsync(
-            resolution.LogicalDeviceId,
-            resolution.DeviceSourceId,
-            health,
-            now,
-            deferPush,
-            cancellationToken);
-
-        _lastKnownHealth[deviceSourceId] = (health, now);
-        return (true, persistedHealthDiffers);
-    }
-
-    internal static bool ShouldEvictIngestView(Reeve.Domain.Entities.SourceHealth? persistedHealth, ContractSourceHealth reportedHealth) =>
-        persistedHealth != (Reeve.Domain.Entities.SourceHealth)reportedHealth;
-
     public async Task DeviceAvailabilityChangedAsync(string deviceSourceId, bool online, CancellationToken cancellationToken)
     {
         if (RefusedAfterDispose(nameof(DeviceAvailabilityChangedAsync))) return;
@@ -2082,25 +1366,25 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         var now = services.GetRequiredService<ISystemClock>().UtcNow;
         if (!online)
         {
-            _offlineSince.AddOrUpdate(CanonicalSourceKey(deviceSourceId), now, (_, previous) => previous > now ? previous : now);
+            _health.MarkOffline(deviceSourceId, now);
             await StopMotionRepeaterAsync(deviceSourceId);
         }
 
-        var logicalResolution = await ResolveOwnedSourceAsync(runtimeService, deviceSourceId, cancellationToken);
+        var logicalResolution = await _sources.ResolveOwnedSourceAsync(runtimeService, deviceSourceId, cancellationToken);
         if (logicalResolution == null)
         {
-            _offlineSince.TryRemove(CanonicalSourceKey(deviceSourceId), out _);
+            _health.ForgetOffline(_sources.CanonicalSourceKey(deviceSourceId));
         }
         else
         {
-            var healthResult = await RecordSourceHealthIfChangedAsync(
+            var healthResult = await _health.RecordSourceHealthIfChangedAsync(
                 runtimeService,
                 deviceSourceId,
                 logicalResolution,
                 online ? ContractSourceHealth.Online : ContractSourceHealth.Offline,
                 now,
-                cancellationToken,
-                DeferLogicalDevicePush);
+                DeferLogicalDevicePush,
+                cancellationToken);
 
             if (!healthResult.HealthChanged)
             {
@@ -2126,7 +1410,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
                     var typedSnapshot = TypedDeviceSnapshots.Build(
                         logicalDevice.Id, logicalDevice.SourceId, logicalDevice.DeviceType, logicalDevice.Availability, projection.CanonicalState, now,
                         DeviceProjection.DeserializeAvailabilityDescriptor(logicalDevice.CurrentState?.CapabilityDescriptorJson));
-                    EnqueueFeedPublishes([PublishTypedState(
+                    _ingestQueue.EnqueueFeedPublishes([PublishTypedState(
                         typedDeviceStateFeed, typedSnapshot, projection.State,
                         new InfrastructureTypedDeviceStateFeed.CanonicalStateStamp(projection.SourceId, projection.Version),
                         deviceIngest.QueueItemOverheadBytes)]);
@@ -2135,240 +1419,10 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         }
     }
 
-    private void LogUndeclaredStateChannels(
-        ILogger logger,
-        Guid sourceId,
-        CanonicalContracts.CanonicalDevice? state,
-        CapabilityAvailabilityDescriptor? descriptor)
-    {
-        var (key, numbers) = state switch
-        {
-            CanonicalContracts.SwitchDevice device => ("switch.channels", device.Channels.Select(channel => channel.Index)),
-            CanonicalContracts.OutletDevice device => ("outlet.channels", device.Channels.Select(channel => channel.Index)),
-            CanonicalContracts.SceneControllerDevice device => ("scenecontroller.channels", (device.Buttons ?? Array.Empty<CanonicalContracts.ButtonChannel>()).Select(channel => channel.Index)),
-            _ => (null, Enumerable.Empty<int>()),
-        };
-        if (key is null) return;
-        var descriptorIdentity = SerializeChannelWarningDescriptor(descriptor);
-        var declared = descriptor?.Capabilities.FirstOrDefault(capability =>
-            capability.Kind == CapabilityKind.Channel && string.Equals(capability.Key, key, StringComparison.Ordinal));
-        var declaredNumbers = declared is null
-            ? (IReadOnlySet<int>)new HashSet<int>()
-            : DeclaredChannelNumbersHelper.GetDeclaredNumbers(declared) ?? new HashSet<int>();
-        foreach (var number in numbers.Where(number => !declaredNumbers.Contains(number)))
-        {
-            _undeclaredChannelWarningLog.LogIfNew(sourceId.ToString(), descriptorIdentity, $"state:{key}:{number}",
-                () => logger.LogWarning("Channel state anomaly for source {SourceId}, capability {CapabilityKey}: state number {ChannelNumber} is not declared by its descriptor and is ignored.",
-                    sourceId, key, number));
-        }
-    }
+    private Task StopMotionRepeaterAsync(string sourceIdentifier) => _motionRepeaters.StopAsync(_sources.CanonicalSourceKey(sourceIdentifier));
 
-    private void LogInvalidChannelDeclaration(string sourceId, CapabilityAvailabilityDescriptor descriptor,
-        string capabilityKey, string reason)
-    {
-        _undeclaredChannelWarningLog.LogIfNew(sourceId, SerializeChannelWarningDescriptor(descriptor),
-            $"invalid:{capabilityKey}",
-            () => logger.LogWarning("Plugin instance {InstanceId}: rejected invalid channel declaration for source {SourceId}, capability {CapabilityKey}: {Reason}.",
-                instanceId, sourceId, capabilityKey, reason));
-    }
-
-    private static string SerializeChannelWarningDescriptor(CapabilityAvailabilityDescriptor? descriptor) =>
-        descriptor is null ? string.Empty : JsonSerializer.Serialize(descriptor,
-            Reeve.Contracts.Devices.Canonical.CapabilityDescriptorSerialization.Options);
-
-    private async Task<PluginDeviceRuntimeResolution?> ResolveLogicalSourceAsync(
-        IPluginDeviceRuntimeService runtimeService,
-        string sourceIdentifier,
-        CancellationToken cancellationToken)
-    {
-        if (_knownLogicalSources.TryGetValue(sourceIdentifier, out var cached))
-        {
-            return cached;
-        }
-
-        var sourceId = sourceIdentifier;
-        string? aliasAtLookup = null;
-        lock (_aliasGate)
-        {
-            if (_sourceIdByAlias.TryGetValue(sourceIdentifier.Trim(), out var ownerSourceId))
-            {
-                sourceId = ownerSourceId;
-                if (_knownLogicalSources.TryGetValue(ownerSourceId, out var ownerCached))
-                {
-                    return ownerCached;
-                }
-            }
-
-            _aliasBySourceId.TryGetValue(sourceId, out aliasAtLookup);
-        }
-
-        if (_ingestViewCache.IsUnknownSource(instanceId, sourceId))
-        {
-            return null;
-        }
-
-        var lookupToken = _ingestViewCache.LookupToken;
-        var resolved = await runtimeService.FindByExternalIdAsync(instanceId, sourceId, cancellationToken);
-        if (resolved != null)
-        {
-            lock (_aliasGate)
-            {
-                _knownLogicalSources[sourceId] = resolved;
-                if (_aliasBySourceId.TryGetValue(sourceId, out var currentAlias))
-                {
-                    _knownLogicalSources[currentAlias] = resolved;
-                }
-            }
-        }
-        else
-        {
-            _ingestViewCache.RememberUnknownSource(instanceId, sourceId, lookupToken);
-            if (aliasAtLookup is not null)
-            {
-                lock (_aliasGate)
-                {
-                    if (_aliasBySourceId.TryGetValue(sourceId, out var currentAlias) && currentAlias == aliasAtLookup)
-                    {
-                        DropAliasOf(sourceId);
-                    }
-                }
-            }
-        }
-
-        return resolved;
-    }
-
-    private async Task<PluginDeviceRuntimeResolution?> ResolveOwnedSourceAsync(
-        IPluginDeviceRuntimeService runtimeService,
-        string sourceIdentifier,
-        CancellationToken cancellationToken)
-    {
-        var resolution = await ResolveLogicalSourceAsync(runtimeService, sourceIdentifier, cancellationToken);
-        if (resolution is null)
-        {
-            return null;
-        }
-
-        var view = await _ingestViewCache.GetAsync(resolution.LogicalDeviceId, cancellationToken);
-        if (view is not null && view.Sources.Any(source => source.Id == resolution.DeviceSourceId))
-        {
-            return resolution;
-        }
-
-        InvalidateLogicalSourceOwner(sourceIdentifier);
-        return await ResolveLogicalSourceAsync(runtimeService, sourceIdentifier, cancellationToken);
-    }
-
-    internal void CacheLogicalSource(string sourceId, PluginDeviceRuntimeResolution resolution, string? alias = null)
-    {
-        lock (_aliasGate)
-        {
-            if (_sourceIdByAlias.Remove(sourceId, out var owner))
-            {
-                _aliasBySourceId.Remove(owner);
-            }
-
-            _knownLogicalSources[sourceId] = resolution;
-            if (alias is null)
-            {
-                return;
-            }
-
-            var hasOldAlias = _aliasBySourceId.TryGetValue(sourceId, out var oldAlias);
-            if (hasOldAlias && oldAlias == alias)
-            {
-                _knownLogicalSources[alias] = resolution;
-                return;
-            }
-
-            if (alias == sourceId || (_knownLogicalSources.ContainsKey(alias) && !_sourceIdByAlias.ContainsKey(alias)))
-            {
-                DropAliasOf(sourceId);
-                return;
-            }
-
-            if (_sourceIdByAlias.TryGetValue(alias, out var previousOwner))
-            {
-                _aliasBySourceId.Remove(previousOwner);
-            }
-
-            _aliasBySourceId[sourceId] = alias;
-            _sourceIdByAlias[alias] = sourceId;
-            _knownLogicalSources[alias] = resolution;
-            if (hasOldAlias)
-            {
-                _sourceIdByAlias.Remove(oldAlias!);
-                _knownLogicalSources.TryRemove(oldAlias!, out _);
-            }
-        }
-    }
-
-    private void CacheRehomedSource(PluginDeviceRuntimeResolution resolution)
-    {
-        string? alias;
-        lock (_aliasGate)
-        {
-            _aliasBySourceId.TryGetValue(resolution.ExternalId, out alias);
-        }
-
-        CacheLogicalSource(resolution.ExternalId, resolution, alias);
-    }
-
-    private void ForgetLogicalSource(string key)
-    {
-        lock (_aliasGate)
-        {
-            if (_sourceIdByAlias.Remove(key, out var owner))
-            {
-                _aliasBySourceId.Remove(owner);
-                _knownLogicalSources.TryRemove(owner, out _);
-            }
-
-            DropAliasOf(key);
-            _knownLogicalSources.TryRemove(key, out _);
-        }
-    }
-
-    private string CanonicalSourceKey(string sourceIdentifier)
-    {
-        var key = sourceIdentifier.Trim();
-        lock (_aliasGate)
-        {
-            return _sourceIdByAlias.TryGetValue(key, out var owner) ? owner.Trim() : key;
-        }
-    }
-
-    private bool PredatesOfflineReport(string sourceIdentifier, DateTimeOffset capturedAtUtc) =>
-        !_offlineSince.IsEmpty && _offlineSince.TryGetValue(CanonicalSourceKey(sourceIdentifier), out var offlineAt) && capturedAtUtc < offlineAt;
-
-    private Task StopMotionRepeaterAsync(string sourceIdentifier) => _motionRepeaters.StopAsync(CanonicalSourceKey(sourceIdentifier));
-
-    private void InvalidateLogicalSourceOwner(string key)
-    {
-        lock (_aliasGate)
-        {
-            _knownLogicalSources.TryRemove(key, out _);
-            if (_sourceIdByAlias.TryGetValue(key, out var sourceId))
-            {
-                _knownLogicalSources.TryRemove(sourceId, out _);
-                return;
-            }
-
-            if (_aliasBySourceId.TryGetValue(key, out var alias))
-            {
-                _knownLogicalSources.TryRemove(alias, out _);
-            }
-        }
-    }
-
-    private void DropAliasOf(string sourceId)
-    {
-        if (_aliasBySourceId.Remove(sourceId, out var alias))
-        {
-            _sourceIdByAlias.Remove(alias);
-            _knownLogicalSources.TryRemove(alias, out _);
-        }
-    }
+    internal void CacheLogicalSource(string sourceId, PluginDeviceRuntimeResolution resolution, string? alias = null) =>
+        _sources.CacheLogicalSource(sourceId, resolution, alias);
 
     private static string NormalizeSourceUniqueKey(string? sourceTopic, string sourceId)
     {
@@ -2391,128 +1445,12 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             telemetryIngest,
             cancellationToken);
 
-    private void WarnIfTextShortened(TelemetryReading reading)
-    {
-        if (reading.TextValue is { Length: > TelemetrySample.MaxTextValueLength } value)
-        {
-            logger.LogWarning(
-                "Plugin instance {InstanceId}: device source {DeviceSourceId} reported {MetricName} as {Length} characters, longer than the {Max} the telemetry column holds; the value was truncated so the sample and its batch neighbours could be written.",
-                instanceId, reading.Series.DeviceSourceId, reading.Series.MetricName, value.Length, TelemetrySample.MaxTextValueLength);
-        }
-    }
-
-    private static void CollectCanonicalTelemetry(
-        List<TelemetryReading> readings,
-        Guid logicalDeviceId,
-        Guid deviceSourceId,
-        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?> canonicalStateMap,
-        CapabilityAvailabilityDescriptor? descriptor,
-        CanonicalDeviceType deviceType,
-        DateTimeOffset? sourceObservedAtUtc,
-        DateTimeOffset capturedAtUtc,
-        IReadOnlySet<string>? reportedKeys)
-    {
-        var descriptorUnits = descriptor?.Capabilities
-            .Where(c => c.Kind == CapabilityKind.Number && c.Unit is not null)
-            .GroupBy(c => c.Key, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().Unit, StringComparer.Ordinal);
-
-        CatalogNumberUnits.TryGetValue(deviceType, out var catalogUnits);
-
-        foreach (var (key, value) in canonicalStateMap)
-        {
-            if (value is not { Kind: CapabilityKind.Number, Number: { } numericValue })
-            {
-                continue;
-            }
-
-            string? unit = null;
-            if (descriptorUnits is not null && descriptorUnits.TryGetValue(key, out var descriptorUnit))
-            {
-                unit = descriptorUnit;
-            }
-            else if (catalogUnits is not null && catalogUnits.TryGetValue(key, out var catalogUnit))
-            {
-                unit = catalogUnit;
-            }
-
-            readings.Add(new TelemetryReading(
-                new TelemetrySeriesKey(deviceSourceId, key),
-                logicalDeviceId,
-                TelemetryValueKind.Number,
-                numericValue.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                numericValue,
-                null,
-                null,
-                unit,
-                capturedAtUtc,
-                sourceObservedAtUtc,
-                reportedKeys?.Contains(key) == true));
-        }
-    }
-
-    private static readonly FrozenDictionary<CanonicalDeviceType, FrozenDictionary<string, string>> CatalogNumberUnits =
-        CanonicalCapabilityCatalog.All.ToFrozenDictionary(
-            entry => entry.Key,
-            entry => entry.Value
-                .Where(e => e.Kind == CapabilityKind.Number && e.Unit is not null)
-                .GroupBy(e => e.Key, StringComparer.Ordinal)
-                .ToFrozenDictionary(g => g.Key, g => g.First().Unit!, StringComparer.Ordinal));
-
-    private static Dictionary<string, MetricValue> ExtractScalarValues(JsonElement? element)
-    {
-        var result = new Dictionary<string, MetricValue>(StringComparer.OrdinalIgnoreCase);
-
-        if (element is null || element.Value.ValueKind != JsonValueKind.Object)
-        {
-            return result;
-        }
-
-        foreach (var property in element.Value.EnumerateObject())
-        {
-            var name = NormalizeMetricName(property.Name);
-            var unit = MetricUnits.TryGetValue(name, out var knownUnit) ? knownUnit : null;
-            var metric = NormalizeMetricValue(name, property.Value, unit);
-            if (metric is not null)
-            {
-                result[name] = metric;
-            }
-        }
-
-        return result;
-    }
-
-    private static MetricValue? NormalizeMetricValue(string name, JsonElement value, string? unit)
-    {
-        return value.ValueKind switch
-        {
-            JsonValueKind.Number when value.TryGetDouble(out var numeric) =>
-                new MetricValue(name, numeric, null, null, unit, numeric.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            JsonValueKind.String when value.GetString() is { } s && !string.IsNullOrWhiteSpace(s) =>
-                new MetricValue(name, null, s.Trim(), null, unit, s.Trim()),
-            JsonValueKind.True => new MetricValue(name, null, null, true, unit, "true"),
-            JsonValueKind.False => new MetricValue(name, null, null, false, unit, "false"),
-            _ => null
-        };
-    }
-
-    private static string NormalizeMetricName(string name) =>
-        name.Trim().ToLowerInvariant().Replace(' ', '_');
-
     internal static string ComputeFreshness(DeviceAvailability availability, DateTimeOffset now, DateTimeOffset? observedAtUtc, TimeSpan labelTtl)
         => DeviceFreshnessLabel.Compute(availability, observedAtUtc, now, labelTtl);
 
     internal static string ComputeStatePushFreshness(
         DeviceAvailability availability, DateTimeOffset now, DateTimeOffset? sourceObservedAtUtc, TimeSpan labelTtl, TimeSpan sourceTimeWindow)
         => ComputeFreshness(availability, now, TelemetrySampleIdentity.NotAheadOfCapture(sourceObservedAtUtc, now, sourceTimeWindow) ?? now, labelTtl);
-
-    private sealed record MetricValue(
-        string MetricName,
-        double? NumericValue,
-        string? TextValue,
-        bool? BoolValue,
-        string? Unit,
-        string ComparableValue);
 
     private sealed class NoOpOwnershipIndex : IPluginDeviceOwnershipIndex
     {
@@ -2522,21 +1460,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         public bool TryGetSource(Guid logicalDeviceId, string externalId, out OwnedDevice owned) { owned = default; return false; }
         public void Upsert(string externalId, OwnedDevice owned) { }
         public void Remove(Guid pluginInstanceId, string externalId) { }
-    }
-
-    private sealed record DeviceStateUpdate(
-        string DeviceSourceId, string StateJson, DateTimeOffset CapturedAtUtc, CanonicalDevice? CanonicalState = null, DateTimeOffset? SourceObservedAtUtc = null, bool StateOnly = false);
-
-    private sealed record QueuedStateUpdate(DeviceStateUpdate Update, long Sequence, long Bytes, bool StateOnly = false)
-    {
-        public int Reserved;
-    }
-
-    private readonly record struct FeedKey(bool Typed, string SourceId);
-
-    private sealed record QueuedFeedPublish(FeedKey Key, Func<CancellationToken, Task> Action, long Bytes, long Sequence)
-    {
-        public int Reserved;
     }
 
     internal static string GetDeviceType(TypedDiscoveredDevice device)
@@ -2565,88 +1488,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
             DiscoveredAlarmControlPanelDevice => DeviceTypes.AlarmControlPanel,
             _ => CanonicalDeviceType.Unknown.ToString()
         };
-    }
-
-    private static readonly JsonSerializerOptions _metadataSerializerOptions = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
-    };
-
-    internal enum RawStateRead { Read, VendorPayloadDiscarded, Refused }
-
-    internal static RawStateRead ReadRawState(string? stateJson, bool hasCanonicalState, out string? rawForDb, out JsonElement? stateElement)
-    {
-        rawForDb = null;
-        stateElement = null;
-        if (string.IsNullOrWhiteSpace(stateJson)) return RawStateRead.Read;
-        try
-        {
-            stateElement = JsonElement.Parse(stateJson, new JsonDocumentOptions { MaxDepth = MaxDeviceStateJsonDepth });
-        }
-        catch (JsonException)
-        {
-            return hasCanonicalState ? RawStateRead.VendorPayloadDiscarded : RawStateRead.Refused;
-        }
-        if (hasCanonicalState && HasUnstorableEscape(stateJson))
-        {
-            stateElement = null;
-            return RawStateRead.VendorPayloadDiscarded;
-        }
-        rawForDb = stateJson;
-        return RawStateRead.Read;
-    }
-
-    internal static bool TryPrepareStateText(string? rawJson, CanonicalDevice? canonical, out string? typedStateJson, out string refusal)
-    {
-        typedStateJson = null;
-        refusal = "";
-        if (rawJson is not null && HasUnstorableEscape(rawJson))
-        {
-            refusal = "the raw state holds a NUL or a lone surrogate";
-            return false;
-        }
-        if (canonical is null) return true;
-        if (canonical.GetType().Assembly != typeof(CanonicalDevice).Assembly)
-        {
-            refusal = $"'{canonical.GetType().FullName}' is not a canonical device type of Reeve.Contracts";
-            return false;
-        }
-        try
-        {
-            typedStateJson = JsonSerializer.Serialize(canonical, canonical.GetType(), _metadataSerializerOptions);
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
-        {
-            refusal = ex.Message;
-            return false;
-        }
-        if (!HasUnstorableEscape(typedStateJson))
-            return true;
-        typedStateJson = null;
-        refusal = "the typed state holds a NUL or a lone surrogate";
-        return false;
-    }
-
-    private static bool HasUnstorableEscape(string json)
-    {
-        var i = 0;
-        while (i < json.Length)
-        {
-            if (json[i] != '\\') { i++; continue; }
-            if (!TryReadUnicodeEscape(json, i, out var code)) { i += 2; continue; }
-            if (code == 0 || char.IsLowSurrogate((char)code)) return true;
-            if (!char.IsHighSurrogate((char)code)) { i += 6; continue; }
-            if (!TryReadUnicodeEscape(json, i + 6, out var low) || !char.IsLowSurrogate((char)low)) return true;
-            i += 12;
-        }
-        return false;
-    }
-
-    private static bool TryReadUnicodeEscape(string json, int at, out int code)
-    {
-        code = 0;
-        return at + 6 <= json.Length && json[at] == '\\' && json[at + 1] == 'u'
-            && int.TryParse(json.AsSpan(at + 2, 4), System.Globalization.NumberStyles.AllowHexSpecifier, null, out code);
     }
 
     internal static CapabilityAvailabilityDescriptor? DeserializeDescriptorForPush(JsonDocument? descriptorJson) =>
@@ -2684,7 +1525,7 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     private static partial void LogPluginInstanceDeviceRemoved(ILogger logger, Guid instanceId, string sourceId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId}: device state processing recovered after {Passes} failed passes.")]
-    private static partial void LogStateProcessingRecovered(ILogger logger, Guid instanceId, int passes);
+    internal static partial void LogStateProcessingRecovered(ILogger logger, Guid instanceId, int passes);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Plugin instance {InstanceId}: processing batch of {Count} state updates.")]
     private static partial void LogProcessingStateBatch(ILogger logger, Guid instanceId, int count);
