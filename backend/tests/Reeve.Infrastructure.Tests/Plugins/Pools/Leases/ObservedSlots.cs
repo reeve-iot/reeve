@@ -3,9 +3,9 @@ using Reeve.Infrastructure.Tests.Cluster.Mutex;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Leases;
 
-internal sealed record SlotEvent(int Sequence, string Kind, string Key, string Outcome, IReadOnlyCollection<int> ExitedProcessIds);
+internal sealed record SlotEvent(int Sequence, string Kind, string Key, string Outcome, IReadOnlyCollection<int> ExitedProcessIds, DateTimeOffset At);
 
-internal sealed class ObservedSlots(FakeSlots inner, Func<IReadOnlyCollection<int>> exitedProcesses) : IClusterSlots
+internal sealed class ObservedSlots(FakeSlots inner, Func<IReadOnlyCollection<int>> exitedProcesses, TimeProvider time) : IClusterSlots
 {
     private readonly Lock gate = new();
     private readonly List<SlotEvent> events = [];
@@ -50,6 +50,28 @@ internal sealed class ObservedSlots(FakeSlots inner, Func<IReadOnlyCollection<in
     public Task WhenReleasedAsync(string key, int count = 1) =>
         WhenAsync($"{count} release(s) of the slot {key}", list => list.Count(slot => slot.Kind == "release" && slot.Key == key) >= count);
 
+    public IReadOnlyList<(string Key, DateTimeOffset AcquiredAt)> Held()
+    {
+        lock (gate)
+        {
+            return events
+                .Where(slot => slot.Kind == "acquire" && slot.Outcome == "Acquired")
+                .GroupBy(slot => slot.Key)
+                .Select(group => group.Last())
+                .Where(acquired => !events.Any(slot => slot.Kind == "release" && slot.Key == acquired.Key && slot.Sequence > acquired.Sequence))
+                .Select(acquired => (acquired.Key, acquired.At))
+                .ToList();
+        }
+    }
+
+    public Task WhenRenewedOrReleasedAsync(string key, int renewals) =>
+        WhenAsync($"{renewals} renewal(s) or the release of the slot {key}", list =>
+        {
+            var acquired = list.LastOrDefault(slot => slot.Kind == "acquire" && slot.Key == key && slot.Outcome == "Acquired");
+            var after = list.Where(slot => slot.Key == key && slot.Sequence > (acquired?.Sequence ?? 0)).ToList();
+            return after.Any(slot => slot.Kind == "release") || after.Count(slot => slot.Kind == "renew" && slot.Outcome == "Renewed") >= renewals;
+        });
+
     public Task WhenAttemptedAsync(string key, int count) =>
         WhenAsync($"{count} acquire attempt(s) of the slot {key}", list => list.Count(slot => slot.Kind == "acquire" && slot.Key == key) >= count);
 
@@ -81,7 +103,7 @@ internal sealed class ObservedSlots(FakeSlots inner, Func<IReadOnlyCollection<in
     {
         lock (gate)
         {
-            events.Add(new SlotEvent(events.Count + 1, kind, key, outcome, exited));
+            events.Add(new SlotEvent(events.Count + 1, kind, key, outcome, exited, time.GetUtcNow()));
             foreach (var waiter in waiters.Where(waiter => waiter.Condition(events)).ToList())
             {
                 waiters.Remove(waiter);

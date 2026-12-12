@@ -52,7 +52,6 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     private readonly TestHostApplicationLifetime lifetime = new();
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly TimerLog convergenceTime = new();
-    private readonly GraceClock graceClock = new(new PluginPoolsOptions().SessionGrace());
     private readonly List<ProbeFile> probes = [];
     private readonly List<PooledScope> opened = [];
     private PoolHostContainer container = null!;
@@ -62,10 +61,8 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     {
         container = PoolHostContainer.Build(new PoolHostContainerOptions
         {
-            Transport = PoolTransport.Pipes,
             PluginsDirectory = _root,
             Lifetime = lifetime,
-            Clock = graceClock,
             Replace = services =>
             {
                 services.RemoveAll<IPoolAssignments>();
@@ -254,19 +251,8 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         InstallLazyFixture();
         RequireOk(await manager.StartInstanceWithResultAsync(AddLazyInstance(), CancellationToken.None).WaitAsync(HangGuard));
         ConnectedPoolProcess.BuildsIn(first.FilesDirectory).Should().ContainSingle();
-        var unpublished = container.Logs.WhenLoggedAsync((_, message) =>
-            message.Contains($"Pool {External} replica {firstReplica.ReplicaId.Value}", StringComparison.Ordinal)
-            && message.Contains("is not connected", StringComparison.Ordinal));
-        var graceTimer = graceClock.ExpectGraceTimer();
-        using (var child = System.Diagnostics.Process.GetProcessById(first.ProcessId))
-        {
-            child.Kill();
-        }
-
-        await unpublished.WaitAsync(HangGuard);
-        await graceTimer.WaitAsync(HangGuard);
-        graceClock.PassGrace();
-        var second = await container.StartExternalPoolAsync(External, filesBase);
+        await container.LoseExternalPoolAsync(External, first);
+        var second = await container.ExternalPoolReturnsAsync(External, filesBase);
         var secondReplica = await container.ExternalReplicaAsync(External);
 
         secondReplica.ReplicaId.Should().NotBe(firstReplica.ReplicaId);
@@ -333,10 +319,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
             message.Contains($"Pool {External} replica {external.ReplicaId.Value}", StringComparison.Ordinal)
             && message.Contains("is not connected", StringComparison.Ordinal));
 
-        using (var child = System.Diagnostics.Process.GetProcessById(process.ProcessId))
-        {
-            child.Kill();
-        }
+        await container.LoseExternalPoolAsync(External, process);
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => inFlight.WaitAsync(HangGuard));
         await unpublished.WaitAsync(HangGuard);
@@ -387,13 +370,13 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         var process = await container.StartExternalPoolAsync(External);
         var external = await container.ExternalReplicaAsync(External);
 
-        var graceTimer = graceClock.ExpectGraceTimer();
-        var closed = await container.ExternalSessions.CloseAsync(External, "its token was rotated").WaitAsync(HangGuard);
+        var closed = false;
+        await container.EndExternalSessionAsync(External, async () =>
+            closed = await container.ExternalSessions.CloseAsync(External, "its token was rotated").WaitAsync(HangGuard));
         var exitCode = await process.ExitCodeAsync();
 
         container.HoldsNoExternalToken(process.ErrorText).Should().BeTrue("the pool writes no token");
-        await graceTimer.WaitAsync(HangGuard);
-        graceClock.PassGrace();
+        await container.PassGraceOfLostPoolAsync(External);
         await container.Logs.WhenLoggedAsync((_, message) => message.StartsWith($"Pool {External} was ", StringComparison.Ordinal)).WaitAsync(HangGuard);
         closed.Should().BeTrue();
         exitCode.Should().Be(0);
@@ -488,7 +471,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         return new PluginHealthView(
             manager, new ReplicaIdentity("replica-A"), coordination, Substitute.For<IReplicaRosterReader>(), workloads,
             Substitute.For<IAdapterSessionPresence>(), Substitute.For<IWorkloadPresenceStore>(), TimeProvider.System,
-            new PoolAbsenceRule(PooledRegistry(), assignments, container.PoolDirectory, TimeProvider.System, StartedHosts.StartedNow(TimeProvider.System), TestPoolLaunches.Child()), TestPoolLaunches.ChildFailures(), NullLogger<PluginHealthView>.Instance);
+            new PoolAbsenceRule(PooledRegistry(), assignments, container.PoolDirectory, TimeProvider.System, StartedHosts.StartedNow(TimeProvider.System), container.Services.GetRequiredService<PoolLaunches>()), new PoolFailures(container.Services.GetRequiredService<PoolLaunches>()), NullLogger<PluginHealthView>.Instance);
     }
 
     private PluginRegistry PooledRegistry()

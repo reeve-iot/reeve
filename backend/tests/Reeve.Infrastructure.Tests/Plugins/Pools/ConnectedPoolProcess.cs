@@ -48,9 +48,11 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
             ? Directory.GetDirectories(poolFiles).Where(directory => !directory.EndsWith(".partial", StringComparison.Ordinal)).ToList()
             : [];
 
-    public int ProcessId => process.Id;
+    public int ProcessId { get; private set; }
 
     public bool HasExited => process.HasExited;
+
+    public bool ExitObserved => exited.Task.IsCompleted;
 
     public string ExitState =>
         Volatile.Read(ref disposed) == 1 ? "disposed"
@@ -152,6 +154,7 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         started.OutputDataReceived += (_, _) => { };
         started.Exited += (_, _) => result.exited.TrySetResult();
         started.Start();
+        result.ProcessId = started.Id;
         started.BeginErrorReadLine();
         started.BeginOutputReadLine();
         return result;
