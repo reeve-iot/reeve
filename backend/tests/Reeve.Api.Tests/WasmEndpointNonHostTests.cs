@@ -51,7 +51,7 @@ public sealed class WasmEndpointNonHostTests
             new DiscoveryMatcherIndex([]));
         var table = Substitute.For<IPoolHostTable>();
         var refusals = new PoolHostRefusals(
-            () => registry, FixedPoolHostRule.Never().HostedElsewhere(PoolIds.Default), table, Substitute.For<IClusterGenerations>());
+            () => registry, FixedPoolHostRule.Never().HostedElsewhere(PoolIds.Default), () => table, Substitute.For<IClusterGenerations>());
 
         var result = await HandleAsync(WasmType, refusals);
 

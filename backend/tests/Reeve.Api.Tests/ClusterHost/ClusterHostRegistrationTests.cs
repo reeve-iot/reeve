@@ -335,6 +335,34 @@ public sealed class ClusterHostRegistrationTests
         fireDedup.Should().BeOfType<Reeve.Infrastructure.Automations.Seams.ReeveWorkflowFireDedup>();
     }
 
+    [Fact]
+    public async Task The_production_composition_resolves_the_pool_scopes_the_pool_host_rule_and_the_refusals()
+    {
+        var configuration = ProductionConfiguration(trustedKeysManaged: false);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
+        services.AddSingleton(Substitute.For<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>());
+        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        await using var provider = services.BuildServiceProvider();
+
+        var resolution = Task.Run(() =>
+        {
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes>();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>();
+            provider.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceManager>();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
+        });
+        var finished = await Task.WhenAny(resolution, Task.Delay(TimeSpan.FromSeconds(30)));
+
+        finished.Should().BeSameAs(resolution);
+        await resolution;
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -8,7 +8,7 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 public sealed class PoolHostRefusals(
     Func<PluginRegistry> registry,
     IPoolHostRule rule,
-    IPoolHostTable table,
+    Func<IPoolHostTable> table,
     IClusterGenerations generations) : IPoolHostRefusals
 {
     public async Task<PoolHostRefusal?> ForInstanceAsync(Guid instanceId, string? pluginTypeId, CancellationToken cancellationToken)
@@ -40,7 +40,7 @@ public sealed class PoolHostRefusals(
 
     private async Task<PoolHostRefusal> RefuseAsync(string subject, string poolId, CancellationToken cancellationToken)
     {
-        var hosts = await table.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var hosts = await table().ReadAsync(cancellationToken).ConfigureAwait(false);
         var where = !hosts.Known
             ? "whose host is not known now"
             : hosts.HostOf(poolId) is { } host

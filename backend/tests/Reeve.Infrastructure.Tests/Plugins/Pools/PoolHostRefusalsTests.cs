@@ -138,7 +138,7 @@ public sealed class PoolHostRefusalsTests : IAsyncLifetime
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PooledRig.FixtureTypeId] = rig.Factory },
             new DiscoveryMatcherIndex([]));
-        return new PoolHostRefusals(() => registry, rule, table, generations);
+        return new PoolHostRefusals(() => registry, rule, () => table, generations);
     }
 
     private static PoolHost HostOf(string poolId, string replicaId) =>
