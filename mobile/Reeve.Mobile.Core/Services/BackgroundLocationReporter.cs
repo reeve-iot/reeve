@@ -148,19 +148,9 @@ public sealed class BackgroundLocationReporter : ILocationReportStatus
 
         while (true)
         {
-            PendingReport newest;
-            long generation;
-            lock (queueGate)
+            if (!TryTakeNewest(out var newest, out var generation))
             {
-                DropIfServerChangedLocked();
-                DropOtherSessionReportsLocked();
-                if (pendingReports.Count == 0)
-                {
-                    return;
-                }
-
-                newest = pendingReports[^1];
-                generation = queueGeneration;
+                return;
             }
 
             try
@@ -186,13 +176,37 @@ public sealed class BackgroundLocationReporter : ILocationReportStatus
                 continue;
             }
 
-            lock (queueGate)
+            CompleteReport(newest, generation);
+        }
+    }
+
+    private bool TryTakeNewest(out PendingReport newest, out long generation)
+    {
+        lock (queueGate)
+        {
+            DropIfServerChangedLocked();
+            DropOtherSessionReportsLocked();
+            if (pendingReports.Count == 0)
             {
-                if (generation == queueGeneration)
-                {
-                    pendingReports.Remove(newest);
-                    SetRefusalLocked(null);
-                }
+                newest = null!;
+                generation = 0;
+                return false;
+            }
+
+            newest = pendingReports[^1];
+            generation = queueGeneration;
+            return true;
+        }
+    }
+
+    private void CompleteReport(PendingReport newest, long generation)
+    {
+        lock (queueGate)
+        {
+            if (generation == queueGeneration)
+            {
+                pendingReports.Remove(newest);
+                SetRefusalLocked(null);
             }
         }
     }
