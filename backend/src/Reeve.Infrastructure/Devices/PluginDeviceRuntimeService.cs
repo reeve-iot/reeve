@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
@@ -245,7 +246,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         string candidateFriendlyName,
         List<string> candidateExternalIds,
         out DomainMergeMatchKind matchKind,
-        out string matchValue)
+        [NotNullWhen(true)] out string? matchValue)
     {
         var candidateHwIds = ExtractHardwareIdentities(candidateExternalIds);
 
@@ -258,7 +259,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         }
 
         matchKind = default;
-        matchValue = string.Empty;
+        matchValue = null;
         if (string.IsNullOrEmpty(normalizedNew)) return false;
         var normalizedCandidate = NormalizeFriendlyNameForMerge(candidateFriendlyName);
         if (string.IsNullOrEmpty(normalizedCandidate)) return false;

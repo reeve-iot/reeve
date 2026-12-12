@@ -87,7 +87,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         catch
         {
             var cascadeTiming = db.ChangeTracker.CascadeDeleteTiming;
-            db.ChangeTracker.CascadeDeleteTiming = Microsoft.EntityFrameworkCore.ChangeTracking.CascadeTiming.Never;
+            db.ChangeTracker.CascadeDeleteTiming = CascadeTiming.Never;
             try
             {
                 RestoreTrackedEntries(tracked);
@@ -133,7 +133,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
             .ToListAsync(cancellationToken);
         if (device is null)
             return await ClearFindingsOfRemovedDeviceAsync(active, now, transaction, cancellationToken);
-        var scanInput = await BuildScanInputAsync(device, deviceId, active, modelEventId, cancellationToken);
+        var scanInput = await BuildScanInputAsync(device, active, modelEventId, cancellationToken);
         var evaluation = await evaluate(scanInput, cancellationToken);
         var desired = evaluation.Findings;
         await DeviceModelAdvisoryLocks.AcquireWorkflowAsync(db,
@@ -168,12 +168,12 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         return new DeviceModelReconcileResult(active.Select(finding => (finding.ObjectType, finding.ObjectId)).Distinct().ToArray(), removed.Disabled, removed.Resumed);
     }
 
-    private async Task<DeviceModelScanInput> BuildScanInputAsync(LogicalDevice device, Guid deviceId, List<DeviceModelFinding> active,
+    private async Task<DeviceModelScanInput> BuildScanInputAsync(LogicalDevice device, List<DeviceModelFinding> active,
         Guid? modelEventId, CancellationToken cancellationToken)
     {
         var sources = device.Sources.Select(source => DeviceSourceModels.Of(source,
             CapabilityAvailabilityDescriptorDeserializer.DeserializeLenient(source.CurrentState?.CapabilityDescriptorJson))).ToArray();
-        var deltas = modelEventId is null ? null : await ReadEventDeltasAsync(deviceId, modelEventId.Value, cancellationToken);
+        var deltas = modelEventId is null ? null : await ReadEventDeltasAsync(device.Id, modelEventId.Value, cancellationToken);
         IReadOnlyDictionary<ChannelRenumberKey, int?> renumbered = modelEventId is null
             ? new Dictionary<ChannelRenumberKey, int?>()
             : ChannelRenumberMapReader.Read(deltas, modelEventId.Value, logger);
@@ -191,7 +191,7 @@ public sealed class EfDeviceModelFindingStore(ReeveDbContext db, ILogger<EfDevic
         foreach (var finding in active.Where(finding => !string.IsNullOrWhiteSpace(finding.ChannelLabel)))
             openLabels.TryAdd(new DeviceModelReferenceKey(finding.ObjectType, finding.ObjectId, finding.Reference), finding.ChannelLabel!);
         var operatorLabels = new Dictionary<ChannelRenumberKey, string>();
-        foreach (var label in await db.DeviceChannelLabels.AsNoTracking().Where(item => item.LogicalDeviceId == deviceId).ToListAsync(cancellationToken))
+        foreach (var label in await db.DeviceChannelLabels.AsNoTracking().Where(item => item.LogicalDeviceId == device.Id).ToListAsync(cancellationToken))
             operatorLabels.TryAdd(new ChannelRenumberKey(label.CapabilityKey, label.ChannelIndex), label.FriendlyName);
         return new DeviceModelScanInput(sources, renumbered, retirement, buttonListDropped, openChannelMissing,
             device.FriendlyName, ChannelRenumberMapReader.ReadLabels(deltas), openLabels, operatorLabels);
