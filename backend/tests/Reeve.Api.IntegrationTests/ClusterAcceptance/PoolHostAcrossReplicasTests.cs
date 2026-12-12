@@ -101,7 +101,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             PoolHostArrangement.ManagerOf(rig.C.Services).IsInstanceRunning(instanceId).Should().BeFalse("the instance does not run at the other replica");
             forwarded.StatusCode.Should().Be(HttpStatusCode.OK, await forwarded.Content.ReadAsStringAsync());
             accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
-            refusedType.StatusCode.Should().Be(HttpStatusCode.Conflict, "a type-level path stays with the host until it forwards too");
+            refusedType.StatusCode.Should().Be(HttpStatusCode.Conflict, "the assignment of a type is answered by the host of the pool only");
             using var problem = JsonDocument.Parse(await refusedType.Content.ReadAsStringAsync());
             problem.RootElement.GetProperty("errorCode").GetString().Should().Be(PoolHostRefusal.Code);
             problem.RootElement.GetProperty("detail").GetString().Should().Contain(rig.B.ReplicaId, "the refusal names the host");
@@ -118,7 +118,8 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
             await Task.WhenAll(new[] { rig.B.Services, rig.C.Services }.Select(host => Waits.UntilAsync(
-                () => PoolHostArrangement.ManagerOf(host).IsInstanceRunning(instanceId),
+                () => PoolHostArrangement.ManagerOf(host).IsInstanceRunning(instanceId)
+                    && PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is not null,
                 "the instance runs in the launched pool of a replica",
                 PoolHostBounds.PoolStart)));
 
