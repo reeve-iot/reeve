@@ -416,30 +416,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
             using var response = WasmAbi.RunSync(
                 ct => client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct), deadline.Token);
 
-            var hasBody = request.Method != System.Net.Http.HttpMethod.Head
-                && response.StatusCode is not System.Net.HttpStatusCode.NoContent
-                    and not System.Net.HttpStatusCode.NotModified;
-
-            if (hasBody && response.Content.Headers.ContentLength > MaxHttpFetchBodyBytes)
-            {
-                return BodyTooLarge();
-            }
-
-            byte[] bodyBytes = [];
-            if (hasBody)
-            {
-                var read = WasmAbi.RunSync(ct => ReadBoundedAsync(response.Content, MaxHttpFetchBodyBytes, ct), deadline.Token);
-                if (read is null)
-                {
-                    return BodyTooLarge();
-                }
-
-                bodyBytes = read;
-            }
-
-            var headers = CollectResponseHeaders(response);
-
-            return WasmAbi.Ok(new HttpFetchResponse((int)response.StatusCode, headers, Convert.ToBase64String(bodyBytes)));
+            return ReadFetchResponse(request, response, deadline.Token);
         }
         catch (OperationCanceledException ex) when (deadline.IsCancellationRequested || ex.InnerException is TimeoutException)
         {
@@ -450,6 +427,34 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
 
             return TimedOut(timeout);
         }
+    }
+
+    private static string ReadFetchResponse(HttpRequestMessage request, HttpResponseMessage response, CancellationToken deadlineToken)
+    {
+        var hasBody = request.Method != System.Net.Http.HttpMethod.Head
+            && response.StatusCode is not System.Net.HttpStatusCode.NoContent
+                and not System.Net.HttpStatusCode.NotModified;
+
+        if (hasBody && response.Content.Headers.ContentLength > MaxHttpFetchBodyBytes)
+        {
+            return BodyTooLarge();
+        }
+
+        byte[] bodyBytes = [];
+        if (hasBody)
+        {
+            var read = WasmAbi.RunSync(ct => ReadBoundedAsync(response.Content, MaxHttpFetchBodyBytes, ct), deadlineToken);
+            if (read is null)
+            {
+                return BodyTooLarge();
+            }
+
+            bodyBytes = read;
+        }
+
+        var headers = CollectResponseHeaders(response);
+
+        return WasmAbi.Ok(new HttpFetchResponse((int)response.StatusCode, headers, Convert.ToBase64String(bodyBytes)));
     }
 
     private T Run<T>(Func<CancellationToken, Task<T>> work)
