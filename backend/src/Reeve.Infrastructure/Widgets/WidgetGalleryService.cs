@@ -52,35 +52,16 @@ internal sealed class WidgetGalleryService(
 
         foreach (var entry in entries)
         {
-            var manifestJson = await ReadBlobAsync(entry.ManifestKey, cancellationToken);
-            if (manifestJson == null) continue;
-
-            WidgetManifestEntry? manifestEntry = ParseManifest(manifestJson);
+            var manifestEntry = await ReadManifestEntryAsync(entry, cancellationToken);
             if (manifestEntry == null)
                 continue;
 
-            var contentJson = await ReadBlobAsync(entry.ContentKey, cancellationToken);
-            var extendedManifest = contentJson != null ? ParseExtended(contentJson) : null;
+            var extendedManifest = await ReadExtendedManifestAsync(entry, cancellationToken);
             var category = extendedManifest?.Category;
             var screenshotUrl = extendedManifest?.Screenshots?.FirstOrDefault();
 
-            if (!string.IsNullOrWhiteSpace(filter.Category) &&
-                !string.Equals(category, filter.Category, StringComparison.OrdinalIgnoreCase))
+            if (!MatchesCategory(filter, manifestEntry, category) || !MatchesSearch(filter, manifestEntry))
                 continue;
-
-            if (!string.IsNullOrWhiteSpace(filter.Category) && category == null
-                && (manifestEntry.Tags == null || !manifestEntry.Tags.Contains(filter.Category, StringComparer.OrdinalIgnoreCase)))
-                continue;
-
-            if (!string.IsNullOrWhiteSpace(filter.Search))
-            {
-                var searchLower = filter.Search;
-                var nameMatch = manifestEntry.Name.Contains(searchLower, StringComparison.OrdinalIgnoreCase);
-                var descMatch = manifestEntry.Description?.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ?? false;
-                var tagMatch = manifestEntry.Tags?.Any(t => t.Contains(searchLower, StringComparison.OrdinalIgnoreCase)) ?? false;
-                if (!nameMatch && !descMatch && !tagMatch)
-                    continue;
-            }
 
             var latestInstall = await db.WidgetInstallations
                 .AsNoTracking()
@@ -91,32 +72,12 @@ internal sealed class WidgetGalleryService(
             var installedVersion = latestInstall?.InstalledVersion;
             var updateAvailable = installedVersion != null && installedVersion != entry.Version;
 
-            if (!string.IsNullOrWhiteSpace(filter.CompatibilityStatus))
-            {
-                var compat = ComputeCompatibilityStatus(extendedManifest);
-                if (!string.Equals(compat, filter.CompatibilityStatus, StringComparison.OrdinalIgnoreCase))
-                    continue;
-            }
+            if (!MatchesCompatibility(filter, extendedManifest))
+                continue;
 
             var installCount = aggregator.GetCount(entry.RepositoryId, entry.WidgetId);
 
-            result.Add(new WidgetGalleryItemDto(
-                entry.WidgetId,
-                entry.RepositoryId,
-                entry.Repository.Name,
-                entry.Repository.TrustLevel.ToString(),
-                manifestEntry.Name,
-                entry.Version,
-                manifestEntry.Tags ?? [],
-                manifestEntry.Author,
-                manifestEntry.Description,
-                entry.IsTampered,
-                installedVersion,
-                updateAvailable,
-                category,
-                screenshotUrl,
-                installCount,
-                entry.FetchedUtc));
+            result.Add(BuildItem(entry, manifestEntry, installedVersion, updateAvailable, category, screenshotUrl, installCount));
         }
 
         var precedence = await Reeve.Infrastructure.Repositories.MarketplaceIndexPrecedence.ResolveAsync(
@@ -286,6 +247,72 @@ internal sealed class WidgetGalleryService(
         {
             return null;
         }
+    }
+
+    private static WidgetGalleryItemDto BuildItem(WidgetCacheEntry entry, WidgetManifestEntry manifestEntry, string? installedVersion,
+        bool updateAvailable, string? category, string? screenshotUrl, int installCount) =>
+        new WidgetGalleryItemDto(
+            entry.WidgetId,
+            entry.RepositoryId,
+            entry.Repository.Name,
+            entry.Repository.TrustLevel.ToString(),
+            manifestEntry.Name,
+            entry.Version,
+            manifestEntry.Tags ?? [],
+            manifestEntry.Author,
+            manifestEntry.Description,
+            entry.IsTampered,
+            installedVersion,
+            updateAvailable,
+            category,
+            screenshotUrl,
+            installCount,
+            entry.FetchedUtc);
+
+    private async Task<WidgetManifestEntry?> ReadManifestEntryAsync(WidgetCacheEntry entry, CancellationToken cancellationToken)
+    {
+        var manifestJson = await ReadBlobAsync(entry.ManifestKey, cancellationToken);
+        return manifestJson == null ? null : ParseManifest(manifestJson);
+    }
+
+    private async Task<WidgetExtendedManifest?> ReadExtendedManifestAsync(WidgetCacheEntry entry, CancellationToken cancellationToken)
+    {
+        var contentJson = await ReadBlobAsync(entry.ContentKey, cancellationToken);
+        return contentJson != null ? ParseExtended(contentJson) : null;
+    }
+
+    private static bool MatchesCategory(WidgetGalleryFilterDto filter, WidgetManifestEntry manifestEntry, string? category)
+    {
+        if (!string.IsNullOrWhiteSpace(filter.Category) &&
+            !string.Equals(category, filter.Category, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(filter.Category) && category == null
+            && (manifestEntry.Tags == null || !manifestEntry.Tags.Contains(filter.Category, StringComparer.OrdinalIgnoreCase)))
+            return false;
+
+        return true;
+    }
+
+    private static bool MatchesSearch(WidgetGalleryFilterDto filter, WidgetManifestEntry manifestEntry)
+    {
+        if (string.IsNullOrWhiteSpace(filter.Search))
+            return true;
+
+        var searchLower = filter.Search;
+        var nameMatch = manifestEntry.Name.Contains(searchLower, StringComparison.OrdinalIgnoreCase);
+        var descMatch = manifestEntry.Description?.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ?? false;
+        var tagMatch = manifestEntry.Tags?.Any(t => t.Contains(searchLower, StringComparison.OrdinalIgnoreCase)) ?? false;
+        return nameMatch || descMatch || tagMatch;
+    }
+
+    private bool MatchesCompatibility(WidgetGalleryFilterDto filter, WidgetExtendedManifest? extendedManifest)
+    {
+        if (string.IsNullOrWhiteSpace(filter.CompatibilityStatus))
+            return true;
+
+        var compat = ComputeCompatibilityStatus(extendedManifest);
+        return string.Equals(compat, filter.CompatibilityStatus, StringComparison.OrdinalIgnoreCase);
     }
 
     private static WidgetExtendedManifest? ParseExtended(string json)

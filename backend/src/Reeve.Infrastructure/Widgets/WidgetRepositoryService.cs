@@ -55,6 +55,33 @@ internal sealed class WidgetRepositoryService(
             throw new InvalidWidgetRepositoryUrlException(
                 request.Url, RepositoryAuthorization.UnscopedCredentialReason, RepositoryAuthorization.UnscopedCredentialDetail);
 
+        ValidateProviderUrl(userId, request, provider);
+
+        if (!Enum.TryParse<WidgetTrustLevel>(request.TrustLevel, ignoreCase: true, out var trustLevel))
+            trustLevel = WidgetTrustLevel.Community;
+
+        if (request.CredentialId is Guid credentialId
+            && !await RepositoryAuthorization.CredentialIsAssignableAsync(db, credentialId, cancellationToken))
+            throw new InvalidWidgetRepositoryUrlException(
+                request.Url, RepositoryAuthorization.UnassignableCredentialReason, RepositoryAuthorization.UnassignableCredentialDetail);
+
+        var repo = new WidgetRepository(
+            Guid.NewGuid(), request.Name, request.Url,
+            string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch,
+            "/", rawUrlTemplate: null,
+            true, trustLevel, userId, clock.UtcNow,
+            credentialId: request.CredentialId, provider: provider);
+
+        db.WidgetRepositories.Add(repo);
+        await db.SaveChangesAsync(cancellationToken);
+
+        await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.created", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name }), cancellationToken);
+
+        return MapToDto(repo);
+    }
+
+    private void ValidateProviderUrl(Guid userId, AddWidgetRepositoryRequest request, WidgetRepositoryProvider provider)
+    {
         if (provider == WidgetRepositoryProvider.Oci)
         {
             if (!Reeve.Application.Repositories.OciReference.TryParse($"{request.Url}:latest", out var oci)
@@ -82,28 +109,6 @@ internal sealed class WidgetRepositoryService(
             if (!hostPolicy.IsAllowed(request.Url))
                 throw new InvalidWidgetRepositoryUrlException(request.Url);
         }
-
-        if (!Enum.TryParse<WidgetTrustLevel>(request.TrustLevel, ignoreCase: true, out var trustLevel))
-            trustLevel = WidgetTrustLevel.Community;
-
-        if (request.CredentialId is Guid credentialId
-            && !await RepositoryAuthorization.CredentialIsAssignableAsync(db, credentialId, cancellationToken))
-            throw new InvalidWidgetRepositoryUrlException(
-                request.Url, RepositoryAuthorization.UnassignableCredentialReason, RepositoryAuthorization.UnassignableCredentialDetail);
-
-        var repo = new WidgetRepository(
-            Guid.NewGuid(), request.Name, request.Url,
-            string.IsNullOrWhiteSpace(request.Branch) ? "main" : request.Branch,
-            "/", rawUrlTemplate: null,
-            true, trustLevel, userId, clock.UtcNow,
-            credentialId: request.CredentialId, provider: provider);
-
-        db.WidgetRepositories.Add(repo);
-        await db.SaveChangesAsync(cancellationToken);
-
-        await auditWriter.WriteAsync(new AuditEntry(userId, "widget_repository.created", WidgetRepositoryAuditEntity, repo.Id, new { repo.Name }), cancellationToken);
-
-        return MapToDto(repo);
     }
 
     public async Task<IReadOnlyCollection<WidgetRepositoryDto>> GetRepositoriesAsync(CancellationToken cancellationToken = default)
@@ -209,30 +214,12 @@ internal sealed class WidgetRepositoryService(
             if (manifestJson == null)
                 continue;
 
-            WidgetManifestEntry? manifestEntry = null;
-            try
-            {
-                manifestEntry = JsonSerializer.Deserialize<WidgetManifestEntry>(manifestJson,
-                    CaseInsensitiveJson);
-            }
-            catch
-            {
-                continue;
-            }
-
+            var manifestEntry = TryDeserializeManifestEntry(manifestJson);
             if (manifestEntry == null)
                 continue;
 
-            if (!string.IsNullOrWhiteSpace(tag) && (manifestEntry.Tags == null || !manifestEntry.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)))
+            if (!MatchesTagAndSearch(manifestEntry, tag, search))
                 continue;
-
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                var searchLower = search;
-                if (!manifestEntry.Name.Contains(searchLower, StringComparison.OrdinalIgnoreCase) &&
-                    !(manifestEntry.Description?.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ?? false))
-                    continue;
-            }
 
             installationMap.TryGetValue((entry.RepositoryId, entry.WidgetId), out var installation);
             var updateAvailable = installation != null && installation.InstalledVersion != entry.Version;
@@ -253,6 +240,35 @@ internal sealed class WidgetRepositoryService(
         }
 
         return result;
+    }
+
+    private static WidgetManifestEntry? TryDeserializeManifestEntry(string manifestJson)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<WidgetManifestEntry>(manifestJson,
+                CaseInsensitiveJson);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool MatchesTagAndSearch(WidgetManifestEntry manifestEntry, string? tag, string? search)
+    {
+        if (!string.IsNullOrWhiteSpace(tag) && (manifestEntry.Tags == null || !manifestEntry.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var searchLower = search;
+            if (!manifestEntry.Name.Contains(searchLower, StringComparison.OrdinalIgnoreCase) &&
+                !(manifestEntry.Description?.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ?? false))
+                return false;
+        }
+
+        return true;
     }
 
     public async Task<WidgetDetailsDto> GetWidgetDetailsAsync(Guid repoId, string widgetId, CancellationToken cancellationToken = default)
@@ -722,56 +738,83 @@ internal sealed class WidgetRepositoryService(
         var segments = uri.AbsolutePath.Trim('/').Split('/');
         if (segments.Length < 2) return (null, null);
 
-        static bool IsTarAsset(string? name) =>
-            name != null && (name.EndsWith(".tar", StringComparison.OrdinalIgnoreCase)
-                || name.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase)
-                || name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase));
-
-        string apiUrl;
         bool gitlab = uri.Host.Contains("gitlab", StringComparison.OrdinalIgnoreCase);
-        if (gitlab)
-        {
-            var projectPath = Uri.EscapeDataString(RepositoryAuthorization.GitLabProjectPathOf(repo.Url));
-            apiUrl = $"{uri.Scheme}://{uri.Authority}/api/v4/projects/{projectPath}/releases";
-        }
-        else
-        {
-            apiUrl = $"https://api.github.com/repos/{segments[0]}/{segments[1]}/releases?per_page=30";
-        }
+        var apiUrl = ReleasesApiUrl(uri, repo, segments, gitlab);
 
         using var response = await SendAuthorizedGetAsync(client, apiUrl, repo.Url, token, cancellationToken);
         if (!response.IsSuccessStatusCode) return (null, null);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return (null, null);
 
+        return PickBestRelease(doc.RootElement, gitlab);
+    }
+
+    private static (string? Tag, string? AssetUrl) PickBestRelease(JsonElement releases, bool gitlab)
+    {
         (string Tag, Reeve.PluginPackaging.SemVer? Ver, string Url)? best = null;
-        foreach (var rel in doc.RootElement.EnumerateArray())
+        foreach (var rel in releases.EnumerateArray())
         {
             var tag = rel.TryGetProperty("tag_name", out var t) ? t.GetString() : null;
             if (string.IsNullOrWhiteSpace(tag)) continue;
 
-            string? assetUrl = null;
-            if (gitlab)
-            {
-                if (rel.TryGetProperty("assets", out var assets) && assets.TryGetProperty("links", out var links) && links.ValueKind == JsonValueKind.Array)
-                    foreach (var link in links.EnumerateArray())
-                        if (IsTarAsset(link.TryGetProperty("name", out var ln) ? ln.GetString() : null))
-                        { assetUrl = (link.TryGetProperty("direct_asset_url", out var du) ? du.GetString() : null) ?? (link.TryGetProperty("url", out var u) ? u.GetString() : null); break; }
-            }
-            else if (rel.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var asset in assets.EnumerateArray())
-                    if (IsTarAsset(asset.TryGetProperty("name", out var an) ? an.GetString() : null))
-                    { assetUrl = asset.TryGetProperty("url", out var au) ? au.GetString() : null; break; }
-            }
+            var assetUrl = FindTarAssetUrl(rel, gitlab);
             if (assetUrl == null) continue;
 
             var ver = Reeve.PluginPackaging.SemVer.TryParse(tag.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.PluginPackaging.SemVer?)null;
-            if (best == null || (ver.HasValue && (!best.Value.Ver.HasValue || ver.Value.CompareTo(best.Value.Ver.Value) > 0)))
+            if (IsNewerRelease(best?.Ver, best == null, ver))
                 best = (tag, ver, assetUrl);
         }
 
         return best == null ? (null, null) : (best.Value.Tag, best.Value.Url);
+    }
+
+    private static bool IsNewerRelease(Reeve.PluginPackaging.SemVer? bestVersion, bool noBest, Reeve.PluginPackaging.SemVer? candidate) =>
+        noBest || (candidate.HasValue && (!bestVersion.HasValue || candidate.Value.CompareTo(bestVersion.Value) > 0));
+
+    private static string ReleasesApiUrl(Uri uri, WidgetRepository repo, string[] segments, bool gitlab)
+    {
+        if (gitlab)
+        {
+            var projectPath = Uri.EscapeDataString(RepositoryAuthorization.GitLabProjectPathOf(repo.Url));
+            return $"{uri.Scheme}://{uri.Authority}/api/v4/projects/{projectPath}/releases";
+        }
+
+        return $"https://api.github.com/repos/{segments[0]}/{segments[1]}/releases?per_page=30";
+    }
+
+    private static bool IsTarAsset(string? name) =>
+        name != null && (name.EndsWith(".tar", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase));
+
+    private static string? FindTarAssetUrl(JsonElement rel, bool gitlab) =>
+        gitlab ? FindGitLabTarAssetUrl(rel) : FindGitHubTarAssetUrl(rel);
+
+    private static string? OptionalString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+    private static string? FindGitLabTarAssetUrl(JsonElement rel)
+    {
+        if (!rel.TryGetProperty("assets", out var assets) || !assets.TryGetProperty("links", out var links) || links.ValueKind != JsonValueKind.Array)
+            return null;
+
+        foreach (var link in links.EnumerateArray())
+            if (IsTarAsset(OptionalString(link, "name")))
+                return OptionalString(link, "direct_asset_url") ?? OptionalString(link, "url");
+
+        return null;
+    }
+
+    private static string? FindGitHubTarAssetUrl(JsonElement rel)
+    {
+        if (!rel.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+            return null;
+
+        foreach (var asset in assets.EnumerateArray())
+            if (IsTarAsset(OptionalString(asset, "name")))
+                return OptionalString(asset, "url");
+
+        return null;
     }
 
     private async Task MaterializeWidgetTarAsync(
