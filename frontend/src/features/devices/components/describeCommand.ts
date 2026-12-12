@@ -110,28 +110,53 @@ function areaName(key: string, token: string, info: ReadonlyMap<string, CommandK
   return areaTextFor(key, token, info.get(VACUUM_SELECTED_AREAS_KEY)?.tokens, labels)
 }
 
-function describeCanonicalValue(value: DeviceCommandValue, info: ReadonlyMap<string, CommandKeyInfo>, labels?: AreaLabels): string {
+type CommandInfo = ReadonlyMap<string, CommandKeyInfo>
+
+function describeCanonicalToggle(value: DeviceCommandValue, label: string, info: CommandInfo): string {
+  return value.boolValue === undefined ? `${label} changed` : describeToggle(value.key, value.boolValue, info)
+}
+
+function describeCanonicalNumber(value: DeviceCommandValue, label: string, info: CommandInfo): string {
+  return value.numberValue === undefined
+    ? `${label} changed`
+    : `${label} set to ${formatNumber(value.numberValue, info.get(value.key)?.unit)}`
+}
+
+function describeCanonicalEnum(value: DeviceCommandValue, label: string): string {
+  if (value.tokenValue === undefined) return `${label} changed`
+  return isCommandKey(value.key) ? describeCommandVerb(value.key, value.tokenValue) : `${label} set to ${formatEnumLabel(value.tokenValue)}`
+}
+
+function describeCanonicalText(value: DeviceCommandValue, label: string, info: CommandInfo, labels?: AreaLabels): string {
+  return value.textValue === undefined ? `${label} changed` : describeText(label, areaName(value.key, value.textValue, info, labels))
+}
+
+function describeCanonicalTokenSet(value: DeviceCommandValue, label: string, info: CommandInfo, labels?: AreaLabels): string {
+  if (value.tokensValue === undefined) return `${label} changed`
+  return `${label} set to ${value.tokensValue.length === 0 ? 'all' : value.tokensValue.map((token) => areaName(value.key, token, info, labels)).join(', ')}`
+}
+
+function describeCanonicalColor(value: DeviceCommandValue, label: string): string {
+  const color = value.colorValue
+  return color === undefined ? `${label} changed` : `${label} set to #${hex(color.red)}${hex(color.green)}${hex(color.blue)}`
+}
+
+function describeCanonicalValue(value: DeviceCommandValue, info: CommandInfo, labels?: AreaLabels): string {
   const label = keyLabel(value.key, info)
   switch (value.kind) {
     case CapabilityKind.Toggle:
-      return value.boolValue === undefined ? `${label} changed` : describeToggle(value.key, value.boolValue, info)
+      return describeCanonicalToggle(value, label, info)
     case CapabilityKind.Number:
-      return value.numberValue === undefined
-        ? `${label} changed`
-        : `${label} set to ${formatNumber(value.numberValue, info.get(value.key)?.unit)}`
+      return describeCanonicalNumber(value, label, info)
     case CapabilityKind.Enum:
-      if (value.tokenValue === undefined) return `${label} changed`
-      return isCommandKey(value.key) ? describeCommandVerb(value.key, value.tokenValue) : `${label} set to ${formatEnumLabel(value.tokenValue)}`
+      return describeCanonicalEnum(value, label)
     case CapabilityKind.OpenEnum:
     case CapabilityKind.Text:
-      return value.textValue === undefined ? `${label} changed` : describeText(label, areaName(value.key, value.textValue, info, labels))
+      return describeCanonicalText(value, label, info, labels)
     case CapabilityKind.TokenSet:
-      if (value.tokensValue === undefined) return `${label} changed`
-      return `${label} set to ${value.tokensValue.length === 0 ? 'all' : value.tokensValue.map((token) => areaName(value.key, token, info, labels)).join(', ')}`
-    case CapabilityKind.Color: {
-      const color = value.colorValue
-      return color === undefined ? `${label} changed` : `${label} set to #${hex(color.red)}${hex(color.green)}${hex(color.blue)}`
-    }
+      return describeCanonicalTokenSet(value, label, info, labels)
+    case CapabilityKind.Color:
+      return describeCanonicalColor(value, label)
     default:
       return `${label} changed`
   }
