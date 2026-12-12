@@ -57,6 +57,7 @@
 
     <PathGeometry x:Key="IconSceneController" Figures="M 3 12 A 9 9 0 1 0 21 12 A 9 9 0 1 0 3 12 Z M 9 12 A 3 3 0 1 0 15 12 A 3 3 0 1 0 9 12 Z" />
 
+    <PathGeometry x:Key="IconChime" Figures="M 12 3 L 12 4.5 M 6 17 L 6 11 A 6 6 0 0 1 18 11 L 18 17 L 20 19 L 4 19 L 6 17 Z M 10 21 L 14 21" />
     <PathGeometry x:Key="IconCamera" Figures="M 22 8 L 16 12 L 22 16 L 22 8 Z M 4 6 L 14 6 A 2 2 0 0 1 16 8 L 16 16 A 2 2 0 0 1 14 18 L 4 18 A 2 2 0 0 1 2 16 L 2 8 A 2 2 0 0 1 4 6 Z" />
 
     <PathGeometry x:Key="IconPresence" Figures="M 8 8 A 4 4 0 1 0 16 8 A 4 4 0 1 0 8 8 Z M 4 21 A 8 8 0 0 1 20 21" />

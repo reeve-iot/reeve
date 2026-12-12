@@ -26,6 +26,7 @@ public enum DeviceCategory
     AlarmControlPanel,
     SceneController,
     Camera,
+    Chime,
     Presence,
 }
 
