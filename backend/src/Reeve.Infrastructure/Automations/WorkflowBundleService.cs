@@ -225,38 +225,34 @@ public sealed partial class WorkflowBundleService(
     private async Task<WorkflowImportValidationResult> ValidateWorkflowEntryAsync(
         ZipArchive zipArchive, BundleManifestItem workflowItem, HashSet<string> bundleSourceIds, CancellationToken cancellationToken)
     {
-            var workflowEntry = zipArchive.GetEntry($"workflows/{workflowItem.Slug}.json");
-            if (workflowEntry == null)
-            {
-                throw new InvalidOperationException($"Workflow file not found: workflows/{workflowItem.Slug}.json");
-            }
+        var workflowEntry = zipArchive.GetEntry($"workflows/{workflowItem.Slug}.json");
+        if (workflowEntry == null)
+        {
+            throw new InvalidOperationException($"Workflow file not found: workflows/{workflowItem.Slug}.json");
+        }
 
-            var json = await ReadEntryAsync(workflowEntry, cancellationToken);
+        var json = await ReadEntryAsync(workflowEntry, cancellationToken);
 
-            using var workflowDocument = ParseEntry(json, $"workflows/{workflowItem.Slug}.json", text => JsonDocument.Parse(text));
-            var workflowRoot = workflowDocument.RootElement;
-            if (!TryGetPropertyIgnoreCase(workflowRoot, "definitionJson", out var definitionElement))
-            {
-                throw new InvalidOperationException(
-                    $"Workflow file is missing the definitionJson property: workflows/{workflowItem.Slug}.json");
-            }
+        using var workflowDocument = ParseEntry(json, $"workflows/{workflowItem.Slug}.json", text => JsonDocument.Parse(text));
+        var workflowRoot = workflowDocument.RootElement;
+        if (!TryGetPropertyIgnoreCase(workflowRoot, "definitionJson", out var definitionElement))
+        {
+            throw new InvalidOperationException(
+                $"Workflow file is missing the definitionJson property: workflows/{workflowItem.Slug}.json");
+        }
 
-            WorkflowImportValidationResult validation;
-            try
-            {
-                validation = await workflowService.ValidateWorkflowImportAsync(
-                    definitionElement.GetString(), StringProperty(workflowRoot, "inputParametersJson"),
-                    StringProperty(workflowRoot, "outputParametersJson"), cancellationToken);
-            }
-            catch (Exception refusal) when (IsImportRefusal(refusal))
-            {
-                throw new BundleWorkflowRefusedException(workflowItem.Slug, refusal);
-            }
+        WorkflowImportValidationResult validation;
+        try
+        {
+            validation = await workflowService.ValidateWorkflowImportAsync(
+                definitionElement.GetString(), StringProperty(workflowRoot, "inputParametersJson"),
+                StringProperty(workflowRoot, "outputParametersJson"), cancellationToken);
+        }
+        catch (Exception refusal) when (IsImportRefusal(refusal))
+        {
+            throw new BundleWorkflowRefusedException(workflowItem.Slug, refusal);
+        }
 
-            validation = validation with
-            {
-                MissingWorkflowIds = validation.MissingWorkflowIds.Where(id => !bundleSourceIds.Contains(id)).ToArray()
-            };
         return validation with
         {
             MissingWorkflowIds = validation.MissingWorkflowIds.Where(id => !bundleSourceIds.Contains(id)).ToArray()

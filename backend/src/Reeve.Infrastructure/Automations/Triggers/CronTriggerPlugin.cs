@@ -74,16 +74,16 @@ public sealed class CronTriggerPlugin(
 
             if (!cancellationToken.IsCancellationRequested && _context != null)
             {
-                await FireAndPauseAsync(_context, cancellationToken);
+                await FireAndPauseAsync(cancellationToken);
             }
         }
     }
 
-    private async Task FireAndPauseAsync(TriggerContext context, CancellationToken cancellationToken)
+    private async Task FireAndPauseAsync(CancellationToken cancellationToken)
     {
         try
         {
-            await context.FireAsync(null, null, cancellationToken);
+            await _context!.FireAsync(null, null, cancellationToken);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
