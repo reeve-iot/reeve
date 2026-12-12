@@ -84,4 +84,3 @@ public sealed record OciReference(string Registry, string Repository, string Ref
         }
     }
 }
-
