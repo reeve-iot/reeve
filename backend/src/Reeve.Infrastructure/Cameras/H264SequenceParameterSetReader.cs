@@ -31,29 +31,21 @@ public static class H264SequenceParameterSetReader
         }
     }
 
-    private static H264SequenceParameterSet Parse(ReadOnlySpan<byte> nal)
+    private static void ReadChromaBlock(ref BitReader reader, out int chromaFormatIdc, out bool separateColourPlane)
     {
-        var (profileIdc, constraints, levelIdc) = (nal[1], nal[2], nal[3]);
-        var reader = new BitReader(Unescape(nal[4..]));
-
+        chromaFormatIdc = (int)reader.ReadUnsigned();
+        separateColourPlane = chromaFormatIdc == 3 && reader.ReadBit();
         reader.ReadUnsigned();
-        var chromaFormatIdc = 1;
-        var separateColourPlane = false;
-
-        if (Array.IndexOf(ProfilesWithChromaBlock, profileIdc) >= 0)
+        reader.ReadUnsigned();
+        reader.ReadBit();
+        if (reader.ReadBit())
         {
-            chromaFormatIdc = (int)reader.ReadUnsigned();
-            separateColourPlane = chromaFormatIdc == 3 && reader.ReadBit();
-            reader.ReadUnsigned();
-            reader.ReadUnsigned();
-            reader.ReadBit();
-            if (reader.ReadBit())
-            {
-                SkipScalingLists(ref reader, chromaFormatIdc == 3 ? 12 : 8);
-            }
+            SkipScalingLists(ref reader, chromaFormatIdc == 3 ? 12 : 8);
         }
+    }
 
-        reader.ReadUnsigned();
+    private static void SkipPictureOrderCount(ref BitReader reader)
+    {
         var pictureOrderCountType = reader.ReadUnsigned();
         if (pictureOrderCountType == 0)
         {
@@ -70,6 +62,24 @@ public static class H264SequenceParameterSetReader
                 reader.ReadSigned();
             }
         }
+    }
+
+    private static H264SequenceParameterSet Parse(ReadOnlySpan<byte> nal)
+    {
+        var (profileIdc, constraints, levelIdc) = (nal[1], nal[2], nal[3]);
+        var reader = new BitReader(Unescape(nal[4..]));
+
+        reader.ReadUnsigned();
+        var chromaFormatIdc = 1;
+        var separateColourPlane = false;
+
+        if (Array.IndexOf(ProfilesWithChromaBlock, profileIdc) >= 0)
+        {
+            ReadChromaBlock(ref reader, out chromaFormatIdc, out separateColourPlane);
+        }
+
+        reader.ReadUnsigned();
+        SkipPictureOrderCount(ref reader);
 
         reader.ReadUnsigned();
         reader.ReadBit();

@@ -83,6 +83,11 @@ public sealed partial class MediaMtxControlClient(
             return false;
         }
 
+        return await RecreatePathAsync(path, body, fingerprint, source, pullAddress, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> RecreatePathAsync(string path, Dictionary<string, object> body, string fingerprint, MediaPlaneSource source, string pullAddress, CancellationToken cancellationToken)
+    {
         LogPathAddressDiffers(logger, source);
         if (!await RemovePathAsync(path, cancellationToken).ConfigureAwait(false))
         {
