@@ -16,6 +16,7 @@ internal sealed partial class PooledAlertSubscriber(
     IPooledScopes scopes,
     Func<IPoolReplicas> replicas,
     IPoolAssignments assignments,
+    IPoolHostRefusals refusals,
     TimeProvider time,
     ILogger logger) : ISystemAlertSubscriber, IAsyncDisposable
 {
@@ -186,6 +187,13 @@ internal sealed partial class PooledAlertSubscriber(
         }
 
         var poolId = assignments.PoolOf(owner.PluginTypeId);
+        if (replicas().TryGetLocal(poolId) is null
+            && await refusals.ForPooledTypeAsync(owner.PluginTypeId, poolId, token).ConfigureAwait(false) is { } refusal)
+        {
+            LogNotPoolHost(logger, subscriberType, alert.Code, refusal.Message);
+            return null;
+        }
+
         if (replicas().TryGetLocal(poolId) is null && !await WaitForReplicaAsync(poolId, token).ConfigureAwait(false))
         {
             LogNoReplica(logger, owner.PluginTypeId, subscriberType, alert.Code, poolId);
@@ -263,6 +271,9 @@ internal sealed partial class PooledAlertSubscriber(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' published no replica within the delivery bound; the alert of the issue {IssueCode} for the subscriber {Subscriber} of the plugin type {PluginTypeId} is dropped.")]
     private static partial void LogNoReplica(ILogger logger, string pluginTypeId, string subscriber, string issueCode, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The alert of the issue {IssueCode} for the subscriber {Subscriber} was not delivered: {Refusal}")]
+    private static partial void LogNotPoolHost(ILogger logger, string subscriber, string issueCode, string refusal);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The alert of the issue {IssueCode} was not delivered to the subscriber {Subscriber} of the plugin type {PluginTypeId} (step {Step}: {Code}, {ExceptionType}); it is dropped.")]
     private static partial void LogFailed(ILogger logger, string pluginTypeId, string subscriber, string issueCode, string step, string code, string exceptionType);

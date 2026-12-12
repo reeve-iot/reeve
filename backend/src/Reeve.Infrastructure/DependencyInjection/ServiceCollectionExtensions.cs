@@ -922,6 +922,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>, Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptionsValidator>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolLaunches>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule, Reeve.Infrastructure.Plugins.Pools.PoolHostRule>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolHostRefusals(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>,
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
+            sp.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>(),
+            sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher, Reeve.Infrastructure.Plugins.Pools.DotnetPoolProcessLauncher>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments, Reeve.Infrastructure.Plugins.Pools.PoolAssignments>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>();

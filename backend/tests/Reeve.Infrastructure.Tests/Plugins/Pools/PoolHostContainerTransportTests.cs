@@ -201,6 +201,34 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     }
 
     [Fact]
+    public async Task A_clustered_replica_that_lost_the_session_of_its_pool_restarts_the_instance_into_a_skip_without_a_fault_and_starts_it_when_the_pool_returns()
+    {
+        var clock = new ObservedTimeProvider();
+        await StartContainerAsync(new PoolHostContainerOptions
+        {
+            Transport = PoolTransport.WebSocket,
+            Clustered = true,
+            Clock = clock,
+            HeartbeatSeconds = 30,
+            PluginsDirectory = _root,
+        });
+        var (_, probe) = await StartInstanceAsync();
+        container!.HostRule.Holds(PoolIds.Default).Should().BeFalse("the replica hosts the pool while it holds the session");
+
+        await container.LosePoolAsync();
+        var restarted = await manager!.RestartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        container.HostRule.Holds(PoolIds.Default).Should().BeTrue();
+        restarted.Should().Be(new Reeve.Infrastructure.Plugins.Runtime.CallResult.NotStarted(Reeve.Infrastructure.Plugins.Runtime.NotStartedReason.NotPoolHost));
+        manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
+
+        var returned = await container.PoolReturnsAsync();
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
+        await probe.WaitForLineAsync($"started {returned.ProcessId}");
+    }
+
+    [Fact]
     public async Task A_container_over_pipes_loses_its_pool_and_gets_one_back()
     {
         await StartContainerAsync(PoolTransport.Pipes);
@@ -234,7 +262,7 @@ public sealed class PoolHostContainerTransportTests : PooledManagerTestBase, IAs
     private async Task StartContainerAsync(PoolHostContainerOptions options)
     {
         container = PoolHostContainer.Build(options);
-        manager = NewManager(pooledTypes: container.Types);
+        manager = NewManager(pooledTypes: container.Types, poolHostRule: container.HostRule);
         HostServicesAre(host.Host);
         InstallPoolFixture();
         await container.StartAsync();

@@ -8,6 +8,7 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal static class PooledBlockCodes
 {
     public const string PoolLost = "plugin-pool-lost";
+    public const string NotPoolHost = "plugin-not-pool-host";
     public const string InputNotCarried = "plugin-block-input-not-carried";
     public const string InputTooLarge = "plugin-block-input-too-large";
     public const string OutputTooLarge = "block-output-too-large";
@@ -45,6 +46,11 @@ internal static class PooledBlockFailures
             return PooledCallFailures.CarriesNoVersion(exception)
                 ? new PooledBlockPoolLostException(message)
                 : new PooledBlockException(message);
+        }
+
+        if (PooledCallFailures.IsNotPoolHost(exception))
+        {
+            return new PooledBlockCodedException(PooledBlockCodes.NotPoolHost, message);
         }
 
         if (PooledCallFailures.MetNoPool(exception))

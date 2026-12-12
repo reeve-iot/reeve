@@ -29,6 +29,11 @@ public sealed class PluginNotInputException(Guid instanceId)
 public sealed class PluginNotOutputException(Guid instanceId)
     : Exception($"Plugin instance '{instanceId}' is not an output plugin.");
 
+public sealed class PluginInstanceNotPoolHostException(string message) : InvalidOperationException(message)
+{
+    public const string ErrorCode = "not_pool_host";
+}
+
 public sealed class PluginInstanceNotRunningException(Guid instanceId)
     : Exception($"Plugin instance '{instanceId}' is not running.");
 

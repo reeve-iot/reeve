@@ -38,7 +38,9 @@ internal sealed class PooledTriggerPlugin(
         if (services.Replicas.TryGetLocal(poolId) is null)
         {
             services.Arms.AwaitReplica(poolId);
-            throw services.Failures.PoolNotRunning(poolId);
+            throw await services.Refusals.ForPooledTypeAsync(owner.PluginTypeId, poolId, cancellationToken).ConfigureAwait(false) is { } refusal
+                ? PooledCallFailures.NotPoolHost(refusal)
+                : services.Failures.PoolNotRunning(poolId);
         }
 
         var triggerId = TriggerIdOf(config);

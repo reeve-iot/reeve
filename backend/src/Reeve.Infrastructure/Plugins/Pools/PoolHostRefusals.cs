@@ -1,0 +1,51 @@
+using Reeve.Application.ReplicaStatus;
+using Reeve.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+
+namespace Reeve.Infrastructure.Plugins.Pools;
+
+public sealed class PoolHostRefusals(
+    Func<PluginRegistry> registry,
+    IPoolHostRule rule,
+    IPoolHostTable table,
+    IClusterGenerations generations) : IPoolHostRefusals
+{
+    public async Task<PoolHostRefusal?> ForInstanceAsync(Guid instanceId, string? pluginTypeId, CancellationToken cancellationToken)
+    {
+        var typeId = pluginTypeId ?? CommittedTypeOf(instanceId);
+        if (string.IsNullOrEmpty(typeId) || registry().Find(typeId) is not PooledPluginFactory pooled)
+        {
+            return null;
+        }
+
+        var poolId = pooled.AssignedPool;
+        return rule.Holds(poolId)
+            ? await RefuseAsync($"The plugin instance '{instanceId}'", poolId, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    public async Task<PoolHostRefusal?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken) =>
+        registry().Find(pluginTypeId) is PooledPluginFactory pooled
+            ? await ForPooledTypeAsync(pluginTypeId, pooled.AssignedPool, cancellationToken).ConfigureAwait(false)
+            : null;
+
+    public async Task<PoolHostRefusal?> ForPooledTypeAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>
+        rule.Holds(poolId)
+            ? await RefuseAsync($"The plugin type '{pluginTypeId}'", poolId, cancellationToken).ConfigureAwait(false)
+            : null;
+
+    private string? CommittedTypeOf(Guid instanceId) =>
+        generations.Current?.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).KeyState(instanceId).PluginTypeId;
+
+    private async Task<PoolHostRefusal> RefuseAsync(string subject, string poolId, CancellationToken cancellationToken)
+    {
+        var hosts = await table.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var where = !hosts.Known
+            ? "whose host is not known now"
+            : hosts.HostOf(poolId) is { } host
+                ? $"hosted by replica '{host.HostReplicaId}'"
+                : "which no replica hosts now";
+        return new PoolHostRefusal($"{subject} runs in the pool '{poolId}', {where}. This replica cannot reach it ({PoolHostRefusal.Code}).");
+    }
+}

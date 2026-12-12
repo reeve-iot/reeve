@@ -43,8 +43,24 @@ internal static class PermissivePluginGenerationGuardServices
         services.RemoveAll<IPluginGenerationGuard>();
         services.RemoveAll<IPoolAssignments>();
         services.AddSingleton<IPoolAssignments>(new FixedPoolAssignments());
+        services.RemoveAll<Reeve.Application.ReplicaStatus.IPoolHostTable>();
+        services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolHostTable>(new UnknownPoolHostTable());
+        services.TryAddSingleton<Reeve.Cluster.IClusterGenerations>(new NoClusterGenerations());
         return services.AddSingleton<IPluginGenerationGuard>(PermissivePluginGenerationGuard.Instance);
     }
+}
+
+internal sealed class UnknownPoolHostTable : Reeve.Application.ReplicaStatus.IPoolHostTable
+{
+    public Task<Reeve.Application.ReplicaStatus.PoolHosts> ReadAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Reeve.Application.ReplicaStatus.PoolHosts.NotKnown);
+}
+
+internal sealed class NoClusterGenerations : Reeve.Cluster.IClusterGenerations
+{
+    public Reeve.Cluster.IGeneration? Current => null;
+
+    public Reeve.Cluster.IGeneration? TryPin() => null;
 }
 
 internal sealed class TablePluginInstanceRowStore(IServiceScopeFactory scopeFactory) : IPluginInstanceRowStore

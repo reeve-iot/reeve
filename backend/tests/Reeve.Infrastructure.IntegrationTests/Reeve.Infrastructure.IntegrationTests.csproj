@@ -90,6 +90,7 @@
     <Compile Include="..\Shared\PermissivePluginGenerationGuard.cs" Link="Shared\PermissivePluginGenerationGuard.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolAssignments.cs" Link="Shared\Pools\FixedPoolAssignments.cs" />
     <Compile Include="..\Shared\Pools\FixedPoolHostRule.cs" Link="Shared\Pools\FixedPoolHostRule.cs" />
+    <Compile Include="..\Shared\Pools\FixedPoolHostRefusals.cs" Link="Shared\Pools\FixedPoolHostRefusals.cs" />
     <Compile Include="..\Shared\Pools\StartedHosts.cs" Link="Shared\Pools\StartedHosts.cs" />
     <Compile Include="..\Shared\TestPluginRuntimeRecords.cs" Link="Shared\TestPluginRuntimeRecords.cs" />
     <Compile Include="..\Shared\TestBlockRetirements.cs" Link="Shared\TestBlockRetirements.cs" />

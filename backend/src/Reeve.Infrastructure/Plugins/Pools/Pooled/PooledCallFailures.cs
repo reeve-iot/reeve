@@ -23,6 +23,11 @@ internal static class PooledCallFailures
     public static bool MetNoPoolAtOpen(Exception exception) =>
         MetNoPool(exception) && exception is PooledPluginCallException { VerificationProblem: null };
 
+    public static PooledPluginCallException NotPoolHost(PoolHostRefusal refusal) => new(PoolHostRefusal.Code, refusal.Message);
+
+    public static bool IsNotPoolHost(Exception exception) =>
+        exception is PooledPluginCallException { Code: PoolHostRefusal.Code };
+
     public static PooledPluginCallException Malformed(string message) => new(PoolCallCodes.MalformedResponse, message);
 
     public static PooledPluginCallException PoolNotConnectedForStart(string pluginTypeId, string poolId) =>

@@ -585,6 +585,20 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
+    public async Task A_start_on_a_replica_that_does_not_host_the_pool_fails_as_not_pool_host_and_still_waits_for_a_session_of_the_pool()
+    {
+        await using var rig = await PooledTriggerRig.StartAsync();
+        await rig.Scopes.LosePoolAsync();
+        rig.Scopes.Refusals.RefusingPool(PoolIds.Default, "The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'.");
+
+        var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(rig.NewPlugin(Guid.NewGuid()), rig));
+
+        failure.Code.Should().Be("not_pool_host");
+        failure.Message.Should().Be("The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'.");
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
+    }
+
+    [Fact]
     public async Task A_start_of_a_type_in_the_default_pool_whose_verification_met_no_pool_fails_with_it_and_is_not_armed_again()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
