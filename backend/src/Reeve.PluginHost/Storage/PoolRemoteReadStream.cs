@@ -146,10 +146,10 @@ internal sealed class PoolRemoteReadStream : Stream
         return true;
     }
 
-    private static Exception EarlierFailure(Exception failure) =>
-        failure is StorageStreamClosedException
+    private static Exception EarlierFailure(Exception recorded) =>
+        recorded is StorageStreamClosedException
             ? new StorageStreamClosedException()
-            : new IOException("An earlier read of this storage stream failed.", failure is OperationCanceledException ? null : failure);
+            : new IOException("An earlier read of this storage stream failed.", recorded is OperationCanceledException ? null : recorded);
 
     private void Accept(StorageChunkResponse next)
     {

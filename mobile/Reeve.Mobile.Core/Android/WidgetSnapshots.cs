@@ -104,36 +104,6 @@ public sealed record FavouritesWidgetSnapshot(
             UpdatedLine: string.Empty,
             EmptyMessage: null);
 
-    private static FavouritesWidgetCell BuildCell(
-        TypedDeviceSummaryResponse device,
-        DateTimeOffset capturedAtUtc,
-        DateTimeOffset nowUtc,
-        bool isFromOfflineCache)
-    {
-        var agedOut = nowUtc - capturedAtUtc > WidgetRefresh.StaleAfter;
-
-        var tile = DeviceTileState.From(device, nowUtc);
-        var isStale = tile.IsOffline || isFromOfflineCache || agedOut;
-        var statusLine = tile.StatusLine;
-
-        var on = DeviceOnState.Evaluate(device);
-        var fill = ResolveFill(on);
-
-        return new FavouritesWidgetCell(
-            TargetId: device.Id.ToString(),
-            DeviceId: device.Id,
-            IconToken: WidgetIconTokens.Resolve(
-                DeviceCategories.Presented(device) == DeviceCategory.Light ? WidgetIconTokens.Light : device.DeviceType, on.IsReading),
-            Name: device.FriendlyName,
-            StatusLine: statusLine,
-            IsOn: on.IsOn,
-            Fill01: fill,
-            FillTone: on.IsOn ? (isStale ? WidgetFillTone.Stale : FillToneOf(tile.Tone)) : WidgetFillTone.None,
-            IsStale: isStale,
-            IsSignInPrompt: false,
-            Tone: tile.Tone);
-    }
-
     public static FavouritesWidgetSnapshot Create(
         bool isAuthenticated,
         IReadOnlyList<Guid>? favourites,
@@ -180,6 +150,36 @@ public sealed record FavouritesWidgetSnapshot(
             IsStale: cells.Any(c => c.IsStale),
             UpdatedLine: WidgetTime.AsOf(WidgetTime.ToLocal(freshest ?? nowUtc, localZone)),
             EmptyMessage: cells.Count == 0 ? NoFavouritesMessage : null);
+    }
+
+    private static FavouritesWidgetCell BuildCell(
+        TypedDeviceSummaryResponse device,
+        DateTimeOffset capturedAtUtc,
+        DateTimeOffset nowUtc,
+        bool isFromOfflineCache)
+    {
+        var agedOut = nowUtc - capturedAtUtc > WidgetRefresh.StaleAfter;
+
+        var tile = DeviceTileState.From(device, nowUtc);
+        var isStale = tile.IsOffline || isFromOfflineCache || agedOut;
+        var statusLine = tile.StatusLine;
+
+        var on = DeviceOnState.Evaluate(device);
+        var fill = ResolveFill(on);
+
+        return new FavouritesWidgetCell(
+            TargetId: device.Id.ToString(),
+            DeviceId: device.Id,
+            IconToken: WidgetIconTokens.Resolve(
+                DeviceCategories.Presented(device) == DeviceCategory.Light ? WidgetIconTokens.Light : device.DeviceType, on.IsReading),
+            Name: device.FriendlyName,
+            StatusLine: statusLine,
+            IsOn: on.IsOn,
+            Fill01: fill,
+            FillTone: on.IsOn ? (isStale ? WidgetFillTone.Stale : FillToneOf(tile.Tone)) : WidgetFillTone.None,
+            IsStale: isStale,
+            IsSignInPrompt: false,
+            Tone: tile.Tone);
     }
 
     private static WidgetFillTone FillToneOf(TileTone tone) => tone switch

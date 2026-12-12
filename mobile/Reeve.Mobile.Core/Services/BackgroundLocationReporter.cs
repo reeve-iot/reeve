@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 
@@ -180,7 +181,7 @@ public sealed class BackgroundLocationReporter : ILocationReportStatus
         }
     }
 
-    private bool TryTakeNewest(out PendingReport newest, out long generation)
+    private bool TryTakeNewest([NotNullWhen(true)] out PendingReport? newest, out long generation)
     {
         lock (queueGate)
         {
@@ -188,7 +189,7 @@ public sealed class BackgroundLocationReporter : ILocationReportStatus
             DropOtherSessionReportsLocked();
             if (pendingReports.Count == 0)
             {
-                newest = null!;
+                newest = null;
                 generation = 0;
                 return false;
             }

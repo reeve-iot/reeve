@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Reeve.Contracts;
 using Reeve.Mobile.Core.Abstractions;
 using Reeve.Mobile.Core.Navigation;
 using Reeve.Mobile.Core.Services;
@@ -365,7 +366,7 @@ public partial class TwoFactorChallengeViewModel : ObservableObject
         return true;
     }
 
-    private async Task HandleVerifiedAsync(Reeve.Contracts.LoginClientResponse response)
+    private async Task HandleVerifiedAsync(LoginClientResponse response)
     {
         if (response.RequiresPasswordChange || response.User?.MustChangePassword == true)
         {
