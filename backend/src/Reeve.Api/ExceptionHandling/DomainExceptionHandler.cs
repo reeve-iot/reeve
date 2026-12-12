@@ -135,15 +135,16 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
     }
 
     private static string? ProblemDetail(Exception exception, int statusCode, bool isBclUnauthorized, bool isPermissionDenied,
-        bool isRawPostgresException, bool isClientDataDbUpdate, bool isConcurrencyConflict) =>
-        CompilationDetail(exception) is { } compilationDetail ? compilationDetail
-            : statusCode >= 500 || isBclUnauthorized
-            ? null
-            : isPermissionDenied ? GenericForbiddenDetail
-            : isRawPostgresException || isClientDataDbUpdate ? "The request contained a value that could not be processed."
-            : isConcurrencyConflict ? "The resource was modified by another request. Reload and try again."
-            : exception is ArgumentException ? StripArgumentExceptionSuffix(exception.Message)
-            : exception.Message;
+        bool isRawPostgresException, bool isClientDataDbUpdate, bool isConcurrencyConflict)
+    {
+        if (CompilationDetail(exception) is { } compilationDetail) return compilationDetail;
+        if (statusCode >= 500 || isBclUnauthorized) return null;
+        if (isPermissionDenied) return GenericForbiddenDetail;
+        if (isRawPostgresException || isClientDataDbUpdate) return "The request contained a value that could not be processed.";
+        if (isConcurrencyConflict) return "The resource was modified by another request. Reload and try again.";
+        if (exception is ArgumentException) return StripArgumentExceptionSuffix(exception.Message);
+        return exception.Message;
+    }
 
     private static void AddErrorExtensions(ProblemDetails problem, Exception exception)
     {
@@ -168,6 +169,11 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions["capability"] = switchedOff.Capability;
             problem.Extensions["setting"] = switchedOff.Setting;
         }
+        AddManagedErrorExtensions(problem, exception);
+    }
+
+    private static void AddManagedErrorExtensions(ProblemDetails problem, Exception exception)
+    {
         if (exception is FeatureManagedException managed)
         {
             problem.Extensions[ErrorCodeKey] = FeatureManagedException.ErrorCode;
