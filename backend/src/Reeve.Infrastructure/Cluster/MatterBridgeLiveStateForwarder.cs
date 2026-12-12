@@ -299,22 +299,7 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
         {
             var requestsSeen = Volatile.Read(ref passRequests);
             var now = timeProvider.GetTimestamp();
-            if (Interlocked.Exchange(ref earlyHolderAskRequested, 0) != 0 && !HeldHere)
-            {
-                schedule.NextHolderRefresh = now;
-                schedule.NextHolderAsk = now;
-            }
-            if (now >= schedule.NextHolderRefresh)
-            {
-                if (!await RefreshHolderAsync(schedule, now, ct).ConfigureAwait(false)) break;
-                schedule.NextHolderRefresh = DeadlineAfter(HolderRefreshInterval);
-            }
-
-            if (HolderMayBeElsewhere
-                && (Interlocked.Exchange(ref exposureRefreshRequested, 0) != 0 || timeProvider.GetTimestamp() >= schedule.NextExposureRefresh))
-            {
-                if (!await RefreshScheduledExposureAsync(schedule, ct).ConfigureAwait(false)) break;
-            }
+            if (!await RefreshSchedulesAsync(schedule, now, ct).ConfigureAwait(false)) break;
 
             var pass = await PublishOutboxAsync(ct).ConfigureAwait(false);
             if ((pass & OutboxPass.Cancelled) != 0) return;
@@ -322,6 +307,28 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
             if ((pass & OutboxPass.Worked) != 0) continue;
             if (!await WaitForWorkAsync(schedule, requestsSeen, ct).ConfigureAwait(false)) break;
         }
+    }
+
+    private async Task<bool> RefreshSchedulesAsync(DrainSchedule schedule, long now, CancellationToken ct)
+    {
+        if (Interlocked.Exchange(ref earlyHolderAskRequested, 0) != 0 && !HeldHere)
+        {
+            schedule.NextHolderRefresh = now;
+            schedule.NextHolderAsk = now;
+        }
+        if (now >= schedule.NextHolderRefresh)
+        {
+            if (!await RefreshHolderAsync(schedule, now, ct).ConfigureAwait(false)) return false;
+            schedule.NextHolderRefresh = DeadlineAfter(HolderRefreshInterval);
+        }
+
+        if (HolderMayBeElsewhere
+            && (Interlocked.Exchange(ref exposureRefreshRequested, 0) != 0 || timeProvider.GetTimestamp() >= schedule.NextExposureRefresh))
+        {
+            if (!await RefreshScheduledExposureAsync(schedule, ct).ConfigureAwait(false)) return false;
+        }
+
+        return true;
     }
 
     private async Task<bool> RefreshHolderAsync(DrainSchedule schedule, long now, CancellationToken ct)
