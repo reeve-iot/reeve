@@ -416,15 +416,17 @@ A replica that does not host a pool sends a call for a running instance of that 
 `plugin.pool-forward`, process-addressed and sent without a roster read: the sender's own table of pool hosts has already
 named the process, so a forward costs the library's one member-row read and no registry read as well. The request carries
 the sender's build, the pool, the pool replica, the instance, its incarnation, the target, the body and the caller's
-deadline at send time, rounded up to whole milliseconds and absent when the caller has none. The host answers in this order, and the first that applies ends the check:
+deadline at send time, rounded up to whole milliseconds. A call without a positive, finite deadline is refused at the
+sender. The host answers in this order, and the first that applies ends the check:
 
 | Answer | Meaning | The sender's exception code |
 |---|---|---|
 | `build_mismatch` | The sender's build is not the host's | `build_mismatch` |
 | `refused` | The target is not one the host forwards | `forward_refused` |
-| `not-host` | No live session of that pool replica here, or the instance runs here bound to another pool replica | `not-host` |
+| `not-host` | No live session of that pool replica here | `not-host` |
 | `host_fenced` | This replica's eligibility is off | `host_fenced` |
 | `gone` | The instance or its incarnation does not run here | `gone` |
+| `not-host` | The instance runs here, but not bound to that pool replica, or it is not a pooled instance | `not-host` |
 | `not-admitted` | It runs, but the host does not admit calls to it now, or the call is the plugin's HTTP endpoint and the instance holds no HTTP-endpoints grant | `not-admitted` |
 | `ok` | The pool answered; the body is its answer | |
 | `failed` | The pool's call failed; the answer carries its code, message and data | the pool's code |
@@ -435,15 +437,15 @@ The targets the host forwards are the instance calls of a running plugin: device
 sinks, peer calls, views, the menu, diagnostics, source removal, discovery, onboarding, the HTTP endpoint, the camera
 reads and WebRTC, and the start and end of an action. Lifecycle calls, health, adapter frames, observation, checkpoints and
 drain are not forwarded, and neither is anything at type level. The host replays the call through the pool session with the
-caller's own deadline (none when the request carries none), and a cancelled ask cancels the pool call.
+caller's own deadline, and a cancelled ask cancels the pool call.
 
 The relay's outcomes end the call at the sender as follows. `TargetGone` or `gone` ends `gone`. A request nobody took ends
-`forward_not_taken`: nothing ran, because the host could not read the request, is stopping, runs another build without the handler, has its 64 inbound
-slots full, or the roster could not be read. A request taken and never answered ends in a `TimeoutException`, "forward
+`forward_not_taken`: nothing ran, because the host could not read the request, is stopping, runs another build without
+the handler, has its 64 inbound slots full, or the roster could not be read. A request taken and never answered ends in a `TimeoutException`, "forward
 unconfirmed": the call may have run. A request the host could not answer ends `forward_failed`. The forward retries nothing.
 
-The answer budget is the call's own deadline plus the relay's send overhead (4 s); a call with no deadline is given 10 minutes in place of the deadline, and the host's take bound is the smaller
-of that and 5 s. A forwarded call costs more time than the same call on the host, so a caller's own timeout, such as alert
+The answer budget is the call's own deadline plus the relay's send overhead (4 s), and the host's take bound is the
+smaller of that and 5 s. A forwarded call costs more time than the same call on the host, so a caller's own timeout, such as alert
 delivery's 30 s, fires earlier than it would locally. The host's 64 inbound slots are shared by every request kind: a forward
 that stays open (a commission, an endpoint request, a view build) holds one, and while all are held the flow submits, holder
 calls, redescribes, recovery restarts and replica logs sent to that host end as not taken.
