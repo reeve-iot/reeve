@@ -504,7 +504,12 @@ public sealed class CanonicalDeviceState
         _ => false,
     };
 
-    private static bool TryResolveCamera(CanonicalContracts.CameraDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
+    private static bool TryResolveCamera(CanonicalContracts.CameraDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) =>
+        TryResolveCameraMotion(d, key, ref kind, ref boolean, ref number, ref text)
+        || TryResolveCameraImage(d, key, ref kind, ref boolean, ref number, ref text)
+        || TryResolveCameraAudio(d, key, ref kind, ref boolean, ref number, ref text);
+
+    private static bool TryResolveCameraMotion(CanonicalContracts.CameraDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
     {
         "camera.streamState" => Enum(d.StreamState, ref kind, ref text),
         "camera.motion" => d.Motion is { } m && Toggle(m, ref kind, ref boolean),
@@ -517,6 +522,11 @@ public sealed class CanonicalDeviceState
         "camera.snapshotRecording" => d.SnapshotRecording is { } sr && Toggle(sr, ref kind, ref boolean),
         "camera.nightVision" => Enum(d.NightVision, ref kind, ref text),
         "camera.nightVisionIllumination" => Enum(d.NightVisionIllumination, ref kind, ref text),
+        _ => false,
+    };
+
+    private static bool TryResolveCameraImage(CanonicalContracts.CameraDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
+    {
         "camera.hdrMode" => d.HdrMode is { } hdr && Toggle(hdr, ref kind, ref boolean),
         "camera.imageFlipHorizontal" => d.ImageFlipHorizontal is { } fh && Toggle(fh, ref kind, ref boolean),
         "camera.imageFlipVertical" => d.ImageFlipVertical is { } fv && Toggle(fv, ref kind, ref boolean),
@@ -527,6 +537,11 @@ public sealed class CanonicalDeviceState
         "camera.zoom" => Number(d.Zoom, ref kind, ref number),
         "camera.ptzPreset" => OpenEnum(d.PtzPreset, ref kind, ref text),
         "camera.ptzMoving" => d.PtzMoving is { } pm && Toggle(pm, ref kind, ref boolean),
+        _ => false,
+    };
+
+    private static bool TryResolveCameraAudio(CanonicalContracts.CameraDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref double number, ref string? text) => key switch
+    {
         "camera.microphoneMuted" => d.MicrophoneMuted is { } mm && Toggle(mm, ref kind, ref boolean),
         "camera.microphoneVolume" => Number(d.MicrophoneVolume, ref kind, ref number),
         "camera.microphoneAgc" => d.MicrophoneAgc is { } agc && Toggle(agc, ref kind, ref boolean),
