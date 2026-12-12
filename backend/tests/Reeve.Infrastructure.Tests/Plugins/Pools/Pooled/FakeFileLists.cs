@@ -12,6 +12,7 @@ internal sealed class FakeFileLists : IPluginFileLists
     private readonly TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task hold = Task.CompletedTask;
     private Exception? failure;
+    private readonly List<string> asked = [];
     private int calls;
 
     public int Calls
@@ -21,6 +22,17 @@ internal sealed class FakeFileLists : IPluginFileLists
             lock (gate)
             {
                 return calls;
+            }
+        }
+    }
+
+    public IReadOnlyList<string> Asked
+    {
+        get
+        {
+            lock (gate)
+            {
+                return [.. asked];
             }
         }
     }
@@ -58,6 +70,7 @@ internal sealed class FakeFileLists : IPluginFileLists
         lock (gate)
         {
             calls++;
+            asked.Add(assemblyPath);
             waiting = hold;
             failing = failure;
         }

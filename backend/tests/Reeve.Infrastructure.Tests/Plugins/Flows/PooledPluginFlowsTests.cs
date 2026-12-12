@@ -53,7 +53,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_scope_is_opened_per_call_with_the_caller_s_host_services_and_closed_after_it()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, _ => Polled);
         var fakes = PoolHostFakes.Create();
         var subject = Guid.NewGuid();
@@ -66,7 +66,8 @@ public sealed class PooledPluginFlowsTests
         var opened = rig.Scope.Opened.First();
         opened.SubjectId.Should().Be(subject);
         opened.Grant.PluginTypeId.Should().Be(TypeId);
-        opened.Grant.AssemblyPath.Should().Be(rig.Path);
+        opened.Grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
+        rig.Scope.FileLists.Asked.Should().Equal(rig.Path, rig.Path);
         opened.Grant.ReplicaId.Should().Be("backend-replica");
         opened.Grant.GrantedPermissions.Should().Equal("devices.read");
         rig.Scope.Closed.Should().HaveCount(2);
@@ -77,7 +78,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_scope_is_closed_when_the_call_fails()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, _ => throw new PoolCallException(PluginCallCodes.PluginFailed, "refused"));
 
         var submit = () => rig.ConfigSubmitAsync(ConfigContext());
@@ -90,7 +91,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_start_scope_holds_no_facade()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<PoolEmpty, FlowStepAnswer>(FlowTargets.ConfigStart, _ => new FlowStepAnswer(WireStep));
 
         var answer = await rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
@@ -106,7 +107,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_submit_carries_its_answers_and_context_to_the_pool()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, _ => Polled);
         var context = ConfigContext();
 
@@ -122,7 +123,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_submit_carries_the_caller_s_bound_plus_the_slack()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var bound = TimeSpan.FromSeconds(40);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, async (_, token) =>
@@ -146,7 +147,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_start_carries_the_call_deadline()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Script.On<PoolEmpty, FlowStepAnswer>(FlowTargets.ConfigStart, async (_, token) =>
         {
@@ -171,7 +172,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task An_ended_call_carries_the_call_deadline()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Script.On<FlowEndedRequest, PoolEmpty>(FlowTargets.ConfigEnded, async (_, token) =>
         {
@@ -192,7 +193,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_cancelled_submit_cancels_the_pool_call_and_closes_the_scope()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var closeParked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -231,7 +232,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_submit_that_failed_does_not_wait_for_the_close()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var closeParked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Scope.OnClose = async (_, token) =>
         {
@@ -249,7 +250,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_flow_call_carries_the_flow_owner_of_its_type()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, _ => Polled);
         rig.Script.On<PoolEmpty, FlowStepAnswer>(FlowTargets.ConfigStart, _ => new FlowStepAnswer(WireStep));
         rig.Script.On<FlowEndedRequest, PoolEmpty>(FlowTargets.ConfigEnded, _ => new PoolEmpty());
@@ -268,7 +269,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_replica_lost_between_the_open_and_the_answer_answers_retry()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, async (_, token) =>
         {
@@ -279,7 +280,7 @@ public sealed class PooledPluginFlowsTests
 
         var submit = rig.ConfigSubmitAsync(ConfigContext());
         await entered.Task.WaitAsync(HangGuard);
-        await rig.Scope.LoseReplicaAsync();
+        await rig.Scope.LosePoolAsync();
 
         var answer = await submit.WaitAsync(HangGuard);
 
@@ -290,7 +291,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_replica_lost_during_the_open_of_a_submit_answers_retry()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var opening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Scope.OnOpen = async (_, token) =>
         {
@@ -300,7 +301,7 @@ public sealed class PooledPluginFlowsTests
 
         var submit = rig.ConfigSubmitAsync(ConfigContext());
         await opening.Task.WaitAsync(HangGuard);
-        await rig.Scope.LoseReplicaAsync();
+        await rig.Scope.LosePoolAsync();
 
         var answer = await submit.WaitAsync(HangGuard);
 
@@ -311,7 +312,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task An_open_during_a_relaunch_waits_and_the_step_runs_on_the_new_replica()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Launched);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, _ => Polled);
         await rig.Scope.LoseReplicaAsync();
         var deadline = PooledDeadlines.Over(TimeSpan.FromSeconds(30));
@@ -332,7 +333,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task Pool_loss_during_a_start_is_thrown()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Script.On<PoolEmpty, FlowStepAnswer>(FlowTargets.ConfigStart, async (_, token) =>
         {
@@ -343,7 +344,7 @@ public sealed class PooledPluginFlowsTests
 
         var start = rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
         await entered.Task.WaitAsync(HangGuard);
-        await rig.Scope.LoseReplicaAsync();
+        await rig.Scope.LosePoolAsync();
 
         var failure = await start.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -352,7 +353,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task Pool_loss_during_an_ended_call_is_thrown()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Script.On<FlowEndedRequest, PoolEmpty>(FlowTargets.ConfigEnded, async (_, token) =>
         {
@@ -363,7 +364,7 @@ public sealed class PooledPluginFlowsTests
 
         var ended = rig.Flows.ConfigEndedAsync(rig.Type, "flow", ConfigFlowEndReason.Aborted, CancellationToken.None);
         await entered.Task.WaitAsync(HangGuard);
-        await rig.Scope.LoseReplicaAsync();
+        await rig.Scope.LosePoolAsync();
 
         var failure = await ended.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
         failure.Which.Code.Should().Be(PoolCallCodes.SessionEnded);
@@ -372,7 +373,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_start_while_no_replica_runs_fails_pool_not_running_at_the_call_deadline()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Launched);
         await rig.Scope.LoseReplicaAsync();
         var before = rig.Scope.Time.CreatedCount(PoolDeadlines.Call);
 
@@ -389,7 +390,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_submit_while_no_replica_runs_answers_retry_at_its_deadline()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Launched);
         await rig.Scope.LoseReplicaAsync();
         var bound = TimeSpan.FromSeconds(40);
         var deadline = PooledDeadlines.Over(bound);
@@ -409,7 +410,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_flow_of_a_type_in_a_pool_that_is_not_connected_answers_its_loss_answer_at_once()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Scope.AddPool(SecondPool);
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
         var timersBefore = rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp);
@@ -424,7 +425,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_flow_without_a_loss_answer_fails_at_once_naming_the_pool()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Scope.AddPool(SecondPool);
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
         var timersBefore = rig.Scope.Time.CreatedCount(PooledPlugin.PoolComesUp);
@@ -441,7 +442,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_flow_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         await rig.Scope.AddPool(SecondPool).PublishAsync();
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
         var subject = Guid.NewGuid();
@@ -459,7 +460,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_repair_submit_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         await rig.Scope.AddPool(SecondPool).PublishAsync();
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
         var instanceId = Guid.NewGuid();
@@ -478,7 +479,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task An_action_submit_that_meets_the_missing_proxy_section_answers_its_text_and_is_not_a_crash()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         await rig.Scope.AddPool(SecondPool).PublishAsync();
         rig.Scope.Assignments.Assign(TypeId, SecondPool);
         var instanceId = Guid.NewGuid();
@@ -498,8 +499,8 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_submit_whose_verification_met_no_pool_fails_with_the_verification_failure_for_the_default_pool()
     {
-        await using var rig = await FlowRig.StartAsync();
-        rig.Scope.Verification.FailWith(TestPoolLaunches.ChildFailures().PoolNotRunningForVerification(TypeId, PoolIds.Default, "the pool process ended"));
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
+        rig.Scope.Verification.FailWith(rig.Scope.Failures.PoolNotRunningForVerification(TypeId, PoolIds.Default, rig.Scope.Failures.PoolEndedReason(PoolIds.Default)));
 
         var submit = rig.ConfigSubmitAsync(ConfigContext());
 
@@ -511,7 +512,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_start_with_no_step_answers_no_start_step()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<PoolEmpty, FlowStepAnswer>(FlowTargets.ConfigStart, _ => new FlowStepAnswer(null));
 
         var answer = await rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
@@ -522,7 +523,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_config_start_without_a_flow_factory_answers_no_flows()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<PoolEmpty, FlowStepAnswer>(FlowTargets.ConfigStart, _ => throw new PoolCallException(PluginCallCodes.CapabilityMissing, "none"));
 
         var answer = await rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
@@ -535,7 +536,7 @@ public sealed class PooledPluginFlowsTests
     [MemberData(nameof(CapabilityAndFlowLookups))]
     public async Task A_config_submit_lookup_answer_maps_to_the_seam_lookup(string code, FlowLookup expected)
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, _ => throw new PoolCallException(code, "answer"));
 
         var answer = await rig.ConfigSubmitAsync(ConfigContext());
@@ -548,7 +549,7 @@ public sealed class PooledPluginFlowsTests
     [MemberData(nameof(CapabilityAndFlowLookups))]
     public async Task A_repair_start_lookup_answer_maps_to_the_seam_lookup(string code, FlowLookup expected)
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<RepairStartRequest, FlowStepAnswer>(FlowTargets.RepairStart, _ => throw new PoolCallException(code, "answer"));
 
         var answer = await rig.Flows.RepairStartAsync(Guid.NewGuid(), rig.Type, "repair", CancellationToken.None);
@@ -560,7 +561,7 @@ public sealed class PooledPluginFlowsTests
     [MemberData(nameof(CapabilityAndFlowLookups))]
     public async Task A_repair_submit_lookup_answer_maps_to_the_seam_lookup(string code, FlowLookup expected)
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<RepairSubmitRequest, FlowResultWire>(FlowTargets.RepairSubmit, _ => throw new PoolCallException(code, "answer"));
 
         var answer = await rig.Flows.RepairSubmitAsync(rig.Type, "step", Answers, RepairContext(Guid.NewGuid()), TimeSpan.FromSeconds(30), CancellationToken.None);
@@ -572,7 +573,7 @@ public sealed class PooledPluginFlowsTests
     [MemberData(nameof(InstanceLookups))]
     public async Task An_action_submit_lookup_answer_maps_to_the_seam_lookup(string code, FlowLookup expected)
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var instanceId = Guid.NewGuid();
         rig.Serve(instanceId);
         rig.Script.On<ActionSubmitRequest, FlowResultWire>(FlowTargets.ActionSubmit, _ => throw new PoolCallException(code, "answer"));
@@ -585,7 +586,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task An_ended_call_for_a_type_without_a_flow_does_nothing()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<FlowEndedRequest, PoolEmpty>(FlowTargets.ConfigEnded, _ => throw new PoolCallException(PluginCallCodes.CapabilityMissing, "none"));
 
         await rig.Flows.ConfigEndedAsync(rig.Type, "flow", ConfigFlowEndReason.Failed, CancellationToken.None);
@@ -599,7 +600,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_repair_start_carries_the_flow_id_and_the_instance_as_the_subject()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<RepairStartRequest, FlowStepAnswer>(FlowTargets.RepairStart, _ => new FlowStepAnswer(WireStep));
         var instanceId = Guid.NewGuid();
 
@@ -609,14 +610,15 @@ public sealed class PooledPluginFlowsTests
         rig.Script.Requests<RepairStartRequest>(FlowTargets.RepairStart).Single().RepairFlowId.Should().Be("repair");
         var opened = rig.Scope.Opened.Single();
         opened.SubjectId.Should().Be(instanceId);
-        opened.Grant.AssemblyPath.Should().Be(rig.Path);
+        opened.Grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
+        rig.Scope.FileLists.Asked.Should().ContainSingle().Which.Should().Be(rig.Path);
         opened.Grant.Facades.Should().BeEmpty();
     }
 
     [Fact]
     public async Task A_repair_submit_uses_the_context_s_host_services_and_instance()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<RepairSubmitRequest, FlowResultWire>(FlowTargets.RepairSubmit, _ => Polled);
         var instanceId = Guid.NewGuid();
         var fakes = PoolHostFakes.Create();
@@ -634,7 +636,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_repair_scope_uses_the_installed_path_whether_or_not_the_instance_runs()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<RepairStartRequest, FlowStepAnswer>(FlowTargets.RepairStart, _ => new FlowStepAnswer(WireStep));
         var running = Guid.NewGuid();
         var stopped = Guid.NewGuid();
@@ -644,14 +646,15 @@ public sealed class PooledPluginFlowsTests
         await router.RepairStartAsync(running, TypeId, "repair", CancellationToken.None).WaitAsync(HangGuard);
         await router.RepairStartAsync(stopped, TypeId, "repair", CancellationToken.None).WaitAsync(HangGuard);
 
-        rig.Scope.Opened.Select(request => request.Grant.AssemblyPath).Should().Equal(rig.Path, rig.Path);
+        rig.Scope.Opened.Select(request => request.Grant.AssemblyPath).Should().Equal(FakeFileLists.EntryInBuild, FakeFileLists.EntryInBuild);
+        rig.Scope.FileLists.Asked.Should().Equal(rig.Path, rig.Path);
         rig.Scope.Opened.Select(request => request.SubjectId).Should().BeEquivalentTo([running, stopped]);
     }
 
     [Fact]
     public async Task An_action_submit_scope_uses_the_installed_path_and_its_subject_is_the_instance()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<ActionSubmitRequest, FlowResultWire>(FlowTargets.ActionSubmit, _ => Polled);
         var instanceId = Guid.NewGuid();
         rig.Serve(instanceId, "/plugins/older-version.dll");
@@ -662,7 +665,8 @@ public sealed class PooledPluginFlowsTests
         answer.Value.Should().BeOfType<ConfigFlowResult.Poll>();
         var opened = rig.Scope.Opened.Single();
         opened.SubjectId.Should().Be(instanceId);
-        opened.Grant.AssemblyPath.Should().Be(rig.Path);
+        opened.Grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
+        rig.Scope.FileLists.Asked.Should().ContainSingle().Which.Should().Be(rig.Path);
         opened.Grant.ReplicaId.Should().Be("backend-replica");
         var request = rig.Script.Requests<ActionSubmitRequest>(FlowTargets.ActionSubmit).Single();
         request.InstanceId.Should().Be(instanceId);
@@ -673,7 +677,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task An_action_submit_of_a_type_whose_assembly_does_not_resolve_is_refused_naming_the_type()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var instanceId = Guid.NewGuid();
         rig.Serve(instanceId);
         rig.Registry.Unregister(TypeId);
@@ -687,7 +691,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task An_action_submit_for_an_instance_that_is_not_running_answers_not_running_without_a_scope()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
 
         var answer = await rig.Flows.ActionSubmitAsync(TypeId, "step", Answers, ActionContext(Guid.NewGuid()), TimeSpan.FromSeconds(30), CancellationToken.None);
 
@@ -698,7 +702,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_submit_answer_with_a_final_configuration_comes_back_as_clr_values()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var finish = new FlowResultWire(
             FlowResultKind.Finish,
             null,
@@ -717,7 +721,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_result_the_backend_does_not_accept_is_thrown_as_malformed()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         rig.Script.On<ConfigSubmitRequest, FlowResultWire>(FlowTargets.ConfigSubmit, _ => new FlowResultWire(FlowResultKind.Next, null, null, null, null, null));
 
         var submit = () => rig.ConfigSubmitAsync(ConfigContext());
@@ -729,7 +733,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task An_answer_of_another_clr_type_is_refused_before_a_scope_is_opened()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
         var answers = new Dictionary<string, object?> { ["port"] = 8080 };
 
         var submit = () => rig.Flows.ConfigSubmitAsync(rig.Type, "step", answers, ConfigContext(), Guid.NewGuid(), TimeSpan.FromSeconds(30), CancellationToken.None);
@@ -951,7 +955,7 @@ public sealed class PooledPluginFlowsTests
             Instances = Substitute.For<IPluginInstanceManager>();
             Registry = PooledFactories.EmptyRegistry(scope.Time);
             var replicas = Substitute.For<IPoolReplicas>();
-            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(), scope.Time, assignments: scope.Assignments)
+            Type = PooledFactories.FactoriesOver(replicas, new PoolCalls(() => replicas, scope.Launches), new PooledBindings(), scope.Time, assignments: scope.Assignments)
                 .Create(TypeId, "1.0.0", Path, PooledFactories.MinimalDeclaration);
             Registry.TryRegister(Type, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
             Pooled = new PooledPluginFlows(scope.Scopes, Instances, Registry, scope.Time, NullLogger<PooledPluginFlows>.Instance);
@@ -975,17 +979,17 @@ public sealed class PooledPluginFlowsTests
 
         public InProcessPluginFlows InProcess => new(Registry, Instances);
 
-        public static async Task<FlowRig> StartAsync()
+        public static async Task<FlowRig> StartAsync(ScopeSource source)
         {
             var script = new FlowScript();
-            return new FlowRig(await ScopeRig.StartAsync(script.Register), script);
+            return new FlowRig(await ScopeRig.StartAsync(source, script.Register), script);
         }
 
         public Task<FlowAnswer<ConfigFlowResult>> ConfigSubmitAsync(
             ConfigFlowContext context, Guid? subject = null, TimeSpan? bound = null, CancellationToken cancellationToken = default) =>
             Flows.ConfigSubmitAsync(Type, "step", Answers, context, subject ?? Guid.NewGuid(), bound ?? TimeSpan.FromSeconds(30), cancellationToken);
 
-        public static PooledPlugin UnstartedPlugin(Guid instanceId, string assemblyPath = "/plugins/fixture.dll")
+        public PooledPlugin UnstartedPlugin(Guid instanceId, string assemblyPath = "/plugins/fixture.dll")
         {
             var replicas = Substitute.For<IPoolReplicas>();
             return new PooledPlugin(
@@ -1001,7 +1005,7 @@ public sealed class PooledPluginFlowsTests
                 PoolHostFakes.Create().Host,
                 replicas,
                 new FixedPoolAssignments(),
-                new PoolCalls(() => replicas, TestPoolLaunches.Child()),
+                new PoolCalls(() => replicas, Scope.Launches),
                 new PooledBindings(),
                 TimeProvider.System,
                 PooledEgressParts.WithoutGates,
@@ -1190,7 +1194,7 @@ public sealed class PooledPluginFlowsTests
     [Fact]
     public async Task A_submit_of_a_type_in_the_default_pool_answers_retry_at_its_deadline_while_the_pool_is_not_published()
     {
-        await using var rig = await FlowRig.StartAsync();
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Launched);
         await rig.Scope.LoseReplicaAsync();
         var bound = TimeSpan.FromSeconds(40);
         var deadline = PooledDeadlines.Over(bound);

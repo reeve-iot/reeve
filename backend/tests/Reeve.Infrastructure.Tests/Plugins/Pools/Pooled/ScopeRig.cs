@@ -84,10 +84,13 @@ internal sealed class ScopeRig : IAsyncDisposable
         ];
         source = poolSource = scopeSource == ScopeSource.Connecting ? new ConnectingScopePool(endpoints, Lifetime) : new LaunchedScopePool(endpoints);
         Failures = calls.Failures;
+        Launches = launches;
         Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, launches, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
     }
 
     public PoolFailures Failures { get; }
+
+    public PoolLaunches Launches { get; }
 
     public PoolReplicaDirectory Directory => source.Directory;
 
