@@ -95,12 +95,22 @@ public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
         AssertRefusedAsync("StateChange", """{"toValue":"on"}""");
 
     [Fact]
-    public Task A_state_change_trigger_naming_both_a_device_and_a_helper_is_refused() =>
-        AssertRefusedAsync("StateChange", $$"""{"toValue":"on","deviceId":"{{Guid.NewGuid()}}","helperId":"{{Guid.NewGuid()}}","canonicalCapabilityKey":"light.isOn"}""");
+    public async Task A_state_change_trigger_naming_both_an_existing_device_and_a_helper_is_refused()
+    {
+        var light = new LightDevice(Guid.NewGuid(), "0x00124b0022aa55cc", "Light", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, IsOn: false);
+        var deviceId = await SeedDeviceAsync(DeviceTypes.Light, light);
+
+        await AssertRefusedAsync("StateChange", $$"""{"toValue":"on","deviceId":"{{deviceId}}","helperId":"{{Guid.NewGuid()}}","canonicalCapabilityKey":"light.isOn"}""");
+    }
 
     [Fact]
-    public Task A_state_change_trigger_on_a_device_without_a_capability_key_is_refused() =>
-        AssertRefusedAsync("StateChange", $$"""{"toValue":"on","deviceId":"{{Guid.NewGuid()}}"}""");
+    public async Task A_state_change_trigger_on_an_existing_device_without_a_capability_key_is_refused()
+    {
+        var light = new LightDevice(Guid.NewGuid(), "0x00124b0022aa55cc", "Light", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, IsOn: false);
+        var deviceId = await SeedDeviceAsync(DeviceTypes.Light, light);
+
+        await AssertRefusedAsync("StateChange", $$"""{"toValue":"on","deviceId":"{{deviceId}}"}""");
+    }
 
     [Fact]
     public Task A_state_change_trigger_on_a_device_that_does_not_exist_is_refused() =>

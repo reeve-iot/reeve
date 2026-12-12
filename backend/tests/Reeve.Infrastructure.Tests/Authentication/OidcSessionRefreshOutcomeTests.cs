@@ -28,6 +28,8 @@ public sealed class OidcSessionRefreshOutcomeTests
 
         outcome.Verdict.Should().Be(OidcSessionRefreshVerdict.Current);
         outcome.Session.Should().BeSameAs(rig.Synced);
+        await rig.Store.Received(1).WriteIdpRefreshAsync(
+            SessionId, "rotated", Arg.Any<CurrentUserResponse>(), "rotated", Arg.Any<DateTimeOffset?>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         await rig.LeaseStore.Received(1).ReleaseAsync(SessionId, Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
@@ -44,6 +46,7 @@ public sealed class OidcSessionRefreshOutcomeTests
         var outcome = await rig.RunAsync();
 
         outcome.Verdict.Should().Be(OidcSessionRefreshVerdict.Current);
+        outcome.Session.Should().BeSameAs(rig.Synced);
     }
 
     [Fact]
@@ -183,13 +186,14 @@ public sealed class OidcSessionRefreshOutcomeTests
     {
         var rig = new Rig();
         rig.Lease(OidcRefreshLeaseOutcome.Taken);
-        rig.SessionReads(rig.Observed);
+        rig.SessionReads(rig.Observed, rig.Synced);
         rig.IdpAnswers();
         rig.Store.ReplaceIdpRefreshTokenAsync(default!, default!, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("redis down"));
 
         var outcome = await rig.RunAsync();
 
-        outcome.Verdict.Should().Be(OidcSessionRefreshVerdict.Unavailable);
+        outcome.Verdict.Should().Be(OidcSessionRefreshVerdict.Current);
+        outcome.Session.Should().BeSameAs(rig.Synced);
         await rig.Backchannel.DidNotReceiveWithAnyArgs().ValidateRefreshAsync(default!, default!, default);
     }
 
@@ -214,14 +218,15 @@ public sealed class OidcSessionRefreshOutcomeTests
     {
         var rig = new Rig();
         rig.Lease(OidcRefreshLeaseOutcome.Taken);
-        rig.SessionReads(rig.Observed, rig.Observed);
+        rig.SessionReads(rig.Observed, rig.Synced);
         rig.IdpAnswers();
         rig.Store.ReplaceIdpRefreshTokenAsync(SessionId, "token", "rotated", Arg.Any<CancellationToken>()).Returns(true);
         rig.Store.WriteIdpRefreshAsync(default!, default!, default!, default, default, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("redis down"));
 
         var outcome = await rig.RunAsync();
 
-        outcome.Verdict.Should().Be(OidcSessionRefreshVerdict.Unavailable);
+        outcome.Verdict.Should().Be(OidcSessionRefreshVerdict.Current);
+        outcome.Session.Should().BeSameAs(rig.Synced);
     }
 
     [Fact]

@@ -69,7 +69,7 @@ public sealed class DeviceServiceCommandValueValidationTests
         var (service, plugin, deviceId) = DeviceUnderTest(DeviceType.Switch, "Switch", SwitchCapabilities);
 
         var act = () => Send(service, deviceId, DeviceType.Switch, DeviceCommandValue.Enum("switch.powerOnBehavior", "sideways"));
-        await act.Should().ThrowAsync<InvalidDeviceCommandException>();
+        (await act.Should().ThrowAsync<InvalidDeviceCommandException>()).Which.Code.Should().Be(Reeve.Contracts.Devices.DeviceModelFindingCodes.CapabilityValueDomainChanged);
         plugin.ReceivedCommands.Should().BeEmpty();
 
         await Send(service, deviceId, DeviceType.Switch, DeviceCommandValue.Enum("switch.powerOnBehavior", "previous"));
@@ -96,7 +96,7 @@ public sealed class DeviceServiceCommandValueValidationTests
         var (service, plugin, deviceId) = DeviceUnderTest(DeviceType.Light, "Light", LightCapabilities);
 
         var act = () => Send(service, deviceId, DeviceType.Light, DeviceCommandValue.Number("light.brightness", 100000));
-        await act.Should().ThrowAsync<InvalidDeviceCommandException>();
+        (await act.Should().ThrowAsync<InvalidDeviceCommandException>()).Which.Code.Should().Be(Reeve.Contracts.Devices.DeviceModelFindingCodes.CapabilityValueDomainChanged);
         plugin.ReceivedCommands.Should().BeEmpty();
 
         await Send(service, deviceId, DeviceType.Light, DeviceCommandValue.Number("light.brightness", 50));

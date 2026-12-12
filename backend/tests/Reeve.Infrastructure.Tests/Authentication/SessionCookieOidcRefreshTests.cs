@@ -70,7 +70,7 @@ public sealed class SessionCookieOidcRefreshTests : IDisposable
     }
 
     [Fact]
-    public async Task A_session_whose_provider_ended_it_is_refused_with_an_ordinary_challenge()
+    public async Task A_session_that_vanished_during_the_refresh_is_refused_with_an_ordinary_challenge()
     {
         sessionStore.GetSessionAsync(SessionId, Arg.Any<CancellationToken>()).Returns(expired, (StoredSession?)null);
         lease.TryTakeAsync(SessionId, Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(OidcRefreshLeaseOutcome.Taken);

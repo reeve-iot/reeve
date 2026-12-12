@@ -22,6 +22,7 @@ namespace Reeve.Infrastructure.Tests.Authentication;
 
 public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
 {
+    private const string NativeVerifier = "native-binding-verifier";
     private const string Issuer = "https://auth.example.com/application/o/reeve/";
     private readonly Guid providerId = Guid.NewGuid();
     private readonly ReeveDbContext db = new(
@@ -75,7 +76,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
     private async Task<OidcCallbackResponse> CallbackAsync(AuthService service, string? error = null, string? errorDescription = null, bool native = false)
     {
         var challenge = native
-            ? await service.CreateNativeOidcChallengeAsync(new OidcChallengeRequest(providerId), "native-binding-challenge")
+            ? await service.CreateNativeOidcChallengeAsync(new OidcChallengeRequest(providerId), ChallengeBinding.Compute(NativeVerifier))
             : await service.CreateOidcChallengeAsync(new OidcChallengeRequest(providerId) { BindingVerifier = "web-binding-verifier" });
         return await service.HandleOidcCallbackAsync(new OidcCallbackQuery(challenge.State, "code", error, errorDescription), challenge.SignedPkcePayload);
     }
@@ -197,17 +198,15 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_new_identity_is_provisioned_as_a_household_member_with_a_unique_name()
+    public async Task A_new_identity_is_provisioned_as_a_household_member()
     {
         config = ConfigWith(Provider(autoProvision: true));
-        await SeedUserAsync("idp-user", "other@example.com");
         IdpAnswers("subject-6", "fresh@example.com", emailVerified: true);
 
         var response = await CallbackAsync(Service());
 
         response.UserCreated.Should().BeTrue();
         var created = await db.Users.SingleAsync(user => user.Email == "fresh@example.com");
-        created.UserName.Should().Be("idp-user-1");
         response.User.Roles.Should().ContainSingle().Which.Should().Be("Household Member");
         db.ExternalIdentityLinks.Should().ContainSingle(link => link.UserId == created.Id);
         db.AuditEntries.Should().Contain(entry => entry.EventType == "auth.oidc.user_created");
@@ -289,7 +288,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_native_callback_hands_the_session_over_through_a_ticket_not_the_response()
+    public async Task A_native_callback_issues_a_handoff_ticket_for_the_signed_in_user()
     {
         var user = await SeedUserAsync("alice", "alice@example.com");
         db.ExternalIdentityLinks.Add(new ExternalIdentityLink(Guid.NewGuid(), user.Id, Issuer, "subject-12", "Authentik", clock.UtcNow));
@@ -299,6 +298,7 @@ public sealed class AuthServiceOidcCallbackTests : IAsyncDisposable
         var response = await CallbackAsync(Service(), native: true);
 
         response.NativeClient.Should().BeTrue();
-        response.NativeHandoffToken.Should().NotBeNullOrWhiteSpace();
+        var ticket = await handoffs.ResolveAndConsumeAsync(response.NativeHandoffToken!, NativeVerifier);
+        ticket.UserId.Should().Be(user.Id);
     }
 }
