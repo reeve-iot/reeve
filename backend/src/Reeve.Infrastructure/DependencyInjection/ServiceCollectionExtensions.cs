@@ -729,6 +729,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCalls>(
             sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallRelayHandler>();
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardHost>(
+            sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
+        services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardRelayHandler>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolForward, Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardSender>();
         services.AddSingleton<ISubFacadeWiring, DefaultSubFacadeWiring>();
         services.AddSingleton<IPluginGrantStore, EfPluginGrantStore>();
         services.AddSingleton<IPluginSystemUserResolver, SystemAdminUserResolver>();

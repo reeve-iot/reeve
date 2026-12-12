@@ -1,0 +1,87 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+
+internal sealed record PoolForwardRequest(
+    [property: JsonRequired] string Build,
+    [property: JsonRequired] string PoolId,
+    Guid PoolReplicaId,
+    Guid InstanceId,
+    long Incarnation,
+    [property: JsonRequired] string Target,
+    [property: JsonRequired] JsonElement Body,
+    long DeadlineMilliseconds);
+
+internal sealed record PoolForwardAnswer(
+    [property: JsonRequired] string Status,
+    JsonElement? Body,
+    string? Code,
+    string? Message,
+    IReadOnlyDictionary<string, string>? Data);
+
+[JsonSourceGenerationOptions(
+    JsonSerializerDefaults.Web,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(PoolForwardRequest))]
+[JsonSerializable(typeof(PoolForwardAnswer))]
+[JsonSerializable(typeof(JsonElement))]
+internal sealed partial class PoolForwardJsonContext : JsonSerializerContext;
+
+internal static class PoolForwardWire
+{
+    public const string Kind = "plugin.pool-forward";
+
+    public const string Ok = "ok";
+
+    public const string Failed = "failed";
+
+    public const string Refused = "refused";
+
+    public const string Unreadable = "unreadable";
+
+    public static string WriteRequest(PoolForwardRequest request) =>
+        JsonSerializer.Serialize(request, PoolForwardJsonContext.Default.PoolForwardRequest);
+
+    public static PoolForwardRequest ReadRequest(string payload)
+    {
+        var request = JsonSerializer.Deserialize(payload, PoolForwardJsonContext.Default.PoolForwardRequest)
+            ?? throw new JsonException("A pool forward carried no request.");
+        return string.IsNullOrEmpty(request.Build) || string.IsNullOrEmpty(request.PoolId) || string.IsNullOrEmpty(request.Target)
+            || request.InstanceId == Guid.Empty || request.PoolReplicaId == Guid.Empty || request.DeadlineMilliseconds <= 0
+            ? throw new JsonException("A pool forward does not name its pool, instance, target and deadline.")
+            : request;
+    }
+
+    public static string WriteAnswer(PoolForwardAnswer answer) =>
+        JsonSerializer.Serialize(answer, PoolForwardJsonContext.Default.PoolForwardAnswer);
+
+    public static PoolForwardAnswer ReadAnswer(string reply) =>
+        JsonSerializer.Deserialize(reply, PoolForwardJsonContext.Default.PoolForwardAnswer)
+            ?? throw new JsonException("A pool forward answer was empty.");
+
+    public static string Of(string status) => WriteAnswer(new PoolForwardAnswer(status, null, null, null, null));
+}
+
+internal static class PoolForwardCodes
+{
+    public const string Gone = "gone";
+
+    public const string NotHost = "not-host";
+
+    public const string HostFenced = "host_fenced";
+
+    public const string NotAdmitted = "not-admitted";
+
+    public const string BuildMismatch = "build_mismatch";
+
+    public const string NotTaken = "forward_not_taken";
+
+    public const string Failed = "forward_failed";
+
+    public const string TooLarge = "forward_too_large";
+
+    public const string Refused = "forward_refused";
+}

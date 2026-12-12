@@ -1,0 +1,103 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Cluster.Ask;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward;
+
+internal sealed class PoolForwardRig
+{
+    public const string PoolId = "garage";
+
+    public PoolForwardRig(int maxPayloadBytes = 1024 * 1024)
+    {
+        Envelope = new ReplicaRelayEnvelope(new EphemeralDataProtectionProvider());
+        HostRelay.Local.Returns(new ReplicaProcess("host", Guid.NewGuid()));
+        SenderRelay.Local.Returns(new ReplicaProcess("sender", Guid.NewGuid()));
+        foreach (var relay in new[] { HostRelay, SenderRelay })
+        {
+            relay.SendOverhead.Returns(TimeSpan.FromSeconds(4));
+            relay.MaxPayloadBytes.Returns(maxPayloadBytes);
+            relay.RequestSize(Arg.Any<string>(), Arg.Any<string>()).Returns(call => Envelope.SealedRequestSize(call.ArgAt<string>(0), call.ArgAt<string>(1)));
+            relay.AnswerSize(Arg.Any<string>()).Returns(call => Envelope.SealedAnswerSize(call.ArgAt<string>(0)));
+        }
+
+        Replicas.Find(ReplicaId).Returns(new PoolReplica(PoolId, ReplicaId, 1, Caller, CancellationToken.None));
+        Plugins.GetPluginIncarnation(InstanceId).Returns(new PluginIncarnation(Plugin, Incarnation));
+        Plugins.GetPlugin(InstanceId).Returns(Plugin);
+        Plugins.IsPermissionGranted(InstanceId, Arg.Any<string>()).Returns(true);
+        Host = new PoolForwardHost(
+            HostRelay, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Eligibility, new Lazy<IPluginInstanceManager>(Plugins),
+            NullLogger<PoolForwardHost>.Instance);
+        Sender = new PoolForwardSender(SenderRelay);
+        Destination = new PoolForwardDestination(HostRelay.Local, PoolId, ReplicaId.Value, InstanceId, Incarnation);
+        SenderRelay.SendWithoutRosterAsync(
+                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(async call => (ReplicaRelayOutcome)new ReplicaRelayOutcome.Answered(
+                await Host.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(5))));
+    }
+
+    public const long Incarnation = 7;
+
+    public ReplicaRelayEnvelope Envelope { get; }
+
+    public IReplicaRequestRelay HostRelay { get; } = Substitute.For<IReplicaRequestRelay>();
+
+    public IReplicaRequestRelay SenderRelay { get; } = Substitute.For<IReplicaRequestRelay>();
+
+    public IPoolReplicas Replicas { get; } = Substitute.For<IPoolReplicas>();
+
+    public IPoolCaller Caller { get; } = Substitute.For<IPoolCaller>();
+
+    public IPluginInstanceManager Plugins { get; } = Substitute.For<IPluginInstanceManager>();
+
+    public IReevePlugin Plugin { get; } = Substitute.For<IReevePlugin>();
+
+    public ReplicaEligibility Eligibility { get; } = new();
+
+    public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
+
+    public Guid InstanceId { get; } = Guid.NewGuid();
+
+    public PoolForwardHost Host { get; }
+
+    public PoolForwardSender Sender { get; }
+
+    public PoolForwardDestination Destination { get; }
+
+    public PoolForwardRequest Request(string target = InputTargets.Resync, string? build = null, JsonElement? body = null, long deadlineMilliseconds = 30_000) =>
+        new(build ?? Reeve.PluginHost.Protocol.PoolBuild.Current, PoolId, ReplicaId.Value, InstanceId, Incarnation, target,
+            body ?? Json("{\"instanceId\":\"x\"}"), deadlineMilliseconds);
+
+    public Task<string> HandleAsync(PoolForwardRequest request, CancellationToken cancellationToken = default) =>
+        Host.HandleAsync(PoolForwardWire.WriteRequest(request), cancellationToken);
+
+    public static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement.Clone();
+
+    public static PoolForwardAnswer Answer(string reply) => PoolForwardWire.ReadAnswer(reply);
+
+    public void PoolAnswers(string json) =>
+        Caller.CallAsync(
+                Arg.Any<string>(), Arg.Any<JsonElement>(), Arg.Any<JsonTypeInfo<JsonElement>>(), Arg.Any<JsonTypeInfo<JsonElement>>(),
+                Arg.Any<PoolCallOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Json(json)));
+
+    public void PoolFails(Exception exception) =>
+        Caller.CallAsync(
+                Arg.Any<string>(), Arg.Any<JsonElement>(), Arg.Any<JsonTypeInfo<JsonElement>>(), Arg.Any<JsonTypeInfo<JsonElement>>(),
+                Arg.Any<PoolCallOptions>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<JsonElement>(exception));
+
+    public IEnumerable<NSubstitute.Core.ICall> PoolCalls() =>
+        Caller.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(IPoolCaller.CallAsync));
+}

@@ -986,6 +986,9 @@ public sealed partial class PluginInstanceManager(
     public IReevePlugin? GetPlugin(Guid instanceId) =>
         TryGetAdmitted(instanceId, out var entry) ? entry.Plugin : null;
 
+    public bool IsPermissionGranted(Guid instanceId, string permission) =>
+        instanceGrantedCodes.TryGetValue(instanceId, out var codes) && codes.Contains(permission);
+
     public IReevePlugin? GetLoadedPlugin(Guid instanceId) =>
         runningPlugins.TryGetValue(instanceId, out var entry) ? entry.Plugin : null;
 

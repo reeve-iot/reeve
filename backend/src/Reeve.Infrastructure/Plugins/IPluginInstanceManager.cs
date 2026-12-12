@@ -68,6 +68,8 @@ public interface IPluginInstanceManager
     Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId);
 
     IHttpEndpointPlugin? GetRunningEndpointPlugin(string pluginTypeId);
+
+    bool IsPermissionGranted(Guid instanceId, string permission) => false;
 }
 
 public readonly record struct PluginIncarnation(IReevePlugin Plugin, long Number);
