@@ -24,6 +24,99 @@ interface ActionItem {
   onClick: () => void
 }
 
+type ActionInstance = NonNullable<PluginInstanceResponse['instanceActions']>[number]
+
+function actionItemOf(
+  action: ActionInstance,
+  instanceId: string,
+  testNotificationMutation: { isPending: boolean; mutate: (instanceId: string) => void },
+  startActionFlowMutation: {
+    isPending: boolean
+    variables: { actionId: string; label: string } | undefined
+    mutate: (variables: { actionId: string; label: string }) => void
+  },
+): ActionItem | null {
+  if (action.kind === 'TestNotification') {
+    return {
+      key: 'TestNotification',
+      label: testNotificationMutation.isPending ? 'Sending…' : action.label,
+      disabled: testNotificationMutation.isPending,
+      onClick: () => testNotificationMutation.mutate(instanceId),
+    }
+  }
+  if (action.kind !== 'Flow') return null
+  const actionId = action.actionId
+  if (!actionId) return null
+  if (action.requiredClientCapability) return null
+  const isStarting =
+    startActionFlowMutation.isPending &&
+    startActionFlowMutation.variables?.actionId === actionId
+  return {
+    key: actionId,
+    label: isStarting ? 'Starting…' : action.label,
+    disabled: isStarting,
+    onClick: () => startActionFlowMutation.mutate({ actionId, label: action.label }),
+  }
+}
+
+function renderActionItems(
+  items: ActionItem[],
+  menuAnchor: HTMLElement | null,
+  setMenuAnchor: (anchor: HTMLElement | null) => void,
+) {
+  if (items.length === 1) {
+    return (
+    <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+      <Button
+        variant="outlined"
+        size="small"
+        disabled={items[0].disabled}
+        onClick={items[0].onClick}
+      >
+        {items[0].label}
+      </Button>
+    </Stack>
+    )
+  }
+  if (items.length > 1) {
+    return (
+    <>
+      <Button
+        variant="outlined"
+        size="small"
+        endIcon={<ExpandMoreIcon />}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(menuAnchor)}
+        aria-controls={menuAnchor ? 'instance-actions-menu' : undefined}
+        onClick={(e) => setMenuAnchor(e.currentTarget)}
+      >
+        Actions
+      </Button>
+      <Menu
+        id="instance-actions-menu"
+        anchorEl={menuAnchor}
+        open={Boolean(menuAnchor)}
+        onClose={() => setMenuAnchor(null)}
+      >
+        {items.map((item) => (
+          <MenuItem
+            key={item.key}
+            disabled={item.disabled}
+            onClick={() => {
+              setMenuAnchor(null)
+              item.onClick()
+            }}
+          >
+            {item.label}
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+    )
+  }
+  return null
+}
+
 export function InstanceActionButtons({ instance }: InstanceActionButtonsProps) {
   const [testNotificationFeedback, setTestNotificationFeedback] = useState<string | null>(null)
   const [actionFlowState, setActionFlowState] = useState<
@@ -66,76 +159,13 @@ export function InstanceActionButtons({ instance }: InstanceActionButtonsProps) 
 
   const items: ActionItem[] = []
   for (const action of actions) {
-    if (action.kind === 'TestNotification') {
-      items.push({
-        key: 'TestNotification',
-        label: testNotificationMutation.isPending ? 'Sending…' : action.label,
-        disabled: testNotificationMutation.isPending,
-        onClick: () => testNotificationMutation.mutate(instance.id),
-      })
-    } else if (action.kind === 'Flow') {
-      const actionId = action.actionId
-      if (!actionId) continue
-      if (action.requiredClientCapability) continue
-      const isStarting =
-        startActionFlowMutation.isPending &&
-        startActionFlowMutation.variables?.actionId === actionId
-      items.push({
-        key: actionId,
-        label: isStarting ? 'Starting…' : action.label,
-        disabled: isStarting,
-        onClick: () => startActionFlowMutation.mutate({ actionId, label: action.label }),
-      })
-    }
+    const item = actionItemOf(action, instance.id, testNotificationMutation, startActionFlowMutation)
+    if (item !== null) items.push(item)
   }
 
   return (
     <>
-      {items.length === 1 ? (
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-          <Button
-            variant="outlined"
-            size="small"
-            disabled={items[0].disabled}
-            onClick={items[0].onClick}
-          >
-            {items[0].label}
-          </Button>
-        </Stack>
-      ) : items.length > 1 ? (
-        <>
-          <Button
-            variant="outlined"
-            size="small"
-            endIcon={<ExpandMoreIcon />}
-            aria-haspopup="menu"
-            aria-expanded={Boolean(menuAnchor)}
-            aria-controls={menuAnchor ? 'instance-actions-menu' : undefined}
-            onClick={(e) => setMenuAnchor(e.currentTarget)}
-          >
-            Actions
-          </Button>
-          <Menu
-            id="instance-actions-menu"
-            anchorEl={menuAnchor}
-            open={Boolean(menuAnchor)}
-            onClose={() => setMenuAnchor(null)}
-          >
-            {items.map((item) => (
-              <MenuItem
-                key={item.key}
-                disabled={item.disabled}
-                onClick={() => {
-                  setMenuAnchor(null)
-                  item.onClick()
-                }}
-              >
-                {item.label}
-              </MenuItem>
-            ))}
-          </Menu>
-        </>
-      ) : null}
+      {renderActionItems(items, menuAnchor, setMenuAnchor)}
 
       {actionFlowState ? (
         <ConfigFlowDialog
