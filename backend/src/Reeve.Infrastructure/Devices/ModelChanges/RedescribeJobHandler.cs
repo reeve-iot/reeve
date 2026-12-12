@@ -96,16 +96,40 @@ public sealed class RedescribeJobHandler(
     private async Task<RunResult> ApplyDescribedAsync(DeviceModelJob job, DeviceModelRedescribeSource jobSource,
         RedescribeResult.Described described, CancellationToken cancellationToken)
     {
+        LogUnclaimedReplacements(jobSource, described);
+        var summaryIds = described.Devices.Count == 1 ? described.ReplacesSourceIds : null;
+        LogIgnoredReplacedSources(jobSource, described);
+        if (plugins.GetDeviceEventSink(jobSource.PluginInstanceId) is not IRedescribeDeviceEventSink sink)
+            return RunResult.Failed(PluginNotRunning);
+        var (ownResult, ownReported, ownApplyFailed) = await ApplyDevicesAsync(job, jobSource, described, sink, summaryIds, cancellationToken).ConfigureAwait(false);
+        if (!ownReported) return RunResult.Failed("invalid-descriptor");
+        var read = await jobs.ReadWithRevalidationAsync(job.Id, cancellationToken).ConfigureAwait(false);
+        if (read?.Job.State is DeviceModelJobStates.Applied or DeviceModelJobStates.Unchanged)
+            return RunResult.Completed(read.Job.State, read.Job.ModelEventId);
+        if (ownResult is null) return RunResult.Failed(ownApplyFailed ? "apply-failed" : "registration-failed");
+        return RunResult.Completed(ownResult.EventId is null ? DeviceModelJobStates.Unchanged : DeviceModelJobStates.Applied,
+            ownResult.EventId);
+    }
+
+    private void LogUnclaimedReplacements(DeviceModelRedescribeSource jobSource, RedescribeResult.Described described)
+    {
         var unclaimed = (described.Replacements ?? []).Where(item => described.Devices.All(device => device.SourceId != item.NewSourceId)).ToList();
         if (unclaimed.Count > 0)
             logger.LogWarning("Redescribe result for source {SourceId} has {Count} replacements for a source it does not describe; they are ignored.",
                 jobSource.ExternalId, unclaimed.Count);
-        var summaryIds = described.Devices.Count == 1 ? described.ReplacesSourceIds : null;
+    }
+
+    private void LogIgnoredReplacedSources(DeviceModelRedescribeSource jobSource, RedescribeResult.Described described)
+    {
         if (described.Devices.Count != 1 && described.ReplacesSourceIds is { Count: > 0 } && (described.Replacements?.Count ?? 0) == 0)
             logger.LogWarning("Redescribe result for source {SourceId} lists replaced sources but describes {Count} devices; the list is ignored.",
                 jobSource.ExternalId, described.Devices.Count);
-        if (plugins.GetDeviceEventSink(jobSource.PluginInstanceId) is not IRedescribeDeviceEventSink sink)
-            return RunResult.Failed(PluginNotRunning);
+    }
+
+    private async Task<(DeviceModelGateResult? OwnResult, bool OwnReported, bool OwnApplyFailed)> ApplyDevicesAsync(
+        DeviceModelJob job, DeviceModelRedescribeSource jobSource, RedescribeResult.Described described,
+        IRedescribeDeviceEventSink sink, IReadOnlyList<string>? summaryIds, CancellationToken cancellationToken)
+    {
         DeviceModelGateResult? ownResult = null;
         var ownReported = false;
         var ownApplyFailed = false;
@@ -115,31 +139,34 @@ public sealed class RedescribeJobHandler(
             var device = WithReplacements(reported, described.Replacements);
             var isOwnSource = string.Equals(device.SourceId, jobSource.ExternalId, StringComparison.Ordinal);
             if (isOwnSource) ownReported = true;
-            try
-            {
-                if (isOwnSource)
-                {
-                    ownResult = await sink.DeviceRedescribedAsync(device, job.Id, cancellationToken, summaryIds is { Count: > 0 } ? summaryIds : null)
-                        .ConfigureAwait(false);
-                    if (ownResult is null) logger.LogWarning("Redescribe discovery could not register source {SourceId}.", device.SourceId);
-                }
-                else
-                    await sink.DeviceRedescribedAsync(device, null, cancellationToken, summaryIds is { Count: > 0 } ? summaryIds : null).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception ex)
-            {
-                if (isOwnSource) ownApplyFailed = true;
-                logger.LogWarning(ex, "Could not apply redescribe result for source {SourceId}; continuing with siblings.", device.SourceId);
-            }
+            var outcome = await ApplyOneAsync(sink, device, isOwnSource, job.Id, summaryIds, cancellationToken).ConfigureAwait(false);
+            if (isOwnSource && outcome.Failed) ownApplyFailed = true;
+            else if (isOwnSource) ownResult = outcome.Result;
         }
-        if (!ownReported) return RunResult.Failed("invalid-descriptor");
-        var read = await jobs.ReadWithRevalidationAsync(job.Id, cancellationToken).ConfigureAwait(false);
-        if (read?.Job.State is DeviceModelJobStates.Applied or DeviceModelJobStates.Unchanged)
-            return RunResult.Completed(read.Job.State, read.Job.ModelEventId);
-        if (ownResult is null) return RunResult.Failed(ownApplyFailed ? "apply-failed" : "registration-failed");
-        return RunResult.Completed(ownResult.EventId is null ? DeviceModelJobStates.Unchanged : DeviceModelJobStates.Applied,
-            ownResult.EventId);
+        return (ownResult, ownReported, ownApplyFailed);
+    }
+
+    private async Task<(bool Failed, DeviceModelGateResult? Result)> ApplyOneAsync(IRedescribeDeviceEventSink sink, TypedDiscoveredDevice device,
+        bool isOwnSource, Guid jobId, IReadOnlyList<string>? summaryIds, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (isOwnSource)
+            {
+                var ownResult = await sink.DeviceRedescribedAsync(device, jobId, cancellationToken, summaryIds is { Count: > 0 } ? summaryIds : null)
+                    .ConfigureAwait(false);
+                if (ownResult is null) logger.LogWarning("Redescribe discovery could not register source {SourceId}.", device.SourceId);
+                return (false, ownResult);
+            }
+            await sink.DeviceRedescribedAsync(device, null, cancellationToken, summaryIds is { Count: > 0 } ? summaryIds : null).ConfigureAwait(false);
+            return (false, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not apply redescribe result for source {SourceId}; continuing with siblings.", device.SourceId);
+            return (true, null);
+        }
     }
 
     internal static TypedDiscoveredDevice WithReplacements(TypedDiscoveredDevice device, IReadOnlyList<SourceChannelReplacement>? onResult)

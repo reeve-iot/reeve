@@ -64,13 +64,7 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
     {
         if (changedKeys is { Count: 0 }) changedKeys = null;
         if (modelEventId is { } eventId && await db.DeviceModelJobs.AnyAsync(j => j.Kind == DeviceModelJobKinds.Revalidate && j.ModelEventId == eventId, cancellationToken)) return;
-        if (modelEventId is null && await db.DeviceModelJobs.AnyAsync(j => j.DeviceId == deviceId && j.Kind == DeviceModelJobKinds.Revalidate
-            && j.ModelEventId == null && j.State == DeviceModelJobStates.Queued, cancellationToken)
-            && await MergeQueuedPassthroughAsync(deviceId, changedKeys?.ToArray(), cancellationToken).ConfigureAwait(false) > 0)
-        {
-            signal.Pulse();
-            return;
-        }
+        if (await TryMergeIntoQueuedPassthroughAsync(deviceId, modelEventId, changedKeys, cancellationToken).ConfigureAwait(false)) return;
         var job = new DeviceModelJob(Guid.NewGuid(), DeviceModelJobKinds.Revalidate, null, deviceId, "{}", null,
             modelEventId, changedKeys?.ToArray(), time.GetUtcNow());
         db.DeviceModelJobs.Add(job);
@@ -80,13 +74,29 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
         {
             db.Entry(job).State = EntityState.Detached;
             if (modelEventId is null)
-            {
-                if (await MergeQueuedPassthroughAsync(deviceId, changedKeys?.ToArray(), cancellationToken).ConfigureAwait(false) > 0)
-                    signal.Pulse();
-                else
-                    await EnqueueRevalidateAsync(deviceId, null, changedKeys, cancellationToken).ConfigureAwait(false);
-            }
+                await MergeOrRetryPassthroughAsync(deviceId, changedKeys, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private async Task<bool> TryMergeIntoQueuedPassthroughAsync(Guid deviceId, Guid? modelEventId, IReadOnlySet<string>? changedKeys,
+        CancellationToken cancellationToken)
+    {
+        if (modelEventId is null && await db.DeviceModelJobs.AnyAsync(j => j.DeviceId == deviceId && j.Kind == DeviceModelJobKinds.Revalidate
+            && j.ModelEventId == null && j.State == DeviceModelJobStates.Queued, cancellationToken)
+            && await MergeQueuedPassthroughAsync(deviceId, changedKeys?.ToArray(), cancellationToken).ConfigureAwait(false) > 0)
+        {
+            signal.Pulse();
+            return true;
+        }
+        return false;
+    }
+
+    private async Task MergeOrRetryPassthroughAsync(Guid deviceId, IReadOnlySet<string>? changedKeys, CancellationToken cancellationToken)
+    {
+        if (await MergeQueuedPassthroughAsync(deviceId, changedKeys?.ToArray(), cancellationToken).ConfigureAwait(false) > 0)
+            signal.Pulse();
+        else
+            await EnqueueRevalidateAsync(deviceId, null, changedKeys, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<int> MergeQueuedPassthroughAsync(Guid deviceId, string[]? incomingKeys, CancellationToken cancellationToken)
@@ -187,8 +197,10 @@ public sealed class EfDeviceModelJobStore(ReeveDbContext db, IDeviceModelJobSign
                     ? EF.Functions.Least(j.LeaseUntilUtc!.Value, j.DeadlineUtc.Value)
                 : j.LeaseUntilUtc) - DateTimeOffset.UtcNow)!.Value.TotalSeconds)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        return seconds is null ? null : TimeSpan.FromSeconds(Math.Max(1, seconds.Value));
+        return ToWakeDelay(seconds);
     }
+
+    private static TimeSpan? ToWakeDelay(double? seconds) => seconds is null ? null : TimeSpan.FromSeconds(Math.Max(1, seconds.Value));
 
     private static Expression<Func<DeviceModelJob, bool>> HeldBy(Guid jobId, string workerId)
         => j => j.Id == jobId && j.State == DeviceModelJobStates.Running && j.ClaimedBy == workerId

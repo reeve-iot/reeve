@@ -22,13 +22,7 @@ internal static class CollapseDashboardRewrite
             case JsonObject obj:
                 if (IsDeviceWidgetOf(obj, oldDeviceId))
                 {
-                    obj["deviceId"] = plan.NewDeviceId.ToString("D");
-                    if (obj["hiddenCapabilities"] is JsonArray hidden)
-                    {
-                        var mapped = hidden.Select(item => item is JsonValue value && value.TryGetValue<string>(out var key) ? plan.MapKey(oldDeviceId, key) : null)
-                            .OfType<string>().Distinct(StringComparer.Ordinal).ToList();
-                        obj["hiddenCapabilities"] = new JsonArray(mapped.Select(key => (JsonNode?)JsonValue.Create(key)).ToArray());
-                    }
+                    RewriteDeviceWidget(obj, oldDeviceId, plan);
                     changed = true;
                 }
                 foreach (var child in obj.Select(pair => pair.Value).OfType<JsonNode>().ToList())
@@ -40,6 +34,17 @@ internal static class CollapseDashboardRewrite
                 break;
         }
         return changed;
+    }
+
+    private static void RewriteDeviceWidget(JsonObject obj, Guid oldDeviceId, CollapsePlan plan)
+    {
+        obj["deviceId"] = plan.NewDeviceId.ToString("D");
+        if (obj["hiddenCapabilities"] is JsonArray hidden)
+        {
+            var mapped = hidden.Select(item => item is JsonValue value && value.TryGetValue<string>(out var key) ? plan.MapKey(oldDeviceId, key) : null)
+                .OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+            obj["hiddenCapabilities"] = new JsonArray(mapped.Select(key => (JsonNode?)JsonValue.Create(key)).ToArray());
+        }
     }
 
     private static bool IsDeviceWidgetOf(JsonObject obj, Guid oldDeviceId) =>
