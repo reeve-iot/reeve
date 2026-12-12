@@ -321,7 +321,6 @@ public sealed partial class PluginManagementService(
                 ViewId: entry.ViewId,
                 Icon: entry.Icon));
         }
-    
     }
 
     public async Task<PluginInstanceResponse> GetInstanceAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)

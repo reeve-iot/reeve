@@ -171,7 +171,6 @@ internal sealed partial class WasmHotInstaller(
         if (prepared is { SwapsParts: true })
             calls[0] = (await prepared.AfterInstanceCallsAsync(calls, commit, hostFailure, cancellationToken).ConfigureAwait(false)).Call;
         return ActivationOutcome.Ran(target, calls, hostFailure, IsStopping);
-    
     }
 
     private static bool JudgesArtifact(string reason) =>
