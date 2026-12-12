@@ -16,14 +16,12 @@ import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { ApiError } from '../../lib/http'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import {
   type CreatePluginInstanceRequest,
   type InstallPluginFromRepositoryRequest,
   type PluginUpdateAnomaly,
-  pluginUpdateAnomalySchema,
 } from '../../contracts/generated/plugins'
 import {
   manifestRequestedDeviceTypes,
@@ -40,11 +38,171 @@ import { usePluginConfigFields } from './usePluginConfigFields'
 import { getInitialConfig } from './pluginConfigInitial'
 import { UpdateIdentityHeader } from './UpdateIdentityHeader'
 import { SourceSwitchNotice } from './SourceSwitchNotice'
+import { confirmationAnomaliesOf, isRequiresConfirmationError, reportInstallOutcome } from './pluginInstallOutcome'
 import {
   manifestConfigSchema,
   resolveInstallIdentity,
   type PluginInstallDialogProps,
 } from './pluginInstallShared'
+
+interface SetupNotice {
+  version: string
+  seenInstalled: boolean
+}
+
+function setupNoticeAfterInstalledChange(
+  notice: SetupNotice | null,
+  installedVersion: string | null | undefined,
+): SetupNotice | null | undefined {
+  if (notice && installedVersion === notice.version) return { ...notice, seenInstalled: true }
+  if (notice?.seenInstalled) return null
+  return undefined
+}
+
+function renderVersionSummary({ version, manifest, sdkFloor, hostSdkVersion, sha256 }: {
+  version: string
+  manifest: PluginManifest | null
+  sdkFloor: string | null
+  hostSdkVersion: string | undefined
+  sha256: string | undefined | null
+}) {
+  return (
+    <>
+              <Box>
+                <Typography variant="subtitle2" color="textSecondary">Version</Typography>
+                <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{version}</Typography>
+              </Box>
+              {manifest && (
+                <>
+                  <Box>
+                    <Typography variant="subtitle2" color="textSecondary">Plugin type</Typography>
+                    <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{manifest.pluginTypeId}</Typography>
+                  </Box>
+                  {sdkFloor && (
+                    <Box>
+                      <Typography variant="subtitle2" color="textSecondary">Minimum Reeve SDK</Typography>
+                      <Typography variant="body2" data-testid="plugin-install-sdk-floor">
+                        {sdkFloor}
+                        {hostSdkVersion ? ` (this Reeve provides SDK ${hostSdkVersion})` : ''}
+                      </Typography>
+                    </Box>
+                  )}
+                  {manifest.capabilities && manifest.capabilities.length > 0 && (
+                    <Box>
+                      <Typography variant="subtitle2" color="textSecondary" gutterBottom>Declared capabilities</Typography>
+                      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                        {manifest.capabilities.map((c) => (
+                          <Chip key={c} size="small" label={c} />
+                        ))}
+                      </Stack>
+                    </Box>
+                  )}
+                </>
+              )}
+              {sha256 && (
+                <Box>
+                  <Typography variant="subtitle2" color="textSecondary">SHA-256</Typography>
+                  <Typography variant="body2" sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>{sha256}</Typography>
+                </Box>
+              )}
+    </>
+  )
+}
+
+function renderIdentitySection(props: {
+  isUpdate: boolean
+  createsFirstInstance: boolean
+  canSetUpInstanceHere: boolean
+  updateForInstanceName: string | null | undefined
+  currentVersion: string | null | undefined
+  version: string
+  manifest: PluginManifest | null
+  displayName: string
+  isEnabled: boolean
+  onDisplayNameChange: (value: string) => void
+  onEnabledChange: (value: boolean) => void
+}) {
+  const {
+    isUpdate,
+    createsFirstInstance,
+    canSetUpInstanceHere,
+    updateForInstanceName,
+    currentVersion,
+    version,
+    manifest,
+    displayName,
+    isEnabled,
+    onDisplayNameChange,
+    onEnabledChange,
+  } = props
+  if (isUpdate) {
+    return (
+            <UpdateIdentityHeader
+              instanceName={updateForInstanceName ?? null}
+              currentVersion={currentVersion ?? null}
+              targetVersion={version}
+            />
+    )
+  }
+  if (createsFirstInstance && canSetUpInstanceHere) {
+    return (
+            <>
+              <TextField
+                label="Instance display name"
+                value={displayName}
+                onChange={(e) => onDisplayNameChange(e.target.value)}
+                placeholder={manifest?.displayName ?? version}
+                slotProps={{ htmlInput: { 'aria-label': 'plugin instance display name' } }}
+              />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={isEnabled}
+                    onChange={(_, v) => onEnabledChange(v)}
+                    slotProps={{ input: { 'aria-label': 'enable plugin after install' } }}
+                  />
+                }
+                label="Enable immediately after install"
+              />
+            </>
+    )
+  }
+  return (
+            <Alert severity="info" data-testid="install-no-instance-setup-notice">
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                Instance setup happens after install
+              </Typography>
+              <Typography variant="caption" color="textSecondary">
+                {createsFirstInstance
+                  ? 'This release declares no install-time parameters, so an instance cannot be configured here.'
+                  : 'This plugin is already installed, so this only changes the version on disk.'}
+                {' '}Installing adds the plugin only — it creates no instance — so open Integrations
+                afterwards to add an instance, enter its parameters and enable it.
+              </Typography>
+            </Alert>
+  )
+}
+
+function renderUpdateStatus(isUpdate: boolean, isPending: boolean, isSuccess: boolean, version: string | null | undefined) {
+  if (!isUpdate) return null
+  const pending = isPending
+  const succeeded = isSuccess
+  return (
+    <>
+    {pending && (
+      <Box sx={{ mt: 2 }} data-testid="single-update-running">
+        <Typography variant="caption" color="textSecondary">Updating to v{version}…</Typography>
+        <LinearProgress sx={{ mt: 0.5 }} />
+      </Box>
+    )}
+    {succeeded && (
+      <Alert severity="success" sx={{ mt: 2 }} data-testid="single-update-done">
+        Updated to v{version}.
+      </Alert>
+    )}
+    </>
+  )
+}
 
 export function SingleStageInstallDialog({
   open,
@@ -72,12 +230,12 @@ export function SingleStageInstallDialog({
   const [restartSnackbarOpen, setRestartSnackbarOpen] = useState(false)
   const [hostUpgradeReason, setHostUpgradeReason] = useState<string | null>(null)
   const [artifactRejectedReason, setArtifactRejectedReason] = useState<string | null>(null)
-  const [setupNotice, setSetupNotice] = useState<{ version: string; seenInstalled: boolean } | null>(null)
+  const [setupNotice, setSetupNotice] = useState<SetupNotice | null>(null)
   const [trackedInstalledVersion, setTrackedInstalledVersion] = useState(installedVersion)
   if (installedVersion !== trackedInstalledVersion) {
     setTrackedInstalledVersion(installedVersion)
-    if (setupNotice && installedVersion === setupNotice.version) setSetupNotice({ ...setupNotice, seenInstalled: true })
-    else if (setupNotice?.seenInstalled) setSetupNotice(null)
+    const nextNotice = setupNoticeAfterInstalledChange(setupNotice, installedVersion)
+    if (nextNotice !== undefined) setSetupNotice(nextNotice)
   }
   const setupSnackbarOpen = setupNotice !== null
   const closeSetupNotice = () => setSetupNotice(null)
@@ -179,13 +337,7 @@ export function SingleStageInstallDialog({
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
       onInstalled?.(data)
-      if (data.hostUpgradeReason) {
-        setHostUpgradeReason(data.hostUpgradeReason)
-      } else if (data.artifactRejectedReason) {
-        setArtifactRejectedReason(data.artifactRejectedReason)
-      } else if (data.requiresRestart) {
-        setRestartSnackbarOpen(true)
-      }
+      reportInstallOutcome(data, { setHostUpgradeReason, setArtifactRejectedReason, setRestartSnackbarOpen })
       if (!isUpdate && !(createsFirstInstance && canSetUpInstanceHere)) {
         setSetupNotice({ version: data.version, seenInstalled: installedVersion === data.version })
       }
@@ -203,22 +355,8 @@ export function SingleStageInstallDialog({
       if (!isUpdate) onClose()
     },
     onError: (error: unknown) => {
-      if (
-        error instanceof ApiError &&
-        error.status === 409 &&
-        error.data !== null &&
-        typeof error.data === 'object'
-      ) {
-        const body = error.data as Record<string, unknown>
-        if (body.reason === 'requires_confirmation' && Array.isArray(body.anomalies)) {
-          const parsed = body.anomalies
-            .map((item: unknown) => pluginUpdateAnomalySchema.safeParse(item))
-            .filter((r): r is { success: true; data: PluginUpdateAnomaly } => r.success)
-            .map((r) => r.data)
-          setPendingAnomalies(parsed)
-          return
-        }
-      }
+      const anomalies = confirmationAnomaliesOf(error)
+      if (anomalies !== null) setPendingAnomalies(anomalies)
     },
   })
 
@@ -236,13 +374,7 @@ export function SingleStageInstallDialog({
 
   const errorMessage =
     installMutation.error instanceof Error && pendingAnomalies === null &&
-    !(
-      installMutation.error instanceof ApiError &&
-      installMutation.error.status === 409 &&
-      installMutation.error.data !== null &&
-      typeof installMutation.error.data === 'object' &&
-      (installMutation.error.data as Record<string, unknown>).reason === 'requires_confirmation'
-    )
+    !isRequiresConfirmationError(installMutation.error)
       ? installMutation.error.message
       : null
 
@@ -254,83 +386,20 @@ export function SingleStageInstallDialog({
           {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
           {version && (
             <Stack spacing={2} sx={{ pt: 1 }}>
-              <Box>
-                <Typography variant="subtitle2" color="textSecondary">Version</Typography>
-                <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{version}</Typography>
-              </Box>
-              {manifest && (
-                <>
-                  <Box>
-                    <Typography variant="subtitle2" color="textSecondary">Plugin type</Typography>
-                    <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>{manifest.pluginTypeId}</Typography>
-                  </Box>
-                  {sdkFloor && (
-                    <Box>
-                      <Typography variant="subtitle2" color="textSecondary">Minimum Reeve SDK</Typography>
-                      <Typography variant="body2" data-testid="plugin-install-sdk-floor">
-                        {sdkFloor}
-                        {hostStatus.data ? ` (this Reeve provides SDK ${hostStatus.data.sdkVersion})` : ''}
-                      </Typography>
-                    </Box>
-                  )}
-                  {manifest.capabilities && manifest.capabilities.length > 0 && (
-                    <Box>
-                      <Typography variant="subtitle2" color="textSecondary" gutterBottom>Declared capabilities</Typography>
-                      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                        {manifest.capabilities.map((c) => (
-                          <Chip key={c} size="small" label={c} />
-                        ))}
-                      </Stack>
-                    </Box>
-                  )}
-                </>
-              )}
-              {sha256 && (
-                <Box>
-                  <Typography variant="subtitle2" color="textSecondary">SHA-256</Typography>
-                  <Typography variant="body2" sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>{sha256}</Typography>
-                </Box>
-              )}
-              {isUpdate ? (
-                <UpdateIdentityHeader
-                  instanceName={updateForInstanceName ?? null}
-                  currentVersion={currentVersion ?? null}
-                  targetVersion={version}
-                />
-              ) : createsFirstInstance && canSetUpInstanceHere ? (
-                <>
-                  <TextField
-                    label="Instance display name"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={manifest?.displayName ?? version}
-                    slotProps={{ htmlInput: { 'aria-label': 'plugin instance display name' } }}
-                  />
-                  <FormControlLabel
-                    control={
-                      <Switch
-                        checked={isEnabled}
-                        onChange={(_, v) => setIsEnabled(v)}
-                        slotProps={{ input: { 'aria-label': 'enable plugin after install' } }}
-                      />
-                    }
-                    label="Enable immediately after install"
-                  />
-                </>
-              ) : (
-                <Alert severity="info" data-testid="install-no-instance-setup-notice">
-                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                    Instance setup happens after install
-                  </Typography>
-                  <Typography variant="caption" color="textSecondary">
-                    {createsFirstInstance
-                      ? 'This release declares no install-time parameters, so an instance cannot be configured here.'
-                      : 'This plugin is already installed, so this only changes the version on disk.'}
-                    {' '}Installing adds the plugin only — it creates no instance — so open Integrations
-                    afterwards to add an instance, enter its parameters and enable it.
-                  </Typography>
-                </Alert>
-              )}
+              {renderVersionSummary({ version, manifest, sdkFloor, hostSdkVersion: hostStatus.data?.sdkVersion, sha256 })}
+              {renderIdentitySection({
+                isUpdate,
+                createsFirstInstance,
+                canSetUpInstanceHere,
+                updateForInstanceName,
+                currentVersion,
+                version,
+                manifest,
+                displayName,
+                isEnabled,
+                onDisplayNameChange: setDisplayName,
+                onEnabledChange: setIsEnabled,
+              })}
               <Box>
                 <Typography variant="subtitle2" color="textSecondary" gutterBottom>
                   Permissions &amp; device access
@@ -375,17 +444,7 @@ export function SingleStageInstallDialog({
               )}
             </Stack>
           )}
-          {isUpdate && installMutation.isPending && (
-            <Box sx={{ mt: 2 }} data-testid="single-update-running">
-              <Typography variant="caption" color="textSecondary">Updating to v{version}…</Typography>
-              <LinearProgress sx={{ mt: 0.5 }} />
-            </Box>
-          )}
-          {isUpdate && installMutation.isSuccess && (
-            <Alert severity="success" sx={{ mt: 2 }} data-testid="single-update-done">
-              Updated to v{version}.
-            </Alert>
-          )}
+          {renderUpdateStatus(isUpdate, installMutation.isPending, installMutation.isSuccess, version)}
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose} disabled={installMutation.isPending}>
