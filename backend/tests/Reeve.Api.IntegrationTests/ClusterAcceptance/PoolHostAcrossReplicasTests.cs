@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Runtime;
+using Reeve.PluginHost.Protocol;
 using Microsoft.Extensions.DependencyInjection;
 
 using SourceHealth = Reeve.Domain.Entities.SourceHealth;
@@ -22,7 +23,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
     [Fact]
     public async Task A_pool_process_dialing_one_replica_is_admitted_there_and_another_replica_names_that_replica_as_the_host()
     {
-        await RunAsync("pool-host-admission", install: false, async rig =>
+        await RunAsync("pool-host-admission", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             var process = rig.StartProcess(rig.BridgeB, pool);
@@ -43,7 +44,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
     [Fact]
     public async Task A_second_process_dialing_another_replica_is_refused_as_hosted_elsewhere_while_the_first_lives()
     {
-        await RunAsync("pool-host-refusal", install: false, async rig =>
+        await RunAsync("pool-host-refusal", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             var first = rig.StartProcess(rig.BridgeB, pool);
@@ -66,11 +67,11 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
     [Fact]
     public async Task An_instance_assigned_at_the_host_starts_there_and_the_other_replica_skips_it_and_refuses_a_device_command_naming_the_host()
     {
-        await RunAsync("pool-host-start", install: true, async rig =>
+        await RunAsync("pool-host-start", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             var process = rig.StartProcess(rig.BridgeB, pool);
-            await rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
             await Waits.UntilAsync(
@@ -106,30 +107,24 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
     [Fact]
     public async Task An_instance_that_ran_in_the_launched_pool_on_both_replicas_runs_only_at_the_host_once_it_is_moved_into_the_pool()
     {
-        await RunAsync("pool-host-move", install: true, async rig =>
+        await RunAsync("pool-host-move", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             var process = rig.StartProcess(rig.BridgeB, pool);
-            await rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
-            foreach (var host in new[] { rig.B.Services, rig.C.Services })
-            {
-                await Waits.UntilAsync(
-                    () => PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is not null,
-                    "the instance runs in the launched pool of a replica",
-                    PoolHostBounds.PoolStart);
-            }
+            await Task.WhenAll(new[] { rig.B.Services, rig.C.Services }.Select(host => Waits.UntilAsync(
+                () => PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is not null,
+                "the instance runs in the launched pool of a replica",
+                PoolHostBounds.PoolStart)));
 
             await rig.AssignAsync(rig.B, pool);
 
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
-            foreach (var host in new[] { factory.Services, rig.C.Services })
-            {
-                await Waits.UntilAsync(
-                    () => PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is null,
-                    "the instance stops at a replica that does not host the pool",
-                    PoolHostBounds.PoolStart);
-            }
+            await Task.WhenAll(new[] { factory.Services, rig.C.Services }.Select(host => Waits.UntilAsync(
+                () => PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is null,
+                "the instance stops at a replica that does not host the pool",
+                PoolHostBounds.PoolStart)));
 
             await Waits.UntilAsync(
                 async () => (await rig.PoolOfAsync(rig.B, pool.Id)).Types!
@@ -149,11 +144,11 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
     [Fact]
     public async Task A_killed_pool_process_at_a_live_host_is_an_outage_until_a_new_process_at_the_other_replica_starts_the_instance()
     {
-        await RunAsync("pool-host-kill", install: true, async rig =>
+        await RunAsync("pool-host-kill", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             var first = rig.StartProcess(rig.BridgeB, pool);
-            await rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission));
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
@@ -171,24 +166,21 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
 
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {second.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the new pool process");
             await Waits.UntilAsync(
-                () => PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId) is not null,
-                "the new host registers the instance as running",
-                PoolHostBounds.Settled);
-            await Waits.UntilAsync(
                 async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Online, OfflineByHost: false, Availability: DeviceAvailability.Online },
                 "the start at the new host lifts the outage",
                 PoolHostBounds.Settled);
+            PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId).Should().NotBeNull("the new host runs the instance");
         });
     }
 
     [Fact]
     public async Task A_host_that_stops_ends_its_pool_process_with_zero_and_a_new_process_at_the_other_replica_starts_the_instance()
     {
-        await RunAsync("pool-host-stop", install: true, async rig =>
+        await RunAsync("pool-host-stop", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             var first = rig.StartProcess(rig.BridgeB, pool);
-            await rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission));
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
@@ -197,26 +189,23 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
 
             await rig.StopAsync(rig.B);
 
-            (await first.ExitCodeAsync()).Should().Be(0);
+            (await PoolHostArrangement.Within(first.ExitCodeAsync(), PoolDeadlines.SessionEndExit, "the pool process of the stopped host ends")).Should().Be(0);
             first.ErrorText.Should().Contain($"asked the pool {pool.Id} to shut down");
             var second = rig.StartProcess(rig.BridgeC, pool);
             await rig.WaitAdmittedAsync(rig.C, second, pool, PoolHostBounds.AdmissionAfterStop(rig.C.Services));
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {second.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the new pool process");
             await Waits.UntilAsync(
-                () => PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId) is not null,
-                "the new host registers the instance as running",
-                PoolHostBounds.Settled);
-            await Waits.UntilAsync(
                 async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Online, OfflineByHost: false, Availability: DeviceAvailability.Online },
                 "the source of the instance is online once the new host runs it",
                 PoolHostBounds.Settled);
+            PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId).Should().NotBeNull("the new host runs the instance");
         });
     }
 
     [Fact]
     public async Task A_token_rotated_at_one_replica_closes_the_session_at_the_host()
     {
-        await RunAsync("pool-host-rotate", install: false, async rig =>
+        await RunAsync("pool-host-rotate", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             var process = rig.StartProcess(rig.BridgeB, pool);
@@ -229,21 +218,16 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
 
             rotation.StatusCode.Should().Be(HttpStatusCode.OK, await rotation.Content.ReadAsStringAsync());
             await process.WaitForErrorAsync($"shut down: {PluginPoolService.TokenRotatedCloseReason}", bound: PoolHostBounds.Convergence);
-            (await process.ExitCodeAsync()).Should().Be(0);
+            (await PoolHostArrangement.Within(process.ExitCodeAsync(), PoolDeadlines.SessionEndExit, "the pool process whose token was rotated ends")).Should().Be(0);
         });
     }
 
-    private async Task RunAsync(string name, bool install, Func<PoolHostArrangement, Task> history)
+    private async Task RunAsync(string name, Func<PoolHostArrangement, Task> history)
     {
         var rig = await PoolHostArrangement.StartAsync(factory, name);
         Exception? failure = null;
         try
         {
-            if (install)
-            {
-                await rig.InstallAsync();
-            }
-
             await history(rig);
         }
         catch (Exception exception)

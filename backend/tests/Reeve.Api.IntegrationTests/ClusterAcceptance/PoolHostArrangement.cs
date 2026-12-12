@@ -127,13 +127,10 @@ internal sealed class PoolHostArrangement
             PoolHostBounds.Rest,
             "the install answers");
         install.StatusCode.Should().Be(HttpStatusCode.Created, await install.Content.ReadAsStringAsync());
-        foreach (var replica in new[] { B, C })
-        {
-            await Waits.UntilAsync(
-                () => replica.Services.GetRequiredService<PluginRegistry>().IsLoaded(PluginTypeId),
-                $"the install reaches replica {replica.ReplicaId}",
-                PoolHostBounds.Convergence);
-        }
+        await Task.WhenAll(new[] { B, C }.Select(replica => Waits.UntilAsync(
+            () => replica.Services.GetRequiredService<PluginRegistry>().IsLoaded(PluginTypeId),
+            $"the install reaches replica {replica.ReplicaId}",
+            PoolHostBounds.Convergence)));
     }
 
     public async Task<HostedPool> CreatePoolAsync()
@@ -180,13 +177,10 @@ internal sealed class PoolHostArrangement
 
     public async Task WaitAssignedEverywhereAsync(HostedPool pool)
     {
-        foreach (var host in new[] { factory.Services, B.Services, C.Services })
-        {
-            await Waits.UntilAsync(
-                () => host.GetRequiredService<PluginRegistry>().Find(PluginTypeId) is PooledPluginFactory pooled && pooled.AssignedPool == pool.Id,
-                $"a replica reads the type {PluginTypeId} as assigned to {pool.Id}",
-                PoolHostBounds.Convergence);
-        }
+        await Task.WhenAll(new[] { factory.Services, B.Services, C.Services }.Select(host => Waits.UntilAsync(
+            () => host.GetRequiredService<PluginRegistry>().Find(PluginTypeId) is PooledPluginFactory pooled && pooled.AssignedPool == pool.Id,
+            $"a replica reads the type {PluginTypeId} as assigned to {pool.Id}",
+            PoolHostBounds.Convergence)));
     }
 
     public async Task<Guid> CreateInstanceAsync(bool enabled)
