@@ -103,28 +103,40 @@ internal sealed class Graph
         foreach (var member in Analysis.Members(type))
         {
             var key = new MemberKey(type, member.ClrName);
-            if (!memberExprs.TryGetValue(key, out var expr))
-            {
-                expr = memberExprs[key] = registry.Bindings.TryGetValue(key, out var constants)
-                    ? Bind(member.Expr, constants, $"{type.Name}.{member.ClrName}")
-                    : member.Expr;
-                if (registry.Bindings.ContainsKey(key))
-                {
-                    usedBindings.Add(key);
-                }
-            }
-
+            var expr = BoundMemberExpr(type, key, member);
             foreach (var referenced in Refs(expr))
             {
-                if (registry.Bindings.TryGetValue(key, out var bound) && bound == referenced)
-                {
-                    VisitConstants(bound, direction, area);
-                }
-                else
-                {
-                    Visit(referenced, direction, area, rootOwners);
-                }
+                VisitReferenced(key, referenced, direction, area, rootOwners);
             }
+        }
+    }
+
+    private TsExpr BoundMemberExpr(Type type, MemberKey key, MemberShape member)
+    {
+        if (!memberExprs.TryGetValue(key, out var expr))
+        {
+            expr = memberExprs[key] = registry.Bindings.TryGetValue(key, out var constants)
+                ? Bind(member.Expr, constants, $"{type.Name}.{member.ClrName}")
+                : member.Expr;
+            if (registry.Bindings.ContainsKey(key))
+            {
+                usedBindings.Add(key);
+            }
+        }
+
+        return expr;
+    }
+
+    private void VisitReferenced(
+        MemberKey key, Type referenced, ContractDirection direction, string area, IReadOnlyDictionary<Type, string> rootOwners)
+    {
+        if (registry.Bindings.TryGetValue(key, out var bound) && bound == referenced)
+        {
+            VisitConstants(bound, direction, area);
+        }
+        else
+        {
+            Visit(referenced, direction, area, rootOwners);
         }
     }
 
@@ -253,6 +265,17 @@ internal sealed class Graph
 
     private void CheckModuleCycles(IReadOnlyList<AreaBuilder> builders)
     {
+        var edges = ModuleEdges(builders);
+        var done = new HashSet<string>();
+        var path = new List<string>();
+        foreach (var area in edges.Keys.Order(StringComparer.Ordinal))
+        {
+            WalkModules(area, edges, done, path);
+        }
+    }
+
+    private Dictionary<string, SortedSet<string>> ModuleEdges(IReadOnlyList<AreaBuilder> builders)
+    {
         var edges = builders.ToDictionary(builder => builder.Name, _ => new SortedSet<string>(StringComparer.Ordinal));
         foreach (var node in Nodes.Values.Where(node => node.Kind == NodeKind.Object))
         {
@@ -268,34 +291,30 @@ internal sealed class Graph
             }
         }
 
-        var done = new HashSet<string>();
-        var path = new List<string>();
-        foreach (var area in edges.Keys.Order(StringComparer.Ordinal))
+        return edges;
+    }
+
+    private static void WalkModules(
+        string area, Dictionary<string, SortedSet<string>> edges, HashSet<string> done, List<string> path)
+    {
+        if (done.Contains(area))
         {
-            Walk(area);
+            return;
         }
 
-        void Walk(string area)
+        if (path.Contains(area))
         {
-            if (done.Contains(area))
-            {
-                return;
-            }
-
-            if (path.Contains(area))
-            {
-                var cycle = path.Skip(path.IndexOf(area)).Append(area);
-                throw new ContractsCodegenException($"the generated modules form an import cycle: {string.Join(" -> ", cycle)}; register the shared types as roots of one area");
-            }
-
-            path.Add(area);
-            foreach (var next in edges[area])
-            {
-                Walk(next);
-            }
-
-            path.RemoveAt(path.Count - 1);
-            done.Add(area);
+            var cycle = path.Skip(path.IndexOf(area)).Append(area);
+            throw new ContractsCodegenException($"the generated modules form an import cycle: {string.Join(" -> ", cycle)}; register the shared types as roots of one area");
         }
+
+        path.Add(area);
+        foreach (var next in edges[area])
+        {
+            WalkModules(next, edges, done, path);
+        }
+
+        path.RemoveAt(path.Count - 1);
+        done.Add(area);
     }
 }
