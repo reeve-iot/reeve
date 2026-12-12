@@ -194,6 +194,20 @@ public sealed class TlsRejectionClearTests
     }
 
     [Fact]
+    public void The_log_limiter_forgets_expired_hosts_once_many_are_tracked_so_they_log_again()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var limiter = new TlsRejectionLogLimiter(time);
+        for (var i = 0; i < 1024; i++) limiter.ShouldLog("s", $"h{i}.example").Should().BeTrue();
+        time.Advance(TlsRejectionLogLimiter.Interval + TimeSpan.FromSeconds(1));
+
+        limiter.ShouldLog("s", "fresh.example").Should().BeTrue();
+
+        limiter.ShouldLog("s", "h0.example").Should().BeTrue("its interval had passed");
+        limiter.ShouldLog("s", "fresh.example").Should().BeFalse("it was just logged");
+    }
+
+    [Fact]
     public void A_sink_whose_open_check_throws_never_fails_the_handshake()
     {
         var sink = Substitute.For<ITlsRejectionSink>();
