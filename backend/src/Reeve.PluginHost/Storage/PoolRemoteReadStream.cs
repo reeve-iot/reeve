@@ -106,9 +106,7 @@ internal sealed class PoolRemoteReadStream : Stream
         {
             if (failure is not null)
             {
-                throw failure is StorageStreamClosedException
-                    ? new StorageStreamClosedException()
-                    : new IOException("An earlier read of this storage stream failed.", failure is OperationCanceledException ? null : failure);
+                throw EarlierFailure(failure);
             }
 
             if (handleId is not { } open)
@@ -123,8 +121,7 @@ internal sealed class PoolRemoteReadStream : Stream
             }
             catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested)
             {
-                failure = exception;
-                handleId = null;
+                RecordFailure(exception);
                 throw;
             }
             catch (StorageHandleBusyException busy)
@@ -134,8 +131,7 @@ internal sealed class PoolRemoteReadStream : Stream
             catch (Exception exception)
             {
                 var read = exception as IOException ?? new IOException(exception.Message, exception);
-                failure = read;
-                handleId = null;
+                RecordFailure(read);
                 if (ReferenceEquals(read, exception))
                 {
                     throw;
@@ -144,17 +140,33 @@ internal sealed class PoolRemoteReadStream : Stream
                 throw read;
             }
 
-            chunk = next.Data;
-            offset = 0;
-            received += next.Data.Length;
-            if (next.End)
-            {
-                handleId = null;
-                complete = true;
-            }
+            Accept(next);
         }
 
         return true;
+    }
+
+    private static Exception EarlierFailure(Exception failure) =>
+        failure is StorageStreamClosedException
+            ? new StorageStreamClosedException()
+            : new IOException("An earlier read of this storage stream failed.", failure is OperationCanceledException ? null : failure);
+
+    private void Accept(StorageChunkResponse next)
+    {
+        chunk = next.Data;
+        offset = 0;
+        received += next.Data.Length;
+        if (next.End)
+        {
+            handleId = null;
+            complete = true;
+        }
+    }
+
+    private void RecordFailure(Exception recorded)
+    {
+        failure = recorded;
+        handleId = null;
     }
 
     private int Take(Span<byte> buffer)
