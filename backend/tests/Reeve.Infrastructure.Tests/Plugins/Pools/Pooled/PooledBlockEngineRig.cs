@@ -139,12 +139,19 @@ internal sealed partial class PooledBlockEngineRig : IAsyncDisposable
         StartAsync(transport, true, null, owners);
 
     public static Task<PooledBlockEngineRig> StartLiveAsync(TimeProvider clock, params (string TypeId, string AssemblyPath)[] owners) =>
-        StartAsync(PoolTransport.Pipes, true, clock, owners);
+        StartAsync(PoolTransport.WebSocket, true, clock, owners);
+
+    public static Task<PooledBlockEngineRig> StartLiveAsync(PoolTransport transport, TimeProvider clock, params (string TypeId, string AssemblyPath)[] owners) =>
+        StartAsync(transport, true, clock, owners);
 
     private static async Task<PooledBlockEngineRig> StartAsync(PoolTransport transport, bool live, TimeProvider? clock, (string TypeId, string AssemblyPath)[] owners)
     {
         var chosen = owners.Length == 0 ? [(FixtureTypeId, FixturePath)] : owners;
-        var container = PoolHostContainer.Build(new PoolHostContainerOptions() { Clock = clock, Transport = transport });
+        var container = PoolHostContainer.Build(new PoolHostContainerOptions()
+        {
+            Clock = clock,
+            Transport = transport,
+        });
         var rig = new PooledBlockEngineRig(
             container, [.. chosen.Select(owner => OwnerOf(owner.TypeId, owner.AssemblyPath, "1.0.0"))], live);
         try

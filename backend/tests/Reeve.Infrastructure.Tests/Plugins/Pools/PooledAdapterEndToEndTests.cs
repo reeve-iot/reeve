@@ -194,36 +194,27 @@ public abstract class PooledAdapterEndToEndTests(PoolTransport transport) : Pool
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).GuardedAsync("the instance to start"));
         await probe.WaitForLineAsync($"started {replica.ProcessId}").GuardedAsync("the plugin to start in the pool");
     }
-}
 
-public sealed class PooledAdapterEndToEndTestsOverPipes() : PooledAdapterEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
     public async Task After_the_pool_is_killed_frames_are_dropped_through_the_sink_s_log_and_flow_again_after_the_relaunch()
     {
         var probe = await StartAsync();
-        var first = await container.ReplicaAsync();
         var restartMayRun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var observingManager = Substitute.For<IPluginInstanceManager>();
         observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
                 await restartMayRun.Task;
-                var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-                restarted.TrySetResult(result);
-                return result;
+                return await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
             });
         var observed = new ObservedReplicas(container.PoolDirectory);
         await container.NewLossRecovery(observingManager, observed).StartAsync(CancellationToken.None);
+        await container.StartPublishRecoveryAsync(manager, _records);
         await observed.FirstServedAsync(Guard).GuardedAsync("the recovery to hold the first pool");
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        first.Lost.Register(() => lost.TrySetResult());
 
         try
         {
-            container.Launcher.KillAll();
-            await lost.Task.GuardedAsync("the pool to be lost");
+            await container.LosePoolAsync();
             await Sink.OnDataAsync(WorkloadInstance, DataFrame("dropped"), CancellationToken.None).AsTask().GuardedAsync("the frame to be dropped");
         }
         finally
@@ -233,11 +224,16 @@ public sealed class PooledAdapterEndToEndTestsOverPipes() : PooledAdapterEndToEn
 
         container.ErrorsOf<DevicePipelineWorkloadSessionSink>().Should().ContainSingle().Which.Should().Contain("frame dropped");
         probe.Lines().Should().NotContain(line => line.Contains("dropped", StringComparison.Ordinal));
-        RequireOk(await restarted.Task.GuardedAsync("the instance to restart in the relaunched pool"));
+        var second = await container.PoolReturnsAsync();
+        await InstanceStartsOnTheReturnedPoolAsync(manager, probe, second);
         await Sink.OnDataAsync(WorkloadInstance, DataFrame("flowing"), CancellationToken.None).AsTask().GuardedAsync("the frame after the relaunch");
         probe.Lines().Should().Contain("ingest:data:vendor.frame|{\"after\":\"flowing\"}");
         probe.Lines().Should().NotContain("ingest:data:vendor.frame|{\"after\":\"dropped\"}");
     }
+}
+
+public sealed class PooledAdapterEndToEndTestsOverPipes() : PooledAdapterEndToEndTests(PoolTransport.Pipes)
+{
 }
 
 public sealed class PooledAdapterEndToEndTestsOverWebSocket() : PooledAdapterEndToEndTests(PoolTransport.WebSocket)

@@ -342,6 +342,24 @@ public abstract partial class PooledBlockEndToEndTests(PoolTransport transport)
         }
     }
 
+    [Fact]
+    public async Task Killing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy()
+    {
+        await using var rig = await PooledBlockEngineRig.StartAsync(transport);
+        var probe = rig.NewProbe();
+        var first = await rig.Container.ReplicaAsync();
+        var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
+            .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path)), NoRetry, EmitError)
+            .Capture("failed", "park", new Take("Code", "_error", "$.code"), new Take("Type", "_error", "$.exceptionType")));
+        await probe.WaitForLineAsync("entered");
+
+        await rig.Container.LosePoolAsync();
+        await run.WaitAsync(Guard);
+
+        rig.Capture.Of("failed")["Code"].Should().Be("plugin-pool-lost");
+        rig.Capture.Of("failed")["Type"].Should().Be(nameof(PooledBlockPoolLostException));
+    }
+
     [GeneratedRegex("^\"\\d+:\\d+\"$")]
     private static partial Regex QuotedPair();
 }
@@ -360,7 +378,7 @@ public sealed class PooledBlockEndToEndTestsOverPipes() : PooledBlockEndToEndTes
             .Capture("parked", "park", new Take("Done", "Done")));
         await probe.WaitForLineAsync("entered");
 
-        rig.Container.KillPool(first);
+        await rig.Container.LosePoolAsync();
         await probe.WaitForLineAsync("entered", 2);
         PooledBlockEngineRig.Open(gate);
         await run.WaitAsync(Guard);
@@ -368,24 +386,6 @@ public sealed class PooledBlockEndToEndTestsOverPipes() : PooledBlockEndToEndTes
         rig.Capture.Of("parked")["Done"].Should().Be("done");
         (await rig.Container.ReplicaAsync()).ReplicaId.Should().NotBe(first.ReplicaId);
         rig.Container.Launcher.Launched.Should().HaveCount(2);
-    }
-
-    [Fact]
-    public async Task Killing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy()
-    {
-        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
-        var probe = rig.NewProbe();
-        var first = await rig.Container.ReplicaAsync();
-        var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
-            .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path)), NoRetry, EmitError)
-            .Capture("failed", "park", new Take("Code", "_error", "$.code"), new Take("Type", "_error", "$.exceptionType")));
-        await probe.WaitForLineAsync("entered");
-
-        rig.Container.KillPool(first);
-        await run.WaitAsync(Guard);
-
-        rig.Capture.Of("failed")["Code"].Should().Be("plugin-pool-lost");
-        rig.Capture.Of("failed")["Type"].Should().Be(nameof(PooledBlockPoolLostException));
     }
 }
 
@@ -401,5 +401,23 @@ public sealed class PooledBlockEndToEndTestsOverWebSocket() : PooledBlockEndToEn
             .Capture("counted", "count", new Take("Process", "Process")));
 
         rig.Capture.Of("counted")["Process"].Should().Be((long)rig.Container.ConnectedProcess!.ProcessId);
+    }
+
+    [Fact]
+    public async Task A_retrying_node_whose_pool_is_lost_fails_without_waiting_for_a_pool_to_connect()
+    {
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
+        var probe = rig.NewProbe();
+        var run = await rig.StartRunAsync(PooledBlockEngineRig.Flow()
+            .Block("park", "pool-fixture.parking", Literals(("Probe", probe.Path)), Retrying, EmitError)
+            .Capture("failed", "park", new Take("Code", "_error", "$.code"), new Take("Type", "_error", "$.exceptionType")));
+        await probe.WaitForLineAsync("entered");
+
+        await rig.Container.LosePoolAsync();
+        await run.WaitAsync(Guard);
+
+        rig.Capture.Of("failed")["Code"].Should().Be("plugin-pool-lost");
+        rig.Capture.Of("failed")["Type"].Should().Be(nameof(PooledBlockPoolLostException));
+        probe.Lines().Count(line => line == "entered").Should().Be(1, "no replica exists until the grace has passed, so no retry reached a pool");
     }
 }

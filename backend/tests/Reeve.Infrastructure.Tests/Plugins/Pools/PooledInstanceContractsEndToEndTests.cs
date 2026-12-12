@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Adapters.Protocol;
@@ -252,38 +251,6 @@ public abstract class PooledInstanceContractsEndToEndTests(PoolTransport transpo
 
     private static int ReadCount(string label) => int.Parse(label["Status ".Length..], System.Globalization.CultureInfo.InvariantCulture);
 
-    private static async Task ExpectLineAsync(ProbeFile probe, string line)
-    {
-        try
-        {
-            await probe.WaitForLineAsync(line);
-        }
-        catch (TimeoutException)
-        {
-            throw new TimeoutException($"The probe never showed '{line}'. It shows: {string.Join(" | ", probe.Lines())}");
-        }
-    }
-
-    private protected ProbeFile NewProbe()
-    {
-        var probe = new ProbeFile();
-        probes.Add(probe);
-        return probe;
-    }
-
-    private protected Task<PooledPlugin> StartAsync(params (string Key, string Value)[] config) => StartAsync(NewProbe(), config);
-
-    private protected async Task<PooledPlugin> StartAsync(ProbeFile probe, params (string Key, string Value)[] config)
-    {
-        await container.ReplicaAsync();
-        SetConfig([("probe", probe.Path), .. config]);
-        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(Guard));
-        return (PooledPlugin)manager.GetPlugin(_instanceId)!;
-    }
-}
-
-public sealed class PooledInstanceContractsEndToEndTestsOverPipes() : PooledInstanceContractsEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
     public async Task After_the_pool_is_killed_every_proxy_fails_session_ended_without_waiting_and_works_again_after_the_relaunch()
     {
@@ -341,19 +308,45 @@ public sealed class PooledInstanceContractsEndToEndTestsOverPipes() : PooledInst
         (await again.TryGetCapability<IHttpEndpointPlugin>()!.HandleRequestAsync(new HttpEndpointRequest("GET", "/", null, new Dictionary<string, string>(), null), CancellationToken.None).WaitAsync(Guard)).Status.Should().Be(201);
     }
 
+    private static async Task ExpectLineAsync(ProbeFile probe, string line)
+    {
+        try
+        {
+            await probe.WaitForLineAsync(line);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The probe never showed '{line}'. It shows: {string.Join(" | ", probe.Lines())}");
+        }
+    }
+
     private async Task KillAndAwaitRelaunchAsync(PoolReplica replica)
     {
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        replica.Lost.Register(() => lost.TrySetResult());
-        using (var child = Process.GetProcessById(replica.ProcessId))
-        {
-            child.Kill();
-        }
-
-        await lost.Task.WaitAsync(Guard);
-        var relaunched = await container.ReplicaAsync();
+        await container.LosePoolAsync();
+        var relaunched = await container.PoolReturnsAsync();
         relaunched.ReplicaId.Should().NotBe(replica.ReplicaId);
     }
+
+    private protected ProbeFile NewProbe()
+    {
+        var probe = new ProbeFile();
+        probes.Add(probe);
+        return probe;
+    }
+
+    private protected Task<PooledPlugin> StartAsync(params (string Key, string Value)[] config) => StartAsync(NewProbe(), config);
+
+    private protected async Task<PooledPlugin> StartAsync(ProbeFile probe, params (string Key, string Value)[] config)
+    {
+        await container.ReplicaAsync();
+        SetConfig([("probe", probe.Path), .. config]);
+        RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(Guard));
+        return (PooledPlugin)manager.GetPlugin(_instanceId)!;
+    }
+}
+
+public sealed class PooledInstanceContractsEndToEndTestsOverPipes() : PooledInstanceContractsEndToEndTests(PoolTransport.Pipes)
+{
 }
 
 public sealed class PooledInstanceContractsEndToEndTestsOverWebSocket() : PooledInstanceContractsEndToEndTests(PoolTransport.WebSocket)

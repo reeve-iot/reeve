@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -200,6 +199,8 @@ public abstract class PooledEgressEndToEndTests(PoolTransport transport) : Poole
         return await waited;
     }
 
+    private PoolEgressListener Listener => transport == PoolTransport.WebSocket ? PoolEgressListener.Network : PoolEgressListener.Loopback;
+
     private protected void GrantHttpOutbound(params string[] hosts)
     {
         var gate = new PluginEgressGate(
@@ -229,10 +230,7 @@ public abstract class PooledEgressEndToEndTests(PoolTransport transport) : Poole
         var plugin = manager.GetInputPlugin(_instanceId) ?? throw new InvalidOperationException("The instance is not running.");
         return Guarded(plugin.SendDeviceCommandAsync(SourceId, "fetch", "{}", CancellationToken.None), "the plugin to finish its fetch");
     }
-}
 
-public sealed class PooledEgressEndToEndTestsOverPipes() : PooledEgressEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
     public async Task Egress_works_again_after_the_pool_is_killed_and_relaunched()
     {
@@ -244,28 +242,17 @@ public sealed class PooledEgressEndToEndTestsOverPipes() : PooledEgressEndToEndT
         await FetchAsync();
         container.Creates.Created.Count.Should().Be(1);
         var firstSettings = container.Creates.Created[0].Grant.Egress!;
-        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is not null).Should().BeTrue("the running instance's credentials authenticate");
-        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var forwarding = Substitute.For<IPluginInstanceManager>();
-        forwarding.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-                restarted.TrySetResult(result);
-                return result;
-            });
+        (container.Grants.Authenticate(Listener, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is not null).Should().BeTrue("the running instance's credentials authenticate");
         var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewLossRecovery(forwarding, observed);
+        var recovery = container.NewLossRecovery(manager, observed);
         await recovery.StartAsync(CancellationToken.None);
+        await container.StartPublishRecoveryAsync(manager, _records);
         await Guarded(observed.FirstServedAsync(HangGuard), "the loss recovery to take the replica");
 
-        using (var child = Process.GetProcessById(first.ProcessId))
-        {
-            child.Kill();
-        }
+        await container.LosePoolAsync();
 
-        RequireOk(await Guarded(restarted.Task, "the instance to be restarted on the relaunched pool"));
-        var second = await container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None).WaitAsync(HangGuard);
+        var second = await container.PoolReturnsAsync();
+        await InstanceStartsOnTheReturnedPoolAsync(manager, probe, second);
         await FetchAsync();
 
         second.ProcessId.Should().NotBe(first.ProcessId);
@@ -274,9 +261,13 @@ public sealed class PooledEgressEndToEndTestsOverPipes() : PooledEgressEndToEndT
         var secondSettings = container.Creates.Created[^1].Grant.Egress!;
         secondSettings.Username.Should().Be(firstSettings.Username);
         (secondSettings.Password == firstSettings.Password).Should().BeFalse("a restart draws a new password");
-        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is null).Should().BeTrue("the password of the lost pool is refused");
-        (container.Grants.Authenticate(PoolEgressListener.Loopback, Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password)) is not null).Should().BeTrue("the credentials are accepted");
+        (container.Grants.Authenticate(Listener, Encoding.UTF8.GetBytes(firstSettings.Username), Encoding.UTF8.GetBytes(firstSettings.Password)) is null).Should().BeTrue("the password of the lost pool is refused");
+        (container.Grants.Authenticate(Listener, Encoding.UTF8.GetBytes(secondSettings.Username), Encoding.UTF8.GetBytes(secondSettings.Password)) is not null).Should().BeTrue("the credentials are accepted");
     }
+}
+
+public sealed class PooledEgressEndToEndTestsOverPipes() : PooledEgressEndToEndTests(PoolTransport.Pipes)
+{
 }
 
 public sealed class PooledEgressEndToEndTestsOverWebSocket() : PooledEgressEndToEndTests(PoolTransport.WebSocket)

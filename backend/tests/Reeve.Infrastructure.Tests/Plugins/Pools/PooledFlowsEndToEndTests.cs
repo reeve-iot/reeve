@@ -1,6 +1,5 @@
 using Reeve.PluginPackaging.Loading;
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -439,21 +438,6 @@ public abstract class PooledFlowsEndToEndTests(PoolTransport transport) : Pooled
         public IPluginHostServices Host => Fakes.Host;
     }
 
-    private sealed class SubjectUnbound : IPooledBindingCleanup
-    {
-        private readonly ConcurrentDictionary<Guid, TaskCompletionSource> signals = new();
-
-        public void Unbound(PooledBinding binding) => SignalOf(binding.SubjectId).TrySetResult();
-
-        public Task WhenUnboundAsync(Guid subjectId) => SignalOf(subjectId).Task.WaitAsync(Guard);
-
-        private TaskCompletionSource SignalOf(Guid subjectId) =>
-            signals.GetOrAdd(subjectId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-    }
-}
-
-public sealed class PooledFlowsEndToEndTestsOverPipes() : PooledFlowsEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
     public async Task A_flow_continues_after_the_pool_is_killed_between_two_steps()
     {
@@ -485,21 +469,28 @@ public sealed class PooledFlowsEndToEndTestsOverPipes() : PooledFlowsEndToEndTes
         resubmitted.Should().BeOfType<ConfigFlowResult.NextStep>().Which.Step.Id.Should().Be("second");
     }
 
-    private static void Kill(PoolReplica replica)
-    {
-        using var child = Process.GetProcessById(replica.ProcessId);
-        child.Kill();
-    }
-
     private async Task KillAndAwaitRelaunchAsync(PoolReplica replica)
     {
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        replica.Lost.Register(() => lost.TrySetResult());
-        Kill(replica);
-        await lost.Task.WaitAsync(Guard);
-        var relaunched = await container.ReplicaAsync();
+        await container.LosePoolAsync();
+        var relaunched = await container.PoolReturnsAsync();
         relaunched.ReplicaId.Should().NotBe(replica.ReplicaId);
     }
+
+    private sealed class SubjectUnbound : IPooledBindingCleanup
+    {
+        private readonly ConcurrentDictionary<Guid, TaskCompletionSource> signals = new();
+
+        public void Unbound(PooledBinding binding) => SignalOf(binding.SubjectId).TrySetResult();
+
+        public Task WhenUnboundAsync(Guid subjectId) => SignalOf(subjectId).Task.WaitAsync(Guard);
+
+        private TaskCompletionSource SignalOf(Guid subjectId) =>
+            signals.GetOrAdd(subjectId, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+    }
+}
+
+public sealed class PooledFlowsEndToEndTestsOverPipes() : PooledFlowsEndToEndTests(PoolTransport.Pipes)
+{
 }
 
 public sealed class PooledFlowsEndToEndTestsOverWebSocket() : PooledFlowsEndToEndTests(PoolTransport.WebSocket)

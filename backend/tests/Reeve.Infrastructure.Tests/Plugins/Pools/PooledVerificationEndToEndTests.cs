@@ -49,7 +49,7 @@ public sealed class PooledVerificationEndToEndTests
     [Fact]
     public async Task A_block_of_a_mismatching_plugin_is_withdrawn_after_its_first_execution_is_refused()
     {
-        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.Pipes);
+        await using var rig = await PooledBlockEngineRig.StartAsync(PoolTransport.WebSocket);
         var verification = rig.Container.Services.GetRequiredService<IPooledTypeVerification>();
         verification.Refused += rig.Registrar.Withdraw;
         var mismatching = rig.Owner(FixtureTypeId, PooledBlockEngineRig.FixturePath, "1.0.0") with { Declared = DeclarationOf(BlocksOnlyPath, FixtureTypeId) };
@@ -78,13 +78,8 @@ public sealed class PooledVerificationEndToEndTests
         var running = factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);
         await running.StartAsync(CancellationToken.None).WaitAsync(Guard);
         await running.DisposeAsync();
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        firstProcess.Lost.Register(() => lost.TrySetResult());
-        var launches = container.Launcher.Launched.Count;
-        container.KillPool(firstProcess);
-        await lost.Task.WaitAsync(Guard);
-        await container.Launcher.WaitForLaunchesAsync(launches + 1).WaitAsync(Guard);
-        var secondProcess = await container.ReplicaAsync();
+        await container.LosePoolAsync();
+        var secondProcess = await container.PoolReturnsAsync();
         installed.ReplaceWith(ReplacementPath);
 
         var next = factory.Create(Guid.NewGuid(), new Dictionary<string, string>(), PoolHostFakes.Create().Host);

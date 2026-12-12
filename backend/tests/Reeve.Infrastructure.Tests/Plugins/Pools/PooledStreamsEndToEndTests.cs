@@ -226,10 +226,7 @@ public abstract class PooledStreamsEndToEndTests(PoolTransport transport) : Pool
 
         probe.Lines().Where(line => line.StartsWith("feed:", StringComparison.Ordinal)).Should().Equal("feed:foreign-light:{\"on\":true}");
     }
-}
 
-public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEndTests(PoolTransport.Pipes)
-{
     [Fact]
     public async Task The_feed_works_again_after_the_pool_is_killed_and_relaunched()
     {
@@ -240,25 +237,16 @@ public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEn
         _ = await StartAsync(probe);
         await feeds.PublishStateAsync("fixture-1", "{\"n\":1}");
         await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":1}"), "the first state to reach the plugin");
-        var restarted = new TaskCompletionSource<CallResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var observingManager = Substitute.For<IPluginInstanceManager>();
-        observingManager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                var result = await manager.RestartInstanceWithResultAsync(call.Arg<Guid>(), call.Arg<CancellationToken>());
-                restarted.TrySetResult(result);
-                return result;
-            });
         var observed = new ObservedReplicas(container.PoolDirectory);
-        var recovery = container.NewLossRecovery(observingManager, observed);
+        var recovery = container.NewLossRecovery(manager, observed);
         await recovery.StartAsync(CancellationToken.None);
+        await container.StartPublishRecoveryAsync(manager, _records);
         await Guarded(observed.FirstServedAsync(HangGuard), "the recovery to see the first pool replica");
 
-        container.Launcher.KillAll();
+        await container.LosePoolAsync();
 
-        RequireOk(await Guarded(restarted.Task, "the instance to restart in the relaunched pool"));
-        var second = await Guarded(container.PoolDirectory.WaitForLocalAsync(PoolIds.Default, CancellationToken.None), "the relaunched pool replica");
-        await Guarded(probe.WaitForLineAsync($"started {second.ProcessId}"), "the instance to start in the relaunched pool");
+        var second = await Guarded(container.PoolReturnsAsync(), "the relaunched pool replica");
+        await Guarded(InstanceStartsOnTheReturnedPoolAsync(manager, probe, second), "the instance to start in the relaunched pool");
         await Guarded(feeds.State.Unsubscribed, "the old subscription to be released");
         await feeds.PublishStateAsync("fixture-1", "{\"n\":2}");
         await Guarded(probe.WaitForLineAsync("feed:fixture-1:{\"n\":2}"), "the second state to reach the relaunched plugin");
@@ -271,6 +259,10 @@ public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEn
         relaunched.Should().Equal(["feed:fixture-1:{\"n\":2}", "feed:fixture-1:{\"n\":3}"], string.Join(" | ", lines));
         feeds.State.Held.Should().Be(1);
     }
+}
+
+public sealed class PooledStreamsEndToEndTestsOverPipes() : PooledStreamsEndToEndTests(PoolTransport.Pipes)
+{
 }
 
 public sealed class PooledStreamsEndToEndTestsOverWebSocket() : PooledStreamsEndToEndTests(PoolTransport.WebSocket)

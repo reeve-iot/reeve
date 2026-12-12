@@ -1,5 +1,4 @@
 using Reeve.PluginPackaging.Loading;
-using System.Diagnostics;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -207,34 +206,34 @@ public abstract class PooledScopeEndToEndTests(PoolTransport transport) : Pooled
         return scope;
     }
 
+    [Fact]
+    public async Task A_scope_opened_after_the_relaunch_works()
+    {
+        var first = await container.ReplicaAsync();
+        var before = await OpenAsync();
+        var observed = new ObservedReplicas(container.PoolDirectory);
+        await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>(), observed).StartAsync(CancellationToken.None);
+        await observed.FirstServedAsync(HangGuard);
+        var beforeEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        before.Ended.Register(() => beforeEnded.TrySetResult());
+
+        await container.LosePoolAsync();
+        var second = await container.PoolReturnsAsync();
+        var after = await OpenAsync();
+
+        second.ReplicaId.Should().NotBe(first.ReplicaId);
+        await beforeEnded.Task.WaitAsync(HangGuard);
+        after.ReplicaId.Should().Be(second.ReplicaId);
+        after.Ended.IsCancellationRequested.Should().BeFalse();
+        container.Bindings.Find(after.BindingId, second.ReplicaId).Should().NotBeNull();
+        await after.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        container.Bindings.Find(after.BindingId, second.ReplicaId).Should().BeNull();
+    }
+
     private Task EchoAsync(string value)
     {
         var plugin = manager.GetInputPlugin(_instanceId) ?? throw new InvalidOperationException("The instance is not running.");
         return plugin.SendDeviceCommandAsync(SourceId, "echo", $"\"{value}\"", CancellationToken.None).WaitAsync(HangGuard);
-    }
-}
-
-public sealed class PooledScopeEndToEndTestsOverPipes() : PooledScopeEndToEndTests(PoolTransport.Pipes)
-{
-    [Fact]
-    public async Task A_scope_for_an_assembly_that_cannot_be_loaded_fails_as_the_instance_path_does_and_leaves_nothing_bound()
-    {
-        await container.ReplicaAsync();
-        var notAssembly = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
-        await File.WriteAllTextAsync(notAssembly, "not an assembly", TestContext.Current.CancellationToken);
-        files.Add(notAssembly);
-        var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
-
-        var unloadable = () => OpenAsync(assemblyPath: notAssembly, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
-        var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
-
-        (await unloadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-        (await unreadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
-        container.Grants.Count.Should().Be(0, "a refused open leaves no egress grant, so no binding stays");
-        var good = await OpenAsync(withEgressGate: true);
-        container.Grants.Count.Should().Be(1);
-        await good.DisposeAsync().AsTask().WaitAsync(HangGuard);
-        container.Grants.Count.Should().Be(0);
     }
 
     [Fact]
@@ -266,11 +265,14 @@ public sealed class PooledScopeEndToEndTestsOverPipes() : PooledScopeEndToEndTes
         var observed = new ObservedReplicas(container.PoolDirectory);
         var recovery = container.NewLossRecovery(forwarding, observed);
         await recovery.StartAsync(CancellationToken.None);
+        await container.StartPublishRecoveryAsync(manager, _records);
         await observed.FirstServedAsync(HangGuard);
 
-        Kill(first);
+        await container.LosePoolAsync();
+        var second = await container.PoolReturnsAsync();
 
-        RequireOk(await restarted.Task.WaitAsync(HangGuard));
+        await restarted.Task.WaitAsync(HangGuard);
+        await InstanceStartsOnTheReturnedPoolAsync(manager, probe, second);
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
         gated.Ended.IsCancellationRequested.Should().BeTrue();
         plain.Ended.IsCancellationRequested.Should().BeTrue();
@@ -282,38 +284,29 @@ public sealed class PooledScopeEndToEndTestsOverPipes() : PooledScopeEndToEndTes
             restarts.Should().Equal(_instanceId);
         }
     }
+}
 
+public sealed class PooledScopeEndToEndTestsOverPipes() : PooledScopeEndToEndTests(PoolTransport.Pipes)
+{
     [Fact]
-    public async Task A_scope_opened_after_the_relaunch_works()
+    public async Task A_scope_for_an_assembly_that_cannot_be_loaded_fails_as_the_instance_path_does_and_leaves_nothing_bound()
     {
-        var first = await container.ReplicaAsync();
-        var before = await OpenAsync();
-        var observed = new ObservedReplicas(container.PoolDirectory);
-        await container.NewLossRecovery(Substitute.For<IPluginInstanceManager>(), observed).StartAsync(CancellationToken.None);
-        await observed.FirstServedAsync(HangGuard);
-        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        first.Lost.Register(() => lost.TrySetResult());
-        var beforeEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        before.Ended.Register(() => beforeEnded.TrySetResult());
+        await container.ReplicaAsync();
+        var notAssembly = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
+        await File.WriteAllTextAsync(notAssembly, "not an assembly", TestContext.Current.CancellationToken);
+        files.Add(notAssembly);
+        var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dll");
 
-        Kill(first);
-        await lost.Task.WaitAsync(HangGuard);
-        var second = await container.ReplicaAsync();
-        var after = await OpenAsync();
+        var unloadable = () => OpenAsync(assemblyPath: notAssembly, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
+        var unreadable = () => OpenAsync(assemblyPath: missing, withEgressGate: true, describedAssemblyPath: PoolFixtureAssemblies.PathOf("PluginForPool"));
 
-        second.ReplicaId.Should().NotBe(first.ReplicaId);
-        await beforeEnded.Task.WaitAsync(HangGuard);
-        after.ReplicaId.Should().Be(second.ReplicaId);
-        after.Ended.IsCancellationRequested.Should().BeFalse();
-        container.Bindings.Find(after.BindingId, second.ReplicaId).Should().NotBeNull();
-        await after.DisposeAsync().AsTask().WaitAsync(HangGuard);
-        container.Bindings.Find(after.BindingId, second.ReplicaId).Should().BeNull();
-    }
-
-    private static void Kill(PoolReplica replica)
-    {
-        using var child = Process.GetProcessById(replica.ProcessId);
-        child.Kill();
+        (await unloadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        (await unreadable.Should().ThrowAsync<PooledPluginCallException>()).Which.Code.Should().Be(PluginCallCodes.AssemblyNotLoadable);
+        container.Grants.Count.Should().Be(0, "a refused open leaves no egress grant, so no binding stays");
+        var good = await OpenAsync(withEgressGate: true);
+        container.Grants.Count.Should().Be(1);
+        await good.DisposeAsync().AsTask().WaitAsync(HangGuard);
+        container.Grants.Count.Should().Be(0);
     }
 }
 
