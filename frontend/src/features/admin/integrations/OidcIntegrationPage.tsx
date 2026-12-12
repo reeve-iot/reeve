@@ -69,7 +69,6 @@ function savedOidcSettingsOf(data: IntegrationsData | undefined): EditableOidcSe
       trustEmailForLinking: provider.trustEmailForLinking,
       skipTwoFactor: provider.skipTwoFactor,
     })),
-  
   }
 }
 

@@ -83,7 +83,7 @@ function renderVersionSummary({ version, manifest, sdkFloor, hostSdkVersion, sha
                       <Typography variant="subtitle2" color="textSecondary">Minimum Reeve SDK</Typography>
                       <Typography variant="body2" data-testid="plugin-install-sdk-floor">
                         {sdkFloor}
-                        {hostSdkVersion ? ` (this Reeve provides SDK ${hostSdkVersion})` : ''}
+                        {hostSdkVersion !== undefined ? ` (this Reeve provides SDK ${hostSdkVersion})` : ''}
                       </Typography>
                     </Box>
                   )}
@@ -386,7 +386,7 @@ export function SingleStageInstallDialog({
           {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
           {version && (
             <Stack spacing={2} sx={{ pt: 1 }}>
-              {renderVersionSummary({ version, manifest, sdkFloor, hostSdkVersion: hostStatus.data?.sdkVersion, sha256 })}
+              {renderVersionSummary({ version, manifest, sdkFloor, hostSdkVersion: manifest && sdkFloor ? hostStatus.data?.sdkVersion : undefined, sha256 })}
               {renderIdentitySection({
                 isUpdate,
                 createsFirstInstance,
