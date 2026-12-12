@@ -51,8 +51,7 @@ internal sealed class InstalledPluginTypeResolver(
         if (!await runtimeRecords.WaitForBootAsync(cancellationToken).ConfigureAwait(false))
             throw new PluginTypeNotLoadedException(pluginTypeId);
 
-        if (registry.Find(pluginTypeId) is { } loaded
-            && PluginTypeState.Offers(entry, registry.FindRegistered(pluginTypeId)))
+        if (FindOffered(pluginTypeId, entry) is { } loaded)
             return loaded;
 
         if (registry.IsLoaded(pluginTypeId.Trim())
@@ -64,6 +63,29 @@ internal sealed class InstalledPluginTypeResolver(
 
         var installation = await FindInstallationAsync(pluginTypeId, cancellationToken).ConfigureAwait(false)
             ?? throw new PluginTypeNotFoundException(pluginTypeId);
+        EnsureInstallationResolvable(pluginTypeId, entry, installation);
+
+        using var timeout = new CancellationTokenSource(options.CurrentValue.TypeCatchUpTimeout, time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var catchUp = CatchUp(installation);
+        var lastAttempt = time.GetTimestamp();
+        return await AwaitCatchUpAsync(pluginTypeId, installation, catchUp, lastAttempt, deadline.Token, cancellationToken).ConfigureAwait(false);
+    }
+
+    private IPluginFactory? FindOffered(string pluginTypeId, PluginTypeEntry? entry) =>
+        registry.Find(pluginTypeId) is { } loaded
+        && PluginTypeState.Offers(entry, registry.FindRegistered(pluginTypeId))
+            ? loaded
+            : null;
+
+    private IPluginFactory? FindRegisteredAt(string pluginTypeId, PluginInstallation installation) =>
+        registry.Find(pluginTypeId) is { } found
+        && PluginTypeState.RegisteredAt(registry.FindRegistered(pluginTypeId), installation.InstalledVersion)
+            ? found
+            : null;
+
+    private void EnsureInstallationResolvable(string pluginTypeId, PluginTypeEntry? entry, PluginInstallation installation)
+    {
         if (entry is not null && !string.Equals(installation.InstalledVersion, entry.InstalledVersion, StringComparison.Ordinal))
             throw new PluginTypeNotLoadedException(pluginTypeId);
         if (registry.IsInstanceless(pluginTypeId.Trim(), installation.InstalledVersion))
@@ -71,25 +93,27 @@ internal sealed class InstalledPluginTypeResolver(
 
         if (runtimeRecords.SafeMode != Runtime.SafeModeCause.Off)
             throw PluginTypeNotLoadedException.InSafeMode(pluginTypeId);
+    }
 
-        using var timeout = new CancellationTokenSource(options.CurrentValue.TypeCatchUpTimeout, time);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        var catchUp = CatchUp(installation);
-        var lastAttempt = time.GetTimestamp();
+    private async Task<IPluginFactory> AwaitCatchUpAsync(
+        string pluginTypeId,
+        PluginInstallation installation,
+        Task<bool> catchUp,
+        long lastAttempt,
+        CancellationToken deadlineToken,
+        CancellationToken cancellationToken)
+    {
         try
         {
             while (true)
             {
-                if (registry.Find(pluginTypeId) is { } caughtUp
-                    && PluginTypeState.RegisteredAt(registry.FindRegistered(pluginTypeId), installation.InstalledVersion))
+                if (FindRegisteredAt(pluginTypeId, installation) is { } caughtUp)
                     return caughtUp;
 
                 if (catchUp.IsCompletedSuccessfully && catchUp.Result)
                 {
-                    return registry.Find(pluginTypeId) is { } activated
-                        && PluginTypeState.RegisteredAt(registry.FindRegistered(pluginTypeId), installation.InstalledVersion)
-                        ? activated
-                        : throw (registry.IsInstanceless(pluginTypeId.Trim(), installation.InstalledVersion)
+                    return FindRegisteredAt(pluginTypeId, installation)
+                        ?? throw (registry.IsInstanceless(pluginTypeId.Trim(), installation.InstalledVersion)
                         ? new PluginTypeNotFoundException(pluginTypeId)
                         : new PluginTypeNotRunnableHereException(pluginTypeId));
                 }
@@ -100,7 +124,7 @@ internal sealed class InstalledPluginTypeResolver(
                     lastAttempt = time.GetTimestamp();
                 }
 
-                await Task.Delay(PollInterval, time, deadline.Token).ConfigureAwait(false);
+                await Task.Delay(PollInterval, time, deadlineToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

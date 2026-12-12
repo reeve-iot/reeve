@@ -107,6 +107,13 @@ internal sealed partial class NativeRegistrar(
         return await RegisterOrReplaceAsync(manifest, version, commit, cancellationToken).ConfigureAwait(false);
     }
 
+    private NativeRegisterOutcome DeclinedByRefusal(InstalledPluginManifest manifest, NativeEntryReading.Refused refused, string? version) =>
+        Declined(
+            manifest.PluginTypeId, refused.Refusal.Code,
+            refused.Refusal.Code == NativePluginRefusals.EntryDllMissing ? null : version, repeatsOnBoot: true,
+            occurrence: NativePluginRefusals.Occurrence(refused.Refusal.Code, refused.Refusal.Problem),
+            upgradeHostCures: refused.Refusal.UpgradeHostCures);
+
     internal Task<NativeRegisterOutcome> RegisterOrReplaceAsync(
         InstalledPluginManifest manifest, string? version, CancellationToken cancellationToken) =>
         RegisterOrReplaceAsync(manifest, version, RegistryCommits.Immediate, cancellationToken);
@@ -134,11 +141,7 @@ internal sealed partial class NativeRegistrar(
         var reading = catalogue.Read(manifest);
         if (reading is NativeEntryReading.Refused refused)
         {
-            return Declined(
-                manifest.PluginTypeId, refused.Refusal.Code,
-                refused.Refusal.Code == NativePluginRefusals.EntryDllMissing ? null : version, repeatsOnBoot: true,
-                occurrence: NativePluginRefusals.Occurrence(refused.Refusal.Code, refused.Refusal.Problem),
-                upgradeHostCures: refused.Refusal.UpgradeHostCures);
+            return DeclinedByRefusal(manifest, refused, version);
         }
 
         var entry = ((NativeEntryReading.Found)reading).Entry;
