@@ -1,0 +1,161 @@
+using System.Text.Json;
+using AwesomeAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Devices.ModelFindings;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Automations.Triggers;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Observability;
+using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared.Fakes;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Automations;
+
+public sealed class AutomationServiceTriggerRefusalTests : IAsyncDisposable
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.Zero);
+    private static readonly JsonSerializerOptions StateOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly ReeveDbContext db = new(
+        new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+            .Options);
+    private readonly Guid userId = Guid.NewGuid();
+    private readonly Guid automationId = Guid.NewGuid();
+
+    public ValueTask DisposeAsync() => db.DisposeAsync();
+
+    private AutomationService Service()
+    {
+        var registry = new TriggerPluginRegistry([Factory("StateChange"), Factory("Cron")], []);
+        var protector = new TriggerConfigProtector(
+            new EphemeralDataProtectionProvider(), registry, NullLogger<TriggerConfigProtector>.Instance, new KnownSecretRegistry());
+        var conditions = new TriggerStateConditionRegistry([new StateChangeStateCondition(Substitute.For<IServiceScopeFactory>())]);
+        return new AutomationService(
+            db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), registry, protector, conditions,
+            Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>());
+    }
+
+    private static ITriggerPluginFactory Factory(string triggerTypeId)
+    {
+        var factory = Substitute.For<ITriggerPluginFactory>();
+        factory.TriggerTypeId.Returns(triggerTypeId);
+        factory.ConfigurationSchema.Returns(Array.Empty<PluginConfigField>());
+        return factory;
+    }
+
+    private async Task SeedAutomationAsync()
+    {
+        db.Users.Add(new User(userId, "owner", "Owner", null, UserStatus.Active, false));
+        db.Automations.Add(new Automation(automationId, "Auto", null, Guid.NewGuid(), null, true, false, userId, Now));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<Guid> SeedDeviceAsync(string deviceType, CanonicalDevice? typedState, CapabilityAvailabilityDescriptor? descriptor = null)
+    {
+        var deviceId = Guid.NewGuid();
+        var instanceId = Guid.NewGuid();
+        var source = new DeviceSource(instanceId, $"0x{deviceId:N}", deviceType, null, Now);
+        var device = new LogicalDevice(deviceId, deviceType, "Device", null, source, Now);
+        db.LogicalDevices.Add(device);
+        db.DeviceCurrentStates.Add(new DeviceCurrentState(
+            device.ActiveSourceId!.Value, null, Now, Now,
+            typedStateJson: typedState is null ? null : JsonSerializer.SerializeToDocument(typedState, typedState.GetType(), StateOptions),
+            capabilityDescriptorJson: descriptor is null
+                ? null
+                : JsonSerializer.SerializeToDocument(descriptor, CapabilityDescriptorSerialization.Options)));
+        await db.SaveChangesAsync();
+        return deviceId;
+    }
+
+    private async Task AssertRefusedAsync(string triggerTypeId, string configurationJson)
+    {
+        await SeedAutomationAsync();
+
+        var act = () => Service().AddTriggerAsync(userId, automationId, new CreateAutomationTriggerRequest(triggerTypeId, configurationJson));
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        db.AutomationTriggers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public Task A_state_change_trigger_naming_neither_a_device_nor_a_helper_is_refused() =>
+        AssertRefusedAsync("StateChange", """{"toValue":"on"}""");
+
+    [Fact]
+    public Task A_state_change_trigger_naming_both_a_device_and_a_helper_is_refused() =>
+        AssertRefusedAsync("StateChange", $$"""{"toValue":"on","deviceId":"{{Guid.NewGuid()}}","helperId":"{{Guid.NewGuid()}}","canonicalCapabilityKey":"light.isOn"}""");
+
+    [Fact]
+    public Task A_state_change_trigger_on_a_device_without_a_capability_key_is_refused() =>
+        AssertRefusedAsync("StateChange", $$"""{"toValue":"on","deviceId":"{{Guid.NewGuid()}}"}""");
+
+    [Fact]
+    public Task A_state_change_trigger_on_a_device_that_does_not_exist_is_refused() =>
+        AssertRefusedAsync("StateChange", $$"""{"toValue":"on","deviceId":"{{Guid.NewGuid()}}","canonicalCapabilityKey":"light.isOn"}""");
+
+    [Fact]
+    public Task A_cron_trigger_with_an_unparseable_expression_is_refused() =>
+        AssertRefusedAsync("Cron", """{"cronExpression":"not a cron"}""");
+
+    [Fact]
+    public async Task A_state_change_trigger_on_a_write_only_command_is_refused()
+    {
+        var chime = new ChimeDevice(Guid.NewGuid(), "0x00124b0022aa55ee", "Chime", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, Enabled: true);
+        await SeedAutomationAsync();
+        var deviceId = await SeedDeviceAsync(DeviceTypes.Chime, chime);
+
+        var act = () => Service().AddTriggerAsync(userId, automationId, new CreateAutomationTriggerRequest(
+            "StateChange", $$"""{"toValue":"true","deviceId":"{{deviceId}}","canonicalCapabilityKey":"chime.command"}"""));
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        db.AutomationTriggers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_state_change_trigger_on_a_key_the_device_never_reports_is_refused()
+    {
+        var light = new LightDevice(Guid.NewGuid(), "0x00124b0022aa55cc", "Light", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, IsOn: false);
+        await SeedAutomationAsync();
+        var deviceId = await SeedDeviceAsync(DeviceTypes.Light, light);
+
+        var act = () => Service().AddTriggerAsync(userId, automationId, new CreateAutomationTriggerRequest(
+            "StateChange", $$"""{"toValue":"true","deviceId":"{{deviceId}}","canonicalCapabilityKey":"light.noSuchProperty"}"""));
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        db.AutomationTriggers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_state_change_trigger_on_a_channel_the_device_does_not_declare_is_refused()
+    {
+        var twoGang = new SwitchDevice(Guid.NewGuid(), "0x00124b0022aa55bb", "Switch", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch,
+            Channels: [new SwitchChannel(0, IsOn: false, Label: "Left"), new SwitchChannel(1, IsOn: false, Label: "Right")]);
+        var descriptor = new CapabilityAvailabilityDescriptor(
+            DeviceType.Switch,
+            [new CapabilityAvailability("switch.channels", CapabilityKind.Channel, Controllable: true, "Channels")
+            {
+                Channels = [new ChannelDeclaration(0, "left", "Left"), new ChannelDeclaration(1, "right", "Right")],
+            }]);
+        await SeedAutomationAsync();
+        var deviceId = await SeedDeviceAsync(DeviceTypes.Switch, twoGang, descriptor);
+
+        var act = () => Service().AddTriggerAsync(userId, automationId, new CreateAutomationTriggerRequest(
+            "StateChange", $$"""{"toValue":"true","deviceId":"{{deviceId}}","canonicalCapabilityKey":"switch.channels[9].isOn"}"""));
+
+        await act.Should().ThrowAsync<ArgumentException>();
+        db.AutomationTriggers.Should().BeEmpty();
+    }
+}
