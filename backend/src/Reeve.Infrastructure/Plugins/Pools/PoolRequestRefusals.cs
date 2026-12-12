@@ -5,7 +5,6 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 
 public static class PoolRequestRefusals
 {
-    public const string PoolsClusteredCode = "pools_clustered";
     public const string PoolIdInvalidCode = "pool_id_invalid";
     public const string PoolReservedCode = "pool_reserved";
     public const string PoolNameInvalidCode = "pool_name_invalid";
@@ -18,10 +17,6 @@ public static class PoolRequestRefusals
 
     public static readonly string PoolNameRuleText = $"A pool name is 1 to {NameMaxLength} characters, not blank, and holds no control or invisible formatting characters.";
     public const int NamedTypesMax = 10;
-
-    public const string PoolsClusteredText = "Extra pools are not available on a clustered host.";
-
-    public static PluginPoolRefusedException PoolsClustered() => new(PoolsClusteredCode, PoolsClusteredText);
 
     public static PluginPoolRefusedException PoolIdInvalid() =>
         new(PoolIdInvalidCode, PluginPool.ShapeText);

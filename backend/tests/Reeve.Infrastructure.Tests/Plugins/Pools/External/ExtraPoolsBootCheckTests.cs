@@ -46,13 +46,11 @@ public sealed class ExtraPoolsBootCheckTests
     }
 
     [Fact]
-    public async Task A_clustered_host_with_extra_pools_fails_with_the_text_that_names_their_ids_in_order()
+    public async Task A_clustered_host_with_extra_pools_passes()
     {
         var act = () => EnforceAsync(clustered: true, "zeta", "alpha");
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be(
-            "This host is clustered and has extra plugin pools (alpha, zeta). A clustered host runs the default pool only: "
-            + "delete the pools on a host that is not clustered, or unset Coordination:Clustered.");
+        await act.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -79,7 +77,7 @@ public sealed class ExtraPoolsBootCheckTests
         var act = () => EnforceAsync(clustered: true, section);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message
-            .Should().Contain("Plugins:Pools:EgressProxy").And.Contain("clustered host runs no pools that connect from outside");
+            .Should().Contain("Plugins:Pools:EgressProxy").And.Contain("does not offer the egress proxy to the pools that connect from outside");
     }
 
     [Fact]
@@ -106,13 +104,20 @@ public sealed class ExtraPoolsBootCheckTests
         new() { Default = { Launch = DefaultPoolLaunch.None, Token = token ?? TokenOf('d') } };
 
     [Fact]
-    public async Task A_clustered_host_that_launches_no_default_pool_is_refused_at_boot()
+    public async Task A_clustered_host_that_launches_no_default_pool_passes()
     {
         var act = () => EnforceAsync(clustered: true, NoLaunch());
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Be(
-            "This host is clustered and Plugins:Pools:Default:Launch is None. A clustered host launches its own default pool on every replica: "
-            + "set Plugins:Pools:Default:Launch to Child, or unset Coordination:Clustered.");
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task A_clustered_host_refuses_a_default_token_that_is_the_token_of_a_pool_with_a_row()
+    {
+        var shared = TokenOf('s');
+        var act = () => EnforceAsync(clustered: true, NoLaunch(shared), new PluginPool("garage", "garage", PoolTokens.Hash(shared), Now));
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("'garage'").And.NotContain(shared);
     }
 
     [Fact]

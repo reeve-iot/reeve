@@ -195,7 +195,6 @@ public sealed class PluginPoolsControllerTests
         { PoolRequestRefusals.RequiredProcessesInvalidCode, 400 },
         { PoolRequestRefusals.PoolExistsCode, 409 },
         { PoolRequestRefusals.PoolHasTypesCode, 409 },
-        { PoolRequestRefusals.PoolsClusteredCode, 409 },
     };
 
     [Theory]
@@ -248,6 +247,7 @@ public sealed class PluginPoolsControllerTests
         { PoolAssignmentRefusals.TypeNotOfferedCode, 409 },
         { PoolAssignmentRefusals.TypeNotPooledCode, 409 },
         { PoolAssignmentRefusals.PoolNotConnectedCode, 409 },
+        { PoolAssignmentRefusals.NotPoolHostCode, 409 },
         { PoolAssignmentRefusals.PoolNotAnsweringCode, 409 },
         { PoolAssignmentRefusals.VerificationRefusedCode, 409 },
         { PoolAssignmentRefusals.AssignmentChangedCode, 409 },
@@ -270,21 +270,6 @@ public sealed class PluginPoolsControllerTests
         var problem = objectResult.Value.Should().BeOfType<ProblemDetails>().Subject;
         problem.Extensions["errorCode"].Should().Be(code);
         problem.Detail.Should().Be("The reason.");
-    }
-
-    [Fact]
-    public async Task Pool_refusals_of_the_assignment_request_use_the_pool_request_table()
-    {
-        var service = Substitute.For<IPluginPoolService>();
-        service.AssignAsync(default, default!, default!, default, default).ReturnsForAnyArgs(
-            Task.FromException(new PluginPoolRefusedException(PoolRequestRefusals.PoolsClusteredCode, "The reason.")));
-
-        var answer = await CreateController(service).Assign("garage", "acme.lamp", CancellationToken.None);
-
-        var objectResult = answer.Should().BeAssignableTo<ObjectResult>().Subject;
-        objectResult.StatusCode.Should().Be(409);
-        objectResult.Value.Should().BeOfType<ProblemDetails>().Subject
-            .Extensions["errorCode"].Should().Be(PoolRequestRefusals.PoolsClusteredCode);
     }
 
     [Fact]

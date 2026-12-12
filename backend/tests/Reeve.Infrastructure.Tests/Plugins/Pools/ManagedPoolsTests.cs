@@ -17,10 +17,8 @@ public sealed class ManagedPoolsTests
         string? id = "garage", string? name = "Garage", string? token = "", params string?[] types) =>
         new() { Id = id, Name = name, Token = token == "" ? TokenOf('a') : token, Types = [.. types] };
 
-    private static IReadOnlyList<string> Validate(bool clustered, params ManagedPoolOptions[] pools) =>
-        ManagedPools.Validate(new ManagedPoolsOptions { Pools = [.. pools] }, clustered);
-
-    private static IReadOnlyList<string> Validate(params ManagedPoolOptions[] pools) => Validate(false, pools);
+    private static IReadOnlyList<string> Validate(params ManagedPoolOptions[] pools) =>
+        ManagedPools.Validate(new ManagedPoolsOptions { Pools = [.. pools] });
 
     private static void AssertNoTokenIn(IEnumerable<string> texts, params string[] tokens)
     {
@@ -43,7 +41,7 @@ public sealed class ManagedPoolsTests
             ],
         };
 
-        ManagedPools.Validate(options, clustered: false).Should().BeEmpty();
+        ManagedPools.Validate(options).Should().BeEmpty();
         var config = ManagedPools.Build(options);
 
         config.Pools.Select(pool => pool.Id).Should().Equal("garage", "attic");
@@ -61,7 +59,7 @@ public sealed class ManagedPoolsTests
         quiet.RequiredProcesses = 0;
         var options = new ManagedPoolsOptions { Pools = [quiet, Pool("garage", token: TokenOf('b'))] };
 
-        ManagedPools.Validate(options, clustered: false).Should().BeEmpty();
+        ManagedPools.Validate(options).Should().BeEmpty();
         var config = ManagedPools.Build(options);
 
         config.Pools.Select(pool => pool.RequiredProcesses).Should().Equal(0, 1);
@@ -192,7 +190,7 @@ public sealed class ManagedPoolsTests
         }).Build();
 
         var options = ManagedPools.Bind(configuration.GetSection("Managed:Pools"), new ManagedSecretBindings());
-        var problems = ManagedPools.Validate(options, clustered: false);
+        var problems = ManagedPools.Validate(options);
 
         problems.Should().ContainSingle().Which.Should().Contain("more than one source");
         AssertNoTokenIn(problems, token);
@@ -209,7 +207,7 @@ public sealed class ManagedPoolsTests
 
         var options = ManagedPools.Bind(configuration.GetSection("Managed:Pools"), new ManagedSecretBindings());
 
-        ManagedPools.Validate(options, clustered: false).Should().ContainSingle().Which.Should().Contain("restart");
+        ManagedPools.Validate(options).Should().ContainSingle().Which.Should().Contain("restart");
     }
 
     [Fact]
@@ -226,7 +224,7 @@ public sealed class ManagedPoolsTests
 
         var options = ManagedPools.Bind(configuration.GetSection("Managed:Pools"), bindings);
 
-        ManagedPools.Validate(options, clustered: false).Should().BeEmpty();
+        ManagedPools.Validate(options).Should().BeEmpty();
         (ManagedPools.Build(options).Pools.Single().Token.Raw == token).Should().BeTrue();
     }
 
@@ -266,12 +264,16 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
-    public void Any_pool_on_a_clustered_host_is_refused_and_an_empty_declaration_is_not()
+    public void A_clustered_host_validates_a_declaration_and_an_empty_one()
     {
-        var problems = Validate(clustered: true, Pool());
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Coordination:Clustered"] = "true",
+        }).Build();
+        var binding = ManagedPools.CreateBinding(configuration);
 
-        problems.Should().ContainSingle().Which.Should().Contain("clustered").And.Contain("Coordination:Clustered");
-        Validate(clustered: true).Should().BeEmpty();
+        binding.Validate(new ManagedPoolsOptions { Pools = [Pool()] }).Should().BeEmpty();
+        binding.Validate(new ManagedPoolsOptions()).Should().BeEmpty();
     }
 
     [Fact]
@@ -281,7 +283,6 @@ public sealed class ManagedPoolsTests
 
         var problems = ManagedPools.Validate(
             new ManagedPoolsOptions { Pools = [Pool("alpha", token: TokenOf('a')), Pool("garage", token: shared)] },
-            clustered: false,
             defaultToken: shared);
 
         problems.Should().ContainSingle().Which.Should().Be(
@@ -292,7 +293,7 @@ public sealed class ManagedPoolsTests
     [Fact]
     public void A_pool_with_a_token_of_its_own_passes_beside_a_default_token()
     {
-        ManagedPools.Validate(new ManagedPoolsOptions { Pools = [Pool()] }, clustered: false, defaultToken: TokenOf('s')).Should().BeEmpty();
+        ManagedPools.Validate(new ManagedPoolsOptions { Pools = [Pool()] }, defaultToken: TokenOf('s')).Should().BeEmpty();
     }
 
     [Fact]
@@ -311,33 +312,9 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
-    public void The_clustered_flag_is_read_from_the_configuration_when_the_section_is_validated()
+    public void The_pools_are_read_at_start_only()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Coordination:Clustered"] = "true",
-        }).Build();
-        var binding = ManagedPools.CreateBinding(configuration);
-        var options = new ManagedPoolsOptions { Pools = [Pool()] };
-
-        binding.Validate(options).Should().ContainSingle().Which.Should().Contain("Coordination:Clustered");
-        configuration["Coordination:Clustered"] = "false";
-        binding.Validate(options).Should().BeEmpty();
-        binding.ReadAtStartOnly.Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_malformed_clustered_flag_refuses_the_validation_as_the_binding_of_the_options_does()
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Coordination:Clustered"] = "yes",
-        }).Build();
-        var binding = ManagedPools.CreateBinding(configuration);
-
-        var act = () => binding.Validate(new ManagedPoolsOptions { Pools = [Pool()] });
-
-        act.Should().Throw<InvalidOperationException>();
+        ManagedPools.CreateBinding(new ConfigurationBuilder().Build()).ReadAtStartOnly.Should().BeTrue();
     }
 
     [Fact]

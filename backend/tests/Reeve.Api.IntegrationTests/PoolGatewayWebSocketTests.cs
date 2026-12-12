@@ -152,7 +152,7 @@ public sealed class PoolGatewayWebSocketTests
         });
 
     [Fact]
-    public async Task A_clustered_host_refuses_the_dial()
+    public async Task A_clustered_host_admits_the_dial_and_publishes_the_pool()
     {
         await using var clustered = factory.WithWebHostBuilder(builder =>
         {
@@ -164,10 +164,14 @@ public sealed class PoolGatewayWebSocketTests
             builder.UseSetting("Managed:WorkloadOrchestrator:Provider", "kubernetes");
         });
         await clustered.Services.WaitUntilServingAsync();
+        var poolId = NewPoolId();
+        var token = await InsertPoolAsync(clustered, poolId);
 
-        var failure = await FailureOfAsync(clustered, NewPoolId(), PoolTokens.Generate().Raw);
+        await using var dial = await DialAsync(clustered, poolId, token);
 
-        failure.Should().Contain("409");
+        dial.Ack.Accepted.Should().BeTrue();
+        var replica = await clustered.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(poolId, CancellationToken.None).WaitAsync(HangGuard);
+        replica.PoolId.Should().Be(poolId);
     }
 
     [Fact]

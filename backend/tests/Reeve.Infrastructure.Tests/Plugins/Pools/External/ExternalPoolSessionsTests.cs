@@ -826,7 +826,7 @@ public sealed partial class ExternalPoolSessionsTests
             db, Substitute.For<IAuthorizationService>(), clock, new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             rig.Directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, rig.Directory, rig.Sessions,
             Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
-            new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>());
+            new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>());
         var stamp = rig.Sessions.CloseStamp("garage");
         var currentHash = PoolTokens.Hash(current.Raw);
         var resolvedBeforeRotation = await db.PluginPools.AsNoTracking()
@@ -868,7 +868,7 @@ public sealed partial class ExternalPoolSessionsTests
             db, Substitute.For<IAuthorizationService>(), clock, new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
             rig.Directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, rig.Directory, sessions,
             Substitute.For<IOwnershipCoordinationMode>(), Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
-            new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>());
+            new ReplicaIdentity("replica-A"), () => Substitute.For<IPoolHostTable>(), () => Substitute.For<IPoolHostRefusals>());
 
         await service.RotateTokenAsync(Guid.NewGuid(), "garage").WaitAsync(HangGuard);
 

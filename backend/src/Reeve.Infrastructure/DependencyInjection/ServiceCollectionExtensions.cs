@@ -2122,6 +2122,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements, Reeve.Infrastructure.Plugins.Pools.PoolPlacements>();
         services.AddSingleton<Func<Reeve.Application.ReplicaStatus.IPoolHostTable>>(
             sp => sp.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>);
+        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>);
         services.AddScoped<Reeve.Application.Plugins.IPluginPoolService, Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
         services.AddScoped<Reeve.Infrastructure.Plugins.Pools.ManagedPoolsApplier>();
         services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);

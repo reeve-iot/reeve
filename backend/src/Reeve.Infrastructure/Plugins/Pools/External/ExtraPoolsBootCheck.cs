@@ -12,45 +12,16 @@ public static class ExtraPoolsBootCheck
     {
         var pools = services.GetRequiredService<IOptions<PluginPoolsOptions>>().Value;
         var launches = services.GetRequiredService<PoolLaunches>();
-        if (services.GetRequiredService<IOwnershipCoordinationMode>().IsClustered)
+        if (services.GetRequiredService<IOwnershipCoordinationMode>().IsClustered && pools.EgressProxy is { IsSet: true })
         {
-            await EnforceClusteredAsync(services, pools, launches, cancellationToken);
+            throw new InvalidOperationException(
+                "This host is clustered and Plugins:Pools:EgressProxy is set. A clustered host does not offer the egress proxy to the pools that connect from outside, "
+                + "so a type that uses network egress could not run in one: remove the Plugins:Pools:EgressProxy section, or unset Coordination:Clustered.");
         }
 
         if (!launches.LaunchesDefault && pools.Default.Token is { } token)
         {
             await EnforceDefaultTokenAsync(services, token, cancellationToken);
-        }
-    }
-
-    private static async Task EnforceClusteredAsync(
-        IServiceProvider services, PluginPoolsOptions pools, PoolLaunches launches, CancellationToken cancellationToken)
-    {
-        if (!launches.LaunchesDefault)
-        {
-            throw new InvalidOperationException(
-                "This host is clustered and Plugins:Pools:Default:Launch is None. A clustered host launches its own default pool on every replica: "
-                + "set Plugins:Pools:Default:Launch to Child, or unset Coordination:Clustered.");
-        }
-
-        if (pools.EgressProxy is { IsSet: true })
-        {
-            throw new InvalidOperationException(
-                "This host is clustered and Plugins:Pools:EgressProxy is set. A clustered host runs no pools that connect from outside, "
-                + "so nothing would use the egress proxy address: remove the Plugins:Pools:EgressProxy section, or unset Coordination:Clustered.");
-        }
-
-        using var scope = services.CreateScope();
-        var ids = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools
-            .AsNoTracking()
-            .OrderBy(pool => pool.Id)
-            .Select(pool => pool.Id)
-            .ToListAsync(cancellationToken);
-        if (ids.Count > 0)
-        {
-            throw new InvalidOperationException(
-                $"This host is clustered and has extra plugin pools ({string.Join(", ", ids)}). "
-                + "A clustered host runs the default pool only: delete the pools on a host that is not clustered, or unset Coordination:Clustered.");
         }
     }
 

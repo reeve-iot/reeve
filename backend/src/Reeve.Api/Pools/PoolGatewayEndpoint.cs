@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Reeve.Api.Http;
 using Reeve.Api.Workloads;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -39,12 +38,6 @@ public static partial class PoolGatewayEndpoint
         if (!PluginPool.HasShape(poolId) || !context.RequestServices.GetRequiredService<PoolLaunches>().Connects(poolId))
         {
             await RejectAsync(context, StatusCodes.Status404NotFound, "Unknown pool.");
-            return;
-        }
-
-        if (context.RequestServices.GetRequiredService<IOwnershipCoordinationMode>().IsClustered)
-        {
-            await RejectAsync(context, StatusCodes.Status409Conflict, PoolRequestRefusals.PoolsClusteredText);
             return;
         }
 

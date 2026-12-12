@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -69,7 +68,7 @@ public static class ManagedPools
     public static ManagedFeatureBinding<ManagedPoolsOptions, PoolsConfig> CreateBinding(IConfiguration configuration) =>
         new(
             ManagedPoolsOptions.SectionName,
-            options => Validate(options, IsClustered(configuration), DefaultToken(configuration)),
+            options => Validate(options, DefaultToken(configuration)),
             Build,
             services =>
             {
@@ -85,16 +84,9 @@ public static class ManagedPools
             Bind,
             readAtStartOnly: true);
 
-    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, bool clustered, string? defaultToken = null)
+    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, string? defaultToken = null)
     {
         var problems = new List<string>();
-        if (clustered && options.Pools.Count > 0)
-        {
-            problems.Add(
-                "a clustered host runs the default pool only, so no pool can be declared; "
-                + "remove the declared pools or unset Coordination:Clustered");
-        }
-
         var ids = new Dictionary<string, int>(StringComparer.Ordinal);
         var tokens = new Dictionary<string, int>(StringComparer.Ordinal);
         var types = new Dictionary<string, (int Pool, int Type)>(StringComparer.Ordinal);
@@ -145,9 +137,6 @@ public static class ManagedPools
 
     private static string? DefaultToken(IConfiguration configuration) =>
         configuration[$"{PluginPoolsOptions.SectionName}:Default:{nameof(DefaultPoolOptions.Token)}"];
-
-    private static bool IsClustered(IConfiguration configuration) =>
-        OwnershipCoordinationMode.IsClusteredBy(configuration.GetSection(CoordinationOptions.SectionName).Get<CoordinationOptions>());
 
     private static void ValidateId(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> ids, List<string> problems)
     {

@@ -13,6 +13,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
+using Reeve.Cluster;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
@@ -66,6 +67,8 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly FakePlacements placements = new();
     private readonly IFeatureConfig<PoolsConfig> poolsConfig = Substitute.For<IFeatureConfig<PoolsConfig>>();
     private readonly IPoolHostTable hostTable = Substitute.For<IPoolHostTable>();
+    private readonly FixedPoolHostRule hostRule = FixedPoolHostRule.Never();
+    private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
     private readonly IReplicaIdentity identity = new ReplicaIdentity("reeve-0");
 
     public PluginPoolServiceTests()
@@ -540,7 +543,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations));
 
         var act = () => AssignAsync(poolId, service);
 
@@ -722,48 +725,85 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Creating_a_pool_on_a_clustered_host_is_refused_with_its_code_and_text()
+    public async Task A_pool_is_created_on_a_clustered_host()
     {
         coordination.IsClustered.Returns(true);
 
-        var refused = await RefusedAsync(() => Sut().CreateAsync(actor, "garage", "Garage"));
+        var created = await Sut().CreateAsync(actor, "garage", "Garage").WaitAsync(HangGuard);
 
-        refused.Code.Should().Be(PoolRequestRefusals.PoolsClusteredCode);
-        refused.Message.Should().Be("Extra pools are not available on a clustered host.");
-        await AssertNoPoolRowAsync("garage");
-    }
-
-    [Theory]
-    [InlineData("edge")]
-    [InlineData(PoolIds.Default)]
-    public async Task An_assignment_on_a_clustered_host_is_refused_before_anything_is_read(string poolId)
-    {
-        PublishPool("edge");
-        coordination.IsClustered.Returns(true);
-        var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
-        await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable);
-
-        var act = () => AssignAsync(poolId, service);
-
-        var refused = (await act.Should().ThrowAsync<PluginPoolRefusedException>()).Which;
-        refused.Code.Should().Be(PoolRequestRefusals.PoolsClusteredCode);
-        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        created.Pool.Id.Should().Be("garage");
+        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "garage")).Name.Should().Be("Garage");
     }
 
     [Fact]
-    public async Task A_clustered_host_answers_pools_clustered_before_it_checks_the_shape_the_name_or_the_existence()
+    public async Task A_replica_that_does_not_host_a_pool_that_connects_refuses_an_assignment_naming_the_host()
     {
         coordination.IsClustered.Returns(true);
+        hostRule.HostedElsewhere("edge");
+        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of(
+            [new PoolHost("edge", "reeve-1", Guid.NewGuid(), Guid.NewGuid(), Now, "9.9.9", [])]));
 
-        var badId = await RefusedAsync(() => Sut().CreateAsync(actor, "Not Valid", "Garage"));
-        var reserved = await RefusedAsync(() => Sut().CreateAsync(actor, PoolIds.Default, "Garage"));
-        var badName = await RefusedAsync(() => Sut().CreateAsync(actor, "garage", "  "));
-        var existing = await RefusedAsync(() => Sut().CreateAsync(actor, "edge", "Again"));
+        var refused = (await ((Func<Task>)(() => AssignAsync("edge"))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
 
-        new[] { badId.Code, reserved.Code, badName.Code, existing.Code }
-            .Should().OnlyContain(code => code == PoolRequestRefusals.PoolsClusteredCode);
+        refused.Code.Should().Be(PoolAssignmentRefusals.NotPoolHostCode);
+        refused.Message.Should().Be(
+            $"The plugin type '{TypeId}' cannot be assigned to the pool 'edge' by this replica: the pool is hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).");
+        await verification.DidNotReceiveWithAnyArgs().EnsureAsync(default!, default!, default);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Theory]
+    [InlineData(false, "no replica hosts the pool now")]
+    [InlineData(true, "the host of the pool is not known now")]
+    public async Task A_pool_with_no_known_host_is_refused_with_the_text_that_says_so(bool notKnown, string where)
+    {
+        coordination.IsClustered.Returns(true);
+        hostRule.HostedElsewhere("edge");
+        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(notKnown ? PoolHosts.NotKnown : PoolHosts.Of([]));
+
+        var refused = (await ((Func<Task>)(() => AssignAsync("edge"))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+
+        refused.Code.Should().Be(PoolAssignmentRefusals.NotPoolHostCode);
+        refused.Message.Should().Be(
+            $"The plugin type '{TypeId}' cannot be assigned to the pool 'edge' by this replica: {where}. This replica cannot reach it (not_pool_host).");
+    }
+
+    [Fact]
+    public async Task The_replica_that_hosts_the_pool_assigns_the_type_as_a_host_that_is_not_clustered_does()
+    {
+        coordination.IsClustered.Returns(true);
+        var edge = PublishPool("edge");
+
+        await AssignAsync("edge");
+
+        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
+    public async Task A_move_to_the_pool_the_backend_launches_is_made_by_any_replica_of_a_clustered_host()
+    {
+        coordination.IsClustered.Returns(true);
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now.AddDays(-1)));
+        await db.SaveChangesAsync();
+        PublishPool(PoolIds.Default);
+        hostRule.HostedElsewhere("edge");
+
+        await AssignAsync(PoolIds.Default);
+
+        (await db.PluginPoolAssignments.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_pool_the_backend_launches_that_has_no_session_here_stays_not_connected_on_a_clustered_host()
+    {
+        coordination.IsClustered.Returns(true);
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
+        await db.SaveChangesAsync();
+
+        var refused = (await ((Func<Task>)(() => AssignAsync(PoolIds.Default))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
+
+        refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotConnectedCode);
     }
 
     [Theory]
@@ -1333,7 +1373,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable);
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations));
 
         await ((Func<Task>)(() => service.CreateAsync(actor, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -1524,7 +1564,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         }.ToFrozenDictionary()));
 
     private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, PoolLaunches? launches = null) =>
-        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, launches ?? TestPoolLaunches.Child(), new PoolFailures(launches ?? TestPoolLaunches.Child()), identity, () => hostTable);
+        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, launches ?? TestPoolLaunches.Child(), new PoolFailures(launches ?? TestPoolLaunches.Child()), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations));
 
     private (PluginPoolService Service, IPoolCaller Caller) ServiceOverARefusingEdgePool()
     {

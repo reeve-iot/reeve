@@ -44,4 +44,7 @@ internal sealed class FixedPoolHostRefusals : IPoolHostRefusals
 
     public Task<PoolHostRefusal?> ForPooledTypeAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>
         Task.FromResult(pools.GetValueOrDefault(poolId));
+
+    public Task<PoolHostRefusal?> ForAssignmentAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>
+        Task.FromResult(pools.GetValueOrDefault(poolId));
 }

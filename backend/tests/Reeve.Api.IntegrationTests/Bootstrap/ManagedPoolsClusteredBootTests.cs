@@ -14,7 +14,7 @@ using Xunit;
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
 [Collection("IntegrationTests")]
-public sealed class ManagedPoolsClusteredBootRefusalTests(ReeveApiFactory factory) : IAsyncLifetime
+public sealed class ManagedPoolsClusteredBootTests(ReeveApiFactory factory) : IAsyncLifetime
 {
     private const string PoolId = "managed-clustered-pool";
 
@@ -23,7 +23,7 @@ public sealed class ManagedPoolsClusteredBootRefusalTests(ReeveApiFactory factor
     public async ValueTask DisposeAsync() => await factory.ResetDatabaseAsync();
 
     [Fact]
-    public async Task A_clustered_host_with_one_declared_pool_does_not_start_and_writes_no_pool_row()
+    public async Task A_clustered_host_with_one_declared_pool_boots_and_writes_its_row()
     {
         var token = PoolTokens.Generate().Raw;
         var settings = Substitute.For<IWorkloadOrchestratorSettingsService>();
@@ -48,13 +48,11 @@ public sealed class ManagedPoolsClusteredBootRefusalTests(ReeveApiFactory factor
             });
         });
 
-        var start = () => clustered.CreateClient();
+        using var client = clustered.CreateClient();
+        await clustered.Services.WaitUntilServingAsync();
 
-        var refusal = start.Should().Throw<Exception>().Which.ToString();
-        refusal.Contains(token, StringComparison.Ordinal).Should().BeFalse("a refusal never carries a token");
-        refusal.Should().Contain("Managed:Pools is invalid").And.Contain("Coordination:Clustered");
         using var scope = factory.Services.CreateScope();
         (await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().PluginPools.AsNoTracking().CountAsync(pool => pool.Id == PoolId))
-            .Should().Be(0, "no pool row is written");
+            .Should().Be(1, "the declared pool's row is written");
     }
 }

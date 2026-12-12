@@ -37,7 +37,8 @@ public sealed class PluginPoolService(
     PoolLaunches launches,
     PoolFailures failures,
     IReplicaIdentity replicaIdentity,
-    Func<IPoolHostTable> hostTable) : IPluginPoolService
+    Func<IPoolHostTable> hostTable,
+    Func<IPoolHostRefusals> hostRefusals) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -52,11 +53,6 @@ public sealed class PluginPoolService(
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         await EnsureMayChangeAsync(actorUserId, caller, "Creating a pool is refused.", cancellationToken);
-        if (coordinationMode.IsClustered)
-        {
-            throw PoolRequestRefusals.PoolsClustered();
-        }
-
         if (!PluginPool.HasShape(poolId))
         {
             throw PoolRequestRefusals.PoolIdInvalid();
@@ -325,11 +321,6 @@ public sealed class PluginPoolService(
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
     {
         await EnsureMayChangeAsync(actorUserId, caller, "Assigning a plugin type to a pool is refused.", cancellationToken);
-        if (coordinationMode.IsClustered)
-        {
-            throw PoolRequestRefusals.PoolsClustered();
-        }
-
         ArgumentNullException.ThrowIfNull(poolId);
 
         PooledPluginFactory factory;
@@ -378,6 +369,11 @@ public sealed class PluginPoolService(
 
         if (replicas.TryGetLocal(poolId) is not { } replica)
         {
+            if (await hostRefusals().ForAssignmentAsync(typeId, poolId, cancellationToken) is { } notHost)
+            {
+                throw PoolAssignmentRefusals.NotPoolHost(notHost);
+            }
+
             throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId, failures.Absent(poolId), launches.Connects(poolId));
         }
 

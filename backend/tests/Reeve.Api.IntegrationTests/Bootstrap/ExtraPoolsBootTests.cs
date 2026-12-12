@@ -15,7 +15,7 @@ using Xunit;
 namespace Reeve.Api.IntegrationTests.Bootstrap;
 
 [Collection("IntegrationTests")]
-public sealed class ExtraPoolsBootRefusalTests(ReeveApiFactory factory) : IAsyncLifetime
+public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetime
 {
     private const string PoolId = "boot-refusal-pool";
 
@@ -30,7 +30,7 @@ public sealed class ExtraPoolsBootRefusalTests(ReeveApiFactory factory) : IAsync
     }
 
     [Fact]
-    public async Task A_clustered_host_whose_database_holds_a_pool_fails_its_boot_and_says_why()
+    public async Task A_clustered_host_whose_database_holds_a_pool_boots_and_serves()
     {
         using (var scope = factory.Services.CreateScope())
         {
@@ -58,9 +58,10 @@ public sealed class ExtraPoolsBootRefusalTests(ReeveApiFactory factory) : IAsync
             });
         });
 
-        var start = () => clustered.CreateClient();
+        using var client = clustered.CreateClient();
+        await clustered.Services.WaitUntilServingAsync();
 
-        start.Should().Throw<Exception>().Where(e => e.ToString().Contains($"has extra plugin pools ({PoolId})"));
+        (await client.GetAsync("/health/ready")).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
     }
 
     [Fact]
