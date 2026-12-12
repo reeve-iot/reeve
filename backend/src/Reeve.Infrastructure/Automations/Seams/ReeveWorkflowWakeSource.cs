@@ -57,10 +57,7 @@ public sealed partial class ReeveWorkflowWakeSource(
 
         var published = new List<Guid>();
         var cursor = WorkflowSuspensionScanCursor.Start;
-        IReadOnlyDictionary<string, object?>? payload = null;
-        var payloadBuilt = false;
-        var wakeAllowed = false;
-        var wakeChecked = false;
+        var gate = new LazyWakeGate(shouldWake, payloadFactory);
 
         do
         {
@@ -75,26 +72,15 @@ public sealed partial class ReeveWorkflowWakeSource(
                 if (wait.Kind != WorkflowSuspensionKind.WaitForTrigger || !wait.DependencyKeys.Contains(key))
                     continue;
 
-                if (!wakeChecked)
-                {
-                    wakeAllowed = await shouldWake(cancellationToken).ConfigureAwait(false);
-                    wakeChecked = true;
-                }
-                if (!wakeAllowed)
+                if (!await gate.AllowsWakeAsync(cancellationToken).ConfigureAwait(false))
                     return published;
-
-                if (!payloadBuilt)
-                {
-                    payload = payloadFactory();
-                    payloadBuilt = true;
-                }
 
                 Publish(new WorkflowSuspensionWake
                 {
                     SuspensionId = wait.SuspensionId,
                     ExecutionLogId = wait.ExecutionLogId,
                     Reason = WorkflowSuspensionWakeReasons.Trigger,
-                    Data = payload
+                    Data = gate.Payload()
                 }, cancellationToken);
                 published.Add(wait.ExecutionLogId);
             }
@@ -233,6 +219,37 @@ public sealed partial class ReeveWorkflowWakeSource(
 
     private void Failed(Exception ex, Guid suspensionId) =>
         logger.LogWarning(ex, "A wake for suspension {SuspensionId} was not delivered.", suspensionId);
+
+    private sealed class LazyWakeGate(
+        Func<CancellationToken, Task<bool>> shouldWake,
+        Func<IReadOnlyDictionary<string, object?>?> payloadFactory)
+    {
+        private IReadOnlyDictionary<string, object?>? payload;
+        private bool payloadBuilt;
+        private bool wakeAllowed;
+        private bool wakeChecked;
+
+        public ValueTask<bool> AllowsWakeAsync(CancellationToken cancellationToken) =>
+            wakeChecked ? new ValueTask<bool>(wakeAllowed) : CheckAsync(cancellationToken);
+
+        public IReadOnlyDictionary<string, object?>? Payload()
+        {
+            if (!payloadBuilt)
+            {
+                payload = payloadFactory();
+                payloadBuilt = true;
+            }
+
+            return payload;
+        }
+
+        private async ValueTask<bool> CheckAsync(CancellationToken cancellationToken)
+        {
+            wakeAllowed = await shouldWake(cancellationToken).ConfigureAwait(false);
+            wakeChecked = true;
+            return wakeAllowed;
+        }
+    }
 
     private sealed class Subscription(ReeveWorkflowWakeSource source, Guid id) : IDisposable
     {

@@ -74,18 +74,23 @@ public sealed class CronTriggerPlugin(
 
             if (!cancellationToken.IsCancellationRequested && _context != null)
             {
-                try
-                {
-                    await _context.FireAsync(null, null, cancellationToken);
-                }
-                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-                {
-                    logger.LogError(ex, "Cron trigger fire failed; the schedule carries on to its next occurrence.");
-                }
-
-                await Task.Delay(TimeSpan.FromSeconds(1.1), _time, cancellationToken);
+                await FireAndPauseAsync(_context, cancellationToken);
             }
         }
+    }
+
+    private async Task FireAndPauseAsync(TriggerContext context, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await context.FireAsync(null, null, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Cron trigger fire failed; the schedule carries on to its next occurrence.");
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(1.1), _time, cancellationToken);
     }
 
     internal TimeZoneInfo ResolveTimeZone()

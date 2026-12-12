@@ -119,38 +119,9 @@ public sealed class WorkflowSuspensionService : IWorkflowSuspensionService
             if (StateRowOf(row.StatePayloadJson) != executionStateId)
                 continue;
 
-            var journal = await db.WorkflowExecutionLogs
-                .FirstOrDefaultAsync(log => log.Id == row.ExecutionLogId, cancellationToken)
-                .ConfigureAwait(false);
-            if (journal is { Status: WorkflowExecutionStatus.Running })
-            {
-                journal.Complete(journalEnding.Status, now, journalEnding.Reason);
-                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
+            await CompleteRunningJournalAsync(db, row, journalEnding, now, cancellationToken).ConfigureAwait(false);
 
-            var takenAs = row.Status;
-            var affected = 0;
-            for (var attempt = 0; attempt < 3 && affected == 0; attempt++)
-            {
-                if (attempt > 0)
-                {
-                    var current = await db.WorkflowSuspensions.AsNoTracking()
-                        .Where(s => s.Id == row.Id).Select(s => (WorkflowSuspensionStatus?)s.Status)
-                        .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-                    if (current is not (WorkflowSuspensionStatus.Suspended or WorkflowSuspensionStatus.Resumed
-                        or WorkflowSuspensionStatus.TimedOut))
-                        break;
-                    takenAs = current.Value;
-                }
-
-                var expected = takenAs;
-                affected = await db.WorkflowSuspensions
-                    .Where(s => s.Id == row.Id && s.Status == expected)
-                    .ExecuteUpdateAsync(set => set
-                        .SetProperty(s => s.Status, WorkflowSuspensionStatus.Cancelled)
-                        .SetProperty(s => s.ResolvedAtUtc, (DateTimeOffset?)now)
-                        .SetProperty(s => s.OutcomeJson, cancelledOutcome), cancellationToken).ConfigureAwait(false);
-            }
+            var affected = await CancelRowAsync(db, row, now, cancelledOutcome, cancellationToken).ConfigureAwait(false);
 
             if (affected == 0)
                 continue;
@@ -168,6 +139,57 @@ public sealed class WorkflowSuspensionService : IWorkflowSuspensionService
         return cancelled;
     }
 
+
+    private static async Task CompleteRunningJournalAsync(
+        WorkflowDbContext db,
+        WorkflowSuspension row,
+        ParkedRunJournalEnding journalEnding,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var journal = await db.WorkflowExecutionLogs
+            .FirstOrDefaultAsync(log => log.Id == row.ExecutionLogId, cancellationToken)
+            .ConfigureAwait(false);
+        if (journal is { Status: WorkflowExecutionStatus.Running })
+        {
+            journal.Complete(journalEnding.Status, now, journalEnding.Reason);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<int> CancelRowAsync(
+        WorkflowDbContext db,
+        WorkflowSuspension row,
+        DateTimeOffset now,
+        string cancelledOutcome,
+        CancellationToken cancellationToken)
+    {
+        var takenAs = row.Status;
+        var affected = 0;
+        for (var attempt = 0; attempt < 3 && affected == 0; attempt++)
+        {
+            if (attempt > 0)
+            {
+                var current = await db.WorkflowSuspensions.AsNoTracking()
+                    .Where(s => s.Id == row.Id).Select(s => (WorkflowSuspensionStatus?)s.Status)
+                    .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                if (current is not (WorkflowSuspensionStatus.Suspended or WorkflowSuspensionStatus.Resumed
+                    or WorkflowSuspensionStatus.TimedOut))
+                    break;
+                takenAs = current.Value;
+            }
+
+            var expected = takenAs;
+            affected = await db.WorkflowSuspensions
+                .Where(s => s.Id == row.Id && s.Status == expected)
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(s => s.Status, WorkflowSuspensionStatus.Cancelled)
+                    .SetProperty(s => s.ResolvedAtUtc, (DateTimeOffset?)now)
+                    .SetProperty(s => s.OutcomeJson, cancelledOutcome), cancellationToken).ConfigureAwait(false);
+        }
+
+        return affected;
+    }
 
     public async Task<WorkflowSuspension?> GetByIdAsync(Guid suspensionId, CancellationToken cancellationToken = default)
     {
