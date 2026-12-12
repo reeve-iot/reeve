@@ -46,6 +46,14 @@ public sealed class StoredSecretsController(
         if (!await IsAllowedAsync(userId, ct)) return Forbid();
         var items = new List<StoredSecretInventoryItemDto>();
         var instances = await db.PluginInstances.AsNoTracking().OrderBy(row => row.DisplayName).ToListAsync(ct);
+        await AddPluginItemsAsync(items, instances, ct);
+        var pluginNames = instances.ToDictionary(row => row.Id, row => row.DisplayName);
+        await AddWorkloadItemsAsync(items, pluginNames, ct);
+        return Ok(items);
+    }
+
+    private async Task AddPluginItemsAsync(List<StoredSecretInventoryItemDto> items, List<Reeve.Domain.Entities.PluginInstance> instances, CancellationToken ct)
+    {
         foreach (var instance in instances)
         {
             var raw = new Dictionary<string, string>(await settings.GetRawInstanceConfigAsync(instance.Id, ct), StringComparer.OrdinalIgnoreCase);
@@ -54,17 +62,26 @@ public sealed class StoredSecretsController(
             if (fields.Length == 0) continue;
             foreach (var field in fields)
             {
-                if (!raw.TryGetValue(field, out var value) || string.IsNullOrWhiteSpace(value)) continue;
-                if (readable.Config.TryGetValue(field, out var plainValue) && SecretReferenceParser.IsReference(plainValue)) continue;
-                if (SecretReferenceParser.IsReference(value)) continue;
-                var hasReadableValue = readable.Config.TryGetValue(field, out plainValue);
-                items.Add(new StoredSecretInventoryItemDto(
-                    new StoredSecretLocationDto(StoredSecretLocationKinds.Plugin, instance.Id, field), instance.DisplayName,
-                    instance.PluginTypeId, instance.PluginTypeId, null,
-                    hasReadableValue && !string.IsNullOrEmpty(plainValue) ? StoredSecretStatuses.StoredValue : StoredSecretStatuses.Unreadable));
+                if (PluginSecretItem(instance, field, raw, readable) is { } item) items.Add(item);
             }
         }
-        var pluginNames = instances.ToDictionary(row => row.Id, row => row.DisplayName);
+    }
+
+    private static StoredSecretInventoryItemDto? PluginSecretItem(Reeve.Domain.Entities.PluginInstance instance, string field,
+        Dictionary<string, string> raw, InstanceConfigReadResult readable)
+    {
+        if (!raw.TryGetValue(field, out var value) || string.IsNullOrWhiteSpace(value)) return null;
+        if (readable.Config.TryGetValue(field, out var plainValue) && SecretReferenceParser.IsReference(plainValue)) return null;
+        if (SecretReferenceParser.IsReference(value)) return null;
+        var hasReadableValue = readable.Config.TryGetValue(field, out plainValue);
+        return new StoredSecretInventoryItemDto(
+            new StoredSecretLocationDto(StoredSecretLocationKinds.Plugin, instance.Id, field), instance.DisplayName,
+            instance.PluginTypeId, instance.PluginTypeId, null,
+            hasReadableValue && !string.IsNullOrEmpty(plainValue) ? StoredSecretStatuses.StoredValue : StoredSecretStatuses.Unreadable);
+    }
+
+    private async Task AddWorkloadItemsAsync(List<StoredSecretInventoryItemDto> items, Dictionary<Guid, string> pluginNames, CancellationToken ct)
+    {
         foreach (var workload in await workloadInstances.ListAllAsync(ct))
         {
             if (!pluginNames.TryGetValue(workload.GroupInstanceId, out var groupName)) continue;
@@ -77,37 +94,37 @@ public sealed class StoredSecretsController(
             foreach (var parameterName in passwordNames)
             {
                 if (!rawParameters.TryGetValue(parameterName, out var rawValue) || rawValue is null) continue;
-                IReadOnlyDictionary<string, string?> parameters;
-                try
-                {
-                    parameters = workloadSecretCodec.Unprotect(inputs.WorkloadManifest,
-                        new Dictionary<string, string?> { [parameterName] = rawValue });
-                }
-                catch (Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolutionException)
-                {
-                    items.Add(new StoredSecretInventoryItemDto(
-                        new StoredSecretLocationDto(StoredSecretLocationKinds.Workload, workload.Id, parameterName)
-                        {
-                            WorkloadId = workload.Id,
-                            GroupName = groupName,
-                            ParameterName = parameterName,
-                        },
-                        groupName, groupName, null, workload.WorkloadId, StoredSecretStatuses.Unreadable));
-                    continue;
-                }
-                if (!parameters.TryGetValue(parameterName, out var value) || string.IsNullOrEmpty(value) || SecretReferenceParser.IsReference(value)) continue;
-                items.Add(new StoredSecretInventoryItemDto(
-                    new StoredSecretLocationDto(StoredSecretLocationKinds.Workload, workload.Id, parameterName)
-                    {
-                        WorkloadId = workload.Id,
-                        GroupName = groupName,
-                        ParameterName = parameterName,
-                    },
-                    groupName, groupName, null, workload.WorkloadId, StoredSecretStatuses.StoredValue));
+                if (WorkloadSecretItem(workload, inputs.WorkloadManifest, groupName, parameterName, rawValue) is { } item) items.Add(item);
             }
         }
-        return Ok(items);
     }
+
+    private StoredSecretInventoryItemDto? WorkloadSecretItem(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance workload,
+        Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest manifest, string groupName, string parameterName, string rawValue)
+    {
+        IReadOnlyDictionary<string, string?> parameters;
+        try
+        {
+            parameters = workloadSecretCodec.Unprotect(manifest,
+                new Dictionary<string, string?> { [parameterName] = rawValue });
+        }
+        catch (Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolutionException)
+        {
+            return WorkloadItem(workload, groupName, parameterName, StoredSecretStatuses.Unreadable);
+        }
+        if (!parameters.TryGetValue(parameterName, out var value) || string.IsNullOrEmpty(value) || SecretReferenceParser.IsReference(value)) return null;
+        return WorkloadItem(workload, groupName, parameterName, StoredSecretStatuses.StoredValue);
+    }
+
+    private static StoredSecretInventoryItemDto WorkloadItem(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance workload,
+        string groupName, string parameterName, string status) =>
+        new(new StoredSecretLocationDto(StoredSecretLocationKinds.Workload, workload.Id, parameterName)
+            {
+                WorkloadId = workload.Id,
+                GroupName = groupName,
+                ParameterName = parameterName,
+            },
+            groupName, groupName, null, workload.WorkloadId, status);
 
     [HttpPost("reveal")]
     [EnableRateLimiting("2fa-step-up")]
@@ -120,35 +137,7 @@ public sealed class StoredSecretsController(
         if (!stepUp.TryRedeem(request.StepUpToken, userId, StepUpPurpose.RevealSecret))
             return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, "step_up_required"));
         if (request.Location.Kind == StoredSecretLocationKinds.Workload)
-        {
-            var workloadId = request.Location.WorkloadId ?? request.Location.InstanceId ?? Guid.Empty;
-            var workload = await workloadInstances.GetByIdAsync(workloadId, ct);
-            if (workload is null) return NotFound();
-            var inputs = await workloadInputs.GetInputsAsync(workload, ct);
-            var isPassword = inputs.Inputs?.WorkloadManifest.Parameters.Any(parameter =>
-                parameter.Name == (request.Location.ParameterName ?? request.Location.FieldName)
-                && parameter.Type == Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadParameterType.Password) == true;
-            if (!isPassword) return NotFound();
-            var parameterName = request.Location.ParameterName ?? request.Location.FieldName ?? string.Empty;
-            var rawParameters = workload.GetResolvedParameters();
-            if (!rawParameters.TryGetValue(parameterName, out var rawValue) || rawValue is null)
-                return Conflict(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.NotStoredValue));
-            IReadOnlyDictionary<string, string?> parameters;
-            try
-            {
-                parameters = workloadSecretCodec.Unprotect(inputs.Inputs!.WorkloadManifest,
-                    new Dictionary<string, string?> { [parameterName] = rawValue });
-            }
-            catch (Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolutionException)
-            {
-                return Conflict(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.Unreadable));
-            }
-            if (!parameters.TryGetValue(parameterName, out var workloadValue) || workloadValue is null || SecretReferenceParser.IsReference(workloadValue))
-                return Conflict(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.NotStoredValue));
-            knownSecrets.Register($"workload:{workload.Id:D}:{parameterName}", workloadValue);
-            await WriteRevealAuditAsync(userId, "WorkloadInstance", workload.Id, new { parameter = parameterName }, ct);
-            return Ok(new StoredSecretRevealResponseDto(workloadValue));
-        }
+            return await RevealWorkloadAsync(request, userId, ct);
         if (request.Location.Kind != StoredSecretLocationKinds.Plugin) return NotFound();
         var instance = request.Location.InstanceId is { } instanceId
             ? await db.PluginInstances.AsNoTracking().SingleOrDefaultAsync(row => row.Id == instanceId, ct)
@@ -164,6 +153,37 @@ public sealed class StoredSecretsController(
         return Ok(new StoredSecretRevealResponseDto(value));
     }
 
+    private async Task<IActionResult> RevealWorkloadAsync(StoredSecretRevealRequestDto request, Guid userId, CancellationToken ct)
+    {
+        var workloadId = request.Location.WorkloadId ?? request.Location.InstanceId ?? Guid.Empty;
+        var workload = await workloadInstances.GetByIdAsync(workloadId, ct);
+        if (workload is null) return NotFound();
+        var inputs = await workloadInputs.GetInputsAsync(workload, ct);
+        var isPassword = inputs.Inputs?.WorkloadManifest.Parameters.Any(parameter =>
+            parameter.Name == (request.Location.ParameterName ?? request.Location.FieldName)
+            && parameter.Type == Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadParameterType.Password) == true;
+        if (!isPassword) return NotFound();
+        var parameterName = request.Location.ParameterName ?? request.Location.FieldName ?? string.Empty;
+        var rawParameters = workload.GetResolvedParameters();
+        if (!rawParameters.TryGetValue(parameterName, out var rawValue) || rawValue is null)
+            return Conflict(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.NotStoredValue));
+        IReadOnlyDictionary<string, string?> parameters;
+        try
+        {
+            parameters = workloadSecretCodec.Unprotect(inputs.Inputs!.WorkloadManifest,
+                new Dictionary<string, string?> { [parameterName] = rawValue });
+        }
+        catch (Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolutionException)
+        {
+            return Conflict(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.Unreadable));
+        }
+        if (!parameters.TryGetValue(parameterName, out var workloadValue) || workloadValue is null || SecretReferenceParser.IsReference(workloadValue))
+            return Conflict(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.NotStoredValue));
+        knownSecrets.Register($"workload:{workload.Id:D}:{parameterName}", workloadValue);
+        await WriteRevealAuditAsync(userId, "WorkloadInstance", workload.Id, new { parameter = parameterName }, ct);
+        return Ok(new StoredSecretRevealResponseDto(workloadValue));
+    }
+
     [HttpPost("bind")]
     [EnableRateLimiting("secrets-bind")]
     public async Task<IActionResult> Bind([FromBody] StoredSecretBindRequestDto request, CancellationToken ct)
@@ -171,53 +191,7 @@ public sealed class StoredSecretsController(
         if (!TryGetCurrentUserId(out var userId)) return Unauthorized();
         if (!await IsAllowedAsync(userId, ct)) return Forbid();
         if (request.Location.Kind == StoredSecretLocationKinds.Workload)
-        {
-            var outcome = await workloadSecretBinder.BindAsync(
-                request.Location.WorkloadId ?? request.Location.InstanceId ?? Guid.Empty,
-                request.Location.ParameterName ?? request.Location.FieldName ?? string.Empty,
-                request.Reference,
-                userId,
-                ct);
-            if (outcome == WorkloadStoredSecretBindOutcome.Unreadable)
-            {
-                await audit.WriteAsync(new AuditEntry(userId, "secrets.resolve_failed", "WorkloadInstance",
-                    request.Location.WorkloadId ?? request.Location.InstanceId,
-                    new
-                    {
-                        parameter = request.Location.ParameterName ?? request.Location.FieldName,
-                        failureKind = "unreadable",
-                    }), ct);
-                return Conflict(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.Unreadable));
-            }
-            if (outcome == WorkloadStoredSecretBindOutcome.Unresolved)
-            {
-                var parsedReference = SecretReferenceParser.ParseReference(request.Reference);
-                await audit.WriteAsync(new AuditEntry(userId, "secrets.resolve_failed", "WorkloadInstance",
-                    request.Location.WorkloadId ?? request.Location.InstanceId,
-                    new
-                    {
-                        parameter = request.Location.ParameterName ?? request.Location.FieldName,
-                        failureKind = "unresolved",
-                        providerId = parsedReference.ProviderId,
-                        path = parsedReference.Path,
-                    }), ct);
-            }
-            return Ok(new StoredSecretBindResponseDto(outcome switch
-            {
-                WorkloadStoredSecretBindOutcome.Mismatch => StoredSecretBindOutcomes.Mismatch,
-                WorkloadStoredSecretBindOutcome.Match => StoredSecretBindOutcomes.Match,
-                WorkloadStoredSecretBindOutcome.ConcurrentChange => StoredSecretBindOutcomes.ConcurrentChange,
-                WorkloadStoredSecretBindOutcome.AlreadyReference => StoredSecretBindOutcomes.AlreadyReference,
-                WorkloadStoredSecretBindOutcome.ActiveUpdate => StoredSecretBindOutcomes.ActiveUpdate,
-                WorkloadStoredSecretBindOutcome.ValidationRefused => StoredSecretBindOutcomes.ValidationRefused,
-                WorkloadStoredSecretBindOutcome.HostRefused => StoredSecretBindOutcomes.HostRefused,
-                WorkloadStoredSecretBindOutcome.Unresolved => StoredSecretBindOutcomes.Unresolved,
-                WorkloadStoredSecretBindOutcome.PolicyRefused => StoredSecretBindOutcomes.PolicyRefused,
-                WorkloadStoredSecretBindOutcome.Unreadable => StoredSecretBindOutcomes.Unreadable,
-                WorkloadStoredSecretBindOutcome.NotStoredValue => StoredSecretBindOutcomes.NotStoredValue,
-                _ => throw new InvalidOperationException($"Unknown workload secret bind outcome: {outcome}."),
-            }));
-        }
+            return await BindWorkloadAsync(request, userId, ct);
         if (request.Location.Kind != StoredSecretLocationKinds.Plugin) return Ok(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.Unsupported));
         var instance = request.Location.InstanceId is { } instanceId
             ? await db.PluginInstances.SingleOrDefaultAsync(row => row.Id == instanceId, ct)
@@ -235,7 +209,7 @@ public sealed class StoredSecretsController(
         }
         catch (SecretReferenceRefusedException ex)
         {
-            return Ok(new StoredSecretBindResponseDto(ex.Kind is SecretProviderFailureKind.InvalidReference or SecretProviderFailureKind.Forbidden or SecretProviderFailureKind.UnknownProvider ? StoredSecretBindOutcomes.PolicyRefused : StoredSecretBindOutcomes.Unresolved));
+            return Ok(new StoredSecretBindResponseDto(PluginBindFailureOutcome(ex.Kind)));
         }
         try
         {
@@ -250,8 +224,43 @@ public sealed class StoredSecretsController(
         {
             await audit.WriteAsync(new AuditEntry(userId, "secrets.resolve_failed", "PluginInstance", instance.Id,
                 new { field = fieldName, reference = request.Reference, failureKind = ex.Kind.ToString() }), ct);
-            return Ok(new StoredSecretBindResponseDto(ex.Kind is SecretProviderFailureKind.InvalidReference or SecretProviderFailureKind.Forbidden or SecretProviderFailureKind.UnknownProvider ? StoredSecretBindOutcomes.PolicyRefused : StoredSecretBindOutcomes.Unresolved));
+            return Ok(new StoredSecretBindResponseDto(PluginBindFailureOutcome(ex.Kind)));
         }
+    }
+
+    private async Task<IActionResult> BindWorkloadAsync(StoredSecretBindRequestDto request, Guid userId, CancellationToken ct)
+    {
+        var outcome = await workloadSecretBinder.BindAsync(
+            request.Location.WorkloadId ?? request.Location.InstanceId ?? Guid.Empty,
+            request.Location.ParameterName ?? request.Location.FieldName ?? string.Empty,
+            request.Reference,
+            userId,
+            ct);
+        if (outcome == WorkloadStoredSecretBindOutcome.Unreadable)
+        {
+            await audit.WriteAsync(new AuditEntry(userId, "secrets.resolve_failed", "WorkloadInstance",
+                request.Location.WorkloadId ?? request.Location.InstanceId,
+                new
+                {
+                    parameter = request.Location.ParameterName ?? request.Location.FieldName,
+                    failureKind = "unreadable",
+                }), ct);
+            return Conflict(new StoredSecretBindResponseDto(StoredSecretBindOutcomes.Unreadable));
+        }
+        if (outcome == WorkloadStoredSecretBindOutcome.Unresolved)
+        {
+            var parsedReference = SecretReferenceParser.ParseReference(request.Reference);
+            await audit.WriteAsync(new AuditEntry(userId, "secrets.resolve_failed", "WorkloadInstance",
+                request.Location.WorkloadId ?? request.Location.InstanceId,
+                new
+                {
+                    parameter = request.Location.ParameterName ?? request.Location.FieldName,
+                    failureKind = "unresolved",
+                    providerId = parsedReference.ProviderId,
+                    path = parsedReference.Path,
+                }), ct);
+        }
+        return Ok(new StoredSecretBindResponseDto(ToWire(outcome)));
     }
 
     private async Task<bool> IsAllowedAsync(Guid userId, CancellationToken ct)
@@ -289,4 +298,24 @@ public sealed class StoredSecretsController(
         StoredSecretMatchOutcome.ConcurrentChange => StoredSecretBindOutcomes.ConcurrentChange,
         _ => StoredSecretBindOutcomes.NotStoredValue,
     };
+
+    private static string ToWire(WorkloadStoredSecretBindOutcome outcome) => outcome switch
+    {
+        WorkloadStoredSecretBindOutcome.Mismatch => StoredSecretBindOutcomes.Mismatch,
+        WorkloadStoredSecretBindOutcome.Match => StoredSecretBindOutcomes.Match,
+        WorkloadStoredSecretBindOutcome.ConcurrentChange => StoredSecretBindOutcomes.ConcurrentChange,
+        WorkloadStoredSecretBindOutcome.AlreadyReference => StoredSecretBindOutcomes.AlreadyReference,
+        WorkloadStoredSecretBindOutcome.ActiveUpdate => StoredSecretBindOutcomes.ActiveUpdate,
+        WorkloadStoredSecretBindOutcome.ValidationRefused => StoredSecretBindOutcomes.ValidationRefused,
+        WorkloadStoredSecretBindOutcome.HostRefused => StoredSecretBindOutcomes.HostRefused,
+        WorkloadStoredSecretBindOutcome.Unresolved => StoredSecretBindOutcomes.Unresolved,
+        WorkloadStoredSecretBindOutcome.PolicyRefused => StoredSecretBindOutcomes.PolicyRefused,
+        WorkloadStoredSecretBindOutcome.Unreadable => StoredSecretBindOutcomes.Unreadable,
+        WorkloadStoredSecretBindOutcome.NotStoredValue => StoredSecretBindOutcomes.NotStoredValue,
+        _ => throw new InvalidOperationException($"Unknown workload secret bind outcome: {outcome}."),
+    };
+
+    private static string PluginBindFailureOutcome(SecretProviderFailureKind kind) =>
+        kind is SecretProviderFailureKind.InvalidReference or SecretProviderFailureKind.Forbidden or SecretProviderFailureKind.UnknownProvider
+            ? StoredSecretBindOutcomes.PolicyRefused : StoredSecretBindOutcomes.Unresolved;
 }
