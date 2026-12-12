@@ -61,45 +61,62 @@ public sealed class OAuthClientTokenRefreshRunner(
         {
             if (cancellationToken.IsCancellationRequested) break;
 
-            if (rowSeenAtVersion.TryGetValue(record.PluginInstanceId, out var seen) && seen != record.UpdatedAtUtc)
-            {
-                failureCounter.TryRemove(record.PluginInstanceId, out _);
-                undecryptableRows.TryRemove(record.PluginInstanceId, out _);
-            }
-            rowSeenAtVersion[record.PluginInstanceId] = record.UpdatedAtUtc;
-            if (undecryptableRows.ContainsKey(record.PluginInstanceId))
-            {
-                continue;
-            }
+            if (!ShouldAttempt(record, now)) continue;
 
-            if (lastAttemptUtc.TryGetValue(record.PluginInstanceId, out var last)
-                && now - last < TimeSpan.FromSeconds(opts.MinSecondsBetweenRefreshAttempts))
-            {
-                continue;
-            }
-            lastAttemptUtc[record.PluginInstanceId] = now;
+            await RefreshRecordAsync(owner, record, db, tokenStore, scope.ServiceProvider, cancellationToken);
+        }
+    }
 
-            try
+    private bool ShouldAttempt(OAuthClientTokenRecord record, DateTimeOffset now)
+    {
+        if (rowSeenAtVersion.TryGetValue(record.PluginInstanceId, out var seen) && seen != record.UpdatedAtUtc)
+        {
+            failureCounter.TryRemove(record.PluginInstanceId, out _);
+            undecryptableRows.TryRemove(record.PluginInstanceId, out _);
+        }
+        rowSeenAtVersion[record.PluginInstanceId] = record.UpdatedAtUtc;
+        if (undecryptableRows.ContainsKey(record.PluginInstanceId))
+        {
+            return false;
+        }
+
+        if (lastAttemptUtc.TryGetValue(record.PluginInstanceId, out var last)
+            && now - last < TimeSpan.FromSeconds(opts.MinSecondsBetweenRefreshAttempts))
+        {
+            return false;
+        }
+        lastAttemptUtc[record.PluginInstanceId] = now;
+        return true;
+    }
+
+    private async Task RefreshRecordAsync(
+        OwnedContext owner,
+        OAuthClientTokenRecord record,
+        ReeveDbContext db,
+        PluginOAuthClientTokenStore tokenStore,
+        IServiceProvider services,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await TryRefreshAsync(owner, record.PluginInstanceId, tokenStore, cancellationToken);
+        }
+        catch (CryptographicException)
+        {
+            logger.LogWarning("The OAuth tokens of plugin instance {InstanceId} cannot be decrypted.", record.PluginInstanceId);
+            var flagWritten = await HandleTransientFailureAsync(owner, record, db,
+                services.GetRequiredService<IAuditWriter>(), cancellationToken);
+            if (flagWritten && failureCounter.GetValueOrDefault(record.PluginInstanceId) >= opts.MaxTransientRefreshFailures)
             {
-                await TryRefreshAsync(owner, record.PluginInstanceId, tokenStore, cancellationToken);
+                undecryptableRows[record.PluginInstanceId] = 0;
             }
-            catch (CryptographicException)
-            {
-                logger.LogWarning("The OAuth tokens of plugin instance {InstanceId} cannot be decrypted.", record.PluginInstanceId);
-                var flagWritten = await HandleTransientFailureAsync(owner, record, db,
-                    scope.ServiceProvider.GetRequiredService<IAuditWriter>(), cancellationToken);
-                if (flagWritten && failureCounter.GetValueOrDefault(record.PluginInstanceId) >= opts.MaxTransientRefreshFailures)
-                {
-                    undecryptableRows[record.PluginInstanceId] = 0;
-                }
-            }
-            catch (Exception ex) when (ex is not OwnershipLostException
-                && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
-            {
-                logger.LogWarning(ex, "OAuth refresh failed for plugin instance {InstanceId}.", record.PluginInstanceId);
-                await HandleTransientFailureAsync(owner, record, db,
-                    scope.ServiceProvider.GetRequiredService<IAuditWriter>(), cancellationToken);
-            }
+        }
+        catch (Exception ex) when (ex is not OwnershipLostException
+            && !(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        {
+            logger.LogWarning(ex, "OAuth refresh failed for plugin instance {InstanceId}.", record.PluginInstanceId);
+            await HandleTransientFailureAsync(owner, record, db,
+                services.GetRequiredService<IAuditWriter>(), cancellationToken);
         }
     }
 
