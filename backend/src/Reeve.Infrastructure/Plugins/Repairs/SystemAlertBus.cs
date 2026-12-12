@@ -234,15 +234,7 @@ internal sealed class SystemAlertBus(
         {
             var slots = _slots;
             var withdrawn = slots.Where(slot => IsOwnedBy(slot.Entry, pluginTypeId)).ToList();
-            var plan = new List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)>(types.Count);
-            foreach (var type in types)
-            {
-                var match = withdrawn.FirstOrDefault(slot =>
-                    string.Equals(slot.Entry.Name, type.Name, StringComparison.Ordinal));
-                if (match is not null)
-                    withdrawn.Remove(match);
-                plan.Add((match, type));
-            }
+            var plan = PlanReplacement(withdrawn, types);
 
             for (var attempt = 0; attempt < InitialArmAttempts; attempt++)
             {
@@ -250,25 +242,9 @@ internal sealed class SystemAlertBus(
                 var scoped = scope.ServiceProvider;
                 var guard = scoped.GetService<IPluginGenerationGuard>();
                 var builtOn = guard?.BeginBuild();
-                var built = new List<BuiltSubscriber>(plan.Count);
-                foreach (var (_, type) in plan)
-                {
-                    try
-                    {
-                        built.Add(await BuildFreshAsync(scoped, type, builtOn, cancellationToken).ConfigureAwait(false));
-                    }
-                    catch (Exception ex)
-                    {
-                        await DisposeAllAsync(built, plan).ConfigureAwait(false);
-                        if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
-                            throw;
-                        logger.LogWarning(ex,
-                            "Plugin ISystemAlertSubscriber '{Type}' of '{Owner}' could not be built for the new version; the plugin's slots keep their subscribers.",
-                            type.Name, pluginTypeId);
-                        return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed,
-                            $"`{type.Name}` could not be built: {ReasonOf(ex)}");
-                    }
-                }
+                var (built, failure) = await BuildPlannedAsync(scoped, plan, builtOn, pluginTypeId, cancellationToken).ConfigureAwait(false);
+                if (failure is not null)
+                    return failure;
 
                 if (!commit(static () => { }))
                 {
@@ -277,22 +253,7 @@ internal sealed class SystemAlertBus(
                 }
 
                 var retiring = new List<(SubscriberSlot Slot, BuiltSubscriber? Previous)>();
-                bool Apply()
-                {
-                    var added = new List<SubscriberSlot>();
-                    for (var index = 0; index < plan.Count; index++)
-                    {
-                        if (plan[index].Slot is { } slot)
-                            retiring.Add((slot, slot.ReplaceWith(plan[index].Type, built[index])));
-                        else
-                            added.Add(new SubscriberSlot(plan[index].Type) { Current = built[index] });
-                    }
-
-                    foreach (var slot in withdrawn)
-                        retiring.Add((slot, slot.Withdraw()));
-                    _slots = [.. slots.Except(withdrawn), .. added];
-                    return true;
-                }
+                bool Apply() => ApplyReplacement(slots, plan, built, withdrawn, retiring);
 
                 if (guard is null ? Apply() : guard.TryArm(pluginTypeId, builtOn, Apply))
                     return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Replaced) { Retired = RetireAllAsync(retiring) };
@@ -307,6 +268,74 @@ internal sealed class SystemAlertBus(
         {
             _buildGate.Release();
         }
+    }
+
+    private bool ApplyReplacement(
+        IReadOnlyList<SubscriberSlot> slots,
+        List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)> plan,
+        List<BuiltSubscriber> built,
+        List<SubscriberSlot> withdrawn,
+        List<(SubscriberSlot Slot, BuiltSubscriber? Previous)> retiring)
+    {
+        var added = new List<SubscriberSlot>();
+        for (var index = 0; index < plan.Count; index++)
+        {
+            if (plan[index].Slot is { } slot)
+                retiring.Add((slot, slot.ReplaceWith(plan[index].Type, built[index])));
+            else
+                added.Add(new SubscriberSlot(plan[index].Type) { Current = built[index] });
+        }
+
+        foreach (var slot in withdrawn)
+            retiring.Add((slot, slot.Withdraw()));
+        _slots = [.. slots.Except(withdrawn), .. added];
+        return true;
+    }
+
+    private static List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)> PlanReplacement(
+        List<SubscriberSlot> withdrawn, IReadOnlyList<PluginAlertSubscriberType> types)
+    {
+        var plan = new List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)>(types.Count);
+        foreach (var type in types)
+        {
+            var match = withdrawn.FirstOrDefault(slot =>
+                string.Equals(slot.Entry.Name, type.Name, StringComparison.Ordinal));
+            if (match is not null)
+                withdrawn.Remove(match);
+            plan.Add((match, type));
+        }
+
+        return plan;
+    }
+
+    private async Task<(List<BuiltSubscriber> Built, AlertSubscriberReplacement? Failure)> BuildPlannedAsync(
+        IServiceProvider scoped,
+        List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)> plan,
+        Reeve.Cluster.IGeneration? builtOn,
+        string pluginTypeId,
+        CancellationToken cancellationToken)
+    {
+        var built = new List<BuiltSubscriber>(plan.Count);
+        foreach (var (_, type) in plan)
+        {
+            try
+            {
+                built.Add(await BuildFreshAsync(scoped, type, builtOn, cancellationToken).ConfigureAwait(false));
+            }
+            catch (Exception ex)
+            {
+                await DisposeAllAsync(built, plan).ConfigureAwait(false);
+                if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                    throw;
+                logger.LogWarning(ex,
+                    "Plugin ISystemAlertSubscriber '{Type}' of '{Owner}' could not be built for the new version; the plugin's slots keep their subscribers.",
+                    type.Name, pluginTypeId);
+                return (built, new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Failed,
+                    $"`{type.Name}` could not be built: {ReasonOf(ex)}"));
+            }
+        }
+
+        return (built, null);
     }
 
     public async Task<AlertSubscriberWithdrawal> WithdrawOwnedAsync(string pluginTypeId)

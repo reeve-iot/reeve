@@ -80,30 +80,11 @@ internal sealed partial class WasmBootRegistrationActivator(
         if (roots.Count == 0)
             return 0;
 
-        var wasmManifests = new List<InstalledPluginManifest>();
-        foreach (var root in roots)
-        {
-            foreach (var manifest in InstalledPluginManifest.ScanInstallRoot(
-                root,
-                invalidManifestPath => logger.LogWarning(
-                    "WASM boot registration: ignoring malformed plugin manifest at '{Path}'.",
-                    invalidManifestPath)))
-            {
-                if (manifest.LoaderKind != PluginLoaderKind.Wasm)
-                    continue;
-                wasmManifests.Add(manifest);
-            }
-        }
+        var wasmManifests = ScanWasmManifests(roots);
 
         var registered = 0;
 
-        var manifestsByTypeId = new Dictionary<string, List<InstalledPluginManifest>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var manifest in wasmManifests)
-        {
-            if (!manifestsByTypeId.TryGetValue(manifest.PluginTypeId, out var list))
-                manifestsByTypeId[manifest.PluginTypeId] = list = [];
-            list.Add(manifest);
-        }
+        var manifestsByTypeId = GroupByTypeId(wasmManifests);
 
         scan?.SeenTypeIds.UnionWith(manifestsByTypeId.Keys);
         var pluginTypeIds = onlyMissing
@@ -126,58 +107,8 @@ internal sealed partial class WasmBootRegistrationActivator(
         var refusalRoot = UnrecordedPluginTypes.RefusalRoot(_options);
         foreach (var pluginTypeId in pluginTypeIds)
         {
-            pins.TryGetValue(pluginTypeId, out var recorded);
-            var pin = !string.IsNullOrWhiteSpace(recorded.Version) ? recorded.Version : null;
-            var pick = InstalledManifestSelection.Pick(
-                manifestsByTypeId[pluginTypeId], pin, pins.ContainsKey(pluginTypeId) ? recorded.InstallationId : null, refusalRoot);
-            if (pick.Considered.Count == 0)
-            {
-                Record(pluginTypeId, "no install record; not registered");
-                continue;
-            }
-
-            var manifest = pick.Winner;
-            if (manifest is null && scan is not null)
-            {
-                scan.UnmetPins[pluginTypeId] = pin!;
-                LogWasmBootWaitsForArtifact(logger, pluginTypeId, pin);
-                continue;
-            }
-
-            if (manifest is null)
-            {
-                Record(pluginTypeId, $"the pinned version {pin} is not on disk");
-                logger.LogError(
-                    "WASM boot registration: '{PluginTypeId}' is NOT loaded; the install record pins {Pinned}, which is not on disk.",
-                    pluginTypeId, pin);
-                continue;
-            }
-
-            WasmRegisterOutcome outcome;
-            try
-            {
-                outcome = await registrar.RegisterOrReplaceAsync(manifest, pin, ct);
-            }
-            catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
-            {
-                Record(pluginTypeId, $"registration threw: {ex.Message}");
-                logger.LogError(ex, "WASM boot registration: registering '{PluginTypeId}' threw; continuing.", pluginTypeId);
-                continue;
-            }
-
-            if (outcome.Registered)
-            {
+            if (await RegisterPluginTypeAsync(pluginTypeId, pins, manifestsByTypeId, refusalRoot, onlyMissing, scan, ct))
                 registered++;
-                if (pluginRegistry.Find(pluginTypeId) is { } factory)
-                    await PluginSensitiveConfigMigrationPass.RunFactoryBestEffortAsync(
-                        factory, scopeFactory, logger, ct).ConfigureAwait(false);
-                if (onlyMissing)
-                    LogWasmSelfHealedType(logger, manifest.PluginTypeId, outcome.Kind, manifest.DirectoryPath);
-            }
-            else
-                logger.LogWarning(
-                    "WASM boot registration: declined plugin '{PluginTypeId}' ({Reason}).",
-                    manifest.PluginTypeId, outcome.DeclineReason);
         }
 
         if (onlyMissing)
@@ -185,6 +116,105 @@ internal sealed partial class WasmBootRegistrationActivator(
         else
             LogWasmBootRegisteredCount(logger, registered);
         return registered;
+    }
+
+    private async Task<bool> RegisterPluginTypeAsync(
+        string pluginTypeId,
+        Dictionary<string, InstalledPluginFiles.InstalledPin> pins,
+        Dictionary<string, List<InstalledPluginManifest>> manifestsByTypeId,
+        string? refusalRoot,
+        bool onlyMissing,
+        WasmBootScan? scan,
+        CancellationToken ct)
+    {
+        pins.TryGetValue(pluginTypeId, out var recorded);
+        var pin = !string.IsNullOrWhiteSpace(recorded.Version) ? recorded.Version : null;
+        var pick = InstalledManifestSelection.Pick(
+            manifestsByTypeId[pluginTypeId], pin, pins.ContainsKey(pluginTypeId) ? recorded.InstallationId : null, refusalRoot);
+        if (pick.Considered.Count == 0)
+        {
+            Record(pluginTypeId, "no install record; not registered");
+            return false;
+        }
+
+        var manifest = pick.Winner;
+        if (manifest is null && scan is not null)
+        {
+            scan.UnmetPins[pluginTypeId] = pin!;
+            LogWasmBootWaitsForArtifact(logger, pluginTypeId, pin);
+            return false;
+        }
+
+        if (manifest is null)
+        {
+            Record(pluginTypeId, $"the pinned version {pin} is not on disk");
+            logger.LogError(
+                "WASM boot registration: '{PluginTypeId}' is NOT loaded; the install record pins {Pinned}, which is not on disk.",
+                pluginTypeId, pin);
+            return false;
+        }
+
+        WasmRegisterOutcome outcome;
+        try
+        {
+            outcome = await registrar.RegisterOrReplaceAsync(manifest, pin, ct);
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            Record(pluginTypeId, $"registration threw: {ex.Message}");
+            logger.LogError(ex, "WASM boot registration: registering '{PluginTypeId}' threw; continuing.", pluginTypeId);
+            return false;
+        }
+
+        var registered = false;
+        if (outcome.Registered)
+        {
+            registered = true;
+            if (pluginRegistry.Find(pluginTypeId) is { } factory)
+                await PluginSensitiveConfigMigrationPass.RunFactoryBestEffortAsync(
+                    factory, scopeFactory, logger, ct).ConfigureAwait(false);
+            if (onlyMissing)
+                LogWasmSelfHealedType(logger, manifest.PluginTypeId, outcome.Kind, manifest.DirectoryPath);
+        }
+        else
+            logger.LogWarning(
+                "WASM boot registration: declined plugin '{PluginTypeId}' ({Reason}).",
+                manifest.PluginTypeId, outcome.DeclineReason);
+
+        return registered;
+    }
+
+    private List<InstalledPluginManifest> ScanWasmManifests(List<string> roots)
+    {
+        var wasmManifests = new List<InstalledPluginManifest>();
+        foreach (var root in roots)
+        {
+            foreach (var manifest in InstalledPluginManifest.ScanInstallRoot(
+                root,
+                invalidManifestPath => logger.LogWarning(
+                    "WASM boot registration: ignoring malformed plugin manifest at '{Path}'.",
+                    invalidManifestPath)))
+            {
+                if (manifest.LoaderKind != PluginLoaderKind.Wasm)
+                    continue;
+                wasmManifests.Add(manifest);
+            }
+        }
+
+        return wasmManifests;
+    }
+
+    private static Dictionary<string, List<InstalledPluginManifest>> GroupByTypeId(List<InstalledPluginManifest> wasmManifests)
+    {
+        var manifestsByTypeId = new Dictionary<string, List<InstalledPluginManifest>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var manifest in wasmManifests)
+        {
+            if (!manifestsByTypeId.TryGetValue(manifest.PluginTypeId, out var list))
+                manifestsByTypeId[manifest.PluginTypeId] = list = [];
+            list.Add(manifest);
+        }
+
+        return manifestsByTypeId;
     }
 
     private Dictionary<string, InstalledPluginFiles.InstalledPin> ReadPins()

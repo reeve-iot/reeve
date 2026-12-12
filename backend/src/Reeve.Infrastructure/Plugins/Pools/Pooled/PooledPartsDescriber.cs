@@ -278,6 +278,24 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             yield return text;
         }
 
+        foreach (var text in ConfigurationTextsOf(descriptor))
+        {
+            yield return text;
+        }
+
+        foreach (var text in TypeParameterTextsOf(descriptor))
+        {
+            yield return text;
+        }
+
+        foreach (var text in SubCanvasTextsOf(descriptor))
+        {
+            yield return text;
+        }
+    }
+
+    private static IEnumerable<string?> ConfigurationTextsOf(BlockTypeDescriptor descriptor)
+    {
         foreach (var field in descriptor.ConfigurationSchema)
         {
             if (field is null)
@@ -303,7 +321,10 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
                 yield return allowed;
             }
         }
+    }
 
+    private static IEnumerable<string?> TypeParameterTextsOf(BlockTypeDescriptor descriptor)
+    {
         foreach (var parameter in descriptor.TypeParameters)
         {
             if (parameter is null)
@@ -318,7 +339,10 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
                 yield return constraint;
             }
         }
+    }
 
+    private static IEnumerable<string?> SubCanvasTextsOf(BlockTypeDescriptor descriptor)
+    {
         foreach (var canvas in descriptor.SubCanvases)
         {
             if (canvas is null)
