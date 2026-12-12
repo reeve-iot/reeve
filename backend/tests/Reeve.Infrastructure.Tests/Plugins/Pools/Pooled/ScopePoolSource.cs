@@ -29,9 +29,7 @@ internal sealed class PoolConnection(string poolId, FakePoolProcess process, Fak
 
     public Task Accept => accept;
 
-    public Task? Loss { get; set; }
-
-    public DateTimeOffset? LostAt { get; set; }
+    public Task<DateTimeOffset>? Loss { get; set; }
 }
 
 internal abstract class ScopePoolSource : IAsyncDisposable
@@ -170,29 +168,28 @@ internal sealed class ConnectingScopePool : ScopePoolSource
             throw new InvalidOperationException($"Pool '{connection.PoolId}' is already being lost.");
         }
 
-        var loss = EndSessionAsync(connection);
+        var loss = SessionEndAsync(connection);
         connection.Loss = loss;
+        connection.Process.ClosePoolSide();
         return loss;
     }
 
-    private async Task EndSessionAsync(PoolConnection connection)
+    private async Task<DateTimeOffset> SessionEndAsync(PoolConnection connection)
     {
-        connection.Process.ClosePoolSide();
         await GracePass.Within(connection.Accept, $"the session of pool '{connection.PoolId}' to end and its replica to be unpublished");
         if (Directory.TryGetLocal(connection.PoolId) is not null)
         {
             throw new InvalidOperationException($"Pool '{connection.PoolId}' is still published after its session ended.");
         }
 
-        connection.LostAt = Time.GetUtcNow();
+        return Time.GetUtcNow();
     }
 
     public async Task PassGraceAsync(PoolConnection connection)
     {
         var loss = connection.Loss
             ?? throw new InvalidOperationException($"Pool '{connection.PoolId}' was not lost; lose it before the grace passes.");
-        await loss;
-        var lostAt = connection.LostAt!.Value;
+        var lostAt = await loss;
         var remaining = Sessions.Grace - (Time.GetUtcNow() - lostAt);
         await GracePass.PassAsync(Directory, Time, new ClockSteps(Step, () => GracePass.EveryPublishedSessionAnswersAsync(Directory)), remaining, connection.Replica);
         await GracePass.Within(
@@ -211,6 +208,11 @@ internal sealed class ConnectingScopePool : ScopePoolSource
 
         foreach (var connection in all)
         {
+            if (connection.Loss is { } loss)
+            {
+                await loss.WaitAsync(HangGuard);
+            }
+
             await connection.Pool.StopAsync().WaitAsync(HangGuard);
             await connection.Process.DisposeAsync().AsTask().WaitAsync(HangGuard);
         }
