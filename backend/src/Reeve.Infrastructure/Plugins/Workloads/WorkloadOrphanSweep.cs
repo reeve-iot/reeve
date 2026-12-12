@@ -94,44 +94,7 @@ public sealed class WorkloadOrphanSweep(
             ct.ThrowIfCancellationRequested();
             try
             {
-                var groupRows = await workloadInstances.ListByPluginInstanceAsync(orphan.ModuleInstanceId, ct).ConfigureAwait(false);
-                var rowIds = groupRows.Select(row => row.Id).ToArray();
-                var started = false;
-                var converged = rowIds.Length == 0 || await WorkloadInstanceWriteRetry.ExecuteAsync(
-                    workloadInstances,
-                    rowIds,
-                    async () =>
-                    {
-                        started = false;
-                        if (await dbContext.PluginInstances.AsNoTracking()
-                                .AnyAsync(instance => instance.Id == orphan.ModuleInstanceId, ct).ConfigureAwait(false))
-                        {
-                            return true;
-                        }
-
-                        var currentRows = await workloadInstances.ListByPluginInstanceAsync(orphan.ModuleInstanceId, ct)
-                            .ConfigureAwait(false);
-                        if (currentRows.Count == 0)
-                        {
-                            return true;
-                        }
-
-                        await workloadLifecycle
-                            .BeginUninstallAsync(orphan.ModuleInstanceId, WorkloadRetention.RetainAll, ct)
-                            .ConfigureAwait(false);
-                        started = true;
-                        var freshRows = await workloadInstances.ListByPluginInstanceAsync(orphan.ModuleInstanceId, ct)
-                            .ConfigureAwait(false);
-                        foreach (var row in freshRows)
-                        {
-                            await workloadInstances.ReloadAsync(row.Id, ct).ConfigureAwait(false);
-                        }
-
-                        freshRows = await workloadInstances.ListByPluginInstanceAsync(orphan.ModuleInstanceId, ct)
-                            .ConfigureAwait(false);
-                        return freshRows.All(row => row.IsReconcileFrozen || row.State == WorkloadInstanceState.Terminating);
-                    },
-                    ct).ConfigureAwait(false);
+                var (converged, started) = await RemoveOrphanAsync(orphan, ct).ConfigureAwait(false);
                 if (!converged || !started)
                 {
                     if (!converged)
@@ -145,26 +108,7 @@ public sealed class WorkloadOrphanSweep(
                     continue;
                 }
 
-                await auditWriter.WriteAsync(
-                    new ApplicationAuditEntry(
-                        ActorUserId: null,
-                        Action: "workload.orphan.torn_down",
-                        EntityType: "WorkloadInstance",
-                        EntityId: orphan.WorkloadInstanceId,
-                        Metadata: new
-                        {
-                            PluginInstanceId = orphan.ModuleInstanceId,
-                            orphan.ModuleId,
-                            orphan.WorkloadId,
-                            ObservedState = orphan.State.ToString(),
-                        }),
-                    ct).ConfigureAwait(false);
-                tornDown.Add(orphan.WorkloadInstanceId);
-                logger.LogWarning(
-                    "Orphaned-workload sweep tore down {WorkloadInstanceId} ({ModuleId}/{WorkloadId}, {State}): "
-                    + "its plugin instance {PluginInstanceId} was absent on two consecutive passes.",
-                    orphan.WorkloadInstanceId, orphan.ModuleId, orphan.WorkloadId, orphan.State,
-                    orphan.ModuleInstanceId);
+                await RecordTornDownAsync(orphan, tornDown, ct).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -177,6 +121,74 @@ public sealed class WorkloadOrphanSweep(
         }
 
         return new WorkloadOrphanSweepResult(observed, tornDown, failed, Refused: false);
+    }
+
+    private async Task<(bool Converged, bool Started)> RemoveOrphanAsync(OrphanRow orphan, CancellationToken ct)
+    {
+        var groupRows = await workloadInstances.ListByPluginInstanceAsync(orphan.ModuleInstanceId, ct).ConfigureAwait(false);
+        var rowIds = groupRows.Select(row => row.Id).ToArray();
+        var started = false;
+        var converged = rowIds.Length == 0 || await WorkloadInstanceWriteRetry.ExecuteAsync(
+            workloadInstances,
+            rowIds,
+            async () =>
+            {
+                started = false;
+                if (await dbContext.PluginInstances.AsNoTracking()
+                        .AnyAsync(instance => instance.Id == orphan.ModuleInstanceId, ct).ConfigureAwait(false))
+                {
+                    return true;
+                }
+
+                var currentRows = await workloadInstances.ListByPluginInstanceAsync(orphan.ModuleInstanceId, ct)
+                    .ConfigureAwait(false);
+                if (currentRows.Count == 0)
+                {
+                    return true;
+                }
+
+                await workloadLifecycle
+                    .BeginUninstallAsync(orphan.ModuleInstanceId, WorkloadRetention.RetainAll, ct)
+                    .ConfigureAwait(false);
+                started = true;
+                var freshRows = await workloadInstances.ListByPluginInstanceAsync(orphan.ModuleInstanceId, ct)
+                    .ConfigureAwait(false);
+                foreach (var row in freshRows)
+                {
+                    await workloadInstances.ReloadAsync(row.Id, ct).ConfigureAwait(false);
+                }
+
+                freshRows = await workloadInstances.ListByPluginInstanceAsync(orphan.ModuleInstanceId, ct)
+                    .ConfigureAwait(false);
+                return freshRows.All(row => row.IsReconcileFrozen || row.State == WorkloadInstanceState.Terminating);
+            },
+            ct).ConfigureAwait(false);
+
+        return (converged, started);
+    }
+
+    private async Task RecordTornDownAsync(OrphanRow orphan, List<Guid> tornDown, CancellationToken ct)
+    {
+        await auditWriter.WriteAsync(
+            new ApplicationAuditEntry(
+                ActorUserId: null,
+                Action: "workload.orphan.torn_down",
+                EntityType: "WorkloadInstance",
+                EntityId: orphan.WorkloadInstanceId,
+                Metadata: new
+                {
+                    PluginInstanceId = orphan.ModuleInstanceId,
+                    orphan.ModuleId,
+                    orphan.WorkloadId,
+                    ObservedState = orphan.State.ToString(),
+                }),
+            ct).ConfigureAwait(false);
+        tornDown.Add(orphan.WorkloadInstanceId);
+        logger.LogWarning(
+            "Orphaned-workload sweep tore down {WorkloadInstanceId} ({ModuleId}/{WorkloadId}, {State}): "
+            + "its plugin instance {PluginInstanceId} was absent on two consecutive passes.",
+            orphan.WorkloadInstanceId, orphan.ModuleId, orphan.WorkloadId, orphan.State,
+            orphan.ModuleInstanceId);
     }
 
     private WorkloadOrphanSweepResult Refuse(IReadOnlyList<Guid>? observed = null)
