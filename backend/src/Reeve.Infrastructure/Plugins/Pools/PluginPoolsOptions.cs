@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Options;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost.Protocol;
 
@@ -47,6 +48,8 @@ public sealed class DefaultPoolOptions
 
     public string? Token { get; set; }
 
+    public int RequiredProcesses { get; set; } = PluginPool.DefaultRequiredProcesses;
+
     public TimeSpan StartTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     public TimeSpan RestartDelay { get; set; } = TimeSpan.FromSeconds(1);
@@ -87,6 +90,11 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
         else
         {
             ValidateLaunchedPool(failures, pool);
+        }
+
+        if (!PluginPool.IsRequiredProcesses(pool.RequiredProcesses))
+        {
+            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.RequiredProcesses)} must be 0 or 1. {PluginPool.RequiredProcessesRuleText}");
         }
 
         ValidateEgressProxy(failures, options.EgressProxy);

@@ -1175,6 +1175,8 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
             builder.Property(entity => entity.Name).HasColumnName("name").HasColumnType("text").IsRequired();
             builder.Property(entity => entity.TokenHash).HasColumnName("token_hash").HasColumnType("text").IsRequired();
             builder.Property(entity => entity.CreatedAtUtc).HasColumnName(CreatedAtUtcColumn).HasColumnType("timestamp with time zone");
+            builder.Property(entity => entity.RequiredProcesses).HasColumnName("required_processes").HasColumnType("integer")
+                .HasDefaultValue(PluginPool.DefaultRequiredProcesses).HasSentinel(-1);
         });
 
         modelBuilder.Entity<PluginPoolAssignment>(builder =>

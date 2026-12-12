@@ -394,7 +394,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
             return result;
         });
         var seen = new CountingPublications(rig.Publications);
-        var loss = new PoolLossRecovery(seen, rig.Bindings, restarting, Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
+        var loss = new PoolLossRecovery(seen, rig.Bindings, restarting, Substitute.For<IExternalPoolSessions>(), Substitute.For<IPoolLossOutage>(), NullLogger<PoolLossRecovery>.Instance);
         using var lossService = loss;
         await loss.StartAsync(CancellationToken.None);
         await seen.WhenSeenAsync(2).WaitAsync(HangGuard);

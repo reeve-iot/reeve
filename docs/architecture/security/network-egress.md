@@ -212,8 +212,9 @@ an IP address literal of at most 253 characters, and a bracketed IPv6 literal su
 invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
 bind that fails stops the start of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port`, the address and the socket error, and counts as a failed boot toward safe mode. A
-clustered host refuses the section at start, as it refuses a stored extra pool. The options are read once, so a change
-needs a restart.
+clustered host refuses the section at start, because it offers no egress proxy address to the pools that connect from
+outside: a type whose effective grant includes `http.outbound` cannot be assigned to such a pool, nor started in one, on a
+clustered host (`egress_proxy_not_configured`). The options are read once, so a change needs a restart.
 
 A connection is judged in this order, and the first failure ends it:
 

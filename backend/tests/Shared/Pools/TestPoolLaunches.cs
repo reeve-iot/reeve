@@ -13,6 +13,6 @@ internal static class TestPoolLaunches
 
     public static PoolFailures NoneFailures() => new(None());
 
-    public static PoolLaunches Of(DefaultPoolLaunch launch) =>
-        new(Options.Create(new PluginPoolsOptions { Default = new DefaultPoolOptions { Launch = launch } }));
+    public static PoolLaunches Of(DefaultPoolLaunch launch, int requiredProcesses = 1) =>
+        new(Options.Create(new PluginPoolsOptions { Default = new DefaultPoolOptions { Launch = launch, RequiredProcesses = requiredProcesses } }));
 }

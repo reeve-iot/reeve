@@ -95,6 +95,30 @@ public sealed class PluginPoolsApiTests : IDisposable
         created.Types.Should().NotBeNull().And.BeEmpty();
     }
 
+    [Fact]
+    public async Task A_pool_requires_one_process_until_a_patch_sets_it_to_none_and_a_count_beyond_one_is_refused()
+    {
+        await ArrangeAdministratorAsync();
+        var poolId = NewPoolId();
+        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        (await ListedAsync(poolId)).RequiredProcesses.Should().Be(1);
+
+        var none = await client.PatchAsJsonAsync($"/api/plugins/pools/{poolId}", new PluginPoolUpdateRequest(0));
+        var beyond = await client.PatchAsJsonAsync($"/api/plugins/pools/{poolId}", new PluginPoolUpdateRequest(2));
+        var unknown = await client.PatchAsJsonAsync("/api/plugins/pools/default", new PluginPoolUpdateRequest(0));
+
+        none.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        beyond.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await beyond.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString()
+            .Should().Be("pool_required_processes_invalid");
+        unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ListedAsync(poolId)).RequiredProcesses.Should().Be(0);
+    }
+
+    private async Task<PluginPoolResponse> ListedAsync(string poolId) =>
+        (await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools"))!.Single(pool => pool.Id == poolId);
+
     [Theory]
     [InlineData("""{ "id": "garage", "name": "" }""", "pool_name_invalid")]
     [InlineData("""{ "id": "garage", "name": "   " }""", "pool_name_invalid")]

@@ -87,8 +87,10 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         {
             if (!existing.TryGetValue(pool.Id, out var row))
             {
-                db.PluginPools.Add(new PluginPool(pool.Id, pool.Name, pool.Token.Hash, now));
-                Audit(PluginPoolService.CreatedAuditEvent, nameof(PluginPool), new { poolId = pool.Id, name = pool.Name });
+                db.PluginPools.Add(new PluginPool(pool.Id, pool.Name, pool.Token.Hash, now, pool.RequiredProcesses));
+                Audit(
+                    PluginPoolService.CreatedAuditEvent, nameof(PluginPool),
+                    new { poolId = pool.Id, name = pool.Name, requiredProcesses = pool.RequiredProcesses });
                 LogCreated(logger, pool.Id);
                 changes++;
                 continue;
@@ -108,6 +110,17 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
                 row.Rename(pool.Name);
                 Audit(RenamedAuditEvent, nameof(PluginPool), new { poolId = row.Id, fromName = from, toName = pool.Name });
                 LogRenamed(logger, row.Id);
+                changes++;
+            }
+
+            if (row.RequiredProcesses != pool.RequiredProcesses)
+            {
+                var from = row.RequiredProcesses;
+                row.SetRequiredProcesses(pool.RequiredProcesses);
+                Audit(
+                    PluginPoolService.RequiredProcessesChangedAuditEvent, nameof(PluginPool),
+                    new { poolId = row.Id, fromRequiredProcesses = from, toRequiredProcesses = pool.RequiredProcesses });
+                LogRequiredProcessesChanged(logger, row.Id);
                 changes++;
             }
         }
@@ -143,6 +156,9 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Managed:Pools renamed the pool {PoolId}.")]
     private static partial void LogRenamed(ILogger logger, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Managed:Pools changed the required process count of the pool {PoolId}.")]
+    private static partial void LogRequiredProcessesChanged(ILogger logger, string poolId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Managed:Pools removed the pool {PoolId}.")]
     private static partial void LogRemoved(ILogger logger, string poolId);

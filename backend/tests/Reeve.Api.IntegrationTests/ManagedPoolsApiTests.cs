@@ -46,6 +46,7 @@ public sealed class ManagedPoolsApiTests : IDisposable
         builder.UseSetting("Managed:Pools:Pools:0:Name", "Declared pool");
         builder.UseSetting("Managed:Pools:Pools:0:Token", token);
         builder.UseSetting("Managed:Pools:Pools:0:Types:0", DeclaredType);
+        builder.UseSetting("Managed:Pools:Pools:0:RequiredProcesses", "0");
     }
 
     private async Task<HttpClient> AdministratorAsync(WebApplicationFactory<Program> host)
@@ -72,6 +73,7 @@ public sealed class ManagedPoolsApiTests : IDisposable
         await AssertFeatureManagedAsync(await admin.PostAsync($"/api/plugins/pools/{poolId}/token", null));
         await AssertFeatureManagedAsync(await admin.PutAsync($"/api/plugins/pools/{poolId}/types/{DeclaredType}", null));
         await AssertFeatureManagedAsync(await admin.DeleteAsync($"/api/plugins/pools/{poolId}"));
+        await AssertFeatureManagedAsync(await admin.PatchAsJsonAsync($"/api/plugins/pools/{poolId}", new PluginPoolUpdateRequest(1)));
 
         var text = await admin.GetStringAsync("/api/plugins/pools");
         text.Contains(token, StringComparison.Ordinal).Should().BeFalse("the list holds no token");
@@ -80,6 +82,7 @@ public sealed class ManagedPoolsApiTests : IDisposable
         var declared = list!.Should().ContainSingle(pool => pool.Id == poolId).Subject;
         declared.Name.Should().Be("Declared pool");
         declared.ConnectsFromOutside.Should().BeTrue();
+        declared.RequiredProcesses.Should().Be(0);
         declared.Types!.Select(type => type.PluginTypeId).Should().Equal(DeclaredType);
     }
 

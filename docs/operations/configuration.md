@@ -736,8 +736,9 @@ of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-poole
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:Default:Launch` | `Child` | `Child` launches the default pool as a child process of the backend. `None` launches nothing: a pool process that connects with the pool id `default` and the token of `Plugins:Pools:Default:Token` is the default pool. Any other value stops the backend at start. A clustered host (`Coordination:Clustered`) refuses `None` at start, because each replica launches its own default pool. In safe mode the gateway is fenced and plugins do not start, so with `None` no pool connects in safe mode |
+| `Plugins:Pools:Default:Launch` | `Child` | `Child` launches the default pool as a child process of the backend. `None` launches nothing: a pool process that connects with the pool id `default` and the token of `Plugins:Pools:Default:Token` is the default pool. Any other value stops the backend at start. On a clustered host (`Coordination:Clustered`) `None` makes the default pool one pool that connects, hosted by one replica, where `Child` launches one per replica: set the same value on every replica and change it only once every replica runs the build that accepts it. In safe mode the gateway is fenced and plugins do not start, so with `None` no pool connects in safe mode |
 | `Plugins:Pools:Default:Token` | unset | A secret setting (`_FILE` and `_REF` work as for the others). Required with `None`, in the form of every pool token (`rpt_` followed by 43 URL-safe base64 characters); refused with `Child`. It must not be the token of a pool you created or declared: the backend refuses the start naming that pool, and a declared pool with this token fails its validation. A changed token needs a restart of the backend and of the pool, which each read it once. With `None` the other `Plugins:Pools:Default:*` keys below are ignored (`HostPath` need not exist) |
+| `Plugins:Pools:Default:RequiredProcesses` | `1` | 0 or 1, checked at start whatever `Launch` is, and in force only while the default pool connects (`Launch` at `None`). 1 raises the alert `plugin.pool_not_connected` while no replica hosts the pool, 0 raises none ([a pool's required process count](plugin-pools.md#a-pools-required-process-count)) |
 | `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |
 | `Plugins:Pools:Default:StartTimeout` | `00:00:30` | How long a launched process may take to say hello before it is killed and counted as a failed start. 1 s to 5 min |
 | `Plugins:Pools:Default:RestartDelay` | `00:00:01` | The wait before the first restart. 100 ms up to `RestartDelayMax` |
@@ -761,8 +762,7 @@ request that assigns such a type to the pool is refused with the same code befor
 under `Managed:Pools` is written without that request, and its starts fail with the code until the section is set and
 the backend restarts), and this holds for a pool placed in the backend's own network namespace too, which needs the
 section with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the network listener is not started and the
-loopback listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it runs no pool
-that connects from outside. A password is valid on the listener of its own pool only. The network listener has no
+loopback listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it offers no egress proxy address to a pool that connects from outside (a type that holds `http.outbound` cannot run in such a pool there). A password is valid on the listener of its own pool only. The network listener has no
 authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only.
 The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
 answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. See the

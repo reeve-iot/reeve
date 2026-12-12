@@ -8,7 +8,11 @@ namespace Reeve.Contracts;
 /// of the handshake; both are absent while no replica is attached. <c>Since</c> is the time the pool connected (for a
 /// launched pool, started running), or the time its last session ended, and is absent only for a pool that has not
 /// connected since the backend started. <c>Types</c> lists the plugin types assigned to the pool (every pooled type
-/// without an assignment for <c>default</c>), each with its instances.</summary>
+/// without an assignment for <c>default</c>), each with its instances. <c>RequiredProcesses</c> is 1 when the pool
+/// counts as away while no process of it is connected, and 0 when its absence raises no alert on a clustered backend. On a clustered backend
+/// a pool that connects is hosted by one replica: <c>HostReplicaId</c> is that replica's id and is absent when no
+/// replica hosts the pool, and for a pool the backend launches; <c>Connected</c>, <c>Since</c>, <c>ReplicaId</c> and
+/// <c>Build</c> describe the host's session, and each instance's <c>RunningPoolId</c> is what the host reports.</summary>
 public sealed record PluginPoolResponse(
     string Id,
     string Name,
@@ -17,7 +21,9 @@ public sealed record PluginPoolResponse(
     DateTimeOffset? Since,
     Guid? ReplicaId,
     string? Build,
-    IReadOnlyList<PluginPoolTypeResponse>? Types = null);
+    IReadOnlyList<PluginPoolTypeResponse>? Types = null,
+    int RequiredProcesses = 1,
+    string? HostReplicaId = null);
 
 /// <summary>A plugin type a pool holds. <c>DisplayName</c> and <c>Instances</c> are empty for an assignment of a type
 /// this host does not offer as a pooled type.</summary>
@@ -35,8 +41,11 @@ public sealed record PluginPoolInstanceResponse(
     string? RunningPoolId,
     string? MoveRefusal);
 
-/// <summary>Request body for creating a pool that connects from outside.</summary>
-public sealed record PluginPoolCreateRequest([StringLength(256)] string? Id, [StringLength(200)] string? Name);
+/// <summary>Request body for creating a pool that connects from outside. An absent <c>RequiredProcesses</c> is 1.</summary>
+public sealed record PluginPoolCreateRequest([StringLength(256)] string? Id, [StringLength(200)] string? Name, int? RequiredProcesses = null);
+
+/// <summary>Request body for changing the required process count of a pool, 0 or 1.</summary>
+public sealed record PluginPoolUpdateRequest(int? RequiredProcesses);
 
 /// <summary>The created pool and its token. The token is shown here once and never again; it is left out of
 /// <see cref="object.ToString"/>.</summary>

@@ -133,6 +133,40 @@ public sealed class PoolHostRefusalsTests : IAsyncLifetime
         refusal.Should().BeNull();
     }
 
+    [Fact]
+    public async Task An_assignment_names_the_type_the_pool_and_the_host()
+    {
+        rule.HostedElsewhere(Garage);
+        table.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([HostOf(Garage, "reeve-2")]));
+
+        var refusal = await Refusals().ForAssignmentAsync("pool-fixture", Garage, CancellationToken.None).WaitAsync(HangGuard);
+
+        refusal!.Message.Should().Be(
+            $"The plugin type 'pool-fixture' cannot be assigned to the pool '{Garage}' by this replica: the pool is hosted by replica 'reeve-2'. This replica cannot reach it (not_pool_host).");
+    }
+
+    [Fact]
+    public async Task An_assignment_to_a_pool_no_replica_hosts_or_whose_host_is_not_known_says_which()
+    {
+        rule.HostedElsewhere(Garage);
+        table.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([]), PoolHosts.NotKnown);
+
+        var none = await Refusals().ForAssignmentAsync("pool-fixture", Garage, CancellationToken.None).WaitAsync(HangGuard);
+        var unknown = await Refusals().ForAssignmentAsync("pool-fixture", Garage, CancellationToken.None).WaitAsync(HangGuard);
+
+        none!.Message.Should().Contain("no replica hosts the pool now");
+        unknown!.Message.Should().Contain("the host of the pool is not known now");
+    }
+
+    [Fact]
+    public async Task An_assignment_to_a_pool_this_replica_hosts_is_not_refused_and_the_table_is_not_read()
+    {
+        var refusal = await Refusals().ForAssignmentAsync("pool-fixture", Garage, CancellationToken.None).WaitAsync(HangGuard);
+
+        refusal.Should().BeNull();
+        await table.DidNotReceiveWithAnyArgs().ReadAsync(default);
+    }
+
     private PoolHostRefusals Refusals()
     {
         var registry = new PluginRegistry(

@@ -19,14 +19,14 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208212336_AddPluginPools";
+    public override string LastMigrationId => "20261212124902_AddPluginPoolRequiredProcesses";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
             .HasDefaultSchema("core")
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pgcrypto");
@@ -2786,6 +2786,12 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("name");
 
+                b.Property<int>("RequiredProcesses")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(1)
+                    .HasColumnName("required_processes");
+
                 b.Property<string>("TokenHash")
                     .IsRequired()
                     .HasColumnType("text")
@@ -2807,6 +2813,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("assigned_at_utc");
 
                 b.Property<string>("PoolId")
+                    .IsConcurrencyToken()
                     .IsRequired()
                     .HasColumnType("text")
                     .HasColumnName("pool_id");

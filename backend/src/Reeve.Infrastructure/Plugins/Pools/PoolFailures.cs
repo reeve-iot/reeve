@@ -1,3 +1,4 @@
+using Reeve.Application.ReplicaStatus;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -38,6 +39,9 @@ public sealed class PoolFailures(PoolLaunches launches)
             ? $"{PooledCallFailures.NotConnected(poolId)} Its last session ended at {presence.Since:u}."
             : $"{PooledCallFailures.NotConnected(poolId)} It has not connected since the backend started.";
     }
+
+    public string NoReplicaHostsHealth(string poolId) =>
+        $"{PooledCallFailures.NotConnected(poolId)} {char.ToUpperInvariant(ClusterPoolAbsence.NoHostText[0])}{ClusterPoolAbsence.NoHostText[1..]}.";
 
     public string PoolNotRunningText(string poolId) =>
         launches.Connects(poolId) ? PooledCallFailures.NotConnected(poolId) : PooledPlugin.PoolNotRunningMessage;

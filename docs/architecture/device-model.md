@@ -68,7 +68,11 @@ overwrites what the driver itself reported. A source held over a Degraded comes 
   starts the grace afresh. A start lifts marks only while the session is up, and only for sources reported on at or after
   the live session connected. The reconnect snapshot lifts the rest, so a session plugin must report every device it knows
   when it connects. A device goes Offline within 210 s of a clean stop and 300 s of a crash.
-- **Clustered fleets** record an outage on a disable only. A peer may still run an instance whose start failed here, so an
+- **Clustered fleets** record an outage on a disable only, with one exception: an instance of a type that runs in a pool
+  that connects exists on the pool's host only, so a start of such an instance that fails there records the outage, and so
+  does the restart after a lost pool that finds this replica no longer hosts the pool (the instance's sources go Offline
+  at the replica that held the pool). The start of the instance on whichever replica admits the pool lifts it. For any
+  other instance a peer may still run an instance whose start failed here, so an
   instance that fails to start on every replica keeps its sources' last health. Several replicas with
   `Coordination:Clustered` unset or false is a misconfiguration the peer monitor reports. There, one replica's failed start
   takes the sources Offline for every replica.

@@ -471,6 +471,9 @@ Backup codes exist in plaintext only in the response that mints them.
   Compose stack, with the token pasted into `deploy/secrets/plugin-pool-token`, the file the overlay reads) or as the
   one-service snippet (with the token pasted into `secrets/reeve-pool-token-<id>` beside it). Compose refuses an
   environment-sourced secret in a read-only service, so both read the token as a file-sourced secret.
+- A plugin pool's card on a clustered backend says "Hosted by replica X" when the list names a host (`hostReplicaId`)
+  and says nothing about a host when the field is absent or null. The list's `requiredProcesses` has no control on the
+  card.
 - The low-codes interstitial offers "Later".
 - Setting a first password drops every session including the current one, and unlinking an identity revokes the target's sessions. The UI says so first.
 

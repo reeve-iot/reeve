@@ -367,6 +367,7 @@ only](#features-read-at-start-only)).
 | `Name` | no | the id | 1 to 100 characters, not blank, with no control or invisible formatting character |
 | `Token`, `Token_FILE`, `Token_REF` | yes, one of them | | The pool's token, in the three [secret forms](#secrets): `rpt_` and 43 URL-safe base64 characters, unique across the list. A file or reference belongs to the pool with that `Id` |
 | `Types` | no | none | Plugin type ids the pool runs, as installed: lower case with no surrounding whitespace. A type is declared once, and an id is at most 256 characters |
+| `RequiredProcesses` | no | 1 | 0 or 1: whether the absence of the pool raises the alert `plugin.pool_not_connected` on a clustered backend ([a pool's required process count](plugin-pools.md#a-pools-required-process-count)). A changed value is written at the next start, with an audit entry |
 
 A token is made by you; [plugin pools](plugin-pools.md#the-token-and-its-rotation) has a command that makes one. The
 section can be written as environment variables, with the token read from a file of a Compose stack ([the
@@ -380,7 +381,7 @@ While `Managed:Pools` is present, the declaration is the whole wanted state:
   with no actor. A declaration that matches the tables writes nothing. A token you replaced ends the session of that
   pool on every running backend, and the pool container reconnects only with the new token. Adding the section with
   fewer pools than the database holds therefore removes the others.
-- Creating, rotating and deleting a pool and moving a type answer `feature_managed` (409). The list answers, and the tab
+- Creating, rotating and deleting a pool, changing its required process count and moving a type answer `feature_managed` (409). The list answers, and the tab
   shows the pools read-only. The assignment row of a type that is uninstalled goes with the type and is written again at
   the next start; a declared type that is uninstalled and installed again without a restart runs in the default pool
   until the restart.
@@ -389,8 +390,8 @@ While `Managed:Pools` is present, the declaration is the whole wanted state:
   fail with `egress_proxy_not_configured` until you set the section and restart the backend. A refusal of the pool is
   the instance's fault.
 - A host in safe mode validates the declaration and applies nothing; a restart out of safe mode applies it.
-- A clustered host refuses a declaration of at least one pool at start (exit code 78), and an invalid section names the
-  entry by its index and never prints a token.
+- A clustered host applies a declaration as any other host does. An invalid section names the entry by its index and
+  never prints a token.
 
 A restart without the section leaves the tables as the last declaration wrote them, and the panel and the API write
 them again.

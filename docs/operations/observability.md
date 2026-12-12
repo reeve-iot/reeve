@@ -82,7 +82,9 @@ pool that connects can keep a file that says its handshake was accepted
 ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it. A replica whose
 launched pool does not start stays ready; its signals are the `Faulted` instances (on a host with
 `Coordination:Clustered` unset, or a clustered host whose roster read fails, the system status line of each pooled
-instance that found the pool away when it started, with the cause `Pool`, linking to the Pools tab; an instance whose
+instance that found the pool away when it started, with the cause `Pool`, linking to the Pools tab; on a clustered host
+the cause `Pool` is read from the roster's reports instead, for an instance of a pool that connects when no replica
+hosts the pool; an instance whose
 own call was running when the pool ended is a fault of its own and counts in `reeve_plugin_errors_total`, [which
 instances the pool's alert counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the Error
 entry `Pool default replica … ended` (or `Pool default could not be run.` when the launch itself throws, with no `ended`
@@ -90,7 +92,7 @@ entry after it), the alert `plugin.pool_not_connected` while an instance waits f
 means](plugin-pools.md#what-not-connected-means)) and `PluginPoolRestarting`. For a [pool that
 connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is not connected, the signals are the same
 instances, the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means)
-has passed) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus
+has passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus
 rules do not see a pool that never connected, since it has no lost session and no error count; the alert
 `plugin.pool_not_connected` and the health cause `Pool` do. The chart's default pool, a sidecar of the backend pod, and
 the `default-pool` service of the Compose overlay are pools that connect: these are their signals, and the backend

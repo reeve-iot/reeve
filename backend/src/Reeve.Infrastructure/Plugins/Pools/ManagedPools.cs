@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration.Features;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Plugins.Cluster;
@@ -28,6 +27,8 @@ public sealed class ManagedPoolOptions
 
     public List<string?>? Types { get; set; }
 
+    public int? RequiredProcesses { get; set; }
+
     internal string? TokenRefusal { get; set; }
 }
 
@@ -40,7 +41,9 @@ public sealed class DeclaredPoolToken(string raw)
     public override string ToString() => "[redacted]";
 }
 
-public sealed record PoolConfig(string Id, string Name, DeclaredPoolToken Token, IReadOnlyList<string> Types);
+public sealed record PoolConfig(
+    string Id, string Name, DeclaredPoolToken Token, IReadOnlyList<string> Types,
+    int RequiredProcesses = PluginPool.DefaultRequiredProcesses);
 
 public sealed record PoolsConfig(IReadOnlyList<PoolConfig> Pools);
 
@@ -65,7 +68,7 @@ public static class ManagedPools
     public static ManagedFeatureBinding<ManagedPoolsOptions, PoolsConfig> CreateBinding(IConfiguration configuration) =>
         new(
             ManagedPoolsOptions.SectionName,
-            options => Validate(options, IsClustered(configuration), DefaultToken(configuration)),
+            options => Validate(options, DefaultToken(configuration)),
             Build,
             services =>
             {
@@ -81,16 +84,9 @@ public static class ManagedPools
             Bind,
             readAtStartOnly: true);
 
-    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, bool clustered, string? defaultToken = null)
+    public static IReadOnlyList<string> Validate(ManagedPoolsOptions options, string? defaultToken = null)
     {
         var problems = new List<string>();
-        if (clustered && options.Pools.Count > 0)
-        {
-            problems.Add(
-                "a clustered host runs the default pool only, so no pool can be declared; "
-                + "remove the declared pools or unset Coordination:Clustered");
-        }
-
         var ids = new Dictionary<string, int>(StringComparer.Ordinal);
         var tokens = new Dictionary<string, int>(StringComparer.Ordinal);
         var types = new Dictionary<string, (int Pool, int Type)>(StringComparer.Ordinal);
@@ -102,6 +98,11 @@ public static class ManagedPools
             if (pool.Name is not null && !PoolNames.TryNormalise(pool.Name, out _))
             {
                 problems.Add($"{at}:Name: {PoolRequestRefusals.PoolNameRuleText}");
+            }
+
+            if (pool.RequiredProcesses is { } required && !PluginPool.IsRequiredProcesses(required))
+            {
+                problems.Add($"{at}:RequiredProcesses: {PluginPool.RequiredProcessesRuleText}");
             }
 
             ValidateToken(pool, at, position, tokens, defaultToken, problems);
@@ -116,7 +117,8 @@ public static class ManagedPools
             pool.Id!,
             PoolNames.TryNormalise(pool.Name, out var name) ? name : pool.Id!,
             new DeclaredPoolToken(pool.Token!),
-            (pool.Types ?? []).Select(type => type!).ToList())).ToList());
+            (pool.Types ?? []).Select(type => type!).ToList(),
+            pool.RequiredProcesses ?? PluginPool.DefaultRequiredProcesses)).ToList());
 
     internal static ManagedPoolsOptions Bind(IConfigurationSection section, ManagedSecretBindings secrets)
     {
@@ -135,9 +137,6 @@ public static class ManagedPools
 
     private static string? DefaultToken(IConfiguration configuration) =>
         configuration[$"{PluginPoolsOptions.SectionName}:Default:{nameof(DefaultPoolOptions.Token)}"];
-
-    private static bool IsClustered(IConfiguration configuration) =>
-        OwnershipCoordinationMode.IsClusteredBy(configuration.GetSection(CoordinationOptions.SectionName).Get<CoordinationOptions>());
 
     private static void ValidateId(ManagedPoolOptions pool, string at, int position, Dictionary<string, int> ids, List<string> problems)
     {

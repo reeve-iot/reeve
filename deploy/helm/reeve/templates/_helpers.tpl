@@ -2377,7 +2377,7 @@ the id has the shape of a pool id.
 {{- fail "pools must be a list of entries, each with an id and either token or existingSecret." -}}
 {{- end -}}
 {{- if include "reeve.backend.clustered" . -}}
-{{- fail "pools cannot be combined with a clustered backend (coordination.clustered=true, or replicaCount above 1 while coordination.clustered is unset): a clustered backend refuses every extra pool at boot. Run one replica, or remove pools." -}}
+{{- fail "pools cannot be combined with a clustered backend (coordination.clustered=true, or replicaCount above 1 while coordination.clustered is unset): with pools the chart sets Plugins:Pools:EgressProxy, which a clustered backend refuses at boot. Run one replica, or remove pools." -}}
 {{- end -}}
 {{- $ids := dict -}}
 {{- range $i, $pool := .Values.pools -}}
@@ -2517,7 +2517,7 @@ Input: dict "tokenVolume" "filesVolume" "tmpVolume" <volume names> "secretName" 
 
 {{/*
 Where the default pool runs: "sidecar" (a container of the backend pod) or "child" (the backend launches it). Empty
-defaultPool.mode means sidecar, or child when the backend is clustered, which refuses a default pool it does not launch.
+defaultPool.mode means sidecar, or child when the backend is clustered, which refuses the sidecar.
 */}}
 {{- define "reeve.defaultPool.mode" -}}
 {{- $mode := .Values.defaultPool.mode | default "" | toString -}}

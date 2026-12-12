@@ -13,6 +13,7 @@ public static class PoolAssignmentRefusals
     public const string VerificationRefusedCode = "verification_refused";
     public const string AssignmentChangedCode = "assignment_changed";
     public const string PoolInGraceCode = "pool_in_grace";
+    public const string NotPoolHostCode = PoolHostRefusal.Code;
     public const string EgressProxyNotConfiguredCode = PooledCallFailures.EgressProxyNotConfigured;
 
     public static PoolAssignmentRefusedException TypeNotOffered(string pluginTypeId, string installedVersion) =>
@@ -29,6 +30,8 @@ public static class PoolAssignmentRefusals
 
     private static string AdviceFor(bool connects) =>
         connects ? "Start the pool and try again." : "Try again when it runs.";
+
+    public static PoolAssignmentRefusedException NotPoolHost(PoolHostRefusal refusal) => new(NotPoolHostCode, refusal.Message);
 
     public static PoolAssignmentRefusedException PoolNotAnswering(string pluginTypeId, string poolId, string problem) =>
         new(PoolNotAnsweringCode, $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}': the pool could not complete the verification. {problem} Nothing was changed; try again.");

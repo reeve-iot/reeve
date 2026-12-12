@@ -50,7 +50,7 @@ public sealed class ReplicaStatusAlertJobTests
         var roster = Substitute.For<IReplicaRosterReader>();
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
         var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
         var service = Service(reconciler, stampStore: stampStore);
         await service.RunOnceAsync(CancellationToken.None);
         time.Advance(ReplicaStatusAlertJob.Interval);
@@ -69,7 +69,7 @@ public sealed class ReplicaStatusAlertJobTests
         var roster = Substitute.For<IReplicaRosterReader>();
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
         var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
         var steppable = new SteppableWallClock(time);
         var service = Service(reconciler, stampStore: stampStore, clock: steppable);
         await service.RunOnceAsync(CancellationToken.None);
@@ -98,7 +98,7 @@ public sealed class ReplicaStatusAlertJobTests
         var roster = Substitute.For<IReplicaRosterReader>();
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
         var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
         var job = Service(reconciler, stampStore: stampStore);
 
         for (var tenure = 1; tenure <= 2; tenure++)
@@ -126,7 +126,7 @@ public sealed class ReplicaStatusAlertJobTests
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [old], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
         var reconciler = new ReplicaStatusAlertReconciler(roster,
             Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(), Substitute.For<IOpenAlertReader>(),
-            Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
         var service = Service(reconciler, PrunerOver(bootState));
         await service.RunOnceAsync(CancellationToken.None);
         await service.RunOnceAsync(CancellationToken.None);
@@ -144,7 +144,7 @@ public sealed class ReplicaStatusAlertJobTests
         known.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
         var reconciler = new ReplicaStatusAlertReconciler(known,
             Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(), Substitute.For<IOpenAlertReader>(),
-            Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
         var pruner = Substitute.For<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner>();
         var service = Service(reconciler, diagnosticsPruner: pruner);
         await service.RunOnceAsync(CancellationToken.None);
@@ -165,7 +165,7 @@ public sealed class ReplicaStatusAlertJobTests
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
         var reconciler = new ReplicaStatusAlertReconciler(roster,
             Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            openAlerts, Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            openAlerts, new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
         var pruner = Substitute.For<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner>();
         var service = Service(reconciler, diagnosticsPruner: pruner);
         await service.RunOnceAsync(CancellationToken.None);
@@ -178,7 +178,7 @@ public sealed class ReplicaStatusAlertJobTests
         var roster = Substitute.For<IReplicaRosterReader>();
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(ReplicaRoster.Compose("reeve-0", true, [], [], new Dictionary<string, ReplicaStatusReport>(), Start, TimeSpan.FromHours(24))));
         return new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed class ReplicaStatusAlertJobTests
         var roster = Substitute.For<IReplicaRosterReader>();
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromException<ReplicaRoster>(new TaskCanceledException("timed out")));
         var reconciler = new ReplicaStatusAlertReconciler(roster, Substitute.For<IPluginInstanceNames>(), Substitute.For<IAlertRegistry>(),
-            Substitute.For<IOpenAlertReader>(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
+            Substitute.For<IOpenAlertReader>(), new FixedPoolAlertFacts(), Substitute.For<ISystemClock>(), NullLogger<ReplicaStatusAlertReconciler>.Instance);
         var service = Service(reconciler, stampStore: stampStore, diagnosticsPruner: pruner);
 
         var pass = () => service.RunOnceAsync(CancellationToken.None);

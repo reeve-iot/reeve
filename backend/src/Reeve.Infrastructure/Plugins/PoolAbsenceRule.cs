@@ -28,6 +28,12 @@ public sealed class PoolAbsenceRule(
         return new PoolAbsence(poolId, present);
     }
 
+    public string? PooledPoolOf(string pluginTypeId) =>
+        pluginRegistry.Find(pluginTypeId) is PooledPluginFactory ? assignments.PoolOf(pluginTypeId) : null;
+
+    public bool RunsInConnectingPool(string pluginTypeId) =>
+        PooledPoolOf(pluginTypeId) is { } poolId && launches.Connects(poolId);
+
     public bool Carries(string pluginTypeId, StandingPluginFault standing) =>
         pluginRegistry.Find(pluginTypeId) is PooledPluginFactory
         && string.Equals(standing.AwayPoolId, assignments.PoolOf(pluginTypeId), StringComparison.Ordinal);

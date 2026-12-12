@@ -47,8 +47,8 @@ it. The three differ in what a plugin of the pool reaches of the backend:
 Containers of a pod share its network namespace and can use inter-process communication between them
 ([pods](https://kubernetes.io/docs/concepts/workloads/pods/)). A pool that is a sidecar or a service connects as every
 pool that connects does: it holds the token of the pool `default`, and what its plugins reach through the session is
-what [a pool token allows](#who-holds-a-pool-token-and-what-it-allows). A clustered install keeps the child process,
-because a clustered host refuses a pool that connects ([plugin pools](../../operations/plugin-pools.md)). In safe mode
+what [a pool token allows](#who-holds-a-pool-token-and-what-it-allows). A clustered install keeps the child process, because the chart refuses the sidecar on a clustered backend
+([the default pool](../../operations/helm-values.md#the-default-pool)). In safe mode
 the pool gateway answers 503 and the sidecar keeps dialling ([the route and the order of its
 refusals](../plugins.md#the-route-and-the-order-of-its-refusals)). None of the three is a boundary between the plugin
 types of the pool: they share its process.

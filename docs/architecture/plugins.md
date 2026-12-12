@@ -496,7 +496,6 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The feature `plugin-pools` is managed by the declaration | `feature_managed`, 409 | Nothing is written and nothing stops; the capability switch and the permission are not asked |
 | The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked. Rotating a pool's token and deleting a pool do not check the capability |
 | The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
-| The request | The host is clustered, whatever the pool, `default` included | `pools_clustered`, 409 | Nothing is read, nothing is written and nothing stops |
 | The request | The pool is `default`, the type has a row of `plugin_pool_assignments`, and the type was uninstalled, has neither a state entry nor a registration, or is installed and not offered by this replica | The row is removed and the request is answered, 204; the type is looked up and, when it is absent or not offered, not verified | The audit `plugin.pool.assigned` names the pool the row named and `default`. Nothing is verified and nothing stops. It is the way out of a row left by an uninstall race, and it frees the row's pool for deletion; without a row the next two rows apply |
 | The request | The type was uninstalled, or has neither a state entry nor a registration | The type is not found, 404 | Nothing is written and nothing stops |
 | The request | The type is installed, and this replica does not hold it registered at the installed version | `type_not_offered`, 409; the text names the installed version and sends the operator to the type's registration record and its instances; the route does not read the cause | Nothing is written and nothing stops |
@@ -505,6 +504,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
 | The request | The pool the type is assigned to connects from outside and its session ended less than one grace ago ([the grace](#one-session-per-pool-the-slot-and-the-grace)), the stretch in which the gateway answers `pool_already_connected` | `pool_in_grace`, 409; the text names the pool, says its instances are freed one grace (30 seconds with the default heartbeat) after its session ended and tells the operator to try again then | Nothing is written and nothing stops. The old process may still hold the instance until the backend frees it, and a start in the target pool before that would run the instance twice |
 | The request | The pool connects (`PoolLaunches.Connects`), the host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
+| The request | The host is clustered, the pool connects (`PoolLaunches.Connects`) and this replica holds no session of it (`IPoolHostRule`) | `not_pool_host`, 409; the text names the pool and the type, and says that the pool is hosted by a replica it names, that no replica hosts it now, or that its host is not known now (`PoolHostRefusals.ForAssignmentAsync`) | Nothing is written and nothing stops; the request is answered as on a backend that is not clustered by the replica that hosts the pool. `pool_in_grace` is read from this replica's own sessions, so the host's grace is not seen by another replica |
 | The request | The pool has no published replica | `pool_not_connected`, 409; the text says the pool is "not running" for a pool the backend launches and "not connected" for a pool that connects from outside | Nothing is written and nothing stops |
 | The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 409), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name and with the sentence that says what ends the kept refusal | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the backend's process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the backend's restart; a restart of a pool's process, the default pool's included, clears no refusal |
@@ -521,16 +521,16 @@ reports per running instance. The third block lists what is cut while a type mov
 | While the type moves | A flow call is in progress | The call answers `Retry` | The next call goes to the assigned pool |
 
 The assignment answers `pool_unknown` as 404 and `type_not_offered`, `type_not_pooled`, `egress_proxy_not_configured`,
-`pool_not_connected`, `pool_in_grace`, `pool_not_answering`, `verification_refused`, `assignment_changed`,
-`pools_clustered` and `feature_managed` as 409, each with the code as `errorCode` and the refusal's text as the detail.
+`pool_not_connected`, `not_pool_host`, `pool_in_grace`, `pool_not_answering`, `verification_refused`,
+`assignment_changed` and `feature_managed` as 409, each with the code as `errorCode` and the refusal's text as the detail.
 A type that is not found is answered 404, as the permissions of a type are. Files of the type that this host cannot read
 are answered 409 with `errorCode` `plugin_files_unreadable` and the exception's text, which says what is wrong with the
 build's files; a text that names a file names it by its path within the build, never a directory of the host; the
 controller logs that answer at Error. A code the controller does not map is answered as a 500 by the handler.
 
-The texts of the nine refusals of the assignment have one home, `PoolAssignmentRefusals`; every one but
-`pool_in_grace` names the type, and every one but `type_not_offered` the pool. `pools_clustered` is the refusal of
-`PoolRequestRefusals`.
+The texts of the ten refusals of the assignment have one home, `PoolAssignmentRefusals`; every one but
+`pool_in_grace` names the type, and every one but `type_not_offered` the pool. The text of `not_pool_host` is made by
+`PoolHostRefusals`, which makes the texts of every other refusal of that code.
 
 ### A changed artifact on disk is flagged, never reloaded by itself
 
@@ -769,8 +769,9 @@ launcher for nothing, counts no restart and does not retire the default pool, so
 pending until a replica of it is published, as for any pool that connects. A pool process that connects as the pool
 `default` with the token of `Plugins:Pools:Default:Token` is then the default pool. The default pool never has a row, so
 that token is the one credential no row holds; the backend refuses the start when it equals the token of a pool with a
-row, and a declared pool whose token equals it is refused. A clustered host refuses `None` at boot, because each replica
-launches its own default pool. A change of the token needs a restart of the backend. Whether the backend launches a pool
+row, and a declared pool whose token equals it is refused. On a clustered host `None` makes the default pool one pool that
+connects, hosted by one replica, where `Child` launches one per replica; every replica of a fleet has the same value,
+which nothing checks. A change of the token needs a restart of the backend. Whether the backend launches a pool
 is asked of `PoolLaunches`, and of nothing else. A pool process that connects ends whenever its session ends, so what
 starts it again is the container's own: the chart's sidecar runs a loop that does it
 ([the default pool](../operations/helm-values.md#the-default-pool)), and the Compose service has a restart policy. What
@@ -1882,7 +1883,9 @@ A pool is a pool process the backend talks to. With `Plugins:Pools:Default:Launc
 the default pool, whose id is `default`; the default pool has no row, whoever launches it. Every other pool connects
 from outside ([a pool that connects from outside](#a-pool-that-connects-from-outside)) and has a row in
 `integration.plugin_pools`: its id (a DNS label: 1 to 63 characters of lowercase letters, digits and hyphens, beginning
-and ending with a letter or digit; `default` is reserved), its name, the hash of its token and its creation time. The
+and ending with a letter or digit; `default` is reserved), its name, the hash of its token, its creation time and its
+required process count (`required_processes`, 0 or 1, 1 by default, which the alert reads: [a pool no replica hosts, on a
+clustered host](#a-pool-no-replica-hosts-on-a-clustered-host)). The
 entity `PluginPool` is where the backend's rule on the shape of an id lives; the pool process checks its own `--pool`
 argument at its own edge.
 
@@ -1893,8 +1896,8 @@ of it. `IPoolAssignments.PoolOf` answers the pool of a type: the row's pool, or 
 `default` for every type before the first generation exists. It reads the `plugin_pool_assignment` generation the way
 the generation guard reads the grants, so a replica answers from the assignments it has applied. The assignment is
 captured for the cluster by its type id. A pool row is captured too, as the change-log type `plugin_pool` keyed by the
-pool id as stored; its captured columns are the id and the token hash, so a rename captures nothing, because no replica
-keeps a pool's name. The `plugin_pool` generation holds the token hash of every pool row by pool id, and it is rebuilt
+pool id as stored; its captured columns are the id and the token hash, so a rename and a change of the required process
+count capture nothing, because no replica keeps a pool's name or count. The `plugin_pool` generation holds the token hash of every pool row by pool id, and it is rebuilt
 whole from the table, which has a few rows.
 
 #### Creating, rotating and deleting a pool
@@ -1911,10 +1914,11 @@ moves the type back. A repeated request is answered 204 again. It refuses before
 reports](#a-move-reports) lists each refusal in the order of the checks. The one verification it waits for is the type's
 verification in the target pool, bounded by the verification's own deadline (a describe, 30 s). The row and the audit
 entry `plugin.pool.assigned` (the type, the pool it left and the pool it entered) are written in one save, a row being
-removed when the pool is `default`. A clustered host refuses the request with `pools_clustered` before it reads
-anything, a move to `default` included: a rolling window exists only on a clustered host, so two builds never serve
-one assignment. The assignment carries no version check and no window check: the change-log type is additive, and no
-older build reads the table.
+removed when the pool is `default`. On a clustered host a replica that holds no session of the target pool, when the pool
+connects, refuses the request with `not_pool_host` (the verification needs the pool's own session); a move to the pool
+the backend launches is verified by the local pool as on a host that is not clustered. The assignment carries no
+version check and no window check: the change-log type is additive. No pool is created or assigned on a cluster until
+every replica runs the build that admits pools ([a clustered host and its pools](#a-clustered-host-and-its-pools)).
 
 A move to a pool that connects from outside lists the type's build before the describe, so a build that this host cannot
 list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is written ([the
@@ -2345,7 +2349,9 @@ with a deadline. `DisposeAsync` runs once: it sends `plugin.camera.webrtc.close`
 ended and then closes the handle, which disposes the sink. It never throws, and a close that failed is logged at debug
 level.
 
-When the pool is lost, the instance's binding ends before its handles close: every sink queues one `End` signal with the
+When the pool is lost, which for a pool that connects is the end of the grace of its session, and on a clustered host is
+observed by the replica that hosted the pool (no other replica holds a binding of its instances), the instance's binding
+ends before its handles close: every sink queues one `End` signal with the
 end reason `Unknown`, also on a full queue, and accepts nothing after it, and the handle's disposal still hands over
 what was queued. The callback only queues, so the unbinding never waits for a viewer. From then on the `SendAsync` and
 the `DisposeAsync` of a session send nothing and do not throw, and an open fails with the pool-not-running failure
@@ -3572,7 +3578,6 @@ decides after it, in this order:
 | The backend runs in safe mode (`SafeModeFenceMiddleware`, before the endpoint and the limiter) | 503, `replica_not_serving` | nothing | HTTP 503 |
 | Not a WebSocket request | 400 | nothing | HTTP 400 |
 | A pool id of another shape than a pool id, or `default` while the backend launches the default pool | 404 | nothing | HTTP 404 |
-| A clustered host | 409, "Extra pools are not available on a clustered host." | nothing | HTTP 409 |
 | The host began to stop | 503 | nothing | HTTP 503 |
 | The pool gateway's handshake limiter has no permit for the source | 429 | Warning each time the source passes its limit, none for the refusals that follow: the pool and the source | HTTP 429 |
 | No bearer in the `Authorization` header | 401, "Missing pool gateway credential." | Warning: the pool | HTTP 401 |
@@ -3593,12 +3598,11 @@ decides after it, in this order:
 The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it was. A
 caller who needs no credential can tell the launch mode from the route `default`: it answers 404 while the backend
 launches the default pool and 401 once `Plugins:Pools:Default:Launch` is `None`. That reveals the deployment's shape and
-nothing else, and is left so. The five refusals before the limiter (safe mode, a request that is not a WebSocket, a pool
-id that is not one, a clustered host and a host that began to stop) log nothing: anyone can reach them without a bound,
+nothing else, and is left so. The four refusals before the limiter (safe mode, a request that is not a WebSocket, a pool
+id that is not one and a host that began to stop) log nothing: anyone can reach them without a bound,
 so a line each would let an anonymous caller fill the log, the workload gateway logs none of its own, a stopping backend
 says so itself, and the pool's own log carries the status of every failed dial. A request without a bearer is bounded by
-the limiter, and is what a proxy that drops the `Authorization` header produces. An operator who points a pool at a
-clustered host reads the 409 in the pool's log and its meaning here, and finds no line in the backend's log. The limiter
+the limiter, and is what a proxy that drops the `Authorization` header produces. The limiter
 is a second `WorkloadHandshakeRateLimiter` with a window table of its own and the two limits of `Workloads:Gateway`; an
 accepted handshake refunds its permit. The gateway takes the pool's close stamp before it reads the token's hash, and
 hands it to `AcceptAsync` with the hash it matched, which refuses the hello when the stamp has moved since
@@ -3844,10 +3848,11 @@ list needs the permission only. The codes and texts of a refused request live in
 
 | Request and route | Answer | What it does | Refusals |
 | --- | --- | --- | --- |
-| `CreateAsync`, `POST api/plugins/pools` with `{ id, name }` | 201, the pool and its `token` (`PluginPoolCreatedResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id and the name) in one save | `pools_clustered`, `pool_id_invalid`, `pool_reserved`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_exists` |
+| `CreateAsync`, `POST api/plugins/pools` with `{ id, name, requiredProcesses }` | 201, the pool and its `token` (`PluginPoolCreatedResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id, the name and the required process count, 1 when the request names none) in one save | `pool_id_invalid`, `pool_reserved`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_exists` |
+| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses }` | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) in one save; a request for the count the pool has writes nothing. The count is not part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown` (also for `default`, whose count is `Plugins:Pools:Default:RequiredProcesses`), `pool_required_processes_invalid`, and `feature_managed` for a declared pool |
 | `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 200, the new `token` (`PluginPoolTokenResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | replaces the hash and writes `plugin.pool.token-rotated` in one save, then closes the pool's session | `pool_unknown` |
 | `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | removes the row and writes `plugin.pool.deleted` in one save, then closes the pool's session | `pool_unknown`, `pool_has_types` (the type ids sorted, ten named and the count of the rest) |
-| `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers `default` first and then the rows by id, with the presence of each pool from `IPoolPresence` and the types it holds | none |
+| `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers `default` first and then the rows by id, with the presence of each pool from `IPoolPresence`, its required process count and the types it holds; on a clustered host also the host that [the host table](#which-replica-hosts-a-pool) names | none |
 
 The default pool has no row, so whatever `Launch` is, rotating or deleting `default` answers `pool_unknown` and creating
 a pool with that id answers `pool_reserved`.
@@ -3855,12 +3860,11 @@ a pool with that id answers `pool_reserved`.
 The assignment of a type, `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, has no body and no contract record and is
 described under [moving a type](#moving-a-type). The records are in `Reeve.Api.Contracts`. A refused request is answered
 with the refusal's code as `errorCode` and its text as the detail: `pool_unknown` is 404; `pool_id_invalid`,
-`pool_name_invalid` and `pool_reserved` are 400;
-`pool_exists`, `pool_has_types` and `pools_clustered` are 409. A blank or missing `id` or `name` reaches the service
+`pool_name_invalid`, `pool_reserved` and `pool_required_processes_invalid` are 400;
+`pool_exists` and `pool_has_types` are 409. A blank or missing `id` or `name` reaches the service
 and is refused as `pool_id_invalid` or `pool_name_invalid`; a code the controller does not map is answered as a 500.
 The request bounds its strings at the transport, an `id` at 256 and a `name` at 200 characters, to guard against
-absurd input; a value over them is answered 400 by the framework, without an `errorCode`, before the capability check
-and before `pools_clustered`. The domain's rules stay in the service, which also answers an id of 64 to 256 characters
+absurd input; a value over them is answered 400 by the framework, without an `errorCode`, before the capability check. The domain's rules stay in the service, which also answers an id of 64 to 256 characters
 with `pool_id_invalid`, and a name holding a control or invisible formatting character with `pool_name_invalid` and a
 text that names the rule, so that a caller that does not go through HTTP meets the same check.
 
@@ -3893,9 +3897,11 @@ Neither the token nor its hash is written to an audit entry. Two simultaneous cr
 ### A pool that is not connected raises one alert
 
 The alert kind `plugin.pool_not_connected` has the fingerprint `poolId`, the severity Error, the lifecycle Condition,
-the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler`, which sees a pool only
-through the replica's report, raises it from the member `PoolsNotConnected` (the pool, the time its last session ended
-and the number of waiting instances), for every pool, whichever way it is launched. The report's writer lists a pool
+the box `plugins` and the route `/app/admin/plugin-pools`. `ReplicaStatusAlertReconciler` raises it from
+two inputs. For a pool the backend launches, and for every pool of a backend that is not clustered, it sees the pool only
+through the replica's report, the member `PoolsNotConnected` (the pool, the time its last session ended and the number
+of waiting instances). For a pool that connects to a clustered backend it reads [the cluster rule](#a-pool-no-replica-hosts-on-a-clustered-host)
+below, and ignores the entries of `PoolsNotConnected` that name such a pool. The report's writer lists a pool
 that is away and has at least one faulted instance whose fault carries that pool as the pool its start met away
 (`AwayPoolId`, kept with the fault in the manager's fault map and handed out with it by `IPluginFaultSnapshot`), and
 leaves those instances out of `FaultedPlugins`, so a fault is in at most one of the two lists and these instances raise
@@ -3911,16 +3917,15 @@ pool its type was moved away from is a faulted plugin with that fault until its 
 
 The title is "Plugin pool not available" and the text names the pool, the replicas that report it away, "it was last
 available until {time}" or "it has not been available since the backend started", and the number of waiting instances.
-On a clustered host the alert for a pool names every replica whose pool is away, the time is the latest any reporting
-replica last had the pool, the text says "it has not been available since the backend started" only when none ever had
-it, and the number is the largest count any replica reports. The Pools tab shows a pool as the replica that answers the
-request has it, so on a clustered host the alert's replicas, and not the tab, say where the pool is away. During a roll,
-a replica of an older 1.4.0 build reports its own waiting instances of a pool the backend launches as faults, which
-raise `plugin.load_fault` naming that replica, and a reconciler of an older build writes the pool alert with its older
-text.
+On a clustered host the alert for a pool the backend launches names every replica whose pool is away, the time is the
+latest any reporting replica last had the pool, the text says "it has not been available since the backend started" only
+when none ever had it, and the number is the largest count any replica reports. During a roll, a replica of an older
+1.4.0 build reports its own waiting instances of a pool the backend launches as faults, which raise `plugin.load_fault`
+naming that replica, and a reconciler of an older build writes the pool alert with its older text.
 
-A pool that is not connected and keeps no instance from starting raises nothing, so a pool just created, which is not
-connected by definition, does not teach operators to ignore the kind. The alert clears at the reconciler's first pass
+A pool the backend launches, or a pool of a backend that is not clustered, that is not connected and keeps no instance
+from starting raises nothing, so a pool just created, which is not connected by definition, does not teach operators to
+ignore the kind. The alert clears at the reconciler's first pass
 after the pool is published, under the rule that clears `plugin.load_fault` (no silent replica, faults known), and the
 reconciler runs every 30 s, so it outlives the reconnect by up to that long. After a start of the backend a pool that
 was never published is not counted until its grace has passed: `PooledPlugin.FirstDialWindow` for a pool that connects
@@ -3942,6 +3947,31 @@ assignment, "not running" for a pool the backend launches and "not connected" fo
 `PoolFailures`, and the Pools tab words a pool the same way by its `connectsFromOutside`: "Running" and "Not running"
 for a pool the backend launches, "Connected" and "Not connected" for a pool that connects.
 
+### A pool no replica hosts, on a clustered host
+
+For a pool that connects to a clustered backend the reconciler asks `ClusterPoolAbsence`, one rule in the application
+layer that the alert job and the health view share. Its inputs are the roster's reports and `IPoolAlertFacts`
+(`PoolAlertFactsReader`): for each pool that connects, the pool's id, the creation of its row (the default pool has no
+row), its required process count and the number of enabled instances of the types assigned to it, and the pools this
+replica hosts itself, the start of this process and `PooledPlugin.FirstDialWindow`. A pool is away when no counted
+report lists it in `HostedPools`, this replica does not host it, and the first-dial window has passed, counted from the
+later of this process's start and the pool row's creation (the default pool: this process's start). The reports are
+those of the members whose state is `joining` or `active` and whose lease is valid, as for the host table, and this
+replica's own report is never read: its sessions are. The alert is raised for every such pool whose required process
+count is 1, whether or not an instance waits for it, and cleared, under the rule that clears `plugin.load_fault` (no silent replica, faults known), at the first pass in which a counted
+report lists the pool. The text says "The pool '{pool}' is not available on any replica: no replica hosts it now. Plugin instances
+waiting for it: {n}." where `{n}` is the number of the facts, and the alert's `replicas` metadata is an empty list. A
+pool with a count of 0 raises nothing; the health view reads the pool as the cause of its instances either way. A host
+change whose gap spans a run of the job raises the alert until the new host reports, and a report lags the host's session
+by one or two status intervals, so an alert can open for a pool that was just admitted and clear by itself. A pass that
+cannot read the roster or the facts is skipped and clears nothing.
+
+The cause `Pool` of the health view reads the same rule for an instance of a pooled type on a clustered host: the
+instance reads `Faulted` with the cause `Pool` and "The pool '{pool}' that runs this plugin is not connected. No replica
+hosts it now.", when the pool is away and the report published for the instance says `Faulted`, `Unhealthy` or nothing.
+A pool that is not away leaves the published report as it is, and a roster or a facts read that fails leaves the health
+without the cause.
+
 ### Which replica hosts a pool
 
 The `reeve` status section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id, the pool
@@ -3959,23 +3989,53 @@ its own live sessions alone and its own report is never read, so a report that l
 names no host. A roster that cannot be read answers "not known", which callers say instead of "no host". An entry
 carries the host's replica id and process id, the pool process's replica id, the time, the build and the instances.
 
-### A clustered host refuses extra pools
+### A clustered host and its pools
 
-A rolling window exists only on a clustered host, and an extra pool's session lives in one backend, so a clustered
-host refuses extra pools in four places: at boot, at create, at assignment and at the socket. Creating a pool and
-assigning a type answer `pools_clustered`. The gateway answers 409 before the limiter. A clustered host whose database
-already holds a pool row fails its boot: `ExtraPoolsBootCheck`, called directly after `DockerSingleInstanceBootCheck`,
-throws, so the failure is recorded as a boot failure, counts toward safe mode, and ends the process with exit code 75
-when the watchdog is on, and is thrown from the host's start otherwise. The text names the ids; the operator deletes
-the pools on a host that is not clustered or unsets `Coordination:Clustered`. The check refuses a set
-`Plugins:Pools:EgressProxy` section first, before it reads the stored pools, with the text "This host is clustered and
-Plugins:Pools:EgressProxy is set. A clustered host runs no pools that connect from outside, so nothing would use the
-egress proxy address: remove the Plugins:Pools:EgressProxy section, or unset Coordination:Clustered." and fails the
-boot the same way.
-A declaration of at least one pool under `Managed:Pools` on a clustered host is refused earlier, by the validation of
-the section before the migrations: the start ends with "Managed:Pools is invalid: …", names `Coordination:Clustered`,
-exits with code 78 and does not count toward safe mode, as every invalid managed section does.
-Creating a pool carries no version check and no window check: the table is additive, and no older build reads it.
+A pool that connects keeps its session in one backend, and on a clustered host that replica is the pool's host. The
+gateway admits the session on whichever replica the dial reaches, takes the pool's host slot there
+([one session per pool](#one-session-per-pool-the-slot-and-the-grace)) and publishes the session; a dial to another
+replica is refused `pool_hosted_elsewhere` until the slot is free. Every part of a pool's life is open on a clustered host:
+creating a pool, declaring pools in `Managed:Pools`, assigning a type, `Plugins:Pools:Default:Launch` at `None`, and the
+gateway.
+
+- **The start rule.** The instances of a pooled type whose pool connects start on the pool's host only. On any other
+  replica `PluginInstanceStartAttempt` answers `NotStarted(NotPoolHost)` when `IPoolHostRule` holds (the host is
+  clustered, the pool connects and this replica holds no session of it) without a fault, a back-off, an overdue mark or a
+  "starting" record, the recovery sweep leaves the instance out, and a move into such a pool stops the copy that ran
+  here. A start that joined a start still pending on a replica that skips it when the session was admitted is answered
+  `NotStarted` and waits for the next recovery sweep, at most 60 s. Native types of the pool the backend launches, and
+  WASM and in-process types, are never skipped. The host of a pool is read from `IPoolHostTable`, one or two status
+  intervals behind the host's session ([which replica hosts a pool](#which-replica-hosts-a-pool)).
+- **`not_pool_host`.** The entry points that need the running instance, or the pool's session, on a replica that does not
+  hold it answer the code `not_pool_host`, with the text from `PoolHostRefusals`: "{subject} runs in the pool '{pool}',
+  hosted by replica '{replica}'", "which no replica hosts now" or "whose host is not known now", and "This replica cannot
+  reach it (not_pool_host)." The assignment of a type has its own wording, with the same code. The status of each entry
+  point is the one it answered before: 400 for a device command, a resync and a test notification, 409 for a reload and
+  for an assignment, 503 for a plugin's HTTP endpoint. The refusal is an intermediate one: this replica does not forward
+  the request to the host.
+- **The pool list.** `HostReplicaId` of the list names the host: this replica when it holds the session, otherwise the
+  host that the table names. For a pool that another replica hosts, `Connected`, `Since`, `ReplicaId` and `Build` are the
+  host's, and each instance's `RunningPoolId` is what the host reports. A table that cannot be read leaves the local
+  view. A pool the backend launches has no host.
+- **Network egress.** `ExtraPoolsBootCheck` refuses a clustered host that sets `Plugins:Pools:EgressProxy` ("This host is
+  clustered and Plugins:Pools:EgressProxy is set. A clustered host does not offer the egress proxy to the pools that
+  connect from outside, so a type that uses network egress could not run in one: remove the Plugins:Pools:EgressProxy
+  section, or unset Coordination:Clustered."), so the boot fails as a boot failure does: it counts toward safe mode, and ends the
+  process with exit code 75 when the watchdog is on, and is thrown from the host's start otherwise. A clustered host
+  offers the proxy to no pool, so a type whose effective grant includes `http.outbound` cannot be assigned to a pool that
+  connects, and its instances cannot start in one: both are refused with `egress_proxy_not_configured`. The check that a default token
+  is not the token of a pool with a row runs on a clustered host too.
+- **One `Launch` for the fleet.** `Plugins:Pools:Default:Launch` has to be the same on every replica: replicas that
+  disagree would run the default pool in both ways, and nothing detects it. It is changed only once every replica runs
+  the build that accepts the value.
+- **A mixed fleet.** A build that is not this one refuses the dial of every pool with a 409, refuses to boot when the
+  database holds a pool row or `Launch` is `None`, and reports the waiting instances of a pool that connects as faults.
+  The version gate cannot tell the builds apart, so no pool is created or assigned on a cluster until every replica runs
+  this build, and the reconciler of this build ignores a `PoolsNotConnected` entry for a pool that connects.
+- **Outages.** The outage recorder records an outage for a failed start of an instance of a pool that connects, on a
+  clustered host, and for each instance whose restart after the loss of its pool is answered `not_pool_host`; a start
+  at the replica that admits the pool lifts it. Other instances of a clustered host record an outage on a disable only
+  ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
 
 ### Managed pools
 
@@ -3985,7 +4045,7 @@ whole wanted state. Each entry of `Pools` has an `Id`, an optional `Name` (the i
 and never prints a token: it refuses an id that is not a pool id or is `default`, a repeated id, a name outside the
 rule of the create request, a missing or repeated token source, a token that is not a pool token, two pools with one
 token, a blank type id or one longer than 256 characters, a type id that is not lower case or has surrounding whitespace, a
-type declared twice (under two pools or twice under one), and any pool on a clustered host. The token is made by the operator: `rpt_` and 43 characters of the
+type declared twice (under two pools or twice under one), and a `RequiredProcesses` other than 0 or 1. The token is made by the operator: `rpt_` and 43 characters of the
 URL-safe base64 alphabet.
 
 After `ExtraPoolsBootCheck`, `ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` equal to the
@@ -3994,7 +4054,8 @@ declared is removed with its assignments, a type has one assignment row under th
 otherwise. It reads both tables and writes its one save inside a transaction that first takes the transaction-scoped
 advisory lock named `managed-pools-apply`, so two hosts that start at once apply one after the other and the second
 reads what the first wrote. It writes the audit events of a create, a token rotation, a deletion, an assignment and a
-rename (`plugin.pool.renamed`) with no actor, one for each row it changes, and one Information line for each. A
+rename (`plugin.pool.renamed`) and a change of the required process count (`plugin.pool.required-processes-changed`) with no
+actor, one for each row it changes, and one Information line for each. A
 declaration that matches the tables writes nothing. A replaced token is an entry of the change log like any other
 change of a pool row, so every running replica ends the session of that pool (the `plugin_pool` reconciler and
 `CloseRevokedAsync`, [the token](#the-token)); the applier itself runs before its host serves and has no session of its
@@ -4161,8 +4222,8 @@ use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend 
   and no route for one pool. The pool's name has no request that changes it, the list is not paged, an issue with the
   cause `Pool` carries no pool id (the Pools tab shows every pool with its state), and `Managed:Pools` is not applied
   while the backend runs.
-- A clustered host's boot check reads the stored pools and the egress proxy section only; a declaration in
-  `Managed:Pools` is refused by the section's own validation.
+- A clustered host's boot check reads the egress proxy section and the default token only; it neither reads the stored
+  pools nor refuses `Launch` at `None`.
 
 ## Flows
 

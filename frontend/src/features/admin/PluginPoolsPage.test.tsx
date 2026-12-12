@@ -21,6 +21,8 @@ const defaultPool: PluginPoolResponse = {
   replicaId: null,
   build: '1.0.0',
   types: [],
+  requiredProcesses: 1,
+  hostReplicaId: null,
 }
 
 const connectedPool: PluginPoolResponse = {
@@ -32,6 +34,8 @@ const connectedPool: PluginPoolResponse = {
   replicaId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   build: '1.0.0',
   types: [],
+  requiredProcesses: 1,
+  hostReplicaId: null,
 }
 
 const awayPool: PluginPoolResponse = {
@@ -43,6 +47,8 @@ const awayPool: PluginPoolResponse = {
   replicaId: null,
   build: null,
   types: [],
+  requiredProcesses: 1,
+  hostReplicaId: null,
 }
 
 const neverPool: PluginPoolResponse = {
@@ -54,6 +60,8 @@ const neverPool: PluginPoolResponse = {
   replicaId: null,
   build: null,
   types: [],
+  requiredProcesses: 1,
+  hostReplicaId: null,
 }
 
 const bridgeInstanceId = '11111111-1111-4111-8111-111111111111'
@@ -173,6 +181,17 @@ describe('PluginPoolsPage', () => {
 
     expect(await screen.findByText(/plugin pool management is restricted/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /add pool/i })).not.toBeInTheDocument()
+  })
+
+  it('names the replica that hosts a pool and says nothing of a host when none is named', async () => {
+    listPools([defaultPool, { ...connectedPool, hostReplicaId: 'reeve-1' }, awayPool])
+
+    await renderApp({ path: PATH })
+
+    await screen.findByTestId('pool-garage')
+    expect(within(screen.getByTestId('pool-garage')).getByText(/hosted by replica reeve-1/i)).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-attic')).queryByText(/hosted by replica/i)).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-default')).queryByText(/hosted by replica/i)).not.toBeInTheDocument()
   })
 
   it('lists the default pool first and words each state', async () => {

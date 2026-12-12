@@ -35,6 +35,23 @@ public sealed class PoolHostRefusals(
             ? await RefuseAsync($"The plugin type '{pluginTypeId}'", poolId, cancellationToken).ConfigureAwait(false)
             : null;
 
+    public async Task<PoolHostRefusal?> ForAssignmentAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken)
+    {
+        if (!rule.Holds(poolId))
+        {
+            return null;
+        }
+
+        var hosts = await table().ReadAsync(cancellationToken).ConfigureAwait(false);
+        var where = !hosts.Known
+            ? "the host of the pool is not known now"
+            : hosts.HostOf(poolId) is { } host
+                ? $"the pool is hosted by replica '{host.HostReplicaId}'"
+                : "no replica hosts the pool now";
+        return new PoolHostRefusal(
+            $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}' by this replica: {where}. This replica cannot reach it ({PoolHostRefusal.Code}).");
+    }
+
     private string? CommittedTypeOf(Guid instanceId) =>
         generations.Current?.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).KeyState(instanceId).PluginTypeId;
 
