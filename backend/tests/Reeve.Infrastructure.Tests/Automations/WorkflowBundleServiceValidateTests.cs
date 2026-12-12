@@ -336,4 +336,61 @@ public sealed class WorkflowBundleServiceValidateTests : IDisposable
         (await act.Should().ThrowAsync<Exception>()).Which
             .Should().NotBeOfType<KeyNotFoundException>();
     }
+
+    private static byte[] BuildBundleWithScenes(string[] declaredScenes, string[] shippedScenes)
+    {
+        var manifest = new
+        {
+            schemaVersion = "1.0",
+            name = "Scenes Bundle",
+            createdAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            requiredPluginIds = Array.Empty<string>(),
+            workflows = new object[] { new { slug = "caller", name = "Caller" }, new { slug = "callee", name = "Callee" } },
+            scenes = declaredScenes.Select(slug => new { slug, name = slug }).ToArray(),
+        };
+
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var documents = new List<(string Path, object Document)>
+            {
+                ("manifest.json", manifest),
+                ("workflows/caller.json", new { schemaVersion = "1.0", name = "Caller", definitionJson = CallerDefinition }),
+                ("workflows/callee.json", new { schemaVersion = "1.0", name = "Callee", definitionJson = CalleeDefinition }),
+            };
+            documents.AddRange(shippedScenes.Select(slug => ($"scenes/{slug}.json", (object)new { name = slug })));
+            foreach (var (path, document) in documents)
+            {
+                using var entry = zip.CreateEntry(path).Open();
+                entry.Write(JsonSerializer.SerializeToUtf8Bytes(document));
+            }
+        }
+
+        return ms.ToArray();
+    }
+
+    [Fact]
+    public async Task Validate_bundle_reports_each_missing_block_device_and_room_once_across_its_workflows()
+    {
+        _workflowService
+            .ValidateWorkflowImportAsync(CallerDefinition, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkflowImportValidationResult(["BlockA", "BlockB"], ["dev-1"], ["room-1"], []));
+        _workflowService
+            .ValidateWorkflowImportAsync(CalleeDefinition, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkflowImportValidationResult(["BlockB", "BlockC"], ["dev-1", "dev-2"], ["room-1", "room-2"], []));
+
+        var result = await _sut.ValidateBundleAsync(BuildBundleWithScenes([], []));
+
+        result.MissingBlockTypeIds.Should().BeEquivalentTo("BlockA", "BlockB", "BlockC");
+        result.DeviceReferenceIds.Should().BeEquivalentTo("dev-1", "dev-2");
+        result.RoomReferenceIds.Should().BeEquivalentTo("room-1", "room-2");
+    }
+
+    [Fact]
+    public async Task Validate_bundle_names_only_the_scenes_the_manifest_promises_but_the_archive_lacks()
+    {
+        var result = await _sut.ValidateBundleAsync(BuildBundleWithScenes(["present", "absent"], ["present"]));
+
+        result.MissingSceneIds.Should().Equal("absent");
+    }
 }
