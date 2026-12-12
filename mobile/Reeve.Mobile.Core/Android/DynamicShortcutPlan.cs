@@ -42,6 +42,17 @@ public sealed record DynamicShortcutPlan(
             return Empty;
         }
 
+        var candidates = IndexCandidates(accessibleDevices);
+
+        var entries = SelectEntries(favourites, candidates, cap);
+
+        return entries.Count == 0
+            ? Empty
+            : new DynamicShortcutPlan(entries, RemoveAll: false, DisablePinned: false, DisabledMessage: null);
+    }
+
+    private static Dictionary<Guid, List<ShortcutCandidateDevice>> IndexCandidates(IReadOnlyList<ShortcutCandidateDevice> accessibleDevices)
+    {
         var candidates = new Dictionary<Guid, List<ShortcutCandidateDevice>>();
         var seenTargets = new HashSet<string>(StringComparer.Ordinal);
         foreach (var candidate in accessibleDevices)
@@ -68,6 +79,14 @@ public sealed record DynamicShortcutPlan(
             forDevice.Add(candidate);
         }
 
+        return candidates;
+    }
+
+    private static List<DynamicShortcutEntry> SelectEntries(
+        IReadOnlyList<Guid> favourites,
+        Dictionary<Guid, List<ShortcutCandidateDevice>> candidates,
+        int cap)
+    {
         var entries = new List<DynamicShortcutEntry>(cap);
         var usedDevices = new HashSet<Guid>();
         foreach (var favourite in favourites)
@@ -98,9 +117,7 @@ public sealed record DynamicShortcutPlan(
             }
         }
 
-        return entries.Count == 0
-            ? Empty
-            : new DynamicShortcutPlan(entries, RemoveAll: false, DisablePinned: false, DisabledMessage: null);
+        return entries;
     }
 
     private static int ResolveCap(int? platformMaxShortcutCount) =>
