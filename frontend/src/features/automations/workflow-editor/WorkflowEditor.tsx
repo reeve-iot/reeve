@@ -1314,7 +1314,9 @@ const WorkflowEditorBody: React.FC<WorkflowEditorProps> = ({
   const checkFailure = checkFailureMessage(analysisError)
   const [navigationNotice, setNavigationNotice] = useState<string | null>(null)
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => cancelRetry(retryTimer), [])
+  useEffect(() => () => {
+    if (retryTimer.current !== null) clearTimeout(retryTimer.current)
+  }, [])
 
   const readDocument = (): WorkflowDocument => ({
     definition: JSON.stringify(getWorkflowDefinition()),

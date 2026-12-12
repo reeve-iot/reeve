@@ -91,13 +91,13 @@ function ungroupedWorkflowsOf(
   workflows: WorkflowSummaryResponse[],
   folders: Array<{ id: string }>,
   filterFolderId: string | null,
-  foldersLoaded: boolean,
+  foldersLoaded: () => boolean,
 ): WorkflowSummaryResponse[] {
   if (filterFolderId) return []
   const knownFolderIds = new Set(folders.map(f => f.id))
   return workflows.filter((w) => {
     const folderId = folderIdOfMetadata(w.hostMetadata)
-    return !folderId || (foldersLoaded && !knownFolderIds.has(folderId))
+    return !folderId || (foldersLoaded() && !knownFolderIds.has(folderId))
   })
 }
 
@@ -367,7 +367,7 @@ export function WorkflowsPage() {
     workflows: workflows.filter(w => folderIdOfMetadata(w.hostMetadata) === folder.id)
   })).filter(g => g.workflows.length > 0)
 
-  const ungroupedWorkflows = ungroupedWorkflowsOf(workflows, folders, filterFolderId, foldersQuery.isSuccess)
+  const ungroupedWorkflows = ungroupedWorkflowsOf(workflows, folders, filterFolderId, () => foldersQuery.isSuccess)
 
   return (
     <Stack spacing={3} sx={{ p: 3 }}>
