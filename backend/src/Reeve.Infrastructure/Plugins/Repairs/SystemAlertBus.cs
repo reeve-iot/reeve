@@ -253,22 +253,7 @@ internal sealed class SystemAlertBus(
                 }
 
                 var retiring = new List<(SubscriberSlot Slot, BuiltSubscriber? Previous)>();
-                bool Apply()
-                {
-                    var added = new List<SubscriberSlot>();
-                    for (var index = 0; index < plan.Count; index++)
-                    {
-                        if (plan[index].Slot is { } slot)
-                            retiring.Add((slot, slot.ReplaceWith(plan[index].Type, built[index])));
-                        else
-                            added.Add(new SubscriberSlot(plan[index].Type) { Current = built[index] });
-                    }
-
-                    foreach (var slot in withdrawn)
-                        retiring.Add((slot, slot.Withdraw()));
-                    _slots = [.. slots.Except(withdrawn), .. added];
-                    return true;
-                }
+                bool Apply() => ApplyReplacement(slots, plan, built, withdrawn, retiring);
 
                 if (guard is null ? Apply() : guard.TryArm(pluginTypeId, builtOn, Apply))
                     return new AlertSubscriberReplacement(AlertSubscriberReplacementResult.Replaced) { Retired = RetireAllAsync(retiring) };
@@ -283,6 +268,28 @@ internal sealed class SystemAlertBus(
         {
             _buildGate.Release();
         }
+    }
+
+    private bool ApplyReplacement(
+        IReadOnlyList<SubscriberSlot> slots,
+        List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)> plan,
+        List<BuiltSubscriber> built,
+        List<SubscriberSlot> withdrawn,
+        List<(SubscriberSlot Slot, BuiltSubscriber? Previous)> retiring)
+    {
+        var added = new List<SubscriberSlot>();
+        for (var index = 0; index < plan.Count; index++)
+        {
+            if (plan[index].Slot is { } slot)
+                retiring.Add((slot, slot.ReplaceWith(plan[index].Type, built[index])));
+            else
+                added.Add(new SubscriberSlot(plan[index].Type) { Current = built[index] });
+        }
+
+        foreach (var slot in withdrawn)
+            retiring.Add((slot, slot.Withdraw()));
+        _slots = [.. slots.Except(withdrawn), .. added];
+        return true;
     }
 
     private static List<(SubscriberSlot? Slot, PluginAlertSubscriberType Type)> PlanReplacement(
