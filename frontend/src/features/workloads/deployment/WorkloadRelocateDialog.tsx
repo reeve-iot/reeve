@@ -20,6 +20,90 @@ import type { NodeBoundVolumeResponse, RelocatePlanResponse, UnverifiedVolumeRes
 import { asRelocateConflict, errorMessage } from './deploymentErrors'
 import { formatNodeSelector } from './workloadParameters'
 
+function parseSelectorText(text: string): Record<string, string> {
+  const map: Record<string, string> = {}
+  for (const raw of text.split(/[\n,]+/)) {
+    const line = raw.trim()
+    if (!line) continue
+    const eq = line.indexOf('=')
+    if (eq <= 0) continue
+    map[line.slice(0, eq).trim()] = line.slice(eq + 1).trim()
+  }
+  return map
+}
+
+function selectorHelperText(selectorIsUnparseable: boolean, selectorTextIsBlank: boolean): string {
+  if (selectorIsUnparseable) {
+    return 'Each line must be key=value. Nothing here parses, so the selector would be empty — clear the box if you meant to remove the pin.'
+  }
+  if (selectorTextIsBlank) {
+    return 'Empty: removes the node pin, letting this workload be scheduled on any node.'
+  }
+  return ' '
+}
+
+function currentPlacement(currentSelector: Record<string, string>) {
+  return (
+    <Box data-testid="relocate-current-selector">
+      <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 0.5 }}>
+        Current placement
+      </Typography>
+      <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }} useFlexGap>
+        {Object.entries(currentSelector).map(([key, value]) => (
+          <Chip
+            key={key}
+            size="small"
+            variant="outlined"
+            label={`${key}=${value}`}
+            sx={{ fontFamily: 'monospace' }}
+          />
+        ))}
+      </Stack>
+    </Box>
+  )
+}
+
+function planResult(plan: RelocatePlanResponse) {
+  return (
+    <Box data-testid="workload-relocate-plan-result">
+      {plan.unverifiedVolumes.length > 0 ? (
+        <Alert severity="warning" sx={{ mb: 1 }} data-testid="relocate-unverified-warning">
+          <AlertTitle>Could not check whether some data is pinned to a node</AlertTitle>
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            Reeve could not read the claim, volume or node of these volumes, so they may be bound to a node
+            this selector excludes. If they are, the workload will not start on the new node until you move
+            that data there yourself.
+          </Typography>
+          <UnverifiedVolumeList volumes={plan.unverifiedVolumes} />
+        </Alert>
+      ) : null}
+      {plan.nodeBoundVolumes.length > 0 ? (
+        <Alert severity="warning" data-testid="relocate-node-bound-warning">
+          <AlertTitle>Some data stays on its current node</AlertTitle>
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            Relocating does not move or delete these volumes. The workload will not start on the new node
+            until you move this data there yourself.
+          </Typography>
+          <NodeBoundVolumeList volumes={plan.nodeBoundVolumes} />
+        </Alert>
+      ) : (
+        <Typography variant="body2" color="textSecondary">
+          No volume was found bound to a node this selector excludes.
+        </Typography>
+      )}
+    </Box>
+  )
+}
+
+function doneNotice(done: { message: string; leftBehind: NodeBoundVolumeResponse[] }) {
+  return (
+    <Alert severity={done.leftBehind.length > 0 ? 'warning' : 'success'} data-testid="workload-relocate-done">
+      <Typography variant="body2">{done.message}</Typography>
+      {done.leftBehind.length > 0 ? <NodeBoundVolumeList volumes={done.leftBehind} /> : null}
+    </Alert>
+  )
+}
+
 export function WorkloadRelocateDialog({
   id,
   canApprove,
@@ -78,15 +162,7 @@ export function WorkloadRelocateDialog({
   })
 
   function parseSelector(): Record<string, string> {
-    const map: Record<string, string> = {}
-    for (const raw of selectorText.split(/[\n,]+/)) {
-      const line = raw.trim()
-      if (!line) continue
-      const eq = line.indexOf('=')
-      if (eq <= 0) continue
-      map[line.slice(0, eq).trim()] = line.slice(eq + 1).trim()
-    }
-    return map
+    return parseSelectorText(selectorText)
   }
 
   function reset() {
@@ -131,24 +207,7 @@ export function WorkloadRelocateDialog({
               Kubernetes will not accept them.
             </Typography>
 
-            {hasCurrentSelector ? (
-              <Box data-testid="relocate-current-selector">
-                <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 0.5 }}>
-                  Current placement
-                </Typography>
-                <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }} useFlexGap>
-                  {Object.entries(currentSelector).map(([key, value]) => (
-                    <Chip
-                      key={key}
-                      size="small"
-                      variant="outlined"
-                      label={`${key}=${value}`}
-                      sx={{ fontFamily: 'monospace' }}
-                    />
-                  ))}
-                </Stack>
-              </Box>
-            ) : null}
+            {hasCurrentSelector ? currentPlacement(currentSelector) : null}
 
             <TextField
               data-testid="relocate-selector-input"
@@ -168,13 +227,7 @@ export function WorkloadRelocateDialog({
               size="small"
               fullWidth
               error={selectorIsUnparseable}
-              helperText={
-                selectorIsUnparseable
-                  ? 'Each line must be key=value. Nothing here parses, so the selector would be empty — clear the box if you meant to remove the pin.'
-                  : selectorTextIsBlank
-                    ? 'Empty: removes the node pin, letting this workload be scheduled on any node.'
-                    : ' '
-              }
+              helperText={selectorHelperText(selectorIsUnparseable, selectorTextIsBlank)}
             />
 
             <Button
@@ -186,35 +239,7 @@ export function WorkloadRelocateDialog({
               {planMutation.isPending ? 'Planning…' : 'Plan relocation'}
             </Button>
 
-            {plan ? (
-              <Box data-testid="workload-relocate-plan-result">
-                {plan.unverifiedVolumes.length > 0 ? (
-                  <Alert severity="warning" sx={{ mb: 1 }} data-testid="relocate-unverified-warning">
-                    <AlertTitle>Could not check whether some data is pinned to a node</AlertTitle>
-                    <Typography variant="body2" sx={{ mb: 1 }}>
-                      Reeve could not read the claim, volume or node of these volumes, so they may be bound to a node
-                      this selector excludes. If they are, the workload will not start on the new node until you move
-                      that data there yourself.
-                    </Typography>
-                    <UnverifiedVolumeList volumes={plan.unverifiedVolumes} />
-                  </Alert>
-                ) : null}
-                {plan.nodeBoundVolumes.length > 0 ? (
-                  <Alert severity="warning" data-testid="relocate-node-bound-warning">
-                    <AlertTitle>Some data stays on its current node</AlertTitle>
-                    <Typography variant="body2" sx={{ mb: 1 }}>
-                      Relocating does not move or delete these volumes. The workload will not start on the new node
-                      until you move this data there yourself.
-                    </Typography>
-                    <NodeBoundVolumeList volumes={plan.nodeBoundVolumes} />
-                  </Alert>
-                ) : (
-                  <Typography variant="body2" color="textSecondary">
-                    No volume was found bound to a node this selector excludes.
-                  </Typography>
-                )}
-              </Box>
-            ) : null}
+            {plan ? planResult(plan) : null}
 
             {operationsOn ? null : <CapabilitySwitchedOffNotice />}
             {error ? (
@@ -222,15 +247,7 @@ export function WorkloadRelocateDialog({
                 {error}
               </Alert>
             ) : null}
-            {done ? (
-              <Alert
-                severity={done.leftBehind.length > 0 ? 'warning' : 'success'}
-                data-testid="workload-relocate-done"
-              >
-                <Typography variant="body2">{done.message}</Typography>
-                {done.leftBehind.length > 0 ? <NodeBoundVolumeList volumes={done.leftBehind} /> : null}
-              </Alert>
-            ) : null}
+            {done ? doneNotice(done) : null}
           </Stack>
         </DialogContent>
         <DialogActions>
