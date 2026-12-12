@@ -365,33 +365,45 @@ class Run:
         members = self.stack.members()
         return {REPLICAS[i]: members[REPLICA_IDS[i]][1] for i in range(3)}
 
-    def check1(self, mixed_pair: tuple[str, str]) -> tuple[bool, str]:
+    def session_refusal(self, a: str) -> str | None:
         s = self.stack
-        a = mixed_pair[0]
         s.login(a)
         cookie = s.cookie_of(a)
         for replica in REPLICAS:
             if s.call(replica, "GET", "/api/auth/me", cookie=cookie)[0] != 200:
-                return False, f"a session from {a} is refused by {replica}"
+                return f"a session from {a} is refused by {replica}"
+        return None
+
+    def write_failure(self, writer: str, tag: str) -> str | None:
+        s = self.stack
+        status, body = s.call(writer, "POST", "/api/rooms", {"name": f"roll-room-{writer}-{tag}", "sortOrder": 0, "icon": None})
+        if status != 201:
+            return f"room write via {writer}: {status} {str(body)[:120]}"
+        status, helper = s.call(writer, "POST", "/api/helpers", {
+            "Type": "ExpressionDerived", "Name": f"roll_{writer}_{tag}", "DisplayName": f"roll {writer}", "ValueJson": "0",
+            "ConfigJson": "{}", "ExpressionBody": "1 + 1", "ResultType": "Int"})
+        if status != 201:
+            return f"helper write via {writer}: {status} {str(helper)[:120]}"
+        status, auto = s.call(writer, "POST", "/api/automations", {"Name": f"roll-auto-{writer}-{tag}", "WorkflowId": self.workflow_id, "Triggers": []})
+        if status != 201:
+            return f"automation write via {writer}: {status} {str(auto)[:120]}"
+        for reader in REPLICAS:
+            if reader == writer:
+                continue
+            for path in (f"/api/automations/{auto['id']}",):
+                if s.call(reader, "GET", path)[0] != 200:
+                    return f"{reader} has not applied the automation written via {writer}"
+        return None
+
+    def check1(self, mixed_pair: tuple[str, str]) -> tuple[bool, str]:
+        refusal = self.session_refusal(mixed_pair[0])
+        if refusal is not None:
+            return False, refusal
         tag = f"{int(time.time())}"
         for writer in REPLICAS:
-            status, body = s.call(writer, "POST", "/api/rooms", {"name": f"roll-room-{writer}-{tag}", "sortOrder": 0, "icon": None})
-            if status != 201:
-                return False, f"room write via {writer}: {status} {str(body)[:120]}"
-            status, helper = s.call(writer, "POST", "/api/helpers", {
-                "Type": "ExpressionDerived", "Name": f"roll_{writer}_{tag}", "DisplayName": f"roll {writer}", "ValueJson": "0",
-                "ConfigJson": "{}", "ExpressionBody": "1 + 1", "ResultType": "Int"})
-            if status != 201:
-                return False, f"helper write via {writer}: {status} {str(helper)[:120]}"
-            status, auto = s.call(writer, "POST", "/api/automations", {"Name": f"roll-auto-{writer}-{tag}", "WorkflowId": self.workflow_id, "Triggers": []})
-            if status != 201:
-                return False, f"automation write via {writer}: {status} {str(auto)[:120]}"
-            for reader in REPLICAS:
-                if reader == writer:
-                    continue
-                for path in (f"/api/automations/{auto['id']}",):
-                    if s.call(reader, "GET", path)[0] != 200:
-                        return False, f"{reader} has not applied the automation written via {writer}"
+            failure = self.write_failure(writer, tag)
+            if failure is not None:
+                return False, failure
         return True, "sessions and three kinds of write cross builds"
 
     def executions(self) -> int:
@@ -598,6 +610,29 @@ class Run:
         return {n: n in failed for n in CHECKS}
 
 
+def read_pair_file(path: str) -> dict[str, str]:
+    pair = {}
+    with open(path) as pair_lines:
+        for line in pair_lines.read().splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                pair[key] = value
+    return pair
+
+
+def collect_and_tear_down(run: "Run", stack: "Stack", args, candidate: str, workdir: str) -> None:
+    os.makedirs(args.out, exist_ok=True)
+    if run.results:
+        run.write_reports(args.out)
+    stack.compose("logs", "--no-color", check=False)
+    with open(os.path.join(args.out, "containers.log"), "w") as handle:
+        handle.write(stack.compose("logs", "--no-color", check=False).stdout)
+    if not args.no_teardown:
+        stack.compose("down", "-v", "--remove-orphans", check=False)
+        sh(["docker", "rmi", "-f", candidate], check=False)
+    shutil.rmtree(workdir, ignore_errors=True)
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--project")
@@ -610,12 +645,7 @@ def main(argv: list[str]) -> int:
         return self_test()
     if not args.project or not args.pair_file:
         parser.error("--project and --pair-file are required")
-    pair = {}
-    with open(args.pair_file) as pair_lines:
-        for line in pair_lines.read().splitlines():
-            if "=" in line:
-                key, value = line.split("=", 1)
-                pair[key] = value
+    pair = read_pair_file(args.pair_file)
     if pair.get("mode") == "none":
         print(f"roll harness: {pair.get('reason')}; no stack started")
         return 0
@@ -655,32 +685,11 @@ def main(argv: list[str]) -> int:
         print(f"roll harness: infrastructure fault: {exc}", file=sys.stderr)
         code = 2
     finally:
-        os.makedirs(args.out, exist_ok=True)
-        if run.results:
-            run.write_reports(args.out)
-        stack.compose("logs", "--no-color", check=False)
-        with open(os.path.join(args.out, "containers.log"), "w") as handle:
-            handle.write(stack.compose("logs", "--no-color", check=False).stdout)
-        if not args.no_teardown:
-            stack.compose("down", "-v", "--remove-orphans", check=False)
-            sh(["docker", "rmi", "-f", candidate], check=False)
-        shutil.rmtree(workdir, ignore_errors=True)
+        collect_and_tear_down(run, stack, args, candidate, workdir)
     return code
 
 
-def self_test() -> int:
-    failures = []
-    run = Run(Stack("t", UNUSED_WORKDIR, {}), {"mode": "forward-only", "candidate_stamp": "1.0.0+roll.1", "old_version": "0.9.0"}, UNUSED_WORKDIR)
-    run.record("s", 1, (True, "x"))
-    if run.matrix_complete():
-        failures.append("an incomplete matrix was reported complete")
-    for n in CHECKS:
-        run.record("s", n, (True, "x") if n != 3 else ("na", "x"))
-    if not run.matrix_complete():
-        failures.append("a complete matrix was reported incomplete")
-    layer = tar_layer("a.wasm", b"\0asm")
-    if tarfile.open(fileobj=io.BytesIO(layer)).getnames() != ["a.wasm"]:
-        failures.append("the plugin layer does not hold the module")
+def self_test_plugin_templates(failures: list[str]) -> None:
     for plugin, fields in (("switch.json", {}), (WORKLOAD_TEMPLATE, {"__PLUGIN_TYPE_ID__": "x"})):
         text = open(os.path.join(HERE, "plugins", plugin)).read()
         for key, value in dict(fields, __VERSION__="1.0.0", __SHA256__="0" * 64).items():
@@ -688,8 +697,9 @@ def self_test() -> int:
         if "__" in text:
             failures.append(f"{plugin} keeps a placeholder")
         json.loads(text)
-    if old_image_reference("r/b", {"old_tag": "v1.1.0", "old_version": "1.1.0"}) != "r/b:1.1.0":
-        failures.append("the old image reference is not the version without the v")
+
+
+def self_test_redis_probe(failures: list[str]) -> None:
     probe = Stack("t", UNUSED_WORKDIR, dict.fromkeys(REPLICAS, "i"))
     probe.secret_env = {"ROLL_SECRET_REDIS_PASSWORD": "sentinel-redis-password"}
     formed: list[list[str]] = []
@@ -724,6 +734,9 @@ def self_test() -> int:
     scripts = [command[command.index("-c") + 1] for command in formed if "-c" in command]
     if scripts:
         check_redis_script_runs(scripts[0], failures)
+
+
+def self_test_call_ok(failures: list[str]) -> None:
     refusing = Stack("t", UNUSED_WORKDIR, {})
     refusing.call = lambda *args, **kwargs: (400, {"title": "refused"})
     try:
@@ -738,6 +751,26 @@ def self_test() -> int:
             failures.append("a 200 answer lost its body")
     except Fault:
         failures.append("a 200 answer was taken as a fault")
+
+
+def self_test() -> int:
+    failures = []
+    run = Run(Stack("t", UNUSED_WORKDIR, {}), {"mode": "forward-only", "candidate_stamp": "1.0.0+roll.1", "old_version": "0.9.0"}, UNUSED_WORKDIR)
+    run.record("s", 1, (True, "x"))
+    if run.matrix_complete():
+        failures.append("an incomplete matrix was reported complete")
+    for n in CHECKS:
+        run.record("s", n, (True, "x") if n != 3 else ("na", "x"))
+    if not run.matrix_complete():
+        failures.append("a complete matrix was reported incomplete")
+    layer = tar_layer("a.wasm", b"\0asm")
+    if tarfile.open(fileobj=io.BytesIO(layer)).getnames() != ["a.wasm"]:
+        failures.append("the plugin layer does not hold the module")
+    self_test_plugin_templates(failures)
+    if old_image_reference("r/b", {"old_tag": "v1.1.0", "old_version": "1.1.0"}) != "r/b:1.1.0":
+        failures.append("the old image reference is not the version without the v")
+    self_test_redis_probe(failures)
+    self_test_call_ok(failures)
     for version, expected in (("1.0.0", True), ("1.0.1", True), ("1.0.2", False), ("1.1.0-rc.1", False), ("2.0.0+roll.3", False)):
         if accepts_unauthenticated_asks(version) != expected:
             failures.append(f"an old side of {version} should accept unauthenticated Asks: {expected}")
