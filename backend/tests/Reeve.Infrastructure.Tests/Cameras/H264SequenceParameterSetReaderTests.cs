@@ -111,20 +111,14 @@ public sealed class H264SequenceParameterSetReaderTests
         sps.Height.Should().Be(height);
     }
 
-    [Fact]
-    public void Removes_the_cropped_edges_from_the_picture_size_in_chroma_units()
+    [Theory]
+    [InlineData(true, 68, 1080)]
+    [InlineData(false, 34, 1072)]
+    public void Removes_the_cropped_rows_from_the_picture_height_in_chroma_units(bool frameMbsOnly, int heightMapUnits, int height)
     {
-        H264SequenceParameterSetReader.TryParse(Sps(66, true, 120, 68, (0, 0, 0, 4)), out var sps).Should().BeTrue();
+        H264SequenceParameterSetReader.TryParse(Sps(66, frameMbsOnly, 120, heightMapUnits, (0, 0, 0, 4)), out var sps).Should().BeTrue();
 
         sps.Width.Should().Be(1920);
-        sps.Height.Should().Be(1080);
-    }
-
-    [Fact]
-    public void Removes_twice_the_cropped_rows_when_the_frames_are_interlaced()
-    {
-        H264SequenceParameterSetReader.TryParse(Sps(66, false, 120, 34, (0, 0, 0, 4)), out var sps).Should().BeTrue();
-
-        sps.Height.Should().Be(1072);
+        sps.Height.Should().Be(height);
     }
 }

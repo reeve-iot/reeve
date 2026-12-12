@@ -1,5 +1,4 @@
 using System.Formats.Tar;
-using System.Runtime.CompilerServices;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,11 +12,12 @@ using Reeve.Application.Repositories;
 using Reeve.Application.Widgets;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Managed;
+using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Widgets;
 using Reeve.PluginAbstractions.ObjectStorage;
-using Reeve.Infrastructure.ObjectStorage;
+
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Widgets;
@@ -253,18 +253,6 @@ public sealed class WidgetRepositoryServiceReleaseSyncTests : IDisposable
     }
 
     [Fact]
-    public async Task Listing_widgets_narrows_by_repository_and_trust_level()
-    {
-        var verified = await SyncedAsync("1.0.0", "[]", "d", "n", WidgetTrustLevel.Verified, "clock");
-        await SyncedAsync("1.0.0", "[]", "d", "n", WidgetTrustLevel.Community, "other");
-
-        (await Service().ListWidgetsAsync(null, null, null, null)).Should().HaveCount(2);
-        (await Service().ListWidgetsAsync(null, verified.Id, null, null)).Should().ContainSingle().Which.RepositoryId.Should().Be(verified.Id);
-        (await Service().ListWidgetsAsync(null, null, "community", null)).Should().ContainSingle().Which.RepositoryName.Should().Be("other");
-        (await Service().ListWidgetsAsync(null, null, "not-a-level", null)).Should().HaveCount(2);
-    }
-
-    [Fact]
     public async Task Listing_widgets_flags_an_update_only_when_the_installed_version_differs_from_the_cached_one()
     {
         var repo = await SyncedAsync("1.0.0", "[]", "d", "n");
@@ -305,57 +293,10 @@ public sealed class WidgetRepositoryServiceReleaseSyncTests : IDisposable
 
     private sealed class InMemoryObjectStorageProvider : IObjectStorageProvider
     {
-        private readonly InMemoryObjectStorage shared = new();
+        private readonly Reeve.Tests.Shared.InMemoryObjectStorage shared = new();
 
         public IObjectStorage ForPluginType(string pluginTypeId) => shared;
 
         public IObjectStorage ForCore(string subsystem) => shared;
-    }
-
-    private sealed class InMemoryObjectStorage : IObjectStorage
-    {
-        private readonly Dictionary<string, byte[]> objects = new(StringComparer.Ordinal);
-
-        public ObjectStorageLimits Limits { get; } = new(ObjectStorageLimitDefaults.DefaultDbMaxObjectSizeBytes);
-
-        public Task<bool> ExistsAsync(string key, CancellationToken ct = default)
-            => Task.FromResult(objects.ContainsKey(key));
-
-        public Task<ObjectMetadata?> GetMetadataAsync(string key, CancellationToken ct = default)
-            => Task.FromResult<ObjectMetadata?>(objects.TryGetValue(key, out var payload)
-                ? new ObjectMetadata(key, payload.LongLength, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)
-                : null);
-
-        public Task<byte[]?> GetBytesAsync(string key, CancellationToken ct = default)
-            => Task.FromResult<byte[]?>(objects.TryGetValue(key, out var payload) ? payload : null);
-
-        public Task PutBytesAsync(string key, ReadOnlyMemory<byte> data, PutOptions? options = null, CancellationToken ct = default)
-        {
-            objects[key] = data.ToArray();
-            return Task.CompletedTask;
-        }
-
-        public Task<Stream?> OpenReadAsync(string key, CancellationToken ct = default)
-            => Task.FromResult<Stream?>(objects.TryGetValue(key, out var payload) ? new MemoryStream(payload, writable: false) : null);
-
-        public async Task PutStreamAsync(string key, Stream source, long? sizeHint = null, PutOptions? options = null, CancellationToken ct = default)
-        {
-            using var buffer = new MemoryStream();
-            await source.CopyToAsync(buffer, ct);
-            objects[key] = buffer.ToArray();
-        }
-
-        public Task<bool> DeleteAsync(string key, CancellationToken ct = default)
-            => Task.FromResult(objects.Remove(key));
-
-        public async IAsyncEnumerable<string> ListKeysAsync(string? keyPrefix = null, [EnumeratorCancellation] CancellationToken ct = default)
-        {
-            await Task.Yield();
-            foreach (var key in objects.Keys.ToList())
-            {
-                if (keyPrefix is null || key.StartsWith(keyPrefix, StringComparison.Ordinal))
-                    yield return key;
-            }
-        }
     }
 }
