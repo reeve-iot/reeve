@@ -50,7 +50,7 @@ function getBatteryColor(level: number): string {
   return 'error.main'
 }
 
-export function SmokeCoDetectorDisplay({ device, canControl = false, compact = false, showExtraInfo = true }: SmokeCoDetectorDisplayProps) {
+function readSmokeCoView(device: TypedSmokeCoDetectorDevice, canControl: boolean) {
   const model = buildCapabilityModel(device)
 
   const smokeEntry = getCapability(model, SmokeCoDetectorCapabilityKeys.smokeDetected)
@@ -70,24 +70,34 @@ export function SmokeCoDetectorDisplay({ device, canControl = false, compact = f
 
   const smokeDetected = toggleValue(smokeEntry) ?? false
   const coDetected = toggleValue(coEntry) ?? false
-  const anyAlarm = (hasSmoke && smokeDetected) || (hasCo && coDetected)
 
   const showTestMode = testModeEntry !== undefined
-  const testMode = toggleValue(testModeEntry)
-  const showPpm = ppmEntry !== undefined
-  const coPpm = numberValue(ppmEntry)
-  const ppmUnit = formatCanonicalUnit(ppmEntry?.unit) || 'ppm'
-  const showBattery = batteryEntry !== undefined
-  const batteryLevel = numberValue(batteryEntry)
 
-  const sensitivity = sensitivityEntry?.value?.kind === CapabilityKind.Enum ? (sensitivityEntry.value.text ?? null) : null
-  const alarmState = alarmStateEntry?.value?.kind === CapabilityKind.Enum ? (alarmStateEntry.value.text ?? null) : null
-  const endOfLife = endOfLifeEntry !== undefined ? toggleValue(endOfLifeEntry) : null
-  const fault = faultEntry !== undefined ? toggleValue(faultEntry) : null
-  const muted = mutedEntry !== undefined ? toggleValue(mutedEntry) : null
-  const batteryLow = batteryLowEntry !== undefined ? toggleValue(batteryLowEntry) : null
+  return {
+    hasSmoke,
+    hasCo,
+    smokeDetected,
+    coDetected,
+    anyAlarm: (hasSmoke && smokeDetected) || (hasCo && coDetected),
+    showTestMode,
+    testMode: toggleValue(testModeEntry),
+    showPpm: ppmEntry !== undefined,
+    coPpm: numberValue(ppmEntry),
+    ppmUnit: formatCanonicalUnit(ppmEntry?.unit) || 'ppm',
+    showBattery: batteryEntry !== undefined,
+    batteryLevel: numberValue(batteryEntry),
+    sensitivity: sensitivityEntry?.value?.kind === CapabilityKind.Enum ? (sensitivityEntry.value.text ?? null) : null,
+    alarmState: alarmStateEntry?.value?.kind === CapabilityKind.Enum ? (alarmStateEntry.value.text ?? null) : null,
+    endOfLife: endOfLifeEntry !== undefined ? toggleValue(endOfLifeEntry) : null,
+    fault: faultEntry !== undefined ? toggleValue(faultEntry) : null,
+    muted: mutedEntry !== undefined ? toggleValue(mutedEntry) : null,
+    batteryLow: batteryLowEntry !== undefined ? toggleValue(batteryLowEntry) : null,
+    canTest: canControl && showTestMode && (testModeEntry?.controllable ?? false),
+  }
+}
 
-  const canTest = canControl && showTestMode && (testModeEntry?.controllable ?? false)
+function useSmokeCoControl(device: TypedSmokeCoDetectorDevice, canControl: boolean, showExtraInfo: boolean) {
+  const view = readSmokeCoView(device, canControl)
 
   const commandErrorMeta = useCommandErrorMeta()
   const commands = useDeviceCommandTarget()
@@ -101,185 +111,244 @@ export function SmokeCoDetectorDisplay({ device, canControl = false, compact = f
   })
 
   const handleTest = () => {
-    if (!canTest) return
-    testMutation.mutate([canonicalToggle(SmokeCoDetectorCapabilityKeys.testMode, !testMode)])
+    if (!view.canTest) return
+    testMutation.mutate([canonicalToggle(SmokeCoDetectorCapabilityKeys.testMode, !view.testMode)])
   }
 
-  if (compact) {
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        {anyAlarm
-          ? <WarningAmberIcon fontSize="small" sx={{ color: 'error.main' }} />
-          : <CheckCircleIcon fontSize="small" sx={{ color: 'success.main' }} />
-        }
-        <Typography
-          variant="caption"
-          sx={{ fontWeight: 700 }}
-          color={anyAlarm ? 'errorText' : 'successText'}
-        >
-          {anyAlarm ? compactAlarmLabel(hasSmoke, smokeDetected, hasCo, coDetected) : 'Safe'}
-          {showPpm && coPpm != null && ` (${formatNumber(coPpm, ppmUnit)})`}
-        </Typography>
-      </Box>
-    )
-  }
+  return { ...view, showExtraInfo, handleTest, testPending: testMutation.isPending }
+}
 
+type SmokeCoContext = ReturnType<typeof useSmokeCoControl>
+
+function alarmChipColor(alarmState: string): 'error' | 'warning' | 'default' {
+  if (alarmState === 'critical') return 'error'
+  return alarmState === 'warning' ? 'warning' : 'default'
+}
+
+function renderCompact(c: SmokeCoContext) {
+  const { anyAlarm, coDetected, coPpm, hasCo, hasSmoke, ppmUnit, showPpm, smokeDetected } = c
   return (
-    <Stack spacing={2}>
-      <Box
-        sx={{
-          p: 3,
-          borderRadius: 2,
-          bgcolor: (theme) => toneTint(theme, anyAlarm ? 'error' : 'success', 'panel'),
-          border: '1px solid',
-          borderColor: (theme) => toneTint(theme, anyAlarm ? 'error' : 'success', 'panelBorder'),
-          textAlign: 'center',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 1,
-        }}
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      {anyAlarm
+        ? <WarningAmberIcon fontSize="small" sx={{ color: 'error.main' }} />
+        : <CheckCircleIcon fontSize="small" sx={{ color: 'success.main' }} />
+      }
+      <Typography
+        variant="caption"
+        sx={{ fontWeight: 700 }}
+        color={anyAlarm ? 'errorText' : 'successText'}
       >
-        {anyAlarm
-          ? <WarningAmberIcon sx={{ fontSize: '3rem', color: 'error.main' }} />
-          : <CheckCircleIcon sx={{ fontSize: '3rem', color: 'success.main' }} />
-        }
-        <Typography
-          variant="h4"
-          sx={{ fontWeight: 900 }}
-          color={anyAlarm ? 'errorText' : 'successText'}
-        >
-          {anyAlarm ? 'ALARM' : 'Safe'}
-        </Typography>
-        <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap', justifyContent: 'center' }}>
-          {hasSmoke && (
-            <Chip
-              label={smokeDetected ? 'Smoke' : 'Smoke clear'}
-              size="small"
-              color={smokeDetected ? 'error' : 'success'}
-              variant={smokeDetected ? 'filled' : 'outlined'}
-              sx={{ fontWeight: 700 }}
-            />
-          )}
-          {hasCo && (
-            <Chip
-              label={coDetected ? 'CO' : 'CO clear'}
-              size="small"
-              color={coDetected ? 'error' : 'success'}
-              variant={coDetected ? 'filled' : 'outlined'}
-              sx={{ fontWeight: 700 }}
-            />
-          )}
-        </Box>
-        {showTestMode && testMode && (
-          <Chip
-            label="Test mode"
-            size="small"
-            color="info"
-            variant="outlined"
-            sx={{ mt: 1, fontWeight: 700 }}
-          />
-        )}
-        {showTestMode && (
-          <Button
-            variant="outlined"
-            size="small"
-            color="info"
-            onClick={handleTest}
-            disabled={!canTest || testMutation.isPending}
-            data-testid="smoke-test-button"
-            sx={{ mt: 0.5 }}
-          >
-            Test
-          </Button>
-        )}
-        <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap', justifyContent: 'center' }}>
-          {alarmState && (
-            <Chip
-              data-testid="alarm-state"
-              label={formatCanonicalToken(alarmState)}
-              size="small"
-              color={alarmState === 'critical' ? 'error' : alarmState === 'warning' ? 'warning' : 'default'}
-              variant="outlined"
-              sx={{ fontWeight: 700 }}
-            />
-          )}
-          {sensitivity && (
-            <Chip
-              data-testid="sensitivity"
-              label={`Sensitivity: ${formatCanonicalToken(sensitivity)}`}
-              size="small"
-              color="default"
-              variant="outlined"
-              sx={{ fontWeight: 700 }}
-            />
-          )}
-          {fault && (
-            <Chip label="Fault" size="small" color="warning" variant="outlined" sx={{ fontWeight: 700 }} />
-          )}
-          {endOfLife && (
-            <Chip label="End of life" size="small" color="warning" variant="outlined" sx={{ fontWeight: 700 }} />
-          )}
-          {muted && (
-            <Chip label="Muted" size="small" color="default" variant="outlined" sx={{ fontWeight: 700 }} />
-          )}
-          {batteryLow && (
-            <Chip label="Low battery" size="small" color="warning" variant="outlined" sx={{ fontWeight: 700 }} />
-          )}
-        </Box>
-      </Box>
+        {anyAlarm ? compactAlarmLabel(hasSmoke, smokeDetected, hasCo, coDetected) : 'Safe'}
+        {showPpm && coPpm != null && ` (${formatNumber(coPpm, ppmUnit)})`}
+      </Typography>
+    </Box>
+  )
+}
 
-      {showPpm && coPpm != null && (
-        <Box
-          data-testid="co-ppm"
-          sx={{
-            p: 2.5,
-            borderRadius: 2,
-            bgcolor: (theme) =>
-              coPpm > 50 ? toneTint(theme, 'warning', 'panel') : theme.vars.palette.surface.inset,
-            border: '1px solid',
-            borderColor: (theme) =>
-              coPpm > 50 ? toneTint(theme, 'warning', 'panelBorder') : theme.vars.palette.divider,
-            textAlign: 'center',
-          }}
+function renderDetectionChips(c: SmokeCoContext) {
+  const { coDetected, hasCo, hasSmoke, smokeDetected } = c
+  return (
+    <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap', justifyContent: 'center' }}>
+      {hasSmoke && (
+        <Chip
+          label={smokeDetected ? 'Smoke' : 'Smoke clear'}
+          size="small"
+          color={smokeDetected ? 'error' : 'success'}
+          variant={smokeDetected ? 'filled' : 'outlined'}
+          sx={{ fontWeight: 700 }}
+        />
+      )}
+      {hasCo && (
+        <Chip
+          label={coDetected ? 'CO' : 'CO clear'}
+          size="small"
+          color={coDetected ? 'error' : 'success'}
+          variant={coDetected ? 'filled' : 'outlined'}
+          sx={{ fontWeight: 700 }}
+        />
+      )}
+    </Box>
+  )
+}
+
+function renderTestMode(c: SmokeCoContext) {
+  const { canTest, handleTest, showTestMode, testMode, testPending } = c
+  return (
+    <>
+      {showTestMode && testMode && (
+        <Chip
+          label="Test mode"
+          size="small"
+          color="info"
+          variant="outlined"
+          sx={{ mt: 1, fontWeight: 700 }}
+        />
+      )}
+      {showTestMode && (
+        <Button
+          variant="outlined"
+          size="small"
+          color="info"
+          onClick={handleTest}
+          disabled={!canTest || testPending}
+          data-testid="smoke-test-button"
+          sx={{ mt: 0.5 }}
         >
-          <CloudIcon sx={{ fontSize: '1.5rem', mb: 0.5, color: coPpm > 50 ? 'warning.main' : 'text.secondary' }} />
-          <Typography
-            variant="h4"
-            sx={{ fontWeight: 700 }}
-            color={coPpm > 50 ? 'warningText' : 'textPrimary'}
-          >
-            {formatNumber(coPpm, ppmUnit)}
+          Test
+        </Button>
+      )}
+    </>
+  )
+}
+
+function renderStatusChips(c: SmokeCoContext) {
+  const { alarmState, batteryLow, endOfLife, fault, muted, sensitivity } = c
+  return (
+    <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap', justifyContent: 'center' }}>
+      {alarmState && (
+        <Chip
+          data-testid="alarm-state"
+          label={formatCanonicalToken(alarmState)}
+          size="small"
+          color={alarmChipColor(alarmState)}
+          variant="outlined"
+          sx={{ fontWeight: 700 }}
+        />
+      )}
+      {sensitivity && (
+        <Chip
+          data-testid="sensitivity"
+          label={`Sensitivity: ${formatCanonicalToken(sensitivity)}`}
+          size="small"
+          color="default"
+          variant="outlined"
+          sx={{ fontWeight: 700 }}
+        />
+      )}
+      {fault && (
+        <Chip label="Fault" size="small" color="warning" variant="outlined" sx={{ fontWeight: 700 }} />
+      )}
+      {endOfLife && (
+        <Chip label="End of life" size="small" color="warning" variant="outlined" sx={{ fontWeight: 700 }} />
+      )}
+      {muted && (
+        <Chip label="Muted" size="small" color="default" variant="outlined" sx={{ fontWeight: 700 }} />
+      )}
+      {batteryLow && (
+        <Chip label="Low battery" size="small" color="warning" variant="outlined" sx={{ fontWeight: 700 }} />
+      )}
+    </Box>
+  )
+}
+
+function renderPpm(c: SmokeCoContext) {
+  const { coPpm, ppmUnit, showPpm } = c
+  if (!(showPpm && coPpm != null)) return null
+  return (
+    <Box
+      data-testid="co-ppm"
+      sx={{
+        p: 2.5,
+        borderRadius: 2,
+        bgcolor: (theme) =>
+          coPpm > 50 ? toneTint(theme, 'warning', 'panel') : theme.vars.palette.surface.inset,
+        border: '1px solid',
+        borderColor: (theme) =>
+          coPpm > 50 ? toneTint(theme, 'warning', 'panelBorder') : theme.vars.palette.divider,
+        textAlign: 'center',
+      }}
+    >
+      <CloudIcon sx={{ fontSize: '1.5rem', mb: 0.5, color: coPpm > 50 ? 'warning.main' : 'text.secondary' }} />
+      <Typography
+        variant="h4"
+        sx={{ fontWeight: 700 }}
+        color={coPpm > 50 ? 'warningText' : 'textPrimary'}
+      >
+        {formatNumber(coPpm, ppmUnit)}
+      </Typography>
+      <Typography variant="caption" color="textSecondary">
+        CO Concentration
+      </Typography>
+    </Box>
+  )
+}
+
+function renderBattery(c: SmokeCoContext) {
+  const { batteryLevel, showBattery, showExtraInfo } = c
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, pb: 1 }}>
+      {showExtraInfo && showBattery && batteryLevel != null && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 0.5 }}>
+          <Typography variant="caption" color="textSecondary" sx={{ width: 60 }}>
+            Battery
           </Typography>
-          <Typography variant="caption" color="textSecondary">
-            CO Concentration
+          <Box sx={{ flex: 1, height: 8, borderRadius: 4, bgcolor: 'divider', overflow: 'hidden' }}>
+            <Box
+              sx={{
+                height: '100%',
+                width: cssPercentLength(batteryLevel),
+                borderRadius: 4,
+                bgcolor: getBatteryColor(batteryLevel),
+                transition: 'width 0.3s',
+              }}
+            />
+          </Box>
+          <Typography variant="caption" sx={{ fontWeight: 700, color: getBatteryColor(batteryLevel) }}>
+            {formatNumber(batteryLevel, 'percent')}
           </Typography>
         </Box>
       )}
+    </Box>
+  )
+}
 
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, pb: 1 }}>
-        {showExtraInfo && showBattery && batteryLevel != null && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 0.5 }}>
-            <Typography variant="caption" color="textSecondary" sx={{ width: 60 }}>
-              Battery
-            </Typography>
-            <Box sx={{ flex: 1, height: 8, borderRadius: 4, bgcolor: 'divider', overflow: 'hidden' }}>
-              <Box
-                sx={{
-                  height: '100%',
-                  width: cssPercentLength(batteryLevel),
-                  borderRadius: 4,
-                  bgcolor: getBatteryColor(batteryLevel),
-                  transition: 'width 0.3s',
-                }}
-              />
-            </Box>
-            <Typography variant="caption" sx={{ fontWeight: 700, color: getBatteryColor(batteryLevel) }}>
-              {formatNumber(batteryLevel, 'percent')}
-            </Typography>
-          </Box>
-        )}
-      </Box>
+function renderStatusCard(c: SmokeCoContext) {
+  const { anyAlarm } = c
+  return (
+    <Box
+      sx={{
+        p: 3,
+        borderRadius: 2,
+        bgcolor: (theme) => toneTint(theme, anyAlarm ? 'error' : 'success', 'panel'),
+        border: '1px solid',
+        borderColor: (theme) => toneTint(theme, anyAlarm ? 'error' : 'success', 'panelBorder'),
+        textAlign: 'center',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 1,
+      }}
+    >
+      {anyAlarm
+        ? <WarningAmberIcon sx={{ fontSize: '3rem', color: 'error.main' }} />
+        : <CheckCircleIcon sx={{ fontSize: '3rem', color: 'success.main' }} />
+      }
+      <Typography
+        variant="h4"
+        sx={{ fontWeight: 900 }}
+        color={anyAlarm ? 'errorText' : 'successText'}
+      >
+        {anyAlarm ? 'ALARM' : 'Safe'}
+      </Typography>
+      {renderDetectionChips(c)}
+      {renderTestMode(c)}
+      {renderStatusChips(c)}
+    </Box>
+  )
+}
+
+export function SmokeCoDetectorDisplay({ device, canControl = false, compact = false, showExtraInfo = true }: SmokeCoDetectorDisplayProps) {
+  const context = useSmokeCoControl(device, canControl, showExtraInfo)
+
+  if (compact) return renderCompact(context)
+
+  return (
+    <Stack spacing={2}>
+      {renderStatusCard(context)}
+
+      {renderPpm(context)}
+
+      {renderBattery(context)}
     </Stack>
   )
 }
@@ -290,3 +359,4 @@ function compactAlarmLabel(hasSmoke: boolean, smoke: boolean, hasCo: boolean, co
   if (hasCo && co) active.push('CO')
   return active.length > 0 ? `${active.join('+')} ALARM` : 'ALARM'
 }
+
