@@ -108,6 +108,9 @@ internal sealed class PluginInstanceReload(
     private async Task<PluginInstanceManager.CallExit?> JudgePooledTargetAsync(
         PooledPluginFactory pooled, string? judgeAt, string? compatibilityWarning)
     {
+        if (owner.PoolHostRule.Holds(pooled.AssignedPool))
+            return null;
+
         try
         {
             if (await pooled.WouldRefuseForMissingProxyAddressAsync(pooled.AssignedPool, cancellationToken).ConfigureAwait(false))

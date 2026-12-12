@@ -94,7 +94,7 @@ internal sealed partial class PoolLossRecovery(
             {
                 LogRestarted(logger, instanceId, result.GetType().Name);
             }
-            else if (result is CallResult.Failed { AwayPoolId: not null })
+            else if (result is CallResult.Failed { AwayPoolId: not null } or CallResult.NotStarted { Reason: NotStartedReason.NotPoolHost })
             {
                 if (logger.IsEnabled(LogLevel.Debug))
                 {

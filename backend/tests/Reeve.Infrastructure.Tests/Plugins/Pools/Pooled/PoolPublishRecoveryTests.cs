@@ -72,6 +72,27 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     }
 
     [Fact]
+    public async Task An_instance_of_a_pool_another_replica_hosts_is_left_alone_until_a_session_of_the_pool_is_admitted_here()
+    {
+        InstallAndAssign();
+        manager = NewManager(
+            registryFactory: rig.Factory, registryTypeId: FixtureTypeId, pooledTypes: Types(), poolHostRule: ClusteredRuleOver(rig.Replicas));
+        _records.MarkBootFinished();
+        (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(0);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
+        var observed = new ObservedStarts(manager);
+        await RecoveryAsync(observed);
+        await observed.WhenCalledAsync(1).WaitAsync(HangGuard);
+
+        var second = await rig.AddPoolAsync(SecondPool);
+        await observed.WhenCalledAsync(2).WaitAsync(HangGuard);
+        await manager.SettledAsync(_instanceId).WaitAsync(HangGuard);
+
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+        rig.Bindings.InstancesBoundTo(second.ReplicaId).Should().Equal(_instanceId);
+    }
+
+    [Fact]
     public async Task An_instance_backing_off_after_session_ended_is_not_requested_by_the_publish_and_keeps_its_back_off()
     {
         InstallAndAssign();
@@ -527,6 +548,13 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         (await start.WaitAsync(HangGuard)).Should().NotBeOfType<CallResult.Ok>();
         rig.Time.CreatedCount(PooledPlugin.PoolComesUp).Should().Be(waits, "a start for a pool that connects from outside does not wait");
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
+    }
+
+    private static PoolHostRule ClusteredRuleOver(IPoolReplicas replicas)
+    {
+        var coordination = Substitute.For<Reeve.Infrastructure.Cluster.IOwnershipCoordinationMode>();
+        coordination.IsClustered.Returns(true);
+        return new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas);
     }
 
     private void InstallAndAssign()

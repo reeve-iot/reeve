@@ -921,6 +921,7 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>, Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptionsValidator>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolLaunches>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule, Reeve.Infrastructure.Plugins.Pools.PoolHostRule>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher, Reeve.Infrastructure.Plugins.Pools.DotnetPoolProcessLauncher>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments, Reeve.Infrastructure.Plugins.Pools.PoolAssignments>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>();

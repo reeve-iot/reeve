@@ -43,7 +43,7 @@ public sealed class ReplicaPoolHostTableTests
         Rows("reeve-0", "reeve-1", "reeve-2");
     }
 
-    private ReplicaPoolHostTable Table(bool clustered = true)
+    private ReplicaPoolHostTable Table(bool clustered = true, Microsoft.Extensions.Logging.ILogger<ReplicaPoolHostTable>? logger = null)
     {
         mode.IsClustered.Returns(clustered);
         var clock = Substitute.For<ISystemClock>();
@@ -51,7 +51,7 @@ public sealed class ReplicaPoolHostTableTests
         var reader = new ReplicaRosterReader(bootState, status, time, new RecoveryReplicaIdentity("reeve-0"), mode,
             Options.Create(new CoordinationOptions()), clock, NullLogger<ReplicaRosterReader>.Instance);
         return new ReplicaPoolHostTable(reader, new LocalHostedPools(presence, TestPoolLaunches.Child(), placements, manager),
-            processIdentity, NullLogger<ReplicaPoolHostTable>.Instance);
+            processIdentity, logger ?? NullLogger<ReplicaPoolHostTable>.Instance);
     }
 
     private void Rows(params string[] ids) =>
@@ -264,6 +264,34 @@ public sealed class ReplicaPoolHostTableTests
 
         hosts.Known.Should().BeFalse();
         hosts.HostOf("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_outage_of_the_roster_reads_logs_one_Warning_then_Debug_and_one_Information_on_recovery()
+    {
+        var log = new Reeve.Infrastructure.Tests.Plugins.Pools.Pooled.RecordingLog<ReplicaPoolHostTable>();
+        var table = Table(logger: log);
+        status.ReadAsync(default).ReturnsForAnyArgs(Task.FromException<ClusterStatusRead>(new InvalidOperationException("database down")));
+
+        await table.ReadAsync();
+        await table.ReadAsync();
+        await table.ReadAsync();
+
+        log.At(Microsoft.Extensions.Logging.LogLevel.Warning).Should().ContainSingle();
+        log.At(Microsoft.Extensions.Logging.LogLevel.Debug).Should().HaveCount(2);
+        log.At(Microsoft.Extensions.Logging.LogLevel.Information).Should().BeEmpty();
+
+        Members(Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])));
+        await table.ReadAsync();
+        await table.ReadAsync();
+
+        log.At(Microsoft.Extensions.Logging.LogLevel.Information).Should().ContainSingle();
+        log.At(Microsoft.Extensions.Logging.LogLevel.Warning).Should().ContainSingle();
+
+        status.ReadAsync(default).ReturnsForAnyArgs(Task.FromException<ClusterStatusRead>(new InvalidOperationException("database down")));
+        await table.ReadAsync();
+
+        log.At(Microsoft.Extensions.Logging.LogLevel.Warning).Should().HaveCount(2, "a new outage starts with a Warning again");
     }
 
     [Fact]

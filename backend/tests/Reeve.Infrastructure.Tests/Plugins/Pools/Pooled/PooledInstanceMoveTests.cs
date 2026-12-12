@@ -38,6 +38,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     private readonly RecordingLog<PooledTypeVerification> verificationLog = new();
     private readonly Reeve.Infrastructure.Tests.Plugins.Cluster.TimerLog convergenceTime = new();
     private readonly PooledPartsRig partsRig = new();
+    private readonly FixedPoolHostRule rule = FixedPoolHostRule.Never();
     private PooledRig rig = null!;
     private PluginInstanceManager? manager;
 
@@ -76,6 +77,23 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         Running.Misplaced().Should().BeEmpty();
         log.At(LogLevel.Information).Should().ContainSingle().Which
             .Should().Contain(FixtureTypeId).And.Contain(_instanceId.ToString()).And.Contain("'default'").And.Contain("'second'");
+        log.At(LogLevel.Warning).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_move_into_a_pool_this_replica_does_not_host_stops_the_copy_and_keeps_no_refusal()
+    {
+        await StartRunningAsync();
+        rig.Assignments.Assign(FixtureTypeId, SecondPool);
+        rule.HostedElsewhere(SecondPool);
+
+        await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
+
+        manager!.IsInstanceRunning(_instanceId).Should().BeFalse();
+        rig.Calls.CountOf(LifecycleTargets.Stop).Should().Be(1);
+        manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
+        Occurrences(FixtureTypeId).Should().BeEmpty();
+        Running.Misplaced().Should().BeEmpty();
         log.At(LogLevel.Warning).Should().BeEmpty();
     }
 
@@ -667,7 +685,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: Types());
+        manager = NewManager(pooledTypes: Types(), poolHostRule: rule);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
     }
@@ -676,7 +694,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     {
         InstallPoolFixture();
         SetConfig();
-        manager = NewManager(pooledTypes: wrap is null ? Types(verification) : wrap(Types(verification)));
+        manager = NewManager(pooledTypes: wrap is null ? Types(verification) : wrap(Types(verification)), poolHostRule: rule);
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard));
         manager.IsInstanceRunning(_instanceId).Should().BeTrue();
         PoolOfRunning().Should().Be(PoolIds.Default);
