@@ -62,28 +62,40 @@ export class MatterRequestorSignaller implements RequestorSignaller {
         await this.#invokeOnce(target, command, fields);
         return;
       } catch (error) {
-        if (firstPush && ended?.aborted) return;
-        const unknownSession = StatusResponseError.is(error, Status.NotFound);
-        if (firstPush && unknownSession && attempt < this.#backoffMs.length) {
-          try {
-            await sleep(this.#backoffMs[attempt]!, undefined, ended === undefined ? undefined : { signal: ended });
-          } catch {
-            return;
-          }
-          continue;
-        }
-        console.warn("[matter-bridge] bridge.webrtc_requestor_invoke_failed", {
-          command,
-          webRtcSessionId: target.webRtcSessionId,
-          fabricIndex: target.fabricIndex,
-          peerEndpointId: target.peerEndpointId,
-          attempts: attempt + 1,
-          error: error instanceof Error ? error.message : String(error),
-        });
-        if (firstPush && unknownSession) throw error;
+        if (await this.#awaitRetryOrThrow(target, command, error, attempt, firstPush, ended)) continue;
         return;
       }
     }
+  }
+
+  async #awaitRetryOrThrow(
+    target: RequestorTarget,
+    command: string,
+    error: unknown,
+    attempt: number,
+    firstPush: boolean,
+    ended: AbortSignal | undefined,
+  ): Promise<boolean> {
+    if (firstPush && ended?.aborted) return false;
+    const unknownSession = StatusResponseError.is(error, Status.NotFound);
+    if (firstPush && unknownSession && attempt < this.#backoffMs.length) {
+      try {
+        await sleep(this.#backoffMs[attempt]!, undefined, ended === undefined ? undefined : { signal: ended });
+      } catch {
+        return false;
+      }
+      return true;
+    }
+    console.warn("[matter-bridge] bridge.webrtc_requestor_invoke_failed", {
+      command,
+      webRtcSessionId: target.webRtcSessionId,
+      fabricIndex: target.fabricIndex,
+      peerEndpointId: target.peerEndpointId,
+      attempts: attempt + 1,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    if (firstPush && unknownSession) throw error;
+    return false;
   }
 
   async #invokeOnce(target: RequestorTarget, command: string, fields: object): Promise<void> {

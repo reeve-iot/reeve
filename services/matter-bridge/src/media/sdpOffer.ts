@@ -103,6 +103,28 @@ interface SectionDraft {
   readonly fmtps: Map<number, string>;
 }
 
+function newSectionDraft(line: string, index: number): SectionDraft {
+  const [kind = "", port = "", , ...formats] = line.slice(2).split(/\s+/);
+  return {
+    kind,
+    mid: String(index),
+    rejected: port === "0",
+    direction: undefined,
+    payloadTypes: formats.map(Number).filter(Number.isInteger),
+    encodings: new Map(),
+    fmtps: new Map(),
+  };
+}
+
+function applySectionAttribute(current: SectionDraft, key: string, value: string): void {
+  if (key === "mid") {
+    current.mid = value;
+  } else if (key === "rtpmap" || key === "fmtp") {
+    const [payloadType = "", rest = ""] = splitOnce(value, " ");
+    (key === "rtpmap" ? current.encodings : current.fmtps).set(Number(payloadType), rest.trim());
+  }
+}
+
 function parseSections(sdp: string): OfferedSection[] {
   const drafts: SectionDraft[] = [];
   let sessionDirection: Direction = "sendrecv";
@@ -110,16 +132,7 @@ function parseSections(sdp: string): OfferedSection[] {
   for (const raw of sdp.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith("m=")) {
-      const [kind = "", port = "", , ...formats] = line.slice(2).split(/\s+/);
-      drafts.push({
-        kind,
-        mid: String(drafts.length),
-        rejected: port === "0",
-        direction: undefined,
-        payloadTypes: formats.map(Number).filter(Number.isInteger),
-        encodings: new Map(),
-        fmtps: new Map(),
-      });
+      drafts.push(newSectionDraft(line, drafts.length));
       continue;
     }
     if (!line.startsWith("a=")) continue;
@@ -128,13 +141,8 @@ function parseSections(sdp: string): OfferedSection[] {
     if (DIRECTIONS.has(key) && value === "") {
       if (current === undefined) sessionDirection = key as Direction;
       else current.direction = key as Direction;
-    } else if (current === undefined) {
-      continue;
-    } else if (key === "mid") {
-      current.mid = value;
-    } else if (key === "rtpmap" || key === "fmtp") {
-      const [payloadType = "", rest = ""] = splitOnce(value, " ");
-      (key === "rtpmap" ? current.encodings : current.fmtps).set(Number(payloadType), rest.trim());
+    } else if (current !== undefined) {
+      applySectionAttribute(current, key, value);
     }
   }
 

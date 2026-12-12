@@ -115,6 +115,48 @@ class ReeveValveOnOffServer extends OnOffServer.with(OnOff.Feature.Lighting) {
   }
 }
 
+function projectOpenAndState(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  const isOpen = readToggle(canonicalState, KEY_IS_OPEN);
+  if (isOpen !== undefined && hasCapability(descriptor, KEY_IS_OPEN)) {
+    const state = isOpen ? ValveConfigurationAndControl.ValveState.Open : ValveConfigurationAndControl.ValveState.Closed;
+    b.cluster("valveConfigurationAndControl", "currentState", state);
+    b.cluster("valveConfigurationAndControl", "targetState", state);
+  }
+
+  if (hasCapability(descriptor, "valve.state")) {
+    const transitional = valveStateToMatter(readText(canonicalState, "valve.state"));
+    if (transitional !== undefined) {
+      b.cluster("valveConfigurationAndControl", "currentState", transitional);
+    }
+  }
+}
+
+function projectPositionAndBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_POSITION)) {
+    const pos = readNumber(canonicalState, KEY_POSITION);
+    if (pos !== undefined) {
+      const level = Math.round(Math.max(0, Math.min(100, pos)));
+      b.cluster("valveConfigurationAndControl", "currentLevel", level);
+      b.cluster("valveConfigurationAndControl", "targetLevel", level);
+    }
+  }
+
+  if (hasCapability(descriptor, "valve.batteryLow")) {
+    const low = readToggle(canonicalState, "valve.batteryLow");
+    if (low !== undefined) {
+      b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
+    }
+  }
+}
+
 export class ValveMapper implements DeviceMapper {
   readonly deviceType = "Valve" as const;
 
@@ -174,35 +216,8 @@ export class ValveMapper implements DeviceMapper {
       return b.build();
     }
 
-    const isOpen = readToggle(canonicalState, KEY_IS_OPEN);
-    if (isOpen !== undefined && hasCapability(descriptor, KEY_IS_OPEN)) {
-      const state = isOpen ? ValveConfigurationAndControl.ValveState.Open : ValveConfigurationAndControl.ValveState.Closed;
-      b.cluster("valveConfigurationAndControl", "currentState", state);
-      b.cluster("valveConfigurationAndControl", "targetState", state);
-    }
-
-    if (hasCapability(descriptor, "valve.state")) {
-      const transitional = valveStateToMatter(readText(canonicalState, "valve.state"));
-      if (transitional !== undefined) {
-        b.cluster("valveConfigurationAndControl", "currentState", transitional);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_POSITION)) {
-      const pos = readNumber(canonicalState, KEY_POSITION);
-      if (pos !== undefined) {
-        const level = Math.round(Math.max(0, Math.min(100, pos)));
-        b.cluster("valveConfigurationAndControl", "currentLevel", level);
-        b.cluster("valveConfigurationAndControl", "targetLevel", level);
-      }
-    }
-
-    if (hasCapability(descriptor, "valve.batteryLow")) {
-      const low = readToggle(canonicalState, "valve.batteryLow");
-      if (low !== undefined) {
-        b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
-      }
-    }
+    projectOpenAndState(b, canonicalState, descriptor);
+    projectPositionAndBattery(b, canonicalState, descriptor);
 
     return b.build();
   }

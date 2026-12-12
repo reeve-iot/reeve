@@ -17,6 +17,20 @@ function isMissingFile(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
+function readSecretFile(file: string, key: string, waiter: SecretFileWaiter): string {
+  const deadline = waiter.now() + SECRET_FILE_TIMEOUT_MS;
+  for (;;) {
+    try {
+      return waiter.readFile(file);
+    } catch (error) {
+      if (!isMissingFile(error) || waiter.now() >= deadline) {
+        throw new Error(`${key}_FILE could not be read.`);
+      }
+      waiter.wait(Math.min(100, deadline - waiter.now()));
+    }
+  }
+}
+
 function secretValue(
   env: NodeJS.ProcessEnv,
   key: string,
@@ -26,19 +40,7 @@ function secretValue(
   const file = env[`${key}_FILE`];
   if (direct && file) throw new Error(`${key} and ${key}_FILE cannot both be set.`);
   if (file) {
-    let value: string;
-    const deadline = waiter.now() + SECRET_FILE_TIMEOUT_MS;
-    for (;;) {
-      try {
-        value = waiter.readFile(file);
-        break;
-      } catch (error) {
-        if (!isMissingFile(error) || waiter.now() >= deadline) {
-          throw new Error(`${key}_FILE could not be read.`);
-        }
-        waiter.wait(Math.min(100, deadline - waiter.now()));
-      }
-    }
+    let value = readSecretFile(file, key, waiter);
     if (value.endsWith("\r\n")) value = value.slice(0, -2);
     else if (value.endsWith("\n")) value = value.slice(0, -1);
     if (!value.trim()) throw new Error(`${key}_FILE is empty.`);

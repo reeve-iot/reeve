@@ -57,6 +57,49 @@ class ReeveSirenOnOffServer extends OnOffServer.with(OnOff.Feature.Lighting) {
 
 const SirenToneModeServer = makeModeSelectServer(KEY_TONE, "OpenEnum");
 
+function projectVolumeAndTone(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_VOLUME)) {
+    const vol = readNumber(canonicalState, KEY_VOLUME);
+    if (vol !== undefined) {
+      b.cluster("levelControl", "currentLevel", brightnessToLevel(vol));
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_TONE)) {
+    const tone = readText(canonicalState, KEY_TONE);
+    if (tone !== undefined) {
+      const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_TONE), tone);
+      if (idx !== undefined) {
+        b.cluster("modeSelect", "currentMode", idx);
+      }
+      b.rawEntry("tone", tone);
+    }
+  }
+}
+
+function projectDurationAndStrobe(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "siren.duration")) {
+    const duration = readNumber(canonicalState, "siren.duration");
+    if (duration !== undefined) {
+      b.rawEntry("duration", String(duration));
+    }
+  }
+  if (hasCapability(descriptor, "siren.strobe")) {
+    const strobe = readToggle(canonicalState, "siren.strobe");
+    if (strobe !== undefined) {
+      b.rawEntry("strobe", strobe ? "on" : "off");
+    }
+  }
+}
+
 export class SirenMapper implements DeviceMapper {
   readonly deviceType = "Siren" as const;
 
@@ -99,36 +142,8 @@ export class SirenMapper implements DeviceMapper {
       b.cluster("onOff", "onOff", isOn);
     }
 
-    if (hasCapability(descriptor, KEY_VOLUME)) {
-      const vol = readNumber(canonicalState, KEY_VOLUME);
-      if (vol !== undefined) {
-        b.cluster("levelControl", "currentLevel", brightnessToLevel(vol));
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_TONE)) {
-      const tone = readText(canonicalState, KEY_TONE);
-      if (tone !== undefined) {
-        const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_TONE), tone);
-        if (idx !== undefined) {
-          b.cluster("modeSelect", "currentMode", idx);
-        }
-        b.rawEntry("tone", tone);
-      }
-    }
-
-    if (hasCapability(descriptor, "siren.duration")) {
-      const duration = readNumber(canonicalState, "siren.duration");
-      if (duration !== undefined) {
-        b.rawEntry("duration", String(duration));
-      }
-    }
-    if (hasCapability(descriptor, "siren.strobe")) {
-      const strobe = readToggle(canonicalState, "siren.strobe");
-      if (strobe !== undefined) {
-        b.rawEntry("strobe", strobe ? "on" : "off");
-      }
-    }
+    projectVolumeAndTone(b, canonicalState, descriptor);
+    projectDurationAndStrobe(b, canonicalState, descriptor);
 
     return b.build();
   }

@@ -8,7 +8,7 @@ import type {
   WebRtcSessionRef,
   WebRtcSignalEgress,
 } from "../bridge/WebRtcMediaPort.js";
-import { Fmp4Demuxer } from "./fmp4.js";
+import { Fmp4Demuxer, type H264Sample } from "./fmp4.js";
 import { planAnswer } from "./sdpOffer.js";
 import {
   nodeDataChannelBackend,
@@ -21,6 +21,13 @@ import {
 
 const DEFAULT_PAYLOAD_TYPE = 96;
 const OWN_OFFER_MID = "video";
+
+const SendOutcome = {
+  Sent: 0,
+  SessionClosed: 1,
+  TrackClosed: 2,
+} as const;
+type SendOutcome = (typeof SendOutcome)[keyof typeof SendOutcome];
 export const WEBRTC_SESSION_TIMEOUT_MS = 30_000;
 
 
@@ -264,8 +271,7 @@ class NodeDataChannelMediaSession implements WebRtcMediaSession {
     const { handle, session } = this.#parts;
     const track = this.#track!;
     const demuxer = new Fmp4Demuxer();
-    let dropping = false;
-    let dropped = 0;
+    const drops = { dropping: false, dropped: 0 };
     let bytes = 0;
     let failed = false;
 
@@ -284,26 +290,13 @@ class NodeDataChannelMediaSession implements WebRtcMediaSession {
           continue;
         }
 
-        for (const sample of samples) {
-          if (this.#closed) {
-            return;
-          }
-          if (!track.isOpen()) {
-            await this.#end(WebRtcTransportDefinitions.WebRtcEndReason.MediaTimeout, true);
-            return;
-          }
-          if (dropping && !sample.isKeyFrame) {
-            dropped += 1;
-            continue;
-          }
-          const accepted = track.sendFrame(
-            sample.data,
-            Math.round((sample.timestampTicks * RTP_VIDEO_CLOCK_HZ) / timescale),
-          );
-          dropping = !accepted;
-          if (!accepted) {
-            dropped += 1;
-          }
+        const outcome = this.#sendSamples(samples, timescale, track, drops);
+        if (outcome === SendOutcome.TrackClosed) {
+          await this.#end(WebRtcTransportDefinitions.WebRtcEndReason.MediaTimeout, true);
+          return;
+        }
+        if (outcome === SendOutcome.SessionClosed) {
+          return;
         }
       }
     } catch (error) {
@@ -316,23 +309,57 @@ class NodeDataChannelMediaSession implements WebRtcMediaSession {
         });
       }
     } finally {
-      if (dropped > 0) {
-        console.info("[matter-bridge] media.frames_dropped", {
-          logicalDeviceId: session.logicalDeviceId,
-          webRtcSessionId: session.webRtcSessionId,
-          dropped,
-        });
-      }
+      this.#logPumpEnd(drops.dropped, failed, bytes);
       if (!this.#closed) {
-        if (!failed) {
-          console.warn("[matter-bridge] media.stream_ended_early", {
-            logicalDeviceId: session.logicalDeviceId,
-            webRtcSessionId: session.webRtcSessionId,
-            bytes,
-          });
-        }
         await this.#end(WebRtcTransportDefinitions.WebRtcEndReason.MediaTimeout, true);
       }
+    }
+  }
+
+  #sendSamples(
+    samples: readonly H264Sample[],
+    timescale: number,
+    track: RtcVideoTrack,
+    drops: { dropping: boolean; dropped: number },
+  ): SendOutcome {
+    for (const sample of samples) {
+      if (this.#closed) {
+        return SendOutcome.SessionClosed;
+      }
+      if (!track.isOpen()) {
+        return SendOutcome.TrackClosed;
+      }
+      if (drops.dropping && !sample.isKeyFrame) {
+        drops.dropped += 1;
+        continue;
+      }
+      const accepted = track.sendFrame(
+        sample.data,
+        Math.round((sample.timestampTicks * RTP_VIDEO_CLOCK_HZ) / timescale),
+      );
+      drops.dropping = !accepted;
+      if (!accepted) {
+        drops.dropped += 1;
+      }
+    }
+    return SendOutcome.Sent;
+  }
+
+  #logPumpEnd(dropped: number, failed: boolean, bytes: number): void {
+    const { session } = this.#parts;
+    if (dropped > 0) {
+      console.info("[matter-bridge] media.frames_dropped", {
+        logicalDeviceId: session.logicalDeviceId,
+        webRtcSessionId: session.webRtcSessionId,
+        dropped,
+      });
+    }
+    if (!this.#closed && !failed) {
+      console.warn("[matter-bridge] media.stream_ended_early", {
+        logicalDeviceId: session.logicalDeviceId,
+        webRtcSessionId: session.webRtcSessionId,
+        bytes,
+      });
     }
   }
 }
