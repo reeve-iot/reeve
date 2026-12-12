@@ -16,6 +16,22 @@ interface RawDevicePropertyBlockConfigProps {
   onChange: (config: NodeConfig) => void
 }
 
+function propertyHelpText(state: {
+  hasDevice: boolean
+  isLoading: boolean
+  isError: boolean
+  propertyCount: number
+  isSet: boolean
+}): string {
+  if (!state.hasDevice) return 'Select a device to choose a raw vendor property.'
+  if (state.isLoading) return "Loading this device's raw vendor properties…"
+  if (state.isError) return "Could not load this device's raw vendor properties."
+  if (state.propertyCount === 0) {
+    return state.isSet ? 'This device exposes no writable raw vendor properties.' : 'This device exposes no raw vendor properties.'
+  }
+  return 'A raw vendor property with no canonical capability.'
+}
+
 export function RawDevicePropertyBlockConfig({ blockTypeId, configuration, device, onChange }: RawDevicePropertyBlockConfigProps) {
   const isSet = blockTypeId === RAW_DEVICE_PROPERTY_BLOCK_IDS.set
 
@@ -64,17 +80,7 @@ export function RawDevicePropertyBlockConfig({ blockTypeId, configuration, devic
           )}
         </Select>
         <FormHelperText>
-          {device == null
-            ? 'Select a device to choose a raw vendor property.'
-            : detailQuery.isLoading
-              ? "Loading this device's raw vendor properties…"
-            : detailQuery.isError
-              ? "Could not load this device's raw vendor properties."
-            : properties.length === 0
-              ? isSet
-                ? 'This device exposes no writable raw vendor properties.'
-                : 'This device exposes no raw vendor properties.'
-              : 'A raw vendor property with no canonical capability.'}
+          {propertyHelpText({ hasDevice: device != null, isLoading: detailQuery.isLoading, isError: detailQuery.isError, propertyCount: properties.length, isSet })}
         </FormHelperText>
       </FormControl>
 
