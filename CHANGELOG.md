@@ -127,8 +127,10 @@ Upgrading:
 ### Added
 
 - **Extra plugin pools.** A pool is a process that runs plugin types. Besides the default pool, which the backend
-  launches, an operator can run pools in containers of their own that connect to the backend with a token, on one
-  backend (a clustered host refuses them). The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
+  launches, an operator can run pools in containers of their own that connect to the backend with a token. On a
+  clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and a
+  request another replica answers for one is refused with `not_pool_host`, which names the host; no pool is created or
+  assigned on a cluster until every replica runs this build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
   pool and shows its token once, rotates and deletes it, lists the plugin types and instances of every pool and moves a
   type to another pool; a type's card shows a chip with its pool when it is not `default`, and the system status links
   an instance with the cause `Pool` to the tab for every pool. A pool runs exactly the backend's image and tag, and a
@@ -165,13 +167,14 @@ Upgrading:
   code (0 after a stop signal or a shutdown the backend asked for, 4 after a lost session).
 - **`Managed:Pools`** declares the pools, their tokens and the types each runs, and the panel and the API stop writing
   them (`feature_managed`, 409). It is read once when the backend starts, so a change applies at the next restart and
-  raises `configuration.pending`; a pool that is not declared is removed. A clustered host refuses a declaration at
-  start (exit code 78).
+  raises `configuration.pending`; a pool that is not declared is removed. A clustered host applies a declaration as any
+  other does.
 - **Moving a type to a pool** (`PUT api/plugins/pools/{id}/types/{pluginTypeId}`) refuses before it changes anything
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
   the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
   session less than 30 seconds ago with the default heartbeat), `egress_proxy_not_configured`, `verification_refused`,
-  `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and `pools_clustered`. A move to `default`
+  `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and, on a clustered backend for a pool that
+  another replica hosts, `not_pool_host`. A move to `default`
   looks the type up and, when it is not installed or not offered, removes the type's row, when it has one; it is the
   way to free a pool of such a row.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
@@ -190,7 +193,9 @@ Upgrading:
   `ListenAddress`, `Port` and `AdvertisedHost`, all three or none, starts a second listener beside the loopback one,
   and such a pool is told to dial the advertised host and the listen port. A partial or invalid section stops the
   backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host
-  refuses the section, and safe mode does not start the listener. A credential is valid on the listener of its pool
+  refuses the section, because it offers no egress proxy address to a pool that connects, so a type that holds
+  `http.outbound` cannot be assigned to or started in such a pool there (`egress_proxy_not_configured`); safe mode does
+  not start the listener. A credential is valid on the listener of its pool
   only. The listener counts its pending handshakes per source address and throttles its refusing Warning
   ([the limits](docs/architecture/security/network-egress.md#limits), [the
   log](docs/architecture/security/network-egress.md#what-the-log-holds)).
@@ -217,7 +222,9 @@ Upgrading:
   nothing. With `None` the backend starts no child process, and a pool process that connects with the pool id
   `default` and the token of `Plugins:Pools:Default:Token` is the default pool. That pool has no row, so the Pools tab
   shows no New token and no Delete for it, and its token changes with the secret and a restart of the backend and the
-  pool. A clustered host refuses `None`. [Configuration](docs/operations/configuration.md#the-default-pool-process)
+  pool. On a clustered backend `None` makes the default pool one pool that connects, hosted by one replica: set
+  `Launch` to the same value on every replica and change it only after a roll has finished.
+  [Configuration](docs/operations/configuration.md#the-default-pool-process)
   lists the settings and [plugin pools](docs/operations/plugin-pools.md) describes the pool that connects.
 
 ### Changed
@@ -241,7 +248,8 @@ Upgrading:
   been published since the process started is reported only after 20 seconds, for the default pool the backend
   launches; until then the instance keeps its own report. For a pool that connects from outside the text reads "The
   pool '…' that runs this plugin is not connected.", followed by "Its last session ended at …." or "It has not
-  connected since the backend started.".
+  connected since the backend started."; a clustered host whose roster is read reads such a pool from the replicas'
+  reports and says "No replica hosts it now." when none does.
 - The `pool_not_running` fault texts of a plugin start and of a type's verification name the pool by its id ("the pool
   'default'") instead of "the default pool", and the log line of a start reads "started in pool default". The texts of
   a type's verification say what ended it: "The plugin type '…' cannot be verified while the pool '…' is not running
@@ -279,9 +287,15 @@ Upgrading:
   away, the time it was last available ("it has not been available since the backend started" for a pool that has not
   been available since then) and the number of waiting instances. Those instances raise no `plugin.load_fault` of
   their own; an instance with another fault keeps its own alert. The alert clears at the first pass after the pool
-  is back. During a roll, a replica of an older 1.4.0 build reports its own waiting instances of a pool the backend
+  is back. On a clustered backend a pool that connects raises it while no replica hosts the pool, whether or not an
+  instance waits, with "any replica" for the replicas; a pool's required process count of 0 (the column
+  `plugin_pools.required_processes`, 1 by default, set on create, with `PATCH api/plugins/pools/{id}`, by
+  `Managed:Pools` and, for the default pool, by `Plugins:Pools:Default:RequiredProcesses`) raises none. A change of
+  host whose gap spans a run of the alert job raises the alert until the new host reports. During a roll, a replica of an older 1.4.0 build reports its own waiting instances of a pool the backend
   launches as faults, which raise `plugin.load_fault` naming that replica, and a reconciler of an older build writes
-  the pool alert with its older text.
+  the pool alert with its older text. A replica of an older 1.4.0 build also refuses the dial of every pool and does not
+  start while the database holds a pool row or `Launch` is `None`, so create or assign no pool on a cluster, and keep
+  `Plugins:Pools:Default:Launch` equal on every replica, until every replica runs this build.
 - The refusal of an assignment to a pool that has no live session (`pool_not_connected`) and the Pools tab say "not
   running" of a pool the backend launches, which the tab says is "Running" while it is up, and "not connected" of a pool
   that connects from outside. The System status page no longer marks an unhealthy line with the cause `Pool` with the

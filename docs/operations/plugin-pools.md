@@ -18,10 +18,13 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 
 ## What an extra pool is, and what it is not
 
-- **One backend.** A pool keeps one session with one backend. A clustered host (`Coordination:Clustered`) refuses every
-  pool that connects in every place that could create one, `Plugins:Pools:Default:Launch` at `None` included, so [a
-  clustered install][clustered] runs the launched default pool only, and the chart's default pool is then a child
-  process ([the default pool](helm-values.md#the-default-pool)).
+- **One backend replica hosts it.** A pool keeps one session with one backend. On a clustered backend
+  (`Coordination:Clustered`) that replica is the pool's host: the plugin instances of the pool's types start and run on
+  it, and a request for one of them that another replica answers is refused with `not_pool_host`, which names the host
+  ([what a clustered install does with a pool][clustered]). The pool dials the backend's address, so any replica can
+  take the session, and the replicas learn the host from each other's status reports within one or two status
+  intervals. The chart still runs the default pool of a clustered install as a child process of every replica
+  ([the default pool](helm-values.md#the-default-pool)).
 - **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
   ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
@@ -52,9 +55,10 @@ Open Plugins, then the Pools tab (`/app/admin/plugin-pools`). The tab needs the 
 creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting a pool do not
 ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). It lists the default pool and
 every extra pool with whether it is connected (running, for the pool the backend launches), since when, and the plugin
-types it holds with their instances. On a clustered host the tab shows a pool as the replica that answers has it;
-[the pool's alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert) names the replicas where it
-is away.
+types it holds with their instances. On a clustered host a pool that connects shows the replica that hosts it ("Hosted by
+replica ...") with the host's session, build and instances, and no host line when no replica hosts it;
+[the pool's alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert) says that no replica hosts
+it. A card shows the host one or two status intervals after the pool connected.
 
 The default pool has no row, so its card has no New token and no Delete, and a request to rotate or delete it or to
 create a pool with its id is refused ([what a pool request
@@ -143,7 +147,7 @@ for the same reasons ([above](#run-it-beside-the-backends-compose-stack)), a vol
 and a memory limit of 1G that the backend's does not share. It is on the internal network `plugin-pools` only, which the
 backend joins. The egress proxy section of the backend is the extra pool's overlay's, so the two overlays combine: use
 both for the default pool and an extra pool. Neither is combined with `docker-compose.multi.yml`, because a clustered
-backend refuses `Launch` at `None` and the egress section and does not start.
+backend refuses the egress section and does not start.
 
 What a plugin of the default pool shares with the backend in each mode is in [plugin
 trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). Here the
@@ -307,9 +311,11 @@ The request is refused before anything changes in these cases, each with a code 
 `pool_not_connected` (the pool has no live session: start it, or try again when the pool the backend launches runs),
 `pool_in_grace` (the pool the type is assigned to lost its session less than one grace ago, 30 seconds with the
 default heartbeat: try again then),
+`not_pool_host` (on a clustered backend, the pool is hosted by another replica or by none: the text names the host,
+and the request is answered once a replica that hosts the pool receives it),
 `type_not_offered`, `type_not_pooled`, `pool_unknown`, `egress_proxy_not_configured` (a type that uses network egress,
 below), `verification_refused`, `pool_not_answering`, `assignment_changed` (another request changed the type at the same
-moment: read the tab and try again), `feature_managed`, `pools_clustered`, and `plugin_files_unreadable` when the
+moment: read the tab and try again), `feature_managed`, and `plugin_files_unreadable` when the
 backend cannot list the type's files. [What each means and what the backend
 does](../architecture/plugins.md#a-move-reports) is in the architecture; [what to
 do](troubleshooting.md#a-pool-or-assignment-refusal) is in troubleshooting.
@@ -341,7 +347,9 @@ pool that connects from outside is told the proxy's address by the backend, so t
   that check, and its starts fail with the code until you set the section and restart the backend. An update of such
   a type whose reload is refused for the missing section leaves the instance on its previous version, and the install
   reports no restart remedy and no badge.
-- A clustered host refuses the section, and in safe mode the listener is not started.
+- A clustered host refuses the section at start, because it offers no egress proxy address to a pool that connects
+  (a type that holds `http.outbound` therefore cannot run in such a pool on a clustered host), and in safe mode the
+  listener is not started.
 - The port is published on no host interface. In the Compose overlay the pool is on an internal network of its own and
   the stack's services can reach the port as well, so only the per-binding password admits a dial. In the chart the
   port is on the backend Service, open to every pod that reaches that Service, because the chart creates no network
@@ -375,20 +383,25 @@ backend started, and from the moment its session ends.
 
 - **Health.** An instance of a type assigned to the pool reads `Faulted` with the cause `Pool` and "The pool '<id>'
   that runs this plugin is not connected.", followed by "Its last session ended at <time>." or "It has not connected
-  since the backend started." The system status lists it with a link to the Pools tab. The first-dial window below
-  applies to the health cause as it does to the alert.
-- **The alert.** `plugin.pool_not_connected` is raised for a pool, whichever way it is launched, while at least one of
-  its instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the
-  replicas that report it away, the time it was last available and the number of waiting instances; [one page states how
-  a clustered host fills them](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert). Those
-  instances raise no `plugin.load_fault` of their own, and an instance with another fault keeps its own alert. A pool
-  nothing waits for raises nothing, so a pool just created or an idle one that fell away is silent. The check runs every
+  since the backend started." For a pool that connects to a clustered backend the text is "The pool '<id>' that runs this
+  plugin is not connected. No replica hosts it now." The system status lists it with a link to the Pools tab. The
+  first-dial window below applies to the health cause as it does to the alert.
+- **The alert.** `plugin.pool_not_connected` is raised for a pool the backend launches, or for a pool that connects to
+  a backend that is not clustered, while at least one of its instances waits for it, meaning the instance's start failed
+  because it found no pool. It names the pool, the replicas that report it away, the time it was last available and the
+  number of waiting instances. Those instances raise no `plugin.load_fault` of their own, and an instance with another
+  fault keeps its own alert. A pool nothing waits for raises nothing, so a pool just created or an idle one that fell
+  away is silent. On a clustered backend the alert for a pool that connects does not wait for an instance: it is raised
+  for every such pool whose [required process count](#a-pools-required-process-count) is 1, while no replica reports
+  hosting the pool and the first-dial window has passed, and it says "any replica" ([how a clustered host fills the
+  alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). The check runs every
   30 seconds and clears at the first pass after the pool is back (it connects, or a pool the backend launches runs
   again); while a pool the backend launches crash-loops, the alert can clear and return
   ([why](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and `PluginPoolRestarting` is the
   steady signal. After a start of the backend, neither the alert nor the health cause names a pool that has not been
   published since until its grace has passed. The grace of a pool that connects is the first-dial window: 50 seconds
-  from the moment the backend has started, which is the longest redial interval of a pool (30 seconds) plus a dial and a
+  from the moment the backend has started (on a clustered backend, from the later of that moment on the replica that
+  reads and the creation of the pool's row), which is the longest redial interval of a pool (30 seconds) plus a dial and a
   handshake of at most 10 seconds each. The grace of a pool the backend launches is the 20 seconds its start waits for
   it. A pool that comes up or redials within its grace raises nothing, and one that was published and lost is named at
   once. After a type is moved, an instance whose fault names the pool it left is in neither list until its next start
@@ -439,7 +452,7 @@ The section, its fields and what a declaration does to the database are in
   for a type this host does not offer and, for a type with network egress, without `Plugins:Pools:EgressProxy`, whose
   starts then fail with `egress_proxy_not_configured` until you set the section and restart the backend.
 - A type uninstalled and installed again without a restart of the backend runs in the default pool until the restart.
-- A clustered host refuses a declaration at start with exit code 78.
+- A clustered host applies a declaration as any other host does.
 - The section can come from environment variables, with the token from a file in a Compose stack. The backend then
   needs the secret file mounted:
 
@@ -475,6 +488,51 @@ The frontend's nginx proxies `/ws/pools/` to the backend with the upgrade header
 `/hubs/`. The chart's Ingress sends `/ws/pools` to the backend with the long timeouts; an install with its own
 `ingress.hosts[].paths` adds that path itself ([upgrading][ingress-path]).
 
+## A pool on a clustered backend
+
+On a backend with `Coordination:Clustered` a pool that connects dials the backend's address and one replica admits it.
+That replica hosts the pool, and each pool has one host at a time: the first replica to take the pool's host slot, in
+the database, admits the session, and a second dial is refused with `pool_hosted_elsewhere` until the slot is free
+([the session and the gateway's limits](#the-session-and-the-gateways-limits)). A pool that dials again after its
+session ended may be admitted by another replica, which then is the host.
+
+- **What runs where.** The plugin instances of a type that runs in a pool that connects start on the host of the pool
+  only. A replica that is not the host skips the start without a fault, a back-off or an alert, and a request that
+  needs the running instance (a device command, a test notification, a reload, a resync, a plugin's HTTP endpoint, the
+  assignment of a type) is refused with the code `not_pool_host` and a text that names the host replica, "which no
+  replica hosts now" or "whose host is not known now". The statuses are those the request has otherwise (400 for a
+  device command, resync and test notification, 409 for a reload and for an assignment, 503 for a plugin's HTTP
+  endpoint). Retry, or send the request again: another replica of the load balancer may be the host. A start that joins
+  a start still pending on a replica that skips it is answered "not started" and waits for the next recovery sweep,
+  at most 60 seconds. A type that runs in the pool the backend launches runs on every replica, as before, and a plugin
+  that is not a native one (a WASM or an in-process plugin) starts on every replica as before.
+- **How a replica learns the host.** Each replica lists the pools it hosts in its status report, and the others read
+  the reports. A replica therefore names a host one or two status intervals after the pool connected, and a pool whose
+  host stopped is named by no host from the moment its report is no longer counted. While the reports cannot be read a
+  refusal says the host is "not known now" and the Pools tab shows what the answering replica itself holds.
+- **The default pool.** `Plugins:Pools:Default:Launch` has to be the same on every replica of the fleet, and is
+  changed only once every replica runs the build that accepts it: with `None` the default pool is one pool that
+  connects, hosted by one replica, and with `Child` every replica launches its own. Nothing detects replicas that
+  disagree.
+- **Network egress.** The egress proxy section is refused on a clustered host, so a type whose effective grant includes
+  `http.outbound` cannot be assigned to a pool that connects, nor started in one, on a clustered backend: the assignment
+  and the start are refused with `egress_proxy_not_configured`. The pool the backend
+  launches serves such a type.
+- **A pool's outage and its devices.** When the host loses the session of a pool, the instances of its types stop
+  there, and the host records an outage for their devices (the sources go Offline); the next start of an instance at the
+  replica that admits the pool lifts it ([devices](../architecture/device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
+
+## A pool's required process count
+
+A pool row has a required process count, 0 or 1 (1 by default). The default pool's count is
+`Plugins:Pools:Default:RequiredProcesses`, in force while the default pool connects. The count is set when a pool is
+created (`requiredProcesses` in the request, or `RequiredProcesses` of a `Managed:Pools` entry) and changed with
+`PATCH api/plugins/pools/{id}` and the body `{ "requiredProcesses": 0 }`. 1 means that the pool's absence raises
+the alert `plugin.pool_not_connected` on a clustered backend. 0 means that no alert is raised for a pool that is away,
+for a pool that is meant to run only now and then. A count other than 0 or 1 is refused with
+`pool_required_processes_invalid` (400). The change is an audited write of the pool's row and a declared pool refuses it
+as `feature_managed`.
+
 ## Where to look when it does not work
 
 [Troubleshooting](troubleshooting.md#a-pool-does-not-connect) lists the status the pool's log shows for each refusal of
@@ -483,6 +541,6 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 [clustered]: running-multiple-replicas.md#extra-plugin-pools
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
 [proxy-limit]: ../architecture/security/known-limitations.md
-[boot-exit]: ../architecture/plugins.md#a-clustered-host-refuses-extra-pools
+[boot-exit]: ../architecture/plugins.md#a-clustered-host-and-its-pools
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds
 [ingress-path]: upgrading.md#the-ingress-sends-the-pool-gateway-to-the-backend

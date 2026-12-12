@@ -734,20 +734,26 @@ Reeve ships no broker, and scaling the backend scales none. Every replica's MQTT
 
 ## Extra plugin pools
 
-An [extra plugin pool](plugin-pools.md) keeps one session with one backend, so a clustered host runs the default pool
-only, as a child process of every replica: it refuses `Plugins:Pools:Default:Launch` at `None` too, because a pool that
-connects as the default pool would be one pool for every replica. It refuses extra pools where a pool could be created
-or used:
+An [extra plugin pool](plugin-pools.md) keeps one session with one backend, and on a clustered host the replica that
+admits the session hosts the pool. The pool dials the backend's address, so the load balancer chooses the replica and a
+second dial of the pool is refused with `pool_hosted_elsewhere` while the first host holds the pool's host slot. A
+clustered host accepts every part of a pool's life:
 
-- The start refuses a host with `Coordination:Clustered` whose database already holds an extra pool (a boot failure that
-  names the ids and ends the process with exit code 75 when the watchdog is on, as
-  [plugins](../architecture/plugins.md#a-clustered-host-refuses-extra-pools) states), and one that sets
-  `Plugins:Pools:EgressProxy`, since nothing would use the proxy's address. Delete the pools on a host that is not
-  clustered, remove the section, or unset `Coordination:Clustered`.
-- A `Managed:Pools` declaration of at least one pool is refused at start as an invalid managed section (exit code 78)
-  that names `Coordination:Clustered`. A restart cannot cure it, so it does not count toward safe mode.
-- Creating a pool and assigning a type to any pool, `default` included, answer `pools_clustered` (409), and the pool
-  gateway answers 409 to a pool that dials.
+- A pool can be created, declared in `Managed:Pools` and assigned a type, and a pool that connects can be the default
+  pool (`Plugins:Pools:Default:Launch` at `None`). Set `Launch` to the same value on every replica and change it only
+  after a roll has finished: nothing detects replicas that disagree.
+- The plugin instances of a pool's types start on the pool's host only. A request that another replica answers for one
+  of them is refused with `not_pool_host` and the host's name, and the Pools tab shows the host. The replicas learn the
+  host from each other's status reports, so a name is available one or two status intervals after a pool connected
+  ([a pool on a clustered backend](plugin-pools.md#a-pool-on-a-clustered-backend)).
+- No pool is created or assigned on a cluster until every replica runs this build: an older replica refuses the dial of a
+  pool and does not boot with a pool row in the database.
+- The start refuses a host with `Coordination:Clustered` that sets `Plugins:Pools:EgressProxy` (a boot failure that
+  ends the process with exit code 75 when the watchdog is on, as
+  [plugins](../architecture/plugins.md#a-clustered-host-and-its-pools) states), because a clustered host offers no
+  egress proxy address to a pool that connects. A type whose effective grant includes `http.outbound` therefore cannot be
+  assigned to a pool that connects on a clustered host, nor started in one. Remove the section, or unset
+  `Coordination:Clustered`.
 
 The Compose overlays for a pool (`docker-compose.plugin-pool.yml` and `docker-compose.default-pool.yml`) are not
 combined with `docker-compose.multi.yml`. The chart refuses to render `pools` with `replicaCount` above 1 or
