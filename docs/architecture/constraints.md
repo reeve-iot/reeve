@@ -390,7 +390,8 @@ when the replica is not published, or when its `Lost` token is cancelled, withou
 `IPoolReplicas.Abandon` unpublished is therefore never called, although its `Lost` token fires only after the process
 was killed, or, for a pool that connects from outside, after its grace. `PoolCalls` is registered once. Apart from the
 two owners above, only `PoolCalls` calls through a `PoolReplica`. A new caller takes `PoolCalls` and never a replica
-or a wrapper of its own.
+or a wrapper of its own. The instance calls of a pooled plugin go through `IPooledFunnel` below the failure mapping, whose session
+implementation takes `PoolCalls`, and the host of a pool forward replays the forwarded call through `PoolCalls`.
 
 ### A host endpoint resolves its binding within the calling replica
 
@@ -887,7 +888,7 @@ The cluster library stops every unit kind at fence step 0, and every held mutex 
 
 A new periodic job is a unit kind (`AddReeveJob`). A new per-key exclusion is a held mutex. Any other new loop reads the eligibility flag before it acquires and stops when `EligibleToken` is cancelled.
 
-A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, and the recovery restart and the replica logs run. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
+A request from a peer over the member ask still reaches a fenced replica, and its handler decides: a flow step answers `FLOW_OWNER_BUSY`, a plugin holder call answers `not-holder`, a pool forward answers `host_fenced` and runs nothing, and the recovery restart and the replica logs run. A new handler of a member ask names its fenced answer. The Matter bridge's inbound-frame and live-state relays on the cluster bus have no fenced path.
 
 ### A request that stays open ends when the host stops
 
@@ -914,11 +915,11 @@ Rate limits are not a cluster primitive. The named policies and the failed-login
 
 ### A request to another replica goes through the relay port, sealed
 
-A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart, a plugin's holder call) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
+A request one replica sends another (a flow step or end, a redescribe, the replica logs, the recovery restart, a plugin's holder call, a pool forward) goes through `IReplicaRequestRelay`. No caller asks a member directly. A request for a unit kind's holder goes through the library's keyed ask.
 
 The library writes requests and answers to Redis in plain text, so they are sealed with ASP.NET Data Protection under the purpose `Reeve.ReplicaRequestRelay` before they reach Redis. A handler's failure reaches the library with no text.
 
-`ReplicaRunning` alone decides whether a replica runs, because the library never deletes a member row. A target that is not running is not asked. A process-addressed send names its process, and the target answers `gone` if its own process differs. A flow is adopted only when its owner's process is gone, never on a roster fault or an unanswered ask, because a fenced replica is readmitted and its flows wait. Code that a unit or job handler can reach takes `IClusterAsk` lazily, because an eager one creates a dependency cycle that deadlocks host start without an exception.
+`ReplicaRunning` alone decides whether a replica runs, because the library never deletes a member row. A target that is not running is not asked. A process-addressed send names its process, and the target answers `gone` if its own process differs. A caller whose own table already decided that the process is a counted member uses `SendWithoutRosterAsync`, which skips the roster read and keeps the process check; no other caller does. A flow is adopted only when its owner's process is gone, never on a roster fault or an unanswered ask, because a fenced replica is readmitted and its flows wait. Code that a unit or job handler can reach takes `IClusterAsk` lazily, because an eager one creates a dependency cycle that deadlocks host start without an exception.
 
 ### Every process has one replica id and a role that can read replication
 
@@ -952,7 +953,7 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 
 ### A configuration write is answered once every serving replica has applied it
 
-A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. Do not wait for a component a generation converges (an instance start, a trigger arm) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
+A request that writes configuration is answered after every serving replica has applied the generation holding the write. Controllers get the acknowledgement filter from the library, and a minimal-API group that writes configuration carries `AcknowledgeWrites()`. The stated exception is a write a pooled plugin makes through a host call (`host.device-event`, `host.devices.metadata` and `host.peers.invoke`, which can reach both): it runs in the pool session's dispatch, not in the request, so no acknowledgement covers it. That holds for a call made on the host of the pool and for a forwarded one alike, and other replicas see the write at their next configuration poll. Do not wait for a component a generation converges (an instance start, a trigger arm) inside a request or a reconciler, because a reconciler that waits for a slow component stalls the applier and fences the replica. The library refuses to start unless `ReadIndexTimeout` + `ActionTimeBudget` + `AckTimeout` < `ProxyReadTimeout`.
 
 ### Plugin type registry writes happen inside the swap, under the type's gate
 
@@ -1046,6 +1047,8 @@ Every build in a window shares the database, Redis and the cluster, so a change 
 | Contract step | a removal | [two releases](#a-contract-step-waits-two-releases-and-carries-a-marker) |
 | Full-stop release | an index built on or a rewrite of a [hot table](#a-hot-table-is-never-rebuilt-in-a-rolling-release), a renamed frozen name, the cluster timings in `ClusterHostRegistration`, a library bump the library's notes do not say rolls | `ReeveRollFrom` set to the release's own core |
 
+`plugin.pool-forward` is the stated exception to the gate on a new Ask kind: no `RequireVersionAsync` guards it. A build without the handler answers `NotTaken`, nothing runs, and the sender ends `forward_not_taken`. The request carries the sender's build, and a host of another build answers `build_mismatch` before it reads anything else. A change to the kind's payload or answer, or to its target table, is a full-stop release.
+
 A rewrite of data older builds read, and boot-time work in `ReeveDatabaseInitializer` (it runs on every new replica while older ones serve), need review. The reasons are concrete: an older replica acknowledges a change-log type it has no reconciler for and serves stale state, a reconciler that reads a dropped column stalls and fences its replica, and a key formula or channel name that differs between builds lets two builds win one event or hear none.
 
 ### A contract step waits two releases and carries a marker
@@ -1071,9 +1074,10 @@ These are shared between builds by name and are never renamed or reshaped outsid
 - change-log types and their key formats
 - owned-unit kinds, capability names and eligibility filters
 - Redis claim key formulas (`cooldown:`, `fire:`, `babymonitor-sound:`, `babymonitor-test:`) and held-slot keys, among them `plugin-pool-host:{poolId}`
-- Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call`) and sealing purposes
+- Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call`, `plugin.pool-forward`) and sealing purposes
 - the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
 - the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
+- the `plugin.pool-forward` request (the sender's build, the pool, the pool replica, the instance, its incarnation, the target, the body and the remaining deadline) and its answer (a status, and for `ok` the body or for `failed` the code, message and data). Both refuse a member they do not know. The answer statuses `build_mismatch`, `refused`, `not-host`, `host_fenced`, `gone`, `not-admitted`, `forward_too_large`, `unreadable`, `ok` and `failed` and the set of targets the host forwards are frozen with them.
 - bus channels, hub types and method names
 - the required fields of the `reeve` status section, the `hostedPools` member and its entry fields, the process-identity keys and the Data Protection purposes
 

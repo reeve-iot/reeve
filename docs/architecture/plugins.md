@@ -2266,9 +2266,11 @@ commission unchanged: the backend keeps no copy of it. The mirrors of the Thread
 print only their lengths, and neither is logged or put into an error. `CommissionStatusWire` has a member for each
 `CommissionStatus`.
 
-The HTTP endpoint proxy sits behind the plugin's route: the grant check, the
-acknowledgement of the writes, both header allow-lists and the content security policy stay in the backend and are not
-repeated in the pool. A request body of more than 512 KiB in UTF-8 (`PoolPayloadLimits.MaxEndpointBodyBytes`) is
+The HTTP endpoint proxy sits behind the plugin's route: the grant check, both header allow-lists and the content security
+policy stay in the backend and are not repeated in the pool. A configuration write that a pooled plugin makes through a
+host call during an endpoint, action or any other call is not acknowledged before that call's answer, whether the call
+runs on the host of the pool or is forwarded to it; other replicas see the write at their next configuration poll
+([the rule](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)). A request body of more than 512 KiB in UTF-8 (`PoolPayloadLimits.MaxEndpointBodyBytes`) is
 answered 413 without a call, with no header and no body. A body under that limit can still overflow the 1 MiB frame once
 JSON escapes it (a control character takes six bytes), and the session refuses that request as `request_too_large`,
 which the proxy answers 413 as well. A response that does not fit one frame fails with `response_too_large`, which the
@@ -4034,7 +4036,7 @@ gateway.
   this build, and the reconciler of this build ignores a `PoolsNotConnected` entry for a pool that connects.
 - **Outages.** The outage recorder records an outage for a failed start of an instance of a pool that connects, on a
   clustered host, and for each instance whose restart after the loss of its pool is answered `not_pool_host`; a start
-  at the replica that admits the pool lifts it. Other instances of a clustered host record an outage on a disable only
+  at the replica that admits the pool lifts it, unless the host's queued outage record lands after the lift ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)). Other instances of a clustered host record an outage on a disable only
   ([devices](device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
 
 ### Managed pools

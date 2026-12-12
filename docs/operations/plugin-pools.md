@@ -520,7 +520,7 @@ session ended may be admitted by another replica, which then is the host.
   launches serves such a type.
 - **A pool's outage and its devices.** When the host loses the session of a pool, the instances of its types stop
   there, and the host records an outage for their devices (the sources go Offline); the next start of an instance at the
-  replica that admits the pool lifts it ([devices](../architecture/device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
+  replica that admits the pool lifts it, unless the host's queued outage record lands after the lift ([devices](../architecture/device-model.md#a-down-plugin-instance-holds-its-sources-offline)).
 
 ## A pool's required process count
 
@@ -537,6 +537,10 @@ as `feature_managed`.
 
 [Troubleshooting](troubleshooting.md#a-pool-does-not-connect) lists the status the pool's log shows for each refusal of
 its dial, each refusal of a pool or assignment request and each text of a pool's file refusals.
+
+| Symptom | Cause | What to do |
+|---|---|---|
+| The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
 [clustered]: running-multiple-replicas.md#extra-plugin-pools
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
