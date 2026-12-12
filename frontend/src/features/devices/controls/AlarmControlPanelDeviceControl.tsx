@@ -62,13 +62,15 @@ const ARM_META: Record<ArmTarget, { label: string; Icon: typeof HomeIcon }> = {
 
 const ARMED_TOKENS = new Set<string>(ARM_TARGETS)
 
-export function AlarmControlPanelDeviceControl({
-  device,
-  canControl = false,
-  compact = false,
-}: AlarmControlPanelDeviceControlProps) {
-  const { id: deviceId } = device
+type AlarmStatusColor = 'error' | 'warning' | 'success' | 'info' | 'default'
 
+function alarmStatusColor(flags: { isTriggered: boolean; isTransitional: boolean; isArmed: boolean; isDisarmed: boolean }): AlarmStatusColor {
+  if (flags.isTriggered) return 'error'
+  if (flags.isTransitional || flags.isArmed) return 'warning'
+  return flags.isDisarmed ? 'success' : 'default'
+}
+
+function readAlarmView(device: TypedAlarmControlPanelDevice, canControl: boolean) {
   const model = buildCapabilityModel(device)
   const stateEntry = getCapability(model, AlarmCapabilityKeys.state)
   const batteryLowEntry = getCapability(model, AlarmCapabilityKeys.batteryLow)
@@ -80,13 +82,28 @@ export function AlarmControlPanelDeviceControl({
     (t) => allowedTokens == null || allowedTokens.includes(t),
   )
 
-  const batteryLow = toggleValue(batteryLowEntry)
+  const flags = {
+    isArmed: state != null && ARMED_TOKENS.has(state),
+    isTriggered: state === 'triggered',
+    isTransitional: state === 'pending' || state === 'arming' || state === 'disarming',
+    isDisarmed: state === DISARMED,
+  }
 
-  const canActuate = canControl && (stateEntry?.controllable ?? false)
+  return {
+    ...flags,
+    state,
+    availableArmTargets,
+    batteryLow: toggleValue(batteryLowEntry),
+    canActuate: canControl && (stateEntry?.controllable ?? false),
+    statusColor: alarmStatusColor(flags),
+    statusLabel: state == null ? 'Unknown' : formatCanonicalToken(state),
+  }
+}
 
-  const isArmed = state != null && ARMED_TOKENS.has(state)
-  const isTriggered = state === 'triggered'
-  const isTransitional = state === 'pending' || state === 'arming' || state === 'disarming'
+function useAlarmControl(device: TypedAlarmControlPanelDevice, canControl: boolean) {
+  const { id: deviceId } = device
+
+  const view = readAlarmView(device, canControl)
 
   const commandErrorMeta = useCommandErrorMeta()
   const commands = useDeviceCommandTarget()
@@ -102,92 +119,114 @@ export function AlarmControlPanelDeviceControl({
     },
   })
 
-  const isCommandPending = canonicalCommandMutation.isPending
-  const buttonsDisabled = !canActuate || isCommandPending || isTransitional
+  const buttonsDisabled = !view.canActuate || canonicalCommandMutation.isPending || view.isTransitional
 
   const handleArm = (token: string) => {
-    if (!canActuate) return
+    if (!view.canActuate) return
     canonicalCommandMutation.mutate(token)
   }
 
-  const isDisarmed = state === DISARMED
+  return { ...view, buttonsDisabled, handleArm }
+}
 
-  const statusColor: 'error' | 'warning' | 'success' | 'info' | 'default' = isTriggered
-    ? 'error'
-    : isTransitional
-      ? 'warning'
-      : isArmed
-        ? 'warning'
-        : isDisarmed
-          ? 'success'
-          : 'default'
-  const statusLabel = state == null ? 'Unknown' : formatCanonicalToken(state)
+type AlarmContext = ReturnType<typeof useAlarmControl>
 
-  if (compact) {
-    return (
-      <Box sx={{ width: '100%', display: 'flex', alignItems: 'center', gap: 1 }}>
-        {isTriggered ? (
-          <WarningAmberIcon color="error" fontSize="small" aria-label="Triggered" />
-        ) : isArmed ? (
-          <LockIcon color="success" fontSize="small" aria-label="Armed" />
-        ) : (
-          <LockOpenIcon color="action" fontSize="small" aria-label="Disarmed" />
-        )}
-        <Typography variant="caption" sx={{ fontWeight: 600 }}>
-          {statusLabel}
-        </Typography>
-      </Box>
-    )
-  }
+function renderStateIcon(c: AlarmContext) {
+  const { isTriggered, isArmed } = c
+  if (isTriggered) return <WarningAmberIcon color="error" fontSize="small" aria-label="Triggered" />
+  if (isArmed) return <LockIcon color="success" fontSize="small" aria-label="Armed" />
+  return <LockOpenIcon color="action" fontSize="small" aria-label="Disarmed" />
+}
+
+function renderCompact(c: AlarmContext) {
+  return (
+    <Box sx={{ width: '100%', display: 'flex', alignItems: 'center', gap: 1 }}>
+      {renderStateIcon(c)}
+      <Typography variant="caption" sx={{ fontWeight: 600 }}>
+        {c.statusLabel}
+      </Typography>
+    </Box>
+  )
+}
+
+function renderStatusChip(c: AlarmContext) {
+  const { isTriggered, isArmed, statusLabel, statusColor } = c
+  return (
+    <Chip
+      icon={isTriggered ? <WarningAmberIcon /> : isArmed ? <LockIcon /> : <LockOpenIcon />}
+      label={statusLabel}
+      color={statusColor}
+      variant={statusColor === 'default' ? 'outlined' : 'filled'}
+      aria-label={`Alarm state: ${statusLabel}`}
+      size="medium"
+    />
+  )
+}
+
+function renderArmButtons(c: AlarmContext) {
+  const { availableArmTargets, state, buttonsDisabled, handleArm } = c
+  return (
+    <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'center', gap: 1 }}>
+      {availableArmTargets.map((target) => {
+        const meta = ARM_META[target]
+        const Icon = meta.Icon
+        const isActive = state === target
+        return (
+          <Button
+            key={target}
+            onClick={() => handleArm(target)}
+            disabled={buttonsDisabled || isActive}
+            variant={isActive ? 'contained' : 'outlined'}
+            color="primary"
+            size="small"
+            startIcon={<Icon />}
+            aria-label={`Arm ${meta.label}`}
+          >
+            {meta.label}
+          </Button>
+        )
+      })}
+    </Stack>
+  )
+}
+
+function renderDisarmButton(c: AlarmContext) {
+  const { buttonsDisabled, isDisarmed, handleArm } = c
+  return (
+    <Button
+      onClick={() => handleArm(DISARMED)}
+      disabled={buttonsDisabled || isDisarmed}
+      variant={isDisarmed ? 'text' : 'outlined'}
+      color={isDisarmed ? 'success' : 'error'}
+      startIcon={<LockOpenIcon />}
+      aria-label="Disarm"
+      sx={{ minWidth: 160 }}
+    >
+      Disarm
+    </Button>
+  )
+}
+
+export function AlarmControlPanelDeviceControl({
+  device,
+  canControl = false,
+  compact = false,
+}: AlarmControlPanelDeviceControlProps) {
+  const context = useAlarmControl(device, canControl)
+
+  if (compact) return renderCompact(context)
 
   return (
     <Stack spacing={2} sx={{ alignItems: 'center', width: '100%', py: 1 }}>
-      <Chip
-        icon={isTriggered ? <WarningAmberIcon /> : isArmed ? <LockIcon /> : <LockOpenIcon />}
-        label={statusLabel}
-        color={statusColor}
-        variant={statusColor === 'default' ? 'outlined' : 'filled'}
-        aria-label={`Alarm state: ${statusLabel}`}
-        size="medium"
-      />
+      {renderStatusChip(context)}
 
-      {batteryLow === true && (
+      {context.batteryLow === true && (
         <Chip label="Battery low" size="small" color="warning" variant="outlined" />
       )}
 
-      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'center', gap: 1 }}>
-        {availableArmTargets.map((target) => {
-          const meta = ARM_META[target]
-          const Icon = meta.Icon
-          const isActive = state === target
-          return (
-            <Button
-              key={target}
-              onClick={() => handleArm(target)}
-              disabled={buttonsDisabled || isActive}
-              variant={isActive ? 'contained' : 'outlined'}
-              color="primary"
-              size="small"
-              startIcon={<Icon />}
-              aria-label={`Arm ${meta.label}`}
-            >
-              {meta.label}
-            </Button>
-          )
-        })}
-      </Stack>
+      {renderArmButtons(context)}
 
-      <Button
-        onClick={() => handleArm(DISARMED)}
-        disabled={buttonsDisabled || isDisarmed}
-        variant={isDisarmed ? 'text' : 'outlined'}
-        color={isDisarmed ? 'success' : 'error'}
-        startIcon={<LockOpenIcon />}
-        aria-label="Disarm"
-        sx={{ minWidth: 160 }}
-      >
-        Disarm
-      </Button>
+      {renderDisarmButton(context)}
     </Stack>
   )
 }
