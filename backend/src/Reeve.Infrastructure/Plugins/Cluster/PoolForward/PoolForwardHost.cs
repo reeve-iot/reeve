@@ -77,7 +77,7 @@ internal sealed class PoolForwardHost(
                 request.Body,
                 PoolForwardJsonContext.Default.JsonElement,
                 PoolForwardJsonContext.Default.JsonElement,
-                new PoolCallOptions(request.DeadlineMilliseconds is { } milliseconds ? TimeSpan.FromMilliseconds(milliseconds) : null, Owner: PoolOwners.Instance(request.InstanceId)),
+                new PoolCallOptions(TimeSpan.FromMilliseconds(request.DeadlineMilliseconds), Owner: PoolOwners.Instance(request.InstanceId)),
                 cancellationToken).ConfigureAwait(false);
             return response.ValueKind == JsonValueKind.Null
                 ? FailedAnswer(request, new PoolCallException(PoolCallCodes.MalformedResponse, "The response payload is empty."))

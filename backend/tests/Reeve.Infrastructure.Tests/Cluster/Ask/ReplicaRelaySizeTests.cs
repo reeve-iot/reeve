@@ -65,4 +65,26 @@ public sealed class ReplicaRelaySizeTests
 
         envelope.SealedRequestSize("k", new string('a', 4096), true).Should().BeGreaterThan(envelope.SealedRequestSize("k", new string('a', 1024), true));
     }
+
+    public static TheoryData<int> LargeLengths =>
+    [
+        4095, 4096, 4097,
+        65535, 65536, 65537,
+        1024 * 1024 - 300, 1024 * 1024 - 1, 1024 * 1024, 1024 * 1024 + 1, 1024 * 1024 + 300,
+    ];
+
+    [Theory]
+    [MemberData(nameof(LargeLengths))]
+    public void The_sizes_are_exact_at_large_lengths_for_both_address_forms_and_for_answers(int length)
+    {
+        var envelope = new ReplicaRelayEnvelope(new EphemeralDataProtectionProvider());
+        var body = new string('c', length);
+
+        envelope.SealRequest(new ReplicaRelayRequest(Guid.NewGuid(), "plugin.pool-forward", Guid.NewGuid(), body)).Length
+            .Should().Be(envelope.SealedRequestSize("plugin.pool-forward", body, processAddressed: true));
+        envelope.SealRequest(new ReplicaRelayRequest(Guid.NewGuid(), "plugin.pool-forward", null, body)).Length
+            .Should().Be(envelope.SealedRequestSize("plugin.pool-forward", body, processAddressed: false));
+        envelope.SealAnswer(new ReplicaRelayAnswer(Guid.NewGuid(), ReplicaRelayStatus.Ok, body)).Length
+            .Should().Be(envelope.SealedAnswerSize(body));
+    }
 }

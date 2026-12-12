@@ -255,21 +255,16 @@ public sealed class PoolForwardSenderTests
         await Forward(TimeSpan.FromTicks(5));
 
         var payload = (string)rig.SenderRelay.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IReplicaRequestRelay.SendWithoutRosterAsync)).GetArguments()[2]!;
-        ((long?)PoolForwardWire.ReadRequest(payload).DeadlineMilliseconds).Should().Be(1);
+        PoolForwardWire.ReadRequest(payload).DeadlineMilliseconds.Should().Be(1);
     }
 
     [Fact]
-    public async Task An_infinite_deadline_is_carried_as_absent_with_a_finite_answer_budget_and_the_host_replays_with_none()
+    public async Task An_infinite_deadline_is_refused_at_the_sender_and_nothing_is_sent()
     {
-        rig.PoolAnswers("{}");
+        var thrown = await Forward(Timeout.InfiniteTimeSpan).Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<ArgumentOutOfRangeException>();
 
-        await Forward(Timeout.InfiniteTimeSpan);
-
-        var send = rig.SenderRelay.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IReplicaRequestRelay.SendWithoutRosterAsync)).GetArguments();
-        ((long?)PoolForwardWire.ReadRequest((string)send[2]!).DeadlineMilliseconds).Should().BeNull();
-        ((TimeSpan)send[3]!).Should().BePositive().And.BeLessThan(TimeSpan.MaxValue);
-        ((TimeSpan)send[4]!).Should().BePositive();
-        ((PoolCallOptions)rig.PoolCalls().Single().GetArguments()[4]!).Deadline.Should().BeNull();
+        thrown.Which.Message.Should().Contain("positive");
+        await rig.SenderRelay.DidNotReceiveWithAnyArgs().SendWithoutRosterAsync(default!, default!, default!, default, default, default);
     }
 
     [Fact]

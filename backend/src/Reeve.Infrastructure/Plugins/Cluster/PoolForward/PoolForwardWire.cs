@@ -15,7 +15,7 @@ internal sealed record PoolForwardRequest(
     long Incarnation,
     [property: JsonRequired] string Target,
     [property: JsonRequired] JsonElement Body,
-    long? DeadlineMilliseconds);
+    long DeadlineMilliseconds);
 
 internal sealed record PoolForwardAnswer(
     [property: JsonRequired] string Status,
@@ -54,7 +54,7 @@ internal static class PoolForwardWire
         var request = JsonSerializer.Deserialize(payload, PoolForwardJsonContext.Default.PoolForwardRequest)
             ?? throw new JsonException("A pool forward carried no request.");
         return string.IsNullOrEmpty(request.Build) || string.IsNullOrEmpty(request.PoolId) || string.IsNullOrEmpty(request.Target)
-            || request.InstanceId == Guid.Empty || request.PoolReplicaId == Guid.Empty || request.DeadlineMilliseconds is <= 0
+            || request.InstanceId == Guid.Empty || request.PoolReplicaId == Guid.Empty || request.DeadlineMilliseconds <= 0
             ? throw new JsonException("A pool forward does not name its pool, instance, target and deadline.")
             : request;
     }
