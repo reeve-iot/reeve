@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Application.Auditing;
 using Reeve.Application.Plugins;
@@ -87,6 +88,73 @@ public sealed partial class ConfigFlowOrchestratorTests
         backAtStart.OAuthTokensStepId.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(LogLevel.None)]
+    [InlineData(LogLevel.Debug)]
+    public async Task An_oauth_step_polls_until_the_user_has_signed_in_whatever_the_log_level(LogLevel level)
+    {
+        var logs = LoggerFactory.Create(builder => builder.SetMinimumLevel(level).AddProvider(new DiscardingLoggerProvider()));
+        var harness = await OAuthCarryHarness.StartAsync(OAuthStepAnswer.NextStep, parkTokens: false, logs: logs);
+
+        var result = await harness.SubmitAsync("oauth-step");
+
+        result.Should().BeOfType<ConfigFlowSubmitResult.Poll>();
+        (await harness.Store.GetAsync(harness.FlowId, CancellationToken.None)).Should().NotBeNull("the flow keeps waiting for the sign-in");
+    }
+
+    [Fact]
+    public async Task Oauth_tokens_that_cannot_be_decrypted_end_the_flow_with_an_error()
+    {
+        var harness = await OAuthCarryHarness.StartAsync(OAuthStepAnswer.NextStep, parkedTokensUndecryptable: true);
+
+        var result = await harness.SubmitAsync("oauth-step");
+
+        result.Should().BeOfType<ConfigFlowSubmitResult.Error>();
+        harness.Factory.OAuthSeenOnPick.Should().BeNull();
+        (await harness.Store.GetAsync(harness.FlowId, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_sensitive_answer_that_cannot_be_decrypted_ends_the_flow_with_an_error()
+    {
+        var harness = await OAuthCarryHarness.StartAsync(OAuthStepAnswer.NextStep, parkTokens: false);
+
+        var result = await harness.SubmitAsync("oauth-step", new Dictionary<string, object?> { ["password"] = "enc:not-a-ciphertext" });
+
+        result.Should().BeOfType<ConfigFlowSubmitResult.Error>();
+        (await harness.Store.GetAsync(harness.FlowId, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_plain_answer_is_not_mistaken_for_ciphertext()
+    {
+        var harness = await OAuthCarryHarness.StartAsync(OAuthStepAnswer.NextStep, parkTokens: false);
+
+        var result = await harness.SubmitAsync("oauth-step", new Dictionary<string, object?> { ["note"] = "plain text" });
+
+        result.Should().BeOfType<ConfigFlowSubmitResult.Poll>("a plain answer is not mistaken for ciphertext");
+    }
+
+    private sealed class DiscardingLoggerProvider : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => new DiscardingLogger();
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class DiscardingLogger : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+            }
+        }
+    }
+
     private sealed class OAuthCarryHarness
     {
         public required InMemoryConfigFlowStore Store { get; init; }
@@ -99,10 +167,15 @@ public sealed partial class ConfigFlowOrchestratorTests
         public required Reeve.PluginAbstractions.Repairs.IPluginIssueRegistry IssueRegistry { get; init; }
         public required string FlowId { get; init; }
 
-        public Task<ConfigFlowSubmitResult> SubmitAsync(string stepId) =>
-            Orchestrator.SubmitAsync(TestUserId, FlowId, stepId, new Dictionary<string, object?>(), CancellationToken.None);
+        public Task<ConfigFlowSubmitResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?>? answers = null) =>
+            Orchestrator.SubmitAsync(TestUserId, FlowId, stepId, answers ?? new Dictionary<string, object?>(), CancellationToken.None);
 
-        public static async Task<OAuthCarryHarness> StartAsync(OAuthStepAnswer answer, bool optionsFlowOfFlaggedInstance = false)
+        public static async Task<OAuthCarryHarness> StartAsync(
+            OAuthStepAnswer answer,
+            bool optionsFlowOfFlaggedInstance = false,
+            bool parkTokens = true,
+            bool parkedTokensUndecryptable = false,
+            ILoggerFactory? logs = null)
         {
             var dataProtection = new ServiceCollection().AddDataProtection().Services.BuildServiceProvider()
                 .GetRequiredService<IDataProtectionProvider>();
@@ -138,14 +211,17 @@ public sealed partial class ConfigFlowOrchestratorTests
             var audit = Substitute.For<IAuditWriter>();
             var store = new InMemoryConfigFlowStore();
             var orchestrator = BuildOrchestrator(store, BuildRegistry(factory), management, auditWriter: audit,
-                redis: claims.Multiplexer, dataProtection: dataProtection, database: database, issueRegistries: issueRegistries);
+                redis: claims.Multiplexer, dataProtection: dataProtection, database: database, issueRegistries: issueRegistries, logs: logs);
             var (flowId, _) = optionsFlowOfFlaggedInstance
                 ? await orchestrator.StartOptionsFlowAsync(TestUserId, instanceId, CancellationToken.None)
                 : await orchestrator.StartAsync(TestUserId, factory.PluginTypeId, CancellationToken.None);
             await orchestrator.SubmitAsync(TestUserId, flowId, "step1", new Dictionary<string, object?>(), CancellationToken.None);
-            parked[OAuthStepHandler.BuildPendingTokensKey(flowId, "oauth-step")] = System.Text.Json.JsonSerializer.Serialize(
-                new PendingOAuthTokens(protector.Protect("access"), protector.Protect("refresh"), DateTimeOffset.UtcNow.AddHours(1), "read"),
-                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            if (parkTokens)
+                parked[OAuthStepHandler.BuildPendingTokensKey(flowId, "oauth-step")] = System.Text.Json.JsonSerializer.Serialize(
+                    parkedTokensUndecryptable
+                        ? new PendingOAuthTokens("not-a-ciphertext", null, DateTimeOffset.UtcNow.AddHours(1), "read")
+                        : new PendingOAuthTokens(protector.Protect("access"), protector.Protect("refresh"), DateTimeOffset.UtcNow.AddHours(1), "read"),
+                    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
             return new OAuthCarryHarness
             {
                 Store = store, Orchestrator = orchestrator, Factory = factory, Database = database, Audit = audit,
