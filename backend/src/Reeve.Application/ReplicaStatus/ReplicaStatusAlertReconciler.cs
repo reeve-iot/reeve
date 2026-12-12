@@ -138,15 +138,29 @@ public sealed partial class ReplicaStatusAlertReconciler(
         var reports = evidence.Reports;
         var desired = new Dictionary<string, Desired>(StringComparer.Ordinal);
 
-        void Add<T>(string kindCode, Dictionary<string, string?> parameters, Func<AlertKindDefinition, string> message, T metadata, JsonTypeInfo<T> metadataType, string? docsUrl = null)
-        {
-            var kind = AlertKindCatalog.All[kindCode];
-            var fingerprint = AlertFingerprint.Create(kind, parameters);
-            var text = message(kind);
-            desired[fingerprint.Hash] = new Desired(kind, fingerprint, text.Length > MessageLength ? text[..MessageLength] : text,
-                JsonSerializer.Serialize(metadata, metadataType), docsUrl);
-        }
+        await AddLoadFaultsAsync(desired, reports, cancellationToken).ConfigureAwait(false);
+        AddPoolsNotConnected(desired, reports);
+        AddUnhealthyProviders(desired, reports);
+        AddUnresolvedReferences(desired, evidence, open, now);
+        AddSafeMode(desired, reports);
+        AddInvalidConfiguration(desired, reports);
+        AddPendingConfiguration(desired, reports);
+        AddRefusedStarts(desired, evidence);
 
+        return desired;
+    }
+
+    private static void Add<T>(Dictionary<string, Desired> desired, string kindCode, Dictionary<string, string?> parameters, Func<AlertKindDefinition, string> message, T metadata, JsonTypeInfo<T> metadataType, string? docsUrl = null)
+    {
+        var kind = AlertKindCatalog.All[kindCode];
+        var fingerprint = AlertFingerprint.Create(kind, parameters);
+        var text = message(kind);
+        desired[fingerprint.Hash] = new Desired(kind, fingerprint, text.Length > MessageLength ? text[..MessageLength] : text,
+            JsonSerializer.Serialize(metadata, metadataType), docsUrl);
+    }
+
+    private async Task AddLoadFaultsAsync(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports, CancellationToken cancellationToken)
+    {
         var faults = reports.SelectMany(report => report.FaultedPlugins.Select(fault => (report.ReplicaId, Fault: fault)))
             .GroupBy(item => item.Fault.InstanceId).ToList();
         var existing = faults.Count == 0
@@ -157,7 +171,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
         {
             var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
             var reason = Reasons(group.Select(item => item.Fault.Message));
-            Add(LoadFault, new() { ["pluginInstanceId"] = group.Key.ToString("D") },
+            Add(desired, LoadFault, new() { ["pluginInstanceId"] = group.Key.ToString("D") },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     ["instance"] = existing[group.Key],
@@ -166,13 +180,16 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 }),
                 new PluginFaultAlertMetadata(replicas, group.First().Fault.PluginTypeId), ApplicationJsonContext.Default.PluginFaultAlertMetadata);
         }
+    }
 
+    private static void AddPoolsNotConnected(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
+    {
         foreach (var group in reports.SelectMany(report => (report.PoolsNotConnected ?? []).Select(pool => (report.ReplicaId, Pool: pool)))
                      .GroupBy(item => item.Pool.PoolId, StringComparer.Ordinal))
         {
             var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
             var endedAt = group.Select(item => item.Pool.LastSessionEndedAtUtc).Max();
-            Add(PoolNotConnected, new() { ["poolId"] = group.Key },
+            Add(desired, PoolNotConnected, new() { ["poolId"] = group.Key },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     ["pool"] = group.Key,
@@ -184,13 +201,16 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 }),
                 new PoolAlertMetadata(replicas, group.Key), ApplicationJsonContext.Default.PoolAlertMetadata);
         }
+    }
 
+    private static void AddUnhealthyProviders(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
+    {
         foreach (var group in reports.SelectMany(report => report.SecretProviders.Where(p => p.IsUnhealthy).Select(p => (report.ReplicaId, Provider: p)))
                      .GroupBy(item => item.Provider.ProviderId, StringComparer.Ordinal))
         {
             var replicas = group.Select(item => item.ReplicaId).Distinct(StringComparer.Ordinal).ToArray();
             var reason = Reasons(group.Select(item => item.Provider.Reason ?? "health check failed"));
-            Add(ProviderUnhealthy, new() { ["providerId"] = group.Key },
+            Add(desired, ProviderUnhealthy, new() { ["providerId"] = group.Key },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     ["id"] = group.Key,
@@ -199,22 +219,28 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 }),
                 new ReplicasAlertMetadata(replicas), ApplicationJsonContext.Default.ReplicasAlertMetadata);
         }
+    }
 
+    private static void AddUnresolvedReferences(Dictionary<string, Desired> desired, Evidence evidence, IReadOnlyList<OpenAlertRef> open, DateTimeOffset now)
+    {
         if (evidence.LatestReferenceScan is { UnresolvedSecretReferences: > 0 } scan)
         {
             var fingerprint = AlertFingerprint.Create(AlertKindCatalog.All[ReferencesUnresolved], new Dictionary<string, string?>());
             var raisedAt = open.Where(item => item.Fingerprint == fingerprint.Hash).Select(RaisedAt).FirstOrDefault() ?? now;
-            Add(ReferencesUnresolved, [],
+            Add(desired, ReferencesUnresolved, [],
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     ["n"] = scan.UnresolvedSecretReferences.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 }),
                 new RaisedAlertMetadata([scan.ReplicaId], raisedAt), ApplicationJsonContext.Default.RaisedAlertMetadata);
         }
+    }
 
+    private static void AddSafeMode(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
+    {
         foreach (var report in reports.Where(report => report.SafeMode))
         {
-            Add(SafeMode, new() { [ReplicaParameter] = report.ReplicaId },
+            Add(desired, SafeMode, new() { [ReplicaParameter] = report.ReplicaId },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     [ReplicaParameter] = report.ReplicaId,
@@ -222,12 +248,15 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 }),
                 new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata);
         }
+    }
 
+    private static void AddInvalidConfiguration(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
+    {
         foreach (var report in reports)
         {
             foreach (var error in report.ManagedConfigurationErrors ?? [])
             {
-                Add(ConfigurationInvalid, new() { [FeatureParameter] = error.Feature, [ReplicaParameter] = report.ReplicaId },
+                Add(desired, ConfigurationInvalid, new() { [FeatureParameter] = error.Feature, [ReplicaParameter] = report.ReplicaId },
                     kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                     {
                         [FeatureParameter] = error.Feature,
@@ -238,12 +267,15 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata);
             }
         }
+    }
 
+    private static void AddPendingConfiguration(Dictionary<string, Desired> desired, IReadOnlyList<ReplicaStatusReport> reports)
+    {
         foreach (var report in reports)
         {
             foreach (var waiting in report.ManagedConfigurationAwaitingRestart ?? [])
             {
-                Add(ConfigurationPending, new() { [FeatureParameter] = waiting.Feature, [ReplicaParameter] = report.ReplicaId },
+                Add(desired, ConfigurationPending, new() { [FeatureParameter] = waiting.Feature, [ReplicaParameter] = report.ReplicaId },
                     kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                     {
                         [FeatureParameter] = waiting.Feature,
@@ -252,10 +284,13 @@ public sealed partial class ReplicaStatusAlertReconciler(
                     new ReplicasAlertMetadata([report.ReplicaId]), ApplicationJsonContext.Default.ReplicasAlertMetadata, ManagedConfigurationDocs);
             }
         }
+    }
 
+    private static void AddRefusedStarts(Dictionary<string, Desired> desired, Evidence evidence)
+    {
         foreach (var refusal in evidence.Refusals.Where(refusal => refusal.Recent))
         {
-            Add(StartRefused, new() { [ReplicaParameter] = refusal.ReplicaId },
+            Add(desired, StartRefused, new() { [ReplicaParameter] = refusal.ReplicaId },
                 kind => AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
                 {
                     [ReplicaParameter] = refusal.ReplicaId,
@@ -263,8 +298,6 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 }),
                 new RefusedAlertMetadata([refusal.ReplicaId], refusal.AtUtc), ApplicationJsonContext.Default.RefusedAlertMetadata);
         }
-
-        return desired;
     }
 
     private static DateTimeOffset? RaisedAt(OpenAlertRef alert)
