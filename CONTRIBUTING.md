@@ -54,7 +54,9 @@ grouped per feature in `*Exceptions.cs`. The database schema is one EF Core migr
 Frontend: strict TypeScript with no unused locals or parameters, and ESLint with no warnings. Feature code lives in
 `src/features/`, shared code in `src/lib/` and DTO mirrors in `src/contracts/`. There is no `.js` under `src/`.
 
-No method may exceed a cognitive complexity of 15 (S3776). The rule is on in SonarQube Cloud and reports on the pull request; split the method rather than raising the limit. `backend/src/Reeve.Api/Program.cs`, the composition root, is wiring and is exempt from the rule.
+No method may exceed a cognitive complexity of 15 (S3776). The rule is on in SonarQube Cloud and reports on the pull
+request; split the method rather than raising the limit. `backend/src/Reeve.Api/Program.cs`, the composition root, is
+wiring and is exempt from the rule.
 
 Mobile: `Reeve.Mobile.Core` stays free of MAUI types. The companion app is read-oriented, and complex editing belongs
 in the web application.
