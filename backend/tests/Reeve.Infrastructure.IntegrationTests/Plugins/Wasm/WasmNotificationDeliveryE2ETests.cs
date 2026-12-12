@@ -123,7 +123,8 @@ public sealed class WasmNotificationDeliveryE2ETests
             Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(),
             authorizationService,
             systemClock,
-            manager);
+            manager,
+            poolHostRefusals: FixedPoolHostRefusals.Never());
 
         var actorUserId = Guid.NewGuid();
         var response = await integrationService.TestNotificationAsync(

@@ -427,7 +427,8 @@ public sealed class PluginManagementServiceSecretParameterPolicyTests
             artifactStore: NSubstitute.Substitute.For<Reeve.Infrastructure.Plugins.IPluginArtifactStore>(),
             lifecycleWriter: new InMemoryLifecycleWriter(db),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: switchGate ?? NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: TestPluginFlows.InProcess(instanceManager));
+            flows: TestPluginFlows.InProcess(instanceManager),
+            poolHostRefusals: FixedPoolHostRefusals.Never());
         return (service, source, settings);
     }
 

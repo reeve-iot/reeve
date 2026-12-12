@@ -613,7 +613,8 @@ public sealed class SceneActivationCanonicalCommandTests
                     currentUserAccessor: deviceAccessor,
                     accessContexts: TestAccessContexts.Create(scopedContext, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
                     ptzQuietWindow: NSubstitute.Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
-                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
+                    logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<Reeve.Infrastructure.Devices.DeviceService>.Instance, sessionLoss: TestSessionLoss.None(),
+                    poolHostRefusals: FixedPoolHostRefusals.Never());
             });
             services.AddScoped<IDeviceService>(sp => sp.GetRequiredService<DeviceService>());
             services.AddScoped<IPrivilegedDeviceCommandDispatcher>(sp => sp.GetRequiredService<DeviceService>());

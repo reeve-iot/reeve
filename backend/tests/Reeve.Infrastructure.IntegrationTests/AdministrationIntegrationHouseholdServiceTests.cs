@@ -137,7 +137,7 @@ public sealed class AdministrationIntegrationHouseholdServiceTests
         var admin = await CreateUserAsync(dbContext, "admin", SeedIds.AdministratorRoleId, clock.UtcNow);
         var authService = Substitute.For<IAuthorizationService>();
         var pluginInstanceManager = Substitute.For<IPluginInstanceManager>();
-        var service = new IntegrationService(dbContext, Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authService, clock, pluginInstanceManager);
+        var service = new IntegrationService(dbContext, Reeve.Infrastructure.IntegrationTests.IntegrationSettingsStoreTestFactory.Create(dbContext, TestDbContextFactory.DataProtectionProvider, Microsoft.Extensions.Logging.Abstractions.NullLogger<IntegrationSettingsStore>.Instance), NSubstitute.Substitute.For<Reeve.Application.Configuration.IFeatureConfig<Reeve.Application.Configuration.OidcConfig>>(), authService, clock, pluginInstanceManager, poolHostRefusals: FixedPoolHostRefusals.Never());
 
         var response = await service.UpdateOidcAsync(
             admin.Id,
