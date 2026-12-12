@@ -21,6 +21,8 @@ using Reeve.Infrastructure.Cameras.Motion;
 using Npgsql;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using IDeviceService = Reeve.Application.Devices.IDeviceService;
 
@@ -235,7 +237,7 @@ public sealed class DeviceService(
             pluginTypeId = pluginInstanceManager.GetPluginTypeId(source.PluginInstanceId);
             var inputPlugin = await RequireDispatchPluginAsync(source, typed: false, deviceId, cancellationToken);
 
-            await inputPlugin.SendDeviceCommandAsync(source.ExternalId, commandName, payloadJson, cancellationToken);
+            await PoolForwardRefusals.RunAsync(() => inputPlugin.SendDeviceCommandAsync(source.ExternalId, commandName, payloadJson, cancellationToken), RefusedCommand);
             logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
@@ -553,7 +555,7 @@ public sealed class DeviceService(
                 await SignalPtzWindowAsync(device.Id, cancellationToken);
             }
 
-            await inputPlugin.SendDeviceCommandAsync(source.ExternalId, deviceCommand, cancellationToken);
+            await PoolForwardRefusals.RunAsync(() => inputPlugin.SendDeviceCommandAsync(source.ExternalId, deviceCommand, cancellationToken), RefusedCommand);
             logEntry.Complete(CommandExecutionStatus.Accepted, systemClock.UtcNow, null);
             await dbContext.SaveChangesAsync(cancellationToken);
             domainMetrics.RecordDeviceCommand(pluginTypeId ?? UnknownPluginType, "success");
@@ -1668,6 +1670,9 @@ public sealed class DeviceService(
 
     private static string ComputeFreshness(DeviceAvailability availability, DateTimeOffset? lastSeenAtUtc, DateTimeOffset now, TimeSpan labelTtl, bool sourceSessionLost)
         => Reeve.Infrastructure.Configuration.DeviceFreshnessLabel.Compute(availability, lastSeenAtUtc, now, labelTtl, sourceSessionLost);
+
+    private static InvalidDeviceCommandException RefusedCommand(PooledPluginCallException exception) =>
+        new(exception.Message, exception.Code);
 
     private static bool IsAdapterTimeout(Exception exception, CancellationToken cancellationToken) =>
         exception is TimeoutException

@@ -65,6 +65,8 @@ public interface IPluginInstanceManager
 
     IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) => GetLoadedPlugin(instanceId);
 
+    bool HasRemoteInstanceOf(string pluginTypeId) => false;
+
     PluginIncarnation? GetPluginIncarnation(Guid instanceId);
 
     Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId);

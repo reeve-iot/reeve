@@ -277,6 +277,10 @@ public sealed class IntegrationsController(
         {
             return BadRequest(CreateNotPoolHostProblem(StatusCodes.Status400BadRequest, exception));
         }
+        catch (Reeve.Application.Plugins.PluginInstanceForwardRefusedException exception)
+        {
+            return BadRequest(CreateProblemWithCode(StatusCodes.Status400BadRequest, exception.ErrorCode, exception.Message));
+        }
         catch (InvalidOperationException exception) when (!DatabaseContention.IsDatabaseFault(exception))
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));

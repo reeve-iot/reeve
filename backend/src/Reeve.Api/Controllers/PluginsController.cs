@@ -374,6 +374,10 @@ public sealed class PluginsController(
         {
             return BadRequest(CreateNotPoolHostProblem(StatusCodes.Status400BadRequest, exception));
         }
+        catch (PluginInstanceForwardRefusedException exception)
+        {
+            return BadRequest(CreateProblemWithCode(StatusCodes.Status400BadRequest, exception.ErrorCode, exception.Message));
+        }
         catch (UnauthorizedAccessException exception)
         {
             return ForbiddenFromPermission(exception);

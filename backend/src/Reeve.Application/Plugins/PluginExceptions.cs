@@ -34,6 +34,11 @@ public sealed class PluginInstanceNotPoolHostException(string message) : Invalid
     public const string ErrorCode = "not_pool_host";
 }
 
+public sealed class PluginInstanceForwardRefusedException(string errorCode, string message) : InvalidOperationException(message)
+{
+    public string ErrorCode { get; } = errorCode;
+}
+
 public sealed class PluginInstanceNotRunningException(Guid instanceId)
     : Exception($"Plugin instance '{instanceId}' is not running.");
 

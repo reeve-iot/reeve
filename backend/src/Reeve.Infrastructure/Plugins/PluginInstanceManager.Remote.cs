@@ -6,6 +6,9 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed partial class PluginInstanceManager
 {
+    public bool HasRemoteInstanceOf(string pluginTypeId) =>
+        RemoteInstances().Any(remote => string.Equals(remote.PluginTypeId, pluginTypeId, StringComparison.Ordinal));
+
     private RemotePlugin? RemoteOf(Guid instanceId) =>
         remotePlugins?.Invoke().Find(instanceId) is { } remote && IsHandedOut(remote) ? remote : null;
 

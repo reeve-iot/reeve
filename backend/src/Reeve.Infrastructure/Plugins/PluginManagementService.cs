@@ -1435,7 +1435,9 @@ public sealed partial class PluginManagementService(
         }
 
         var now = systemClock.UtcNow;
-        await inputPlugin.TriggerResyncAsync(ct);
+        await Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardRefusals.RunAsync(
+            () => inputPlugin.TriggerResyncAsync(ct),
+            exception => new PluginInstanceForwardRefusedException(exception.Code, exception.Message));
 
         return new IntegrationResyncResponse(now, "Accepted");
     }
