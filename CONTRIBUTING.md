@@ -148,6 +148,7 @@ alone skips the backend build and the integration tests. The `changes` job in `c
 when a job starts reading files from a new place, add that place to its list; the `sonar` list names every path the
 SonarQube Cloud analysis reads. A change to `ci.yml` or `e2e.yml` runs every job, and so do the nightly run and a run
 started by hand. A pull request needs a green pipeline to merge.
+CodeQL runs from its own workflow, `.github/workflows/codeql.yml`, and skips `backend/tests`, because that tree holds test doubles such as a mock OAuth provider.
 The SonarQube Cloud analysis runs on a pull request and a push to `main` that change a path it reads (every folder it
 analyses, the .NET build files, `.github/` and the root configuration files), and on a run started by hand; a change
 to the docs alone skips it, and so does the nightly run. It reuses the work the pipeline already does: the build job
