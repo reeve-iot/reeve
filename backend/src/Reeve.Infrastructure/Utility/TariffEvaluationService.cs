@@ -73,39 +73,27 @@ internal sealed class TariffEvaluationService(
 
         foreach (var component in plan.Components)
         {
-            if (needVariableCost)
-                variableCost += await VariableComponentCostAsync(plan, component, fromUtc, toUtc, meters, homeZone, variableValues, warnings, ct, preFetchedSamples);
-            if (needFixedCost)
-                fixedCost += FixedComponentCost(plan, component, fromUtc, toUtc, homeZone);
+            switch (component.ComponentType)
+            {
+                case TariffComponentType.PerUsage:
+                    if (needVariableCost)
+                        variableCost += CalculatePerUsage(component, plan, variableValues);
+                    break;
+                case TariffComponentType.PerScheduledUsage:
+                    if (needVariableCost)
+                        variableCost += await CalculatePerScheduledUsageAsync(plan, component, fromUtc, toUtc, meters, homeZone, variableValues, warnings, ct, preFetchedSamples);
+                    break;
+                default:
+                    if (needFixedCost && FixedComponentCost(plan, component, fromUtc, toUtc, homeZone) is { } cost)
+                        fixedCost += cost;
+                    break;
+            }
         }
 
         return new TariffEvaluationResult(variableCost, fixedCost, variableCost + fixedCost, warnings.Distinct().ToList());
     }
 
-    private async Task<double> VariableComponentCostAsync(
-        TariffPlan plan,
-        TariffComponent component,
-        DateTimeOffset fromUtc,
-        DateTimeOffset toUtc,
-        MeterScope meters,
-        TimeZoneInfo homeZone,
-        Dictionary<string, double> variableValues,
-        List<string> warnings,
-        CancellationToken ct,
-        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples)
-    {
-        switch (component.ComponentType)
-        {
-            case TariffComponentType.PerUsage:
-                return CalculatePerUsage(component, plan, variableValues);
-            case TariffComponentType.PerScheduledUsage:
-                return await CalculatePerScheduledUsageAsync(plan, component, fromUtc, toUtc, meters, homeZone, variableValues, warnings, ct, preFetchedSamples);
-            default:
-                return 0;
-        }
-    }
-
-    private static double FixedComponentCost(
+    private static double? FixedComponentCost(
         TariffPlan plan,
         TariffComponent component,
         DateTimeOffset fromUtc,
@@ -116,7 +104,7 @@ internal sealed class TariffEvaluationService(
             TariffComponentType.FixedPerDay => CalculateFixedPerDay(component, fromUtc, toUtc, homeZone),
             TariffComponentType.FixedPerMonth => CalculateFixedPerMonth(component, fromUtc, toUtc, homeZone),
             TariffComponentType.FixedPerBillingPeriod => BillingPeriodShares(plan, fromUtc, toUtc, homeZone) * (component.FixedValue ?? 0),
-            _ => 0
+            _ => null
         };
 
     private async Task<TariffEvaluationResult> EvaluateAdvancedAsync(
