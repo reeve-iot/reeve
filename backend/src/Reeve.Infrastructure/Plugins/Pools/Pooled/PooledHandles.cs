@@ -77,50 +77,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         Exception? refusal = null;
         lock (gate)
         {
-            if (disposed || unbound.TryGetValue(binding, out _))
-            {
-                refusal = new PoolCallException(PluginCallCodes.InstanceUnknown, "The binding is no longer bound to this pool replica.");
-            }
-            else
-            {
-                if (!table.TryGetValue(binding, out var handles))
-                {
-                    handles = [];
-                    table[binding] = handles;
-                }
-
-                if (handles.Count >= PooledHandleLimits.MaxPerInstance)
-                {
-                    refusal = HostLimitRefusal.Reached(HostLimitResources.Handles, PooledHandleLimits.MaxPerInstance);
-                }
-                else if (cap is not null && handles.Values.Count(held => held.Resource.GetType() == resource.GetType()) >= cap.Max)
-                {
-                    refusal = HostLimitRefusal.Reached(cap.Resource, cap.Max);
-                }
-                else if (replicaCap is not null && CountInReplica(binding.ReplicaId, resource.GetType()) >= replicaCap.Max)
-                {
-                    refusal = HostLimitRefusal.Reached(replicaCap.Resource, replicaCap.Max);
-                }
-                else if (handles.ContainsKey(handleId))
-                {
-                    refusal = new PoolCallException(HostFaultCodes.ArgumentInvalid, "The binding already holds a handle with that id.");
-                }
-                else
-                {
-                    handles[handleId] = entry;
-                    if (closeWhenIdle)
-                    {
-                        entry.LastActivity = timeProvider.GetTimestamp();
-                        entry.Timer = timeProvider.CreateTimer(unused => { _ = CloseIdleAsync(entry); }, null, PooledHandleLimits.IdleTimeout, Timeout.InfiniteTimeSpan);
-                    }
-
-                    if (lifetime is { } span)
-                    {
-                        entry.Lifetime = span;
-                        entry.LifetimeTimer = timeProvider.CreateTimer(unused => { _ = CloseExpiredAsync(entry); }, null, span, Timeout.InfiniteTimeSpan);
-                    }
-                }
-            }
+            refusal = AdmitLocked(binding, handleId, entry, resource, closeWhenIdle, cap, replicaCap, lifetime);
         }
 
         if (refusal is not null)
@@ -128,6 +85,57 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
             StartDisposal(entry);
             throw refusal;
         }
+    }
+
+    private Exception? AdmitLocked(
+        PooledBinding binding, Guid handleId, Entry entry, IAsyncDisposable resource, bool closeWhenIdle,
+        PooledHandleCap? cap, PooledHandleCap? replicaCap, TimeSpan? lifetime)
+    {
+        if (disposed || unbound.TryGetValue(binding, out _))
+        {
+            return new PoolCallException(PluginCallCodes.InstanceUnknown, "The binding is no longer bound to this pool replica.");
+        }
+
+        if (!table.TryGetValue(binding, out var handles))
+        {
+            handles = [];
+            table[binding] = handles;
+        }
+
+        if (handles.Count >= PooledHandleLimits.MaxPerInstance)
+        {
+            return HostLimitRefusal.Reached(HostLimitResources.Handles, PooledHandleLimits.MaxPerInstance);
+        }
+
+        if (cap is not null && handles.Values.Count(held => held.Resource.GetType() == resource.GetType()) >= cap.Max)
+        {
+            return HostLimitRefusal.Reached(cap.Resource, cap.Max);
+        }
+
+        if (replicaCap is not null && CountInReplica(binding.ReplicaId, resource.GetType()) >= replicaCap.Max)
+        {
+            return HostLimitRefusal.Reached(replicaCap.Resource, replicaCap.Max);
+        }
+
+        if (handles.ContainsKey(handleId))
+        {
+            return new PoolCallException(HostFaultCodes.ArgumentInvalid, "The binding already holds a handle with that id.");
+        }
+
+        handles[handleId] = entry;
+        if (closeWhenIdle)
+        {
+            entry.LastActivity = timeProvider.GetTimestamp();
+            entry.Timer = timeProvider.CreateTimer(unused => { _ = CloseIdleAsync(entry); }, null, PooledHandleLimits.IdleTimeout, Timeout.InfiniteTimeSpan);
+        }
+
+        if (lifetime is { } span)
+        {
+            entry.Lifetime = span;
+            entry.LifetimeTimer = timeProvider.CreateTimer(unused => { _ = CloseExpiredAsync(entry); }, null, span, Timeout.InfiniteTimeSpan);
+        }
+
+        return null;
     }
 
     public PooledHandleUse<T> Use<T>(PooledBinding binding, Guid handleId)
