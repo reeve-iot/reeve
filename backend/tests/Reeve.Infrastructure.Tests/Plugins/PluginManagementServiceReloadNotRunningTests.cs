@@ -58,7 +58,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
     {
         _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Nav Test", true, DateTimeOffset.UnixEpoch));
         await _db.SaveChangesAsync();
-        _instances.GetLoadedPlugin(_instanceId).Returns(new NavigationPlugin());
+        _instances.GetLoadedOrRemotePlugin(_instanceId).Returns(new NavigationPlugin());
 
         var entries = await CreateService().GetNavigationEntriesAsync(Guid.NewGuid(), CancellationToken.None);
 
@@ -70,7 +70,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
     {
         _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Nav Test", true, DateTimeOffset.UnixEpoch));
         await _db.SaveChangesAsync();
-        _instances.GetLoadedPlugin(_instanceId).Returns(new BarePlugin());
+        _instances.GetLoadedOrRemotePlugin(_instanceId).Returns(new BarePlugin());
 
         var entries = await CreateService().GetNavigationEntriesAsync(Guid.NewGuid(), CancellationToken.None);
 
@@ -86,8 +86,8 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
         _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.faulty", "A Faulty", true, DateTimeOffset.UnixEpoch));
         _db.PluginInstances.Add(new PluginInstance(healthyId, "plugin.healthy", "B Healthy", true, DateTimeOffset.UnixEpoch));
         await _db.SaveChangesAsync();
-        _instances.GetLoadedPlugin(_instanceId).Returns(new FaultyNavigationPlugin(fault));
-        _instances.GetLoadedPlugin(healthyId).Returns(new NavigationPlugin());
+        _instances.GetLoadedOrRemotePlugin(_instanceId).Returns(new FaultyNavigationPlugin(fault));
+        _instances.GetLoadedOrRemotePlugin(healthyId).Returns(new NavigationPlugin());
 
         var entries = await CreateService().GetNavigationEntriesAsync(Guid.NewGuid(), CancellationToken.None);
 
@@ -99,7 +99,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
     {
         _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Nav Test", true, DateTimeOffset.UnixEpoch));
         await _db.SaveChangesAsync();
-        _instances.GetLoadedPlugin(_instanceId).Returns(new NavigationOnlyPlugin());
+        _instances.GetLoadedOrRemotePlugin(_instanceId).Returns(new NavigationOnlyPlugin());
 
         var entries = await CreateService().GetNavigationEntriesAsync(Guid.NewGuid(), CancellationToken.None);
 

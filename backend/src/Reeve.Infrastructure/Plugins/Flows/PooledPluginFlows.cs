@@ -141,7 +141,7 @@ internal sealed partial class PooledPluginFlows(
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId)
     {
-        if (instances.GetLoadedPlugin(instanceId) is not PooledPlugin plugin || plugin.Menu.Read().Actions is not { } actions)
+        if (instances.GetLoadedOrRemotePlugin(instanceId) is not PooledInstance plugin || plugin.Menu.Read().Actions is not { } actions)
         {
             return [];
         }
@@ -151,7 +151,7 @@ internal sealed partial class PooledPluginFlows(
 
     public async Task<FlowAnswer<ConfigFlowStep>> ActionStartAsync(Guid instanceId, string actionId, CancellationToken cancellationToken)
     {
-        if (instances.GetPlugin(instanceId) is not PooledPlugin plugin)
+        if (instances.GetPlugin(instanceId) is not PooledInstance plugin)
         {
             return FlowAnswer<ConfigFlowStep>.Missing(FlowLookup.NotRunning);
         }
@@ -187,7 +187,7 @@ internal sealed partial class PooledPluginFlows(
         TimeSpan bound,
         CancellationToken cancellationToken)
     {
-        if (instances.GetPlugin(context.PluginInstanceId) is not PooledPlugin)
+        if (instances.GetPlugin(context.PluginInstanceId) is not PooledInstance)
         {
             return Task.FromResult(FlowAnswer<ConfigFlowResult>.Missing(FlowLookup.NotRunning));
         }
@@ -213,7 +213,7 @@ internal sealed partial class PooledPluginFlows(
     public async Task ActionEndedAsync(
         Guid instanceId, string actionId, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken)
     {
-        if (instances.GetPlugin(instanceId) is not PooledPlugin plugin || !plugin.Has(InstanceContracts.Actions))
+        if (instances.GetPlugin(instanceId) is not PooledInstance plugin || !plugin.Has(InstanceContracts.Actions))
         {
             return;
         }

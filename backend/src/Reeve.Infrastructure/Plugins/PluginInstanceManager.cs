@@ -73,7 +73,8 @@ public sealed partial class PluginInstanceManager(
     Reeve.Infrastructure.Plugins.Pools.IPoolHostRule poolHostRule,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
-    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
+    IHostApplicationLifetime? lifetime = null,
+    Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>? remotePlugins = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
 {
     internal const string PluginInstanceEntityType = "PluginInstance";
     internal const string DrainFailedAction = "plugin.drain.failed";
@@ -733,7 +734,7 @@ public sealed partial class PluginInstanceManager(
             }
             return PluginCapabilities.Of<IInputPlugin>(plugin);
         }
-        return null;
+        return RemoteCapability<IInputPlugin>(instanceId);
     }
 
     public IDeviceEventSink? GetDeviceEventSink(Guid instanceId)
@@ -744,9 +745,10 @@ public sealed partial class PluginInstanceManager(
     internal Task AbandonedCallsSettled(Guid instanceId) => abandonedCalls.Settled(instanceId);
 
     public IOutputPlugin? GetOutputPlugin(Guid instanceId) =>
-        TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : null;
+        TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : RemoteCapability<IOutputPlugin>(instanceId);
 
-    public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() => OutputPluginsOfType(null);
+    public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() =>
+        [.. OutputPluginsOfType(null), .. RemoteCapabilities<IOutputPlugin>()];
 
     public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPluginsOf(string pluginTypeId) =>
         OutputPluginsOfType(pluginTypeId);
@@ -792,11 +794,14 @@ public sealed partial class PluginInstanceManager(
     public IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()
     {
         using var view = generationGuard.OpenDispatch();
-        return runningPlugins
-            .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
-            .Select(e => PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin))
-            .OfType<IDeviceOnboardingProvider>()
-            .ToList();
+        return
+        [
+            .. runningPlugins
+                .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
+                .Select(e => PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin))
+                .OfType<IDeviceOnboardingProvider>(),
+            .. RemoteCapabilities<IDeviceOnboardingProvider>().Select(item => item.Plugin),
+        ];
     }
 
     public PluginHealthReport GetHealth(Guid instanceId) => BoundedHealth.Read(instanceId);
@@ -821,6 +826,9 @@ public sealed partial class PluginInstanceManager(
     }
 
     public string? GetPluginTypeId(Guid instanceId) =>
+        LocalPluginTypeId(instanceId) ?? RemoteOf(instanceId)?.PluginTypeId;
+
+    private string? LocalPluginTypeId(Guid instanceId) =>
         runningPlugins.TryGetValue(instanceId, out var entry) ? entry.PluginTypeId : null;
 
     public IReadOnlyCollection<Guid> GetRunningInstanceIds(string pluginTypeId) =>
@@ -984,13 +992,16 @@ public sealed partial class PluginInstanceManager(
     }
 
     public IReevePlugin? GetPlugin(Guid instanceId) =>
-        TryGetAdmitted(instanceId, out var entry) ? entry.Plugin : null;
+        TryGetAdmitted(instanceId, out var entry) ? entry.Plugin : RemoteOf(instanceId)?.Plugin;
 
     public bool IsPermissionGranted(Guid instanceId, string permission) =>
         instanceGrantedCodes.TryGetValue(instanceId, out var codes) && codes.Contains(permission);
 
     public IReevePlugin? GetLoadedPlugin(Guid instanceId) =>
         runningPlugins.TryGetValue(instanceId, out var entry) ? entry.Plugin : null;
+
+    public IReevePlugin? GetLoadedOrRemotePlugin(Guid instanceId) =>
+        GetLoadedPlugin(instanceId) ?? RemoteOf(instanceId)?.Plugin;
 
     public PluginIncarnation? GetPluginIncarnation(Guid instanceId) =>
         runningPlugins.TryGetValue(instanceId, out var entry)
@@ -1022,6 +1033,11 @@ public sealed partial class PluginInstanceManager(
             return null;
         }
 
+        return LocalEndpointPlugin(pluginTypeId) ?? RemoteEndpointPlugin(pluginTypeId);
+    }
+
+    private IHttpEndpointPlugin? LocalEndpointPlugin(string pluginTypeId)
+    {
         using var view = generationGuard.OpenDispatch();
         foreach (var (instanceId, entry) in runningPlugins)
         {

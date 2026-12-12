@@ -266,7 +266,7 @@ public sealed partial class PluginManagementService(
 
     private void AddNavigationEntries(PluginInstance instance, List<PluginNavEntryResponse> entries)
     {
-        var plugin = pluginInstanceManager.GetLoadedPlugin(instance.Id);
+        var plugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instance.Id);
         if (PluginCapabilities.Of<Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider>(plugin) is not { } navProvider)
         {
             return;
@@ -1663,7 +1663,7 @@ public sealed partial class PluginManagementService(
 
     private PluginViewDescriptorDto[]? BuildInstanceViews(Guid instanceId)
     {
-        var plugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
+        var plugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId);
         if (PluginCapabilities.Of<Reeve.PluginAbstractions.Views.IPluginViewProvider>(plugin) is not { } provider)
         {
             return null;
@@ -1685,7 +1685,7 @@ public sealed partial class PluginManagementService(
 
     private List<PluginInstanceActionDescriptor> BuildInstanceActions(Guid instanceId)
     {
-        var plugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
+        var plugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId);
         if (plugin is null)
         {
             return [];

@@ -421,7 +421,7 @@ public sealed partial class PluginInstanceManager
             return CallExit.Abandon();
 
         logger.LogError(ex, "The {Kind} of plugin instance {InstanceId} failed unexpectedly", operation.Kind, id);
-        var pluginTypeId = detached?.PluginTypeId ?? GetPluginTypeId(id)
+        var pluginTypeId = detached?.PluginTypeId ?? LocalPluginTypeId(id)
             ?? (faultedPlugins.TryGetValue(id, out var standingFault) ? standingFault.PluginTypeId : null)
             ?? runtimeRecords.Get(id)?.PluginTypeId ?? string.Empty;
         faultedPlugins[id] = new StandingFault(pluginTypeId, ex.Message);

@@ -99,7 +99,7 @@ public sealed class PluginFlowsRoutingTests
         var plugin = PooledPluginOf(instanceId, replicas);
         await plugin.StartAsync(CancellationToken.None);
         instances.GetPlugin(instanceId).Returns(plugin);
-        instances.GetLoadedPlugin(instanceId).Returns(plugin);
+        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
         var flows = Build();
 
         var submit = () => flows.ActionSubmitAsync(TypeId, "step", NoAnswers, ActionContext(instanceId), TimeSpan.FromSeconds(30), CancellationToken.None);
