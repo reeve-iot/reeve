@@ -14,9 +14,10 @@ public sealed class ReplicaRoster
 {
     private ReplicaRoster(string self, bool clustered, IReadOnlyList<ReplicaBootStateRow> bootRows,
         IReadOnlyList<ReplicaMember> members, IReadOnlyDictionary<string, ReplicaStatusReport> reports,
-        DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive, IReadOnlySet<string>? agreeing)
+        DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive, IReadOnlySet<string>? agreeing, IReadOnlySet<string>? hostCounted)
     {
         Self = self;
+        HostCounted = hostCounted ?? new HashSet<string>(StringComparer.Ordinal);
         LeaseLive = leaseLive ?? new HashSet<string>(StringComparer.Ordinal);
         Clustered = clustered;
         BootRows = bootRows;
@@ -53,6 +54,8 @@ public sealed class ReplicaRoster
 
     public IReadOnlySet<string> LeaseLive { get; }
 
+    public IReadOnlySet<string> HostCounted { get; }
+
     public IReadOnlySet<string> Expected { get; }
 
     public IReadOnlyCollection<string> Candidates { get; }
@@ -87,13 +90,14 @@ public sealed class ReplicaRoster
     public static ReplicaRoster Compose(string self, bool clustered, IReadOnlyList<ReplicaBootStateRow> bootRows,
         IReadOnlyList<ReplicaMember> members, IReadOnlyDictionary<string, ReplicaStatusReport> reports,
         DateTimeOffset now, TimeSpan window, IReadOnlySet<string>? leaseLive = null,
-        IReadOnlySet<string>? agreeing = null)
+        IReadOnlySet<string>? agreeing = null, IReadOnlySet<string>? hostCounted = null)
     {
         if (clustered)
-            return new ReplicaRoster(self, true, bootRows, members, reports, now, window, leaseLive, agreeing);
+            return new ReplicaRoster(self, true, bootRows, members, reports, now, window, leaseLive, agreeing, hostCounted);
 
         return new ReplicaRoster(self, false, bootRows.Where(row => string.Equals(row.ReplicaId, self, StringComparison.Ordinal)).ToArray(),
             members.Where(member => string.Equals(member.ReplicaId, self, StringComparison.Ordinal)).ToArray(), reports, now, window,
-            leaseLive?.Where(id => string.Equals(id, self, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal), null);
+            leaseLive?.Where(id => string.Equals(id, self, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal), null,
+            hostCounted?.Where(id => string.Equals(id, self, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal));
     }
 }

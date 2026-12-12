@@ -24,7 +24,7 @@ public sealed partial class ReplicaPoolHostTable(
         }
 
         var hosts = new Dictionary<string, PoolHost>(StringComparer.Ordinal);
-        foreach (var replicaId in read.Running.Where(read.LeaseLive.Contains).Where(id => !string.Equals(id, read.Self, StringComparison.Ordinal)))
+        foreach (var replicaId in read.HostCounted.Where(id => !string.Equals(id, read.Self, StringComparison.Ordinal)))
         {
             if (read.Reports.GetValueOrDefault(replicaId) is not { HostedPools: { } hosted } report)
             {

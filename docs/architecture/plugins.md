@@ -3909,21 +3909,6 @@ An instance whose fault carries a pool that is present again is in neither list 
 recovery sweep): it is not counted under the pool and raises no `plugin.load_fault`. An instance whose fault carries a
 pool its type was moved away from is a faulted plugin with that fault until its next start attempt.
 
-The same section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id, the pool
-process's replica id, the time the session was published, the build and the running instances as an instance id and
-its incarnation (a number of this replica's process, read together with the report's `ProcessId`). Every report of this
-build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does
-not say. A pool in the grace after its session ended is not listed, nor is the default pool the backend launches
-itself. The member holds no free text. The section reads this replica's memory only: `LocalHostedPools` builds the
-list from the published pool replicas and the manager, and the section never touches the database.
-
-`IPoolHostTable` answers, per pool, which replica hosts it. It reads the replica roster and names a host from the fresh
-report of a member that is running with a valid lease; a fenced, draining or expired member names none. Among several
-reports for one pool the latest `SinceUtc` wins, equal times going to the lower replica id. This replica is described by
-its own live sessions alone and its own report is never read, so a report that lags behind a session that has ended
-names no host. A roster that cannot be read answers "not known", which callers say instead of "no host". An entry
-carries the host's replica id and process id, the pool process's replica id, the time, the build and the instances.
-
 The title is "Plugin pool not available" and the text names the pool, the replicas that report it away, "it was last
 available until {time}" or "it has not been available since the backend started", and the number of waiting instances.
 On a clustered host the alert for a pool names every replica whose pool is away, the time is the latest any reporting
@@ -3956,6 +3941,23 @@ and the alert is not. The words in the log line, in the health text and in the r
 assignment, "not running" for a pool the backend launches and "not connected" for a pool that connects, come from
 `PoolFailures`, and the Pools tab words a pool the same way by its `connectsFromOutside`: "Running" and "Not running"
 for a pool the backend launches, "Connected" and "Not connected" for a pool that connects.
+
+### Which replica hosts a pool
+
+The `reeve` status section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id, the pool
+process's replica id, the time the session was published, the build and the running instances as an instance id and
+its incarnation (a number of this replica's process, read together with the report's `ProcessId`). Every report of this
+build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does
+not say. A pool in the grace after its session ended is not listed, nor is the default pool the backend launches
+itself. The member holds no free text. The section reads this replica's memory only: `LocalHostedPools` builds the
+list from the published pool replicas and the manager, and the section never touches the database.
+
+`IPoolHostTable` answers, per pool, which replica hosts it. It reads the replica roster and names a host from the fresh
+report of a member whose state is `joining` or `active` and whose lease is valid; a fenced, draining, expired or unknown-state member names none. Among several
+reports for one pool the latest `SinceUtc` wins, equal times going to the lower replica id. This replica is described by
+its own live sessions alone and its own report is never read, so a report that lags behind a session that has ended
+names no host. A roster that cannot be read answers "not known", which callers say instead of "no host". An entry
+carries the host's replica id and process id, the pool process's replica id, the time, the build and the instances.
 
 ### A clustered host refuses extra pools
 

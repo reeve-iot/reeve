@@ -12,6 +12,9 @@ public static class ReplicaRunning
         _ => true,
     };
 
+    public static bool CountsAsHost(ClusterMemberStatus member) =>
+        member is { State: "joining" or "active", LeaseValid: true };
+
     public static bool IsRunning(ClusterStatusRead roster, string replicaId) =>
         IsRunning(roster.Members.FirstOrDefault(member => string.Equals(member.ReplicaId, replicaId, StringComparison.Ordinal)));
 

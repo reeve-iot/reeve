@@ -146,11 +146,11 @@ public sealed class ReplicaPoolHostTableTests
     }
 
     [Fact]
-    public async Task A_draining_member_does_not_count_even_with_the_later_since()
+    public async Task A_draining_member_that_keeps_its_lease_does_not_count_even_with_the_later_since()
     {
         Members(
             Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])),
-            Member("reeve-1", "draining", false, Reeve(Guid.NewGuid(), TimeSpan.FromSeconds(2), [Hosted("garage", Now)])),
+            Member("reeve-1", "draining", true, Reeve(Guid.NewGuid(), TimeSpan.FromSeconds(2), [Hosted("garage", Now)])),
             Active("reeve-2", TimeSpan.Zero, Hosted("garage", Now.AddMinutes(-10))));
 
         var hosts = await Table().ReadAsync();
@@ -172,6 +172,27 @@ public sealed class ReplicaPoolHostTableTests
     }
 
     [Fact]
+    public async Task A_member_in_a_state_the_code_does_not_know_does_not_count_even_with_a_valid_lease_and_the_latest_since()
+    {
+        Members(
+            Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])),
+            Member("reeve-1", "paused", true, Reeve(Guid.NewGuid(), TimeSpan.FromSeconds(2), [Hosted("garage", Now)])),
+            Active("reeve-2", TimeSpan.Zero, Hosted("garage", Now.AddMinutes(-10))));
+
+        (await Table().ReadAsync()).HostOf("garage")!.HostReplicaId.Should().Be("reeve-2");
+    }
+
+    [Fact]
+    public async Task A_joining_member_with_a_valid_lease_counts()
+    {
+        Members(
+            Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])),
+            Member("reeve-1", "joining", true, Reeve(Guid.NewGuid(), TimeSpan.Zero, [Hosted("garage", Now)])));
+
+        (await Table().ReadAsync()).HostOf("garage")!.HostReplicaId.Should().Be("reeve-1");
+    }
+
+    [Fact]
     public async Task A_member_whose_lease_is_not_valid_does_not_count()
     {
         Members(
@@ -181,24 +202,26 @@ public sealed class ReplicaPoolHostTableTests
         (await Table().ReadAsync()).HostOf("garage").Should().BeNull();
     }
 
-    [Fact]
-    public async Task Of_two_running_members_naming_one_pool_the_latest_since_wins()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_running_members_naming_one_pool_the_latest_since_wins_whatever_the_order(bool laterFirst)
     {
-        Members(
-            Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])),
-            Active("reeve-1", TimeSpan.Zero, Hosted("garage", Now.AddMinutes(-5))),
-            Active("reeve-2", TimeSpan.Zero, Hosted("garage", Now.AddMinutes(-1))));
+        var later = Active("reeve-2", TimeSpan.Zero, Hosted("garage", Now.AddMinutes(-1)));
+        var earlier = Active("reeve-1", TimeSpan.Zero, Hosted("garage", Now.AddMinutes(-5)));
+        Members([Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])), .. laterFirst ? new[] { later, earlier } : [earlier, later]]);
 
         (await Table().ReadAsync()).HostOf("garage")!.HostReplicaId.Should().Be("reeve-2");
     }
 
-    [Fact]
-    public async Task Equal_sinces_are_settled_by_the_replica_id()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Equal_sinces_are_settled_by_the_lower_replica_id_whatever_the_order(bool lowerFirst)
     {
-        Members(
-            Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])),
-            Active("reeve-2", TimeSpan.Zero, Hosted("garage", Now)),
-            Active("reeve-1", TimeSpan.Zero, Hosted("garage", Now)));
+        var lower = Active("reeve-1", TimeSpan.Zero, Hosted("garage", Now));
+        var higher = Active("reeve-2", TimeSpan.Zero, Hosted("garage", Now));
+        Members([Member("reeve-0", "active", true, Reeve(ownProcess, TimeSpan.Zero, [])), .. lowerFirst ? new[] { lower, higher } : [higher, lower]]);
 
         (await Table().ReadAsync()).HostOf("garage")!.HostReplicaId.Should().Be("reeve-1");
     }
