@@ -100,9 +100,7 @@ public sealed record VacuumSheet
         }
 
         var activity = ReadText(state, ActivityKey);
-        double? battery = Find(descriptor, BatteryKey) is not null && ReadNumber(state, BatteryKey) is double level && !isUnreachable
-            ? level
-            : null;
+        var battery = ReadBattery(descriptor, state, isUnreachable);
         var selection = Find(descriptor, AreaNaming.SelectedAreasKey) is { Kind: CapabilityKind.TokenSet } found ? found : null;
         var command = Find(descriptor, CommandKey);
         var verbs = command is { Kind: CapabilityKind.Enum, Controllable: true }
@@ -118,11 +116,7 @@ public sealed record VacuumSheet
                 return new VacuumArea(token, name, areas.IsFallbackNamed(token));
             })
             .ToArray();
-        IReadOnlyList<string>? deviceSelection = state is not null
-            && state.TryGetValue(AreaNaming.SelectedAreasKey, out var chosen)
-            && chosen is { Kind: CapabilityKind.TokenSet, Tokens: { } tokens }
-                ? tokens
-                : null;
+        var deviceSelection = ReadDeviceSelection(state);
         var reported = deviceSelection is null
             ? []
             : areaList.Select(area => area.Token).Where(deviceSelection.Contains).ToArray();
@@ -135,13 +129,7 @@ public sealed record VacuumSheet
                 .ToArray()
             : [];
 
-        var currentArea = Find(descriptor, AreaNaming.CurrentAreaKey) is not null
-            && activity == VacuumActivityTokens.Cleaning
-            && !isUnreachable
-            && ReadText(state, AreaNaming.CurrentAreaKey) is { } room
-            && !string.IsNullOrWhiteSpace(room)
-                ? "Cleaning " + areas.NameOf(room)
-                : null;
+        var currentArea = ReadCurrentArea(descriptor, state, areas, activity, isUnreachable);
 
         return new VacuumSheet
         {
@@ -160,14 +148,47 @@ public sealed record VacuumSheet
             ChoiceLabel = ChoiceTitle(choiceCapability),
             Choices = choices,
             CanChoose = canControl && choiceCapability is { Controllable: true },
-            Extras = mode == ViewMode.Advanced
-                ? descriptor.Capabilities
-                    .Where(capability => !KnownKeys.Contains(capability.Key, StringComparer.OrdinalIgnoreCase))
-                    .Select(capability => new VacuumExtra(capability.Label, CanonicalValueFormatter.Value(state, capability.Key, capability.Unit, areas)))
-                    .ToArray()
-                : [],
+            Extras = mode == ViewMode.Advanced ? BuildExtras(descriptor, state, areas) : [],
         };
     }
+
+    private static double? ReadBattery(
+        CapabilityAvailabilityDescriptor descriptor,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state,
+        bool isUnreachable) =>
+        Find(descriptor, BatteryKey) is not null && ReadNumber(state, BatteryKey) is double level && !isUnreachable
+            ? level
+            : null;
+
+    private static IReadOnlyList<string>? ReadDeviceSelection(IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state) =>
+        state is not null
+            && state.TryGetValue(AreaNaming.SelectedAreasKey, out var chosen)
+            && chosen is { Kind: CapabilityKind.TokenSet, Tokens: { } tokens }
+                ? tokens
+                : null;
+
+    private static string? ReadCurrentArea(
+        CapabilityAvailabilityDescriptor descriptor,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state,
+        AreaNaming areas,
+        string? activity,
+        bool isUnreachable) =>
+        Find(descriptor, AreaNaming.CurrentAreaKey) is not null
+            && activity == VacuumActivityTokens.Cleaning
+            && !isUnreachable
+            && ReadText(state, AreaNaming.CurrentAreaKey) is { } room
+            && !string.IsNullOrWhiteSpace(room)
+                ? "Cleaning " + areas.NameOf(room)
+                : null;
+
+    private static VacuumExtra[] BuildExtras(
+        CapabilityAvailabilityDescriptor descriptor,
+        IReadOnlyDictionary<string, CanonicalCapabilityStateValue?>? state,
+        AreaNaming areas) =>
+        descriptor.Capabilities
+            .Where(capability => !KnownKeys.Contains(capability.Key, StringComparer.OrdinalIgnoreCase))
+            .Select(capability => new VacuumExtra(capability.Label, CanonicalValueFormatter.Value(state, capability.Key, capability.Unit, areas)))
+            .ToArray();
 
     private static CapabilityAvailability? Find(CapabilityAvailabilityDescriptor descriptor, string key)
         => descriptor.Capabilities.FirstOrDefault(capability => string.Equals(capability.Key, key, StringComparison.OrdinalIgnoreCase));
