@@ -39,10 +39,7 @@ public sealed partial class WorkloadPresenceSweeper(
 
         foreach (var entry in entries)
         {
-            var heardFrom = entry.LastHeartbeatUtc > _answeringSince ? entry.LastHeartbeatUtc : _answeringSince;
-            var missedHeartbeats = HeartbeatPolicy.IsTimedOut(heardFrom, now, entry.HeartbeatSeconds);
-            var tokenExpired = entry.TokenExpiresAtUtc is { } expiry && now >= expiry;
-            if (!missedHeartbeats && !tokenExpired)
+            if (!IsStale(entry, now, out var tokenExpired))
             {
                 continue;
             }
@@ -56,22 +53,7 @@ public sealed partial class WorkloadPresenceSweeper(
                 }
 
                 evicted++;
-                if (logger.IsEnabled(LogLevel.Information))
-                {
-                    var evictionReason = tokenExpired ? "token expired" : $"missed heartbeats since {entry.LastHeartbeatUtc:o}";
-                    LogOfflineEvicted(logger, entry.InstanceId, entry.SessionId, entry.ReplicaId, evictionReason);
-                }
-
-                await notifier.EmitAsync(
-                    new WorkloadPresenceEvent(
-                        WorkloadPresenceEventKind.HeartbeatTimeout,
-                        entry.InstanceId,
-                        entry.SessionId,
-                        entry.ReplicaId,
-                        entry.SpecHash,
-                        entry.AppVersion,
-                        now),
-                    cancellationToken).ConfigureAwait(false);
+                await AnnounceEvictionAsync(entry, now, tokenExpired, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -80,6 +62,35 @@ public sealed partial class WorkloadPresenceSweeper(
         }
 
         return evicted;
+    }
+
+    private bool IsStale(WorkloadPresenceEntry entry, DateTimeOffset now, out bool tokenExpired)
+    {
+        var heardFrom = entry.LastHeartbeatUtc > _answeringSince ? entry.LastHeartbeatUtc : _answeringSince;
+        var missedHeartbeats = HeartbeatPolicy.IsTimedOut(heardFrom, now, entry.HeartbeatSeconds);
+        tokenExpired = entry.TokenExpiresAtUtc is { } expiry && now >= expiry;
+        return missedHeartbeats || tokenExpired;
+    }
+
+    private async Task AnnounceEvictionAsync(
+        WorkloadPresenceEntry entry, DateTimeOffset now, bool tokenExpired, CancellationToken cancellationToken)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var evictionReason = tokenExpired ? "token expired" : $"missed heartbeats since {entry.LastHeartbeatUtc:o}";
+            LogOfflineEvicted(logger, entry.InstanceId, entry.SessionId, entry.ReplicaId, evictionReason);
+        }
+
+        await notifier.EmitAsync(
+            new WorkloadPresenceEvent(
+                WorkloadPresenceEventKind.HeartbeatTimeout,
+                entry.InstanceId,
+                entry.SessionId,
+                entry.ReplicaId,
+                entry.SpecHash,
+                entry.AppVersion,
+                now),
+            cancellationToken).ConfigureAwait(false);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Server-owned Offline: workload instance {InstanceId} (session {SessionId} on replica {ReplicaId}) evicted ({Reason}); marked Offline.")]
