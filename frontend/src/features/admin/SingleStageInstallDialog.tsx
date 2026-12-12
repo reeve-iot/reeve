@@ -59,6 +59,14 @@ function setupNoticeAfterInstalledChange(
   return undefined
 }
 
+function hostSdkVersionWhenFloored(
+  manifest: PluginManifest | null,
+  sdkFloor: string | null,
+  readHostSdkVersion: () => string | undefined,
+): string | undefined {
+  return manifest && sdkFloor ? readHostSdkVersion() : undefined
+}
+
 function renderVersionSummary({ version, manifest, sdkFloor, hostSdkVersion, sha256 }: {
   version: string
   manifest: PluginManifest | null
@@ -386,7 +394,7 @@ export function SingleStageInstallDialog({
           {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
           {version && (
             <Stack spacing={2} sx={{ pt: 1 }}>
-              {renderVersionSummary({ version, manifest, sdkFloor, hostSdkVersion: manifest && sdkFloor ? hostStatus.data?.sdkVersion : undefined, sha256 })}
+              {renderVersionSummary({ version, manifest, sdkFloor, hostSdkVersion: hostSdkVersionWhenFloored(manifest, sdkFloor, () => hostStatus.data?.sdkVersion), sha256 })}
               {renderIdentitySection({
                 isUpdate,
                 createsFirstInstance,
