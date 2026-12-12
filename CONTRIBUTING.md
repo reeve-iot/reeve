@@ -54,6 +54,8 @@ grouped per feature in `*Exceptions.cs`. The database schema is one EF Core migr
 Frontend: strict TypeScript with no unused locals or parameters, and ESLint with no warnings. Feature code lives in
 `src/features/`, shared code in `src/lib/` and DTO mirrors in `src/contracts/`. There is no `.js` under `src/`.
 
+No method may exceed a cognitive complexity of 15 (S3776). The rule is on in SonarQube Cloud and reports on the pull request; split the method rather than raising the limit. `backend/src/Reeve.Api/Program.cs`, the composition root, is wiring and is exempt from the rule.
+
 Mobile: `Reeve.Mobile.Core` stays free of MAUI types. The companion app is read-oriented, and complex editing belongs
 in the web application.
 
@@ -184,7 +186,6 @@ The C# rules turned off:
 | S2699 test without an assertion | Tests prove behaviour through awaited signals and shared helpers that the rule does not recognise. |
 | S3236 caller information passed explicitly | A guard on a member of an argument passes the argument's name, so `ParamName` names a parameter, as S3928 asks. |
 | S6667 exception not passed to the log call | An expected condition, such as a timeout the code waits for or a lost race, is logged as a sentence; its stack trace says nothing. |
-| S3776 cognitive complexity | Engine and reconcile loops keep one decision in one method on purpose. Splitting it to meet a fixed threshold, which only the quality profile can change, scatters that decision across helpers. |
 | S107 too many parameters | Constructors take their injected dependencies, and internal helpers take the state they work on explicitly. A parameter object made only to lower the count adds a type without making the code clearer. |
 
 The rules turned off in the other languages:
@@ -192,7 +193,6 @@ The rules turned off in the other languages:
 | Rule | Where | Why it is off |
 |---|---|---|
 | S3358 nested conditional | TypeScript, JavaScript, Python | Style only, as in C#. |
-| S3776 cognitive complexity | TypeScript, JavaScript, Python | As in C#: a component or script keeps one decision in one function rather than splitting it to meet a fixed threshold. |
 | S107 too many parameters | Python | As in C#. |
 | S6759 React props read-only | TypeScript | Props are never assigned in this code base, and React does not mutate them; wrapping every props type in `Readonly<>` changes nothing at run time. |
 | S7679 shell function parameters assigned to locals | shell | Style only; short functions read `$1` directly. |
