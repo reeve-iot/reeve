@@ -213,6 +213,34 @@ public sealed class PooledScopesTests
     }
 
     [Fact]
+    public async Task An_open_on_a_replica_that_does_not_host_the_pool_fails_as_not_pool_host_without_waiting()
+    {
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
+        await rig.LosePoolAsync();
+        rig.Refusals.RefusingPool(PoolIds.Default, "The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'.");
+
+        var open = () => rig.OpenAsync();
+
+        var failure = await open.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be("not_pool_host");
+        failure.Which.Message.Should().Be("The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'.");
+        rig.ScopeWaits.Waits.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_open_on_a_replica_that_hosts_no_session_of_the_pool_still_fails_as_pool_not_running_when_the_rule_does_not_hold()
+    {
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
+        await rig.LosePoolAsync();
+
+        var open = () => rig.OpenAsync();
+
+        var failure = await open.Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be(PluginCallCodes.PoolNotRunning);
+        failure.Which.Message.Should().Be(rig.Failures.PoolNotRunningText(PoolIds.Default));
+    }
+
+    [Fact]
     public async Task A_scope_call_carries_the_type_owner_and_its_binding()
     {
         await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);

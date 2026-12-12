@@ -26,6 +26,7 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
 
     private readonly Guid _instanceId = Guid.NewGuid();
     private readonly IPluginInstanceManager _instances = Substitute.For<IPluginInstanceManager>();
+    private readonly FixedPoolHostRefusals _refusals = FixedPoolHostRefusals.Never();
     private readonly ReeveDbContext _db = new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .Options);
@@ -48,6 +49,56 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
         var message = await RefusalOfAsync(isEnabled: false);
 
         message.Should().Contain($"'{_instanceId}' is not running").And.Contain("Enable it");
+    }
+
+    [Fact]
+    public async Task A_reload_on_a_replica_that_does_not_host_the_pool_of_the_instance_is_refused_with_the_name_of_the_host()
+    {
+        _refusals.RefusingEveryInstance("The plugin instance runs in the pool 'garage', hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).");
+
+        var thrown = await FluentActions
+            .Awaiting(() => ReloadNotRunningAsync())
+            .Should().ThrowAsync<PluginInstanceNotPoolHostException>();
+
+        thrown.Which.Message.Should().Contain("hosted by replica 'reeve-1'");
+    }
+
+    [Fact]
+    public async Task A_resync_on_a_replica_that_does_not_host_the_pool_of_the_instance_is_refused_with_the_name_of_the_host_and_not_as_not_an_input_plugin()
+    {
+        _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Resync Test", true, DateTimeOffset.UnixEpoch));
+        await _db.SaveChangesAsync();
+        _instances.GetInputPlugin(_instanceId).Returns((IInputPlugin?)null);
+        _refusals.RefusingEveryInstance("The plugin instance runs in the pool 'garage', hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).");
+
+        var thrown = await FluentActions
+            .Awaiting(() => CreateService().TriggerResyncAsync(Guid.NewGuid(), _instanceId, CancellationToken.None))
+            .Should().ThrowAsync<PluginInstanceNotPoolHostException>();
+
+        thrown.Which.Message.Should().Contain("hosted by replica 'reeve-1'");
+    }
+
+    [Fact]
+    public async Task A_resync_of_an_instance_that_is_not_running_here_and_runs_in_no_foreign_pool_keeps_its_not_an_input_plugin_refusal()
+    {
+        _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Resync Test", true, DateTimeOffset.UnixEpoch));
+        await _db.SaveChangesAsync();
+        _instances.GetInputPlugin(_instanceId).Returns((IInputPlugin?)null);
+
+        await FluentActions
+            .Awaiting(() => CreateService().TriggerResyncAsync(Guid.NewGuid(), _instanceId, CancellationToken.None))
+            .Should().ThrowAsync<PluginNotInputException>();
+    }
+
+    private async Task ReloadNotRunningAsync()
+    {
+        _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Reload Test", true, DateTimeOffset.UnixEpoch));
+        await _db.SaveChangesAsync();
+        _instances.GetHealthSnapshot(_instanceId).Returns(
+            new PluginRuntimeHealthSnapshot(PluginHealthStatus.Faulted, "refused", null, 0, "refused", null, "plugin.test"));
+        _instances.ReloadPluginInstanceAsync(_instanceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PluginInstanceNotRunningException(_instanceId)));
+        await CreateService().ReloadInstanceAsync(Guid.NewGuid(), _instanceId, CancellationToken.None);
     }
 
     private async Task<string> RefusalOfAsync(bool isEnabled)
@@ -99,7 +150,8 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
             distributedLockProvider: Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: TestPluginHealth.Local(_instances),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>());
+            flows: Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
+            poolHostRefusals: _refusals);
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>

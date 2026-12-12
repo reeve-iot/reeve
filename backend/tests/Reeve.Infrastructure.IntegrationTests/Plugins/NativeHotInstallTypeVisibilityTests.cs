@@ -254,7 +254,8 @@ public sealed class NativeHotInstallTypeVisibilityTests
             distributedLockProvider: NSubstitute.Substitute.For<Reeve.Infrastructure.Cluster.Mutex.IClusterMutexProvider>(),
             pluginHealthView: TestPluginHealth.Local(pluginInstanceManager),
             capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All, providerSwitchGate: NSubstitute.Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(), runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
-            flows: TestPluginFlows.InProcess(pluginInstanceManager));
+            flows: TestPluginFlows.InProcess(pluginInstanceManager),
+            poolHostRefusals: FixedPoolHostRefusals.Never());
 
         return (service, registry, registrar, CreateInstallDir());
     }

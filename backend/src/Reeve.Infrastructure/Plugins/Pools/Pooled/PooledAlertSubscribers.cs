@@ -9,7 +9,7 @@ internal interface IPooledAlertSubscribers
     ISystemAlertSubscriber Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices);
 }
 
-internal sealed class PooledAlertSubscribers(IPooledScopes scopes, Func<IPoolReplicas> replicas, IPoolAssignments assignments, TimeProvider time, ILoggerFactory loggers) : IPooledAlertSubscribers
+internal sealed class PooledAlertSubscribers(IPooledScopes scopes, Func<IPoolReplicas> replicas, IPoolAssignments assignments, IPoolHostRefusals refusals, TimeProvider time, ILoggerFactory loggers) : IPooledAlertSubscribers
 {
     ISystemAlertSubscriber IPooledAlertSubscribers.Create(PluginAlertSubscriberType entry, IPluginHostServices hostServices) => Create(entry, hostServices);
 
@@ -18,6 +18,6 @@ internal sealed class PooledAlertSubscribers(IPooledScopes scopes, Func<IPoolRep
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(hostServices);
         var owner = entry.Pooled ?? throw new InvalidOperationException("The alert subscriber entry does not belong to a plugin type that runs in a pool.");
-        return new PooledAlertSubscriber(owner, entry.Name, hostServices, scopes, replicas, assignments, time, loggers.CreateLogger<PooledAlertSubscriber>());
+        return new PooledAlertSubscriber(owner, entry.Name, hostServices, scopes, replicas, assignments, refusals, time, loggers.CreateLogger<PooledAlertSubscriber>());
     }
 }

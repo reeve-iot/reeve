@@ -31,6 +31,8 @@
     <Compile Include="..\Shared\GatewaySettingsRowData.cs" Link="Shared\GatewaySettingsRowData.cs" />
     <Compile Include="..\Shared\HostTlsTestSupport.cs" Link="Shared\HostTlsTestSupport.cs" />
     <Compile Include="..\Shared\ThreadAllocations.cs" Link="Shared\ThreadAllocations.cs" />
+    <Compile Include="..\Shared\Pools\FixedPoolHostRule.cs" Link="Shared\Pools\FixedPoolHostRule.cs" />
+    <Compile Include="..\Shared\Pools\FixedPoolHostRefusals.cs" Link="Shared\Pools\FixedPoolHostRefusals.cs" />
   </ItemGroup>
 
   <ItemGroup>

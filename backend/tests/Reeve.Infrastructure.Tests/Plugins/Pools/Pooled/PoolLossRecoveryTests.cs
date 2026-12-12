@@ -244,6 +244,31 @@ public sealed class PoolLossRecoveryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_walk_logs_no_Warning_for_a_restart_that_ended_on_a_replica_that_does_not_host_the_pool()
+    {
+        var replica = replicas.PublishIn(ExtraPool);
+        var bound = Bind(replica, 2);
+        manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await Record(call.Arg<Guid>());
+                return (CallResult)new CallResult.NotStarted(NotStartedReason.NotPoolHost);
+            });
+        var logger = new RecordingLogger<PoolLossRecovery>();
+        Expect(2);
+        await StartedAsync(logger);
+        await replicas.ObservedAsync(replica).WaitAsync(HangGuard);
+
+        await replicas.LoseAsync(replica);
+        await restartCount.Task.WaitAsync(HangGuard);
+        await Spin.UntilAsync(() => logger.Entries.Count(entry => entry.Message.Contains("met no pool", StringComparison.Ordinal)) == 2, HangGuard);
+
+        RestartedIds().Should().BeEquivalentTo(bound);
+        logger.Entries.Where(entry => entry.Message.Contains("met no pool", StringComparison.Ordinal)).Should().OnlyContain(entry => entry.Level == LogLevel.Debug);
+        logger.Entries.Should().NotContain(entry => entry.Message.Contains("did not succeed", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_lost_session_keeps_its_Warning()
     {
         var replica = replicas.PublishIn(ExtraPool);

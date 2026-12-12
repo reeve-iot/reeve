@@ -38,11 +38,13 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<IPoolAssignments>(),
             sp.GetRequiredService<PooledTriggerArms>(),
             sp.GetRequiredService<ILoggerFactory>(),
-            sp.GetRequiredService<PoolCalls>().Failures));
+            sp.GetRequiredService<PoolCalls>().Failures,
+            sp.GetRequiredService<IPoolHostRefusals>()));
         services.AddSingleton(sp => new PooledAlertSubscribers(
             sp.GetRequiredService<IPooledScopes>(),
             sp.GetRequiredService<IPoolReplicas>,
             sp.GetRequiredService<IPoolAssignments>(),
+            sp.GetRequiredService<IPoolHostRefusals>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<IPooledAlertSubscribers>(sp => sp.GetRequiredService<PooledAlertSubscribers>());

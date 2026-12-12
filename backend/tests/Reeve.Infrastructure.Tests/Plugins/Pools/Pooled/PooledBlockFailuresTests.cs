@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
 using ReeveWorkflow.Abstractions;
@@ -21,6 +22,19 @@ public sealed class PooledBlockFailuresTests
         ((IWorkflowCodedException)mapped).Code.Should().Be(PooledBlockCodes.PoolLost);
         mapped.Should().BeAssignableTo<HttpRequestException>();
         mapped.Message.Should().Be(met.Message).And.Contain("'second'").And.Contain("not connected");
+    }
+
+    [Fact]
+    public void A_failure_of_a_replica_that_does_not_host_the_pool_becomes_a_named_block_error_with_its_text_and_is_not_retryable()
+    {
+        var refused = PooledCallFailures.NotPoolHost(new PoolHostRefusal("The plugin type 'scope.fixture' runs in the pool 'second', hosted by replica 'reeve-1'."));
+
+        var mapped = PooledBlockFailures.Map(refused, BlockTypeId);
+
+        mapped.Should().BeOfType<PooledBlockCodedException>();
+        ((IWorkflowCodedException)mapped).Code.Should().Be("plugin-not-pool-host");
+        mapped.Should().NotBeAssignableTo<HttpRequestException>();
+        mapped.Message.Should().Be(refused.Message);
     }
 
     [Fact]

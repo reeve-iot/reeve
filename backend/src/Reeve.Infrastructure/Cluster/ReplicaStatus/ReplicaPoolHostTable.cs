@@ -10,6 +10,8 @@ public sealed partial class ReplicaPoolHostTable(
     ReplicaProcessIdentity process,
     ILogger<ReplicaPoolHostTable> logger) : IPoolHostTable
 {
+    private int unreadable;
+
     public async Task<PoolHosts> ReadAsync(CancellationToken cancellationToken = default)
     {
         ReplicaRoster read;
@@ -19,8 +21,21 @@ public sealed partial class ReplicaPoolHostTable(
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            LogRosterUnreadable(logger, exception);
+            if (Interlocked.Exchange(ref unreadable, 1) == 0)
+            {
+                LogRosterUnreadable(logger, exception);
+            }
+            else
+            {
+                LogRosterStillUnreadable(logger, exception);
+            }
+
             return PoolHosts.NotKnown;
+        }
+
+        if (Interlocked.Exchange(ref unreadable, 0) == 1)
+        {
+            LogRosterReadable(logger);
         }
 
         var hosts = new Dictionary<string, PoolHost>(StringComparer.Ordinal);
@@ -56,4 +71,10 @@ public sealed partial class ReplicaPoolHostTable(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The cluster roster could not be read; the hosts of the pools are not known.")]
     private static partial void LogRosterUnreadable(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The cluster roster still cannot be read; the hosts of the pools are not known.")]
+    private static partial void LogRosterStillUnreadable(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The cluster roster can be read again; the hosts of the pools are known.")]
+    private static partial void LogRosterReadable(ILogger logger);
 }

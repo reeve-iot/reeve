@@ -76,6 +76,8 @@ internal sealed class PluginInstanceStartAttempt(
             return unstartable;
         if (await ResolveFactoryAsync().ConfigureAwait(false) is { } unresolved)
             return unresolved;
+        if (SkipNotPoolHost() is { } hostedElsewhere)
+            return hostedElsewhere;
 
         owner.RuntimeRecords.SetStartingVersion(instanceId, pluginTypeId, loadedVersion);
 
@@ -197,6 +199,22 @@ internal sealed class PluginInstanceStartAttempt(
         PluginInstanceManager.LogSkippedRegistrationOnlyType(Logger, instanceId, pluginTypeId);
         owner.RuntimeRecords.Remove(instanceId);
         return new PluginInstanceManager.CallExit(new CallResult.NotApplicable(), null);
+    }
+
+    private PluginInstanceManager.CallExit? SkipNotPoolHost()
+    {
+        if (factory is not Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled)
+            return null;
+        var poolId = pooled.AssignedPool;
+        if (!owner.PoolHostRule.Holds(poolId))
+            return null;
+
+        owner.SecretWaits.Clear(instanceId);
+        owner.ClearRemedy(instanceId);
+        owner.RecoveryBackoff.Reset(instanceId);
+        owner.RuntimeRecords.Remove(instanceId);
+        PluginInstanceManager.LogSkippedNotPoolHost(Logger, instanceId, pluginTypeId, poolId);
+        return new PluginInstanceManager.CallExit(new CallResult.NotStarted(NotStartedReason.NotPoolHost), null);
     }
 
     private async Task<PluginInstanceManager.CallExit?> ResolveFactoryAsync()

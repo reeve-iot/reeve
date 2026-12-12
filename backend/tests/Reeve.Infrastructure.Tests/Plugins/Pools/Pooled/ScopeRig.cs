@@ -85,8 +85,10 @@ internal sealed class ScopeRig : IAsyncDisposable
         source = poolSource = scopeSource == ScopeSource.Connecting ? new ConnectingScopePool(endpoints, Lifetime) : new LaunchedScopePool(endpoints);
         Failures = calls.Failures;
         Launches = launches;
-        Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, launches, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
+        Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, launches, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), Refusals, loggers.CreateLogger<PooledScopes>());
     }
+
+    public FixedPoolHostRefusals Refusals { get; } = FixedPoolHostRefusals.Never();
 
     public PoolFailures Failures { get; }
 
@@ -173,7 +175,7 @@ internal sealed class ScopeRig : IAsyncDisposable
     public static PooledScopes IdleScopes(IPoolReplicas replicas) =>
         new(
             InertTypeVerification.Instance, PooledFactories.Hashes, InertFileOffers.Instance, replicas, new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, TimeProvider.System), new FixedPoolAssignments(), new PoolCalls(() => replicas, TestPoolLaunches.Child()), new PooledBindings(),
-            PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), NullLogger<PooledScopes>.Instance);
+            PooledEgressParts.WithoutGates, Options.Create(new PluginsOptions()), FixedPoolHostRefusals.Never(), NullLogger<PooledScopes>.Instance);
 
     public ExtraPool AddPool(string poolId)
     {

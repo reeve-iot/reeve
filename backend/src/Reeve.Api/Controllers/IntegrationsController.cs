@@ -273,6 +273,10 @@ public sealed class IntegrationsController(
         {
             return ForbiddenFromPermission(exception);
         }
+        catch (Reeve.Application.Plugins.PluginInstanceNotPoolHostException exception)
+        {
+            return BadRequest(CreateNotPoolHostProblem(StatusCodes.Status400BadRequest, exception));
+        }
         catch (InvalidOperationException exception) when (!DatabaseContention.IsDatabaseFault(exception))
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, exception.Message));

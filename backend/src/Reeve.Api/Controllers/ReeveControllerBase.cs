@@ -114,6 +114,9 @@ public abstract class ReeveControllerBase : ControllerBase
         return result;
     }
 
+    protected static ProblemDetails CreateNotPoolHostProblem(int statusCode, Reeve.Application.Plugins.PluginInstanceNotPoolHostException exception)
+        => CreateProblemWithCode(statusCode, Reeve.Application.Plugins.PluginInstanceNotPoolHostException.ErrorCode, exception.Message);
+
     /// <summary>Creates a ProblemDetails with a machine-parseable error code in Extensions.</summary>
     protected static ProblemDetails CreateProblemWithCode(int statusCode, string errorCode, string detail)
     {

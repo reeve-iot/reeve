@@ -88,6 +88,23 @@ public sealed class PooledAlertSubscriberTests
     }
 
     [Fact]
+    public async Task An_alert_on_a_replica_that_does_not_host_the_pool_is_answered_with_the_refusal_without_the_wait_for_a_replica()
+    {
+        await using var rig = await PooledAlertRig.StartAsync();
+        await rig.Scopes.LosePoolAsync();
+        rig.Scopes.Refusals.RefusingPool(PoolIds.Default, "The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).");
+        var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
+        var subscriber = rig.NewSubscriber();
+
+        await PublishAsync(subscriber, "front-door");
+        await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(TimeSpan.FromSeconds(60));
+
+        rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound).Should().Be(armed, "the subscriber did not wait for a replica");
+        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain("front-door").And.Contain("hosted by replica 'reeve-1'");
+        rig.Activated.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_hung_delivery_ends_at_its_bound_and_the_next_alert_is_delivered()
     {
         await using var rig = await PooledAlertRig.StartAsync();

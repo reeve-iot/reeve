@@ -121,6 +121,10 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public IPoolReplicas Replicas => provider.GetRequiredService<IPoolReplicas>();
 
+    public IPoolHostRule HostRule => provider.GetRequiredService<IPoolHostRule>();
+
+    public IPoolHostRefusals HostRefusals => provider.GetRequiredService<IPoolHostRefusals>();
+
     public IPooledPluginTypes Types => provider.GetRequiredService<IPooledPluginTypes>();
 
     public TimeProvider Time => provider.GetRequiredService<TimeProvider>();
@@ -152,6 +156,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             ["Authentication:Jwt:SigningKey"] = new string('j', 64),
             ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
             ["Redis:ConnectionString"] = "127.0.0.1:1",
+            ["Coordination:Clustered"] = options.Clustered ? "true" : "false",
         }).Build();
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
@@ -215,6 +220,12 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             new Reeve.Infrastructure.Discovery.Matchers.DiscoveryMatcherIndex([])));
         if (options.PluginsDirectory is { } pluginsDirectory)
             services.Configure<PluginsOptions>(plugins => plugins.PluginsDirectory = pluginsDirectory);
+        if (options.HostTable is { } hostTable)
+        {
+            services.RemoveAll<Reeve.Application.ReplicaStatus.IPoolHostTable>();
+            services.AddSingleton(hostTable);
+        }
+
         options.Replace?.Invoke(services);
         return new PoolHostContainer(services.BuildServiceProvider(), launcher, logs, options, creates, graceClock, sessionEnds, heartbeat);
     }
@@ -744,6 +755,10 @@ internal sealed record PoolHostContainerOptions
     public PoolEgressProxyOptions? EgressProxy { get; init; }
 
     public bool CaptureCreates { get; init; }
+
+    public bool Clustered { get; init; }
+
+    public Reeve.Application.ReplicaStatus.IPoolHostTable? HostTable { get; init; }
 
     public bool HostStartsServices { get; init; }
 

@@ -35,6 +35,7 @@ internal sealed partial class PooledScopes(
     PooledBindings bindings,
     PoolEgressAccess egress,
     IOptions<PluginsOptions> pluginsOptions,
+    IPoolHostRefusals refusals,
     ILogger<PooledScopes> logger) : IPooledScopes, IMisplacedScopes
 {
     [SingleNodeState("The scopes this process holds open in the pool replicas it opened them on, with the assembly each one runs. A peer replica holds its own, and a restarted process starts with none because its pools ended with it.")]
@@ -194,11 +195,17 @@ internal sealed partial class PooledScopes(
         var poolId = assignments.PoolOf(pluginTypeId);
         if (calls.Launches.Connects(poolId))
         {
-            return replicas.TryGetLocal(poolId) ?? throw calls.Failures.PoolNotRunningForOpen(poolId);
+            return replicas.TryGetLocal(poolId)
+                ?? throw await NotRunningAsync(pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
         }
 
         return await replicas.WaitForLocalAsync(poolId, cancellationToken).ConfigureAwait(false);
     }
+
+    private async Task<PooledPluginCallException> NotRunningAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>
+        await refusals.ForPooledTypeAsync(pluginTypeId, poolId, cancellationToken).ConfigureAwait(false) is { } refusal
+            ? PooledCallFailures.NotPoolHost(refusal)
+            : calls.Failures.PoolNotRunningForOpen(poolId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' did not release the plugin type {PluginTypeId}: {Code}: {Message}")]
     private static partial void LogReleaseFailed(ILogger logger, string poolId, string pluginTypeId, string code, string? message);

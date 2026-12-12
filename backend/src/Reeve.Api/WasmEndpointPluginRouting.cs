@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Api;
@@ -65,17 +67,20 @@ public static class WasmEndpointPluginRouting
         return routes;
     }
 
-    private static async Task<IResult> HandleAsync(
+    internal static async Task<IResult> HandleAsync(
         string pluginTypeId,
         string? rest,
         HttpContext httpContext,
         IPluginInstanceManager instanceManager,
+        IPoolHostRefusals poolHostRefusals,
         CancellationToken cancellationToken)
     {
         var plugin = instanceManager.GetRunningEndpointPlugin(pluginTypeId);
         if (plugin is null)
         {
-            return Results.NotFound();
+            return await poolHostRefusals.ForTypeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false) is { } refusal
+                ? NotPoolHost(refusal)
+                : Results.NotFound();
         }
 
         var headers = BuildForwardedHeaders(httpContext.Request.Headers);
@@ -109,6 +114,13 @@ public static class WasmEndpointPluginRouting
         }
 
         return new EndpointPluginResult(response);
+    }
+
+    private static IResult NotPoolHost(PoolHostRefusal refusal)
+    {
+        var problem = new ProblemDetails { Status = StatusCodes.Status503ServiceUnavailable, Detail = refusal.Message };
+        problem.Extensions["errorCode"] = PoolHostRefusal.Code;
+        return Results.Json(problem, statusCode: StatusCodes.Status503ServiceUnavailable, contentType: "application/problem+json");
     }
 
     internal sealed class EndpointPluginResult(HttpEndpointResponse response) : IResult

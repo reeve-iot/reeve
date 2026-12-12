@@ -468,7 +468,7 @@ public sealed class PooledPluginFlowsTests
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
 
         var answer = await rig.Flows.RepairSubmitAsync(
-            rig.Type, "step", Answers, RepairContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+            rig.Type, "step", Answers, RepairContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
 
         answer.Lookup.Should().Be(FlowLookup.Found);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
@@ -488,12 +488,78 @@ public sealed class PooledPluginFlowsTests
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
 
         var answer = await rig.Flows.ActionSubmitAsync(
-            TypeId, "step", Answers, ActionContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+            TypeId, "step", Answers, ActionContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
 
         answer.Lookup.Should().Be(FlowLookup.Found);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
             .Should().Be(PooledCallFailures.ProxyAddressMissing(TypeId, SecondPool).Message);
         rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    private const string NonHostText = "The plugin type 'scope.fixture' runs in the pool 'second', hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).";
+
+    [Fact]
+    public async Task A_config_submit_on_a_replica_that_does_not_host_the_pool_answers_the_named_refusal()
+    {
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        rig.Scope.Refusals.RefusingPool(SecondPool, NonHostText);
+
+        var answer = await rig.ConfigSubmitAsync(ConfigContext()).WaitAsync(HangGuard);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Be(NonHostText);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_repair_submit_on_a_replica_that_does_not_host_the_pool_answers_the_named_refusal()
+    {
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        rig.Scope.Refusals.RefusingPool(SecondPool, NonHostText);
+
+        var answer = await rig.Flows.RepairSubmitAsync(
+            rig.Type, "step", Answers, RepairContext(Guid.NewGuid(), PoolHostFakes.Create().Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Be(NonHostText);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_action_submit_on_a_replica_that_does_not_host_the_pool_answers_the_named_refusal()
+    {
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        rig.Scope.Refusals.RefusingPool(SecondPool, NonHostText);
+        var instanceId = Guid.NewGuid();
+        rig.Serve(instanceId);
+
+        var answer = await rig.Flows.ActionSubmitAsync(
+            TypeId, "step", Answers, ActionContext(instanceId, PoolHostFakes.Create().Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Be(NonHostText);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_flow_start_on_a_replica_that_does_not_host_the_pool_fails_with_the_named_refusal()
+    {
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        rig.Scope.Refusals.RefusingPool(SecondPool, NonHostText);
+
+        var start = rig.Flows.ConfigStartAsync(rig.Type, Guid.NewGuid(), CancellationToken.None);
+
+        var failure = await start.Awaiting(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PooledPluginCallException>();
+        failure.Which.Code.Should().Be("not_pool_host");
+        failure.Which.Message.Should().Be(NonHostText);
     }
 
     [Fact]

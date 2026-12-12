@@ -68,7 +68,8 @@ public sealed class DeviceServiceCommandFaultTests : IDisposable
             accessContexts: TestAccessContexts.Create(_db, new MemoryCache(new MemoryCacheOptions()), authorizationService, accessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance,
-            sessionLoss: TestSessionLoss.None());
+            sessionLoss: TestSessionLoss.None(),
+            poolHostRefusals: FixedPoolHostRefusals.Never());
     }
 
     private async Task SeedControllableDeviceAsync()

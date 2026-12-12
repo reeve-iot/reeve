@@ -21,7 +21,8 @@ public sealed class IntegrationService(
     IFeatureConfig<OidcConfig> oidcConfig,
     IAuthorizationService authorizationService,
     ISystemClock systemClock,
-    IPluginInstanceManager pluginInstanceManager) : IIntegrationService
+    IPluginInstanceManager pluginInstanceManager,
+    Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals poolHostRefusals) : IIntegrationService
 {
     private readonly ReeveDbContext dbContext = dbContext;
     private readonly IntegrationSettingsStore settingsStore = settingsStore;
@@ -165,6 +166,11 @@ public sealed class IntegrationService(
         var outputPlugin = pluginInstanceManager.GetOutputPlugin(instanceId);
         if (outputPlugin is null)
         {
+            if (await poolHostRefusals.ForInstanceAsync(instanceId, instance.PluginTypeId, cancellationToken) is { } refusal)
+            {
+                throw new Reeve.Application.Plugins.PluginInstanceNotPoolHostException(refusal.Message);
+            }
+
             throw new InvalidOperationException($"Plugin instance '{instanceId}' is not loaded or available.");
         }
 

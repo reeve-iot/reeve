@@ -66,6 +66,7 @@ public sealed partial class PluginManagementService(
     Runtime.PluginRuntimeRecords runtimeRecords,
     IDeploymentCapabilities capabilities,
     Reeve.Infrastructure.Plugins.Flows.IPluginFlows flows,
+    Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals poolHostRefusals,
     Reeve.Infrastructure.Plugins.Wasm.IWasmRegistryReconciler? wasmRegistryReconciler = null,
     IPluginInstalledArtifactDeleter? artifactDeleter = null,
     ILogger<PluginManagementService>? logger = null,
@@ -1375,8 +1376,13 @@ public sealed partial class PluginManagementService(
 
         await EnsureManageableInstanceExistsAsync(instanceId, ct);
 
-        var inputPlugin = pluginInstanceManager.GetInputPlugin(instanceId)
-            ?? throw new PluginNotInputException(instanceId);
+        var inputPlugin = pluginInstanceManager.GetInputPlugin(instanceId);
+        if (inputPlugin is null)
+        {
+            throw await poolHostRefusals.ForInstanceAsync(instanceId, null, ct) is { } refusal
+                ? new PluginInstanceNotPoolHostException(refusal.Message)
+                : new PluginNotInputException(instanceId);
+        }
 
         var now = systemClock.UtcNow;
         await inputPlugin.TriggerResyncAsync(ct);
@@ -1427,12 +1433,18 @@ public sealed partial class PluginManagementService(
         catch (PluginInstanceNotRunningException)
         {
             stopwatch.Stop();
+            var refusal = await poolHostRefusals.ForInstanceAsync(instanceId, pluginTypeId, ct);
             await auditWriter.WriteAsync(new ApplicationAuditEntry(
                 actorUserId,
                 "plugin.reload.failed",
                 PluginInstanceEntityType,
                 instanceId,
-                new { instanceId, reason = $"Plugin instance '{instanceId}' is not running." }), ct);
+                new { instanceId, reason = refusal?.Message ?? $"Plugin instance '{instanceId}' is not running." }), ct);
+
+            if (refusal is not null)
+            {
+                throw new PluginInstanceNotPoolHostException(refusal.Message);
+            }
 
             throw new InvalidOperationException(
                 instance.IsEnabled
