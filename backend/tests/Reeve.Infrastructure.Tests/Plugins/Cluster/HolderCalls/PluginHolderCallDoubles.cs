@@ -52,6 +52,7 @@ internal sealed class HolderCallRig
     {
         var plugin = Substitute.For<IInputPlugin>();
         Plugins.GetInputPlugin(instanceId).Returns(plugin);
+        Plugins.IsInstanceRunning(instanceId).Returns(true);
         Plugins.GetPluginTypeId(instanceId).Returns(pluginTypeId);
         return plugin;
     }

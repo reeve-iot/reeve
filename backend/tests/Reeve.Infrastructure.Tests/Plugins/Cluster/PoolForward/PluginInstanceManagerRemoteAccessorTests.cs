@@ -100,6 +100,39 @@ public sealed class PluginInstanceManagerRemoteAccessorTests : PluginInstanceMan
     }
 
     [Fact]
+    public void An_instance_two_remote_entries_name_is_listed_once_by_the_enumerations()
+    {
+        RemoteRuns();
+        remotes.Extra.Add(new RemotePlugin(remoteId, RemotePluginRig.TypeId, PoolForwardRig.PoolId, true, remotePlugin));
+
+        Manager.GetOutputPlugins().Should().ContainSingle().Which.InstanceId.Should().Be(remoteId);
+        Manager.GetOnboardingProviders().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void The_type_of_a_remote_entry_is_known_remote_only_while_the_entry_is_handed_out()
+    {
+        RemoteRuns();
+
+        Manager.HasRemoteInstanceOf(RemotePluginRig.TypeId).Should().BeTrue();
+        Manager.HasRemoteInstanceOf("another-type").Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_type_is_not_known_remote_when_a_local_copy_runs_or_the_replica_is_ineligible_or_the_pool_is_not_hosted_elsewhere()
+    {
+        RemoteRuns();
+        _eligibility.Fence();
+        Manager.HasRemoteInstanceOf(RemotePluginRig.TypeId).Should().BeFalse("an ineligible replica hands out nothing remote");
+        _eligibility.TryReadmit(_eligibility.Fences).Should().BeTrue();
+        hostRule.HostedHere(PoolForwardRig.PoolId);
+        Manager.HasRemoteInstanceOf(RemotePluginRig.TypeId).Should().BeFalse("the rule no longer holds");
+        hostRule.HostedElsewhere(PoolForwardRig.PoolId);
+        LocalRuns();
+        Manager.HasRemoteInstanceOf(RemotePluginRig.TypeId).Should().BeFalse("a local copy wins");
+    }
+
+    [Fact]
     public void Nothing_is_answered_for_an_instance_neither_a_local_copy_nor_an_entry_knows()
     {
         var unknown = Guid.NewGuid();

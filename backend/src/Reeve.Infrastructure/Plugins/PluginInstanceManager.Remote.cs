@@ -10,10 +10,10 @@ public sealed partial class PluginInstanceManager
         RemoteInstances().Any(remote => string.Equals(remote.PluginTypeId, pluginTypeId, StringComparison.Ordinal));
 
     private RemotePlugin? RemoteOf(Guid instanceId) =>
-        remotePlugins?.Invoke().Find(instanceId) is { } remote && IsHandedOut(remote) ? remote : null;
+        remotePlugins().Find(instanceId) is { } remote && IsHandedOut(remote) ? remote : null;
 
     private IEnumerable<RemotePlugin> RemoteInstances() =>
-        remotePlugins?.Invoke().All().Where(IsHandedOut) ?? [];
+        remotePlugins().All().Where(IsHandedOut);
 
     private T? RemoteCapability<T>(Guid instanceId)
         where T : class =>
@@ -25,6 +25,13 @@ public sealed partial class PluginInstanceManager
             .Select(remote => (remote.InstanceId, Plugin: PluginCapabilities.Of<T>(remote.Plugin)))
             .Where(item => item.Plugin is not null)
             .Select(item => (item.InstanceId, item.Plugin!));
+
+    private static List<(Guid InstanceId, T Plugin)> WithRemote<T>(
+        IReadOnlyCollection<(Guid InstanceId, T Plugin)> local, IEnumerable<(Guid InstanceId, T Plugin)> remote)
+    {
+        var seen = local.Select(item => item.InstanceId).ToHashSet();
+        return [.. local, .. remote.Where(item => seen.Add(item.InstanceId))];
+    }
 
     private IHttpEndpointPlugin? RemoteEndpointPlugin(string pluginTypeId) =>
         RemoteInstances()

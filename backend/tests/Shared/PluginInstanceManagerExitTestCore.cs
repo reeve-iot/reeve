@@ -143,7 +143,7 @@ public abstract class PluginInstanceManagerExitTestCore : IDisposable
             generationGuard: CreateGenerationGuard(),
             pooledTypes: pooledTypes ?? new RefusingPooledTypes(),
             assemblyHashes: assemblyHashes ?? new Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes(NullLogger<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>.Instance),
-            remotePlugins: remotePlugins);
+            remotePlugins: remotePlugins ?? NoRemotePlugins.Lookup);
     }
 
     protected virtual Reeve.Infrastructure.Plugins.Cluster.IPluginGenerationGuard CreateGenerationGuard() => PermissivePluginGenerationGuard.Instance;

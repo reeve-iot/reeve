@@ -101,12 +101,11 @@ public sealed class RemotePoolInstancesTests
     }
 
     [Fact]
-    public async Task Nothing_is_known_before_the_first_read()
+    public void Nothing_is_known_before_the_first_read()
     {
         Reads(Report("reeve-1", hostProcess, Pool("garage", null, null, Instance())));
 
         Cache().Entries().Should().BeEmpty();
-        await Task.CompletedTask;
     }
 
     [Fact]

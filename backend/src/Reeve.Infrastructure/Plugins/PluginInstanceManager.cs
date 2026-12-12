@@ -71,10 +71,10 @@ public sealed partial class PluginInstanceManager(
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPluginTypes pooledTypes,
     Reeve.Infrastructure.Plugins.Pools.Pooled.IPluginAssemblyHashes assemblyHashes,
     Reeve.Infrastructure.Plugins.Pools.IPoolHostRule poolHostRule,
+    Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins> remotePlugins,
     ISystemAlertBus? systemAlertBus = null,
     IPluginReloadGuard? reloadGuard = null,
-    IHostApplicationLifetime? lifetime = null,
-    Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>? remotePlugins = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
+    IHostApplicationLifetime? lifetime = null) : IPluginInstanceManager, IOutputPluginsByType, IRunningPluginGrants, IRunningPluginPools, IRunningPluginInstances, IPluginFaultSnapshot, Reeve.Infrastructure.Plugins.Cluster.IPluginInstanceStarter, Reeve.Infrastructure.Plugins.Pools.Pooled.IWaitingInstanceStarts
 {
     internal const string PluginInstanceEntityType = "PluginInstance";
     internal const string DrainFailedAction = "plugin.drain.failed";
@@ -748,7 +748,7 @@ public sealed partial class PluginInstanceManager(
         TryGetDispatchable(instanceId, out var plugin, out _) ? PluginCapabilities.Of<IOutputPlugin>(plugin) : RemoteCapability<IOutputPlugin>(instanceId);
 
     public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPlugins() =>
-        [.. OutputPluginsOfType(null), .. RemoteCapabilities<IOutputPlugin>()];
+        WithRemote(OutputPluginsOfType(null), RemoteCapabilities<IOutputPlugin>());
 
     public IReadOnlyCollection<(Guid InstanceId, IOutputPlugin Plugin)> GetOutputPluginsOf(string pluginTypeId) =>
         OutputPluginsOfType(pluginTypeId);
@@ -794,14 +794,12 @@ public sealed partial class PluginInstanceManager(
     public IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()
     {
         using var view = generationGuard.OpenDispatch();
-        return
-        [
-            .. runningPlugins
-                .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
-                .Select(e => PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin))
-                .OfType<IDeviceOnboardingProvider>(),
-            .. RemoteCapabilities<IDeviceOnboardingProvider>().Select(item => item.Plugin),
-        ];
+        var local = runningPlugins
+            .Where(e => Admitted(view, e.Key, e.Value.PluginTypeId))
+            .Select(e => (InstanceId: e.Key, Plugin: PluginCapabilities.Of<IDeviceOnboardingProvider>(e.Value.Plugin)))
+            .Where(e => e.Plugin is not null)
+            .Select(e => (e.InstanceId, Plugin: e.Plugin!));
+        return [.. WithRemote(local.ToList(), RemoteCapabilities<IDeviceOnboardingProvider>()).Select(item => item.Plugin)];
     }
 
     public PluginHealthReport GetHealth(Guid instanceId) => BoundedHealth.Read(instanceId);

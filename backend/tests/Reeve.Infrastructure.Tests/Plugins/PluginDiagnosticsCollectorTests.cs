@@ -31,6 +31,7 @@ public sealed class PluginDiagnosticsCollectorTests
             options,
             Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             logger,
+            Substitute.For<Reeve.Infrastructure.Plugins.IPluginHealthView>(),
             time);
 
         return (service, logger);

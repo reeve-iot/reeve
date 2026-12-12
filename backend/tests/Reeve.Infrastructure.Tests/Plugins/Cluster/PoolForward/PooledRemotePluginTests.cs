@@ -171,14 +171,20 @@ public sealed class PooledRemotePluginTests
     }
 
     [Fact]
-    public async Task A_remote_object_is_never_started_stopped_or_disposed_into_a_pool_and_reports_no_health_of_its_own()
+    public async Task A_remote_object_refuses_start_stop_and_dispose_naming_the_instance_and_that_it_is_remote()
     {
         var rig = new RemotePluginRig();
         var plugin = rig.Plugin;
 
-        await plugin.StartAsync(CancellationToken.None);
-        await plugin.StopAsync(CancellationToken.None);
-        await plugin.DisposeAsync();
+        var start = () => plugin.StartAsync(CancellationToken.None);
+        var stop = () => plugin.StopAsync(CancellationToken.None);
+        var dispose = async () => await plugin.DisposeAsync();
+
+        foreach (var call in new[] { start, stop, dispose })
+        {
+            var thrown = await call.Should().ThrowAsync<InvalidOperationException>();
+            thrown.Which.Message.Should().Contain(rig.Forward.InstanceId.ToString()).And.Contain("remote");
+        }
 
         rig.Forward.PoolCalls().Should().BeEmpty();
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Unknown);

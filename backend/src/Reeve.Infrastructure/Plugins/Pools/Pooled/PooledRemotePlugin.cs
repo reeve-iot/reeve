@@ -52,14 +52,17 @@ internal sealed class PooledRemotePlugin : PooledInstance
 
     protected override IPooledFunnel Funnel => funnel;
 
-    public override Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public override Task StartAsync(CancellationToken cancellationToken) => throw NoLifecycle();
 
-    public override Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public override Task StopAsync(CancellationToken cancellationToken) => throw NoLifecycle();
 
-    public override ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public override ValueTask DisposeAsync() => throw NoLifecycle();
 
     public override PluginHealthReport GetHealth() =>
         new(PluginHealthStatus.Unknown, "The instance runs in a pool that another replica hosts.", timeProvider.GetUtcNow());
+
+    private InvalidOperationException NoLifecycle() =>
+        new($"The plugin instance {InstanceId} is a remote object of a pool another replica hosts, and has no local lifecycle.");
 
     private static bool HasMenu(IReadOnlySet<string> contracts) =>
         contracts.Contains(InstanceContracts.Views) || contracts.Contains(InstanceContracts.Navigation) || contracts.Contains(InstanceContracts.Actions);

@@ -10,5 +10,7 @@ internal sealed class FakeRemotePlugins : IRemotePlugins
 
     public RemotePlugin? Find(Guid instanceId) => held.GetValueOrDefault(instanceId);
 
-    public IReadOnlyList<RemotePlugin> All() => [.. held.Values];
+    public List<RemotePlugin> Extra { get; } = [];
+
+    public IReadOnlyList<RemotePlugin> All() => [.. held.Values, .. Extra];
 }

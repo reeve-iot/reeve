@@ -29,8 +29,8 @@ public sealed class PluginDiagnosticsService(
     IOptions<PluginsOptions> pluginsOptions,
     IReplicaIdentity replicaIdentity,
     ILogger<PluginDiagnosticsService> logger,
-    TimeProvider? timeProvider = null,
-    IPluginHealthView? healthView = null)
+    IPluginHealthView healthView,
+    TimeProvider? timeProvider = null)
 {
     private const string ErrorKey = "_error";
 
@@ -117,7 +117,7 @@ public sealed class PluginDiagnosticsService(
     private async Task<PluginRuntimeHealthSnapshot> HealthSnapshotAsync(
         PluginInstance instance, IReevePlugin? running, CancellationToken cancellationToken)
     {
-        if (running is not PooledRemotePlugin || healthView is null)
+        if (running is not PooledRemotePlugin)
         {
             return pluginInstanceManager.GetHealthSnapshot(instance.Id);
         }
