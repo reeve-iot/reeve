@@ -14,8 +14,6 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 [Collection("ClusterAcceptance")]
 public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory) : IDisposable
 {
-    private const string NotPoolHostCode = "not_pool_host";
-
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
 
     public void Dispose() => AcceptanceIdentity.Set(defaultUserId);
@@ -52,6 +50,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             var second = rig.StartProcess(rig.BridgeC, pool);
 
             await second.WaitForErrorAsync("pool_hosted_elsewhere", bound: PoolHostBounds.Admission);
+            await second.WaitForErrorAsync("pool_hosted_elsewhere", count: 2, bound: PoolHostBounds.Admission);
             var refusedText = second.ErrorText;
             var stillRetrying = !second.HasExited;
             await second.DisposeAsync();
@@ -83,10 +82,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             var deviceId = await rig.SeedDeviceAsync(instanceId);
 
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
-            await Waits.UntilAsync(
-                () => PoolHostArrangement.ManagerOf(rig.B.Services).GetInputPlugin(instanceId) is not null,
-                "the host registers the instance as running",
-                PoolHostBounds.Settled);
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
             var answerAtC = await PoolHostArrangement.Within(
                 PoolHostArrangement.ManagerOf(rig.C.Services).StartInstanceWithResultAsync(instanceId, CancellationToken.None),
                 PoolHostBounds.PoolStart,
@@ -98,7 +94,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId).Should().BeNull("the instance does not run at the other replica");
             refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
-            problem.RootElement.GetProperty("errorCode").GetString().Should().Be(NotPoolHostCode);
+            problem.RootElement.GetProperty("errorCode").GetString().Should().Be(PoolHostRefusal.Code);
             problem.RootElement.GetProperty("detail").GetString().Should().Contain(rig.B.ReplicaId, "the refusal names the host");
             accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
         });
@@ -137,7 +133,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
                 PoolHostBounds.PoolStart,
                 "the other replica answers the start of the instance");
             answerAtC.Should().BeOfType<CallResult.NotStarted>().Which.Reason.Should().Be(NotStartedReason.NotPoolHost);
-            PoolHostArrangement.ManagerOf(rig.B.Services).GetInputPlugin(instanceId).Should().NotBeNull();
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
         });
     }
 
@@ -154,6 +150,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
             var deviceId = await rig.SeedDeviceAsync(instanceId);
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {first.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
 
             await first.DisposeAsync();
 
@@ -169,7 +166,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
                 async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Online, OfflineByHost: false, Availability: DeviceAvailability.Online },
                 "the start at the new host lifts the outage",
                 PoolHostBounds.Settled);
-            PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId).Should().NotBeNull("the new host runs the instance");
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
         });
     }
 
@@ -186,19 +183,21 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
             var deviceId = await rig.SeedDeviceAsync(instanceId);
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {first.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
 
-            await rig.StopAsync(rig.B);
+            await PoolHostArrangement.Within(rig.StopAsync(rig.B), PoolHostBounds.HostStop, "the host stops");
 
             (await PoolHostArrangement.Within(first.ExitCodeAsync(), PoolDeadlines.SessionEndExit, "the pool process of the stopped host ends")).Should().Be(0);
             first.ErrorText.Should().Contain($"asked the pool {pool.Id} to shut down");
+            await AssertNoOutageAsync(rig, deviceId);
             var second = rig.StartProcess(rig.BridgeC, pool);
             await rig.WaitAdmittedAsync(rig.C, second, pool, PoolHostBounds.AdmissionAfterStop(rig.C.Services));
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {second.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the new pool process");
+            await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId, () => AssertNoOutageAsync(rig, deviceId));
             await Waits.UntilAsync(
                 async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Online, OfflineByHost: false, Availability: DeviceAvailability.Online },
                 "the source of the instance is online once the new host runs it",
                 PoolHostBounds.Settled);
-            PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId).Should().NotBeNull("the new host runs the instance");
         });
     }
 
@@ -221,6 +220,9 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             (await PoolHostArrangement.Within(process.ExitCodeAsync(), PoolDeadlines.SessionEndExit, "the pool process whose token was rotated ends")).Should().Be(0);
         });
     }
+
+    private static async Task AssertNoOutageAsync(PoolHostArrangement rig, Guid deviceId) =>
+        (await rig.SourceOfAsync(deviceId)).OfflineByHost.Should().BeFalse("a graceful stop of the host records no outage");
 
     private async Task RunAsync(string name, Func<PoolHostArrangement, Task> history)
     {

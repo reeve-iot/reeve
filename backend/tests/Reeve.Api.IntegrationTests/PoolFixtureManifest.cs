@@ -15,11 +15,11 @@ internal static class PoolFixtureManifest
 
     public static JsonNode Section() => JsonNode.Parse(SectionJson)!;
 
-    public static string Json(string pluginTypeId, string version, string sha256)
+    public static string Json(string version, string sha256)
     {
         var manifest = new JsonObject
         {
-            ["pluginTypeId"] = pluginTypeId,
+            ["pluginTypeId"] = ExportedTypeId,
             ["version"] = version,
             ["displayName"] = "Pool fixture",
             ["dllAssetName"] = DllAssetName,

@@ -15,13 +15,17 @@ internal static class PoolHostBounds
 
     public static readonly TimeSpan Convergence = PoolDeadlines.Call;
 
-    public static readonly TimeSpan Rest = PoolDeadlines.Call + PoolHandshake.Timeout;
+    public static readonly TimeSpan Rest = PoolDeadlines.Call;
+
+    public static readonly TimeSpan Registered = PoolDeadlines.Call;
+
+    public static readonly TimeSpan HostStop = PoolDeadlines.SessionEndExit + PoolDeadlines.Teardown;
 
     public static readonly TimeSpan Admission = PoolHandshake.Timeout + ReconnectBackoff.DefaultMaxDelay;
 
     public static readonly TimeSpan PoolStart = InstanceSweep + PoolDeadlines.Call;
 
-    public static readonly TimeSpan Settled = PoolDeadlines.Call;
+    public static readonly TimeSpan Settled = Registered;
 
     public static TimeSpan StatusView(IServiceProvider host) =>
         2 * host.GetRequiredService<IOptions<ClusterOptions>>().Value.StatusReportInterval + Convergence;
@@ -29,7 +33,7 @@ internal static class PoolHostBounds
     public static TimeSpan SessionGrace(IServiceProvider host) =>
         host.GetRequiredService<IOptions<PluginPoolsOptions>>().Value.SessionGrace();
 
-    public static TimeSpan PoolLossRecorded(IServiceProvider host) => SessionGrace(host) + InstanceSweep;
+    public static TimeSpan PoolLossRecorded(IServiceProvider host) => SessionGrace(host) + PoolStart;
 
     public static TimeSpan AdmissionAfterLoss(IServiceProvider host) => SessionGrace(host) + Admission;
 

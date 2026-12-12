@@ -459,19 +459,24 @@ public sealed class ClusterAcceptanceFactory : ReeveApiFactory, IAsyncLifetime, 
         linkOfA?.Restore();
         redisLink?.Restore();
         await base.DisposeAsync();
-        if (Directory.Exists(pluginRoots))
+        try
         {
-            Directory.Delete(pluginRoots, recursive: true);
-        }
+            if (linkOfA is not null)
+            {
+                await linkOfA.DisposeAsync();
+            }
 
-        if (linkOfA is not null)
-        {
-            await linkOfA.DisposeAsync();
+            if (redisLink is not null)
+            {
+                await redisLink.DisposeAsync();
+            }
         }
-
-        if (redisLink is not null)
+        finally
         {
-            await redisLink.DisposeAsync();
+            if (Directory.Exists(pluginRoots))
+            {
+                Directory.Delete(pluginRoots, recursive: true);
+            }
         }
     }
 

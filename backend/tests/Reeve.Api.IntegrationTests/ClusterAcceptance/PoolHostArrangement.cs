@@ -21,7 +21,7 @@ namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
 
 internal sealed class PoolHostArrangement
 {
-    public const string PluginTypeId = "pool-fixture";
+    public const string PluginTypeId = PoolFixtureManifest.ExportedTypeId;
 
     public const string DeviceSourceId = "fixture-1";
 
@@ -111,7 +111,7 @@ internal sealed class PoolHostArrangement
                 TestAuthHandler.UserId, now));
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repositoryId, ReleaseVersion, now,
-                PoolFixtureManifest.Json(PluginTypeId, ReleaseVersion, sha256),
+                PoolFixtureManifest.Json(ReleaseVersion, sha256),
                 $"https://github.com/octocat/pool-fixture/releases/download/v{ReleaseVersion}/{PoolFixtureManifest.DllAssetName}",
                 sha256, isYanked: false, now));
             await db.SaveChangesAsync();
@@ -212,6 +212,20 @@ internal sealed class PoolHostArrangement
         return deviceId;
     }
 
+    public static Task WaitRunningAsync(IServiceProvider host, Guid instanceId, Func<Task>? alsoEachPoll = null) =>
+        Waits.UntilAsync(
+            async () =>
+            {
+                if (alsoEachPoll is not null)
+                {
+                    await alsoEachPoll();
+                }
+
+                return ManagerOf(host).GetInputPlugin(instanceId) is not null;
+            },
+            "the instance manager of the replica registers the instance as running",
+            PoolHostBounds.Registered);
+
     public Task<HttpResponseMessage> SendEchoAsync(FencedReplica at, Guid deviceId) =>
         Within(
             at.Client.PostAsJsonAsync(
@@ -272,56 +286,68 @@ internal sealed class PoolHostArrangement
 
     public async Task FinishAsync(Exception? historyFailure)
     {
-        Exception? cleanupFailure = null;
-        try
+        var failures = new List<Exception>();
+        using var client = factory.CreateClient();
+        foreach (var instanceId in instances)
         {
-            using var client = factory.CreateClient();
-            foreach (var instanceId in instances)
-            {
+            await AttemptAsync(failures, async () =>
                 (await Within(client.DeleteAsync($"/api/plugins/instances/{instanceId}"), PoolHostBounds.Rest, "the instance is deleted"))
-                    .IsSuccessStatusCode.Should().BeTrue("the instance is deleted so the type can be uninstalled");
-            }
+                    .IsSuccessStatusCode.Should().BeTrue("the instance is deleted so the type can be uninstalled"));
+        }
 
-            foreach (var process in processes)
-            {
-                await process.DisposeAsync();
-            }
+        foreach (var process in processes)
+        {
+            await AttemptAsync(failures, async () => await process.DisposeAsync());
+        }
 
-            if (installed)
+        if (installed)
+        {
+            await AttemptAsync(failures, async () =>
             {
                 var uninstall = await Within(client.DeleteAsync($"/api/plugins/types/{PluginTypeId}"), PoolHostBounds.Rest, "the type is uninstalled");
                 uninstall.StatusCode.Should().Be(HttpStatusCode.NoContent, await uninstall.Content.ReadAsStringAsync());
-            }
+            });
+        }
 
-            foreach (var poolId in pools)
+        foreach (var poolId in pools)
+        {
+            await AttemptAsync(failures, async () =>
             {
                 var delete = await Within(client.DeleteAsync($"/api/plugins/pools/{poolId}"), PoolHostBounds.Rest, "the pool is deleted");
                 delete.StatusCode.Should().Be(HttpStatusCode.NoContent, await delete.Content.ReadAsStringAsync());
-            }
+            });
+        }
+
+        await AttemptAsync(failures, async () => await BridgeB.DisposeAsync());
+        await AttemptAsync(failures, async () => await BridgeC.DisposeAsync());
+        await AttemptAsync(failures, () => StopAsync(C));
+        await AttemptAsync(failures, () => StopAsync(B));
+        await AttemptAsync(failures, () =>
+        {
+            probe.Dispose();
+            return Task.CompletedTask;
+        });
+        await AttemptAsync(failures, () => factory.RestoreFleetAsync(historyFailure ?? failures.FirstOrDefault()));
+        if (historyFailure is not null)
+        {
+            failures.Insert(0, historyFailure);
+        }
+
+        if (failures.Count > 0)
+        {
+            throw failures.Count == 1 ? failures[0] : new AggregateException(failures);
+        }
+    }
+
+    private static async Task AttemptAsync(List<Exception> failures, Func<Task> step)
+    {
+        try
+        {
+            await step();
         }
         catch (Exception exception)
         {
-            cleanupFailure = exception;
-        }
-        finally
-        {
-            foreach (var process in processes)
-            {
-                await process.DisposeAsync();
-            }
-
-            await BridgeB.DisposeAsync();
-            await BridgeC.DisposeAsync();
-            await StopAsync(C);
-            await StopAsync(B);
-            probe.Dispose();
-        }
-
-        var failure = historyFailure ?? cleanupFailure;
-        await factory.RestoreFleetAsync(failure);
-        if (historyFailure is null && cleanupFailure is not null)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cleanupFailure).Throw();
+            failures.Add(exception);
         }
     }
 
