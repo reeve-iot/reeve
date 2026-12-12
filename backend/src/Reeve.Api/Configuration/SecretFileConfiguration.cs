@@ -239,20 +239,30 @@ internal static class SecretFileConfiguration
         {
             var provider = providers[index];
             var providerName = provider.GetType().Name;
-            var source = configuration.Sources.ElementAtOrDefault(index);
-            var path = source?.GetType().GetProperty("Path")?.GetValue(source) as string;
-            var userSecrets = source?.GetType().Name == "JsonConfigurationSource" &&
-                path?.Contains("secrets.json", StringComparison.OrdinalIgnoreCase) == true;
+            var userSecrets = IsUserSecretsSource(configuration.Sources.ElementAtOrDefault(index));
             var jsonReference = providerName.Contains("Json", StringComparison.Ordinal);
             var managedDirectory = provider is ISecretFormConfigurationProvider;
             if (!providerName.Contains("CommandLine", StringComparison.Ordinal) &&
                 !providerName.Contains("KeyPerFile", StringComparison.Ordinal) && !userSecrets && !jsonReference && !managedDirectory) continue;
-            foreach (var suffix in Suffixes)
-            {
-                if (providerName.Contains("Json", StringComparison.Ordinal) && !userSecrets && suffix != "_REF") continue;
-                if (provider.TryGet(key + suffix, out var value) && IsSet(key + suffix, value)) found.Add((key + suffix, value!, index));
-                else if (provider.TryGet(envKey + suffix, out value) && IsSet(key + suffix, value)) found.Add((key + suffix, value!, index));
-            }
+            AddFormsFromProvider(provider, providerName, userSecrets, index, found, key, envKey);
+        }
+    }
+
+    private static bool IsUserSecretsSource(IConfigurationSource? source)
+    {
+        var path = source?.GetType().GetProperty("Path")?.GetValue(source) as string;
+        return source?.GetType().Name == "JsonConfigurationSource" &&
+            path?.Contains("secrets.json", StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    private static void AddFormsFromProvider(IConfigurationProvider provider, string providerName, bool userSecrets, int index,
+        List<(string Form, string Value, int Layer)> found, string key, string envKey)
+    {
+        foreach (var suffix in Suffixes)
+        {
+            if (providerName.Contains("Json", StringComparison.Ordinal) && !userSecrets && suffix != "_REF") continue;
+            if (provider.TryGet(key + suffix, out var value) && IsSet(key + suffix, value)) found.Add((key + suffix, value!, index));
+            else if (provider.TryGet(envKey + suffix, out value) && IsSet(key + suffix, value)) found.Add((key + suffix, value!, index));
         }
     }
 
