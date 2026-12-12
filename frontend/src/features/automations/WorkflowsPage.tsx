@@ -60,6 +60,92 @@ type ViewMode =
   | { kind: 'edit'; workflowId: string }
   | { kind: 'history'; workflow: WorkflowSummaryResponse }
 
+function disablingCascadeOf(cascade: CascadeValidationResult | null | undefined): CascadeValidationResult | null {
+  return cascade && cascade.disabledAutomations.length > 0 ? cascade : null
+}
+
+function toggledSelection(selected: Set<string>, workflowId: string): Set<string> {
+  const next = new Set(selected)
+  if (next.has(workflowId)) {
+    next.delete(workflowId)
+  } else {
+    next.add(workflowId)
+  }
+  return next
+}
+
+function scriptHolderNoticeFor(
+  workflow: WorkflowSummaryResponse,
+  scriptHolders: { publishedHolderIds: string[]; draftHolderIds: string[] } | undefined,
+): string | null {
+  return scriptHolders
+    ? scriptHolderNotice({
+        published: scriptHolders.publishedHolderIds.includes(workflow.id),
+        draft: scriptHolders.draftHolderIds.includes(workflow.id),
+        hasPublishedVersion: workflow.currentVersionNumber != null,
+      })
+    : null
+}
+
+function ungroupedWorkflowsOf(
+  workflows: WorkflowSummaryResponse[],
+  folders: Array<{ id: string }>,
+  filterFolderId: string | null,
+  foldersLoaded: boolean,
+): WorkflowSummaryResponse[] {
+  if (filterFolderId) return []
+  const knownFolderIds = new Set(folders.map(f => f.id))
+  return workflows.filter((w) => {
+    const folderId = folderIdOfMetadata(w.hostMetadata)
+    return !folderId || (foldersLoaded && !knownFolderIds.has(folderId))
+  })
+}
+
+function renderWorkflowHistory(
+  workflow: WorkflowSummaryResponse,
+  selectedExecutionId: string | null,
+  setSelectedExecutionId: (id: string | null) => void,
+  onBack: () => void,
+) {
+  return (
+    <Stack spacing={3} sx={{ p: 3 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <IconButton
+          onClick={() => selectedExecutionId ? setSelectedExecutionId(null) : onBack()}
+          size="small"
+        >
+          <ArrowBackIcon />
+        </IconButton>
+        <Box>
+          <Typography variant="h6" sx={{ fontWeight: 700 }}>
+            {selectedExecutionId ? 'Execution details' : `History: ${workflow.name}`}
+          </Typography>
+          {!selectedExecutionId && (
+            <Typography variant="caption" color="textSecondary">
+              Showing recent executions for this workflow.
+            </Typography>
+          )}
+        </Box>
+      </Box>
+
+      {selectedExecutionId ? (
+        <ExecutionDetailsByWorkflow
+          workflowId={workflow.id}
+          executionId={selectedExecutionId}
+        />
+      ) : (
+        <>
+          <ActiveRunsPanel workflowId={workflow.id} />
+          <ExecutionHistoryTableByWorkflow
+            workflowId={workflow.id}
+            onSelectExecution={setSelectedExecutionId}
+          />
+        </>
+      )}
+    </Stack>
+  )
+}
+
 export function WorkflowsPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('automations.manage')
@@ -90,14 +176,7 @@ export function WorkflowsPage() {
     enabled: !scriptingSwitchedOn,
   })
   const scriptHolders = scriptingSwitchedOn || scriptHoldersQuery.isError ? undefined : scriptHoldersQuery.data
-  const scriptHolderNoticeOf = (workflow: WorkflowSummaryResponse) =>
-    scriptHolders
-      ? scriptHolderNotice({
-          published: scriptHolders.publishedHolderIds.includes(workflow.id),
-          draft: scriptHolders.draftHolderIds.includes(workflow.id),
-          hasPublishedVersion: workflow.currentVersionNumber != null,
-        })
-      : null
+  const scriptHolderNoticeOf = (workflow: WorkflowSummaryResponse) => scriptHolderNoticeFor(workflow, scriptHolders)
 
   const foldersQuery = useQuery({
     queryKey: queryKeys.automationFolders,
@@ -169,11 +248,7 @@ export function WorkflowsPage() {
     onSuccess: (data, variables) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflow(variables.id) })
-      if (data.cascade && data.cascade.disabledAutomations.length > 0) {
-        setCascadeResult(data.cascade)
-        return
-      }
-      setCascadeResult(null)
+      setCascadeResult(disablingCascadeOf(data.cascade))
     }
   })
 
@@ -223,13 +298,7 @@ export function WorkflowsPage() {
   }
 
   function toggleWorkflowSelection(workflowId: string) {
-    const newSelected = new Set(selectedWorkflowIds)
-    if (newSelected.has(workflowId)) {
-      newSelected.delete(workflowId)
-    } else {
-      newSelected.add(workflowId)
-    }
-    setSelectedWorkflowIds(newSelected)
+    setSelectedWorkflowIds(toggledSelection(selectedWorkflowIds, workflowId))
   }
 
   if (!canManage) {
@@ -283,43 +352,7 @@ export function WorkflowsPage() {
   }
 
   if (viewMode.kind === 'history') {
-    return (
-      <Stack spacing={3} sx={{ p: 3 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <IconButton
-            onClick={() => selectedExecutionId ? setSelectedExecutionId(null) : setViewMode({ kind: 'list' })}
-            size="small"
-          >
-            <ArrowBackIcon />
-          </IconButton>
-          <Box>
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>
-              {selectedExecutionId ? 'Execution details' : `History: ${viewMode.workflow.name}`}
-            </Typography>
-            {!selectedExecutionId && (
-              <Typography variant="caption" color="textSecondary">
-                Showing recent executions for this workflow.
-              </Typography>
-            )}
-          </Box>
-        </Box>
-
-        {selectedExecutionId ? (
-          <ExecutionDetailsByWorkflow
-            workflowId={viewMode.workflow.id}
-            executionId={selectedExecutionId}
-          />
-        ) : (
-          <>
-            <ActiveRunsPanel workflowId={viewMode.workflow.id} />
-            <ExecutionHistoryTableByWorkflow
-              workflowId={viewMode.workflow.id}
-              onSelectExecution={setSelectedExecutionId}
-            />
-          </>
-        )}
-      </Stack>
-    )
+    return renderWorkflowHistory(viewMode.workflow, selectedExecutionId, setSelectedExecutionId, () => setViewMode({ kind: 'list' }))
   }
 
   const workflows = workflowsQuery.data ?? []
@@ -334,13 +367,7 @@ export function WorkflowsPage() {
     workflows: workflows.filter(w => folderIdOfMetadata(w.hostMetadata) === folder.id)
   })).filter(g => g.workflows.length > 0)
 
-  const knownFolderIds = new Set(folders.map(f => f.id))
-  const ungroupedWorkflows = filterFolderId
-    ? []
-    : workflows.filter((w) => {
-      const folderId = folderIdOfMetadata(w.hostMetadata)
-      return !folderId || (foldersQuery.isSuccess && !knownFolderIds.has(folderId))
-    })
+  const ungroupedWorkflows = ungroupedWorkflowsOf(workflows, folders, filterFolderId, foldersQuery.isSuccess)
 
   return (
     <Stack spacing={3} sx={{ p: 3 }}>
