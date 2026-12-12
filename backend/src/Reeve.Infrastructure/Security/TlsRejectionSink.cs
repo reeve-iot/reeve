@@ -31,13 +31,7 @@ internal sealed class TlsRejectionLogLimiter(TimeProvider time)
     {
         var now = time.GetTimestamp();
         var key = (subsystem, host);
-        if (_last.Count >= MaxTracked)
-        {
-            foreach (var entry in _last)
-            {
-                if (time.GetElapsedTime(entry.Value, now) >= Interval) _last.TryRemove(entry);
-            }
-        }
+        if (_last.Count >= MaxTracked) EvictExpired(now);
 
         while (true)
         {
@@ -49,6 +43,14 @@ internal sealed class TlsRejectionLogLimiter(TimeProvider time)
 
             if (time.GetElapsedTime(previous, now) < Interval) return false;
             if (_last.TryUpdate(key, now, previous)) return true;
+        }
+    }
+
+    private void EvictExpired(long now)
+    {
+        foreach (var entry in _last)
+        {
+            if (time.GetElapsedTime(entry.Value, now) >= Interval) _last.TryRemove(entry);
         }
     }
 }
