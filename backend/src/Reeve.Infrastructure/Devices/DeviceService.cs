@@ -817,108 +817,141 @@ public sealed class DeviceService(
                 throw new InvalidDeviceCommandException($"Capability '{value.Key}' expects a {catalogEntry.Kind} value but received {value.Kind}.");
             }
 
-            switch (catalogEntry.Kind)
-            {
-                case CapabilityKind.Enum:
-                    if (value.TokenValue is null)
-                    {
-                        throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires an enum token value.");
-                    }
-
-                    if (CommandValueDomain.EnumTokenViolation(value.Key, value.TokenValue, catalogEntry, instanceCapability) is { } tokenViolation)
-                    {
-                        throw new InvalidDeviceCommandException(tokenViolation, targets.Code(value, catalogEntry));
-                    }
-
-                    break;
-
-                case CapabilityKind.Number:
-                    if (value.NumberValue is not double number)
-                    {
-                        throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a numeric value.");
-                    }
-
-                    if (!double.IsFinite(number))
-                    {
-                        throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a finite numeric value.");
-                    }
-
-                    if (CommandValueDomain.NumberViolation(value.Key, number, catalogEntry, instanceCapability) is { } numberViolation)
-                    {
-                        throw new InvalidDeviceCommandException(numberViolation, targets.Code(value, catalogEntry));
-                    }
-
-                    break;
-
-                case CapabilityKind.Toggle:
-                    if (value.BoolValue is null)
-                    {
-                        throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a boolean value.");
-                    }
-
-                    break;
-
-                case CapabilityKind.Text:
-                    if (value.TextValue is null)
-                    {
-                        throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a text value.");
-                    }
-
-                    EnsureStorableCommandText(value.Key, value.TextValue);
-                    break;
-
-                case CapabilityKind.OpenEnum:
-                    if (value.TextValue is null)
-                    {
-                        throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a text value (OpenEnum).");
-                    }
-
-                    EnsureStorableCommandText(value.Key, value.TextValue);
-                    break;
-
-                case CapabilityKind.TokenSet:
-                    if (value.TokensValue is null)
-                    {
-                        throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a token set.");
-                    }
-
-                    if (value.TokensValue.Count > MaxTokenSetCount)
-                    {
-                        throw new InvalidDeviceCommandException(
-                            $"Capability '{value.Key}' accepts at most {MaxTokenSetCount} tokens (received {value.TokensValue.Count}).");
-                    }
-
-                    foreach (var token in value.TokensValue)
-                    {
-                        if (token is null)
-                        {
-                            throw new InvalidDeviceCommandException($"Capability '{value.Key}' must not contain a null token.");
-                        }
-
-                        EnsureStorableCommandText(value.Key, token);
-
-                        if (CommandValueDomain.TokenSetMemberViolation(value.Key, token, instanceCapability) is { } memberViolation)
-                        {
-                            throw new InvalidDeviceCommandException(memberViolation, targets.Code(value, catalogEntry));
-                        }
-                    }
-
-                    break;
-
-                case CapabilityKind.Color:
-                    if (value.ColorValue is null)
-                    {
-                        throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a color value.");
-                    }
-
-                    break;
-
-                default:
-                    throw new InvalidDeviceCommandException($"Capability '{value.Key}' of kind {catalogEntry.Kind} cannot be commanded via the canonical command path.");
-            }
+            ValidateKindSpecificValue(value, catalogEntry, instanceCapability, targets);
         }
 
         return new DeviceCommand(deviceType, values);
+    }
+
+    private static void ValidateKindSpecificValue(
+        DeviceCommandValue value,
+        CanonicalCapabilityDescriptor catalogEntry,
+        CapabilityAvailability instanceCapability,
+        CommandTargets targets)
+    {
+        switch (catalogEntry.Kind)
+        {
+            case CapabilityKind.Enum:
+                ValidateEnumValue(value, catalogEntry, instanceCapability, targets);
+                break;
+
+            case CapabilityKind.Number:
+                ValidateNumberValue(value, catalogEntry, instanceCapability, targets);
+                break;
+
+            case CapabilityKind.Toggle:
+                if (value.BoolValue is null)
+                {
+                    throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a boolean value.");
+                }
+
+                break;
+
+            case CapabilityKind.Text:
+                if (value.TextValue is null)
+                {
+                    throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a text value.");
+                }
+
+                EnsureStorableCommandText(value.Key, value.TextValue);
+                break;
+
+            case CapabilityKind.OpenEnum:
+                if (value.TextValue is null)
+                {
+                    throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a text value (OpenEnum).");
+                }
+
+                EnsureStorableCommandText(value.Key, value.TextValue);
+                break;
+
+            case CapabilityKind.TokenSet:
+                ValidateTokenSetValue(value, catalogEntry, instanceCapability, targets);
+                break;
+
+            case CapabilityKind.Color:
+                if (value.ColorValue is null)
+                {
+                    throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a color value.");
+                }
+
+                break;
+
+            default:
+                throw new InvalidDeviceCommandException($"Capability '{value.Key}' of kind {catalogEntry.Kind} cannot be commanded via the canonical command path.");
+        }
+    }
+
+    private static void ValidateEnumValue(
+        DeviceCommandValue value,
+        CanonicalCapabilityDescriptor catalogEntry,
+        CapabilityAvailability instanceCapability,
+        CommandTargets targets)
+    {
+        if (value.TokenValue is null)
+        {
+            throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires an enum token value.");
+        }
+
+        if (CommandValueDomain.EnumTokenViolation(value.Key, value.TokenValue, catalogEntry, instanceCapability) is { } tokenViolation)
+        {
+            throw new InvalidDeviceCommandException(tokenViolation, targets.Code(value, catalogEntry));
+        }
+    }
+
+    private static void ValidateNumberValue(
+        DeviceCommandValue value,
+        CanonicalCapabilityDescriptor catalogEntry,
+        CapabilityAvailability instanceCapability,
+        CommandTargets targets)
+    {
+        if (value.NumberValue is not double number)
+        {
+            throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a numeric value.");
+        }
+
+        if (!double.IsFinite(number))
+        {
+            throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a finite numeric value.");
+        }
+
+        if (CommandValueDomain.NumberViolation(value.Key, number, catalogEntry, instanceCapability) is { } numberViolation)
+        {
+            throw new InvalidDeviceCommandException(numberViolation, targets.Code(value, catalogEntry));
+        }
+    }
+
+    private static void ValidateTokenSetValue(
+        DeviceCommandValue value,
+        CanonicalCapabilityDescriptor catalogEntry,
+        CapabilityAvailability instanceCapability,
+        CommandTargets targets)
+    {
+        if (value.TokensValue is null)
+        {
+            throw new InvalidDeviceCommandException($"Capability '{value.Key}' requires a token set.");
+        }
+
+        if (value.TokensValue.Count > MaxTokenSetCount)
+        {
+            throw new InvalidDeviceCommandException(
+                $"Capability '{value.Key}' accepts at most {MaxTokenSetCount} tokens (received {value.TokensValue.Count}).");
+        }
+
+        foreach (var token in value.TokensValue)
+        {
+            if (token is null)
+            {
+                throw new InvalidDeviceCommandException($"Capability '{value.Key}' must not contain a null token.");
+            }
+
+            EnsureStorableCommandText(value.Key, token);
+
+            if (CommandValueDomain.TokenSetMemberViolation(value.Key, token, instanceCapability) is { } memberViolation)
+            {
+                throw new InvalidDeviceCommandException(memberViolation, targets.Code(value, catalogEntry));
+            }
+        }
     }
 
     private const int MaxCommandValueCount = 64;
