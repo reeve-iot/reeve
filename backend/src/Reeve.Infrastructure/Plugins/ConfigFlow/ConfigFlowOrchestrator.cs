@@ -293,8 +293,13 @@ public sealed partial class ConfigFlowOrchestrator(
                 PendingPluginInstanceId = state.PendingPluginInstanceId,
             };
 
+            var submitTimeoutMs = EffectiveSubmitTimeoutMs(opts, state.CurrentStepMode);
+            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(submitTimeoutMs), time);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+
             var outcome = await SubmitToPluginAsync(
-                factory, state, userId, stepId, flowId, decryptedCurrentAnswers, context, pendingInstanceId, hostSvcs, ct);
+                factory, state, userId, stepId, flowId, decryptedCurrentAnswers, context, pendingInstanceId, hostSvcs,
+                submitTimeoutMs, timeoutCts, linkedCts, ct);
             if (outcome.Early is not null)
                 return outcome.Early;
 
@@ -329,13 +334,13 @@ public sealed partial class ConfigFlowOrchestrator(
         ConfigFlowContext context,
         Guid pendingInstanceId,
         IPluginHostServices hostSvcs,
+        int submitTimeoutMs,
+        CancellationTokenSource timeoutCts,
+        CancellationTokenSource linkedCts,
         CancellationToken ct)
     {
         var abandoned = false;
         FlowAnswer<ConfigFlowResult> pluginAnswer;
-        var submitTimeoutMs = EffectiveSubmitTimeoutMs(opts, state.CurrentStepMode);
-        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(submitTimeoutMs), time);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
         Task<FlowAnswer<ConfigFlowResult>>? submitTask = null;
         try
         {

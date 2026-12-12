@@ -354,7 +354,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         return WasmAbi.Ok();
     }
 
-    private static void AddRequestHeaders(HttpRequestMessage request, IReadOnlyDictionary<string, string>? requestHeaders)
+    private static void AddRequestHeaders(HttpRequestMessage request, Dictionary<string, string>? requestHeaders)
     {
         if (requestHeaders is not null)
         {
