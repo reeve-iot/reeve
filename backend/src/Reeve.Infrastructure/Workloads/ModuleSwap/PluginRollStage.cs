@@ -57,52 +57,7 @@ public sealed class PluginRollStage(
         ArgumentNullException.ThrowIfNull(context);
         if (context.Cohort is { Ordinal: > 0 } cohort)
         {
-            await using var scope = scopes.CreateAsyncScope();
-            var members = await scope.ServiceProvider.GetRequiredService<IWorkloadUpdateIntentRepository>()
-                .GetCohortAsync(cohort.CohortId, cancellationToken).ConfigureAwait(false);
-            var first = members.FirstOrDefault(member => member.CohortOrdinal == 0);
-            if (first is null)
-            {
-                return StageOutcome.Failed("The first cohort member is missing; its plugin roll cannot be confirmed.");
-            }
-
-            var journal = first.ReadStageJournal();
-            if (journal.Verdict == Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict.Absent)
-            {
-                return first.IsTerminal
-                    ? StageOutcome.Failed("The first cohort member ended before its plugin roll was recorded.")
-                    : StageOutcome.Working("Waiting for the first cohort member's plugin roll to start.");
-            }
-
-            if (journal.Verdict != Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict.Value
-                || journal.Value is null)
-            {
-                return StageOutcome.Failed("The first cohort member's stage journal cannot confirm its plugin roll.");
-            }
-
-            var rollEntry = journal.Value.Entries.LastOrDefault(entry => entry.StageId == StageId);
-            if (rollEntry is null)
-            {
-                return first.IsTerminal
-                    ? StageOutcome.Failed("The first cohort member ended before its plugin roll completed.")
-                    : StageOutcome.Working("Waiting for the first cohort member's plugin roll to start.");
-            }
-
-            if (rollEntry.Direction == PipelineDirection.Forward && rollEntry.State == StageEntryState.Done)
-            {
-                return StageOutcome.Done;
-            }
-
-            if (!first.IsTerminal
-                && rollEntry.Direction == PipelineDirection.Forward
-                && rollEntry.State == StageEntryState.Working)
-            {
-                return StageOutcome.Working(rollEntry.Detail
-                    ?? "Waiting for the first cohort member's plugin roll to finish.");
-            }
-
-            var detail = string.IsNullOrWhiteSpace(rollEntry.Detail) ? "" : $": {rollEntry.Detail}";
-            return StageOutcome.Failed($"The first cohort member's plugin roll did not finish successfully{detail}");
+            return await CohortUpAsync(cohort, cancellationToken).ConfigureAwait(false);
         }
 
         var pluginTypeId = PluginTypeOf(context);
@@ -120,6 +75,61 @@ public sealed class PluginRollStage(
             ? RollTable.BeforeFaultWrite(facts)!
             : RollTable.Decide(facts, memory, clock.UtcNow, options.Value);
         return await ActAsync(step, context, pluginTypeId, facts, memory, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async ValueTask<StageOutcome> CohortUpAsync(WorkloadUpdateCohortPlace cohort, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var members = await scope.ServiceProvider.GetRequiredService<IWorkloadUpdateIntentRepository>()
+            .GetCohortAsync(cohort.CohortId, cancellationToken).ConfigureAwait(false);
+        var first = members.FirstOrDefault(member => member.CohortOrdinal == 0);
+        if (first is null)
+        {
+            return StageOutcome.Failed("The first cohort member is missing; its plugin roll cannot be confirmed.");
+        }
+
+        return FirstMemberRollOutcome(first);
+    }
+
+    private static StageOutcome FirstMemberRollOutcome(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent first)
+    {
+        var journal = first.ReadStageJournal();
+        if (journal.Verdict == Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict.Absent)
+        {
+            return first.IsTerminal
+                ? StageOutcome.Failed("The first cohort member ended before its plugin roll was recorded.")
+                : StageOutcome.Working("Waiting for the first cohort member's plugin roll to start.");
+        }
+
+        if (journal.Verdict != Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict.Value
+            || journal.Value is null)
+        {
+            return StageOutcome.Failed("The first cohort member's stage journal cannot confirm its plugin roll.");
+        }
+
+        var rollEntry = journal.Value.Entries.LastOrDefault(entry => entry.StageId == StageId);
+        if (rollEntry is null)
+        {
+            return first.IsTerminal
+                ? StageOutcome.Failed("The first cohort member ended before its plugin roll completed.")
+                : StageOutcome.Working("Waiting for the first cohort member's plugin roll to start.");
+        }
+
+        if (rollEntry.Direction == PipelineDirection.Forward && rollEntry.State == StageEntryState.Done)
+        {
+            return StageOutcome.Done;
+        }
+
+        if (!first.IsTerminal
+            && rollEntry.Direction == PipelineDirection.Forward
+            && rollEntry.State == StageEntryState.Working)
+        {
+            return StageOutcome.Working(rollEntry.Detail
+                ?? "Waiting for the first cohort member's plugin roll to finish.");
+        }
+
+        var detail = string.IsNullOrWhiteSpace(rollEntry.Detail) ? "" : $": {rollEntry.Detail}";
+        return StageOutcome.Failed($"The first cohort member's plugin roll did not finish successfully{detail}");
     }
 
     public ValueTask<StageOutcome> DownAsync(WorkloadUpdateStageContext context, CancellationToken cancellationToken)
