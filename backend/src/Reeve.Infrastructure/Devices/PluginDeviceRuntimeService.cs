@@ -107,18 +107,7 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             aggregate = found;
             source = foundSource;
 
-            if (request.DescriptorFollows && !createdDeviceSource && source.DeviceType != deviceType && aggregate.DeviceType == "Unknown" && aggregate.Sources.Count == 1)
-            {
-                aggregate.ReclassifySingleSource(source.Id, deviceType, now);
-            }
-            else if (!createdDeviceSource && source.DeviceType != deviceType)
-            {
-                if (request.DescriptorFollows)
-                    LogTypeTransitionDeferred(logger, externalId, deviceType, aggregate.Id, aggregate.DeviceType);
-                else
-                    logger.LogWarning("Source {ExternalId} reports {NewType} without a descriptor; logical device {LogicalId} stays {OldType}.",
-                        externalId, deviceType, aggregate.Id, aggregate.DeviceType);
-            }
+            ApplyReportedDeviceType(request, aggregate, source, externalId, deviceType, createdDeviceSource, now);
 
             var domainCapabilities = capabilities
                 .Select(capability => new DomainDeviceCapabilityDto(capability.CapabilityKey, capability.DisplayName, capability.IsControllable))
@@ -164,6 +153,29 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
             source.ExternalId,
             createdLogicalDevice,
             createdDeviceSource);
+    }
+
+    private void ApplyReportedDeviceType(
+        PluginDeviceRuntimeDiscoveryRequest request,
+        LogicalDevice aggregate,
+        DeviceSource source,
+        string externalId,
+        string deviceType,
+        bool createdDeviceSource,
+        DateTimeOffset now)
+    {
+        if (request.DescriptorFollows && !createdDeviceSource && source.DeviceType != deviceType && aggregate.DeviceType == "Unknown" && aggregate.Sources.Count == 1)
+        {
+            aggregate.ReclassifySingleSource(source.Id, deviceType, now);
+        }
+        else if (!createdDeviceSource && source.DeviceType != deviceType)
+        {
+            if (request.DescriptorFollows)
+                LogTypeTransitionDeferred(logger, externalId, deviceType, aggregate.Id, aggregate.DeviceType);
+            else
+                logger.LogWarning("Source {ExternalId} reports {NewType} without a descriptor; logical device {LogicalId} stays {OldType}.",
+                    externalId, deviceType, aggregate.Id, aggregate.DeviceType);
+        }
     }
 
     private static bool IsDeviceSourceKeyViolation(DbUpdateException exception)
@@ -215,48 +227,63 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         {
             if (existingPartnerSet.Contains(candidate.Id)) continue;
 
-            DomainMergeMatchKind matchKind;
-            string matchValue;
+            if (!TryMatchCandidate(newHwIds, normalizedNew, candidate.FriendlyName, candidate.ExternalIds, out var matchKind, out var matchValue))
+                continue;
 
-            var candidateHwIds = ExtractHardwareIdentities(candidate.ExternalIds);
-
-            if (newHwIds.Count > 0 && candidateHwIds.Count > 0)
-            {
-                var shared = newHwIds.FirstOrDefault(id => candidateHwIds.Contains(id));
-                if (shared.Value is null) continue;
-                matchKind = shared.Kind;
-                matchValue = shared.Value;
-            }
-            else
-            {
-                if (string.IsNullOrEmpty(normalizedNew)) continue;
-                var normalizedCandidate = NormalizeFriendlyNameForMerge(candidate.FriendlyName);
-                if (string.IsNullOrEmpty(normalizedCandidate)) continue;
-                if (!string.Equals(normalizedNew, normalizedCandidate, StringComparison.OrdinalIgnoreCase)) continue;
-                matchKind = DomainMergeMatchKind.Name;
-                matchValue = normalizedNew;
-            }
-
-            try
-            {
-                var suggestion = new MergeSuggestion(
-                    newDevice.Id,
-                    candidate.Id,
-                    matchKind,
-                    matchValue,
-                    now);
-                dbContext.MergeSuggestions.Add(suggestion);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Skipping merge suggestion for devices {A} / {B}: {Reason}",
-                    newDevice.Id, candidate.Id, ex.Message);
-            }
+            TryAddMergeSuggestion(newDevice.Id, candidate.Id, matchKind, matchValue, now);
         }
 
         if (dbContext.ChangeTracker.HasChanges())
         {
             await dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private static bool TryMatchCandidate(
+        HashSet<HardwareIdentity> newHwIds,
+        string normalizedNew,
+        string candidateFriendlyName,
+        List<string> candidateExternalIds,
+        out DomainMergeMatchKind matchKind,
+        out string matchValue)
+    {
+        var candidateHwIds = ExtractHardwareIdentities(candidateExternalIds);
+
+        if (newHwIds.Count > 0 && candidateHwIds.Count > 0)
+        {
+            var shared = newHwIds.FirstOrDefault(id => candidateHwIds.Contains(id));
+            matchKind = shared.Kind;
+            matchValue = shared.Value;
+            return shared.Value is not null;
+        }
+
+        matchKind = default;
+        matchValue = string.Empty;
+        if (string.IsNullOrEmpty(normalizedNew)) return false;
+        var normalizedCandidate = NormalizeFriendlyNameForMerge(candidateFriendlyName);
+        if (string.IsNullOrEmpty(normalizedCandidate)) return false;
+        if (!string.Equals(normalizedNew, normalizedCandidate, StringComparison.OrdinalIgnoreCase)) return false;
+        matchKind = DomainMergeMatchKind.Name;
+        matchValue = normalizedNew;
+        return true;
+    }
+
+    private void TryAddMergeSuggestion(Guid newDeviceId, Guid candidateId, DomainMergeMatchKind matchKind, string matchValue, DateTimeOffset now)
+    {
+        try
+        {
+            var suggestion = new MergeSuggestion(
+                newDeviceId,
+                candidateId,
+                matchKind,
+                matchValue,
+                now);
+            dbContext.MergeSuggestions.Add(suggestion);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Skipping merge suggestion for devices {A} / {B}: {Reason}",
+                newDeviceId, candidateId, ex.Message);
         }
     }
 
