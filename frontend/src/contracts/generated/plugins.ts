@@ -680,6 +680,7 @@ export type PluginPermissionsResponse = z.infer<typeof pluginPermissionsResponse
 export const pluginPoolCreateRequestSchema = z.object({
   id: z.string().max(256).nullable().optional(),
   name: z.string().max(200).nullable().optional(),
+  requiredProcesses: z.number().int().nullable().optional(),
 })
 export type PluginPoolCreateRequest = z.infer<typeof pluginPoolCreateRequestSchema>
 
@@ -708,6 +709,7 @@ export const pluginPoolResponseSchema = z.object({
   replicaId: guidSchema.nullable(),
   build: z.string().nullable(),
   types: z.array(pluginPoolTypeResponseSchema).nullable().default([]),
+  requiredProcesses: z.number().int().default(1),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
 
@@ -721,6 +723,11 @@ export const pluginPoolTokenResponseSchema = z.object({
   token: z.string(),
 })
 export type PluginPoolTokenResponse = z.infer<typeof pluginPoolTokenResponseSchema>
+
+export const pluginPoolUpdateRequestSchema = z.object({
+  requiredProcesses: z.number().int().nullable().optional(),
+})
+export type PluginPoolUpdateRequest = z.infer<typeof pluginPoolUpdateRequestSchema>
 
 export const pluginReloadPreviewResponseSchema = z.object({
   loadedSha: z.string().nullable(),

@@ -43,8 +43,27 @@ public sealed partial class PluginPoolsController(
     {
         try
         {
-            var created = await poolService.CreateAsync(CurrentUserId, request.Id, request.Name, cancellationToken: cancellationToken);
+            var created = await poolService.CreateAsync(CurrentUserId, request.Id, request.Name, request.RequiredProcesses, cancellationToken: cancellationToken);
             return StatusCode(StatusCodes.Status201Created, new PluginPoolCreatedResponse(ToResponse(created.Pool), created.Token));
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
+    [HttpPatch("{id}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Update(
+        string id, [FromBody] PluginPoolUpdateRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await poolService.UpdateAsync(CurrentUserId, id, request.RequiredProcesses, cancellationToken);
+            return NoContent();
         }
         catch (PluginPoolRefusedException exception)
         {
@@ -129,7 +148,8 @@ public sealed partial class PluginPoolsController(
             [.. view.Types.Select(type => new PluginPoolTypeResponse(
                 type.PluginTypeId, type.DisplayName,
                 [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
-                    instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]))]);
+                    instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]))],
+            view.RequiredProcesses);
 
     private ObjectResult Refused(PluginPoolRefusedException exception)
     {
@@ -137,7 +157,7 @@ public sealed partial class PluginPoolsController(
         {
             PoolRequestRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
             PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
-                or PoolRequestRefusals.PoolReservedCode => StatusCodes.Status400BadRequest,
+                or PoolRequestRefusals.PoolReservedCode or PoolRequestRefusals.RequiredProcessesInvalidCode => StatusCodes.Status400BadRequest,
             PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
                 or PoolRequestRefusals.PoolsClusteredCode => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),

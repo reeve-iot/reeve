@@ -78,6 +78,38 @@ public sealed class PluginPoolEntitiesTests
     }
 
     [Fact]
+    public void A_pool_requires_one_process_unless_told_otherwise()
+    {
+        new PluginPool("edge", "Edge", "hash", T0).RequiredProcesses.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_pool_keeps_a_required_process_count_of_none_or_one(int count)
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0, count);
+        pool.SetRequiredProcesses(1 - count);
+
+        pool.RequiredProcesses.Should().Be(1 - count);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public void A_required_process_count_beyond_none_or_one_is_refused(int count)
+    {
+        var pool = new PluginPool("edge", "Edge", "hash", T0);
+
+        var create = () => new PluginPool("edge", "Edge", "hash", T0, count);
+        var set = () => pool.SetRequiredProcesses(count);
+
+        create.Should().Throw<ArgumentOutOfRangeException>();
+        set.Should().Throw<ArgumentOutOfRangeException>();
+        pool.RequiredProcesses.Should().Be(1);
+    }
+
+    [Fact]
     public void The_reserved_default_id_is_not_a_pool_row()
     {
         var create = () => new PluginPool("default", "Default", "hash", T0);

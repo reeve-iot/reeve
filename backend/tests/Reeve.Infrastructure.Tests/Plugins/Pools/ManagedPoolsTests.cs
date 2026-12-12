@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Reeve.Application.Configuration;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
@@ -51,6 +52,32 @@ public sealed class ManagedPoolsTests
         config.Pools[1].Types.Should().BeEmpty();
         (config.Pools[0].Token.Raw == TokenOf('a')).Should().BeTrue();
         (config.Pools[0].Token.Hash == PoolTokens.Hash(TokenOf('a'))).Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_declared_required_count_is_built_and_an_omitted_one_is_one()
+    {
+        var quiet = Pool("quiet");
+        quiet.RequiredProcesses = 0;
+        var options = new ManagedPoolsOptions { Pools = [quiet, Pool("garage", token: TokenOf('b'))] };
+
+        ManagedPools.Validate(options, clustered: false).Should().BeEmpty();
+        var config = ManagedPools.Build(options);
+
+        config.Pools.Select(pool => pool.RequiredProcesses).Should().Equal(0, 1);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public void A_declared_required_count_beyond_none_or_one_is_a_problem_naming_its_key(int count)
+    {
+        var pool = Pool();
+        pool.RequiredProcesses = count;
+
+        var problems = Validate(pool);
+
+        problems.Should().ContainSingle().Which.Should().Contain("Pools:0:RequiredProcesses").And.Contain(PluginPool.RequiredProcessesRuleText);
     }
 
     [Fact]

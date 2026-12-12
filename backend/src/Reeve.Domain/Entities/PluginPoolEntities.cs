@@ -11,12 +11,13 @@ public sealed partial class PluginPool
     {
     }
 
-    public PluginPool(string id, string name, string tokenHash, DateTimeOffset createdAtUtc)
+    public PluginPool(string id, string name, string tokenHash, DateTimeOffset createdAtUtc, int requiredProcesses = DefaultRequiredProcesses)
     {
         Id = RequireRowId(id, nameof(id));
         Name = RequireName(name);
         TokenHash = RequireHash(tokenHash);
         CreatedAtUtc = createdAtUtc;
+        RequiredProcesses = RequireProcesses(requiredProcesses, nameof(requiredProcesses));
     }
 
     public string Id { get; private set; } = null!;
@@ -27,9 +28,22 @@ public sealed partial class PluginPool
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
+    public int RequiredProcesses { get; private set; } = DefaultRequiredProcesses;
+
     public void ReplaceTokenHash(string tokenHash) => TokenHash = RequireHash(tokenHash);
 
     public void Rename(string name) => Name = RequireName(name);
+
+    public void SetRequiredProcesses(int requiredProcesses) =>
+        RequiredProcesses = RequireProcesses(requiredProcesses, nameof(requiredProcesses));
+
+    public const int DefaultRequiredProcesses = 1;
+
+    public const int MaxRequiredProcesses = 1;
+
+    public const string RequiredProcessesRuleText = "A pool's required process count is 0 (no alert when the pool is away) or 1.";
+
+    public static bool IsRequiredProcesses(int count) => count is >= 0 and <= MaxRequiredProcesses;
 
     public const string ShapeText = "A pool id is 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit.";
 
@@ -39,6 +53,11 @@ public sealed partial class PluginPool
         HasShape(id)
             ? id
             : throw new ArgumentException(ShapeText, parameterName);
+
+    private static int RequireProcesses(int count, string parameterName) =>
+        IsRequiredProcesses(count)
+            ? count
+            : throw new ArgumentOutOfRangeException(parameterName, count, RequiredProcessesRuleText);
 
     private static string RequireName(string name) =>
         string.IsNullOrWhiteSpace(name)

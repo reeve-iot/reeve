@@ -849,6 +849,100 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_pool_created_without_a_count_requires_one_process()
+    {
+        var created = await Sut().CreateAsync(actor, "garage", "Garage").WaitAsync(HangGuard);
+
+        created.Pool.RequiredProcesses.Should().Be(1);
+        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "garage")).RequiredProcesses.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pool_created_with_a_count_of_none_keeps_none()
+    {
+        var created = await Sut().CreateAsync(actor, "garage", "Garage", requiredProcesses: 0).WaitAsync(HangGuard);
+
+        created.Pool.RequiredProcesses.Should().Be(0);
+        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "garage")).RequiredProcesses.Should().Be(0);
+        (await db.AuditEntries.AsNoTracking().SingleAsync()).MetadataJson.Should().Contain("requiredProcesses");
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public async Task Creating_a_pool_with_a_count_beyond_none_or_one_is_refused_with_its_code_and_text(int count)
+    {
+        var refused = await RefusedAsync(() => Sut().CreateAsync(actor, "garage", "Garage", requiredProcesses: count));
+
+        refused.Code.Should().Be(PoolRequestRefusals.RequiredProcessesInvalidCode);
+        refused.Message.Should().Be("A pool's required process count is 0 (no alert when the pool is away) or 1.");
+        await AssertNoPoolRowAsync("garage");
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_update_changes_the_count_and_writes_one_audit_entry()
+    {
+        await Sut().UpdateAsync(actor, "edge", 0).WaitAsync(HangGuard);
+
+        var row = await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.Id == "edge");
+        row.RequiredProcesses.Should().Be(0);
+        row.TokenHash.Should().Be("hash");
+        var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
+        entry.EventType.Should().Be(PluginPoolService.RequiredProcessesChangedAuditEvent);
+        entry.UserId.Should().Be(actor);
+        entry.MetadataJson.Should().Contain("edge");
+    }
+
+    [Fact]
+    public async Task An_update_to_the_count_a_pool_has_writes_nothing()
+    {
+        await Sut().UpdateAsync(actor, "edge", 1).WaitAsync(HangGuard);
+
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public async Task An_update_to_a_count_beyond_none_or_one_is_refused_and_changes_nothing(int? count)
+    {
+        var refused = await RefusedAsync(() => Sut().UpdateAsync(actor, "edge", count));
+
+        refused.Code.Should().Be(PoolRequestRefusals.RequiredProcessesInvalidCode);
+        (await db.PluginPools.AsNoTracking().SingleAsync()).RequiredProcesses.Should().Be(1);
+        (await db.AuditEntries.CountAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("nowhere")]
+    [InlineData(PoolIds.Default)]
+    public async Task An_update_of_a_pool_without_a_row_is_refused_as_unknown(string poolId)
+    {
+        var refused = await RefusedAsync(() => Sut().UpdateAsync(actor, poolId, 0));
+
+        refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
+    }
+
+    [Fact]
+    public async Task An_update_of_a_declared_pool_is_refused_as_managed()
+    {
+        await AssertRefusedAsManagedAsync(service => service.UpdateAsync(actor, "edge", 0));
+    }
+
+    [Fact]
+    public async Task The_list_answers_the_required_count_of_each_pool_and_the_default_one_from_its_option()
+    {
+        db.PluginPools.Add(new PluginPool("quiet", "Quiet", "hash", Now, requiredProcesses: 0));
+        await db.SaveChangesAsync();
+
+        var list = await Sut(launches: TestPoolLaunches.Of(DefaultPoolLaunch.None, requiredProcesses: 0)).ListAsync(actor).WaitAsync(HangGuard);
+
+        list.Select(view => (view.Id, view.RequiredProcesses)).Should().Equal((PoolIds.Default, 0), ("edge", 1), ("quiet", 0));
+    }
+
+    [Fact]
     public async Task Rotating_an_unknown_pool_is_refused_with_its_code_and_text()
     {
         var refused = await RefusedAsync(() => Sut().RotateTokenAsync(actor, "nowhere"));

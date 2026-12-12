@@ -9,8 +9,10 @@ public interface IPluginPoolService
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
     Task<PluginPoolCreated> CreateAsync(
-        Guid actorUserId, string? poolId, string? name,
+        Guid actorUserId, string? poolId, string? name, int? requiredProcesses = null,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
+
+    Task UpdateAsync(Guid actorUserId, string poolId, int? requiredProcesses, CancellationToken cancellationToken = default);
 
     Task<string> RotateTokenAsync(Guid actorUserId, string poolId, CancellationToken cancellationToken = default);
 
@@ -21,7 +23,7 @@ public interface IPluginPoolService
 
 public sealed record PluginPoolView(
     string Id, string Name, bool ConnectsFromOutside, bool Connected, DateTimeOffset? Since, Guid? ReplicaId,
-    string? Build, IReadOnlyList<PluginPoolTypeView> Types);
+    string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1);
 
 public sealed record PluginPoolTypeView(string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances);
 

@@ -21,6 +21,7 @@ const defaultPool: PluginPoolResponse = {
   replicaId: null,
   build: '1.0.0',
   types: [],
+  requiredProcesses: 1,
 }
 
 const connectedPool: PluginPoolResponse = {
@@ -32,6 +33,7 @@ const connectedPool: PluginPoolResponse = {
   replicaId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   build: '1.0.0',
   types: [],
+  requiredProcesses: 1,
 }
 
 const awayPool: PluginPoolResponse = {
@@ -43,6 +45,7 @@ const awayPool: PluginPoolResponse = {
   replicaId: null,
   build: null,
   types: [],
+  requiredProcesses: 1,
 }
 
 const neverPool: PluginPoolResponse = {
@@ -54,6 +57,7 @@ const neverPool: PluginPoolResponse = {
   replicaId: null,
   build: null,
   types: [],
+  requiredProcesses: 1,
 }
 
 const bridgeInstanceId = '11111111-1111-4111-8111-111111111111'

@@ -80,6 +80,38 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(-1)]
+    [InlineData(2)]
+    public void A_required_process_count_beyond_none_or_one_fails_for_a_launched_and_a_connecting_default(int count)
+    {
+        File.WriteAllBytes(hostFile, []);
+        var launched = new PluginPoolsOptions { Default = { HostPath = hostFile, RequiredProcesses = count } };
+        var connecting = new PluginPoolsOptions
+        {
+            Default = { Launch = DefaultPoolLaunch.None, Token = PoolTokens.Prefix + new string('a', 43), RequiredProcesses = count },
+        };
+
+        foreach (var options in new[] { launched, connecting })
+        {
+            var result = new PluginPoolsOptionsValidator().Validate(null, options);
+
+            result.Failed.Should().BeTrue();
+            result.FailureMessage.Should().Contain("Plugins:Pools:Default:RequiredProcesses");
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void A_required_process_count_of_none_or_one_is_valid(int count)
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { Default = { HostPath = hostFile, RequiredProcesses = count } };
+
+        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("   ")]
     public void An_empty_host_path_fails_and_names_its_key(string hostPath)

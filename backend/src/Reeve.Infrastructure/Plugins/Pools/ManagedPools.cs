@@ -28,6 +28,8 @@ public sealed class ManagedPoolOptions
 
     public List<string?>? Types { get; set; }
 
+    public int? RequiredProcesses { get; set; }
+
     internal string? TokenRefusal { get; set; }
 }
 
@@ -40,7 +42,9 @@ public sealed class DeclaredPoolToken(string raw)
     public override string ToString() => "[redacted]";
 }
 
-public sealed record PoolConfig(string Id, string Name, DeclaredPoolToken Token, IReadOnlyList<string> Types);
+public sealed record PoolConfig(
+    string Id, string Name, DeclaredPoolToken Token, IReadOnlyList<string> Types,
+    int RequiredProcesses = PluginPool.DefaultRequiredProcesses);
 
 public sealed record PoolsConfig(IReadOnlyList<PoolConfig> Pools);
 
@@ -104,6 +108,11 @@ public static class ManagedPools
                 problems.Add($"{at}:Name: {PoolRequestRefusals.PoolNameRuleText}");
             }
 
+            if (pool.RequiredProcesses is { } required && !PluginPool.IsRequiredProcesses(required))
+            {
+                problems.Add($"{at}:RequiredProcesses: {PluginPool.RequiredProcessesRuleText}");
+            }
+
             ValidateToken(pool, at, position, tokens, defaultToken, problems);
             ValidateTypes(pool, at, position, types, problems);
         }
@@ -116,7 +125,8 @@ public static class ManagedPools
             pool.Id!,
             PoolNames.TryNormalise(pool.Name, out var name) ? name : pool.Id!,
             new DeclaredPoolToken(pool.Token!),
-            (pool.Types ?? []).Select(type => type!).ToList())).ToList());
+            (pool.Types ?? []).Select(type => type!).ToList(),
+            pool.RequiredProcesses ?? PluginPool.DefaultRequiredProcesses)).ToList());
 
     internal static ManagedPoolsOptions Bind(IConfigurationSection section, ManagedSecretBindings secrets)
     {

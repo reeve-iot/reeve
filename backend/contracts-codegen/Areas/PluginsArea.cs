@@ -38,6 +38,7 @@ internal sealed class PluginsArea : ContractArea
             .Response<PluginPoolCreatedResponse>()
             .Response<PluginPoolTokenResponse>()
             .Request<PluginPoolCreateRequest>()
+            .Request<PluginPoolUpdateRequest>()
             .Request<CreatePluginInstanceRequest>()
             .Request<UpdatePluginInstanceRequest>()
             .Request<SetPluginInstanceEnabledRequest>();
@@ -52,7 +53,8 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequiresConsent))
                 .Default(true, "a backend that does not write it still gets the consent screen; skipping it is the unsafe reading");
 
-        area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent);
+        area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent)
+            .Member<PluginPoolResponse>(nameof(PluginPoolResponse.RequiredProcesses)).Default(1, MayBeAbsent);
 
         area.Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.SignatureStatus)).Default(0, MayBeAbsent)
             .Member<PluginInstanceResponse>(nameof(PluginInstanceResponse.LoadedAssemblySha256)).Optional(MayBeAbsent)
