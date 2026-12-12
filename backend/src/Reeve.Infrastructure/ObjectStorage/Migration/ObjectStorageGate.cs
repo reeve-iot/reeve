@@ -124,28 +124,7 @@ internal static class ObjectStorageAuthority
                             (transaction is not null && LeasedTransactions.TryGetValue(transaction, out _));
         while (true)
         {
-            bool admitted;
-            try
-            {
-                await using var command = CreateCommand(db,
-                    $"WITH operation_admission AS MATERIALIZED (SELECT CASE WHEN {alreadyLeased} THEN true ELSE pg_try_advisory_lock_shared(hashtextextended('{AdmissionLockName}', 0)) END AS acquired), " +
-                    $"write_admission AS MATERIALIZED (SELECT CASE WHEN {mutating} AND operation_admission.acquired AND NOT {alreadyLeased} THEN pg_try_advisory_lock_shared(hashtextextended('{WriteAdmissionLockName}', 0)) WHEN {mutating} AND NOT {alreadyLeased} THEN false ELSE true END AS acquired FROM operation_admission), " +
-                    $"gate AS MATERIALIZED (SELECT CASE WHEN operation_admission.acquired AND write_admission.acquired THEN CASE WHEN pg_try_advisory_xact_lock_shared(hashtextextended('{GateLockName}', 0)) THEN CASE WHEN {mutating} THEN pg_try_advisory_xact_lock_shared(hashtextextended('{WriteLockName}', 0)) ELSE true END ELSE false END ELSE false END AS acquired FROM operation_admission CROSS JOIN write_admission), " +
-                    $"released AS MATERIALIZED (SELECT gate.acquired, CASE WHEN {mutating} AND NOT {alreadyLeased} AND write_admission.acquired THEN pg_advisory_unlock_shared(hashtextextended('{WriteAdmissionLockName}', 0)) ELSE true END AS write_unlocked, CASE WHEN NOT {alreadyLeased} AND operation_admission.acquired THEN pg_advisory_unlock_shared(hashtextextended('{AdmissionLockName}', 0)) ELSE true END AS operation_unlocked FROM gate CROSS JOIN operation_admission CROSS JOIN write_admission) " +
-                    $"SELECT released.acquired AND released.write_unlocked AND released.operation_unlocked, {ProbeDeadHolder} FROM released");
-                await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-                await reader.ReadAsync(ct).ConfigureAwait(false);
-                admitted = reader.GetBoolean(0);
-            }
-            catch (Exception ex)
-            {
-                if (!alreadyLeased && db is ObjectStorageGateDbContext)
-                {
-                    MarkAdmissionCommandFailure(ex);
-                }
-
-                throw;
-            }
+            var admitted = await TryAdmitAsync(db, mutating, alreadyLeased, ct).ConfigureAwait(false);
 
             if (admitted)
             {
@@ -174,6 +153,31 @@ internal static class ObjectStorageAuthority
 
             await Task.Delay(PollInterval, ct).ConfigureAwait(false);
         }
+    }
+
+    private static async Task<bool> TryAdmitAsync(ReeveDbContext db, bool mutating, bool alreadyLeased, CancellationToken ct)
+    {
+    try
+    {
+        await using var command = CreateCommand(db,
+            $"WITH operation_admission AS MATERIALIZED (SELECT CASE WHEN {alreadyLeased} THEN true ELSE pg_try_advisory_lock_shared(hashtextextended('{AdmissionLockName}', 0)) END AS acquired), " +
+            $"write_admission AS MATERIALIZED (SELECT CASE WHEN {mutating} AND operation_admission.acquired AND NOT {alreadyLeased} THEN pg_try_advisory_lock_shared(hashtextextended('{WriteAdmissionLockName}', 0)) WHEN {mutating} AND NOT {alreadyLeased} THEN false ELSE true END AS acquired FROM operation_admission), " +
+            $"gate AS MATERIALIZED (SELECT CASE WHEN operation_admission.acquired AND write_admission.acquired THEN CASE WHEN pg_try_advisory_xact_lock_shared(hashtextextended('{GateLockName}', 0)) THEN CASE WHEN {mutating} THEN pg_try_advisory_xact_lock_shared(hashtextextended('{WriteLockName}', 0)) ELSE true END ELSE false END ELSE false END AS acquired FROM operation_admission CROSS JOIN write_admission), " +
+            $"released AS MATERIALIZED (SELECT gate.acquired, CASE WHEN {mutating} AND NOT {alreadyLeased} AND write_admission.acquired THEN pg_advisory_unlock_shared(hashtextextended('{WriteAdmissionLockName}', 0)) ELSE true END AS write_unlocked, CASE WHEN NOT {alreadyLeased} AND operation_admission.acquired THEN pg_advisory_unlock_shared(hashtextextended('{AdmissionLockName}', 0)) ELSE true END AS operation_unlocked FROM gate CROSS JOIN operation_admission CROSS JOIN write_admission) " +
+            $"SELECT released.acquired AND released.write_unlocked AND released.operation_unlocked, {ProbeDeadHolder} FROM released");
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await reader.ReadAsync(ct).ConfigureAwait(false);
+        return reader.GetBoolean(0);
+    }
+    catch (Exception ex)
+    {
+        if (!alreadyLeased && db is ObjectStorageGateDbContext)
+        {
+            MarkAdmissionCommandFailure(ex);
+        }
+
+        throw;
+    }
     }
 
     public static async Task<ObjectStorageAuthorityState> ReadAsync(ReeveDbContext db, CancellationToken ct)
