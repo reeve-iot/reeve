@@ -37,8 +37,6 @@ internal abstract class ScopePoolSource : IAsyncDisposable
 
     public abstract PoolReplicaDirectory Directory { get; }
 
-    public abstract DefaultPoolLaunch Launch { get; }
-
     public abstract Task StartAsync();
 
     public abstract Task<PoolConnection> PublishAsync(int launchNumber, Action<PoolSession> register);
@@ -53,8 +51,6 @@ internal sealed class LaunchedScopePool(IPoolHostEndpoints[] endpoints) : ScopeP
     public override ObservedTimeProvider Time => supervisor.Time;
 
     public override PoolReplicaDirectory Directory => supervisor.Replicas;
-
-    public override DefaultPoolLaunch Launch => DefaultPoolLaunch.Child;
 
     public override Task StartAsync() => supervisor.StartAsync();
 
@@ -103,8 +99,6 @@ internal sealed class ConnectingScopePool : ScopePoolSource
 
     public override PoolReplicaDirectory Directory { get; }
 
-    public override DefaultPoolLaunch Launch => DefaultPoolLaunch.None;
-
     public ExternalPoolSessions Sessions { get; }
 
     public override Task StartAsync() => Sessions.StartAsync(CancellationToken.None);
@@ -117,13 +111,27 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         var replicaId = PoolReplicaId.New();
         var process = new FakePoolProcess(new PoolLaunchRequest(poolId, replicaId, "Reeve.PluginHost.dll"), _ => { }, Environment.ProcessId);
         var accept = Sessions.AcceptAsync(poolId, null, Sessions.CloseStamp(poolId), new DuplexStream(process.FromPool, process.ToPool), CancellationToken.None, null);
-        var pool = await Within(FakePool.ConnectAsync(process, replicaId.Value, poolId, register: register), $"pool '{poolId}' to receive the answer to its hello");
+        var connecting = FakePool.ConnectAsync(process, replicaId.Value, poolId, register: register);
+        try
+        {
+            if (await Task.WhenAny(accept, connecting).WaitAsync(HangGuard) == accept && accept.IsFaulted)
+            {
+                await accept;
+            }
+        }
+        catch (TimeoutException timeout)
+        {
+            throw new TimeoutException($"Waited {HangGuard.TotalSeconds:0} s for pool '{poolId}' to receive the answer to its hello.", timeout);
+        }
+
+        var pool = await GracePass.Within(connecting, $"pool '{poolId}' to receive the answer to its hello");
         if (!pool.Ack.Accepted)
         {
+            await process.DisposeAsync();
             throw new InvalidOperationException($"The sessions refused pool '{poolId}' with '{pool.Ack.Refusal}'; a pool that connects inside the grace of the previous one is refused, so the grace of the lost pool has to pass first.");
         }
 
-        var replica = await Within(Directory.WaitForLocalAsync(poolId, CancellationToken.None), $"pool '{poolId}' to be published");
+        var replica = await GracePass.Within(Directory.WaitForLocalAsync(poolId, CancellationToken.None), $"pool '{poolId}' to be published");
         var connection = new PoolConnection(poolId, process, pool, replica, accept);
         lock (gate)
         {
@@ -136,7 +144,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
     public async Task LoseAsync(PoolConnection connection)
     {
         connection.Process.ClosePoolSide();
-        await Within(connection.Accept, $"the session of pool '{connection.PoolId}' to end and its replica to be unpublished");
+        await GracePass.Within(connection.Accept, $"the session of pool '{connection.PoolId}' to end and its replica to be unpublished");
         if (Directory.TryGetLocal(connection.PoolId) is not null)
         {
             throw new InvalidOperationException($"Pool '{connection.PoolId}' is still published after its session ended.");
@@ -150,8 +158,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         var lostAt = connection.LostAt
             ?? throw new InvalidOperationException($"Pool '{connection.PoolId}' was not lost; lose it before the grace passes.");
         var remaining = Sessions.Grace - (Time.GetUtcNow() - lostAt);
-        await new ClockSteps(Step, EveryPublishedSessionAnswersAsync).PassAsync(Time, remaining);
-        await Within(WhenCancelled(connection.Replica.Lost), $"pool '{connection.PoolId}' to be marked lost at the end of the grace");
+        await GracePass.PassAsync(Directory, Time, new ClockSteps(Step, () => GracePass.EveryPublishedSessionAnswersAsync(Directory)), remaining, connection.Replica);
     }
 
     public override async ValueTask DisposeAsync()
@@ -165,8 +172,8 @@ internal sealed class ConnectingScopePool : ScopePoolSource
 
         foreach (var connection in all)
         {
-            await connection.Pool.StopAsync();
-            await connection.Process.DisposeAsync();
+            await connection.Pool.StopAsync().WaitAsync(HangGuard);
+            await connection.Process.DisposeAsync().AsTask().WaitAsync(HangGuard);
         }
 
         Sessions.Dispose();
@@ -174,39 +181,4 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         loggers.Dispose();
     }
 
-    private async Task EveryPublishedSessionAnswersAsync()
-    {
-        foreach (var replica in Directory.Published)
-        {
-            await Within(
-                replica.Caller.CallAsync(
-                    PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, default, CancellationToken.None),
-                $"pool '{replica.PoolId}' to answer a call between two steps of the clock");
-        }
-    }
-
-    private static Task WhenCancelled(CancellationToken token)
-    {
-        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        token.Register(() => cancelled.TrySetResult());
-        return cancelled.Task;
-    }
-
-    private static async Task Within(Task task, string waitedFor)
-    {
-        try
-        {
-            await task.WaitAsync(HangGuard);
-        }
-        catch (TimeoutException timeout)
-        {
-            throw new TimeoutException($"Waited {HangGuard.TotalSeconds:0} s for {waitedFor}.", timeout);
-        }
-    }
-
-    private static async Task<T> Within<T>(Task<T> task, string waitedFor)
-    {
-        await Within((Task)task, waitedFor);
-        return task.Result;
-    }
 }

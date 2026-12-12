@@ -208,14 +208,27 @@ internal sealed class ScopeRig : IAsyncDisposable
         Replica = replicas.Find(connection.Replica.ReplicaId)!;
     }
 
+    private void RefuseOnConnecting()
+    {
+        if (source is ConnectingScopePool)
+        {
+            throw new InvalidOperationException("A pool that connects is lost with LosePoolAsync, replaced after PassGraceAsync with ConnectNewPoolAsync; nobody relaunches it.");
+        }
+    }
+
     public Task LosePoolAsync() => Connecting.LoseAsync(connection);
 
     public Task PassGraceAsync() => Connecting.PassGraceAsync(connection);
 
-    public Task ConnectNewPoolAsync(int launchNumber) => PublishAsync(launchNumber);
+    public async Task ConnectNewPoolAsync(int launchNumber)
+    {
+        _ = Connecting;
+        await PublishAsync(launchNumber);
+    }
 
     public async Task LoseReplicaAsync()
     {
+        RefuseOnConnecting();
         var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Replica.Lost.Register(() => lost.TrySetResult());
         Process.ClosePoolSide();
@@ -224,6 +237,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public async Task RelaunchAsync(int launchNumber)
     {
+        RefuseOnConnecting();
         await LoseReplicaAsync();
         await Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
         Time.Advance(TimeSpan.FromSeconds(1));
