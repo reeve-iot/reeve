@@ -41,28 +41,46 @@ def key(i): return f'bench:obs:{{inst{i}}}:sess'
 def payload_of(size):
     return b'{"k":"' + b'a' * max(size - 8, 1) + b'"}'
 
+def xadd_batch(r, i, n, seq, payload):
+    cmds = []
+    for _ in range(n):
+        seq += 1
+        cmds.append(('XADD', key(i), '*', 'q', seq, 'k', 'k', 'm', seq, 'r', int(time.time() * 1000), 'f', payload))
+    st = time.perf_counter(); ids = r.send(cmds)
+    return seq, ids, (time.perf_counter() - st) * 1000
+
+def trim_to_budget(r, i, ring, held, budget_bytes, acct):
+    cut = None
+    while held > budget_bytes and ring:
+        cut = ring.pop(0); held -= acct
+    r.send([('XTRIM', key(i), 'MINID', '~', cut)])
+    return held
+
 def writer(i, rate, size, seconds, batch_ms, budget_bytes, q):
     r = Resp(); payload = payload_of(size); acct = len(payload) + ENTRY_OVERHEAD
     ring = []; held = 0; lat = []; seq = 0; t0 = time.time(); next_t = t0; owed = 0.0
     while time.time() - t0 < seconds:
         owed += rate * batch_ms / 1000; n = int(owed); owed -= n
         if n:
-            cmds = []
-            for _ in range(n):
-                seq += 1
-                cmds.append(('XADD', key(i), '*', 'q', seq, 'k', 'k', 'm', seq, 'r', int(time.time() * 1000), 'f', payload))
-            st = time.perf_counter(); ids = r.send(cmds); lat.append((time.perf_counter() - st) * 1000)
+            seq, ids, elapsed = xadd_batch(r, i, n, seq, payload)
+            lat.append(elapsed)
             for eid in ids:
                 ring.append(eid); held += acct
             if held > budget_bytes:
-                cut = None
-                while held > budget_bytes and ring:
-                    cut = ring.pop(0); held -= acct
-                r.send([('XTRIM', key(i), 'MINID', '~', cut)])
+                held = trim_to_budget(r, i, ring, held, budget_bytes, acct)
         next_t += batch_ms / 1000
         time.sleep(max(0, next_t - time.time()))
     lat.sort()
     q.put(('writer', i, seq, lat[len(lat) // 2] if lat else 0, lat[int(len(lat) * .99)] if lat else 0))
+
+def absorb_entries(k, entries, last_q, lags, now):
+    seen = missed = 0
+    for eid, fields in entries:
+        seen += 1
+        qv = int(fields[fields.index(b'q') + 1]); ts = int(fields[fields.index(b'r') + 1])
+        if last_q[k] is not None and qv != last_q[k] + 1: missed += 1
+        last_q[k] = qv; lags.append(now - ts)
+    return seen, missed
 
 def reader(n_instances, size, seconds, poll_ms, q):
     r = Resp(); start = f'{int(time.time() * 1000)}-0'
@@ -76,11 +94,8 @@ def reader(n_instances, size, seconds, poll_ms, q):
         for k, rep in zip(keys, replies):
             if not rep: continue
             entries = rep[0][1]
-            for eid, fields in entries:
-                got += 1
-                qv = int(fields[fields.index(b'q') + 1]); ts = int(fields[fields.index(b'r') + 1])
-                if last_q[k] is not None and qv != last_q[k] + 1: gaps += 1
-                last_q[k] = qv; lags.append(now - ts)
+            seen, missed = absorb_entries(k, entries, last_q, lags, now)
+            got += seen; gaps += missed
             last[k] = entries[-1][0]; full = full or len(entries) >= count
         if not full: time.sleep(poll_ms / 1000)
     lags.sort()
@@ -196,6 +211,40 @@ def reap(p, name, timeout):
     if not out: raise RuntimeError(f'{name} exited 0 but printed no report: {err}')
     return json.loads(out.splitlines()[-1])
 
+def common_reader_failures(who, r, slow, instances):
+    failed = []
+    if r['round_failures']: failed.append(f"{who} failed {r['round_failures']} of {r['rounds']} poll rounds")
+    if r['followed'] != instances: failed.append(f"{who} followed {r['followed']} of {instances} instances")
+    if not r['settled'] and not slow: failed.append(f'{who} never stopped delivering')
+    allowed = SLOW_GAPS if slow else COLD_START
+    unexpected = {k: v for k, v in r['gaps'].items() if k not in allowed}
+    if unexpected: failed.append(f'{who} reported {unexpected}')
+    return failed
+
+def slow_reader_failures(who, r, appended):
+    failed = []
+    if r['advances'] >= appended: failed.append(f'{who} kept up after all')
+    if not r['advances']: failed.append(f'{who} was delivered nothing at all')
+    if r['gaps'].keys() <= COLD_START: failed.append(f'{who} reported no loss')
+    return failed
+
+def caught_up_reader_failures(who, r, appended, attach_allowance):
+    failed = []
+    if r['complete'] != r['followed']: failed.append(f"{who} vouches for {r['complete']} of {r['followed']}")
+    if r['highest_sum'] != appended:
+        failed.append(f"{who} reached sequence {r['highest_sum']} of the {appended} appended")
+    skipped = r['skipped_before_first']
+    if skipped > attach_allowance:
+        failed.append(f'{who} attached {skipped} entries late, past the {attach_allowance} allowed')
+    if r['skipped_forward_uncovered']:
+        failed.append(f"{who} was never handed {r['skipped_forward_uncovered']} of the {r['skipped_forward']} "
+                      f'sequences it skipped, and no checkpoint restore carried it past them: '
+                      + '; '.join(r['uncovered_samples']))
+    if r['advances'] + skipped + r['skipped_forward'] != r['highest_sum']:
+        failed.append(f"{who} accounts for {r['advances']} delivered, {skipped} before it attached and "
+                      f"{r['skipped_forward']} skipped, of the {r['highest_sum']} it reached")
+    return failed
+
 def conditions(w, rd, instances, written, appended, attach_allowance, slowed):
     failed = []
     if w['writers_paused']: failed.append(f"{w['writers_paused']} writer(s) were paused")
@@ -206,53 +255,31 @@ def conditions(w, rd, instances, written, appended, attach_allowance, slowed):
     for n, r in enumerate(rd):
         slow = slowed and n == 0
         who = f'reader{n}' + (' (slowed)' if slow else '')
-        if r['round_failures']: failed.append(f"{who} failed {r['round_failures']} of {r['rounds']} poll rounds")
-        if r['followed'] != instances: failed.append(f"{who} followed {r['followed']} of {instances} instances")
-        if not r['settled'] and not slow: failed.append(f'{who} never stopped delivering')
-        allowed = SLOW_GAPS if slow else COLD_START
-        unexpected = {k: v for k, v in r['gaps'].items() if k not in allowed}
-        if unexpected: failed.append(f'{who} reported {unexpected}')
+        failed += common_reader_failures(who, r, slow, instances)
         if slow:
-            if r['advances'] >= appended: failed.append(f'{who} kept up after all')
-            if not r['advances']: failed.append(f'{who} was delivered nothing at all')
-            if r['gaps'].keys() <= COLD_START: failed.append(f'{who} reported no loss')
+            failed += slow_reader_failures(who, r, appended)
             continue
-        if r['complete'] != r['followed']: failed.append(f"{who} vouches for {r['complete']} of {r['followed']}")
-        if r['highest_sum'] != appended:
-            failed.append(f"{who} reached sequence {r['highest_sum']} of the {appended} appended")
-        skipped = r['skipped_before_first']
-        if skipped > attach_allowance:
-            failed.append(f'{who} attached {skipped} entries late, past the {attach_allowance} allowed')
-        if r['skipped_forward_uncovered']:
-            failed.append(f"{who} was never handed {r['skipped_forward_uncovered']} of the {r['skipped_forward']} "
-                          f'sequences it skipped, and no checkpoint restore carried it past them: '
-                          + '; '.join(r['uncovered_samples']))
-        if r['advances'] + skipped + r['skipped_forward'] != r['highest_sum']:
-            failed.append(f"{who} accounts for {r['advances']} delivered, {skipped} before it attached and "
-                          f"{r['skipped_forward']} skipped, of the {r['highest_sum']} it reached")
+        failed += caught_up_reader_failures(who, r, appended, attach_allowance)
     return failed
 
-def run_real(instances, rate, size, seconds, readers, poll_ms, budget_mib, dotnet, lag_ms, consumer_delay_ms,
-             dispatch_ms=0, options=None, checkpoint_bytes=None, checkpoint_seconds=None):
-    if not dotnet: raise SystemExit('engine=real needs dotnet=<path to Reeve.ObservationLoad.dll>')
-    admin = admin_resp(); flushall(admin)
-    c0 = info(admin, 'cpu'); m_base = int(info(admin, 'memory')['used_memory']); v = info(admin, 'server')['redis_version']
-    ids = [uuid.uuid4() for _ in range(instances)]
-    fd, id_file = tempfile.mkstemp(prefix='obsload-ids-'); os.close(fd)
-    with open(id_file, 'w') as f: f.write('\n'.join(str(u) for u in ids) + '\n')
-    keys = real_keys(u.hex for u in ids)
+def real_common_args(seconds, instances, rate, size, id_file, options, checkpoint_bytes, checkpoint_seconds):
     common = ['--redis', f'{HOST}:{PORT}', '--seconds', str(seconds), '--instances', str(instances),
               '--rate', str(rate), '--size', str(size), '--id-file', id_file]
     if options: common += ['--options', options]
     if checkpoint_bytes is not None: common += ['--checkpoint-bytes', str(checkpoint_bytes)]
     if checkpoint_seconds is not None: common += ['--checkpoint-seconds', str(checkpoint_seconds)]
-    t = time.time()
+    return common
+
+def start_real_roles(dotnet, common, dispatch_ms, readers, poll_ms, seconds, lag_ms, consumer_delay_ms):
     procs = [('writer', role(dotnet, 'writer', common, ['--dispatch-ms', str(dispatch_ms)] if dispatch_ms else []))]
     for n in range(readers):
         extra = ['--poll-ms', str(poll_ms), '--seconds', str(seconds + 2)]
         if lag_ms and n == 0: extra += ['--lag-ms', str(lag_ms)]
         if consumer_delay_ms and n == 0: extra += ['--consumer-delay-ms', str(consumer_delay_ms)]
         procs.append((f'reader{n}', role(dotnet, 'reader', common, extra)))
+    return procs
+
+def sample_real_peaks(admin, procs, keys, t, seconds, id_file):
     peak_used = peak_stream = peak_stream_one = 0
     deadline = t + seconds + ROLE_GRACE
     while any(p.poll() is None for _, p in procs):
@@ -264,23 +291,18 @@ def run_real(instances, rate, size, seconds, readers, poll_ms, budget_mib, dotne
         per_stream = [usages[i] + usages[i + 1] for i in range(0, len(usages), 2)]
         peak_stream = max(peak_stream, sum(per_stream)); peak_stream_one = max(peak_stream_one, max(per_stream))
         time.sleep(0.5)
-    wall = time.time() - t
-    c1 = info(admin, 'cpu')
-    reports = {name: reap(p, name, ROLE_GRACE) for name, p in procs}
-    appended = appended_q(admin, [u.hex for u in ids])
-    os.unlink(id_file)
-    w = reports['writer']; rd = [reports[f'reader{n}'] for n in range(readers)]
-    cpu = (float(c1['used_cpu_sys']) + float(c1['used_cpu_user']) - float(c0['used_cpu_sys']) - float(c0['used_cpu_user']))
-    share = w['share_bytes']; total = w['total_bytes']; written = w['assigned']
-    stream_ratio = round(peak_stream_one / share, 3); total_ratio = round(peak_stream / total, 3)
+    return peak_used, peak_stream, peak_stream_one
+
+def sum_gaps(rd):
     gaps = {}
     for r in rd:
         for reason, n in r['gaps'].items(): gaps[reason] = gaps.get(reason, 0) + n
-    bound_ok = stream_ratio <= BOUND and total_ratio <= BOUND
-    attach_allowance = 2 * rate * instances
-    failed = conditions(w, rd, instances, written, appended, attach_allowance, bool(lag_ms or consumer_delay_ms))
-    if not bound_ok: failed.insert(0, f'the bound broke at {stream_ratio} per stream and {total_ratio} across streams')
-    out = {'engine': 'real', 'redis': v, 'instances': instances, 'rate_per_instance': rate, 'frame_bytes': size,
+    return gaps
+
+def real_row(v, w, rd, instances, rate, size, budget_mib, readers, poll_ms, lag_ms, consumer_delay_ms, dispatch_ms, wall, seconds,
+             written, cpu, peak_used, m_base, peak_stream, peak_stream_one, share, total, stream_ratio, total_ratio,
+             bound_ok, failed, appended, gaps):
+    return {'engine': 'real', 'redis': v, 'instances': instances, 'rate_per_instance': rate, 'frame_bytes': size,
                'reader_mode': rd[0]['reader_mode'],
                'budget_mib': budget_mib, 'readers': readers, 'poll_ms': poll_ms, 'lag_ms': lag_ms,
                'consumer_delay_ms': consumer_delay_ms, 'dispatch_ms': dispatch_ms, 'seconds': round(wall, 1),
@@ -311,6 +333,37 @@ def run_real(instances, rate, size, seconds, readers, poll_ms, budget_mib, dotne
                'reader_lag_ms_p99': round(max(r['reader_lag_ms_p99'] or 0 for r in rd)),
                'host_cpu_pct': {'writer': w['host_cpu_pct'], 'readers': [r['host_cpu_pct'] for r in rd]},
                'writers_paused': w['writers_paused'], 'writer_states': w['writer_states']}
+
+def run_real(instances, rate, size, seconds, readers, poll_ms, budget_mib, dotnet, lag_ms, consumer_delay_ms,
+             dispatch_ms=0, options=None, checkpoint_bytes=None, checkpoint_seconds=None):
+    if not dotnet: raise SystemExit('engine=real needs dotnet=<path to Reeve.ObservationLoad.dll>')
+    admin = admin_resp(); flushall(admin)
+    c0 = info(admin, 'cpu'); m_base = int(info(admin, 'memory')['used_memory']); v = info(admin, 'server')['redis_version']
+    ids = [uuid.uuid4() for _ in range(instances)]
+    fd, id_file = tempfile.mkstemp(prefix='obsload-ids-'); os.close(fd)
+    with open(id_file, 'w') as f: f.write('\n'.join(str(u) for u in ids) + '\n')
+    keys = real_keys(u.hex for u in ids)
+    common = real_common_args(seconds, instances, rate, size, id_file, options, checkpoint_bytes, checkpoint_seconds)
+    t = time.time()
+    procs = start_real_roles(dotnet, common, dispatch_ms, readers, poll_ms, seconds, lag_ms, consumer_delay_ms)
+    peak_used, peak_stream, peak_stream_one = sample_real_peaks(admin, procs, keys, t, seconds, id_file)
+    wall = time.time() - t
+    c1 = info(admin, 'cpu')
+    reports = {name: reap(p, name, ROLE_GRACE) for name, p in procs}
+    appended = appended_q(admin, [u.hex for u in ids])
+    os.unlink(id_file)
+    w = reports['writer']; rd = [reports[f'reader{n}'] for n in range(readers)]
+    cpu = (float(c1['used_cpu_sys']) + float(c1['used_cpu_user']) - float(c0['used_cpu_sys']) - float(c0['used_cpu_user']))
+    share = w['share_bytes']; total = w['total_bytes']; written = w['assigned']
+    stream_ratio = round(peak_stream_one / share, 3); total_ratio = round(peak_stream / total, 3)
+    gaps = sum_gaps(rd)
+    bound_ok = stream_ratio <= BOUND and total_ratio <= BOUND
+    attach_allowance = 2 * rate * instances
+    failed = conditions(w, rd, instances, written, appended, attach_allowance, bool(lag_ms or consumer_delay_ms))
+    if not bound_ok: failed.insert(0, f'the bound broke at {stream_ratio} per stream and {total_ratio} across streams')
+    out = real_row(v, w, rd, instances, rate, size, budget_mib, readers, poll_ms, lag_ms, consumer_delay_ms, dispatch_ms, wall, seconds,
+                   written, cpu, peak_used, m_base, peak_stream, peak_stream_one, share, total, stream_ratio, total_ratio,
+                   bound_ok, failed, appended, gaps)
     print(json.dumps(out), flush=True)
 
 def pairs(spec):
