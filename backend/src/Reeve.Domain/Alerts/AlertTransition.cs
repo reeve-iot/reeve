@@ -7,7 +7,7 @@ public static class AlertTransition
     public static AlertRecord Raise(AlertKindDefinition kind, AlertFingerprint fingerprint, AlertRecord? current, Guid newRowId,
         IssueSeverity severity, AlertPayload payload, int countDelta, DateTimeOffset now, IReadOnlyCollection<AlertSuppression> suppressions)
     {
-        ValidateRaise(kind, fingerprint, payload, countDelta, now, suppressions, severity);
+        ValidateRaise(kind, fingerprint, severity, payload, countDelta, now, suppressions);
 
         var eventDelta = kind.Lifecycle == AlertLifecycle.Event ? countDelta : 1;
         if (current is null)
@@ -42,8 +42,8 @@ public static class AlertTransition
         return AlertRules.AdvanceAttentionEpoch(next, wasAttention, AlertRules.NeedsAttention(next, suppressions, now), now);
     }
 
-    private static void ValidateRaise(AlertKindDefinition kind, AlertFingerprint fingerprint, AlertPayload payload, int countDelta,
-        DateTimeOffset now, IReadOnlyCollection<AlertSuppression> suppressions, IssueSeverity severity)
+    private static void ValidateRaise(AlertKindDefinition kind, AlertFingerprint fingerprint, IssueSeverity severity,
+        AlertPayload payload, int countDelta, DateTimeOffset now, IReadOnlyCollection<AlertSuppression> suppressions)
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(fingerprint);

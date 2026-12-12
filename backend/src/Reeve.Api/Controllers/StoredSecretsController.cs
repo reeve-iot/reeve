@@ -11,11 +11,14 @@ using Reeve.Application.Auditing;
 using Reeve.Application.Configuration;
 using Reeve.Application.Secrets;
 using Reeve.Contracts;
+using PluginInstance = Reeve.Domain.Entities.PluginInstance;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Secrets;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Api.Controllers;
 
@@ -52,7 +55,7 @@ public sealed class StoredSecretsController(
         return Ok(items);
     }
 
-    private async Task AddPluginItemsAsync(List<StoredSecretInventoryItemDto> items, List<Reeve.Domain.Entities.PluginInstance> instances, CancellationToken ct)
+    private async Task AddPluginItemsAsync(List<StoredSecretInventoryItemDto> items, List<PluginInstance> instances, CancellationToken ct)
     {
         foreach (var instance in instances)
         {
@@ -67,7 +70,7 @@ public sealed class StoredSecretsController(
         }
     }
 
-    private static StoredSecretInventoryItemDto? PluginSecretItem(Reeve.Domain.Entities.PluginInstance instance, string field,
+    private static StoredSecretInventoryItemDto? PluginSecretItem(PluginInstance instance, string field,
         Dictionary<string, string> raw, InstanceConfigReadResult readable)
     {
         if (!raw.TryGetValue(field, out var value) || string.IsNullOrWhiteSpace(value)) return null;
@@ -99,8 +102,8 @@ public sealed class StoredSecretsController(
         }
     }
 
-    private StoredSecretInventoryItemDto? WorkloadSecretItem(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance workload,
-        Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest manifest, string groupName, string parameterName, string rawValue)
+    private StoredSecretInventoryItemDto? WorkloadSecretItem(WorkloadInstance workload,
+        WorkloadManifest manifest, string groupName, string parameterName, string rawValue)
     {
         IReadOnlyDictionary<string, string?> parameters;
         try
@@ -116,7 +119,7 @@ public sealed class StoredSecretsController(
         return WorkloadItem(workload, groupName, parameterName, StoredSecretStatuses.StoredValue);
     }
 
-    private static StoredSecretInventoryItemDto WorkloadItem(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance workload,
+    private static StoredSecretInventoryItemDto WorkloadItem(WorkloadInstance workload,
         string groupName, string parameterName, string status) =>
         new(new StoredSecretLocationDto(StoredSecretLocationKinds.Workload, workload.Id, parameterName)
             {

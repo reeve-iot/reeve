@@ -254,7 +254,7 @@ public sealed class SystemStatusController(
         return new SystemAppliedSnapshotReplica(pair.Key, status?.Sha, error);
     }
 
-    private async Task<Reeve.Application.Configuration.ManagedConfigurationError?> ReadConfigurationErrorAsync(CancellationToken cancellationToken)
+    private async Task<ManagedConfigurationError?> ReadConfigurationErrorAsync(CancellationToken cancellationToken)
     {
         try
         {
