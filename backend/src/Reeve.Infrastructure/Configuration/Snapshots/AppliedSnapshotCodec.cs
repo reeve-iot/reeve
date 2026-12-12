@@ -56,15 +56,7 @@ internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<T
         if (problems.Count > 0) return Failed(problems);
 
         var (bound, failed) = Bind(carried.Pairs);
-        if (failed)
-        {
-            problems.AddRange(NameUnbindableSites(carried));
-            if (problems.Count == 0)
-                problems.Add(NameUnreadableSetting(carried.Pairs, carried.Pairs, 0) is { } setting
-                    ? $"{sectionPath} could not be read: {setting} has a value or shape that does not fit its setting"
-                    : $"{sectionPath} could not be read");
-            return Failed(problems);
-        }
+        if (failed) return Failed(BindFailureProblems(carried, sectionPath, problems));
 
         if (bound is null) return Failed([$"{sectionPath} is empty"]);
         var tree = JsonSerializer.SerializeToNode(bound, AppliedSnapshotJson.Options) as JsonObject;
@@ -73,34 +65,56 @@ internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<T
         var decoded = Decode(tree, carried.Expected, problems);
         if (problems.Count > 0) return Failed(problems);
 
-        var probe = tree.DeepClone().AsObject();
-        foreach (var form in Decode(probe, carried.Expected, []).Where(form => form.Kind != AppliedSnapshotSecretKind.Inline))
-            form.Site.Container[form.Site.Field] = ReferencePlaceholder;
-
-        TConfig? candidate;
-        try
-        {
-            candidate = probe.Deserialize<TConfig>(AppliedSnapshotJson.Options);
-        }
-        catch (JsonException)
-        {
+        if (!TryReadCandidate(tree, carried.Expected, out var candidate))
             return Failed([$"{sectionPath} could not be read"]);
-        }
 
         if (candidate is null) return Failed([$"{sectionPath} is empty"]);
         problems.AddRange(feature.Validate(candidate));
         if (problems.Count > 0) return Failed(problems);
 
+        MoveSecretFormsToSuffixedFields(decoded);
+
+        var text = AppliedSnapshotJson.Document(tree, feature.SchemaVersion);
+        var forms = decoded.Select(form => new AppliedSnapshotSecretForm(form.Site.Field, form.Site.Display, form.Kind)).ToArray();
+        return new AppliedSnapshotDeclared(tree, text, AppliedSnapshotJson.Sha(text), forms, []);
+    }
+
+    private List<string> BindFailureProblems(CarriedSection carried, string sectionPath, List<string> problems)
+    {
+        problems.AddRange(NameUnbindableSites(carried));
+        if (problems.Count == 0)
+            problems.Add(NameUnreadableSetting(carried.Pairs, carried.Pairs, 0) is { } setting
+                ? $"{sectionPath} could not be read: {setting} has a value or shape that does not fit its setting"
+                : $"{sectionPath} could not be read");
+        return problems;
+    }
+
+    private bool TryReadCandidate(JsonObject tree, IReadOnlyDictionary<int, string> expected, out TConfig? candidate)
+    {
+        var probe = tree.DeepClone().AsObject();
+        foreach (var form in Decode(probe, expected, []).Where(form => form.Kind != AppliedSnapshotSecretKind.Inline))
+            form.Site.Container[form.Site.Field] = ReferencePlaceholder;
+
+        try
+        {
+            candidate = probe.Deserialize<TConfig>(AppliedSnapshotJson.Options);
+            return true;
+        }
+        catch (JsonException)
+        {
+            candidate = null;
+            return false;
+        }
+    }
+
+    private static void MoveSecretFormsToSuffixedFields(List<DecodedForm> decoded)
+    {
         foreach (var form in decoded.Where(form => form.Kind != AppliedSnapshotSecretKind.Inline))
         {
             var suffix = form.Kind == AppliedSnapshotSecretKind.File ? AppliedSnapshotJson.FileSuffix : AppliedSnapshotJson.ReferenceSuffix;
             form.Site.Container.Remove(form.Site.Field);
             form.Site.Container[form.Site.Field + suffix] = form.Value;
         }
-
-        var text = AppliedSnapshotJson.Document(tree, feature.SchemaVersion);
-        var forms = decoded.Select(form => new AppliedSnapshotSecretForm(form.Site.Field, form.Site.Display, form.Kind)).ToArray();
-        return new AppliedSnapshotDeclared(tree, text, AppliedSnapshotJson.Sha(text), forms, []);
     }
 
     public string StoredDocument(AppliedSnapshotDeclared declared, IDataProtector protector)
@@ -289,6 +303,12 @@ internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<T
             yield break;
         }
 
+        foreach (var site in WalkWildcard(node, path, index, display))
+            yield return site;
+    }
+
+    private static IEnumerable<SecretSite> WalkWildcard(JsonNode? node, string[] path, int index, string display)
+    {
         if (node is JsonArray items)
         {
             for (var position = 0; position < items.Count; position++)
@@ -449,27 +469,37 @@ internal sealed class AppliedSnapshotCodec<TConfig>(IAppliedSnapshotDescriptor<T
         switch (node)
         {
             case JsonObject properties:
-                foreach (var property in properties.ToArray())
-                {
-                    if (property.Value is JsonValue value && value.TryGetValue<string>(out var text) && text.StartsWith(AppliedSnapshotJson.CarrierPrefix, StringComparison.Ordinal))
-                        yield return (display + property.Key, properties, property.Key, text);
-                    else
-                        foreach (var nested in Carriers(property.Value, display + property.Key + ":"))
-                            yield return nested;
-                }
-
+                foreach (var carrier in ObjectCarriers(properties, display))
+                    yield return carrier;
                 break;
             case JsonArray items:
-                for (var position = 0; position < items.Count; position++)
-                {
-                    if (items[position] is JsonValue value && value.TryGetValue<string>(out var text) && text.StartsWith(AppliedSnapshotJson.CarrierPrefix, StringComparison.Ordinal))
-                        yield return (display + position, null, null, text);
-                    else
-                        foreach (var nested in Carriers(items[position], display + position + ":"))
-                            yield return nested;
-                }
-
+                foreach (var carrier in ArrayCarriers(items, display))
+                    yield return carrier;
                 break;
+        }
+    }
+
+    private static IEnumerable<(string Display, JsonObject? Container, string? Key, string Text)> ObjectCarriers(JsonObject properties, string display)
+    {
+        foreach (var property in properties.ToArray())
+        {
+            if (property.Value is JsonValue value && value.TryGetValue<string>(out var text) && text.StartsWith(AppliedSnapshotJson.CarrierPrefix, StringComparison.Ordinal))
+                yield return (display + property.Key, properties, property.Key, text);
+            else
+                foreach (var nested in Carriers(property.Value, display + property.Key + ":"))
+                    yield return nested;
+        }
+    }
+
+    private static IEnumerable<(string Display, JsonObject? Container, string? Key, string Text)> ArrayCarriers(JsonArray items, string display)
+    {
+        for (var position = 0; position < items.Count; position++)
+        {
+            if (items[position] is JsonValue value && value.TryGetValue<string>(out var text) && text.StartsWith(AppliedSnapshotJson.CarrierPrefix, StringComparison.Ordinal))
+                yield return (display + position, null, null, text);
+            else
+                foreach (var nested in Carriers(items[position], display + position + ":"))
+                    yield return nested;
         }
     }
 
