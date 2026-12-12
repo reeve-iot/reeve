@@ -42,7 +42,13 @@ public static class PoolHandshake
     public static Task<PoolHandshakeResult> AcceptAsync(Stream input, Stream output, string hostBuild, int heartbeatSeconds, Func<PoolHello, string?> admit, TimeProvider timeProvider, CancellationToken cancellationToken) =>
         AcceptAsync(input, output, hostBuild, heartbeatSeconds, admit, Timeout, timeProvider, cancellationToken);
 
-    public static async Task<PoolHandshakeResult> AcceptAsync(Stream input, Stream output, string hostBuild, int heartbeatSeconds, Func<PoolHello, string?> admit, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)
+    public static Task<PoolHandshakeResult> AcceptAsync(Stream input, Stream output, string hostBuild, int heartbeatSeconds, Func<PoolHello, string?> admit, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken) =>
+        AcceptAsync(input, output, hostBuild, heartbeatSeconds, (hello, _) => ValueTask.FromResult(admit(hello)), timeout, timeProvider, cancellationToken);
+
+    public static Task<PoolHandshakeResult> AcceptAsync(Stream input, Stream output, string hostBuild, int heartbeatSeconds, Func<PoolHello, CancellationToken, ValueTask<string?>> admit, TimeProvider timeProvider, CancellationToken cancellationToken) =>
+        AcceptAsync(input, output, hostBuild, heartbeatSeconds, admit, Timeout, timeProvider, cancellationToken);
+
+    public static async Task<PoolHandshakeResult> AcceptAsync(Stream input, Stream output, string hostBuild, int heartbeatSeconds, Func<PoolHello, CancellationToken, ValueTask<string?>> admit, TimeSpan timeout, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         PoolFrame? frame;
         try
@@ -79,7 +85,7 @@ public static class PoolHandshake
         }
 
         var refusal = string.Equals(hello.Build, hostBuild, StringComparison.Ordinal)
-            ? admit(hello)
+            ? await admit(hello, cancellationToken).ConfigureAwait(false)
             : PoolRefusals.BuildMismatch;
         if (refusal is not null)
         {

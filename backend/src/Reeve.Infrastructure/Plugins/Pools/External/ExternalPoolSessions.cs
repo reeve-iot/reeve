@@ -40,17 +40,27 @@ internal sealed partial class ExternalPoolSessions(
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
     ILogger<ExternalPoolSessions> logger,
-    IOptions<PluginPoolsOptions> pools) : IExternalPoolSessions, IHostedService, IDisposable
+    IOptions<PluginPoolsOptions> pools,
+    PoolHostSlots hostSlots) : IExternalPoolSessions, IHostedService, IDisposable
 {
     internal static readonly TimeSpan ShutdownBound = TimeSpan.FromSeconds(5);
 
     private const string StoppingReason = "the backend is stopping";
+
+    private const string HostSlotLostReason = "this backend no longer holds the pool's host slot";
 
     private enum Phase
     {
         Handshaking,
         Live,
         Grace,
+    }
+
+    private enum HostRelease
+    {
+        None,
+        ById,
+        ByToken,
     }
 
     private sealed class Slot(string poolId, string? tokenHash)
@@ -74,6 +84,16 @@ internal sealed partial class ExternalPoolSessions(
         internal Guid ReplicaId { get; set; }
 
         internal bool Admitted { get; set; }
+
+        internal bool Freed { get; set; }
+
+        internal HostRelease HostRelease { get; set; }
+
+        internal Guid HostToken { get; set; }
+
+        internal CancellationTokenSource? RenewStop { get; set; }
+
+        internal Task? Renewal { get; set; }
 
         internal TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -132,7 +152,7 @@ internal sealed partial class ExternalPoolSessions(
                 socket,
                 PoolBuild.Current,
                 heartbeatSeconds,
-                hello => Admit(slot, hello, closeStamp),
+                (hello, admitToken) => AdmitAsync(slot, hello, closeStamp, admitToken),
                 PoolHandshake.Timeout,
                 timeProvider,
                 handshakeStop.Token).ConfigureAwait(false);
@@ -142,35 +162,40 @@ internal sealed partial class ExternalPoolSessions(
         {
             string? closedDuringHandshake;
             bool admitted;
+            bool backendStopping;
             lock (gate)
             {
                 closedDuringHandshake = slot.CloseReason;
                 admitted = slot.Admitted;
+                backendStopping = stopping;
             }
 
-            if (closedDuringHandshake is not null)
+            if (closedDuringHandshake is not null && admitted)
             {
                 LogClosed(logger, slot.PoolId, slot.ReplicaId, closedDuringHandshake);
             }
 
-            Free(slot);
+            await FreeAsync(slot).ConfigureAwait(false);
             if (!admitted)
             {
+                var refusal = backendStopping || lifetime.ApplicationStopping.IsCancellationRequested
+                    ? PoolRefusals.BackendStopping
+                    : PoolRefusals.PoolUnexpected;
                 await PoolHandshake.RefuseAsync(
-                    socket, PoolBuild.Current, heartbeatSeconds, PoolRefusals.BackendStopping, aborted).ConfigureAwait(false);
+                    socket, PoolBuild.Current, heartbeatSeconds, refusal, aborted).ConfigureAwait(false);
             }
 
             return;
         }
         catch
         {
-            Free(slot);
+            await FreeAsync(slot).ConfigureAwait(false);
             throw;
         }
 
         if (!result.Accepted)
         {
-            Free(slot);
+            await FreeAsync(slot).ConfigureAwait(false);
             if (result.Refusal is { } refusal)
             {
                 if (refusal == PoolRefusals.BuildMismatch && result.Hello is { } refused)
@@ -195,7 +220,7 @@ internal sealed partial class ExternalPoolSessions(
         }
         catch
         {
-            Free(slot);
+            await FreeAsync(slot).ConfigureAwait(false);
             throw;
         }
 
@@ -208,13 +233,13 @@ internal sealed partial class ExternalPoolSessions(
             }
             catch (OperationCanceledException) when (aborted.IsCancellationRequested)
             {
-                Free(slot);
+                await FreeAsync(slot).ConfigureAwait(false);
                 throw;
             }
             catch (Exception exception)
             {
                 LogTokenReadFailed(logger, exception, slot.PoolId);
-                Free(slot);
+                await FreeAsync(slot).ConfigureAwait(false);
                 return;
             }
         }
@@ -238,7 +263,7 @@ internal sealed partial class ExternalPoolSessions(
         if (closedBeforeLive is not null)
         {
             LogClosed(logger, slot.PoolId, slot.ReplicaId, closedBeforeLive);
-            Free(slot);
+            await FreeAsync(slot).ConfigureAwait(false);
             return;
         }
 
@@ -343,7 +368,61 @@ internal sealed partial class ExternalPoolSessions(
 
     public void Dispose() => stoppingRegistration.Dispose();
 
-    private string? Admit(Slot slot, PoolHello hello, long closeStamp)
+    private async ValueTask<string?> AdmitAsync(Slot slot, PoolHello hello, long closeStamp, CancellationToken cancellationToken)
+    {
+        if (Reserve(slot, hello, closeStamp) is { } refused)
+        {
+            return refused;
+        }
+
+        slot.HostRelease = HostRelease.ById;
+        var answer = await hostSlots.AcquireAsync(slot.PoolId, hello.PoolReplicaId, cancellationToken).ConfigureAwait(false);
+        switch (answer.Outcome)
+        {
+            case HostSlotOutcome.Full:
+                slot.HostRelease = HostRelease.None;
+                return PoolRefusals.PoolHostedElsewhere;
+            case HostSlotOutcome.NotServing:
+                slot.HostRelease = HostRelease.None;
+                return PoolRefusals.BackendNotServing;
+            case HostSlotOutcome.Unknown:
+                await ReleaseHostSlotAsync(slot).ConfigureAwait(false);
+                return PoolRefusals.HostSlotUnknown;
+        }
+
+        slot.HostToken = answer.Token;
+        slot.HostRelease = HostRelease.ByToken;
+        string? refusal = null;
+        bool cancelled;
+        lock (gate)
+        {
+            cancelled = cancellationToken.IsCancellationRequested;
+            if (!cancelled)
+            {
+                refusal = stopping ? PoolRefusals.BackendStopping
+                    : slot.CloseReason is not null ? PoolRefusals.PoolUnexpected
+                    : null;
+                slot.Admitted = refusal is null;
+            }
+        }
+
+        if (cancelled)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        if (refusal is not null)
+        {
+            await ReleaseHostSlotAsync(slot).ConfigureAwait(false);
+            return refusal;
+        }
+
+        slot.RenewStop = new CancellationTokenSource();
+        slot.Renewal = hostSlots.StartRenewal(slot.PoolId, hello.PoolReplicaId, answer.Token, () => HostSlotEndedAsync(slot), slot.RenewStop.Token);
+        return null;
+    }
+
+    private string? Reserve(Slot slot, PoolHello hello, long closeStamp)
     {
         lock (gate)
         {
@@ -370,10 +449,41 @@ internal sealed partial class ExternalPoolSessions(
 
             slots[slot.PoolId] = slot;
             background.Add(slot.Finished.Task);
-            slot.Admitted = true;
             slot.ReplicaId = hello.PoolReplicaId;
             return null;
         }
+    }
+
+    private async Task HostSlotEndedAsync(Slot slot)
+    {
+        lock (gate)
+        {
+            if (slot.Phase == Phase.Grace)
+            {
+                return;
+            }
+
+            MarkClosed(slot, HostSlotLostReason);
+        }
+
+        await ShutDownAsync(slot).ConfigureAwait(false);
+    }
+
+    private async Task ReleaseHostSlotAsync(Slot slot)
+    {
+        HostRelease mode;
+        lock (gate)
+        {
+            mode = slot.HostRelease;
+            slot.HostRelease = HostRelease.None;
+        }
+
+        if (mode == HostRelease.None)
+        {
+            return;
+        }
+
+        await hostSlots.ReleaseAsync(slot.PoolId, slot.ReplicaId, mode == HostRelease.ByToken ? slot.HostToken : null).ConfigureAwait(false);
     }
 
     private static string? RevokedReason(string admittedHash, string? currentHash) =>
@@ -390,11 +500,32 @@ internal sealed partial class ExternalPoolSessions(
         }
     }
 
-    private void Free(Slot slot)
+    private async Task FreeAsync(Slot slot)
     {
+        bool first;
         lock (gate)
         {
-            if (slot.Admitted && slots.TryGetValue(slot.PoolId, out var current) && ReferenceEquals(current, slot))
+            first = !slot.Freed;
+            slot.Freed = true;
+        }
+
+        if (!first)
+        {
+            await slot.Finished.Task.ConfigureAwait(false);
+            return;
+        }
+
+        if (slot.RenewStop is { } renewStop)
+        {
+            await renewStop.CancelAsync().ConfigureAwait(false);
+            await slot.Renewal!.ConfigureAwait(false);
+            renewStop.Dispose();
+        }
+
+        await ReleaseHostSlotAsync(slot).ConfigureAwait(false);
+        lock (gate)
+        {
+            if (slots.TryGetValue(slot.PoolId, out var current) && ReferenceEquals(current, slot))
             {
                 slots.Remove(slot.PoolId);
             }
@@ -437,7 +568,7 @@ internal sealed partial class ExternalPoolSessions(
         }
         finally
         {
-            Free(slot);
+            await FreeAsync(slot).ConfigureAwait(false);
             ended.TrySetResult();
         }
     }

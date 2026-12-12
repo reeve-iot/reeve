@@ -113,6 +113,7 @@
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\GraceClock.cs" Link="Shared\Pools\GraceClock.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\ObservedTimeProvider.cs" Link="Shared\Pools\ObservedTimeProvider.cs" />
     <Compile Include="..\Reeve.Infrastructure.Tests\Plugins\Pools\GracePass.cs" Link="Shared\Pools\GracePass.cs" />
+    <Compile Include="..\Reeve.Infrastructure.Tests\Cluster\Mutex\FakeSlots.cs" Link="Shared\Pools\FakeSlots.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\Fakes\InMemoryOidcHandoffStore.cs" Link="Shared\Fakes\InMemoryOidcHandoffStore.cs" />

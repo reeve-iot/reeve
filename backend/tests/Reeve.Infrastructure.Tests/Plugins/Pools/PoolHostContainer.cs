@@ -12,6 +12,7 @@ using NSubstitute;
 using Reeve.Application.Bootstrap;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
+using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.Infrastructure.DependencyInjection;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -116,6 +117,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
 
     public PoolCalls Calls => provider.GetRequiredService<PoolCalls>();
 
+    public IClusterSlots Slots => provider.GetRequiredService<IClusterSlots>();
+
     public IPoolReplicas Replicas => provider.GetRequiredService<IPoolReplicas>();
 
     public IPooledPluginTypes Types => provider.GetRequiredService<IPooledPluginTypes>();
@@ -161,6 +164,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         services.AddSingleton<IPoolProcessLauncher>(launcher);
         services.RemoveAll<IHostApplicationLifetime>();
         services.AddSingleton(options.Lifetime);
+        services.RemoveAll<IClusterSlots>();
+        services.AddSingleton(options.Slots ?? new FakeSlots(clock ?? TimeProvider.System));
         var sessionEnds = new SessionEnds();
         services.AddSingleton<IPoolHostEndpoints>(sessionEnds);
         if (clock is not null)
@@ -731,6 +736,8 @@ internal sealed record PoolHostContainerOptions
     public int? HeartbeatSeconds { get; init; }
 
     public ClusterMutexOptions? MutexOptions { get; init; }
+
+    public IClusterSlots? Slots { get; init; }
 
     public ClockSteps? Steps { get; init; }
 
