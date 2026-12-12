@@ -233,8 +233,7 @@ public sealed partial class ConfigFlowOrchestrator(
 
         state = EnforceStepNavigation(state, stepId);
 
-        if (string.Equals(state.CurrentStepMode, nameof(ConfigFlowStepMode.ClientValue), StringComparison.Ordinal)
-            && !IsClientValueAnswerShaped(answers))
+        if (IsMalformedClientValueSubmit(state, answers))
         {
             return new ConfigFlowSubmitResult.Retry("This step needs a value from the Reeve app.");
         }
@@ -254,14 +253,7 @@ public sealed partial class ConfigFlowOrchestrator(
 
         var answersToStore = EncryptAnswers(answers, sensitiveFieldsForStep);
 
-        IReadOnlyDictionary<string, object?> decryptedCurrentAnswers;
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> decryptedPriorAnswers;
-        try
-        {
-            decryptedCurrentAnswers = AsPlainClientValue(state, DecryptAnswers(answers));
-            decryptedPriorAnswers = BuildDecryptedPriorAnswers(state);
-        }
-        catch (InvalidOperationException)
+        if (!TryDecryptSubmitAnswers(state, answers, out var decryptedCurrentAnswers, out var decryptedPriorAnswers))
         {
             await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, ct);
             return new ConfigFlowSubmitResult.Error("A sensitive answer could not be decrypted. Please restart the flow.");
@@ -269,40 +261,18 @@ public sealed partial class ConfigFlowOrchestrator(
 
         OAuthCallbackResult? oauthResult = null;
         PendingOAuthTokens? pending = null;
-        var onOAuth2Step = string.Equals(state.CurrentStepMode, ConfigFlowStepMode.OAuth2.ToString(), StringComparison.Ordinal)
-            && string.Equals(state.CurrentStepId, stepId, StringComparison.Ordinal);
+        var onOAuth2Step = IsOnOAuth2Step(state, stepId);
         if (onOAuth2Step)
         {
-            pending = await oauthStepHandler.ConsumePendingTokensAsync(flowId, stepId, ct);
-            if (pending is not null)
-            {
-                state = state with { OAuthTokens = pending, OAuthTokensStepId = stepId };
-            }
-            else if (!string.Equals(state.OAuthTokensStepId, stepId, StringComparison.Ordinal))
-            {
-                if (logger.IsEnabled(LogLevel.Debug))
-                {
-                    var loggedStepId = LogValue.Safe(stepId);
-                    var loggedFlowId = LogValue.Safe(flowId);
-                    LogOAuthStepNotYetCompleted(logger, loggedStepId, loggedFlowId);
-                }
-                return new ConfigFlowSubmitResult.Poll(stepId, 2000);
-            }
+            (state, pending, var poll) = await ConsumePendingOAuthStepAsync(state, flowId, stepId, ct);
+            if (poll is not null)
+                return poll;
         }
         if (state.OAuthTokens is { } flowTokens)
         {
-            try
+            oauthResult = TryUnprotectFlowTokens(flowTokens, flowId, stepId);
+            if (oauthResult is null)
             {
-                var accessToken = oauthTokenProtector.Unprotect(flowTokens.AccessTokenEncrypted);
-                var refreshToken = flowTokens.RefreshTokenEncrypted is null ? null : oauthTokenProtector.Unprotect(flowTokens.RefreshTokenEncrypted);
-                knownSecrets.Register($"config-flow-oauth:{flowId:D}:access", accessToken);
-                if (refreshToken is not null)
-                    knownSecrets.Register($"config-flow-oauth:{flowId:D}:refresh", refreshToken);
-                oauthResult = new OAuthCallbackResult(accessToken, refreshToken, flowTokens.ExpiresAtUtc, flowTokens.Scope);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Failed to decrypt pending OAuth tokens for flow {FlowId} step {StepId}.", LogValue.Safe(flowId), LogValue.Safe(stepId));
                 await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, ct);
                 return new ConfigFlowSubmitResult.Error("OAuth token decryption failed. Please restart the flow.");
             }
@@ -310,11 +280,8 @@ public sealed partial class ConfigFlowOrchestrator(
 
         try
         {
-            var pendingInstanceId = state.PendingPluginInstanceId is { } pid && pid != Guid.Empty
-                ? pid
-                : Guid.NewGuid();
+            var pendingInstanceId = PendingInstanceIdOrNew(state);
             var hostSvcs = await CreateHostServicesAsync(flowId, pendingInstanceId, state.PluginTypeId, ct);
-            var abandoned = false;
             var context = new ConfigFlowContext
             {
                 FlowId = flowId,
@@ -326,60 +293,12 @@ public sealed partial class ConfigFlowOrchestrator(
                 PendingPluginInstanceId = state.PendingPluginInstanceId,
             };
 
-            FlowAnswer<ConfigFlowResult> pluginAnswer;
-            var submitTimeoutMs = EffectiveSubmitTimeoutMs(opts, state.CurrentStepMode);
-            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(submitTimeoutMs), time);
-            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-            Task<FlowAnswer<ConfigFlowResult>>? submitTask = null;
-            try
-            {
-                submitTask = flows.ConfigSubmitAsync(
-                    factory, stepId, decryptedCurrentAnswers, context, pendingInstanceId,
-                    TimeSpan.FromMilliseconds(submitTimeoutMs), linkedCts.Token);
+            var outcome = await SubmitToPluginAsync(
+                factory, state, userId, stepId, flowId, decryptedCurrentAnswers, context, pendingInstanceId, hostSvcs, ct);
+            if (outcome.Early is not null)
+                return outcome.Early;
 
-                var delayTask = Task.Delay(TimeSpan.FromMilliseconds(submitTimeoutMs), time, ct);
-                var winner = await Task.WhenAny(submitTask, delayTask);
-
-                if (winner != submitTask)
-                {
-                    abandoned = true;
-                    ObserveAbandonedSubmitTask(submitTask, flowId, stepId, hostSvcs);
-
-                    if (timeoutCts.IsCancellationRequested)
-                    {
-                        return await HandleTimeoutAsync(state, userId, stepId, flowId);
-                    }
-                    ct.ThrowIfCancellationRequested();
-                    return await HandleTimeoutAsync(state, userId, stepId, flowId);
-                }
-
-                pluginAnswer = await submitTask;
-            }
-            catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
-            {
-                return await HandleTimeoutAsync(state, userId, stepId, flowId);
-            }
-            catch (Exception ex) when (ct.IsCancellationRequested && ex is not FlowOwnerLostException)
-            {
-                if (ex is OperationCanceledException)
-                    throw;
-                throw new OperationCanceledException(null, ex, ct);
-            }
-            catch (Exception ex) when (ex is not FlowOwnerLostException)
-            {
-                logger.LogError(ex, "Unhandled exception in SubmitAsync for flow {FlowId} step {StepId}. Type: {ExceptionType}.",
-                    LogValue.Safe(flowId), LogValue.Safe(stepId), ex.GetType().Name);
-                var claim = await ClaimStepEndAsync(state);
-                if (claim != EndClaim.Lost)
-                    await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
-                        new { flowId, pluginTypeId = state.PluginTypeId, stepId, exceptionType = ex.GetType().Name }), ct);
-                await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, claim, ct);
-                return new ConfigFlowSubmitResult.Error("An internal error occurred. Please try again.");
-            }
-            finally
-            {
-                if (!abandoned) await DisposeHostServicesAsync(hostSvcs);
-            }
+            var pluginAnswer = outcome.Answer;
 
             if (pluginAnswer.Lookup != FlowLookup.Found)
             {
@@ -395,6 +314,139 @@ public sealed partial class ConfigFlowOrchestrator(
         {
             await oauthStepHandler.SavePendingTokensAsync(flowId, stepId, pending, CancellationToken.None);
             throw;
+        }
+    }
+
+    private readonly record struct PluginSubmitOutcome(ConfigFlowSubmitResult? Early, FlowAnswer<ConfigFlowResult> Answer);
+
+    private async Task<PluginSubmitOutcome> SubmitToPluginAsync(
+        IPluginFactory factory,
+        ConfigFlowState state,
+        Guid userId,
+        string stepId,
+        string flowId,
+        IReadOnlyDictionary<string, object?> decryptedCurrentAnswers,
+        ConfigFlowContext context,
+        Guid pendingInstanceId,
+        IPluginHostServices hostSvcs,
+        CancellationToken ct)
+    {
+        var abandoned = false;
+        FlowAnswer<ConfigFlowResult> pluginAnswer;
+        var submitTimeoutMs = EffectiveSubmitTimeoutMs(opts, state.CurrentStepMode);
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(submitTimeoutMs), time);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+        Task<FlowAnswer<ConfigFlowResult>>? submitTask = null;
+        try
+        {
+            submitTask = flows.ConfigSubmitAsync(
+                factory, stepId, decryptedCurrentAnswers, context, pendingInstanceId,
+                TimeSpan.FromMilliseconds(submitTimeoutMs), linkedCts.Token);
+
+            var delayTask = Task.Delay(TimeSpan.FromMilliseconds(submitTimeoutMs), time, ct);
+            var winner = await Task.WhenAny(submitTask, delayTask);
+
+            if (winner != submitTask)
+            {
+                abandoned = true;
+                ObserveAbandonedSubmitTask(submitTask, flowId, stepId, hostSvcs);
+
+                if (timeoutCts.IsCancellationRequested)
+                {
+                    return new PluginSubmitOutcome(await HandleTimeoutAsync(state, userId, stepId, flowId), default);
+                }
+                ct.ThrowIfCancellationRequested();
+                return new PluginSubmitOutcome(await HandleTimeoutAsync(state, userId, stepId, flowId), default);
+            }
+
+            pluginAnswer = await submitTask;
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+        {
+            return new PluginSubmitOutcome(await HandleTimeoutAsync(state, userId, stepId, flowId), default);
+        }
+        catch (Exception ex) when (ct.IsCancellationRequested && ex is not FlowOwnerLostException)
+        {
+            if (ex is OperationCanceledException)
+                throw;
+            throw new OperationCanceledException(null, ex, ct);
+        }
+        catch (Exception ex) when (ex is not FlowOwnerLostException)
+        {
+            logger.LogError(ex, "Unhandled exception in SubmitAsync for flow {FlowId} step {StepId}. Type: {ExceptionType}.",
+                LogValue.Safe(flowId), LogValue.Safe(stepId), ex.GetType().Name);
+            var claim = await ClaimStepEndAsync(state);
+            if (claim != EndClaim.Lost)
+                await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
+                    new { flowId, pluginTypeId = state.PluginTypeId, stepId, exceptionType = ex.GetType().Name }), ct);
+            await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, claim, ct);
+            return new PluginSubmitOutcome(new ConfigFlowSubmitResult.Error("An internal error occurred. Please try again."), default);
+        }
+        finally
+        {
+            if (!abandoned) await DisposeHostServicesAsync(hostSvcs);
+        }
+
+        return new PluginSubmitOutcome(null, pluginAnswer);
+    }
+
+    private bool TryDecryptSubmitAnswers(
+        ConfigFlowState state,
+        IReadOnlyDictionary<string, object?> answers,
+        out IReadOnlyDictionary<string, object?> decryptedCurrentAnswers,
+        out IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>> decryptedPriorAnswers)
+    {
+        try
+        {
+            decryptedCurrentAnswers = AsPlainClientValue(state, DecryptAnswers(answers));
+            decryptedPriorAnswers = BuildDecryptedPriorAnswers(state);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            decryptedCurrentAnswers = null!;
+            decryptedPriorAnswers = null!;
+            return false;
+        }
+    }
+
+    private async Task<(ConfigFlowState State, PendingOAuthTokens? Pending, ConfigFlowSubmitResult? Poll)> ConsumePendingOAuthStepAsync(
+        ConfigFlowState state, string flowId, string stepId, CancellationToken ct)
+    {
+        var pending = await oauthStepHandler.ConsumePendingTokensAsync(flowId, stepId, ct);
+        if (pending is not null)
+        {
+            state = state with { OAuthTokens = pending, OAuthTokensStepId = stepId };
+        }
+        else if (!string.Equals(state.OAuthTokensStepId, stepId, StringComparison.Ordinal))
+        {
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                var loggedStepId = LogValue.Safe(stepId);
+                var loggedFlowId = LogValue.Safe(flowId);
+                LogOAuthStepNotYetCompleted(logger, loggedStepId, loggedFlowId);
+            }
+            return (state, pending, new ConfigFlowSubmitResult.Poll(stepId, 2000));
+        }
+
+        return (state, pending, null);
+    }
+
+    private OAuthCallbackResult? TryUnprotectFlowTokens(PendingOAuthTokens flowTokens, string flowId, string stepId)
+    {
+        try
+        {
+            var accessToken = oauthTokenProtector.Unprotect(flowTokens.AccessTokenEncrypted);
+            var refreshToken = flowTokens.RefreshTokenEncrypted is null ? null : oauthTokenProtector.Unprotect(flowTokens.RefreshTokenEncrypted);
+            knownSecrets.Register($"config-flow-oauth:{flowId:D}:access", accessToken);
+            if (refreshToken is not null)
+                knownSecrets.Register($"config-flow-oauth:{flowId:D}:refresh", refreshToken);
+            return new OAuthCallbackResult(accessToken, refreshToken, flowTokens.ExpiresAtUtc, flowTokens.Scope);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to decrypt pending OAuth tokens for flow {FlowId} step {StepId}.", LogValue.Safe(flowId), LogValue.Safe(stepId));
+            return null;
         }
     }
 
@@ -921,16 +973,7 @@ public sealed partial class ConfigFlowOrchestrator(
         var keptStepIds = new HashSet<string>(rewoundHistory.Select(e => e.StepId), StringComparer.Ordinal);
         var keepsOAuthTokens = state.OAuthTokensStepId is { } tokenStepId && keptStepIds.Contains(tokenStepId);
 
-        var rewoundAnswers = new Dictionary<string, Dictionary<string, object?>>(state.StepAnswers.Count);
-        foreach (var (sid, answers) in state.StepAnswers)
-        {
-            var kept = keptStepIds.Contains(sid) && !string.Equals(sid, submittedStepId, StringComparison.Ordinal);
-            var optionsFlowPrior = state.IsOptionsFlow && string.Equals(sid, OptionsFlow.PriorAnswersKey, StringComparison.Ordinal);
-            if (kept || optionsFlowPrior)
-            {
-                rewoundAnswers[sid] = answers;
-            }
-        }
+        var rewoundAnswers = RewindAnswers(state, keptStepIds, submittedStepId);
 
         var rewoundSensitive = state.SensitiveFieldsByStep is null
             ? null
@@ -957,6 +1000,36 @@ public sealed partial class ConfigFlowOrchestrator(
             OAuthTokensStepId = keepsOAuthTokens ? state.OAuthTokensStepId : null,
         };
     }
+
+    private static Dictionary<string, Dictionary<string, object?>> RewindAnswers(
+        ConfigFlowState state, HashSet<string> keptStepIds, string submittedStepId)
+    {
+        var rewoundAnswers = new Dictionary<string, Dictionary<string, object?>>(state.StepAnswers.Count);
+        foreach (var (sid, answers) in state.StepAnswers)
+        {
+            var kept = keptStepIds.Contains(sid) && !string.Equals(sid, submittedStepId, StringComparison.Ordinal);
+            var optionsFlowPrior = state.IsOptionsFlow && string.Equals(sid, OptionsFlow.PriorAnswersKey, StringComparison.Ordinal);
+            if (kept || optionsFlowPrior)
+            {
+                rewoundAnswers[sid] = answers;
+            }
+        }
+
+        return rewoundAnswers;
+    }
+
+    private static bool IsMalformedClientValueSubmit(ConfigFlowState state, IReadOnlyDictionary<string, object?> answers) =>
+        string.Equals(state.CurrentStepMode, nameof(ConfigFlowStepMode.ClientValue), StringComparison.Ordinal)
+            && !IsClientValueAnswerShaped(answers);
+
+    private static bool IsOnOAuth2Step(ConfigFlowState state, string stepId) =>
+        string.Equals(state.CurrentStepMode, ConfigFlowStepMode.OAuth2.ToString(), StringComparison.Ordinal)
+            && string.Equals(state.CurrentStepId, stepId, StringComparison.Ordinal);
+
+    private static Guid PendingInstanceIdOrNew(ConfigFlowState state) =>
+        state.PendingPluginInstanceId is { } pid && pid != Guid.Empty
+            ? pid
+            : Guid.NewGuid();
 
     private async Task<ConfigFlowState> LoadAndValidateFlowAsync(Guid userId, string flowId, CancellationToken ct)
     {
@@ -1101,202 +1174,10 @@ public sealed partial class ConfigFlowOrchestrator(
         switch (result)
         {
             case ConfigFlowResult.NextStep next:
-            {
-                var newStepAnswers = new Dictionary<string, Dictionary<string, object?>>(state.StepAnswers)
-                {
-                    [stepId] = answersToStore,
-                };
-                var newSensitiveFields = new Dictionary<string, HashSet<string>>(
-                    state.SensitiveFieldsByStep ?? new Dictionary<string, HashSet<string>>());
-                if (FlowAnswerProtector.SecretFieldNames(next.Step) is { } nextSecrets)
-                {
-                    newSensitiveFields[next.Step.Id] = nextSecrets;
-                }
-                var newEntryFields = new Dictionary<string, HashSet<string>>(
-                    state.OwnerEntryFieldsByStep ?? new Dictionary<string, HashSet<string>>())
-                {
-                    [next.Step.Id] = FlowAnswerProtector.OwnerEntryFieldNames(next.Step),
-                };
-
-                var oauthAnswers = (decryptedPriorAnswers?.Values.SelectMany(values => values)
-                    ?? Enumerable.Empty<KeyValuePair<string, object?>>())
-                    .Concat(decryptedCurrentAnswers ?? new Dictionary<string, object?>());
-                var oauthFields = (state.SensitiveFieldsByStep ?? new Dictionary<string, HashSet<string>>())
-                    .Values.SelectMany(names => names).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var resolvedNext = await ResolveOAuth2StepAsync(next.Step, state.FlowId, userId, state.PluginTypeId,
-                    state.PendingPluginInstanceId ?? Guid.Empty, ct, oauthAnswers, oauthFields);
-
-                var newHistory = state.StepHistory is null
-                    ? new List<StepNavigationEntry>()
-                    : new List<StepNavigationEntry>(state.StepHistory);
-                var existingIdx = newHistory.FindIndex(e => string.Equals(e.StepId, resolvedNext.Id, StringComparison.Ordinal));
-                if (existingIdx >= 0)
-                {
-                    newHistory[existingIdx] = newHistory[existingIdx] with
-                    {
-                        AllowBack = resolvedNext.AllowBack,
-                        Mode = resolvedNext.Mode.ToString(),
-                    };
-                }
-                else
-                {
-                    newHistory.Add(new StepNavigationEntry
-                    {
-                        StepId = resolvedNext.Id,
-                        AllowBack = resolvedNext.AllowBack,
-                        EnteredAtUtc = DateTimeOffset.UtcNow,
-                        Mode = resolvedNext.Mode.ToString(),
-                    });
-                }
-
-                var signsInAgain = resolvedNext.Mode == ConfigFlowStepMode.OAuth2
-                    && string.Equals(resolvedNext.Id, state.OAuthTokensStepId, StringComparison.Ordinal);
-                var updated = state with
-                {
-                    CurrentStepId = resolvedNext.Id,
-                    StepAnswers = newStepAnswers,
-                    OAuthTokens = signsInAgain ? null : state.OAuthTokens,
-                    OAuthTokensStepId = signsInAgain ? null : state.OAuthTokensStepId,
-                    AllowBack = resolvedNext.AllowBack,
-                    SensitiveFieldsByStep = newSensitiveFields,
-                    OwnerEntryFieldsByStep = newEntryFields,
-                    CurrentStepMode = resolvedNext.Mode.ToString(),
-                    StepHistory = newHistory,
-                };
-                await store.SaveStepAsync(updated, replicaRelay.Local, ct);
-                return new ConfigFlowSubmitResult.NextStep(resolvedNext);
-            }
+                return await ApplyNextStepAsync(state, stepId, answersToStore, next, userId, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
 
             case ConfigFlowResult.Finish finish:
-            {
-                await ClaimPluginEndAsync(state);
-
-                if (state.IsActionFlow)
-                {
-                    if (state.ActionFlowInstanceId is Guid actionInstanceId)
-                    {
-                        await ReleaseFlowAsync(state, userId, ct);
-                        await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "finished", state,
-                            new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, actionId = state.ActionId }), ct);
-                        LogActionFlowFinishedInPlace(logger, state.FlowId, state.ActionId, actionInstanceId);
-
-                        return new ConfigFlowSubmitResult.Done(actionInstanceId, finish.FinalConfig);
-                    }
-
-                    logger.LogError("Action flow {FlowId} ({ActionId}) reached Finish with no ActionFlowInstanceId; aborting.",
-                        state.FlowId, state.ActionId);
-                    await ReleaseFlowAsync(state, userId, ct);
-                    await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
-                        new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, actionId = state.ActionId, reason = "action-flow-missing-instance-id" }), ct);
-                    return new ConfigFlowSubmitResult.Error("The plugin action is no longer available. Please try again.");
-                }
-
-                Guid instanceId;
-                try
-                {
-                    var finalConfig = finish.FinalConfig.ToDictionary(
-                        kvp => kvp.Key,
-                        kvp => kvp.Value?.ToString() ?? string.Empty);
-
-                    var pluginFactory = pluginRegistry.Find(state.PluginTypeId);
-                    var displayName = pluginFactory?.DisplayName ?? state.PluginTypeId;
-
-                    if (state.IsOptionsFlow && state.OptionsFlowInstanceId is Guid existingId)
-                    {
-                        var stripped = new Dictionary<string, string>(finalConfig.Count, StringComparer.Ordinal);
-                        foreach (var (k, v) in finalConfig)
-                        {
-                            if (string.Equals(v, OptionsFlow.RedactedValue, StringComparison.Ordinal))
-                            {
-                                continue;
-                            }
-                            stripped[k] = v;
-                        }
-                        var existingConfig = (await instanceConfigReader.GetInstanceConfigForEditAsync(existingId, ct).ConfigureAwait(false)).Config;
-                        var merged = new Dictionary<string, string>(existingConfig, StringComparer.Ordinal);
-                        foreach (var (k, v) in stripped) merged[k] = v;
-                        await RefuseUnconfirmedHostFieldsAsync(state, stepId, merged, existingConfig, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
-
-                        var current = await pluginManagementService.GetInstanceAsync(userId, existingId, ct);
-                        var updateRequest = new UpdatePluginInstanceRequest(current.DisplayName, current.IsEnabled, merged);
-                        var updated = await pluginManagementService.UpdateInstanceAsync(
-                            userId, existingId, updateRequest, ct, ComputeFinishSensitiveFieldNames(state, merged));
-                        instanceId = updated.Id;
-
-                        await auditWriter.WriteAsync(new AuditEntry(userId, "pluginoptionsflow.finished", PluginInstanceEntityType, instanceId,
-                            new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId }), ct);
-                    }
-                    else
-                    {
-                        await RefuseUnconfirmedHostFieldsAsync(state, stepId, finalConfig, null, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
-                        var request = new CreatePluginInstanceRequest(
-                            state.PluginTypeId,
-                            $"{displayName} Instance",
-                            true,
-                            finalConfig);
-
-                        var sensitiveFieldNames = ComputeFinishSensitiveFieldNames(state, finalConfig);
-
-                        var created = await pluginManagementService.CreateInstanceAsync(userId, request, ct, sensitiveFieldNames);
-                        instanceId = created.Id;
-                    }
-
-                    if (oauthResult is not null)
-                    {
-                        await oauthClientTokenStore.SaveAsync(
-                            instanceId,
-                            new OAuthClientTokenSet(oauthResult.AccessToken, oauthResult.RefreshToken, oauthResult.ExpiresAtUtc, oauthResult.Scope),
-                            ct);
-                        await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.oauth.token_persisted", PluginInstanceEntityType, instanceId,
-                            new { flowId = state.FlowId, scope = oauthResult.Scope }), ct);
-                        if (state.IsOptionsFlow)
-                            await oauthReauthAlert.ReauthorisedAsync(instanceId, userId, ct);
-                    }
-                }
-                catch (UnconfirmedHostFieldsException unconfirmed)
-                {
-                    await ReleaseFlowAsync(state, userId, ct);
-                    await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "refused", state,
-                        new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, reason = "unconfirmed-host-fields", fields = unconfirmed.Fields }), ct);
-                    var labels = string.Join(", ", unconfirmed.Labels.Select(label => $"'{label}'"));
-                    return new ConfigFlowSubmitResult.Error(
-                        $"Nothing was saved: the plugin filled in {labels} with an address you did not enter. " +
-                        $"The plugin must ask you for this address in its {labels} field.");
-                }
-                catch (Reeve.Application.Plugins.PluginConfigFieldInvalidException invalid)
-                {
-                    logger.LogWarning("Config flow {FlowId} finished with an invalid value in config field(s) {Fields}.",
-                        state.FlowId, string.Join(", ", invalid.InvalidFields));
-                    await ReleaseFlowAsync(state, userId, ct);
-                    await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "refused", state,
-                        new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, reason = "invalid-config-fields", fields = invalid.InvalidFields }), ct);
-                    var labels = PluginConfigHosts.LabelsOf(invalid.InvalidFields, pluginRegistry.Find(state.PluginTypeId)?.ConfigurationSchema);
-                    return new ConfigFlowSubmitResult.Error(
-                        $"The value of {string.Join(", ", labels.Select(label => $"'{label}'"))} is not valid. Start again and correct it.");
-                }
-                catch (CapabilitySwitchedOffException)
-                {
-                    await ReleaseFlowAsync(state, userId, ct);
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex, "Failed to {Mode} PluginInstance for flow {FlowId}.",
-                        state.IsOptionsFlow ? "update" : "create", state.FlowId);
-                    await ReleaseFlowAsync(state, userId, ct);
-                    await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.crashed", ConfigFlowEntityType, null,
-                        new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, phase = state.IsOptionsFlow ? "update-instance" : "create-instance", exceptionType = ex.GetType().Name }), ct);
-                    return new ConfigFlowSubmitResult.Error(state.IsOptionsFlow
-                        ? "Failed to update the plugin instance. Please try again."
-                        : "Failed to create the plugin instance. Please try again.");
-                }
-
-                await ReleaseFlowAsync(state, userId, ct);
-                await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.finished", ConfigFlowEntityType, null,
-                    new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, instanceId, optionsFlow = state.IsOptionsFlow }), ct);
-                LogConfigFlowFinished(logger, state.FlowId, state.IsOptionsFlow ? "updated" : "created", instanceId);
-                return new ConfigFlowSubmitResult.Done(instanceId);
-            }
+                return await ApplyFinishAsync(state, stepId, finish, userId, oauthResult, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
 
             case ConfigFlowResult.Retry retry:
             {
@@ -1324,6 +1205,247 @@ public sealed partial class ConfigFlowOrchestrator(
                 await EndFlowAsync(state, userId, ConfigFlowEndReason.Failed, await ClaimStepEndAsync(state), ct);
                 return new ConfigFlowSubmitResult.Error("An internal error occurred.");
         }
+    }
+
+    private async Task<ConfigFlowSubmitResult> ApplyNextStepAsync(
+        ConfigFlowState state,
+        string stepId,
+        Dictionary<string, object?> answersToStore,
+        ConfigFlowResult.NextStep next,
+        Guid userId,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>>? decryptedPriorAnswers,
+        IReadOnlyDictionary<string, object?>? decryptedCurrentAnswers,
+        CancellationToken ct)
+    {
+        var newStepAnswers = new Dictionary<string, Dictionary<string, object?>>(state.StepAnswers)
+        {
+            [stepId] = answersToStore,
+        };
+        var newSensitiveFields = new Dictionary<string, HashSet<string>>(
+            state.SensitiveFieldsByStep ?? new Dictionary<string, HashSet<string>>());
+        if (FlowAnswerProtector.SecretFieldNames(next.Step) is { } nextSecrets)
+        {
+            newSensitiveFields[next.Step.Id] = nextSecrets;
+        }
+        var newEntryFields = new Dictionary<string, HashSet<string>>(
+            state.OwnerEntryFieldsByStep ?? new Dictionary<string, HashSet<string>>())
+        {
+            [next.Step.Id] = FlowAnswerProtector.OwnerEntryFieldNames(next.Step),
+        };
+
+        var oauthAnswers = (decryptedPriorAnswers?.Values.SelectMany(values => values)
+            ?? Enumerable.Empty<KeyValuePair<string, object?>>())
+            .Concat(decryptedCurrentAnswers ?? new Dictionary<string, object?>());
+        var oauthFields = (state.SensitiveFieldsByStep ?? new Dictionary<string, HashSet<string>>())
+            .Values.SelectMany(names => names).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var resolvedNext = await ResolveOAuth2StepAsync(next.Step, state.FlowId, userId, state.PluginTypeId,
+            state.PendingPluginInstanceId ?? Guid.Empty, ct, oauthAnswers, oauthFields);
+
+        var newHistory = NextStepHistory(state, resolvedNext);
+
+        var signsInAgain = resolvedNext.Mode == ConfigFlowStepMode.OAuth2
+            && string.Equals(resolvedNext.Id, state.OAuthTokensStepId, StringComparison.Ordinal);
+        var updated = state with
+        {
+            CurrentStepId = resolvedNext.Id,
+            StepAnswers = newStepAnswers,
+            OAuthTokens = signsInAgain ? null : state.OAuthTokens,
+            OAuthTokensStepId = signsInAgain ? null : state.OAuthTokensStepId,
+            AllowBack = resolvedNext.AllowBack,
+            SensitiveFieldsByStep = newSensitiveFields,
+            OwnerEntryFieldsByStep = newEntryFields,
+            CurrentStepMode = resolvedNext.Mode.ToString(),
+            StepHistory = newHistory,
+        };
+        await store.SaveStepAsync(updated, replicaRelay.Local, ct);
+        return new ConfigFlowSubmitResult.NextStep(resolvedNext);
+    }
+
+    private static List<StepNavigationEntry> NextStepHistory(ConfigFlowState state, ConfigFlowStep resolvedNext)
+    {
+        var newHistory = state.StepHistory is null
+            ? new List<StepNavigationEntry>()
+            : new List<StepNavigationEntry>(state.StepHistory);
+        var existingIdx = newHistory.FindIndex(e => string.Equals(e.StepId, resolvedNext.Id, StringComparison.Ordinal));
+        if (existingIdx >= 0)
+        {
+            newHistory[existingIdx] = newHistory[existingIdx] with
+            {
+                AllowBack = resolvedNext.AllowBack,
+                Mode = resolvedNext.Mode.ToString(),
+            };
+        }
+        else
+        {
+            newHistory.Add(new StepNavigationEntry
+            {
+                StepId = resolvedNext.Id,
+                AllowBack = resolvedNext.AllowBack,
+                EnteredAtUtc = DateTimeOffset.UtcNow,
+                Mode = resolvedNext.Mode.ToString(),
+            });
+        }
+
+        return newHistory;
+    }
+
+    private async Task<ConfigFlowSubmitResult> ApplyFinishAsync(
+        ConfigFlowState state,
+        string stepId,
+        ConfigFlowResult.Finish finish,
+        Guid userId,
+        OAuthCallbackResult? oauthResult,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>>? decryptedPriorAnswers,
+        IReadOnlyDictionary<string, object?>? decryptedCurrentAnswers,
+        CancellationToken ct)
+    {
+        await ClaimPluginEndAsync(state);
+
+        if (state.IsActionFlow)
+            return await FinishActionFlowAsync(state, finish, userId, ct);
+
+        Guid instanceId;
+        try
+        {
+            instanceId = await SaveFinishedInstanceAsync(state, stepId, finish, userId, oauthResult, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
+        }
+        catch (UnconfirmedHostFieldsException unconfirmed)
+        {
+            await ReleaseFlowAsync(state, userId, ct);
+            await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "refused", state,
+                new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, reason = "unconfirmed-host-fields", fields = unconfirmed.Fields }), ct);
+            var labels = string.Join(", ", unconfirmed.Labels.Select(label => $"'{label}'"));
+            return new ConfigFlowSubmitResult.Error(
+                $"Nothing was saved: the plugin filled in {labels} with an address you did not enter. " +
+                $"The plugin must ask you for this address in its {labels} field.");
+        }
+        catch (Reeve.Application.Plugins.PluginConfigFieldInvalidException invalid)
+        {
+            logger.LogWarning("Config flow {FlowId} finished with an invalid value in config field(s) {Fields}.",
+                state.FlowId, string.Join(", ", invalid.InvalidFields));
+            await ReleaseFlowAsync(state, userId, ct);
+            await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "refused", state,
+                new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, reason = "invalid-config-fields", fields = invalid.InvalidFields }), ct);
+            var labels = PluginConfigHosts.LabelsOf(invalid.InvalidFields, pluginRegistry.Find(state.PluginTypeId)?.ConfigurationSchema);
+            return new ConfigFlowSubmitResult.Error(
+                $"The value of {string.Join(", ", labels.Select(label => $"'{label}'"))} is not valid. Start again and correct it.");
+        }
+        catch (CapabilitySwitchedOffException)
+        {
+            await ReleaseFlowAsync(state, userId, ct);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to {Mode} PluginInstance for flow {FlowId}.",
+                state.IsOptionsFlow ? "update" : "create", state.FlowId);
+            await ReleaseFlowAsync(state, userId, ct);
+            await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.crashed", ConfigFlowEntityType, null,
+                new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, phase = state.IsOptionsFlow ? "update-instance" : "create-instance", exceptionType = ex.GetType().Name }), ct);
+            return new ConfigFlowSubmitResult.Error(state.IsOptionsFlow
+                ? "Failed to update the plugin instance. Please try again."
+                : "Failed to create the plugin instance. Please try again.");
+        }
+
+        await ReleaseFlowAsync(state, userId, ct);
+        await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.configflow.finished", ConfigFlowEntityType, null,
+            new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, instanceId, optionsFlow = state.IsOptionsFlow }), ct);
+        LogConfigFlowFinished(logger, state.FlowId, state.IsOptionsFlow ? "updated" : "created", instanceId);
+        return new ConfigFlowSubmitResult.Done(instanceId);
+    }
+
+    private async Task<ConfigFlowSubmitResult> FinishActionFlowAsync(
+        ConfigFlowState state, ConfigFlowResult.Finish finish, Guid userId, CancellationToken ct)
+    {
+        if (state.ActionFlowInstanceId is Guid actionInstanceId)
+        {
+            await ReleaseFlowAsync(state, userId, ct);
+            await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, "finished", state,
+                new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, actionId = state.ActionId }), ct);
+            LogActionFlowFinishedInPlace(logger, state.FlowId, state.ActionId, actionInstanceId);
+
+            return new ConfigFlowSubmitResult.Done(actionInstanceId, finish.FinalConfig);
+        }
+
+        logger.LogError("Action flow {FlowId} ({ActionId}) reached Finish with no ActionFlowInstanceId; aborting.",
+            state.FlowId, state.ActionId);
+        await ReleaseFlowAsync(state, userId, ct);
+        await auditWriter.WriteAsync(ConfigFlowAudit.End(userId, CrashedReason, state,
+            new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId, actionId = state.ActionId, reason = "action-flow-missing-instance-id" }), ct);
+        return new ConfigFlowSubmitResult.Error("The plugin action is no longer available. Please try again.");
+    }
+
+    private async Task<Guid> SaveFinishedInstanceAsync(
+        ConfigFlowState state,
+        string stepId,
+        ConfigFlowResult.Finish finish,
+        Guid userId,
+        OAuthCallbackResult? oauthResult,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, object?>>? decryptedPriorAnswers,
+        IReadOnlyDictionary<string, object?>? decryptedCurrentAnswers,
+        CancellationToken ct)
+    {
+        Guid instanceId;
+        var finalConfig = finish.FinalConfig.ToDictionary(
+            kvp => kvp.Key,
+            kvp => kvp.Value?.ToString() ?? string.Empty);
+
+        var pluginFactory = pluginRegistry.Find(state.PluginTypeId);
+        var displayName = pluginFactory?.DisplayName ?? state.PluginTypeId;
+
+        if (state.IsOptionsFlow && state.OptionsFlowInstanceId is Guid existingId)
+        {
+            var stripped = new Dictionary<string, string>(finalConfig.Count, StringComparer.Ordinal);
+            foreach (var (k, v) in finalConfig)
+            {
+                if (string.Equals(v, OptionsFlow.RedactedValue, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                stripped[k] = v;
+            }
+            var existingConfig = (await instanceConfigReader.GetInstanceConfigForEditAsync(existingId, ct).ConfigureAwait(false)).Config;
+            var merged = new Dictionary<string, string>(existingConfig, StringComparer.Ordinal);
+            foreach (var (k, v) in stripped) merged[k] = v;
+            await RefuseUnconfirmedHostFieldsAsync(state, stepId, merged, existingConfig, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
+
+            var current = await pluginManagementService.GetInstanceAsync(userId, existingId, ct);
+            var updateRequest = new UpdatePluginInstanceRequest(current.DisplayName, current.IsEnabled, merged);
+            var updated = await pluginManagementService.UpdateInstanceAsync(
+                userId, existingId, updateRequest, ct, ComputeFinishSensitiveFieldNames(state, merged));
+            instanceId = updated.Id;
+
+            await auditWriter.WriteAsync(new AuditEntry(userId, "pluginoptionsflow.finished", PluginInstanceEntityType, instanceId,
+                new { flowId = state.FlowId, pluginTypeId = state.PluginTypeId }), ct);
+        }
+        else
+        {
+            await RefuseUnconfirmedHostFieldsAsync(state, stepId, finalConfig, null, decryptedPriorAnswers, decryptedCurrentAnswers, ct);
+            var request = new CreatePluginInstanceRequest(
+                state.PluginTypeId,
+                $"{displayName} Instance",
+                true,
+                finalConfig);
+
+            var sensitiveFieldNames = ComputeFinishSensitiveFieldNames(state, finalConfig);
+
+            var created = await pluginManagementService.CreateInstanceAsync(userId, request, ct, sensitiveFieldNames);
+            instanceId = created.Id;
+        }
+
+        if (oauthResult is not null)
+        {
+            await oauthClientTokenStore.SaveAsync(
+                instanceId,
+                new OAuthClientTokenSet(oauthResult.AccessToken, oauthResult.RefreshToken, oauthResult.ExpiresAtUtc, oauthResult.Scope),
+                ct);
+            await auditWriter.WriteAsync(new AuditEntry(userId, "plugin.oauth.token_persisted", PluginInstanceEntityType, instanceId,
+                new { flowId = state.FlowId, scope = oauthResult.Scope }), ct);
+            if (state.IsOptionsFlow)
+                await oauthReauthAlert.ReauthorisedAsync(instanceId, userId, ct);
+        }
+
+        return instanceId;
     }
 
     private Dictionary<string, IReadOnlyDictionary<string, object?>> BuildDecryptedPriorAnswers(ConfigFlowState state)
