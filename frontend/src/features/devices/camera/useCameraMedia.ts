@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../../../lib/api'
 import { queryKeys } from '../../../lib/queryKeys'
@@ -101,6 +101,316 @@ const STREAM_INFO_RETRY_MS = 5_000
 
 const TILE_STREAM_INFO_RETRY_MS = 60_000
 
+type Timer = ReturnType<typeof setTimeout>
+
+const nextGeneration = (generation: number) => generation + 1
+
+const degradedFor = (streamKey: string, snapshotUrl: string | null, frozen = false): NonNullable<Degraded> => ({
+  key: streamKey,
+  kind: snapshotUrl ? 'snapshot' : 'unavailable',
+  notice: snapshotUrl ? STILLS_ONLY_NOTICE : UNAVAILABLE_NOTICE,
+  ...(frozen ? { frozen: true as const } : {}),
+})
+
+const unavailableDegraded = (streamKey: string): NonNullable<Degraded> => ({
+  key: streamKey,
+  kind: 'unavailable',
+  notice: UNAVAILABLE_NOTICE,
+})
+
+interface MediaErrorContext {
+  stillsOnly: boolean
+  streamKey: string
+  streamUrl: string | null
+  snapshotUrl: string | null
+  socketUrl: string | null
+  verdictKind: 'snapshot' | 'unavailable' | null
+  offeredWebRtc: string | null
+  after: (ms: number, then: () => void) => void
+  writePair: (next: Pair) => void
+  restartTransport: (failed: number) => void
+  setDegraded: (value: Degraded) => void
+  setStreamGeneration: (update: (generation: number) => number) => void
+  pairRef: RefObject<Pair | null>
+  probing: RefObject<string | null>
+  diagnosedAt: RefObject<number>
+  failures: RefObject<{ key: string; count: number }>
+}
+
+function redialAfterOutage(url: string, x: MediaErrorContext): () => void {
+  return () => {
+    const now = pairOf(x.pairRef.current, url)
+    if (now.off !== 'outage') return
+    x.writePair({ ...now, off: null, redials: RECOVERY_BACKOFF_MS.length })
+    x.setStreamGeneration(nextGeneration)
+  }
+}
+
+async function handleProbeResponse(response: Response, fromTransport: boolean, failed: number, x: MediaErrorContext) {
+  const { streamKey, snapshotUrl, setDegraded, restartTransport } = x
+  if (response.status === 429) {
+    setDegraded({ key: streamKey, kind: snapshotUrl ? 'snapshot' : 'unavailable', notice: VIEWER_LIMIT_NOTICE })
+    return
+  }
+  if (!response.ok) {
+    setDegraded(unavailableDegraded(streamKey))
+    return
+  }
+  if (!fromTransport) return
+
+  if (snapshotUrl && !(await fetch(snapshotUrl, {
+    credentials: 'include',
+    signal: probeDeadline(),
+  })).ok) {
+    setDegraded(unavailableDegraded(streamKey))
+    return
+  }
+  restartTransport(failed)
+}
+
+function probeStream(streamUrl: string, fromTransport: boolean, failed: number, x: MediaErrorContext) {
+  const { streamKey, probing, setDegraded } = x
+  void fetch(streamUrl, { method: 'HEAD', credentials: 'include', signal: probeDeadline() })
+    .then((response) => handleProbeResponse(response, fromTransport, failed, x))
+    .catch(() => {
+      if (fromTransport) setDegraded({ key: streamKey, kind: 'unavailable', notice: CONNECTION_LOST_NOTICE })
+    })
+    .finally(() => {
+      probing.current = null
+    })
+}
+
+function handleMediaError(reason: CameraTransportFailure, x: MediaErrorContext) {
+  const {
+    stillsOnly, streamKey, streamUrl, snapshotUrl, socketUrl, verdictKind, offeredWebRtc,
+    after, pairRef, probing, diagnosedAt, failures, setDegraded,
+  } = x
+  if (stillsOnly) {
+    setDegraded({ key: streamKey, kind: 'unavailable', notice: STILL_FAILED_NOTICE })
+    return
+  }
+
+  const standIn = offeredWebRtc ? pairOf(pairRef.current, offeredWebRtc) : null
+  if (standIn?.off === 'outage' && verdictKind === null && socketUrl !== null) {
+    after(OUTAGE_STEP_MS, redialAfterOutage(standIn.url, x))
+    return
+  }
+
+  if (probing.current === streamKey) return
+
+  if (reason === 'unplayable' && socketUrl !== null) {
+    setDegraded(degradedFor(streamKey, snapshotUrl, true))
+    return
+  }
+
+  const fromTransport = verdictKind === null && socketUrl !== null
+  if (fromTransport) {
+    failures.current = { key: streamKey, count: countFor(failures.current, streamKey) + 1 }
+  }
+  const failed = countFor(failures.current, streamKey)
+
+  if (fromTransport && failed >= ABANDON_AFTER_FAILURES) {
+    setDegraded(degradedFor(streamKey, snapshotUrl, true))
+    return
+  }
+
+  if (!streamUrl) {
+    setDegraded(degradedFor(streamKey, snapshotUrl))
+    return
+  }
+  if (!fromTransport && Date.now() - diagnosedAt.current < FRAME_DIAGNOSIS_FLOOR_MS) return
+  diagnosedAt.current = Date.now()
+  probing.current = streamKey
+
+  probeStream(streamUrl, fromTransport, failed, x)
+}
+
+interface MediaPlayingContext {
+  streamKey: string
+  offeredWebRtc: string | null
+  writePair: (next: Pair) => void
+  pairRef: RefObject<Pair | null>
+  restart: RefObject<Timer | null>
+  failures: RefObject<{ key: string; count: number }>
+  negotiations: RefObject<{ key: string; count: number }>
+  probes: RefObject<{ key: string; count: number }>
+}
+
+function handleMediaPlaying(x: MediaPlayingContext) {
+  const { streamKey, offeredWebRtc, writePair, pairRef, restart, failures, negotiations, probes } = x
+  if (restart.current !== null) clearTimeout(restart.current)
+  restart.current = null
+  if (offeredWebRtc) {
+    const current = pairOf(pairRef.current, offeredWebRtc)
+    if (current.off === null) writePair({ ...current, attempts: 0, playingSince: current.playingSince ?? Date.now() })
+    else if (current.off === 'outage') writePair({ ...current, off: null, held: false, redials: null })
+  }
+  failures.current = { key: streamKey, count: 0 }
+  negotiations.current = { key: streamKey, count: 0 }
+  probes.current = { key: streamKey, count: 0 }
+}
+
+interface RecoveryProbeContext {
+  recoveryUrl: string
+  slotProbe: boolean
+  stillsOnly: boolean
+  streamKey: string
+  probes: RefObject<{ key: string; count: number }>
+  failures: RefObject<{ key: string; count: number }>
+  setDegraded: (value: Degraded) => void
+}
+
+function startRecoveryProbe(x: RecoveryProbeContext): () => void {
+  const { recoveryUrl, slotProbe, stillsOnly, streamKey, probes, failures, setDegraded } = x
+  let timer: Timer
+  let cancelled = false
+  const controller = new AbortController()
+
+  const tick = () => {
+    void fetch(recoveryUrl, {
+      method: slotProbe ? 'HEAD' : 'GET',
+      credentials: 'include',
+      signal: controller.signal,
+    })
+      .then((response) => {
+        if (cancelled) return
+        if (response.ok) {
+          if (!slotProbe) controller.abort()
+          setDegraded(null)
+        } else {
+          schedule()
+        }
+      })
+      .catch(() => {
+        if (!cancelled) schedule()
+      })
+  }
+
+  const schedule = () => {
+    const ticks = countFor(probes.current, streamKey)
+    const cold = stillsOnly
+      ? ticks >= RECOVERY_BACKOFF_MS.length
+      : countFor(failures.current, streamKey) >= COLD_RETRY_AFTER_FAILURES
+    probes.current = { key: streamKey, count: ticks + 1 }
+    const step = Math.min(ticks, RECOVERY_BACKOFF_MS.length - 1)
+    timer = setTimeout(tick, cold ? COLD_RETRY_MS : RECOVERY_BACKOFF_MS[step])
+  }
+
+  schedule()
+
+  return () => {
+    cancelled = true
+    clearTimeout(timer)
+    controller.abort()
+  }
+}
+
+interface WebRtcFailureContext {
+  streamKey: string
+  socketUrl: string | null
+  offeredWebRtc: string | null
+  after: (ms: number, then: () => void) => void
+  writePair: (next: Pair) => void
+  restartTransport: (failed: number) => void
+  setStreamGeneration: (update: (generation: number) => number) => void
+  pairRef: RefObject<Pair | null>
+  negotiations: RefObject<{ key: string; count: number }>
+}
+
+function redialAfterDrop(current: Pair, reason: CameraNegotiationFailure, x: WebRtcFailureContext) {
+  const { after, writePair, setStreamGeneration, pairRef } = x
+  const heldNow = reason === 'dropped' && current.playingSince !== null
+    && Date.now() - current.playingSince >= HELD_PICTURE_MS
+  const held = current.held || heldNow
+  const redials = (heldNow ? 0 : (current.redials ?? 0)) + 1
+  writePair({ ...current, held, redials, playingSince: null })
+  if (redials <= RECOVERY_BACKOFF_MS.length) {
+    after(RECOVERY_BACKOFF_MS[redials - 1], () => setStreamGeneration(nextGeneration))
+    return
+  }
+  after(OUTAGE_STEP_MS, () => {
+    const now = pairOf(pairRef.current, current.url)
+    writePair({ ...now, redials: null, off: now.held ? 'outage' : 'spent' })
+  })
+}
+
+function handleWebRtcFailed(reason: CameraNegotiationFailure, x: WebRtcFailureContext) {
+  const { streamKey, socketUrl, offeredWebRtc, writePair, restartTransport, setStreamGeneration, pairRef, negotiations } = x
+  if (!socketUrl || !offeredWebRtc) {
+    const failed = countFor(negotiations.current, streamKey) + 1
+    negotiations.current = { key: streamKey, count: failed }
+    restartTransport(failed)
+    return
+  }
+
+  const current = pairOf(pairRef.current, offeredWebRtc)
+  if (reason === 'dropped' || current.redials !== null) {
+    redialAfterDrop(current, reason, x)
+    return
+  }
+
+  const spent = current.attempts + 1
+  const again = reason === 'silent' && spent < WEBRTC_ATTEMPTS
+  writePair({ ...current, attempts: reason === 'silent' ? spent : WEBRTC_ATTEMPTS, off: again ? null : 'spent' })
+  if (again) setStreamGeneration(nextGeneration)
+}
+
+interface MediaSelectionInput {
+  info: {
+    isError: boolean
+    isPending: boolean
+    error: unknown
+    data: { maxViewers?: number | null } | undefined
+  }
+  stillsOnly: boolean
+  webRtcUrl: string | null
+  socketUrl: string | null
+  streamUrl: string | null
+  snapshotUrl: string | null
+  offeredWebRtc: string | null
+  verdict: Degraded
+}
+
+type MediaSelection = Pick<CameraMedia, 'kind' | 'webRtcUrl' | 'socketUrl' | 'streamUrl' | 'snapshotUrl' | 'notice' | 'maxViewers'>
+
+const NO_TRANSPORT = { webRtcUrl: null, socketUrl: null, streamUrl: null, snapshotUrl: null } as const
+
+function selectMedia(input: MediaSelectionInput): MediaSelection {
+  const { info, stillsOnly, webRtcUrl, socketUrl, streamUrl, snapshotUrl, offeredWebRtc, verdict } = input
+  if (info.isError) {
+    const named =
+      info.error instanceof ApiError ? NAMED_NOTICES[info.error.errorCode ?? ''] : undefined
+    return { kind: 'unavailable', ...NO_TRANSPORT, notice: named ?? UNAVAILABLE_NOTICE, maxViewers: null }
+  }
+
+  if (info.isPending) {
+    return { kind: 'loading', ...NO_TRANSPORT, notice: null, maxViewers: null }
+  }
+
+  const maxViewers = info.data?.maxViewers ?? null
+
+  if (verdict) {
+    return {
+      kind: verdict.kind,
+      ...NO_TRANSPORT,
+      snapshotUrl: verdict.kind === 'snapshot' ? snapshotUrl : null,
+      notice: verdict.notice,
+      maxViewers,
+    }
+  }
+
+  if (!stillsOnly && (webRtcUrl || socketUrl)) {
+    return { kind: 'stream', webRtcUrl, socketUrl, streamUrl, snapshotUrl, notice: null, maxViewers }
+  }
+
+  if (snapshotUrl) {
+    return { kind: 'snapshot', ...NO_TRANSPORT, snapshotUrl, notice: null, maxViewers }
+  }
+
+  const nothing = stillsOnly && (offeredWebRtc || socketUrl) ? NO_STILL_NOTICE : UNAVAILABLE_NOTICE
+  return { kind: 'unavailable', ...NO_TRANSPORT, notice: nothing, maxViewers }
+}
+
 export function useCameraMedia(deviceId: string, options?: CameraMediaOptions): CameraMedia {
   const stillsOnly = options?.stillsOnly ?? false
   const [degraded, setDegraded] = useState<Degraded>(null)
@@ -111,7 +421,7 @@ export function useCameraMedia(deviceId: string, options?: CameraMediaOptions): 
     setPairShown(next)
   }, [])
   const [streamGeneration, setStreamGeneration] = useState(0)
-  const restart = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const restart = useRef<Timer | null>(null)
   const probing = useRef<string | null>(null)
   const diagnosedAt = useRef(0)
 
@@ -148,15 +458,11 @@ export function useCameraMedia(deviceId: string, options?: CameraMediaOptions): 
 
   const restartTransport = useCallback((failed: number) => {
     if (failed > RECOVERY_BACKOFF_MS.length) {
-      setDegraded({
-        key: streamKey,
-        kind: snapshotUrl ? 'snapshot' : 'unavailable',
-        notice: snapshotUrl ? STILLS_ONLY_NOTICE : UNAVAILABLE_NOTICE,
-      })
+      setDegraded(degradedFor(streamKey, snapshotUrl))
       return
     }
 
-    after(RECOVERY_BACKOFF_MS[failed - 1], () => setStreamGeneration((generation) => generation + 1))
+    after(RECOVERY_BACKOFF_MS[failed - 1], () => setStreamGeneration(nextGeneration))
   }, [streamKey, snapshotUrl, after])
 
   useEffect(() => () => {
@@ -168,89 +474,11 @@ export function useCameraMedia(deviceId: string, options?: CameraMediaOptions): 
   const verdictFrozen = verdict?.frozen ?? false
 
   const onMediaError = useCallback((reason: CameraTransportFailure = 'transport') => {
-    if (stillsOnly) {
-      setDegraded({ key: streamKey, kind: 'unavailable', notice: STILL_FAILED_NOTICE })
-      return
-    }
-
-    const standIn = offeredWebRtc ? pairOf(pairRef.current, offeredWebRtc) : null
-    if (standIn?.off === 'outage' && verdictKind === null && socketUrl !== null) {
-      after(OUTAGE_STEP_MS, () => {
-        const now = pairOf(pairRef.current, standIn.url)
-        if (now.off !== 'outage') return
-        writePair({ ...now, off: null, redials: RECOVERY_BACKOFF_MS.length })
-        setStreamGeneration((generation) => generation + 1)
-      })
-      return
-    }
-
-    if (probing.current === streamKey) return
-
-    if (reason === 'unplayable' && socketUrl !== null) {
-      setDegraded({
-        key: streamKey,
-        kind: snapshotUrl ? 'snapshot' : 'unavailable',
-        notice: snapshotUrl ? STILLS_ONLY_NOTICE : UNAVAILABLE_NOTICE,
-        frozen: true,
-      })
-      return
-    }
-
-    const fromTransport = verdictKind === null && socketUrl !== null
-    if (fromTransport) {
-      failures.current = { key: streamKey, count: countFor(failures.current, streamKey) + 1 }
-    }
-    const failed = countFor(failures.current, streamKey)
-
-    if (fromTransport && failed >= ABANDON_AFTER_FAILURES) {
-      setDegraded({
-        key: streamKey,
-        kind: snapshotUrl ? 'snapshot' : 'unavailable',
-        notice: snapshotUrl ? STILLS_ONLY_NOTICE : UNAVAILABLE_NOTICE,
-        frozen: true,
-      })
-      return
-    }
-
-    if (!streamUrl) {
-      setDegraded({
-        key: streamKey,
-        kind: snapshotUrl ? 'snapshot' : 'unavailable',
-        notice: snapshotUrl ? STILLS_ONLY_NOTICE : UNAVAILABLE_NOTICE,
-      })
-      return
-    }
-    if (!fromTransport && Date.now() - diagnosedAt.current < FRAME_DIAGNOSIS_FLOOR_MS) return
-    diagnosedAt.current = Date.now()
-    probing.current = streamKey
-
-    void fetch(streamUrl, { method: 'HEAD', credentials: 'include', signal: probeDeadline() })
-      .then(async (response) => {
-        if (response.status === 429) {
-          setDegraded({ key: streamKey, kind: snapshotUrl ? 'snapshot' : 'unavailable', notice: VIEWER_LIMIT_NOTICE })
-          return
-        }
-        if (!response.ok) {
-          setDegraded({ key: streamKey, kind: 'unavailable', notice: UNAVAILABLE_NOTICE })
-          return
-        }
-        if (!fromTransport) return
-
-        if (snapshotUrl && !(await fetch(snapshotUrl, {
-          credentials: 'include',
-          signal: probeDeadline(),
-        })).ok) {
-          setDegraded({ key: streamKey, kind: 'unavailable', notice: UNAVAILABLE_NOTICE })
-          return
-        }
-        restartTransport(failed)
-      })
-      .catch(() => {
-        if (fromTransport) setDegraded({ key: streamKey, kind: 'unavailable', notice: CONNECTION_LOST_NOTICE })
-      })
-      .finally(() => {
-        probing.current = null
-      })
+    handleMediaError(reason, {
+      stillsOnly, streamKey, streamUrl, snapshotUrl, socketUrl, verdictKind, offeredWebRtc,
+      after, writePair, restartTransport, setDegraded, setStreamGeneration,
+      pairRef, probing, diagnosedAt, failures,
+    })
   }, [stillsOnly, streamKey, streamUrl, snapshotUrl, socketUrl, verdictKind, restartTransport, offeredWebRtc, after, writePair])
 
   const onStillLoaded = useCallback(() => {
@@ -259,16 +487,7 @@ export function useCameraMedia(deviceId: string, options?: CameraMediaOptions): 
   }, [stillsOnly, streamKey])
 
   const onMediaPlaying = useCallback(() => {
-    if (restart.current !== null) clearTimeout(restart.current)
-    restart.current = null
-    if (offeredWebRtc) {
-      const current = pairOf(pairRef.current, offeredWebRtc)
-      if (current.off === null) writePair({ ...current, attempts: 0, playingSince: current.playingSince ?? Date.now() })
-      else if (current.off === 'outage') writePair({ ...current, off: null, held: false, redials: null })
-    }
-    failures.current = { key: streamKey, count: 0 }
-    negotiations.current = { key: streamKey, count: 0 }
-    probes.current = { key: streamKey, count: 0 }
+    handleMediaPlaying({ streamKey, offeredWebRtc, writePair, pairRef, restart, failures, negotiations, probes })
   }, [streamKey, offeredWebRtc, writePair])
 
   const recoveryUrl = stillsOnly
@@ -278,133 +497,22 @@ export function useCameraMedia(deviceId: string, options?: CameraMediaOptions): 
   useEffect(() => {
     if (verdictKind === null || verdictFrozen || !recoveryUrl) return
 
-    let timer: ReturnType<typeof setTimeout>
-    let cancelled = false
-    const controller = new AbortController()
-
-    const tick = () => {
-      void fetch(recoveryUrl, {
-        method: slotProbe ? 'HEAD' : 'GET',
-        credentials: 'include',
-        signal: controller.signal,
-      })
-        .then((response) => {
-          if (cancelled) return
-          if (response.ok) {
-            if (!slotProbe) controller.abort()
-            setDegraded(null)
-          } else {
-            schedule()
-          }
-        })
-        .catch(() => {
-          if (!cancelled) schedule()
-        })
-    }
-
-    const schedule = () => {
-      const ticks = countFor(probes.current, streamKey)
-      const cold = stillsOnly
-        ? ticks >= RECOVERY_BACKOFF_MS.length
-        : countFor(failures.current, streamKey) >= COLD_RETRY_AFTER_FAILURES
-      probes.current = { key: streamKey, count: ticks + 1 }
-      const step = Math.min(ticks, RECOVERY_BACKOFF_MS.length - 1)
-      timer = setTimeout(tick, cold ? COLD_RETRY_MS : RECOVERY_BACKOFF_MS[step])
-    }
-
-    schedule()
-
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-      controller.abort()
-    }
+    return startRecoveryProbe({ recoveryUrl, slotProbe, stillsOnly, streamKey, probes, failures, setDegraded })
   }, [verdictKind, verdictFrozen, recoveryUrl, streamUrl, slotProbe, stillsOnly, streamKey])
 
   const onWebRtcFailed = useCallback((reason: CameraNegotiationFailure = 'stated') => {
-    if (!socketUrl || !offeredWebRtc) {
-      const failed = countFor(negotiations.current, streamKey) + 1
-      negotiations.current = { key: streamKey, count: failed }
-      restartTransport(failed)
-      return
-    }
-
-    const current = pairOf(pairRef.current, offeredWebRtc)
-    if (reason === 'dropped' || current.redials !== null) {
-      const heldNow = reason === 'dropped' && current.playingSince !== null
-        && Date.now() - current.playingSince >= HELD_PICTURE_MS
-      const held = current.held || heldNow
-      const redials = (heldNow ? 0 : (current.redials ?? 0)) + 1
-      writePair({ ...current, held, redials, playingSince: null })
-      if (redials <= RECOVERY_BACKOFF_MS.length) {
-        after(RECOVERY_BACKOFF_MS[redials - 1], () => setStreamGeneration((generation) => generation + 1))
-        return
-      }
-      after(OUTAGE_STEP_MS, () => {
-        const now = pairOf(pairRef.current, current.url)
-        writePair({ ...now, redials: null, off: now.held ? 'outage' : 'spent' })
-      })
-      return
-    }
-
-    const spent = current.attempts + 1
-    const again = reason === 'silent' && spent < WEBRTC_ATTEMPTS
-    writePair({ ...current, attempts: reason === 'silent' ? spent : WEBRTC_ATTEMPTS, off: again ? null : 'spent' })
-    if (again) setStreamGeneration((generation) => generation + 1)
+    handleWebRtcFailed(reason, {
+      streamKey, socketUrl, offeredWebRtc, after, writePair, restartTransport, setStreamGeneration, pairRef, negotiations,
+    })
   }, [socketUrl, offeredWebRtc, streamKey, restartTransport, after, writePair])
 
-  if (info.isError) {
-    const named =
-      info.error instanceof ApiError ? NAMED_NOTICES[info.error.errorCode ?? ''] : undefined
-    return {
-      kind: 'unavailable',
-      webRtcUrl: null,
-      socketUrl: null,
-      streamUrl: null,
-      snapshotUrl: null,
-      notice: named ?? UNAVAILABLE_NOTICE,
-      maxViewers: null,
-      webRtcDeadlineMs,
-      streamGeneration,
-      onMediaError,
-      onMediaPlaying,
-      onStillLoaded,
-      onWebRtcFailed,
-    }
+  return {
+    ...selectMedia({ info, stillsOnly, webRtcUrl, socketUrl, streamUrl, snapshotUrl, offeredWebRtc, verdict }),
+    webRtcDeadlineMs,
+    streamGeneration,
+    onMediaError,
+    onMediaPlaying,
+    onStillLoaded,
+    onWebRtcFailed,
   }
-
-  if (info.isPending) {
-    return { kind: 'loading', webRtcUrl: null, socketUrl: null, streamUrl: null, snapshotUrl: null, notice: null, maxViewers: null, webRtcDeadlineMs, streamGeneration, onMediaError, onMediaPlaying, onStillLoaded, onWebRtcFailed }
-  }
-
-  const maxViewers = info.data?.maxViewers ?? null
-
-  if (verdict) {
-    return {
-      kind: verdict.kind,
-      webRtcUrl: null,
-      socketUrl: null,
-      streamUrl: null,
-      snapshotUrl: verdict.kind === 'snapshot' ? snapshotUrl : null,
-      notice: verdict.notice,
-      maxViewers,
-      webRtcDeadlineMs,
-      streamGeneration,
-      onMediaError,
-      onMediaPlaying,
-      onStillLoaded,
-      onWebRtcFailed,
-    }
-  }
-
-  if (!stillsOnly && (webRtcUrl || socketUrl)) {
-    return { kind: 'stream', webRtcUrl, socketUrl, streamUrl, snapshotUrl, notice: null, maxViewers, webRtcDeadlineMs, streamGeneration, onMediaError, onMediaPlaying, onStillLoaded, onWebRtcFailed }
-  }
-
-  if (snapshotUrl) {
-    return { kind: 'snapshot', webRtcUrl: null, socketUrl: null, streamUrl: null, snapshotUrl, notice: null, maxViewers, webRtcDeadlineMs, streamGeneration, onMediaError, onMediaPlaying, onStillLoaded, onWebRtcFailed }
-  }
-
-  const nothing = stillsOnly && (offeredWebRtc || socketUrl) ? NO_STILL_NOTICE : UNAVAILABLE_NOTICE
-  return { kind: 'unavailable', webRtcUrl: null, socketUrl: null, streamUrl: null, snapshotUrl: null, notice: nothing, maxViewers, webRtcDeadlineMs, streamGeneration, onMediaError, onMediaPlaying, onStillLoaded, onWebRtcFailed }
 }
