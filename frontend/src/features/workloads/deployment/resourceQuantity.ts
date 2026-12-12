@@ -34,6 +34,24 @@ function isWhole(value: number): boolean {
   return Number.isFinite(value) && Math.abs(value - Math.round(value)) < 1e-9
 }
 
+function validateCpuQuantity(value: string, suffix: string, magnitude: number): string | null {
+  if (suffix !== '' && suffix !== 'm') return `'${value}' is not a CPU unit — use '250m' or '2'.`
+  const millicores = suffix === 'm' ? magnitude : magnitude * 1000
+  if (!isWhole(millicores)) return 'CPU cannot be finer than one millicore.'
+  if (millicores <= 0) return 'CPU must be greater than zero.'
+  if (millicores > MAX_CPU_MILLICORES) return `At most ${MAX_CPU_MILLICORES / 1000} cores.`
+  return null
+}
+
+function validateMemoryQuantity(suffix: string, magnitude: number): string | null {
+  if (suffix === 'm') return `The 'm' suffix means a fraction of a byte — use '512Mi' instead.`
+  const bytes = magnitude * MEMORY_FACTORS[suffix]
+  if (!isWhole(bytes)) return 'Memory must be a whole number of bytes.'
+  if (bytes < MIN_MEMORY_BYTES) return `At least ${MIN_MEMORY_BYTES / 1024 / 1024}Mi.`
+  if (bytes > MAX_MEMORY_BYTES) return 'At most 1Ti.'
+  return null
+}
+
 export function validateResourceAxis(axis: ResourceAxis, value: string): string | null {
   if (value.trim() === '') return null
 
@@ -48,19 +66,5 @@ export function validateResourceAxis(axis: ResourceAxis, value: string): string 
   const magnitude = Number(match[1])
   const suffix = match[2] ?? ''
 
-  if (isCpu) {
-    if (suffix !== '' && suffix !== 'm') return `'${value}' is not a CPU unit — use '250m' or '2'.`
-    const millicores = suffix === 'm' ? magnitude : magnitude * 1000
-    if (!isWhole(millicores)) return 'CPU cannot be finer than one millicore.'
-    if (millicores <= 0) return 'CPU must be greater than zero.'
-    if (millicores > MAX_CPU_MILLICORES) return `At most ${MAX_CPU_MILLICORES / 1000} cores.`
-    return null
-  }
-
-  if (suffix === 'm') return `The 'm' suffix means a fraction of a byte — use '512Mi' instead.`
-  const bytes = magnitude * MEMORY_FACTORS[suffix]
-  if (!isWhole(bytes)) return 'Memory must be a whole number of bytes.'
-  if (bytes < MIN_MEMORY_BYTES) return `At least ${MIN_MEMORY_BYTES / 1024 / 1024}Mi.`
-  if (bytes > MAX_MEMORY_BYTES) return 'At most 1Ti.'
-  return null
+  return isCpu ? validateCpuQuantity(value, suffix, magnitude) : validateMemoryQuantity(suffix, magnitude)
 }
