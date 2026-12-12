@@ -32,6 +32,7 @@ internal static class DiscoveredDeviceDescriptors
         DiscoveredAlarmControlPanelDevice alarmPanel => AlarmControlPanel(alarmPanel),
         DiscoveredSceneControllerDevice sceneController => SceneController(sceneController),
         DiscoveredCameraDevice camera => Camera(camera),
+        DiscoveredChimeDevice chime => Chime(chime),
         _ => null,
     };
 
@@ -97,6 +98,8 @@ internal static class DiscoveredDeviceDescriptors
             .Toggle("sensor.occupancyDetected", sensor.OccupancyDetected)
             .Toggle("sensor.presenceDetected", sensor.PresenceDetected)
             .Toggle("sensor.leakDetected", sensor.LeakDetected)
+            .Toggle("sensor.rainDetected", sensor.RainDetected)
+            .Toggle("sensor.freezeDetected", sensor.FreezeDetected)
             .Toggle("sensor.vibrationDetected", sensor.VibrationDetected)
             .Toggle("sensor.tamperDetected", sensor.TamperDetected)
             .Toggle("sensor.gasDetected", sensor.GasDetected)
@@ -216,6 +219,13 @@ internal static class DiscoveredDeviceDescriptors
             .Number("siren.volume", siren.Volume)
             .Number("siren.duration", siren.Duration)
             .Toggle("siren.strobe", siren.Strobe)
+            .Build();
+
+    private static CapabilityAvailabilityDescriptor Chime(DiscoveredChimeDevice chime) =>
+        new DiscoveredFeatureDeclarations(CanonicalDeviceType.Chime)
+            .RequiredEnum("chime.command", chime.Command)
+            .OpenEnumWithOptions("chime.sound", chime.Sound)
+            .Toggle("chime.enabled", chime.Enabled)
             .Build();
 
     private static CapabilityAvailabilityDescriptor Humidifier(DiscoveredHumidifierDevice humidifier) =>

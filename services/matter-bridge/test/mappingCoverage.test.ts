@@ -51,6 +51,7 @@ const fixture = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as ConformanceFix
 const COMMAND_ONLY_KEYS: Readonly<Record<string, readonly string[]>> = {
   Vacuum: ["vacuum.command"],
   MediaPlayer: ["mediaplayer.command"],
+  Chime: ["chime.command"],
 };
 
 const STRUCTURAL_ONLY_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -138,6 +139,8 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "sensor.presenceDetected": "occupancySensing.occupancy",
     "sensor.contactOpen": "booleanState.stateValue",
     "sensor.leakDetected": "booleanState.stateValue",
+    "sensor.rainDetected": "booleanState.stateValue",
+    "sensor.freezeDetected": "booleanState.stateValue",
     "sensor.vibrationDetected": "booleanState.stateValue",
     "sensor.tamperDetected": "booleanState.stateValue",
     "sensor.gasDetected": "booleanState.stateValue",
@@ -314,6 +317,11 @@ const EXPECTED_TARGETS: Readonly<Record<string, Readonly<Record<string, TargetSp
     "scenecontroller.batteryLevel": "powerSource.batPercentRemaining",
     "scenecontroller.batteryLow": "powerSource.batChargeLevel",
     "scenecontroller.channels": "STRUCTURAL_ONLY",
+  },
+  Chime: {
+    "chime.command": "COMMAND_ONLY",
+    "chime.sound": ["chime.selectedChime", "reeveRaw:sound"],
+    "chime.enabled": "chime.enabled",
   },
   Camera: {
     "camera.streamState": "reeveRaw:streamState",
@@ -847,8 +855,71 @@ maybe("Command-only keys are genuinely wired in Direction B (driven on a live en
     await factory.unexposeDevice(device.logicalDeviceId);
   });
 
+  it("chime.command — PlayChimeSound publishes chime.command=play, with the requested sound first", async () => {
+    const device: MatterBridgeExposeDevice = {
+      logicalDeviceId: "33330000-2222-3333-4444-555566667777",
+      friendlyName: "Chime",
+      deviceType: "Chime",
+      availability: "Online",
+      availabilityDescriptor: {
+        deviceType: "Chime",
+        capabilities: [
+          exerciseCap("chime.command", "Enum", true, ["play"]),
+          exerciseCap("chime.sound", "OpenEnum", true, ["ding", "dong"]),
+        ],
+      },
+    };
+    const built = await factory.exposeDevice(device);
+    const ep = built[0]!.endpoint as Endpoint;
+
+    reset();
+    await act(ep, (a) => a["chime"]!["playChimeSound"]!({ chimeId: 1 }));
+    expect(sink.awaited.map((c) => c.request.values)).toEqual([
+      [
+        { key: "chime.sound", kind: "OpenEnum", textValue: "dong" },
+        { key: "chime.command", kind: "Enum", tokenValue: "play" },
+      ],
+    ]);
+
+    reset();
+    await act(ep, (a) => a["chime"]!["playChimeSound"]!({}));
+    expect(sink.awaited.map((c) => c.request.values)).toEqual([
+      [{ key: "chime.command", kind: "Enum", tokenValue: "play" }],
+    ]);
+
+    reset();
+    await expect(act(ep, (a) => a["chime"]!["playChimeSound"]!({ chimeId: 9 }))).rejects.toThrow();
+    expect(sink.awaited).toEqual([]);
+
+    await factory.unexposeDevice(device.logicalDeviceId);
+  });
+
+  it("a chime that declares no sounds advertises one playable Default sound", async () => {
+    const device: MatterBridgeExposeDevice = {
+      logicalDeviceId: "33330000-2222-3333-4444-555566667778",
+      friendlyName: "Plain chime",
+      deviceType: "Chime",
+      availability: "Online",
+      availabilityDescriptor: {
+        deviceType: "Chime",
+        capabilities: [exerciseCap("chime.command", "Enum", true, ["play"])],
+      },
+    };
+    const built = await factory.exposeDevice(device);
+    const ep = built[0]!.endpoint as Endpoint;
+
+    reset();
+    await act(ep, (a) => a["chime"]!["playChimeSound"]!({ chimeId: 0 }));
+    expect(sink.awaited.map((c) => c.request.values)).toEqual([
+      [{ key: "chime.command", kind: "Enum", tokenValue: "play" }],
+    ]);
+    await expect(act(ep, (a) => a["chime"]!["playChimeSound"]!({ chimeId: 1 }))).rejects.toThrow();
+
+    await factory.unexposeDevice(device.logicalDeviceId);
+  });
+
   it("every declared COMMAND_ONLY key has an exercise above (no unproven allowlist entry)", () => {
-    const proven = new Set(["vacuum.command", "mediaplayer.command"]);
+    const proven = new Set(["vacuum.command", "mediaplayer.command", "chime.command"]);
     const declared = new Set(Object.values(COMMAND_ONLY_KEYS).flat());
     expect([...declared].sort()).toEqual([...proven].sort());
   });

@@ -540,6 +540,8 @@ const STATE_TOGGLE_NAMES = new Set([
   'coDetected',
   'gasDetected',
   'leakDetected',
+  'rainDetected',
+  'freezeDetected',
   'motionDetected',
   'motion',
   'occupancyDetected',
@@ -689,6 +691,10 @@ function describeState(
     if (byMode !== null) return byMode
   }
   if (category === DeviceCategory.SceneController && lastPress !== undefined) return lastPress
+  const chimeEnabled = category === DeviceCategory.Chime ? entries.find((entry) => entry.key === 'chime.enabled') : undefined
+  if (chimeEnabled !== undefined) {
+    return chimeEnabled.value?.kind === CapabilityKind.Toggle && chimeEnabled.value.toggle === false ? 'Disabled' : 'Ready'
+  }
 
   if (word !== null) {
     parts.push(word.text)

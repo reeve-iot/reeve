@@ -156,14 +156,16 @@ vendor vocabulary onto that set and cannot invent a capability or a token. Addin
 
 `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`, `SmokeCoDetector`, `GasDetector`, `Valve`,
 `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`, `SceneController`, `MediaPlayer`, `AlarmControlPanel`,
-`Unknown`, `Camera`, in ordinal order.
+`Unknown`, `Camera`, `Chime`, in ordinal order.
 
 - `SceneController` is stateless. `Unknown` is the absence of a classification.
 - Smoke and carbon monoxide share one record.
+- A `Chime` plays a sound once and keeps no on/off state. `chime.command` is a write-only command with the single token
+  `play`, so it has no state to restore and a scene never captures it; `chime.sound` and `chime.enabled` are settings.
 - A water heater reports its tank, not the room, so it starts excluded from room and home temperature averages.
 
 `Sensor` is deliberately wide: one record with the curated set of home-relevant measurements plus one named typed toggle
-per binary meaning (`contactOpen`, `leakDetected`, `occupancyDetected`, `presenceDetected`, `motionDetected`,
+per binary meaning (`contactOpen`, `leakDetected`, `rainDetected`, `freezeDetected`, `occupancyDetected`, `presenceDetected`, `motionDetected`,
 `vibrationDetected`, `tamperDetected`, `batteryLow` and the rest). Occupancy, presence and motion are separate slots and are
 never collapsed. A new binary meaning is a contract change, not a free-form string. The long tail stays in
 [unmapped properties](#unmapped-properties).

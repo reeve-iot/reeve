@@ -81,6 +81,8 @@ public sealed partial record DeviceTileState(
             ["occupancyDetected"] = ("Occupied", ClearWord),
             ["presenceDetected"] = ("Present", ClearWord),
             ["leakDetected"] = ("Leak", "Dry"),
+            ["rainDetected"] = ("Raining", "Dry"),
+            ["freezeDetected"] = ("Freezing", ClearWord),
             ["vibrationDetected"] = ("Vibration", "Still"),
             ["tamperDetected"] = ("Tampered", "Intact"),
             ["gasDetected"] = ("Gas detected", ClearWord),
@@ -100,6 +102,7 @@ public sealed partial record DeviceTileState(
             DeviceCategory.Climate => ClimateContent(s),
             DeviceCategory.Vacuum => VacuumContent(s),
             DeviceCategory.Camera => CameraContent(s),
+            DeviceCategory.Chime => ChimeContent(s),
             DeviceCategory.Cover => CoverContent(s),
             _ when on.IsReading => ReadingContent(s, category),
             _ => ControlContent(s, category, on),
@@ -325,6 +328,9 @@ public sealed partial record DeviceTileState(
         v is { Kind: CapabilityKind.Toggle, Toggle: bool flag }
             ? flag
             : null;
+
+    private static Content ChimeContent(TypedDeviceSummaryResponse s) =>
+        new(null, ReadToggle(s, "chime.enabled") == false ? "Disabled" : "Ready");
 
     private static Content CameraContent(TypedDeviceSummaryResponse s) =>
         new(null, string.Equals(ReadToken(s, "camera.streamState"), "unavailable", StringComparison.OrdinalIgnoreCase)

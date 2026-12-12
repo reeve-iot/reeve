@@ -113,6 +113,14 @@ describe('computeRoomStatus', () => {
     expect(alarm.safety).toEqual({ hasCapability: true, alarm: true })
   })
 
+  it('raises the safety alarm for a freeze but not for rain', () => {
+    const detected = (key: string) =>
+      sensor({ [key]: { kind: 'Toggle', toggle: true } }, [{ key, kind: 'Toggle' }])
+
+    expect(computeRoomStatus([detected('sensor.freezeDetected')]).safety).toEqual({ hasCapability: true, alarm: true })
+    expect(computeRoomStatus([detected('sensor.rainDetected')]).safety).toEqual({ hasCapability: false, alarm: false })
+  })
+
   it('counts lights on/total and battery-low and freshness health', () => {
     const devices = [
       dev({ deviceType: 'Light', caps: [{ key: 'light.isOn', kind: 'Toggle' }], state: { 'light.isOn': { kind: 'Toggle', toggle: true } } }),

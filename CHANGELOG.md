@@ -117,6 +117,15 @@ Upgrading:
 
 ### Added
 
+- **Reeve SDK 1.6.0.** The host provides SDK 1.6.0, so a plugin whose manifest requires it installs. The SDK adds the
+  `Chime` device type and the sensor readings `rainDetected` and `freezeDetected`.
+- **Chimes.** A `Chime` device (`chime.command` with the token `play`, `chime.sound`, `chime.enabled`) plays a sound once
+  on command and keeps no on/off state. The web application shows it with a Play button, a sound picker and an enabled
+  switch, and the mobile companion shows it as "Ready" or "Disabled". A scene does not capture the play command. The
+  Matter bridge exposes it as a Matter Chime.
+- **Rain and freeze readings.** A `Sensor` can report `sensor.rainDetected` and `sensor.freezeDetected`. They show on
+  tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
+  Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
 - **Extra plugin pools.** A pool is a process that runs plugin types. Besides the default pool, which the backend
   launches, an operator can run pools in containers of their own that connect to the backend with a token, on one
   backend (a clustered host refuses them). The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a

@@ -56,7 +56,7 @@ It carries, with deterministic ordering:
 - `catalog` — per `DeviceType`: its ordered `[{ key, kind, allowedTokens? }]` capability list. `allowedTokens`
   is the closed-`Enum` token set (so the TS gate can feed a real token when probing coverage); `OpenEnum`
   carries none.
-- `distinctKeyCount` — the **computed** number of distinct keys across the catalog (159 today). Never
+- `distinctKeyCount` — the **computed** number of distinct keys across the catalog. Never
   hard-coded in the consuming tests.
 
 It is read by **both**:

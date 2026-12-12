@@ -11,12 +11,7 @@ namespace Reeve.Infrastructure.Tests.Automations;
 
 public sealed class DeviceSubtypeAtomsTests
 {
-    private static readonly string[] SpecSubtypes =
-    [
-        "SwitchDevice", "LightDevice", "OutletDevice", "SensorDevice", "ClimateDevice", "CoverDevice", "LockDevice", "FanDevice",
-        "SmokeCoDetectorDevice", "GasDetectorDevice", "ValveDevice", "CoordinatorDevice", "SirenDevice", "HumidifierDevice",
-        "WaterHeaterDevice", "VacuumDevice", "SceneControllerDevice", "MediaPlayerDevice", "AlarmControlPanelDevice", "CameraDevice",
-    ];
+    private static readonly string[] SpecSubtypes = [.. Enum.GetNames<Reeve.Contracts.Devices.Canonical.DeviceType>().Where(name => name != "Unknown").Select(name => name + "Device")];
 
     [Fact]
     public void The_registry_holds_one_atom_per_concrete_device_type_and_none_for_unknown()

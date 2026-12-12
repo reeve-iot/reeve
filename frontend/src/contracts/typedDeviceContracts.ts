@@ -94,6 +94,10 @@ export const typedCameraDeviceSchema = baseTypedDeviceSchema.extend({
   deviceType: z.literal('Camera'),
 })
 
+export const typedChimeDeviceSchema = baseTypedDeviceSchema.extend({
+  deviceType: z.literal('Chime'),
+})
+
 export const typedUnknownDeviceSchema = baseTypedDeviceSchema.extend({
   deviceType: z.literal('Unknown'),
 })
@@ -120,6 +124,7 @@ export const typedDeviceSummarySchema = z.union([
     typedAlarmControlPanelDeviceSchema,
     typedSceneControllerDeviceSchema,
     typedCameraDeviceSchema,
+    typedChimeDeviceSchema,
     typedUnknownDeviceSchema,
   ]),
   baseTypedDeviceSchema,
@@ -210,6 +215,10 @@ export const typedCameraDeviceDetailSchema = baseTypedDeviceDetailSchema.extend(
   deviceType: z.literal('Camera'),
 })
 
+export const typedChimeDeviceDetailSchema = baseTypedDeviceDetailSchema.extend({
+  deviceType: z.literal('Chime'),
+})
+
 export const typedUnknownDeviceDetailSchema = baseTypedDeviceDetailSchema.extend({
   deviceType: z.literal('Unknown'),
 })
@@ -236,6 +245,7 @@ export const typedDeviceDetailSchema = z.union([
     typedAlarmControlPanelDeviceDetailSchema,
     typedSceneControllerDeviceDetailSchema,
     typedCameraDeviceDetailSchema,
+    typedChimeDeviceDetailSchema,
     typedUnknownDeviceDetailSchema,
   ]),
   baseTypedDeviceDetailSchema,
@@ -262,6 +272,7 @@ export type TypedMediaPlayerDevice = z.infer<typeof typedMediaPlayerDeviceSchema
 export type TypedAlarmControlPanelDevice = z.infer<typeof typedAlarmControlPanelDeviceSchema>
 export type TypedSceneControllerDevice = z.infer<typeof typedSceneControllerDeviceSchema>
 export type TypedCameraDevice = z.infer<typeof typedCameraDeviceSchema>
+export type TypedChimeDevice = z.infer<typeof typedChimeDeviceSchema>
 export type TypedUnknownDevice = z.infer<typeof typedUnknownDeviceSchema>
 export type TypedDeviceSummary = z.infer<typeof typedDeviceSummarySchema>
 
@@ -286,5 +297,6 @@ export type TypedMediaPlayerDeviceDetail = z.infer<typeof typedMediaPlayerDevice
 export type TypedAlarmControlPanelDeviceDetail = z.infer<typeof typedAlarmControlPanelDeviceDetailSchema>
 export type TypedSceneControllerDeviceDetail = z.infer<typeof typedSceneControllerDeviceDetailSchema>
 export type TypedCameraDeviceDetail = z.infer<typeof typedCameraDeviceDetailSchema>
+export type TypedChimeDeviceDetail = z.infer<typeof typedChimeDeviceDetailSchema>
 export type TypedUnknownDeviceDetail = z.infer<typeof typedUnknownDeviceDetailSchema>
 export type TypedDeviceDetail = z.infer<typeof typedDeviceDetailSchema>
