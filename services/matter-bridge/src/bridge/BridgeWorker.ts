@@ -152,8 +152,14 @@ export class BridgeWorker {
       return;
     }
     const result = await this.#store.applySnapshot(snapshot);
-    const retained = new Set(snapshot.retainedDeviceIds ?? []);
-    for (const id of result.toRemove) {
+    await this.#removeStaleDevices(result.toRemove, new Set(snapshot.retainedDeviceIds ?? []));
+    const rebuilt = await this.#rebuildAddedDevices(result.toAdd, snapshot.sequenceNumber);
+    await this.#applySnapshotStates(snapshot, rebuilt);
+    await this.emitReconnectSnapshot();
+  }
+
+  async #removeStaleDevices(toRemove: Iterable<string>, retained: ReadonlySet<string>): Promise<void> {
+    for (const id of toRemove) {
       try {
         await this.#factory.unexposeDevice(id, retained.has(id));
       } catch (error) {
@@ -164,11 +170,17 @@ export class BridgeWorker {
       }
       this.#stateFeed.forget(id);
     }
+  }
+
+  async #rebuildAddedDevices(
+    toAdd: Iterable<MatterBridgeExposeDevice>,
+    sequenceNumber: MatterBridgeExposeSnapshot["sequenceNumber"],
+  ): Promise<Set<string>> {
     const rebuilt = new Set<string>();
-    for (const device of result.toAdd) {
+    for (const device of toAdd) {
       try {
         await this.#rebuildEndpoint(device);
-        this.#stateFeed.noteRebuilt(device, snapshot.sequenceNumber);
+        this.#stateFeed.noteRebuilt(device, sequenceNumber);
       } catch (error) {
         console.error("[matter-bridge] bridge.expose_endpoint_failed", {
           logicalDeviceId: device.logicalDeviceId,
@@ -179,7 +191,10 @@ export class BridgeWorker {
       }
       rebuilt.add(device.logicalDeviceId);
     }
+    return rebuilt;
+  }
 
+  async #applySnapshotStates(snapshot: MatterBridgeExposeSnapshot, rebuilt: ReadonlySet<string>): Promise<void> {
     for (const device of snapshot.devices) {
       if (rebuilt.has(device.logicalDeviceId)) {
         continue;
@@ -193,8 +208,6 @@ export class BridgeWorker {
         });
       }
     }
-
-    await this.emitReconnectSnapshot();
   }
 
   async #onExposeAdd(device: MatterBridgeExposeDevice): Promise<void> {
