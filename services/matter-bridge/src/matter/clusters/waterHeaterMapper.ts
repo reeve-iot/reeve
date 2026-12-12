@@ -139,6 +139,70 @@ const THERMOSTAT_DEFAULTS = {
   maxHeatSetpointLimit: 8000,
 };
 
+function projectTemperatures(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "waterheater.currentTemperature")) {
+    const cur = readNumber(canonicalState, "waterheater.currentTemperature");
+    if (cur !== undefined) {
+      b.cluster("thermostat", "localTemperature", celsiusToCentidegrees(cur));
+    }
+  }
+  if (hasCapability(descriptor, KEY_TARGET_TEMP)) {
+    const target = readNumber(canonicalState, KEY_TARGET_TEMP);
+    if (target !== undefined) {
+      b.cluster("thermostat", "occupiedHeatingSetpoint", celsiusToCentidegrees(target));
+    }
+  }
+}
+
+function projectBoostState(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "waterheater.isOn")) {
+    const isOn = readToggle(canonicalState, "waterheater.isOn");
+    if (isOn !== undefined) {
+      b.cluster("waterHeaterManagement", "boostState", isOn ? WaterHeaterManagement.BoostState.Active : WaterHeaterManagement.BoostState.Inactive);
+      b.cluster("thermostat", "systemMode", isOn ? Thermostat.SystemMode.Heat : Thermostat.SystemMode.Off);
+    }
+  }
+}
+
+function projectMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_MODE)) {
+    const mode = readText(canonicalState, KEY_MODE);
+    if (mode !== undefined) {
+      const tokens = descriptor.capabilities.find((c) => c.key === KEY_MODE)?.allowedTokens ?? [];
+      const idx = modeIndexFor(tokens, mode);
+      if (idx >= 0) {
+        b.cluster("waterHeaterMode", "currentMode", idx);
+      }
+      b.rawEntry("mode", mode);
+    }
+  }
+}
+
+function projectAwayMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "waterheater.awayMode")) {
+    const away = readToggle(canonicalState, "waterheater.awayMode");
+    if (away !== undefined) {
+      b.rawEntry("awayMode", away ? "on" : "off");
+    }
+  }
+}
+
 export class WaterHeaterMapper implements DeviceMapper {
   readonly deviceType = "WaterHeater" as const;
 
@@ -192,49 +256,15 @@ export class WaterHeaterMapper implements DeviceMapper {
     const b = new StateBuilder();
     const isFallback = member.kind === "channel";
 
-    if (hasCapability(descriptor, "waterheater.currentTemperature")) {
-      const cur = readNumber(canonicalState, "waterheater.currentTemperature");
-      if (cur !== undefined) {
-        b.cluster("thermostat", "localTemperature", celsiusToCentidegrees(cur));
-      }
-    }
-    if (hasCapability(descriptor, KEY_TARGET_TEMP)) {
-      const target = readNumber(canonicalState, KEY_TARGET_TEMP);
-      if (target !== undefined) {
-        b.cluster("thermostat", "occupiedHeatingSetpoint", celsiusToCentidegrees(target));
-      }
-    }
+    projectTemperatures(b, canonicalState, descriptor);
 
     if (isFallback) {
       return b.build();
     }
 
-    if (hasCapability(descriptor, "waterheater.isOn")) {
-      const isOn = readToggle(canonicalState, "waterheater.isOn");
-      if (isOn !== undefined) {
-        b.cluster("waterHeaterManagement", "boostState", isOn ? WaterHeaterManagement.BoostState.Active : WaterHeaterManagement.BoostState.Inactive);
-        b.cluster("thermostat", "systemMode", isOn ? Thermostat.SystemMode.Heat : Thermostat.SystemMode.Off);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_MODE)) {
-      const mode = readText(canonicalState, KEY_MODE);
-      if (mode !== undefined) {
-        const tokens = descriptor.capabilities.find((c) => c.key === KEY_MODE)?.allowedTokens ?? [];
-        const idx = modeIndexFor(tokens, mode);
-        if (idx >= 0) {
-          b.cluster("waterHeaterMode", "currentMode", idx);
-        }
-        b.rawEntry("mode", mode);
-      }
-    }
-
-    if (hasCapability(descriptor, "waterheater.awayMode")) {
-      const away = readToggle(canonicalState, "waterheater.awayMode");
-      if (away !== undefined) {
-        b.rawEntry("awayMode", away ? "on" : "off");
-      }
-    }
+    projectBoostState(b, canonicalState, descriptor);
+    projectMode(b, canonicalState, descriptor);
+    projectAwayMode(b, canonicalState, descriptor);
 
     return b.build();
   }

@@ -127,6 +127,73 @@ const FanControlAll = FanControlServer.with(
 
 const FanPresetModeServer = makeModeSelectServer(KEY_PRESET, "OpenEnum");
 
+function projectFanMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  isOn: boolean | undefined,
+): void {
+  if (hasCapability(descriptor, KEY_FAN_MODE)) {
+    const mode = fanModeToMatter(readText(canonicalState, KEY_FAN_MODE));
+    if (mode !== undefined && isOn !== false) {
+      b.cluster("fanControl", "fanMode", mode);
+    }
+  }
+}
+
+function projectPercentAndMotion(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_PERCENT)) {
+    const pct = readNumber(canonicalState, KEY_PERCENT);
+    if (pct !== undefined) {
+      const clamped = Math.round(Math.max(0, Math.min(100, pct)));
+      b.cluster("fanControl", "percentSetting", clamped);
+      b.cluster("fanControl", "percentCurrent", clamped);
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_OSCILLATING)) {
+    const osc = readToggle(canonicalState, KEY_OSCILLATING);
+    if (osc !== undefined) {
+      b.cluster("fanControl", "rockSetting", { rockLeftRight: osc });
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_DIRECTION)) {
+    const dir = directionToMatter(readText(canonicalState, KEY_DIRECTION));
+    if (dir !== undefined) {
+      b.cluster("fanControl", "airflowDirection", dir);
+    }
+  }
+}
+
+function projectPresetAndBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_PRESET)) {
+    const preset = readText(canonicalState, KEY_PRESET);
+    if (preset !== undefined) {
+      const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_PRESET), preset);
+      if (idx !== undefined) {
+        b.cluster("modeSelect", "currentMode", idx);
+      }
+      b.rawEntry("presetMode", preset);
+    }
+  }
+
+  if (hasCapability(descriptor, "fan.batteryLow")) {
+    const low = readToggle(canonicalState, "fan.batteryLow");
+    if (low !== undefined) {
+      b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
+    }
+  }
+}
+
 export class FanMapper implements DeviceMapper {
   readonly deviceType = "Fan" as const;
 
@@ -186,53 +253,9 @@ export class FanMapper implements DeviceMapper {
       }
     }
 
-    if (hasCapability(descriptor, KEY_FAN_MODE)) {
-      const mode = fanModeToMatter(readText(canonicalState, KEY_FAN_MODE));
-      if (mode !== undefined && isOn !== false) {
-        b.cluster("fanControl", "fanMode", mode);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_PERCENT)) {
-      const pct = readNumber(canonicalState, KEY_PERCENT);
-      if (pct !== undefined) {
-        const clamped = Math.round(Math.max(0, Math.min(100, pct)));
-        b.cluster("fanControl", "percentSetting", clamped);
-        b.cluster("fanControl", "percentCurrent", clamped);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_OSCILLATING)) {
-      const osc = readToggle(canonicalState, KEY_OSCILLATING);
-      if (osc !== undefined) {
-        b.cluster("fanControl", "rockSetting", { rockLeftRight: osc });
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_DIRECTION)) {
-      const dir = directionToMatter(readText(canonicalState, KEY_DIRECTION));
-      if (dir !== undefined) {
-        b.cluster("fanControl", "airflowDirection", dir);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_PRESET)) {
-      const preset = readText(canonicalState, KEY_PRESET);
-      if (preset !== undefined) {
-        const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_PRESET), preset);
-        if (idx !== undefined) {
-          b.cluster("modeSelect", "currentMode", idx);
-        }
-        b.rawEntry("presetMode", preset);
-      }
-    }
-
-    if (hasCapability(descriptor, "fan.batteryLow")) {
-      const low = readToggle(canonicalState, "fan.batteryLow");
-      if (low !== undefined) {
-        b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
-      }
-    }
+    projectFanMode(b, canonicalState, descriptor, isOn);
+    projectPercentAndMotion(b, canonicalState, descriptor);
+    projectPresetAndBattery(b, canonicalState, descriptor);
 
     return b.build();
   }

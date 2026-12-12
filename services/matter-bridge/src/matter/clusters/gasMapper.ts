@@ -82,77 +82,128 @@ export class GasMapper implements DeviceMapper {
     const b = new StateBuilder();
     const alarmState = readText(canonicalState, "gasdetector.alarmState");
 
-    let gasActive = false;
-    if (hasCapability(descriptor, "gasdetector.gasDetected")) {
-      const detected = readToggle(canonicalState, "gasdetector.gasDetected");
-      if (detected !== undefined) {
-        gasActive = detected;
-        b.cluster("smokeCoAlarm", "coState", detectToAlarmState(detected, alarmState));
-        b.rawEntry("gasDetected", detected ? "true" : "false");
-      }
-    }
-
-    if (hasCapability(descriptor, "gasdetector.alarmState") && alarmState !== undefined) {
-      b.cluster("smokeCoAlarm", "expressedState", alarmStateToExpressed(alarmState, false, gasActive));
-    }
-
-    if (hasCapability(descriptor, "gasdetector.gasConcentration")) {
-      const ppm = readNumber(canonicalState, "gasdetector.gasConcentration");
-      if (ppm !== undefined) {
-        b.cluster("carbonMonoxideConcentrationMeasurement", "measuredValue", ppm);
-        b.rawEntry("gasConcentration", String(ppm));
-      }
-    }
-
-    if (hasCapability(descriptor, "gasdetector.testMode")) {
-      const test = readToggle(canonicalState, "gasdetector.testMode");
-      if (test !== undefined) {
-        const safeToTest = !gasActive && (alarmState === undefined || alarmState === "normal");
-        b.cluster("smokeCoAlarm", "testInProgress", test && safeToTest);
-        if (test && safeToTest) {
-          b.cluster("smokeCoAlarm", "expressedState", SmokeCoAlarm.ExpressedState.Testing);
-        }
-      }
-    }
-
-    if (hasCapability(descriptor, "gasdetector.batteryLevel")) {
-      const pct = readNumber(canonicalState, "gasdetector.batteryLevel");
-      if (pct !== undefined) {
-        b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
-      }
-    }
-    if (hasCapability(descriptor, "gasdetector.batteryLow")) {
-      const low = readToggle(canonicalState, "gasdetector.batteryLow");
-      if (low !== undefined) {
-        b.cluster("smokeCoAlarm", "batteryAlert", low ? SmokeCoAlarm.AlarmState.Warning : SmokeCoAlarm.AlarmState.Normal);
-      }
-    }
-    if (hasCapability(descriptor, "gasdetector.endOfLife")) {
-      const eol = readToggle(canonicalState, "gasdetector.endOfLife");
-      if (eol !== undefined) {
-        b.cluster("smokeCoAlarm", "endOfServiceAlert", eol ? SmokeCoAlarm.EndOfService.Expired : SmokeCoAlarm.EndOfService.Normal);
-      }
-    }
-    if (hasCapability(descriptor, "gasdetector.faultDetected")) {
-      const fault = readToggle(canonicalState, "gasdetector.faultDetected");
-      if (fault !== undefined) {
-        b.cluster("smokeCoAlarm", "hardwareFaultAlert", fault);
-      }
-    }
-    if (hasCapability(descriptor, "gasdetector.muted")) {
-      const muted = readToggle(canonicalState, "gasdetector.muted");
-      if (muted !== undefined) {
-        b.cluster("smokeCoAlarm", "deviceMuted", muted ? SmokeCoAlarm.MuteState.Muted : SmokeCoAlarm.MuteState.NotMuted);
-      }
-    }
-    if (hasCapability(descriptor, "gasdetector.sensitivity")) {
-      const sensitivity = readText(canonicalState, "gasdetector.sensitivity");
-      if (sensitivity !== undefined) {
-        b.rawEntry("sensitivity", sensitivity);
-      }
-    }
+    const gasActive = projectGasDetected(b, canonicalState, descriptor, alarmState);
+    projectAlarmAndConcentration(b, canonicalState, descriptor, alarmState, gasActive);
+    projectTestMode(b, canonicalState, descriptor, alarmState, gasActive);
+    projectBattery(b, canonicalState, descriptor);
+    projectAlerts(b, canonicalState, descriptor);
 
     return b.build();
+  }
+}
+
+function projectGasDetected(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  alarmState: string | undefined,
+): boolean {
+  let gasActive = false;
+  if (hasCapability(descriptor, "gasdetector.gasDetected")) {
+    const detected = readToggle(canonicalState, "gasdetector.gasDetected");
+    if (detected !== undefined) {
+      gasActive = detected;
+      b.cluster("smokeCoAlarm", "coState", detectToAlarmState(detected, alarmState));
+      b.rawEntry("gasDetected", detected ? "true" : "false");
+    }
+  }
+  return gasActive;
+}
+
+function projectAlarmAndConcentration(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  alarmState: string | undefined,
+  gasActive: boolean,
+): void {
+  if (hasCapability(descriptor, "gasdetector.alarmState") && alarmState !== undefined) {
+    b.cluster("smokeCoAlarm", "expressedState", alarmStateToExpressed(alarmState, false, gasActive));
+  }
+
+  if (hasCapability(descriptor, "gasdetector.gasConcentration")) {
+    const ppm = readNumber(canonicalState, "gasdetector.gasConcentration");
+    if (ppm !== undefined) {
+      b.cluster("carbonMonoxideConcentrationMeasurement", "measuredValue", ppm);
+      b.rawEntry("gasConcentration", String(ppm));
+    }
+  }
+}
+
+function projectTestMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  alarmState: string | undefined,
+  gasActive: boolean,
+): void {
+  if (hasCapability(descriptor, "gasdetector.testMode")) {
+    const test = readToggle(canonicalState, "gasdetector.testMode");
+    if (test !== undefined) {
+      const safeToTest = !gasActive && (alarmState === undefined || alarmState === "normal");
+      b.cluster("smokeCoAlarm", "testInProgress", test && safeToTest);
+      if (test && safeToTest) {
+        b.cluster("smokeCoAlarm", "expressedState", SmokeCoAlarm.ExpressedState.Testing);
+      }
+    }
+  }
+}
+
+function projectBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "gasdetector.batteryLevel")) {
+    const pct = readNumber(canonicalState, "gasdetector.batteryLevel");
+    if (pct !== undefined) {
+      b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
+    }
+  }
+  if (hasCapability(descriptor, "gasdetector.batteryLow")) {
+    const low = readToggle(canonicalState, "gasdetector.batteryLow");
+    if (low !== undefined) {
+      b.cluster("smokeCoAlarm", "batteryAlert", low ? SmokeCoAlarm.AlarmState.Warning : SmokeCoAlarm.AlarmState.Normal);
+    }
+  }
+}
+
+function projectAlerts(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "gasdetector.endOfLife")) {
+    const eol = readToggle(canonicalState, "gasdetector.endOfLife");
+    if (eol !== undefined) {
+      b.cluster("smokeCoAlarm", "endOfServiceAlert", eol ? SmokeCoAlarm.EndOfService.Expired : SmokeCoAlarm.EndOfService.Normal);
+    }
+  }
+  if (hasCapability(descriptor, "gasdetector.faultDetected")) {
+    const fault = readToggle(canonicalState, "gasdetector.faultDetected");
+    if (fault !== undefined) {
+      b.cluster("smokeCoAlarm", "hardwareFaultAlert", fault);
+    }
+  }
+  projectMuteAndSensitivity(b, canonicalState, descriptor);
+}
+
+function projectMuteAndSensitivity(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "gasdetector.muted")) {
+    const muted = readToggle(canonicalState, "gasdetector.muted");
+    if (muted !== undefined) {
+      b.cluster("smokeCoAlarm", "deviceMuted", muted ? SmokeCoAlarm.MuteState.Muted : SmokeCoAlarm.MuteState.NotMuted);
+    }
+  }
+  if (hasCapability(descriptor, "gasdetector.sensitivity")) {
+    const sensitivity = readText(canonicalState, "gasdetector.sensitivity");
+    if (sensitivity !== undefined) {
+      b.rawEntry("sensitivity", sensitivity);
+    }
   }
 }
 

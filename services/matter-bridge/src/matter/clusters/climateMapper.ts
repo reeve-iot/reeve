@@ -272,6 +272,153 @@ class ReeveAcOnOffServer extends OnOffServer.with(OnOff.Feature.DeadFrontBehavio
   }
 }
 
+function projectTargetSetpoint(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_TARGET_SP)) {
+    const target = readNumber(canonicalState, KEY_TARGET_SP);
+    if (target !== undefined) {
+      const mode = readText(canonicalState, KEY_MODE);
+      const attr = mode === "cool" ? "occupiedCoolingSetpoint" : "occupiedHeatingSetpoint";
+      b.cluster("thermostat", attr, celsiusToCentidegrees(target));
+    }
+  }
+}
+
+function projectMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_MODE)) {
+    const modeToken = readText(canonicalState, KEY_MODE);
+    const sysMode = climateModeToSystemMode(modeToken);
+    if (sysMode !== undefined) {
+      b.cluster("thermostat", "systemMode", sysMode);
+      if (isRoomAirConditioner(descriptor)) {
+        b.cluster("onOff", "onOff", modeToken !== MODE_OFF);
+      }
+    }
+  }
+}
+
+function projectRunningState(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "climate.runningState")) {
+    const running = readText(canonicalState, "climate.runningState");
+    const bits = runningStateToBits(running);
+    if (bits !== undefined) {
+      b.cluster("thermostat", "thermostatRunningState", bits);
+    } else if (running !== undefined) {
+      b.rawEntry("runningState", running);
+    }
+  }
+}
+
+function projectFanMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_FAN_MODE)) {
+    const token = readText(canonicalState, KEY_FAN_MODE);
+    const fanMode = fanModeToMatter(token);
+    if (fanMode !== undefined) {
+      b.cluster("fanControl", "fanMode", fanMode);
+    }
+    if (token === "turbo") {
+      b.cluster("fanControl", "fanMode", FanControl.FanMode.High);
+      b.rawEntry("fanMode", "turbo");
+    }
+    const percent = climateFanTokenToPercent(allowedTokensFor(descriptor, KEY_FAN_MODE), token);
+    if (percent !== undefined) {
+      b.cluster("fanControl", "percentSetting", percent);
+      b.cluster("fanControl", "percentCurrent", percent);
+    }
+  }
+}
+
+function projectHumidityAndCalibration(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "climate.currentHumidity")) {
+    const humidity = readNumber(canonicalState, "climate.currentHumidity");
+    if (humidity !== undefined) {
+      b.cluster("relativeHumidityMeasurement", "measuredValue", percentToCentipercent(humidity));
+    }
+  }
+
+  if (hasCapability(descriptor, "climate.childLock")) {
+    const lock = readText(canonicalState, "climate.childLock");
+    if (lock !== undefined) {
+      b.rawEntry("childLock", lock);
+    }
+  }
+
+  if (hasCapability(descriptor, "climate.localTemperatureCalibration")) {
+    const cal = readNumber(canonicalState, "climate.localTemperatureCalibration");
+    if (cal !== undefined) {
+      b.cluster("thermostat", "localTemperatureCalibration", celsiusToDecidegrees(cal));
+    }
+  }
+
+  if (hasCapability(descriptor, "climate.position")) {
+    const pos = readNumber(canonicalState, "climate.position");
+    if (pos !== undefined) {
+      b.cluster("thermostat", "piHeatingDemand", Math.round(Math.max(0, Math.min(100, pos))));
+    }
+  }
+}
+
+function projectBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "climate.batteryLevel")) {
+    const pct = readNumber(canonicalState, "climate.batteryLevel");
+    if (pct !== undefined) {
+      b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
+    }
+  }
+  if (hasCapability(descriptor, "climate.batteryLow")) {
+    const low = readToggle(canonicalState, "climate.batteryLow");
+    if (low !== undefined) {
+      b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
+    }
+  }
+}
+
+function projectRawEntries(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  for (const [key, raw] of RAW_NUMBER_KEYS) {
+    if (hasCapability(descriptor, key)) {
+      const v = readNumber(canonicalState, key);
+      if (v !== undefined) {
+        b.rawEntry(raw, String(v));
+      }
+    }
+  }
+  for (const [key, raw] of RAW_TEXT_KEYS) {
+    if (hasCapability(descriptor, key)) {
+      const v = readText(canonicalState, key);
+      if (v !== undefined) {
+        b.rawEntry(raw, v);
+      }
+    }
+  }
+}
+
 export class ClimateMapper implements DeviceMapper {
   readonly deviceType = "Climate" as const;
 
@@ -357,110 +504,13 @@ export class ClimateMapper implements DeviceMapper {
     this.#temp(b, canonicalState, descriptor, "climate.setpointMin", "absMinHeatSetpointLimit");
     this.#temp(b, canonicalState, descriptor, "climate.setpointMax", "absMaxCoolSetpointLimit");
 
-    if (hasCapability(descriptor, KEY_TARGET_SP)) {
-      const target = readNumber(canonicalState, KEY_TARGET_SP);
-      if (target !== undefined) {
-        const mode = readText(canonicalState, KEY_MODE);
-        const attr = mode === "cool" ? "occupiedCoolingSetpoint" : "occupiedHeatingSetpoint";
-        b.cluster("thermostat", attr, celsiusToCentidegrees(target));
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_MODE)) {
-      const modeToken = readText(canonicalState, KEY_MODE);
-      const sysMode = climateModeToSystemMode(modeToken);
-      if (sysMode !== undefined) {
-        b.cluster("thermostat", "systemMode", sysMode);
-        if (isRoomAirConditioner(descriptor)) {
-          b.cluster("onOff", "onOff", modeToken !== MODE_OFF);
-        }
-      }
-    }
-
-    if (hasCapability(descriptor, "climate.runningState")) {
-      const running = readText(canonicalState, "climate.runningState");
-      const bits = runningStateToBits(running);
-      if (bits !== undefined) {
-        b.cluster("thermostat", "thermostatRunningState", bits);
-      } else if (running !== undefined) {
-        b.rawEntry("runningState", running);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_FAN_MODE)) {
-      const token = readText(canonicalState, KEY_FAN_MODE);
-      const fanMode = fanModeToMatter(token);
-      if (fanMode !== undefined) {
-        b.cluster("fanControl", "fanMode", fanMode);
-      }
-      if (token === "turbo") {
-        b.cluster("fanControl", "fanMode", FanControl.FanMode.High);
-        b.rawEntry("fanMode", "turbo");
-      }
-      const percent = climateFanTokenToPercent(allowedTokensFor(descriptor, KEY_FAN_MODE), token);
-      if (percent !== undefined) {
-        b.cluster("fanControl", "percentSetting", percent);
-        b.cluster("fanControl", "percentCurrent", percent);
-      }
-    }
-
-    if (hasCapability(descriptor, "climate.currentHumidity")) {
-      const humidity = readNumber(canonicalState, "climate.currentHumidity");
-      if (humidity !== undefined) {
-        b.cluster("relativeHumidityMeasurement", "measuredValue", percentToCentipercent(humidity));
-      }
-    }
-
-    if (hasCapability(descriptor, "climate.childLock")) {
-      const lock = readText(canonicalState, "climate.childLock");
-      if (lock !== undefined) {
-        b.rawEntry("childLock", lock);
-      }
-    }
-
-    if (hasCapability(descriptor, "climate.localTemperatureCalibration")) {
-      const cal = readNumber(canonicalState, "climate.localTemperatureCalibration");
-      if (cal !== undefined) {
-        b.cluster("thermostat", "localTemperatureCalibration", celsiusToDecidegrees(cal));
-      }
-    }
-
-    if (hasCapability(descriptor, "climate.position")) {
-      const pos = readNumber(canonicalState, "climate.position");
-      if (pos !== undefined) {
-        b.cluster("thermostat", "piHeatingDemand", Math.round(Math.max(0, Math.min(100, pos))));
-      }
-    }
-
-    if (hasCapability(descriptor, "climate.batteryLevel")) {
-      const pct = readNumber(canonicalState, "climate.batteryLevel");
-      if (pct !== undefined) {
-        b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
-      }
-    }
-    if (hasCapability(descriptor, "climate.batteryLow")) {
-      const low = readToggle(canonicalState, "climate.batteryLow");
-      if (low !== undefined) {
-        b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
-      }
-    }
-
-    for (const [key, raw] of RAW_NUMBER_KEYS) {
-      if (hasCapability(descriptor, key)) {
-        const v = readNumber(canonicalState, key);
-        if (v !== undefined) {
-          b.rawEntry(raw, String(v));
-        }
-      }
-    }
-    for (const [key, raw] of RAW_TEXT_KEYS) {
-      if (hasCapability(descriptor, key)) {
-        const v = readText(canonicalState, key);
-        if (v !== undefined) {
-          b.rawEntry(raw, v);
-        }
-      }
-    }
+    projectTargetSetpoint(b, canonicalState, descriptor);
+    projectMode(b, canonicalState, descriptor);
+    projectRunningState(b, canonicalState, descriptor);
+    projectFanMode(b, canonicalState, descriptor);
+    projectHumidityAndCalibration(b, canonicalState, descriptor);
+    projectBattery(b, canonicalState, descriptor);
+    projectRawEntries(b, canonicalState, descriptor);
 
     return b.build();
   }

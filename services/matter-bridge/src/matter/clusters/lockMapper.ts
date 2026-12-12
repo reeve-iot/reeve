@@ -114,6 +114,59 @@ export function canUnlatch(descriptor: CapabilityAvailabilityDescriptor): boolea
   return tokens.includes("unlatched") && !unnarrowed;
 }
 
+function projectLockState(b: StateBuilder, canonicalState: CanonicalStateFrame): void {
+  const lockToken = readText(canonicalState, KEY_LOCK_STATE);
+  if (lockToken !== undefined) {
+    const matterState = lockStateToMatter(lockToken);
+    if (matterState !== undefined) {
+      b.cluster("doorLock", "lockState", matterState);
+    }
+    if (lockToken === "jammed") {
+      b.rawEntry("lockState", "jammed");
+    }
+  }
+}
+
+function projectBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "lock.batteryLevel")) {
+    const pct = readNumber(canonicalState, "lock.batteryLevel");
+    if (pct !== undefined) {
+      b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
+    }
+  }
+  if (hasCapability(descriptor, "lock.batteryLow")) {
+    const low = readToggle(canonicalState, "lock.batteryLow");
+    if (low !== undefined) {
+      b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
+    }
+  }
+}
+
+function projectDoor(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "lock.doorState")) {
+    const doorToken = readText(canonicalState, "lock.doorState");
+    const matterDoor = doorStateToMatter(doorToken);
+    if (matterDoor !== undefined) {
+      b.cluster("doorLock", "doorState", matterDoor);
+    }
+  }
+
+  if (hasCapability(descriptor, "lock.changedBy")) {
+    const changedBy = readText(canonicalState, "lock.changedBy");
+    if (changedBy !== undefined) {
+      b.rawEntry("changedBy", changedBy);
+    }
+  }
+}
+
 export class LockMapper implements DeviceMapper {
   readonly deviceType = "Lock" as const;
 
@@ -164,44 +217,9 @@ export class LockMapper implements DeviceMapper {
   ): StateProjection {
     const b = new StateBuilder();
 
-    const lockToken = readText(canonicalState, KEY_LOCK_STATE);
-    if (lockToken !== undefined) {
-      const matterState = lockStateToMatter(lockToken);
-      if (matterState !== undefined) {
-        b.cluster("doorLock", "lockState", matterState);
-      }
-      if (lockToken === "jammed") {
-        b.rawEntry("lockState", "jammed");
-      }
-    }
-
-    if (hasCapability(descriptor, "lock.batteryLevel")) {
-      const pct = readNumber(canonicalState, "lock.batteryLevel");
-      if (pct !== undefined) {
-        b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
-      }
-    }
-    if (hasCapability(descriptor, "lock.batteryLow")) {
-      const low = readToggle(canonicalState, "lock.batteryLow");
-      if (low !== undefined) {
-        b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
-      }
-    }
-
-    if (hasCapability(descriptor, "lock.doorState")) {
-      const doorToken = readText(canonicalState, "lock.doorState");
-      const matterDoor = doorStateToMatter(doorToken);
-      if (matterDoor !== undefined) {
-        b.cluster("doorLock", "doorState", matterDoor);
-      }
-    }
-
-    if (hasCapability(descriptor, "lock.changedBy")) {
-      const changedBy = readText(canonicalState, "lock.changedBy");
-      if (changedBy !== undefined) {
-        b.rawEntry("changedBy", changedBy);
-      }
-    }
+    projectLockState(b, canonicalState);
+    projectBattery(b, canonicalState, descriptor);
+    projectDoor(b, canonicalState, descriptor);
 
     return b.build();
   }
