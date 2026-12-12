@@ -47,7 +47,7 @@ internal sealed class PooledAlertRig : IAsyncDisposable
     public static async Task<PooledAlertRig> StartAsync()
     {
         var rig = new PooledAlertRig();
-        rig.Scopes = await ScopeRig.StartAsync(ScopeSource.Launched, rig.RegisterTargets);
+        rig.Scopes = await ScopeRig.StartAsync(extraTargets: rig.RegisterTargets);
         rig.Owner = new PooledPartsOwner(ScopeRig.TypeId, rig.Scopes.NewAssembly([1, 2, 3]), "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
         return rig;
     }

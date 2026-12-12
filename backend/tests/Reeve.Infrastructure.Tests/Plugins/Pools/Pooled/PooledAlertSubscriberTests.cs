@@ -73,7 +73,8 @@ public sealed class PooledAlertSubscriberTests
         var opened = rig.Scopes.Opened.Should().ContainSingle().Subject;
         opened.SubjectId.Should().Be(PluginExtensionGrantScope.DeriveInstanceId(ScopeRig.TypeId));
         opened.Grant.PluginTypeId.Should().Be(ScopeRig.TypeId);
-        opened.Grant.AssemblyPath.Should().Be(rig.Owner.AssemblyPath);
+        opened.Grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
+        rig.Scopes.FileLists.Asked.Should().ContainSingle().Which.Should().Be(rig.Owner.AssemblyPath);
         rig.Scopes.Bindings.Find(opened.BindingId, rig.Scopes.Replica.ReplicaId)!.HostServices.Should().BeSameAs(host);
         var (activation, activatedBinding) = rig.Activated.Should().ContainSingle().Subject;
         activation.SubscriberType.Should().Be(PooledAlertRig.SubscriberName);
@@ -158,15 +159,14 @@ public sealed class PooledAlertSubscriberTests
     {
         await using var rig = await PooledAlertRig.StartAsync();
         var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
+        await rig.Scopes.PassGraceAsync();
         var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
 
         await PublishAsync(subscriber, "waiting");
         await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
         rig.Scopes.Opened.Should().BeEmpty();
-        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        rig.Scopes.Time.Advance(TimeSpan.FromSeconds(1));
-        await rig.Scopes.PublishAsync(2);
+        await rig.Scopes.ConnectNewPoolAsync(2);
         await rig.WaitForDeliveriesAsync(1);
 
         CodesOf(rig).Should().Equal("waiting");
@@ -178,7 +178,8 @@ public sealed class PooledAlertSubscriberTests
     {
         await using var rig = await PooledAlertRig.StartAsync();
         var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
+        await rig.Scopes.PassGraceAsync();
         var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
         var codes = Enumerable.Range(0, 5).Select(index => $"code-{index}").ToArray();
 
@@ -188,9 +189,7 @@ public sealed class PooledAlertSubscriberTests
         }
 
         await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
-        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        rig.Scopes.Time.Advance(TimeSpan.FromSeconds(1));
-        await rig.Scopes.PublishAsync(2);
+        await rig.Scopes.ConnectNewPoolAsync(2);
         await rig.WaitForDeliveriesAsync(codes.Length);
 
         CodesOf(rig).Should().Equal(codes);
@@ -202,19 +201,19 @@ public sealed class PooledAlertSubscriberTests
     {
         await using var rig = await PooledAlertRig.StartAsync();
         var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
         var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
 
         await PublishAsync(subscriber, "lost");
         await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
-        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
         rig.Scopes.Time.Advance(PooledAlertSubscriber.DeliveryBound);
         await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Guard);
 
         rig.Scopes.Opened.Should().BeEmpty();
         rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which
             .Should().Contain("lost").And.Contain(ScopeRig.TypeId).And.Contain(PooledAlertRig.SubscriberName);
-        await rig.Scopes.PublishAsync(2);
+        await rig.Scopes.PassGraceAsync();
+        await rig.Scopes.ConnectNewPoolAsync(2);
         await PublishAsync(subscriber, "later");
         await rig.WaitForDeliveriesAsync(1);
         CodesOf(rig).Should().Equal("later");
@@ -247,7 +246,7 @@ public sealed class PooledAlertSubscriberTests
     {
         await using var rig = await PooledAlertRig.StartAsync();
         var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
         var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
         await PublishAsync(subscriber, "waiting");
         await rig.Scopes.Time.WaitForTimerAsync(PooledAlertSubscriber.DeliveryBound, armed + 1);
@@ -264,7 +263,7 @@ public sealed class PooledAlertSubscriberTests
     {
         await using var rig = await PooledAlertRig.StartAsync();
         var subscriber = rig.NewSubscriber();
-        await rig.Scopes.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
         var armed = rig.Scopes.Time.CreatedCount(PooledAlertSubscriber.DeliveryBound);
 
         var published = PublishAsync(subscriber, "waiting");
@@ -283,11 +282,10 @@ public sealed class PooledAlertSubscriberTests
         await rig.WaitForDeliveriesAsync(1);
         var first = rig.Scopes.Opened.Single();
 
-        await rig.Scopes.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
+        await rig.Scopes.PassGraceAsync();
         rig.Scopes.Bindings.UnbindReplica(rig.Scopes.Replica.ReplicaId);
-        await rig.Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        rig.Scopes.Time.Advance(TimeSpan.FromSeconds(1));
-        await rig.Scopes.PublishAsync(2);
+        await rig.Scopes.ConnectNewPoolAsync(2);
         await PublishAsync(subscriber, "after");
         await rig.WaitForDeliveriesAsync(2);
 
