@@ -177,6 +177,10 @@ internal sealed partial class PooledPluginFlows(
         {
             return FlowAnswer<ConfigFlowStep>.Missing(lookup);
         }
+        catch (PooledPluginCallException exception) when (Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardCodes.RanNothing(exception.Code))
+        {
+            throw new Reeve.Application.Plugins.PluginInstanceForwardRefusedException(exception.Code, exception.Message);
+        }
     }
 
     public Task<FlowAnswer<ConfigFlowResult>> ActionSubmitAsync(
