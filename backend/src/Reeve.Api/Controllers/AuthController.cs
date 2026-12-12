@@ -325,7 +325,7 @@ public sealed partial class AuthController(
         }
     }
 
-    private IActionResult? ValidateOidcCookies(OidcCallbackQuery query, out string signedPkce)
+    private BadRequestObjectResult? ValidateOidcCookies(OidcCallbackQuery query, out string signedPkce)
     {
         signedPkce = string.Empty;
         if (!Request.Cookies.TryGetValue(OidcStateKey, out var storedState) || storedState != query.State)

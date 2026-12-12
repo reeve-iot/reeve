@@ -132,9 +132,9 @@ public static class PinnedShortcutScrub
     private sealed class EnableBuckets
     {
         public List<PinnedShortcutRestore> Restore { get; } = [];
-        public List<string> Enable { get; } = [];
+        public List<string> EnableIds { get; } = [];
         public List<string> Neutralise { get; } = [];
-        public List<string> Disable { get; } = [];
+        public List<string> DisableIds { get; } = [];
         public List<string> Unscrubbed { get; } = [];
         public List<string> Unrestored { get; } = [];
     }
@@ -154,7 +154,7 @@ public static class PinnedShortcutScrub
             if (babyMonitorOffered)
             {
                 buckets.Restore.Add(new PinnedShortcutRestore(copy.Id, BabyMonitorShortcuts.Label, BabyMonitorShortcuts.Label, Guid.Empty, null));
-                buckets.Enable.Add(copy.Id);
+                buckets.EnableIds.Add(copy.Id);
                 return;
             }
 
@@ -182,7 +182,7 @@ public static class PinnedShortcutScrub
                     "gang that no longer resolves — re-enabling it without restoring its label.");
             }
 
-            buckets.Enable.Add(copy.Id);
+            buckets.EnableIds.Add(copy.Id);
             return;
         }
 
@@ -198,7 +198,7 @@ public static class PinnedShortcutScrub
 
         if (copy.IsEnabled)
         {
-            buckets.Disable.Add(copy.Id);
+            buckets.DisableIds.Add(copy.Id);
         }
     }
 
@@ -206,7 +206,7 @@ public static class PinnedShortcutScrub
     {
         if (isNeutral)
         {
-            buckets.Enable.Add(copy.Id);
+            buckets.EnableIds.Add(copy.Id);
 
             if (parsed)
             {
@@ -226,10 +226,10 @@ public static class PinnedShortcutScrub
         Action<string>? log)
     {
         var neutralise = buckets.Neutralise;
-        var disable = buckets.Disable;
+        var disable = buckets.DisableIds;
         var unscrubbed = buckets.Unscrubbed;
         var restore = buckets.Restore;
-        var enable = buckets.Enable;
+        var enable = buckets.EnableIds;
         var unrestored = buckets.Unrestored;
 
         if (neutralise.Count > 0 && !TryRelabel(surface, neutralise, neutral, log))
