@@ -117,7 +117,10 @@ public sealed class AuthService(
             var orderedRoles = roles.Select(entity => entity.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
             var twoFactorChallenge = await IssueTwoFactorChallengeIfEnrolledAsync(user, request, now, cancellationToken);
-            if (twoFactorChallenge is not null) return twoFactorChallenge;
+            if (twoFactorChallenge is not null)
+            {
+                return twoFactorChallenge;
+            }
 
             // The rotation comes after the second factor: an account that enrolled one (say through an identity
             // provider) while its bootstrap password was never changed must not get in on that password alone. With a

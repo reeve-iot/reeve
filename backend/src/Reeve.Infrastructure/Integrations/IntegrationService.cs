@@ -62,43 +62,6 @@ public sealed class IntegrationService(
     private Task<bool> HasAdministratorLinkAsync(IReadOnlySet<string> issuers, CancellationToken cancellationToken)
         => OidcAdministratorLink.ExistsAsync(dbContext, issuers, cancellationToken);
 
-    private async Task EnsureOidcRequestIsAllowedAsync(UpdateOidcSettingsRequest request, IntegrationSettingsStore.StoredOidcSettings currentSettings, CancellationToken cancellationToken)
-    {
-        if (request.DisableLocalLogin)
-        {
-            if (!request.Enabled)
-            {
-                throw new IntegrationConfigurationException("Standard login can only be disabled when OIDC is enabled.");
-            }
-
-            if (request.Providers.Count == 0)
-            {
-                if (currentSettings.DisableLocalLogin)
-                {
-                    throw new IntegrationConfigurationException("Cannot remove all OIDC providers when standard login is disabled.");
-                }
-                throw new IntegrationConfigurationException("At least one OIDC provider must be configured when standard login is disabled.");
-            }
-
-            var requestIssuers = request.Providers.Select(p => p.Issuer).ToHashSet();
-            var hasAdminLink = await HasAdministratorLinkAsync(requestIssuers, cancellationToken);
-
-            if (!hasAdminLink)
-            {
-                throw new IntegrationConfigurationException("Standard login can only be disabled when at least one administrator has a linked OIDC identity.");
-            }
-        }
-        else if (request.Enabled && request.Providers.Count == 0)
-        {
-            throw new IntegrationConfigurationException("At least one OIDC provider must be configured when OIDC is enabled.");
-        }
-
-        if (currentSettings.DisableLocalLogin && !request.Enabled)
-        {
-            throw new IntegrationConfigurationException("Cannot disable OIDC when standard login is disabled. Re-enable standard login first.");
-        }
-    }
-
     public async Task<OidcSettingsResponse> UpdateOidcAsync(Guid actorUserId, UpdateOidcSettingsRequest request, CancellationToken cancellationToken = default)
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
@@ -148,6 +111,43 @@ public sealed class IntegrationService(
             cancellationToken);
 
         return await GetOidcResponseAsync(cancellationToken);
+    }
+
+    private async Task EnsureOidcRequestIsAllowedAsync(UpdateOidcSettingsRequest request, IntegrationSettingsStore.StoredOidcSettings currentSettings, CancellationToken cancellationToken)
+    {
+        if (request.DisableLocalLogin)
+        {
+            if (!request.Enabled)
+            {
+                throw new IntegrationConfigurationException("Standard login can only be disabled when OIDC is enabled.");
+            }
+
+            if (request.Providers.Count == 0)
+            {
+                if (currentSettings.DisableLocalLogin)
+                {
+                    throw new IntegrationConfigurationException("Cannot remove all OIDC providers when standard login is disabled.");
+                }
+                throw new IntegrationConfigurationException("At least one OIDC provider must be configured when standard login is disabled.");
+            }
+
+            var requestIssuers = request.Providers.Select(p => p.Issuer).ToHashSet();
+            var hasAdminLink = await HasAdministratorLinkAsync(requestIssuers, cancellationToken);
+
+            if (!hasAdminLink)
+            {
+                throw new IntegrationConfigurationException("Standard login can only be disabled when at least one administrator has a linked OIDC identity.");
+            }
+        }
+        else if (request.Enabled && request.Providers.Count == 0)
+        {
+            throw new IntegrationConfigurationException("At least one OIDC provider must be configured when OIDC is enabled.");
+        }
+
+        if (currentSettings.DisableLocalLogin && !request.Enabled)
+        {
+            throw new IntegrationConfigurationException("Cannot disable OIDC when standard login is disabled. Re-enable standard login first.");
+        }
     }
 
     public async Task<IntegrationHealthResponse> GetHealthAsync(Guid actorUserId, CancellationToken cancellationToken = default)
