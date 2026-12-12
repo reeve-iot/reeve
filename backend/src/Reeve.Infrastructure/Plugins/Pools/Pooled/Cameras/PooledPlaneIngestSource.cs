@@ -3,7 +3,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
-internal sealed class PooledPlaneIngestSource(PooledPlugin owner) : ICameraPlaneIngestSource
+internal sealed class PooledPlaneIngestSource(IPooledInstance owner) : ICameraPlaneIngestSource
 {
     public async ValueTask<CameraPlaneIngest?> GetPlaneIngestAsync(string deviceSourceId, CancellationToken cancellationToken = default)
     {

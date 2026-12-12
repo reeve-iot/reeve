@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledPeerCallHandler(PooledPlugin owner) : IPeerCallHandler
+internal sealed class PooledPeerCallHandler(IPooledInstance owner) : IPeerCallHandler
 {
     public bool ExposesPeerCalls => true;
 

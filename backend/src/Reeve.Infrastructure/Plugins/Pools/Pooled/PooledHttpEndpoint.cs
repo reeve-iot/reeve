@@ -6,7 +6,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledHttpEndpoint(PooledPlugin owner) : PooledPluginProxy(owner), IHttpEndpointPlugin
+internal sealed class PooledHttpEndpoint(IPooledInstance owner) : PooledPluginProxy(owner), IHttpEndpointPlugin
 {
     public async Task<HttpEndpointResponse> HandleRequestAsync(HttpEndpointRequest request, CancellationToken ct)
     {

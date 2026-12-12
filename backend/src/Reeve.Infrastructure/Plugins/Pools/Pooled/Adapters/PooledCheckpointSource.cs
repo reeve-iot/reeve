@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
 
-internal sealed class PooledCheckpointSource(PooledPlugin owner) : IAdapterObservationCheckpointSource
+internal sealed class PooledCheckpointSource(IPooledInstance owner) : IAdapterObservationCheckpointSource
 {
     public async ValueTask<AdapterObservationCheckpoint?> CreateCheckpointAsync(WorkloadInstanceRef instance, CancellationToken ct)
     {
