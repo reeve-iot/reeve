@@ -303,25 +303,9 @@ public partial class TwoFactorChallengeViewModel : ObservableObject
             return;
         }
 
-        string? totp = null;
-        string? backupCodeValue = null;
-        if (IsBackupCodeMode)
+        if (!TryReadSubmission(out var totp, out var backupCodeValue))
         {
-            backupCodeValue = BackupCode.Trim();
-            if (backupCodeValue.Length == 0)
-            {
-                ErrorMessage = BackupCodeRequiredMessage;
-                return;
-            }
-        }
-        else
-        {
-            totp = TotpCode.Trim();
-            if (totp.Length != TotpCodeLength)
-            {
-                ErrorMessage = TotpIncompleteMessage;
-                return;
-            }
+            return;
         }
 
         ErrorMessage = string.Empty;
@@ -332,32 +316,7 @@ public partial class TwoFactorChallengeViewModel : ObservableObject
         {
             var response = await sessionService.VerifyTwoFactorAsync(token, totp, backupCodeValue);
 
-            if (response.RequiresPasswordChange || response.User?.MustChangePassword == true)
-            {
-                if (!challengeState.IsPending && response.User is null)
-                {
-                    return;
-                }
-
-                MarkSpent(string.Empty);
-
-                bootstrapPasswordFlowState.Begin(string.Empty);
-                await LeaveAsync(navigator.GoToChangePasswordAsync);
-                return;
-            }
-
-            if (response.User is null)
-            {
-                ErrorMessage = VerificationFailedMessage;
-                return;
-            }
-
-            challengeState.Clear();
-            TotpCode = string.Empty;
-            BackupCode = string.Empty;
-            await LeaveAsync(navigator.GoToHomeAsync);
-
-            await WarnIfBackupCodesAreLowAsync(response.LowBackupCodes);
+            await HandleVerifiedAsync(response);
         }
         catch (ApiException exception)
         {
@@ -378,6 +337,62 @@ public partial class TwoFactorChallengeViewModel : ObservableObject
                 await LeaveAsync(navigator.GoToLoginAsync);
             }
         }
+    }
+
+    private bool TryReadSubmission(out string? totp, out string? backupCodeValue)
+    {
+        totp = null;
+        backupCodeValue = null;
+        if (IsBackupCodeMode)
+        {
+            backupCodeValue = BackupCode.Trim();
+            if (backupCodeValue.Length == 0)
+            {
+                ErrorMessage = BackupCodeRequiredMessage;
+                return false;
+            }
+        }
+        else
+        {
+            totp = TotpCode.Trim();
+            if (totp.Length != TotpCodeLength)
+            {
+                ErrorMessage = TotpIncompleteMessage;
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private async Task HandleVerifiedAsync(Reeve.Contracts.LoginClientResponse response)
+    {
+        if (response.RequiresPasswordChange || response.User?.MustChangePassword == true)
+        {
+            if (!challengeState.IsPending && response.User is null)
+            {
+                return;
+            }
+
+            MarkSpent(string.Empty);
+
+            bootstrapPasswordFlowState.Begin(string.Empty);
+            await LeaveAsync(navigator.GoToChangePasswordAsync);
+            return;
+        }
+
+        if (response.User is null)
+        {
+            ErrorMessage = VerificationFailedMessage;
+            return;
+        }
+
+        challengeState.Clear();
+        TotpCode = string.Empty;
+        BackupCode = string.Empty;
+        await LeaveAsync(navigator.GoToHomeAsync);
+
+        await WarnIfBackupCodesAreLowAsync(response.LowBackupCodes);
     }
 
     [RelayCommand]
