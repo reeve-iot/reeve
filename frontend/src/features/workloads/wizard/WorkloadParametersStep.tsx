@@ -339,6 +339,72 @@ interface ParameterFieldProps {
   segmented?: boolean
 }
 
+function booleanField(
+  param: ParsedParameter,
+  value: string,
+  onChange: (value: string) => void,
+  testId: string,
+  helperText: ReturnType<typeof widgetHint>,
+) {
+  return (
+    <FormControlLabel
+      data-testid={testId}
+      control={
+        <Checkbox
+          checked={value === 'true'}
+          onChange={(event) => onChange(event.target.checked ? 'true' : 'false')}
+        />
+      }
+      label={
+        <Box>
+          <Typography variant="body2">{param.displayName}</Typography>
+          {helperText ? (
+            <Typography variant="caption" color="textSecondary">
+              {helperText}
+            </Typography>
+          ) : null}
+        </Box>
+      }
+    />
+  )
+}
+
+function storageClassField(
+  param: ParsedParameter,
+  value: string,
+  onChange: (value: string) => void,
+  storageClasses: string[],
+  testId: string,
+  label: string,
+  helperText: ReturnType<typeof widgetHint>,
+) {
+  const options =
+    value.length > 0 && !storageClasses.includes(value) ? [value, ...storageClasses] : storageClasses
+  return (
+    <TextField
+      data-testid={testId}
+      select
+      label={label}
+      size="small"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      required={param.required}
+      helperText={helperText}
+      slotProps={{ inputLabel: { shrink: true } }}
+      fullWidth
+    >
+      <MenuItem value="">
+        <em>Cluster default</em>
+      </MenuItem>
+      {options.map((option) => (
+        <MenuItem key={option} value={option}>
+          {option}
+        </MenuItem>
+      ))}
+    </TextField>
+  )
+}
+
 function ParameterField({
   param,
   value,
@@ -396,60 +462,14 @@ function ParameterField({
     )
   }
 
-  if (param.widget === 'boolean') {
-    return (
-      <FormControlLabel
-        data-testid={testId}
-        control={
-          <Checkbox
-            checked={value === 'true'}
-            onChange={(event) => onChange(event.target.checked ? 'true' : 'false')}
-          />
-        }
-        label={
-          <Box>
-            <Typography variant="body2">{param.displayName}</Typography>
-            {helperText ? (
-              <Typography variant="caption" color="textSecondary">
-                {helperText}
-              </Typography>
-            ) : null}
-          </Box>
-        }
-      />
-    )
-  }
+  if (param.widget === 'boolean') return booleanField(param, value, onChange, testId, helperText)
 
   if (param.widget === 'enum' && param.enumValues.length > 0) {
     return <EnumParameterField param={param} label={label} value={value} onChange={onChange} helperText={helperText} />
   }
 
   if (param.widget === 'storageClass' && storageClasses.length > 0) {
-    const options =
-      value.length > 0 && !storageClasses.includes(value) ? [value, ...storageClasses] : storageClasses
-    return (
-      <TextField
-        data-testid={testId}
-        select
-        label={label}
-        size="small"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        required={param.required}
-        helperText={helperText}
-        slotProps={{ inputLabel: { shrink: true } }}
-        fullWidth
-      >
-        <MenuItem value="">
-          <em>Cluster default</em>
-        </MenuItem>
-        {options.map((option) => (
-          <MenuItem key={option} value={option}>
-            {option}
-          </MenuItem>
-        ))}
-      </TextField>
-    )
+    return storageClassField(param, value, onChange, storageClasses, testId, label, helperText)
   }
 
   const isNumber = param.widget === 'integer'

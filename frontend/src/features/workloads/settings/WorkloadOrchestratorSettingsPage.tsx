@@ -167,6 +167,25 @@ const PROVIDER_SECTION_HELP: Partial<Record<WorkloadProvider, ReactNode>> = {
     'Reeve deploys nothing — you run each sidecar by hand from a rendered artifact, and it connects back to the external gateway URL you configure.',
 }
 
+function initialDraft(writableSettings: Parameters<typeof draftFromSettings>[0] | null): SettingsDraft | null {
+  return writableSettings ? draftFromSettings(writableSettings) : null
+}
+
+function isManagedFeatureConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 409 && isFeatureManagedCode(error.errorCode)
+}
+
+function mergeSavedSection(base: SettingsDraft, fresh: SettingsDraft, section: SectionKey): SettingsDraft {
+  return section === 'selection'
+    ? {
+        ...base,
+        provider: fresh.provider,
+        allowUnpinnedImages: fresh.allowUnpinnedImages,
+        mirrors: fresh.mirrors,
+      }
+    : { ...base, [section]: fresh[section as 'kubernetes' | 'docker' | 'manual'] }
+}
+
 export default function WorkloadOrchestratorSettingsPage() {
   const permissions = usePermissions()
   const canManage = hasPermission('integrations.manage', permissions)
@@ -185,7 +204,7 @@ export default function WorkloadOrchestratorSettingsPage() {
   const orchestratorFlagged = useIsFeatureManaged(featureKeys.workloadOrchestrator)
 
   function refreshWhenManaged(error: unknown) {
-    if (error instanceof ApiError && error.status === 409 && isFeatureManagedCode(error.errorCode)) {
+    if (isManagedFeatureConflict(error)) {
       void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.orchestratorSettings })
     }
   }
@@ -199,11 +218,11 @@ export default function WorkloadOrchestratorSettingsPage() {
       : null
 
   const effectiveDraft: SettingsDraft | null =
-    draft ?? (writableSettings ? draftFromSettings(writableSettings) : null)
+    draft ?? initialDraft(writableSettings)
 
   function updateDraft(updater: (current: SettingsDraft) => SettingsDraft) {
     setDraft((current) => {
-      const base = current ?? (writableSettings ? draftFromSettings(writableSettings) : null)
+      const base = current ?? initialDraft(writableSettings)
       return base ? updater(base) : base
     })
   }
@@ -218,14 +237,7 @@ export default function WorkloadOrchestratorSettingsPage() {
     const fresh = draftFromSettings(reparsed.data)
     setDraft((current) => {
       const base = current ?? fresh
-      return section === 'selection'
-        ? {
-            ...base,
-            provider: fresh.provider,
-            allowUnpinnedImages: fresh.allowUnpinnedImages,
-            mirrors: fresh.mirrors,
-          }
-        : { ...base, [section]: fresh[section as 'kubernetes' | 'docker' | 'manual'] }
+      return mergeSavedSection(base, fresh, section)
     })
   }
 
