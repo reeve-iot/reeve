@@ -15,7 +15,7 @@ public sealed class DeviceSubtypeAtomsTests
     [
         "SwitchDevice", "LightDevice", "OutletDevice", "SensorDevice", "ClimateDevice", "CoverDevice", "LockDevice", "FanDevice",
         "SmokeCoDetectorDevice", "GasDetectorDevice", "ValveDevice", "CoordinatorDevice", "SirenDevice", "HumidifierDevice",
-        "WaterHeaterDevice", "VacuumDevice", "SceneControllerDevice", "MediaPlayerDevice", "AlarmControlPanelDevice", "CameraDevice",
+        "WaterHeaterDevice", "VacuumDevice", "SceneControllerDevice", "MediaPlayerDevice", "AlarmControlPanelDevice", "CameraDevice", "ChimeDevice",
     ];
 
     [Fact]

@@ -188,6 +188,7 @@ public sealed class CanonicalDeviceState
             CanonicalContracts.MediaPlayerDevice d => TryResolveMediaPlayer(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
             CanonicalContracts.AlarmControlPanelDevice d => TryResolveAlarmControlPanel(d, capabilityKey, ref kind, ref boolean, ref text),
             CanonicalContracts.CameraDevice d => TryResolveCamera(d, capabilityKey, ref kind, ref boolean, ref number, ref text),
+            CanonicalContracts.ChimeDevice d => TryResolveChime(d, capabilityKey, ref kind, ref boolean, ref text),
             CanonicalContracts.SceneControllerDevice d => TryResolveSceneController(d, capabilityKey, ref kind, ref boolean, ref number),
             _ => false,
         };
@@ -312,6 +313,8 @@ public sealed class CanonicalDeviceState
         "sensor.occupancyDetected" => d.OccupancyDetected is { } oc && Toggle(oc, ref kind, ref boolean),
         "sensor.presenceDetected" => d.PresenceDetected is { } pr && Toggle(pr, ref kind, ref boolean),
         "sensor.leakDetected" => d.LeakDetected is { } lk && Toggle(lk, ref kind, ref boolean),
+        "sensor.rainDetected" => d.RainDetected is { } rn && Toggle(rn, ref kind, ref boolean),
+        "sensor.freezeDetected" => d.FreezeDetected is { } fz && Toggle(fz, ref kind, ref boolean),
         "sensor.vibrationDetected" => d.VibrationDetected is { } vb && Toggle(vb, ref kind, ref boolean),
         "sensor.tamperDetected" => d.TamperDetected is { } tp && Toggle(tp, ref kind, ref boolean),
         "sensor.gasDetected" => d.GasDetected is { } gs && Toggle(gs, ref kind, ref boolean),
@@ -448,6 +451,13 @@ public sealed class CanonicalDeviceState
         "siren.volume" => Number(d.Volume, ref kind, ref number),
         "siren.duration" => Number(d.Duration, ref kind, ref number),
         "siren.strobe" => d.Strobe is { } strobe && Toggle(strobe, ref kind, ref boolean),
+        _ => false,
+    };
+
+    private static bool TryResolveChime(CanonicalContracts.ChimeDevice d, string key, ref CapabilityKind kind, ref bool boolean, ref string? text) => key switch
+    {
+        "chime.sound" => OpenEnum(d.Sound, ref kind, ref text),
+        "chime.enabled" => d.Enabled is { } enabled && Toggle(enabled, ref kind, ref boolean),
         _ => false,
     };
 

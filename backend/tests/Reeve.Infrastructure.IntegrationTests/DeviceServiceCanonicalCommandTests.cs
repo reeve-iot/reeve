@@ -395,6 +395,34 @@ public sealed class DeviceServiceCanonicalCommandTests
     }
 
     [Fact]
+    public async Task SendCanonicalCommandAsync_delivers_a_chime_play_command_to_the_plugin()
+    {
+        using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandAsync_delivers_a_chime_play_command_to_the_plugin));
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero));
+        var (service, plugin, user, deviceId, _) = Arrange(
+            dbContext,
+            clock,
+            deviceType: "Chime",
+            descriptor: new CapabilityAvailabilityDescriptor(
+                DeviceType.Chime,
+                new[]
+                {
+                    new CapabilityAvailability(
+                        "chime.command", CapabilityKind.Enum, Controllable: true, "Command",
+                        AllowedTokens: ChimeCommandTokens.All),
+                }),
+            supportsTypedCommands: true);
+
+        await service.SendCanonicalCommandAsync(
+            user.Id, deviceId,
+            new CanonicalDeviceCommandRequest(DeviceType.Chime, new[] { DeviceCommandValue.Enum("chime.command", ChimeCommandTokens.Play) }));
+
+        var command = plugin.ReceivedCommands.Should().ContainSingle().Subject.Command;
+        command.Values.Should().ContainSingle().Which.Should().Match<DeviceCommandValue>(
+            v => v.Key == "chime.command" && v.TokenValue == "play");
+    }
+
+    [Fact]
     public async Task SendCanonicalCommandAsync_rejects_number_above_catalog_max()
     {
         using var dbContext = TestDbContextFactory.Create(nameof(SendCanonicalCommandAsync_rejects_number_above_catalog_max));
