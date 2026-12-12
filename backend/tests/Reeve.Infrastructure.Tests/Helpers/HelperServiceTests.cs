@@ -340,6 +340,30 @@ public sealed class HelperServiceTests : IAsyncDisposable
         await act.Should().ThrowAsync<HelperInvalidValueDomainException>().WithMessage("*result type*");
     }
 
+    [Fact]
+    public async Task CreateAsync_attached_to_a_device_that_does_not_exist_is_refused_and_stores_nothing()
+    {
+        var input = new HelperCreateInput(Guid.NewGuid(), HelperType.Boolean, "away", "Away", "true", "{}", Guid.NewGuid(), _userId);
+
+        var act = async () => await CreateService().CreateAsync(input, CancellationToken.None);
+
+        await act.Should().ThrowAsync<HelperInvalidValueDomainException>();
+        (await _dbContext.Helpers.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_of_a_value_helper_refuses_a_result_type_and_keeps_the_helper_unchanged()
+    {
+        var svc = CreateService();
+        var created = await svc.CreateAsync(
+            new HelperCreateInput(Guid.NewGuid(), HelperType.Counter, "visits", "Visits", "0", "{}", null, _userId), CancellationToken.None);
+
+        var act = async () => await svc.UpdateAsync(created.Id, new HelperUpdateInput("Visits", "{}", ResultType: "Int"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<HelperInvalidValueDomainException>();
+        (await svc.GetAsync(created.Id, CancellationToken.None))!.ResultType.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("1 + 2", "Number")]
     [InlineData("1.5 + 2", "Int")]
