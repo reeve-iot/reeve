@@ -341,8 +341,9 @@ from its peers' can neither serve their requests nor read their answers.
 **Size.** A sealed request or answer is at most 1 MiB, the library's limit for the relay (`AskMaxPayloadBytes`); a larger
 request is not sent and a larger answer is replaced by a handler error. The envelope's JSON is written with relaxed escaping
 (it is sealed and never shown in a page, so markup characters are written as themselves) and a fixed-width issue time, and
-every reader decodes either form. The relay gives the exact sealed size of a request for a kind and a payload and of an
-answer for a body, so a caller can refuse a request that cannot fit before it sends it.
+every reader decodes either form. The relay gives the exact sealed size of a request for a kind and a payload (addressed to a process or to a replica) and of
+an answer for a body, so a caller can refuse a request that cannot fit before it sends it. The host sets the library's
+limit from the one value the size check uses.
 
 **Outcomes.** A process-addressed send asks only a target the roster reads as running. The target answers `gone` when
 another process of that replica id took the request. `gone` is the only outcome that lets a flow be adopted elsewhere.
@@ -414,33 +415,34 @@ ask share. The take budget is at most 5 s of that. An action budget below 3 s is
 A replica that does not host a pool sends a call for a running instance of that pool to the host as the member request kind
 `plugin.pool-forward`, process-addressed and sent without a roster read: the sender's own table of pool hosts has already
 named the process, so a forward costs the library's one member-row read and no registry read as well. The request carries
-the sender's build, the pool, the pool replica, the instance, its incarnation, the target, the body and the remaining
-deadline. The host answers in this order, and the first that applies ends the check:
+the sender's build, the pool, the pool replica, the instance, its incarnation, the target, the body and the caller's
+deadline at send time, rounded up to whole milliseconds and absent when the caller has none. The host answers in this order, and the first that applies ends the check:
 
 | Answer | Meaning | The sender's exception code |
 |---|---|---|
 | `build_mismatch` | The sender's build is not the host's | `build_mismatch` |
 | `refused` | The target is not one the host forwards | `forward_refused` |
-| `not-host` | No live session of that pool replica here | `not-host` |
+| `not-host` | No live session of that pool replica here, or the instance runs here bound to another pool replica | `not-host` |
 | `host_fenced` | This replica's eligibility is off | `host_fenced` |
 | `gone` | The instance or its incarnation does not run here | `gone` |
 | `not-admitted` | It runs, but the host does not admit calls to it now, or the call is the plugin's HTTP endpoint and the instance holds no HTTP-endpoints grant | `not-admitted` |
 | `ok` | The pool answered; the body is its answer | |
 | `failed` | The pool's call failed; the answer carries its code, message and data | the pool's code |
 | `forward_too_large` | The answer would not fit the relay | `forward_too_large` |
+| `unreadable` | The host could not read the request, or its deadline was not positive; nothing ran | `forward_not_taken` |
 
 The targets the host forwards are the instance calls of a running plugin: device commands and resync, redescribe, notification
 sinks, peer calls, views, the menu, diagnostics, source removal, discovery, onboarding, the HTTP endpoint, the camera
 reads and WebRTC, and the start and end of an action. Lifecycle calls, health, adapter frames, observation, checkpoints and
 drain are not forwarded, and neither is anything at type level. The host replays the call through the pool session with the
-caller's own deadline, and a cancelled ask cancels the pool call.
+caller's own deadline (none when the request carries none), and a cancelled ask cancels the pool call.
 
 The relay's outcomes end the call at the sender as follows. `TargetGone` or `gone` ends `gone`. A request nobody took ends
-`forward_not_taken`: nothing ran, because the host is stopping, runs another build without the handler, has its 64 inbound
+`forward_not_taken`: nothing ran, because the host could not read the request, is stopping, runs another build without the handler, has its 64 inbound
 slots full, or the roster could not be read. A request taken and never answered ends in a `TimeoutException`, "forward
 unconfirmed": the call may have run. A request the host could not answer ends `forward_failed`. The forward retries nothing.
 
-The answer budget is the call's own deadline plus the relay's send overhead (4 s), and the host's take bound is the smaller
+The answer budget is the call's own deadline plus the relay's send overhead (4 s); a call with no deadline is given 10 minutes in place of the deadline, and the host's take bound is the smaller
 of that and 5 s. A forwarded call costs more time than the same call on the host, so a caller's own timeout, such as alert
 delivery's 30 s, fires earlier than it would locally. The host's 64 inbound slots are shared by every request kind: a forward
 that stays open (a commission, an endpoint request, a view build) holds one, and while all are held the flow submits, holder
@@ -448,9 +450,9 @@ calls, redescribes, recovery restarts and replica logs sent to that host end as 
 
 A forwarded call carries less than the same call on the host. A local call may be 1 MiB after one layer of JSON (the pool
 frame); a forwarded call is the body inside the forward's JSON inside the relay envelope, and the sealed result has to fit
-1 MiB. A plain ASCII body of 512 KiB (the endpoint's own limit) seals to 524,965 bytes. A body of characters that JSON
+1 MiB. A plain ASCII body of 512 KiB (the endpoint's own limit) seals to 524,965 bytes. The forward's own JSON is written with relaxed escaping too, so a non-ASCII character costs its UTF-8 bytes and not a six-byte escape. A body of characters that JSON
 escapes takes more: 512 KiB of quotation marks or control characters is over the limit, locally and forwarded. A request that
-does not fit is refused at the sender as `forward_too_large`, and an answer that does not fit is answered `forward_too_large`.
+does not fit is refused at the sender as `forward_too_large`, and an answer that does not fit, a failure answer included, is answered `forward_too_large`. A JSON null answer from the pool is a `malformed_response` failure, as it is for a call on the host.
 
 A configuration write a pooled plugin makes during a forwarded call is not acknowledged before the call's answer, as it is not
 for a call on the host ([the rule](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)).

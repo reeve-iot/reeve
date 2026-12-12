@@ -2269,7 +2269,7 @@ print only their lengths, and neither is logged or put into an error. `Commissio
 The HTTP endpoint proxy sits behind the plugin's route: the grant check, both header allow-lists and the content security
 policy stay in the backend and are not repeated in the pool. A configuration write that a pooled plugin makes through a
 host call during an endpoint, action or any other call is not acknowledged before that call's answer, whether the call
-runs on the host of the pool or is forwarded to it; other replicas see the write at their next configuration poll
+runs on the host of the pool or is forwarded to it; other replicas see the write once they apply its generation: at once when the library's wake-up over Redis reaches them, otherwise at their next poll
 ([the rule](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)). A request body of more than 512 KiB in UTF-8 (`PoolPayloadLimits.MaxEndpointBodyBytes`) is
 answered 413 without a call, with no header and no body. A body under that limit can still overflow the 1 MiB frame once
 JSON escapes it (a control character takes six bytes), and the session refuses that request as `request_too_large`,
