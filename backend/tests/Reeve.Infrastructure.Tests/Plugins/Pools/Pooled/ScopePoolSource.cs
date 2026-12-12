@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Tests.Plugins.Pools.External;
 using Reeve.PluginHost.Protocol;
@@ -78,6 +79,12 @@ internal sealed class ConnectingScopePool : ScopePoolSource
     {
         loggers = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
         Time = new ObservedTimeProvider();
+        Slots = new FakeSlots(Time);
+        var pools = new PluginPoolsOptions
+        {
+            HeartbeatSeconds = ScopeRig.SessionHeartbeatSeconds,
+            Default = new DefaultPoolOptions { Launch = DefaultPoolLaunch.None },
+        };
         Directory = new PoolReplicaDirectory(loggers.CreateLogger<PoolReplicaDirectory>(), Time);
         Sessions = new ExternalPoolSessions(
             new PoolSessionHost(Directory, endpoints, Time, loggers),
@@ -86,14 +93,13 @@ internal sealed class ConnectingScopePool : ScopePoolSource
             lifetime,
             Time,
             loggers.CreateLogger<ExternalPoolSessions>(),
-            Options.Create(new PluginPoolsOptions
-            {
-                HeartbeatSeconds = ScopeRig.SessionHeartbeatSeconds,
-                Default = new DefaultPoolOptions { Launch = DefaultPoolLaunch.None },
-            }));
+            Options.Create(pools),
+            TestHostSlots.Over(Slots, Time, pools, loggers));
     }
 
     public RecordingLoggerProvider Logs { get; } = new();
+
+    public FakeSlots Slots { get; }
 
     public override ObservedTimeProvider Time { get; }
 
@@ -159,6 +165,9 @@ internal sealed class ConnectingScopePool : ScopePoolSource
             ?? throw new InvalidOperationException($"Pool '{connection.PoolId}' was not lost; lose it before the grace passes.");
         var remaining = Sessions.Grace - (Time.GetUtcNow() - lostAt);
         await GracePass.PassAsync(Directory, Time, new ClockSteps(Step, () => GracePass.EveryPublishedSessionAnswersAsync(Directory)), remaining, connection.Replica);
+        await GracePass.Within(
+            Slots.ReleasedAsync(PoolHostSlots.Key(connection.PoolId), PoolHostSlots.Id(connection.Replica.ReplicaId.Value)),
+            $"the host slot of pool '{connection.PoolId}' to be released after its grace");
     }
 
     public override async ValueTask DisposeAsync()

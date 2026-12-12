@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.Infrastructure.Tests.Cluster.Mutex;
+using Reeve.Infrastructure.Tests.Plugins.Pools.External;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Tests.Shared;
 using Xunit;
@@ -225,6 +226,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         {
             services.AddSingleton(TestPoolLaunches.Child());
             services.AddSingleton(new PoolSessionHost(directory!, [], TimeProvider.System, NullLoggerFactory.Instance));
+            services.AddSingleton(TestHostSlots.Over(new FakeSlots(TimeProvider.System), TimeProvider.System, new PluginPoolsOptions()));
             services.AddSingleton<ExternalPoolSessions>();
         }
         else

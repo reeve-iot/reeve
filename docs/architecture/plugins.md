@@ -3581,10 +3581,13 @@ decides after it, in this order:
 | The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
 | The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
 | The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control, line and paragraph separator and format characters removed, cut to 128 characters) and the backend's build | the code, and in the connect mode both builds |
-| The host began to stop after the upgrade, or while the handshake waited for the hello | `backend_stopping`; the stop signal ends the wait at once and the acknowledgement is written before the connection closes | nothing | the code |
-| The hello names another pool than the route, or the pool was closed after the close stamp the gateway took | `pool_unexpected` | Warning: the pool and the code | the code |
+| The host began to stop after the upgrade, or while the handshake waited for the hello or for the host slot | `backend_stopping`; the stop signal ends the wait at once and the refusal is written before the connection closes, after the release of a host slot the dial had asked for. A dial that was already admitted gets no refusal: the stop cuts its acknowledgement and the connection closes, and the pool reads `handshake_closed` | nothing | the code, or a closed connection |
+| The hello names another pool than the route, or the pool was closed after the close stamp the gateway took, or a rotation or a deletion closed it while its host slot was being asked for | `pool_unexpected` | Warning: the pool and the code | the code |
 | The replica id the hello names belongs to a replica published now or to a slot the backend holds, one in its grace or one still in its handshake | `replica_unexpected` | Warning: the pool and the code | the code |
-| The pool's slot is taken, also during the grace below | `pool_already_connected` | Warning: the pool and the code | the code |
+| The pool's slot is taken, also during the grace below, and also while another dial of the pool is asking for its host slot | `pool_already_connected` | Warning: the pool and the code | the code |
+| The pool's host slot ([below](#one-session-per-pool-the-slot-and-the-grace)) is held by another process or backend, or by this backend's previous session of the pool between the end of its grace and the release of that slot | `pool_hosted_elsewhere` | Warning: the pool and the code | the code; the pool dials again |
+| The backend stopped serving while its host slot was being asked for (the gateway is not served before the replica serves or while it drains, so only a phase change during the question reaches this) | `backend_not_serving` | Warning: the pool and the code | the code |
+| The question for the host slot returned no answer, an error, or nothing within 5 s (`PoolDeadlines.HostSlotAcquire`) | the backend releases the slot by its id first, under 3 s (`PoolDeadlines.HostSlotRelease`), and then refuses with `host_slot_unknown` | Warning: the pool and the code, and a Warning for the failed question or release | the code |
 | None of the above | the acknowledgement admits, with the heartbeat of `Plugins:Pools:HeartbeatSeconds` (5 s by default) | Information: the pool and the replica id | the session starts |
 
 The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it was. A
@@ -3654,17 +3657,51 @@ slot, and is logged without the hash. The pool `default` is not read again.
 
 ### One session per pool, the slot and the grace
 
-`ExternalPoolSessions` runs one session per pool. Its `admit` takes the pool's slot atomically and refuses
-`pool_already_connected` while it is taken. A handshake that ends without an accepted session frees the slot, also
-when the callback that runs after the acknowledgement throws. `CloseAsync` ends the pool's session at the backend's
-request, whether it is in its handshake or live, and answers whether there was one.
+`ExternalPoolSessions` runs one session per pool, and two slots take part. The pool's slot in memory (called the slot
+below) keeps two dials of one pool apart on this backend. The pool's host slot is the cluster library's held slot
+`plugin-pool-host:{poolId}`, limit one, held under the id of the pool process's replica id, which the process keeps
+across its dials; it keeps the pool's session on one backend of the fleet. Every backend takes the host slot, a single
+one included.
+
+Its `admit` is asynchronous (`PoolHandshake.AcceptAsync` has an overload whose `admit` is awaited; the synchronous one
+delegates to it). It reserves the slot under a lock with the four checks (the stop, the pool and the close stamp, the
+replica id, a taken slot), leaves the lock, asks for the host slot, and takes the lock again to re-check the stop and
+the close reason before it marks the dial admitted. A reserved dial is not admitted: while it asks, a second dial of the
+pool is refused `pool_already_connected` and makes no call to the library, and a stop or a close ends the question and
+is answered `backend_stopping` or `pool_unexpected`, as a dial that was never admitted. The answers:
+
+| The library answers | The backend |
+|---|---|
+| a grant | admits; the slot's time to live is the grace plus `ClusterMutex:RenewInterval` plus `Cluster:SafetyMargin`, so it always outlasts the grace |
+| the slot is full | refuses `pool_hosted_elsewhere`; nothing was granted, so nothing is released. A pool that redials this backend after its grace ended and before the release of its previous host slot gets the same answer and dials again |
+| not serving | refuses `backend_not_serving`; nothing is released |
+| unknown, an exception, or no answer within `PoolDeadlines.HostSlotAcquire` (5 s) | releases the slot by its id, bounded by `PoolDeadlines.HostSlotRelease` (3 s) with a Warning when that fails (the slot then ends at its time to live), and only then refuses `host_slot_unknown`; the release comes first because the process keeps its id and may be admitted by another backend the moment it is refused. The two bounds fit inside the pool's 10 s wait for the acknowledgement |
+
+A dial is never admitted without a grant. A grant that arrives after the dial was cancelled, stopped or closed is
+released by its token. One renewal loop per slot starts at the admission and renews the host slot every
+`ClusterMutex:RenewInterval` while the session is live and while it is in its grace. A renewal answered `Renewed` does
+nothing; one answered unknown or ended by an error keeps the session, logs one Warning for the outage and one Information
+line when the renewals answer again; one answered `Ended` or not serving closes the session with the reason "this
+backend no longer holds the pool's host slot" and stops the loop, and in the grace it stops the loop only. A lost slot is
+not asked for again: a fence aborts the pool's connection, which ends the session, so a slot ended under a live session
+means a renewal that failed for longer than the time to live, or the race of a failed acknowledgement after a grant
+while the process was admitted elsewhere under the same id, whose slot the release then ends; the other backend closes at
+its next renewal and the process dials again. The connection lease of a pooled instance stays the exclusivity in that
+window. While PostgreSQL does not answer, a session that is admitted stays and no pool is admitted.
+
+Every path that reserved a slot ends in one place that frees it, at most once: it stops the renewal loop and waits for it,
+releases the host slot (by the token a grant gave, or by the id when a question was cancelled or unanswered, and not at
+all after a full or not-serving answer), and only then removes the slot and completes the session's end, so
+`StopAsync` waits for the release. A handshake that ends without an accepted session frees the slot, also when the
+callback that runs after the acknowledgement throws. `CloseAsync` ends the pool's session at the backend's
+request, whether it is in its handshake, asking for its host slot or live, and answers whether there was one.
 
 When a session ends the replica is unpublished at once, so no lookup finds it and no call reaches it, and its `Lost`
 token is cancelled only after the grace: the pool's liveness timeout (the heartbeat, `Plugins:Pools:HeartbeatSeconds`
 and 5 s by default, times `PoolLiveness.Multiple`, 3) plus `PoolDeadlines.SessionEndExit` (15 s), which is 30 s with the
 default heartbeat. `PluginPoolsOptions.SessionGrace()` is the one place that computes it, and `ExternalPoolSessions`
 reads it once, when it is built. The same heartbeat is the interval of every session the backend runs with a pool, a launched
-pool included. The slot is free again after `Lost`. The grace is there because the
+pool included. The slot and the host slot are held through the grace and freed after `Lost`. The grace is there because the
 backend cannot kill the pool: it may see the session end up to one liveness timeout before the pool does, and the
 pool then exits within its bound ([a lost session ends the
 process](#a-lost-session-ends-the-process-and-the-backend-restarts-it)), so after the grace its copies of the
@@ -3693,7 +3730,9 @@ at Information. The pool stops its own copies when its session ends. The instanc
 `ExternalPoolSessions.StopAsync` runs after the stop of the instances: hosted services stop in the reverse of their
 registration, and `ExternalPoolSessions` is registered directly after `DefaultPoolSupervisor`, so it stops after
 `PoolPublishRecovery`, `PoolLossRecovery` and `PluginHostedService` and before the supervisor. It cancels every grace
-and so every `Lost` before it returns.
+and so every `Lost` before it returns, and it returns after the release of every host slot, each bounded by 3 s. The
+library's hosted services have stopped by then; a release that fails is a Warning and the slot ends at its time to
+live, which another backend meets as `pool_hosted_elsewhere` until then.
 
 The order is the reverse of that of a pool the backend launches ([stopping the backend stops the
 pool](#stopping-the-backend-stops-the-pool)), whose instances are stopped while the pool still runs. Kestrel waits for

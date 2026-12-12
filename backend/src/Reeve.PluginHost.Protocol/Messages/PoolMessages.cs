@@ -26,4 +26,7 @@ public static class PoolRefusals
     public const string PoolAlreadyConnected = "pool_already_connected";
     public const string PoolUnexpected = "pool_unexpected";
     public const string BackendStopping = "backend_stopping";
+    public const string PoolHostedElsewhere = "pool_hosted_elsewhere";
+    public const string BackendNotServing = "backend_not_serving";
+    public const string HostSlotUnknown = "host_slot_unknown";
 }

@@ -276,6 +276,12 @@ that tops out at 30 seconds.
   not counted, share one counted address.
 - **One session per pool.** A second process that presents the same pool's token is refused with
   `pool_already_connected` while the first holds its session, and until the grace of a session that ended has passed.
+  Every backend also takes a host slot in its database for each pool that connects, so a session needs the database to
+  answer: while it does not, the backend refuses a new session with `host_slot_unknown` and the pool dials again, and a
+  session already admitted stays. A pool whose slot another backend holds, or whose previous session's slot this backend
+  has not released yet, is refused with `pool_hosted_elsewhere`; a backend that stops serving while it admits a pool
+  refuses with `backend_not_serving`. The pool retries each of them, and the next dial is admitted once the slot is free,
+  which is at most the grace plus `ClusterMutex:RenewInterval` plus `Cluster:SafetyMargin` after a backend died.
 
 ## Moving a type to a pool
 

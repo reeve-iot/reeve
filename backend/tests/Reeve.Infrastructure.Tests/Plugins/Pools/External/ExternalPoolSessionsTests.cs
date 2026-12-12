@@ -8,6 +8,7 @@ using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Tests.Cluster.Mutex;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
@@ -28,7 +29,7 @@ using Reeve.PluginHost.Protocol.Tests;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.External;
 
-public sealed class ExternalPoolSessionsTests
+public sealed partial class ExternalPoolSessionsTests
 {
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
@@ -94,6 +95,7 @@ public sealed class ExternalPoolSessionsTests
 
         rig.Time.Advance(TimeSpan.FromSeconds(15));
         await lost.WaitAsync(HangGuard);
+        await rig.WhenHostSlotReleasedAsync("garage", replica);
         (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot is free after 45 seconds");
     }
 
@@ -208,7 +210,8 @@ public sealed class ExternalPoolSessionsTests
         await dial.Accept.WaitAsync(HangGuard);
 
         closed.Should().BeTrue();
-        ack.IsCompleted.Should().BeFalse("the acknowledgement was never written");
+        var unanswered = await ack.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolProtocolException>();
+        unanswered.Which.Code.Should().Be(PoolRefusals.HandshakeClosed, "the acknowledgement was never written and the gateway closed the stream");
         rig.Logs.Entries.Count(entry => entry.Level == LogLevel.Information && entry.Message.StartsWith("Pool garage replica ", StringComparison.Ordinal) && entry.Message.EndsWith(" is closed: its token was rotated.", StringComparison.Ordinal)).Should().Be(1);
         (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot is freed");
     }
@@ -282,6 +285,7 @@ public sealed class ExternalPoolSessionsTests
         rig.Sessions.IsInGrace("garage").Should().BeTrue();
         rig.Time.Advance(rig.Sessions.Grace);
         await lost.WaitAsync(HangGuard);
+        await rig.WhenHostSlotReleasedAsync("garage", replica);
         (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue();
         rig.Sessions.IsInGrace("garage").Should().BeFalse("the pool connected again");
     }
@@ -301,6 +305,7 @@ public sealed class ExternalPoolSessionsTests
         await during.Accept.WaitAsync(HangGuard);
         rig.Time.Advance(rig.Sessions.Grace);
         await lost.WaitAsync(HangGuard);
+        await rig.WhenHostSlotReleasedAsync("garage", replica);
         var after = await rig.ConnectAsync("garage");
 
         during.Ack.Accepted.Should().BeFalse();
@@ -483,7 +488,8 @@ public sealed class ExternalPoolSessionsTests
         var ack = broken.HelloAsync();
         await broken.Accept.WaitAsync(HangGuard);
 
-        ack.IsCompleted.Should().BeFalse("the acknowledgement could not be written");
+        var unanswered = await ack.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<PoolProtocolException>();
+        unanswered.Which.Code.Should().Be(PoolRefusals.HandshakeClosed, "the acknowledgement could not be written and the gateway closed the stream");
         rig.Directory.TryGetLocal("garage").Should().BeNull();
         (await rig.ConnectAsync("garage")).Ack.Accepted.Should().BeTrue("the slot its own admit took is freed");
     }
@@ -677,7 +683,15 @@ public sealed class ExternalPoolSessionsTests
         var hello = Task.Run(async () =>
         {
             await go.Task;
-            return await dial.HelloAsync();
+            try
+            {
+                var answer = await dial.HelloAsync();
+                return answer.Accepted ? "accepted" : answer.Refusal!;
+            }
+            catch (PoolProtocolException closed)
+            {
+                return closed.Code;
+            }
         });
         var stopping = Task.Run(async () =>
         {
@@ -685,12 +699,12 @@ public sealed class ExternalPoolSessionsTests
             await rig.Lifetime.SignalStoppingAsync();
         });
         go.SetResult();
-        var ack = await hello.WaitAsync(HangGuard);
+        var outcome = await hello.WaitAsync(HangGuard);
         await stopping.WaitAsync(HangGuard);
         await dial.Accept.WaitAsync(HangGuard);
         await rig.Sessions.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
 
-        (ack.Accepted || ack.Refusal == PoolRefusals.BackendStopping).Should().BeTrue("a hello is admitted before the signal or refused after it");
+        outcome.Should().BeOneOf(["accepted", PoolRefusals.BackendStopping, PoolRefusals.HandshakeClosed], "a hello is admitted before the signal, refused after it, or admitted and then cut by the stop while the acknowledgement is written");
         rig.Directory.Published.Should().BeEmpty();
         (await rig.Sessions.CloseAsync("garage", "its token was rotated")).Should().BeFalse();
         rig.Restarts("garage").Should().Be(0);
@@ -1227,8 +1241,10 @@ public sealed class ExternalPoolSessionsTests
         private readonly MeterListener listener = new();
         private readonly object gate = new();
 
-        internal Rig(int heartbeatSeconds = PoolLiveness.DefaultHeartbeatSeconds)
+        internal Rig(int heartbeatSeconds = PoolLiveness.DefaultHeartbeatSeconds, FakeSlots? slots = null)
         {
+            Slots = slots ?? new FakeSlots(Time);
+            var pools = new PluginPoolsOptions { HeartbeatSeconds = heartbeatSeconds };
             loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(Logs).SetMinimumLevel(LogLevel.Trace));
             Directory = new PoolReplicaDirectory(loggerFactory.CreateLogger<PoolReplicaDirectory>(), Time);
             Metrics = new PoolMetrics();
@@ -1239,7 +1255,8 @@ public sealed class ExternalPoolSessionsTests
                 Lifetime,
                 Time,
                 loggerFactory.CreateLogger<ExternalPoolSessions>(),
-                Options.Create(new PluginPoolsOptions { HeartbeatSeconds = heartbeatSeconds }));
+                Options.Create(pools),
+                TestHostSlots.Over(Slots, Time, pools, loggerFactory));
             listener.InstrumentPublished = (instrument, subscription) =>
             {
                 if (ReferenceEquals(instrument.Meter.Scope, Metrics))
@@ -1266,6 +1283,8 @@ public sealed class ExternalPoolSessionsTests
 
         internal ObservedTimeProvider Time { get; } = new();
 
+        internal FakeSlots Slots { get; }
+
         internal TestHostApplicationLifetime Lifetime { get; } = new();
 
         internal RecordingLoggerProvider Logs { get; } = new();
@@ -1284,6 +1303,9 @@ public sealed class ExternalPoolSessionsTests
             }
         }
 
+        internal Task WhenHostSlotReleasedAsync(string poolId, PoolReplica replica) =>
+            Slots.ReleasedAsync(PoolHostSlots.Key(poolId), PoolHostSlots.Id(replica.ReplicaId.Value)).WaitAsync(HangGuard);
+
         internal static Task WhenCancelled(CancellationToken token)
         {
             var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1291,11 +1313,12 @@ public sealed class ExternalPoolSessionsTests
             return signal.Task;
         }
 
-        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null, BlockedWriteStream? blockedWrite = null, string? tokenHash = null, Func<CancellationToken, Task<string?>>? currentTokenHash = null)
+        internal Dial Open(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true, bool unwritable = false, Func<Task>? handshakeAccepted = null, long? closeStamp = null, BlockedWriteStream? blockedWrite = null, string? tokenHash = null, Func<CancellationToken, Task<string?>>? currentTokenHash = null, CancellationToken aborted = default)
         {
             var streams = new DuplexStreams();
             Stream server = new DuplexStream(streams.AInput, blockedWrite ?? (unwritable ? new UnwritableStream() : streams.AOutput));
-            var accept = Sessions.AcceptAsync(route, tokenHash, closeStamp ?? Sessions.CloseStamp(route), server, CancellationToken.None, currentTokenHash ?? (tokenHash is null ? null : Answers(tokenHash)), handshakeAccepted);
+            var accept = Sessions.AcceptAsync(route, tokenHash, closeStamp ?? Sessions.CloseStamp(route), server, aborted, currentTokenHash ?? (tokenHash is null ? null : Answers(tokenHash)), handshakeAccepted);
+            _ = CloseServerSideWhenDoneAsync(accept, streams);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;
             dial = new Dial(
@@ -1315,6 +1338,19 @@ public sealed class ExternalPoolSessionsTests
                 answersShutdown);
             dials.Add(dial);
             return dial;
+        }
+
+        private static async Task CloseServerSideWhenDoneAsync(Task accept, DuplexStreams streams)
+        {
+            try
+            {
+                await accept;
+            }
+            catch (Exception)
+            {
+            }
+
+            await streams.AOutput.DisposeAsync();
         }
 
         internal async Task<Dial> ConnectAsync(string route, string? helloPoolId = null, Guid? replicaId = null, string? build = null, bool answersShutdown = true)

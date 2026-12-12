@@ -944,6 +944,13 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolSessionHost>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolMetrics>()));
+        services.AddSingleton(sp => new Reeve.Infrastructure.Plugins.Pools.External.PoolHostSlots(
+            new Lazy<Reeve.Cluster.IClusterSlots>(() => sp.GetRequiredService<Reeve.Cluster.IClusterSlots>()),
+            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>(),
+            sp.GetRequiredService<IOptions<Reeve.Infrastructure.Cluster.Mutex.ClusterMutexOptions>>(),
+            sp.GetRequiredService<IOptions<Reeve.Cluster.ClusterOptions>>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.External.PoolHostSlots>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.IExternalPoolSessions>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.PoolHandshakeRateLimiter>();

@@ -375,6 +375,164 @@ public sealed class PoolHandshakeTests
         failure.Which.Code.Should().Be("handshake_closed");
     }
 
+    [Fact]
+    public async Task An_awaited_admit_delays_the_acknowledgement_until_it_completes()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var ack = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
+        var accept = PoolHandshake.AcceptAsync(
+            streams.BInput,
+            streams.BOutput,
+            "1.2.0",
+            5,
+            async (_, _) =>
+            {
+                entered.TrySetResult();
+                return await release.Task;
+            },
+            time,
+            CancellationToken.None);
+        await entered.Task.WaitAsync(HangGuard);
+
+        ack.IsCompleted.Should().BeFalse("the host has not answered while its admit is awaiting");
+        accept.IsCompleted.Should().BeFalse();
+
+        release.SetResult(null);
+        var result = await accept.WaitAsync(HangGuard);
+        var received = await ack.WaitAsync(HangGuard);
+
+        result.Accepted.Should().BeTrue();
+        received.Accepted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_awaited_admit_receives_the_hello_and_the_handshake_token()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+        using var cancellation = new CancellationTokenSource();
+        PoolHello? seen = null;
+        var token = default(CancellationToken);
+
+        _ = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
+        await PoolHandshake.AcceptAsync(
+            streams.BInput,
+            streams.BOutput,
+            "1.2.0",
+            5,
+            (hello, admitToken) =>
+            {
+                seen = hello;
+                token = admitToken;
+                return ValueTask.FromResult<string?>(null);
+            },
+            time,
+            cancellation.Token);
+
+        seen.Should().Be(HelloFor("1.2.0"));
+        token.Should().Be(cancellation.Token);
+    }
+
+    [Fact]
+    public async Task A_refusal_from_an_awaited_admit_is_sent_to_the_pool()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+
+        var ack = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
+        var result = await PoolHandshake.AcceptAsync(
+            streams.BInput,
+            streams.BOutput,
+            "1.2.0",
+            5,
+            async (_, _) =>
+            {
+                await Task.Yield();
+                return "pool_hosted_elsewhere";
+            },
+            time,
+            CancellationToken.None);
+
+        result.Accepted.Should().BeFalse();
+        result.Refusal.Should().Be("pool_hosted_elsewhere");
+        result.Hello.Should().Be(HelloFor("1.2.0"));
+        var received = await ack.WaitAsync(HangGuard);
+        received.Accepted.Should().BeFalse();
+        received.Refusal.Should().Be("pool_hosted_elsewhere");
+    }
+
+    [Fact]
+    public async Task An_awaited_admit_is_not_asked_about_a_mismatched_build()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+        var asked = false;
+
+        _ = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
+        var result = await PoolHandshake.AcceptAsync(
+            streams.BInput,
+            streams.BOutput,
+            "1.3.0",
+            5,
+            (_, _) =>
+            {
+                asked = true;
+                return ValueTask.FromResult<string?>(null);
+            },
+            time,
+            CancellationToken.None);
+
+        asked.Should().BeFalse();
+        result.Refusal.Should().Be("build_mismatch");
+    }
+
+    [Fact]
+    public async Task Cancelling_the_host_during_an_awaited_admit_surfaces_as_cancellation_and_writes_nothing()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+        using var cancellation = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        _ = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
+        var accept = PoolHandshake.AcceptAsync(
+            streams.BInput,
+            streams.BOutput,
+            "1.2.0",
+            5,
+            async (_, admitToken) =>
+            {
+                entered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, admitToken);
+                return null;
+            },
+            time,
+            cancellation.Token);
+        await entered.Task.WaitAsync(HangGuard);
+        await cancellation.CancelAsync();
+
+        await accept.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        await streams.BOutput.DisposeAsync();
+        (await PoolFrameCodec.ReadAsync(streams.AInput, CancellationToken.None)).Should().BeNull("neither an acknowledgement nor a refusal was written");
+    }
+
+    [Fact]
+    public async Task The_synchronous_admit_still_works_beside_the_awaited_one()
+    {
+        await using var streams = new DuplexStreams();
+        var time = new FakeTimeProvider();
+
+        var ack = PoolHandshake.SendHelloAsync(streams.AInput, streams.AOutput, HelloFor("1.2.0"), time, CancellationToken.None);
+        var result = await PoolHandshake.AcceptAsync(streams.BInput, streams.BOutput, "1.2.0", 5, _ => "pool_unknown", PoolHandshake.Timeout, time, CancellationToken.None);
+
+        result.Refusal.Should().Be("pool_unknown");
+        (await ack.WaitAsync(HangGuard)).Refusal.Should().Be("pool_unknown");
+    }
+
     private static async Task<PoolHelloAck> ReadAckAsync(Stream input)
     {
         var frame = await PoolFrameCodec.ReadAsync(input, CancellationToken.None);

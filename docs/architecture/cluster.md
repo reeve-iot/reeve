@@ -162,6 +162,7 @@ fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a s
 | Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
 | Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
 | OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
+| Host slot of a pool that connects (`plugin-pool-host:{poolId}`) | PostgreSQL held slot, limit one, id the pool process's replica id | Refuses a new admission (`host_slot_unknown`); a session already admitted stays, its renewal is tried again and the outage is a Warning once. A fence ends the session at the abort of its connection |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
 Fire de-duplication and cooldowns are best effort, so they are not worth a database write per event. A slot is held by
@@ -538,7 +539,8 @@ reaches safe mode, and a failure before the boot-state table exists on a first i
 **Shutdown order.** Hosted services stop in reverse registration order. The member-ask dispatcher stops first and keeps a
 quarter of the shutdown timeout to finish the requests it took. Then the library's drain starts. It waits out the requests
 running at its start (up to `ProxyReadTimeout`) and ends by writing `draining`, so requests a replica took finish before
-peers can adopt its work.
+peers can adopt its work. The pool sessions stop after the library's services: `ExternalPoolSessions` releases the host slot
+of each pool then, bounded by 3 s, and a release that fails is a Warning and leaves the slot to its time to live.
 
 The chart sizes `Hosting:ShutdownTimeoutSeconds` (199 s, after a 5 s preStop sleep) and the termination grace period
 (214 s) for both drains: the library's `StopBudget` + `ProxyReadTimeout` + 2 × `RenewTimeout` (131 s) plus 5/16 of the
@@ -560,7 +562,7 @@ Changing them is a full-stop release
 | `RenewInterval`, `RenewTimeout` | 3 s, 3 s | Lease renewal |
 | `ClusterMutex:TimeToLive`, `ClusterMutex:RenewInterval` | 30 s, 10 s | A crashed or draining holder's key; three renewals per time to live ride out a missed one |
 | Pooled connection lease: check, loss notice, exit wait, holder call | 5 s, 2 s, 5 s, 45 s | The pool asks the backend every 5 s whether its leases hold; a pool that does not acknowledge a loss notice within 2 s is killed; the backend waits at most 5 s for a killed pool process to exit before it releases anything for it; a holder call from a pool waits at most 45 s ([constraint](constraints.md#the-tenure-contract)) |
-| `Plugins:Pools:HeartbeatSeconds`, pool grace | 5 s, 30 s | Not a cluster timing and not governed by the rule above: a replica's own setting, which both ends of each of its pool sessions take from the handshake, so replicas may differ and a change needs no full stop. A session ends after three silent heartbeats and the leases of a pool that connects are freed one [grace](plugins.md#one-session-per-pool-the-slot-and-the-grace) later, which must outlast `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` or the host refuses to start ([constraint](constraints.md#a-pooled-lease-is-released-only-when-its-pool-cannot-act-on-it)) |
+| `Plugins:Pools:HeartbeatSeconds`, pool grace | 5 s, 30 s | Not a cluster timing and not governed by the rule above: a replica's own setting, which both ends of each of its pool sessions take from the handshake, so replicas may differ and a change needs no full stop. A session ends after three silent heartbeats and the leases of a pool that connects are freed one [grace](plugins.md#one-session-per-pool-the-slot-and-the-grace) later, which must outlast `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin` or the host refuses to start ([constraint](constraints.md#a-pooled-lease-is-released-only-when-its-pool-cannot-act-on-it)). The host slot of a pool that connects lives for the grace plus `ClusterMutex:RenewInterval` plus `Cluster:SafetyMargin`, so it always outlasts the grace and no second refusal guards it |
 | `Cluster:ReconcileTimeout` | 15 s | One reconciler attempt, a full load included |
 | `ApplyStallLimit`, `AckTimeout` (derived) | 30 s, 51 s | Fence after a stall (45 s with `ReconcileTimeout`); the longest a write waits |
 | `Cluster:ActionTimeBudget` | 55 s | The longest a writing handler is declared to take |

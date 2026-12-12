@@ -861,7 +861,9 @@ own deadline has passed), or the pool cannot act on it any more. For a launched 
 a killed pool process is waited for at most 5 s and the replica's `Lost` token is signalled after that wait; when the
 process has not exited by then it is logged at Error and the leases are released anyway, the one case in which a
 release can come before the pool's own deadline has passed. For a pool that connects the backend cannot see the
-process, and the release comes when the grace of the pool's session has ended and signals the replica's `Lost` token.
+process: the lease is released once no check from the pool has listed it for `ClusterMutex:TimeToLive`, which is at or
+before the end of the grace because the pool's last check is not later than the end of its session, and at the latest
+when the grace ends and signals the replica's `Lost` token.
 [The grace](plugins.md#one-session-per-pool-the-slot-and-the-grace) must be longer than the validity `ClusterMutex`
 gives a holder, `ClusterMutex:TimeToLive` minus `Cluster:SafetyMargin`, and the host refuses to start otherwise: a pool
 treats a lease as valid for at most that long after the check that listed it, and its last check is not later than the
@@ -900,7 +902,7 @@ meets such a handshake only when a token holder's dial stalls at that instant, a
 
 Every ownership and liveness decision goes through PostgreSQL, judged on the database's clock. A unit kind's owner is its row in `reeve_cluster.owned` with a fencing token, and a held mutex is its row in `reeve_cluster.slot`. A new at-most-once or concurrency-limit decision uses one of the cluster library's primitives, and each use states its store and what it does when the store does not answer.
 
-Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer) and the OIDC refresh lease (it refuses then).
+Held slots on PostgreSQL are the workflow run slots, the camera viewer and event-media slots (they admit when the database does not answer), the OIDC refresh lease (it refuses then) and the host slot of a pool that connects, `plugin-pool-host:{poolId}` (it refuses a new admission, `host_slot_unknown`, and a session already admitted stays and renews again when the database answers; [the slot](plugins.md#one-session-per-pool-the-slot-and-the-grace)).
 
 Window claims (fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims) use the library's Redis claims with the `Grant` policy. They are taken per matching event, which does not justify a database write. While Redis does not answer, every replica that sees an event runs it. A replica that is not serving wins no claim and takes no slot.
 
@@ -1068,7 +1070,7 @@ These are shared between builds by name and are never renamed or reshaped outsid
 
 - change-log types and their key formats
 - owned-unit kinds, capability names and eligibility filters
-- Redis claim key formulas (`cooldown:`, `fire:`, `babymonitor-sound:`, `babymonitor-test:`) and held-slot keys
+- Redis claim key formulas (`cooldown:`, `fire:`, `babymonitor-sound:`, `babymonitor-test:`) and held-slot keys, among them `plugin-pool-host:{poolId}`
 - Ask kinds (including `device.redescribe`, `recovery.restart`, `plugin.holder-call`) and sealing purposes
 - the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
 - the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
