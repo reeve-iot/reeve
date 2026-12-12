@@ -97,4 +97,51 @@ public sealed class BleMatcherTests
         BleMatcher.Matches(candidate, criteria).Should().BeFalse(
             because: "the candidate's serviceUUIDs array does not contain 'FFFE'");
     }
+
+    private static DiscoveredCandidate FromJson(string metadataJson) =>
+        new("ble", "id", null, System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object?>>(metadataJson)!);
+
+    [Theory]
+    [InlineData("""{"manufacturerData":{"2596":"0A0B0CDEAD"}}""", "0a0b", true)]
+    [InlineData("""{"manufacturerData":{"2596":"0A0B0CDEAD"}}""", "FFFF", false)]
+    [InlineData("""{"manufacturerData":{"2596":null,"1":"FFFF"}}""", "FFFF", true)]
+    [InlineData("""{"manufacturerData":"0A0B"}""", "0A0B", false)]
+    [InlineData("""{"manufacturerData":null}""", "0A0B", false)]
+    [InlineData("""{}""", "0A0B", false)]
+    public void Manufacturer_data_prefix_is_matched_against_metadata_read_from_json(string metadata, string prefix, bool expected)
+    {
+        var criteria = new Dictionary<string, string> { ["manufacturerDataPrefix"] = prefix };
+
+        BleMatcher.Matches(FromJson(metadata), criteria).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("""{"serviceUUIDs":["180d","180A"]}""", "180D", true)]
+    [InlineData("""{"serviceUUIDs":["180A"]}""", "180D", false)]
+    [InlineData("""{"serviceUUIDs":"180D"}""", "180D", false)]
+    [InlineData("""{}""", "180D", false)]
+    public void Service_uuid_is_matched_case_insensitively_against_metadata_read_from_json(string metadata, string uuid, bool expected)
+    {
+        var criteria = new Dictionary<string, string> { ["serviceUuid"] = uuid };
+
+        BleMatcher.Matches(FromJson(metadata), criteria).Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_candidate_without_a_name_never_matches_a_name_pattern()
+    {
+        var criteria = new Dictionary<string, string> { ["namePattern"] = ".*" };
+
+        BleMatcher.Matches(FromJson("""{}"""), criteria).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Every_given_criterion_must_hold_for_a_match()
+    {
+        var criteria = new Dictionary<string, string> { ["serviceUuid"] = "180D", ["namePattern"] = "Govee.*" };
+
+        BleMatcher.Matches(MakeBleCandidate(name: "Govee_1", serviceUuids: ["180D"]), criteria).Should().BeTrue();
+        BleMatcher.Matches(MakeBleCandidate(name: "Other", serviceUuids: ["180D"]), criteria).Should().BeFalse();
+        BleMatcher.Matches(MakeBleCandidate(name: "Govee_1", serviceUuids: ["180A"]), criteria).Should().BeFalse();
+    }
 }

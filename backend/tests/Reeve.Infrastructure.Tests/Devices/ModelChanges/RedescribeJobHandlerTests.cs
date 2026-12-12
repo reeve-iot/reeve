@@ -226,6 +226,27 @@ public sealed class RedescribeJobHandlerTests
     }
 
     [Fact]
+    public async Task A_described_device_is_not_applied_when_the_plugin_has_no_redescribe_sink()
+    {
+        var source = new DeviceModelRedescribeSource(Guid.NewGuid(), "sensor-1", Guid.NewGuid());
+        var device = new DiscoveredLightDevice(source.ExternalId, "Lamp", null,
+            new DiscoveredToggleFeature("light.isOn", "On", true));
+        var plugin = Substitute.For<IInputPlugin>();
+        plugin.RedescribeDeviceAsync(source.ExternalId, Arg.Any<RedescribeOptions>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<RedescribeResult>(new RedescribeResult.Described([device])));
+        var rig = Create(source, plugin);
+        var manager = Substitute.For<IPluginInstanceManager>();
+        manager.GetInputPlugin(source.PluginInstanceId).Returns(plugin);
+        manager.GetDeviceEventSink(source.PluginInstanceId).Returns(Substitute.For<IDeviceEventSink>());
+        var handler = Rebuild(rig, source, manager);
+
+        await handler.HandleAsync(rig.Job, CancellationToken.None);
+
+        await rig.Store.Received().TryCompleteAsync(rig.Job.Id, Arg.Any<string>(), DeviceModelJobStates.Failed,
+            "plugin-not-running", null, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Peer_returns_applied_after_its_discovery_sink_commits_the_job()
     {
         var source = new DeviceModelRedescribeSource(Guid.NewGuid(), "sensor-1", Guid.NewGuid());

@@ -309,11 +309,69 @@ public sealed class ReplicaIdConflictAlertReconcilerTests
             Arg.Is<RedisValue[]>(fields => fields.Length == 1 && fields[0] == "twin"), Arg.Any<CommandFlags>());
     }
 
+    [Fact]
+    public async Task An_alert_that_closed_elsewhere_loses_its_grace_progress_when_it_reopens()
+    {
+        var fixture = new Fixture();
+        fixture.Read([("a", 1)]);
+        await fixture.ReconcileAsync();
+        fixture.Time.Advance(TimeSpan.FromSeconds(30));
+        fixture.Open.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([]);
+        fixture.Read([("a", 2)]);
+        await fixture.ReconcileAsync();
+        fixture.Open.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([Alert]);
+        fixture.Time.Advance(TimeSpan.FromSeconds(15));
+        fixture.Read([("a", 3)]);
+
+        await fixture.ReconcileAsync();
+
+        fixture.ClearCount().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_failed_open_alert_listing_skips_the_pass_without_failing_the_caller()
+    {
+        var fixture = new Fixture();
+        fixture.Open.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<OpenAlertRef>>(new InvalidOperationException("db down")));
+
+        var pass = () => fixture.ReconcileAsync();
+
+        await pass.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task A_cancelled_open_alert_listing_propagates_the_cancellation()
+    {
+        var fixture = new Fixture();
+        using var source = new CancellationTokenSource();
+        source.Cancel();
+        fixture.Open.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<IReadOnlyList<OpenAlertRef>>(new OperationCanceledException(source.Token)));
+
+        var pass = () => fixture.Reconciler.ReconcileAsync(source.Token);
+
+        await pass.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task A_cancelled_claim_read_propagates_the_cancellation()
+    {
+        var fixture = new Fixture();
+        fixture.HangReads();
+        using var source = new CancellationTokenSource();
+
+        var pass = fixture.Reconciler.ReconcileAsync(source.Token);
+        source.Cancel();
+
+        await ((Func<Task>)(() => pass)).Should().ThrowAsync<OperationCanceledException>();
+    }
+
     private sealed class Fixture
     {
         private readonly IDatabase database = Substitute.For<IDatabase>();
         private readonly IConnectionMultiplexer redis = Substitute.For<IConnectionMultiplexer>();
-        private readonly IOpenAlertReader open = Substitute.For<IOpenAlertReader>();
+        public readonly IOpenAlertReader Open = Substitute.For<IOpenAlertReader>();
         public readonly IAlertRegistry Alerts = Substitute.For<IAlertRegistry>();
         public readonly TestTimeProvider Time = new();
         private readonly ISystemClock clock = Substitute.For<ISystemClock>();
@@ -322,17 +380,18 @@ public sealed class ReplicaIdConflictAlertReconcilerTests
         private bool readsFail;
         public ITransaction? Transaction { get; private set; }
         private readonly ReplicaIdConflictAlertReconciler reconciler;
+        public ReplicaIdConflictAlertReconciler Reconciler => reconciler;
 
         public Fixture()
         {
             redis.GetDatabase(Arg.Any<int>(), Arg.Any<object?>()).Returns(database);
-            open.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([Alert]);
+            Open.ListOpenAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns([Alert]);
             clock.UtcNow.Returns(_ => Time.GetUtcNow());
             database.HashGetAllAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns(_ =>
                 readsFail
                     ? throw new InvalidOperationException("Redis unavailable")
                     : readNonces.Select((nonce, index) => new HashEntry(nonce, readValues[index])).ToArray());
-            reconciler = new ReplicaIdConflictAlertReconciler(redis, open, Alerts, clock,
+            reconciler = new ReplicaIdConflictAlertReconciler(redis, Open, Alerts, clock,
                 Options.Create(new CoordinationOptions { PeerGrace = Grace }), Time,
                 NullLogger<ReplicaIdConflictAlertReconciler>.Instance);
         }
@@ -342,6 +401,9 @@ public sealed class ReplicaIdConflictAlertReconcilerTests
             readNonces = claims.Select(claim => claim.Nonce).ToArray();
             readValues = claims.Select(claim => claim.LastSeen).ToArray();
         }
+
+        public void HangReads() =>
+            database.HashGetAllAsync(Arg.Any<RedisKey>(), Arg.Any<CommandFlags>()).Returns(new TaskCompletionSource<HashEntry[]>().Task);
 
         public void FailReads() => readsFail = true;
         public void RestoreReads() => readsFail = false;

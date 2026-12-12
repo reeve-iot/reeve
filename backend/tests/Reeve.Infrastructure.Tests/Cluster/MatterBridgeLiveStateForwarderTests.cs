@@ -159,6 +159,22 @@ public sealed class MatterBridgeLiveStateForwarderTests
     }
 
     [Fact]
+    public async Task Stopping_while_a_publish_is_in_flight_completes_without_reporting_a_publish_failure()
+    {
+        var fixture = new Fixture(Remote, withExposedLight: true);
+        fixture.Relay.BlockFirstPublish = true;
+        await using var forwarder = fixture.Create();
+        await forwarder.StartAsync(CancellationToken.None);
+        await fixture.WaitForExposureRefreshesAsync(forwarder, 1);
+        await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 0), Values(0), new(Guid.NewGuid(), 1), CancellationToken.None).WaitAsync(Patience);
+        await fixture.Relay.FirstPublishStarted.Task.WaitAsync(Patience);
+
+        await forwarder.StopAsync(CancellationToken.None).WaitAsync(Patience);
+
+        fixture.Logger.PublishFailures.Should().Be(0, "a cancelled publish is a stop, not a failure");
+    }
+
+    [Fact]
     public async Task Ineligible_reports_are_skipped_and_stopped_forwarder_unsubscribes()
     {
         var fixture = new Fixture(Remote, withExposedLight: true);
@@ -291,7 +307,6 @@ public sealed class MatterBridgeLiveStateForwarderTests
         fixture.ExposureEnabled = true;
         fixture.StateSignal.Raise();
         await fixture.WaitForExposureRefreshesAsync(forwarder, 2);
-        await Fixture.SettleAsync(forwarder);
         await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 1), Values(2), new(fixture.LightId, 2), CancellationToken.None);
 
         await fixture.Relay.OnePublish.Task.WaitAsync(Patience);
@@ -880,12 +895,15 @@ public sealed class MatterBridgeLiveStateForwarderTests
         public TaskCompletionSource ExposureRefreshFailed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int pressWarnings;
         public int PressWarnings => Volatile.Read(ref pressWarnings);
+        private int publishFailures;
+        public int PublishFailures => Volatile.Read(ref publishFailures);
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             var message = formatter(state, exception);
             if (message.Contains("exposure refresh failed", StringComparison.Ordinal)) ExposureRefreshFailed.TrySetResult();
+            if (logLevel >= LogLevel.Warning && message.Contains("publish failed", StringComparison.Ordinal)) Interlocked.Increment(ref publishFailures);
             if (logLevel >= LogLevel.Warning && message.Contains("button press", StringComparison.Ordinal)) Interlocked.Increment(ref pressWarnings);
         }
     }

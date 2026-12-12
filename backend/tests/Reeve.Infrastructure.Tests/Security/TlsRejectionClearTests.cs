@@ -194,6 +194,22 @@ public sealed class TlsRejectionClearTests
     }
 
     [Fact]
+    public void The_log_limiter_keeps_a_host_still_inside_its_interval_when_a_full_table_is_swept()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var limiter = new TlsRejectionLogLimiter(time);
+        for (var i = 0; i < 1023; i++) limiter.ShouldLog("s", $"h{i}.example").Should().BeTrue();
+        time.Advance(TlsRejectionLogLimiter.Interval / 2);
+        limiter.ShouldLog("s", "live.example").Should().BeTrue();
+        time.Advance(TlsRejectionLogLimiter.Interval / 2 + TimeSpan.FromSeconds(1));
+
+        limiter.ShouldLog("s", "fresh.example").Should().BeTrue();
+
+        limiter.ShouldLog("s", "live.example").Should().BeFalse("it was logged within the interval and must survive the sweep");
+        limiter.ShouldLog("s", "h0.example").Should().BeTrue("its interval had passed");
+    }
+
+    [Fact]
     public void A_sink_whose_open_check_throws_never_fails_the_handshake()
     {
         var sink = Substitute.For<ITlsRejectionSink>();
