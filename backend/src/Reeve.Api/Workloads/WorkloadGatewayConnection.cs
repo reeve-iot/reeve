@@ -408,7 +408,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
             logger.LogWarning(
                 "Workload session {SessionId} of instance {InstanceId} closes: a {Type} frame arrived while this replica does not serve configuration. The adapter reconnects and resyncs.",
                 SessionId, InstanceId, envelope.Type);
-            await CloseAsync("replica not serving", WorkloadSessionDisconnectCause.ReplicaNotServing, CancellationToken.None);
+            await CloseAsync("replica not serving", WorkloadSessionDisconnectCause.TransportError, CancellationToken.None);
         }
     }
 

@@ -374,7 +374,7 @@ limiter, with IPv6 sources sharing a window per /64. A permit is refunded on suc
 is the host's own (a reload fence, a drain), so a healthy reconnect is never charged.
 
 Inbound frames are de-duplicated and acked before dispatch, so a sink fault does not tear the session
-down. Each frame except a command response is dispatched as one configuration action with its own pin. A frame that arrives while the replica does not serve ends the session with the cause `ReplicaNotServing`, so the adapter reconnects and resyncs. A command response still completes its command, and its requester times out as after an aborted socket if the response never arrives. A tagged frame (`dataKind`) whose payload does not bind is logged and dropped.
+down. Each frame except a command response is dispatched as one configuration action with its own pin. A frame that arrives while the replica does not serve ends the session, so the adapter reconnects and resyncs. The close is recorded as a transport error and named in the replica's log. A command response still completes its command, and its requester times out as after an aborted socket if the response never arrives. A tagged frame (`dataKind`) whose payload does not bind is logged and dropped.
 
 Token expiry closes the session. A sweep first sends a `reauth` frame so the sidecar reconnects with a
 freshly read token instead of the socket dropping.

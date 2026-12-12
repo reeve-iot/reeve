@@ -81,7 +81,7 @@ public sealed class WorkloadGatewayConfigurationScopeTests
     }
 
     [Fact]
-    public async Task A_frame_the_replica_does_not_serve_ends_the_session_with_the_replica_not_serving_cause()
+    public async Task A_frame_the_replica_does_not_serve_ends_the_session_recorded_as_a_transport_error_with_the_close_reason()
     {
         var runner = new FakeConfigActionRunner { Serves = false };
         var sink = new ProbeSink(ObservedState);
@@ -91,7 +91,8 @@ public sealed class WorkloadGatewayConfigurationScopeTests
 
         var recorded = await session.Disconnect.Task.WaitAsync(Bound);
         await session.Completion.WaitAsync(Bound);
-        recorded.Should().Be(WorkloadSessionDisconnectCause.ReplicaNotServing);
+        recorded.Should().Be(WorkloadSessionDisconnectCause.TransportError);
+        session.Socket.CloseDescription.Should().Be("replica not serving");
         sink.State.Task.IsCompleted.Should().BeFalse();
         runner.Skipped.Should().Be(1);
     }
@@ -236,6 +237,8 @@ public sealed class WorkloadGatewayConfigurationScopeTests
 
         public GatewaySocket(string hello) => inbound.Writer.TryWrite(hello);
 
+        public string? CloseDescription { get; private set; }
+
         public TaskCompletionSource HelloAcknowledged { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IReadOnlyCollection<string> AckedMessageIds => [.. acked];
@@ -249,8 +252,11 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         public override WebSocketState State => WebSocketState.Open;
         public override string? SubProtocol => null;
         public override void Abort() { }
-        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            CloseDescription ??= statusDescription;
+            return Task.CompletedTask;
+        }
         public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
             Task.CompletedTask;
         public override void Dispose() { }
