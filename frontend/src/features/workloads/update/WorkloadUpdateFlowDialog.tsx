@@ -123,6 +123,10 @@ function observeOnlyBody(statusLoading: () => boolean) {
   )
 }
 
+function parkedSection(parked: WorkloadUpdateParkedResponse | null | undefined) {
+  return parked ? parkedNotice(parked) : null
+}
+
 function parkedNotice(parked: WorkloadUpdateParkedResponse) {
   return (
     <InfoCallout tone="warning" sx={{ p: 2 }}>
@@ -265,7 +269,7 @@ interface PreviewBodyState {
   previewError: () => boolean
   preview: WorkloadUpdateDiffResponse | undefined
   previewBlocked: boolean
-  parked: WorkloadUpdateParkedResponse | null | undefined
+  parked: () => WorkloadUpdateParkedResponse | null | undefined
   approveGatedByPermission: boolean
   blockedByNewRequiredParameters: boolean
   approveError: string | null
@@ -304,7 +308,7 @@ function previewBody(state: PreviewBodyState) {
       <Alert severity="info" data-testid="type-wide-approval-notice">
         Approval covers this plugin type and all its instances.
       </Alert>
-      {state.parked && parkedNotice(state.parked)}
+      {parkedSection(state.parked())}
 
       {versionSummary(preview, state.toVersion)}
 
@@ -524,7 +528,7 @@ export default function WorkloadUpdateFlowDialog({
       previewError: () => previewQuery.isError,
       preview,
       previewBlocked,
-      parked: parkedQuery.data,
+      parked: () => parkedQuery.data,
       approveGatedByPermission,
       blockedByNewRequiredParameters,
       approveError,
