@@ -50,25 +50,10 @@ public sealed class StepUpPrompt(IDialogService dialogService, StepUpCoordinator
             return null;
         }
 
-        StepUpResult result;
-
-        if (offer.OffersPasskey && coordinator.CanAnswerWithPasskey)
+        var passkey = await TryPasskeyAsync(offer, purpose, cancellationToken);
+        if (passkey.Done)
         {
-            var usePasskey = !offer.OffersAnyCode || await AskWhetherToUsePasskeyAsync();
-            if (usePasskey)
-            {
-                result = await coordinator.ConfirmWithPasskeyAsync(purpose, cancellationToken);
-
-                if (result.Status != StepUpStatus.Cancelled || !offer.OffersAnyCode)
-                {
-                    return await FinishAsync(result);
-                }
-            }
-        }
-        else if (offer.OffersPasskey && !offer.OffersAnyCode && !offer.OffersPassword)
-        {
-            await ReportAsync(StepUpCopy.PasskeyUnavailable);
-            return null;
+            return passkey.Token;
         }
 
         if (!offer.OffersAnyCode)
@@ -82,6 +67,48 @@ public sealed class StepUpPrompt(IDialogService dialogService, StepUpCoordinator
             return null;
         }
 
+        var typed = await PromptForCodeAsync(offer);
+        if (string.IsNullOrEmpty(typed))
+        {
+            return null;
+        }
+
+        var result = await ConfirmWithCodeAsync(offer, purpose, typed, cancellationToken);
+
+        if (result.ErrorCode == StepUpCoordinator.PasswordRequiredCode)
+        {
+            result = await ConfirmWithPasswordAsync(purpose, cancellationToken);
+        }
+
+        return await FinishAsync(result);
+    }
+
+    private async Task<(bool Done, string? Token)> TryPasskeyAsync(StepUpOffer offer, StepUpPurpose purpose, CancellationToken cancellationToken)
+    {
+        if (offer.OffersPasskey && coordinator.CanAnswerWithPasskey)
+        {
+            var usePasskey = !offer.OffersAnyCode || await AskWhetherToUsePasskeyAsync();
+            if (usePasskey)
+            {
+                var result = await coordinator.ConfirmWithPasskeyAsync(purpose, cancellationToken);
+
+                if (result.Status != StepUpStatus.Cancelled || !offer.OffersAnyCode)
+                {
+                    return (true, await FinishAsync(result));
+                }
+            }
+        }
+        else if (offer.OffersPasskey && !offer.OffersAnyCode && !offer.OffersPassword)
+        {
+            await ReportAsync(StepUpCopy.PasskeyUnavailable);
+            return (true, null);
+        }
+
+        return (false, null);
+    }
+
+    private async Task<string?> PromptForCodeAsync(StepUpOffer offer)
+    {
         var (message, placeholder) = offer switch
         {
             { OffersTotp: true, OffersBackupCode: true } => (Message, Placeholder),
@@ -100,13 +127,11 @@ public sealed class StepUpPrompt(IDialogService dialogService, StepUpCoordinator
             return null;
         }
 
-        var typed = answer?.Trim();
-        if (string.IsNullOrEmpty(typed))
-        {
-            return null;
-        }
+        return answer?.Trim();
+    }
 
-        result = offer switch
+    private async Task<StepUpResult> ConfirmWithCodeAsync(StepUpOffer offer, StepUpPurpose purpose, string typed, CancellationToken cancellationToken) =>
+        offer switch
         {
             { OffersTotp: false } => await coordinator.ConfirmWithBackupCodeAsync(purpose, typed, cancellationToken),
             { OffersBackupCode: false } => await coordinator.ConfirmWithTotpAsync(purpose, typed, cancellationToken),
@@ -114,14 +139,6 @@ public sealed class StepUpPrompt(IDialogService dialogService, StepUpCoordinator
                 await coordinator.ConfirmWithTotpAsync(purpose, typed, cancellationToken),
             _ => await coordinator.ConfirmWithBackupCodeAsync(purpose, typed, cancellationToken),
         };
-
-        if (result.ErrorCode == StepUpCoordinator.PasswordRequiredCode)
-        {
-            result = await ConfirmWithPasswordAsync(purpose, cancellationToken);
-        }
-
-        return await FinishAsync(result);
-    }
 
     private async Task<bool> AskWhetherToUsePasskeyAsync()
     {
