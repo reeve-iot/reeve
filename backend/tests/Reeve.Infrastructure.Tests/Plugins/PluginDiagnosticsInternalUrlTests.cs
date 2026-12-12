@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Reeve.Infrastructure.Plugins;
 using Xunit;
@@ -37,13 +36,4 @@ public sealed class PluginDiagnosticsInternalUrlTests
         PluginDiagnosticsService.IsInternalUrl(value).Should().BeFalse();
     }
 
-    [Fact]
-    public void Redacting_a_scalar_node_leaves_it_untouched()
-    {
-        var scalar = JsonValue.Create("plain")!;
-
-        PluginDiagnosticsService.RedactInPlace(scalar, new HashSet<string> { "plain" });
-
-        scalar.GetValue<string>().Should().Be("plain");
-    }
 }

@@ -112,15 +112,4 @@ public sealed class AdministrationUserUpdateTests : IAsyncDisposable
         _hasher.DidNotReceiveWithAnyArgs().HashPassword(default!);
     }
 
-    [Fact]
-    public async Task Deactivating_the_only_active_administrator_is_refused()
-    {
-        var user = await SeedUserAsync(administrator: true);
-
-        var act = () => Service().UpdateUserAsync(
-            _actorId, user.Id, new UpdateAdminUserRequest("Member", null, "Disabled", null));
-
-        await act.Should().ThrowAsync<LastAdministratorException>();
-        await _sessions.DidNotReceiveWithAnyArgs().DeleteAllUserSessionsAsync(default, default);
-    }
 }

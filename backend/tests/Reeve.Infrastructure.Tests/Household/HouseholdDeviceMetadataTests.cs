@@ -60,7 +60,7 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
         var named = await service.UpdateDeviceMetadataAsync(ActorId, device.Id, new UpdateDeviceMetadataRequest(
             "Lamp", new Dictionary<string, string?> { ["BRIGHTNESS"] = "Dimmer", ["unknown"] = "Ignored" }));
         var cleared = await service.UpdateDeviceMetadataAsync(ActorId, device.Id, new UpdateDeviceMetadataRequest(
-            "Lamp", new Dictionary<string, string?> { ["brightness"] = null }));
+            "Lamp", new Dictionary<string, string?> { ["brightness"] = "  " }));
 
         named.CapabilityFriendlyNames.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string?>("brightness", "Dimmer"));
         cleared.CapabilityFriendlyNames.Should().BeEmpty();
@@ -76,6 +76,7 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
 
         await act.Should().ThrowAsync<ArgumentException>();
         (await _dbContext.AuditEntries.CountAsync()).Should().Be(0);
+        (await _dbContext.DeviceCapabilities.AsNoTracking().SingleAsync(c => c.CapabilityKey == "brightness")).FriendlyName.Should().BeNull();
     }
 
     [Fact]
@@ -128,6 +129,8 @@ public sealed class HouseholdDeviceMetadataTests : IAsyncDisposable
 
         withoutNotifier.CriticalCapabilities.Should().Equal("power");
         withNotifier.CriticalCapabilities.Should().Equal("brightness", "power");
+        await _notifier.Received(1).NotifyDeviceStateChangedAsync(
+            Arg.Is<DeviceStateChangedEvent>(e => e.DeviceId == device.Id), Arg.Any<CancellationToken>());
     }
 
     [Fact]

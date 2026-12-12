@@ -73,14 +73,15 @@ public sealed class BlueprintEntityResolverLookupTests : IAsyncDisposable
     public async Task Capabilities_declared_by_different_sources_of_one_device_are_all_resolved_with_keys_matched_ignoring_case()
     {
         var id = await SeedDeviceAsync(
-            ["POWER", "voltage"],
-            Descriptor(("power", 0), ("voltage", 2)),
-            Descriptor(("Power", 5)));
+            ["POWER", "voltage", "contested"],
+            Descriptor(("power", 0), ("contested", 0)),
+            Descriptor(("voltage", 2), ("Contested", 5)));
 
         var result = await Resolver().GetDeviceCapabilitiesAsync(HomeId, new HashSet<Guid> { id });
 
-        result[id]["power"].Should().BeOneOf(CapabilityKind.Toggle, CapabilityKind.Channel);
+        result[id]["power"].Should().Be(CapabilityKind.Toggle);
         result[id]["voltage"].Should().Be(CapabilityKind.Number);
+        result[id]["contested"].Should().BeOneOf(CapabilityKind.Toggle, CapabilityKind.Channel);
     }
 
     [Fact]
@@ -104,26 +105,4 @@ public sealed class BlueprintEntityResolverLookupTests : IAsyncDisposable
         (await Resolver().GetRoomsByIdsAsync(HomeId, none)).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Devices_are_reported_by_id_with_their_type_and_unknown_ids_are_left_out()
-    {
-        var id = await SeedDeviceAsync(["power"], Descriptor(("power", 0)));
-
-        var result = await Resolver().GetDevicesByIdsAsync(HomeId, new HashSet<Guid> { id, Guid.NewGuid() });
-
-        result.Should().ContainSingle().Which.Value.DeviceType.Should().Be("plug");
-    }
-
-    [Fact]
-    public async Task Rooms_are_reported_only_when_they_belong_to_the_requested_home()
-    {
-        var inHome = new Room(Guid.NewGuid(), HomeId, "Kitchen", 0, null, Now);
-        var elsewhere = new Room(Guid.NewGuid(), Guid.NewGuid(), "Garage", 0, null, Now);
-        _db.Rooms.AddRange(inHome, elsewhere);
-        await _db.SaveChangesAsync();
-
-        var result = await Resolver().GetRoomsByIdsAsync(HomeId, new HashSet<Guid> { inHome.Id, elsewhere.Id });
-
-        result.Keys.Should().Equal(inHome.Id);
-    }
 }

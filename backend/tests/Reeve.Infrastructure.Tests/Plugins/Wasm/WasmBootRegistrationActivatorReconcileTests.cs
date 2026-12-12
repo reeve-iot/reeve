@@ -228,6 +228,10 @@ public sealed class WasmBootRegistrationActivatorReconcileTests
         var healed = await activator.ReconcileMissingAsync(CancellationToken.None);
 
         healed.Should().Be(1);
+        await registrar.Received(1).RegisterOrReplaceAsync(
+            Arg.Is<InstalledPluginManifest>(m => m.PluginTypeId == Broken), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await registrar.Received(1).RegisterOrReplaceAsync(
+            Arg.Is<InstalledPluginManifest>(m => m.PluginTypeId == MissingTypeId), Arg.Any<string?>(), Arg.Any<CancellationToken>());
 
         Directory.Delete(root, recursive: true);
     }

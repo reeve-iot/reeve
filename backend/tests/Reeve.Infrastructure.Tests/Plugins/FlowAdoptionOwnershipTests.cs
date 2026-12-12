@@ -21,7 +21,6 @@ public sealed class FlowAdoptionOwnershipTests
     {
         _db.CreateTransaction(Arg.Any<object?>()).Returns(_transaction);
         _transaction.ExecuteAsync(Arg.Any<CommandFlags>()).Returns(true);
-        _transaction.StringSetAsync(default, default, default, default, default, default).ReturnsForAnyArgs(true);
     }
 
     private static string? Read(string raw) => raw == "unreadable" ? null : raw;
@@ -46,6 +45,7 @@ public sealed class FlowAdoptionOwnershipTests
         var result = await FlowAdoption.UpdateAsOwnerAsync(_db, Key, "mine", Ttl, Read, OwnerOf, WithOwner, Mine);
 
         result.Outcome.Should().Be(FlowWrite.Written);
+        _ = _transaction.Received(1).StringSetAsync(Key, "mine@a", Ttl);
     }
 
     [Theory]
