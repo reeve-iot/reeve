@@ -34,7 +34,9 @@ interface Props {
 
 const seriesKey = (series: { deviceId: string; metricName: string }) => `${series.deviceId}::${series.metricName}`
 
-export function DeviceHistoryChart({ deviceId, timeRangeHours = 24, surface = 'operator' }: Props) {
+const MAX_CHART_SERIES = 10
+
+function useDeviceHistory(deviceId: string, timeRangeHours: number, surface: HistoryChartSurface) {
   const ct = useChartTheme()
   const { timeZone } = useHomeTimeZone()
   const isResident = surface === 'resident'
@@ -57,7 +59,6 @@ export function DeviceHistoryChart({ deviceId, timeRangeHours = 24, surface = 'o
     enabled: isResident,
   })
 
-  const MAX_CHART_SERIES = 10
   const allDeviceProperties = properties?.filter((p) => p.deviceId === deviceId) ?? []
   const plottableProperties = isResident
     ? selectResidentSeries(allDeviceProperties, chartsControls(device))
@@ -88,6 +89,33 @@ export function DeviceHistoryChart({ deviceId, timeRangeHours = 24, surface = 'o
     staleTime: 60_000,
   })
 
+  return {
+    ct,
+    timeZone,
+    isResident,
+    syncId,
+    showMore,
+    setShowMore,
+    hiddenSeriesKeys,
+    toggleSeries,
+    propertiesPending,
+    devicePending,
+    allDeviceProperties,
+    deviceProperties,
+    withheldCount,
+    enabled,
+    residentNameByMetric,
+    data,
+    isLoading,
+    isError,
+  }
+}
+
+type DeviceHistory = ReturnType<typeof useDeviceHistory>
+type HistoryData = NonNullable<DeviceHistory['data']>
+
+function renderHistoryGate(h: DeviceHistory) {
+  const { propertiesPending, isResident, devicePending, isLoading, enabled, allDeviceProperties, isError, data } = h
   if (propertiesPending || (isResident && devicePending) || isLoading) {
     return (
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 200 }}>
@@ -122,19 +150,63 @@ export function DeviceHistoryChart({ deviceId, timeRangeHours = 24, surface = 'o
     )
   }
 
-  const plottedSeries = isResident
-    ? data.series.filter((s) => residentNameByMetric.has(s.metricName))
-    : data.series
+  return null
+}
 
-  const seriesName = (series: (typeof data.series)[number]) =>
-    isResident
-      ? residentNameByMetric.get(series.metricName) ?? ''
-      : readableSeriesName(series.displayName, series.metricName) ?? formatCanonicalToken(series.metricName)
+function seriesDisplayName(h: DeviceHistory, series: HistoryData['series'][number]): string {
+  return h.isResident
+    ? h.residentNameByMetric.get(series.metricName) ?? ''
+    : readableSeriesName(series.displayName, series.metricName) ?? formatCanonicalToken(series.metricName)
+}
+
+function resolveSeriesColors(ct: DeviceHistory['ct'], unitCharts: ReturnType<typeof planUnitCharts>) {
+  const resolvedSeriesColors = new Map<string, string>()
+  for (const chart of unitCharts) {
+    const used: string[] = []
+    chart.series.forEach((series, index) => {
+      const color = ct.series[index] ?? pickMostDistantColor(used, ct.isDark)
+      resolvedSeriesColors.set(series.key, color)
+      used.push(color)
+    })
+  }
+  return resolvedSeriesColors
+}
+
+function renderHistoryNotes(h: DeviceHistory, unrecorded: string[], everySeriesHidden: boolean) {
+  const { isResident, withheldCount, deviceProperties, allDeviceProperties } = h
+  return (
+    <>
+      {!isResident && withheldCount > 0 && (
+        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
+          {withheldSeriesCaption(deviceProperties.length, allDeviceProperties.length)}
+        </Typography>
+      )}
+      {unrecorded.length > 0 && (
+        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
+          {`No readings in this window: ${unrecorded.join(', ')}.`}
+        </Typography>
+      )}
+      {everySeriesHidden && (
+        <HistoryPlaceholder
+          icon={VisibilityOffOutlined}
+          heading={EVERYTHING_HIDDEN_HEADING}
+          copy={`Select a ${isResident ? 'reading' : 'metric'} in the legend below to show it again.`}
+        />
+      )}
+    </>
+  )
+}
+
+function renderHistoryChart(h: DeviceHistory, data: HistoryData, timeRangeHours: number) {
+  const { ct, timeZone, isResident, syncId, showMore, setShowMore, hiddenSeriesKeys, toggleSeries } = h
+  const plottedSeries = isResident
+    ? data.series.filter((s) => h.residentNameByMetric.has(s.metricName))
+    : data.series
 
   const plotted = plottedSeries.map((series) =>
     plotSeriesFromChart(series, {
       key: seriesKey(series),
-      name: seriesName(series),
+      name: seriesDisplayName(h, series),
       unit: series.unit,
       rank: metricImportance(series.metricName),
     }),
@@ -154,15 +226,7 @@ export function DeviceHistoryChart({ deviceId, timeRangeHours = 24, surface = 'o
   const unrecorded = isResident ? [] : plotted.filter((series) => !hasPlottableData(series)).map((series) => series.name)
   const unitCharts = planUnitCharts(charted)
 
-  const resolvedSeriesColors = new Map<string, string>()
-  for (const chart of unitCharts) {
-    const used: string[] = []
-    chart.series.forEach((series, index) => {
-      const color = ct.series[index] ?? pickMostDistantColor(used, ct.isDark)
-      resolvedSeriesColors.set(series.key, color)
-      used.push(color)
-    })
-  }
+  const resolvedSeriesColors = resolveSeriesColors(ct, unitCharts)
 
   const axis = buildTimeAxis(
     data.fromUtc,
@@ -181,23 +245,7 @@ export function DeviceHistoryChart({ deviceId, timeRangeHours = 24, surface = 'o
 
   return (
     <Box sx={{ width: '100%', mt: 2 }}>
-      {!isResident && withheldCount > 0 && (
-        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
-          {withheldSeriesCaption(deviceProperties.length, allDeviceProperties.length)}
-        </Typography>
-      )}
-      {unrecorded.length > 0 && (
-        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
-          {`No readings in this window: ${unrecorded.join(', ')}.`}
-        </Typography>
-      )}
-      {everySeriesHidden && (
-        <HistoryPlaceholder
-          icon={VisibilityOffOutlined}
-          heading={EVERYTHING_HIDDEN_HEADING}
-          copy={`Select a ${isResident ? 'reading' : 'metric'} in the legend below to show it again.`}
-        />
-      )}
+      {renderHistoryNotes(h, unrecorded, everySeriesHidden)}
       {visibleCharts.map((chart, index) => (
         <UnitHistoryChart
           key={chart.id}
@@ -227,6 +275,15 @@ export function DeviceHistoryChart({ deviceId, timeRangeHours = 24, surface = 'o
       )}
     </Box>
   )
+}
+
+export function DeviceHistoryChart({ deviceId, timeRangeHours = 24, surface = 'operator' }: Props) {
+  const history = useDeviceHistory(deviceId, timeRangeHours, surface)
+
+  const gate = renderHistoryGate(history)
+  if (gate !== null || !history.data) return gate
+
+  return renderHistoryChart(history, history.data, timeRangeHours)
 }
 
 const HISTORY_LOADING_LABEL = 'Loading history'
