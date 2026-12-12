@@ -147,6 +147,25 @@ describe("SensorMapper.stateToAttributes — Direction A transforms", () => {
     expect((set as { booleanState: { stateValue: boolean } }).booleanState.stateValue).toBe(true);
   });
 
+  it("rain and freeze readings each get their own Matter device type, distinct from leak and from each other", () => {
+    const plans = sensorMapper.matterEndpoints(
+      device([
+        cap("sensor.leakDetected", { kind: "Toggle" }),
+        cap("sensor.rainDetected", { kind: "Toggle" }),
+        cap("sensor.freezeDetected", { kind: "Toggle" }),
+      ]),
+    );
+    const deviceTypes = plans.map((p) => (p.type as unknown as { deviceType: number }).deviceType);
+    expect(plans).toHaveLength(3);
+    expect(new Set(deviceTypes).size).toBe(3);
+  });
+
+  it.each(["sensor.rainDetected", "sensor.freezeDetected"])("%s=true → BooleanState.stateValue=true (not inverted)", (key) => {
+    const d = descriptor([cap("sensor.contactOpen", { kind: "Toggle" }), cap(key, { kind: "Toggle" })]);
+    const { set } = sensorMapper.stateToAttributes(channelRef(DEVICE_ID, 1), { [key]: { kind: "Toggle", toggle: true } }, d);
+    expect((set as { booleanState: { stateValue: boolean } }).booleanState.stateValue).toBe(true);
+  });
+
   it("electrical keys compose EPM/EEM in the primary endpoint type (not raw)", () => {
     const plans = sensorMapper.matterEndpoints(
       device([cap("sensor.power"), cap("sensor.energy"), cap("sensor.voltage"), cap("sensor.current")]),

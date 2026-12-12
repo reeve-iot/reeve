@@ -5,6 +5,8 @@ import { TemperatureSensorDevice } from "@matter/main/devices/temperature-sensor
 import { HumiditySensorDevice } from "@matter/main/devices/humidity-sensor";
 import { LightSensorDevice } from "@matter/main/devices/light-sensor";
 import { WaterLeakDetectorDevice } from "@matter/main/devices/water-leak-detector";
+import { RainSensorDevice } from "@matter/main/devices/rain-sensor";
+import { WaterFreezeDetectorDevice } from "@matter/main/devices/water-freeze-detector";
 import { BridgedDeviceBasicInformationServer } from "@matter/main/behaviors/bridged-device-basic-information";
 import { TemperatureMeasurementServer } from "@matter/main/behaviors/temperature-measurement";
 import { RelativeHumidityMeasurementServer } from "@matter/main/behaviors/relative-humidity-measurement";
@@ -54,6 +56,8 @@ import { CanonicalStateFrame, hasCapability, readNumber, readToggle, StateBuilde
 const BOOLEAN_FANOUT_KEYS = [
   "sensor.contactOpen",
   "sensor.leakDetected",
+  "sensor.rainDetected",
+  "sensor.freezeDetected",
   "sensor.vibrationDetected",
   "sensor.tamperDetected",
   "sensor.gasDetected",
@@ -84,6 +88,19 @@ const ZERO_ACCURACY = {
 
 function hasAny(d: CapabilityAvailabilityDescriptor, keys: readonly string[]): boolean {
   return keys.some((k) => hasCapability(d, k));
+}
+
+function booleanDeviceType(key: string) {
+  switch (key) {
+    case "sensor.leakDetected":
+      return WaterLeakDetectorDevice;
+    case "sensor.rainDetected":
+      return RainSensorDevice;
+    case "sensor.freezeDetected":
+      return WaterFreezeDetectorDevice;
+    default:
+      return ContactSensorDevice;
+  }
 }
 
 function declaredBooleanFanout(d: CapabilityAvailabilityDescriptor): string[] {
@@ -150,10 +167,7 @@ export class SensorMapper implements DeviceMapper {
 
     const booleans = declaredBooleanFanout(d);
     booleans.forEach((key, i) => {
-      const dev =
-        key === "sensor.leakDetected"
-          ? WaterLeakDetectorDevice
-          : ContactSensorDevice;
+      const dev = booleanDeviceType(key);
       const hostsBattery = batteryOnBoolean && i === 0;
       const behaviors: unknown[] = [BridgedDeviceBasicInformationServer];
       const defaults: Record<string, unknown> = { booleanState: { stateValue: key === "sensor.contactOpen" } };
@@ -512,6 +526,10 @@ function booleanLabel(key: string): string {
       return "Contact";
     case "sensor.leakDetected":
       return "Leak";
+    case "sensor.rainDetected":
+      return "Rain";
+    case "sensor.freezeDetected":
+      return "Freeze";
     case "sensor.vibrationDetected":
       return "Vibration";
     case "sensor.tamperDetected":
