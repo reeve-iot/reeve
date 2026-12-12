@@ -1241,7 +1241,7 @@ public sealed partial class ExternalPoolSessionsTests
         private readonly MeterListener listener = new();
         private readonly object gate = new();
 
-        internal Rig(int heartbeatSeconds = PoolLiveness.DefaultHeartbeatSeconds, FakeSlots? slots = null)
+        internal Rig(int heartbeatSeconds = PoolLiveness.DefaultHeartbeatSeconds, FakeSlots? slots = null, string backend = TestHostSlots.Backend)
         {
             Slots = slots ?? new FakeSlots(Time);
             var pools = new PluginPoolsOptions { HeartbeatSeconds = heartbeatSeconds };
@@ -1256,7 +1256,7 @@ public sealed partial class ExternalPoolSessionsTests
                 Time,
                 loggerFactory.CreateLogger<ExternalPoolSessions>(),
                 Options.Create(pools),
-                TestHostSlots.Over(Slots, Time, pools, loggerFactory));
+                TestHostSlots.Over(Slots, Time, pools, loggerFactory, backend: backend));
             listener.InstrumentPublished = (instrument, subscription) =>
             {
                 if (ReferenceEquals(instrument.Meter.Scope, Metrics))
@@ -1304,7 +1304,7 @@ public sealed partial class ExternalPoolSessionsTests
         }
 
         internal Task WhenHostSlotReleasedAsync(string poolId, PoolReplica replica) =>
-            Slots.ReleasedAsync(PoolHostSlots.Key(poolId), PoolHostSlots.Id(replica.ReplicaId.Value)).WaitAsync(HangGuard);
+            Slots.ReleasedAsync(PoolHostSlots.Key(poolId), PoolHostSlots.IdOf(TestHostSlots.Backend, replica.ReplicaId.Value)).WaitAsync(HangGuard);
 
         internal static Task WhenCancelled(CancellationToken token)
         {

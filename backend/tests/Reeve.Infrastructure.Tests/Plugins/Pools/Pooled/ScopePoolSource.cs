@@ -180,7 +180,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         var remaining = Sessions.Grace - (Time.GetUtcNow() - lostAt);
         await GracePass.PassAsync(Directory, Time, new ClockSteps(Step, () => GracePass.EveryPublishedSessionAnswersAsync(Directory)), remaining, connection.Replica);
         await GracePass.Within(
-            Slots.ReleasedAsync(PoolHostSlots.Key(connection.PoolId), PoolHostSlots.Id(connection.Replica.ReplicaId.Value)),
+            Slots.ReleasedAsync(PoolHostSlots.Key(connection.PoolId), PoolHostSlots.IdOf(TestHostSlots.Backend, connection.Replica.ReplicaId.Value)),
             $"the host slot of pool '{connection.PoolId}' to be released after its grace");
     }
 

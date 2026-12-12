@@ -162,7 +162,7 @@ fallback ([constraint](constraints.md#advisory-locks)). Without the fallback a s
 | Fire de-duplication, trigger cooldowns, the baby monitor's sound and test-alert claims | Redis claim, `Grant` policy (`WindowClaim`) | Admits: each replica that sees the event runs it, and a cooldown admits |
 | Workflow run slots (`Parallel`, `Queued`), camera viewer and event-media slots | PostgreSQL held slot | Admits |
 | OIDC refresh lease | PostgreSQL held slot, limit one | Refuses |
-| Host slot of a pool that connects (`plugin-pool-host:{poolId}`) | PostgreSQL held slot, limit one, id the pool process's replica id | Refuses a new admission (`host_slot_unknown`); a session already admitted stays, its renewal is tried again and the outage is a Warning once; after an outage longer than the slot's time to live the first renewal once the database answers ends the session and the pool dials again. A fence ends the session at the abort of its connection |
+| Host slot of a pool that connects (`plugin-pool-host:{poolId}`) | PostgreSQL held slot, limit one, id this backend's replica id joined with the pool process's replica id | Refuses a new admission (`host_slot_unknown`); a session already admitted stays, its renewal is tried again and the outage is a Warning once; after an outage longer than the slot's time to live the first renewal once the database answers ends the session and the pool dials again. A fence ends the session at the abort of its connection |
 | Per-key mutexes | PostgreSQL held slot, limit one | Refuses |
 
 Fire de-duplication and cooldowns are best effort, so they are not worth a database write per event. A slot is held by

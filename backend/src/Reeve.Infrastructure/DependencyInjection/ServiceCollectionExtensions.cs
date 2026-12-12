@@ -949,6 +949,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IOptions<Reeve.Infrastructure.Plugins.Pools.PluginPoolsOptions>>(),
             sp.GetRequiredService<IOptions<Reeve.Infrastructure.Cluster.Mutex.ClusterMutexOptions>>(),
             sp.GetRequiredService<IOptions<Reeve.Cluster.ClusterOptions>>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<Reeve.Infrastructure.Plugins.Pools.External.PoolHostSlots>>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.External.ExternalPoolSessions>();

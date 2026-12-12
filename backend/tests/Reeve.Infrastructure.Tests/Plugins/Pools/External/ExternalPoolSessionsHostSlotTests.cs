@@ -20,7 +20,7 @@ public sealed partial class ExternalPoolSessionsTests
 
     private static string HostKey(string poolId) => PoolHostSlots.Key(poolId);
 
-    private static string HostId(Guid replicaId) => PoolHostSlots.Id(replicaId);
+    private static string HostId(Guid replicaId) => PoolHostSlots.IdOf(TestHostSlots.Backend, replicaId);
 
     private static (TaskCompletionSource Entered, TaskCompletionSource<bool> Gate) HoldRelease(Rig rig)
     {
@@ -73,6 +73,31 @@ public sealed partial class ExternalPoolSessionsTests
         var grace = new PluginPoolsOptions().SessionGrace();
         acquire.Ttl.Should().Be(grace + new ClusterMutexOptions().RenewInterval + new ClusterOptions().SafetyMargin);
         rig.Slots.Releases.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_second_backend_asking_for_the_same_process_during_the_first_backends_grace_is_refused_pool_hosted_elsewhere_until_the_first_released()
+    {
+        await using var first = new Rig(LongHeartbeatSeconds);
+        await using var second = new Rig(LongHeartbeatSeconds, first.Slots, "backend-b");
+        var process = Guid.NewGuid();
+        var dial = await first.ConnectAsync("garage", replicaId: process);
+        var replica = await first.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
+        var lost = Rig.WhenCancelled(replica.Lost);
+        await dial.ClosePeerAsync();
+        await dial.Accept.WaitAsync(HangGuard);
+        await first.Time.WaitForTimerAsync(first.Sessions.Grace);
+
+        var elsewhere = await second.ConnectAsync("garage", replicaId: process);
+        await elsewhere.Accept.WaitAsync(HangGuard);
+
+        elsewhere.Ack.Refusal.Should().Be(PoolRefusals.PoolHostedElsewhere);
+        first.Slots.Acquires.Select(call => call.Id).Should().Equal(HostId(process), PoolHostSlots.IdOf("backend-b", process));
+        first.Slots.Releases.Should().BeEmpty("the answer was Full, so the second backend granted nothing and released nothing, and the first still holds its slot");
+        first.Time.Advance(first.Sessions.Grace);
+        await lost.WaitAsync(HangGuard);
+        await first.WhenHostSlotReleasedAsync("garage", replica);
+        (await second.ConnectAsync("garage", replicaId: process)).Ack.Accepted.Should().BeTrue("the first backend released the slot");
     }
 
     [Fact]

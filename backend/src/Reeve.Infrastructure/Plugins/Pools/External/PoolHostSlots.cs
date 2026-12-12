@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.PluginHost.Protocol;
 
@@ -21,6 +22,7 @@ internal sealed partial class PoolHostSlots(
     IOptions<PluginPoolsOptions> pools,
     IOptions<ClusterMutexOptions> mutex,
     IOptions<ClusterOptions> cluster,
+    IReplicaIdentity identity,
     TimeProvider timeProvider,
     ILogger<PoolHostSlots> logger)
 {
@@ -28,7 +30,9 @@ internal sealed partial class PoolHostSlots(
 
     internal static string Key(string poolId) => KeyPrefix + poolId;
 
-    internal static string Id(Guid replicaId) => replicaId.ToString("D");
+    internal static string IdOf(string backendReplicaId, Guid processReplicaId) => $"{backendReplicaId}/{processReplicaId:D}";
+
+    internal string Id(Guid processReplicaId) => IdOf(identity.ReplicaId, processReplicaId);
 
     internal TimeSpan TimeToLive => pools.Value.SessionGrace() + mutex.Value.RenewInterval + cluster.Value.SafetyMargin;
 
