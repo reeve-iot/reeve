@@ -252,7 +252,7 @@ internal sealed partial class ModuleWriter(AreaBuilder area, Graph graph, Regist
             .SelectMany(source => source.GetCustomAttributes(typeof(ValidationAttribute), inherit: true))
             .Cast<ValidationAttribute>();
 
-        var shape = new MemberShapeFlags(isString, isBoundString, isArray, isNumber);
+        var shape = new BoundsTarget(isString, isBoundString, isArray, isNumber);
         foreach (var attribute in attributes)
         {
             ApplyAttribute(attribute, bounds, node, shape, where);
@@ -276,7 +276,7 @@ internal sealed partial class ModuleWriter(AreaBuilder area, Graph graph, Regist
         return bounds;
     }
 
-    private readonly record struct MemberShapeFlags(bool IsString, bool IsBoundString, bool IsArray, bool IsNumber);
+    private readonly record struct BoundsTarget(bool IsString, bool IsBoundString, bool IsArray, bool IsNumber);
 
     private static void Need(bool fits, string name, string where, string what)
     {
@@ -286,32 +286,29 @@ internal sealed partial class ModuleWriter(AreaBuilder area, Graph graph, Regist
         }
     }
 
-    private void ApplyAttribute(ValidationAttribute attribute, Bounds bounds, Node node, MemberShapeFlags shape, string where)
+    private void ApplyAttribute(ValidationAttribute attribute, Bounds bounds, Node node, BoundsTarget shape, string where)
     {
         var name = attribute.GetType().Name.Replace("Attribute", "", StringComparison.Ordinal);
-        var isString = shape.IsString;
-        var isBoundString = shape.IsBoundString;
-        var isArray = shape.IsArray;
         switch (attribute)
         {
             case RequiredAttribute required:
                 bounds.Required = true;
-                bounds.NotBlank |= isString && !required.AllowEmptyStrings;
+                bounds.NotBlank |= shape.IsString && !required.AllowEmptyStrings;
                 break;
             case StringLengthAttribute length:
-                Need(isString || isBoundString, name, where, "a string member");
+                Need(shape.IsString || shape.IsBoundString, name, where, "a string member");
                 bounds.String(length.MinimumLength, length.MaximumLength);
                 break;
             case MinLengthAttribute minimum:
-                Need(isString || isBoundString || isArray, name, where, "a string or collection member");
-                if (isArray) bounds.Items(minimum.Length, null); else bounds.String(minimum.Length, null);
+                Need(shape.IsString || shape.IsBoundString || shape.IsArray, name, where, "a string or collection member");
+                if (shape.IsArray) bounds.Items(minimum.Length, null); else bounds.String(minimum.Length, null);
                 break;
             case MaxLengthAttribute maximum:
-                Need(isString || isBoundString || isArray, name, where, "a string or collection member");
-                ApplyMaxLength(bounds, maximum, isArray);
+                Need(shape.IsString || shape.IsBoundString || shape.IsArray, name, where, "a string or collection member");
+                ApplyMaxLength(bounds, maximum, shape.IsArray);
                 break;
             case MaxItemsAttribute items:
-                Need(isArray, name, where, "a collection member");
+                Need(shape.IsArray, name, where, "a collection member");
                 bounds.Items(0, items.Count);
                 break;
             case RangeAttribute range:
@@ -319,11 +316,11 @@ internal sealed partial class ModuleWriter(AreaBuilder area, Graph graph, Regist
                 bounds.Range(range, where);
                 break;
             case RegularExpressionAttribute regex:
-                Need(isString || isBoundString, name, where, "a string member");
+                Need(shape.IsString || shape.IsBoundString, name, where, "a string member");
                 bounds.Patterns.Add(RegexLiteral(regex.Pattern, where));
                 break;
             case NoControlCharactersAttribute control:
-                Need(isString || isBoundString, name, where, "a string member");
+                Need(shape.IsString || shape.IsBoundString, name, where, "a string member");
                 bounds.Refines.Add(control.AllowLineBreaks ? "hasNoControlCharactersExceptLineBreaks" : "hasNoControlCharacters");
                 break;
             default:
