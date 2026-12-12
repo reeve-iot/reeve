@@ -57,7 +57,7 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
 
     public Func<string?, IReadOnlyDictionary<string, object?>?, CancellationToken, Task>? OnFire { get; set; }
 
-    public PooledTriggerServices Services => new(Scopes.Scopes, Scopes.Bindings, Scopes.Replicas, Scopes.Assignments, Scopes.Arms, Scopes.Loggers, TestPoolLaunches.ChildFailures());
+    public PooledTriggerServices Services => new(Scopes.Scopes, Scopes.Bindings, Scopes.Replicas, Scopes.Assignments, Scopes.Arms, Scopes.Loggers, Scopes.Failures);
 
     public PooledPartsOwner Owner { get; private set; } = null!;
 
@@ -72,10 +72,10 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
         }
     }
 
-    public static async Task<PooledTriggerRig> StartAsync()
+    public static async Task<PooledTriggerRig> StartAsync(ScopeSource scopeSource = ScopeSource.Connecting)
     {
         var rig = new PooledTriggerRig();
-        rig.Scopes = await ScopeRig.StartAsync(ScopeSource.Launched, rig.RegisterTargets);
+        rig.Scopes = await ScopeRig.StartAsync(scopeSource, rig.RegisterTargets);
         rig.Owner = new PooledPartsOwner(ScopeRig.TypeId, rig.Scopes.NewAssembly([1, 2, 3]), "1.0.0", PluginManifestPermissions.Empty, PooledPartsRig.NoParts);
         return rig;
     }
