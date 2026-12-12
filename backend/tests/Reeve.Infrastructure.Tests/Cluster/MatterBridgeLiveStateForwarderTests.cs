@@ -159,6 +159,23 @@ public sealed class MatterBridgeLiveStateForwarderTests
     }
 
     [Fact]
+    public async Task Stopping_cancels_a_publish_in_flight_and_completes_the_stop()
+    {
+        var fixture = new Fixture(Remote, withExposedLight: true);
+        fixture.Relay.BlockFirstPublish = true;
+        await using var forwarder = fixture.Create();
+        await forwarder.StartAsync(CancellationToken.None);
+        await fixture.WaitForExposureRefreshesAsync(forwarder, 1);
+        fixture.StateSignal.Raise();
+        await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 0), Values(0), new(Guid.NewGuid(), 1), CancellationToken.None).WaitAsync(Patience);
+        await fixture.Relay.FirstPublishStarted.Task.WaitAsync(Patience);
+
+        await forwarder.StopAsync(CancellationToken.None).WaitAsync(Patience);
+
+        fixture.Relay.Published.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Ineligible_reports_are_skipped_and_stopped_forwarder_unsubscribes()
     {
         var fixture = new Fixture(Remote, withExposedLight: true);
@@ -291,7 +308,6 @@ public sealed class MatterBridgeLiveStateForwarderTests
         fixture.ExposureEnabled = true;
         fixture.StateSignal.Raise();
         await fixture.WaitForExposureRefreshesAsync(forwarder, 2);
-        await Fixture.SettleAsync(forwarder);
         await fixture.Feed.PublishAsync(Snapshot(fixture.LightId, 1), Values(2), new(fixture.LightId, 2), CancellationToken.None);
 
         await fixture.Relay.OnePublish.Task.WaitAsync(Patience);
