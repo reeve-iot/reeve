@@ -110,21 +110,24 @@ public sealed class HubCredentialRevalidationService(
         }
     }
 
-    private static CredentialAuthorityVerdict SessionVerdict(HubCredential credential, string? sessionStoreId, bool sessionReadFailed, SessionReadResult? sessions) =>
-        credential.Kind == HubCredentialKind.PersonalAccessToken
-            ? CredentialAuthorityVerdict.Valid
-            : sessionReadFailed ? CredentialAuthorityVerdict.Unverified
-            : sessionStoreId is null ? CredentialAuthorityVerdict.Unverified
-            : sessions!.UnreadableSessionIds.Contains(sessionStoreId) ? CredentialAuthorityVerdict.Unverified
-            : sessions.Sessions.TryGetValue(sessionStoreId, out var session) && session.UserId == credential.UserId
-                ? CredentialAuthorityVerdict.Valid : CredentialAuthorityVerdict.Revoked;
+    private static CredentialAuthorityVerdict SessionVerdict(HubCredential credential, string? sessionStoreId, bool sessionReadFailed, SessionReadResult? sessions)
+    {
+        if (credential.Kind == HubCredentialKind.PersonalAccessToken) return CredentialAuthorityVerdict.Valid;
+        if (sessionReadFailed || sessionStoreId is null) return CredentialAuthorityVerdict.Unverified;
+        if (sessions!.UnreadableSessionIds.Contains(sessionStoreId)) return CredentialAuthorityVerdict.Unverified;
+        return sessions.Sessions.TryGetValue(sessionStoreId, out var session) && session.UserId == credential.UserId
+            ? CredentialAuthorityVerdict.Valid : CredentialAuthorityVerdict.Revoked;
+    }
+
+    private static bool IsRevoked(HubCredential credential, CredentialAuthorityVerdict dbVerdict, CredentialAuthorityVerdict sessionVerdict) =>
+        credential.Kind == HubCredentialKind.PersonalAccessToken && dbVerdict == CredentialAuthorityVerdict.Revoked
+        || credential.Kind == HubCredentialKind.Session
+           && (sessionVerdict == CredentialAuthorityVerdict.Revoked || dbVerdict == CredentialAuthorityVerdict.Revoked);
 
     private TimeSpan? Revalidate(string connectionId, HubCredential credential, CredentialAuthorityVerdict dbVerdict,
         CredentialAuthorityVerdict sessionVerdict, DateTimeOffset now)
     {
-        if (credential.Kind == HubCredentialKind.PersonalAccessToken && dbVerdict == CredentialAuthorityVerdict.Revoked
-            || credential.Kind == HubCredentialKind.Session
-               && (sessionVerdict == CredentialAuthorityVerdict.Revoked || dbVerdict == CredentialAuthorityVerdict.Revoked))
+        if (IsRevoked(credential, dbVerdict, sessionVerdict))
         {
             registry.AbortConnection(connectionId);
             return null;
