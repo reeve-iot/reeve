@@ -50,29 +50,14 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
         nextGen = Math.Max(nextGen, gen);
 
         if (gen < snap.Long("gen") || gen < snap.Long(PendingGenField))
-        {
-            if (!writeMemo) return (true, new ObservationOpenResult(ObservationOpenStatus.Superseded, StreamId.Zero, gen, false));
-            var memoTx = transactions.Guarded(snap, cur);
-            _ = memoTx.HashSetAsync(cur, [new(memoField, gen), ObservationTransactions.Rev()]);
-            return await transactions.CommitAsync(memoTx, ct).ConfigureAwait(false)
-                ? (true, new ObservationOpenResult(ObservationOpenStatus.Superseded, StreamId.Zero, gen, false))
-                : (false, default);
-        }
+            return await SupersededAsync(snap, cur, memoField, gen, writeMemo, ct).ConfigureAwait(false);
 
         var closed = snap.Get(ClosedField) == "1";
         var replicating = snap.Get("opt") != ObservationOptIn.OffOpt;
         if (cs is not null && !closed && !force && replicating)
             return await WaitAsync(snap, cur, s, gen, nextGen, writeMemo, ct).ConfigureAwait(false);
 
-        string prior = string.Empty, priorLastQ = "0", priorClosed = "1";
-        if (cs is not null)
-        {
-            prior = cs;
-            priorLastQ = snap.Get("lastQ") ?? "0";
-            var cleanClose = closed && ObservationValues.TryLong(snap.Get(ClosedLastField), out var closedLast)
-                             && closedLast <= ObservationValues.Num(priorLastQ) && string.IsNullOrEmpty(snap.Get(TaintedField));
-            if (!cleanClose) priorClosed = "0";
-        }
+        var (prior, priorLastQ, priorClosed) = PriorOf(snap, cs, closed);
 
         var stream = ObservationKeys.Stream(instanceId);
         var tx = transactions.Guarded(snap, cur);
@@ -108,6 +93,32 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
 
         await ObservationTransactions.ThrowIfRejectedAsync(instanceId, "open", [added]).ConfigureAwait(false);
         return (true, new ObservationOpenResult(ObservationOpenStatus.Opened, openId, gen, priorClosed == "1", nonce));
+    }
+
+    private async Task<(bool, ObservationOpenResult)> SupersededAsync(
+        ObservationSnapshot snap, string cur, string memoField, long gen, bool writeMemo, CancellationToken ct)
+    {
+        if (!writeMemo) return (true, new ObservationOpenResult(ObservationOpenStatus.Superseded, StreamId.Zero, gen, false));
+        var memoTx = transactions.Guarded(snap, cur);
+        _ = memoTx.HashSetAsync(cur, [new(memoField, gen), ObservationTransactions.Rev()]);
+        return await transactions.CommitAsync(memoTx, ct).ConfigureAwait(false)
+            ? (true, new ObservationOpenResult(ObservationOpenStatus.Superseded, StreamId.Zero, gen, false))
+            : (false, default);
+    }
+
+    private static (string Prior, string PriorLastQ, string PriorClosed) PriorOf(ObservationSnapshot snap, string? cs, bool closed)
+    {
+        string prior = string.Empty, priorLastQ = "0", priorClosed = "1";
+        if (cs is not null)
+        {
+            prior = cs;
+            priorLastQ = snap.Get("lastQ") ?? "0";
+            var cleanClose = closed && ObservationValues.TryLong(snap.Get(ClosedLastField), out var closedLast)
+                             && closedLast <= ObservationValues.Num(priorLastQ) && string.IsNullOrEmpty(snap.Get(TaintedField));
+            if (!cleanClose) priorClosed = "0";
+        }
+
+        return (prior, priorLastQ, priorClosed);
     }
 
     private async Task<bool> PriorClosedAsync(Guid instanceId, StreamId openId, CancellationToken ct)
