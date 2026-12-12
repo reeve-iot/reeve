@@ -207,7 +207,10 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
 
         (await RequiredProcessesAsync("garage")).Should().Be(0);
         var added = await AuditMetadataAddedAfterAsync(before, PluginPoolService.RequiredProcessesChangedAuditEvent);
-        added.Should().ContainSingle().Which.Should().Contain("garage").And.Contain("\"fromRequiredProcesses\":1").And.Contain("\"toRequiredProcesses\":0");
+        using var metadata = System.Text.Json.JsonDocument.Parse(added.Should().ContainSingle().Subject);
+        metadata.RootElement.GetProperty("poolId").GetString().Should().Be("garage");
+        metadata.RootElement.GetProperty("fromRequiredProcesses").GetInt32().Should().Be(1);
+        metadata.RootElement.GetProperty("toRequiredProcesses").GetInt32().Should().Be(0);
         lines.Texts.Count.Should().Be(1, "one Information line for the changed count");
     }
 
