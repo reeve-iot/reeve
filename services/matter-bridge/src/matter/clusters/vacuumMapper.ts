@@ -450,6 +450,65 @@ function activityToMatter(activity: string): { operationalState: number; runMode
   }
 }
 
+function projectActivityAndFanSpeed(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "vacuum.activity")) {
+    const activity = readText(canonicalState, "vacuum.activity");
+    if (activity !== undefined) {
+      const { operationalState, runMode } = activityToMatter(activity);
+      b.cluster("rvcOperationalState", "operationalState", operationalState);
+      b.cluster("rvcRunMode", "currentMode", runMode);
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_FAN_SPEED)) {
+    const fanSpeed = readText(canonicalState, KEY_FAN_SPEED);
+    if (fanSpeed !== undefined) {
+      const mode = resolveCleanModes(descriptor).find((m) => m.token === fanSpeed)?.mode;
+      if (mode !== undefined) {
+        b.cluster("rvcCleanMode", "currentMode", mode);
+      } else {
+        b.rawEntry("fanSpeed", fanSpeed);
+      }
+    }
+  }
+}
+
+function projectBatteryAndAreas(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "vacuum.batteryLevel")) {
+    const pct = readNumber(canonicalState, "vacuum.batteryLevel");
+    if (pct !== undefined) {
+      b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
+    }
+  }
+
+  const rooms = areaTokens(descriptor);
+  if (rooms.length > 0) {
+    const ids = resolveAreaIds(descriptor);
+
+    if (hasCapability(descriptor, KEY_SELECTED_AREAS)) {
+      const areas = readTokens(canonicalState, KEY_SELECTED_AREAS);
+      if (areas !== undefined) {
+        b.cluster("serviceArea", "selectedAreas", areas.map((a) => ids.get(a)).filter((id) => id !== undefined));
+      }
+    }
+
+    if (hasCapability(descriptor, KEY_CURRENT_AREA)) {
+      const current = readText(canonicalState, KEY_CURRENT_AREA);
+      if (current !== undefined) {
+        b.cluster("serviceArea", "currentArea", ids.get(current) ?? null);
+      }
+    }
+  }
+}
+
 export class VacuumMapper implements DeviceMapper {
   readonly deviceType = "Vacuum" as const;
 
@@ -522,52 +581,8 @@ export class VacuumMapper implements DeviceMapper {
   ): StateProjection {
     const b = new StateBuilder();
 
-    if (hasCapability(descriptor, "vacuum.activity")) {
-      const activity = readText(canonicalState, "vacuum.activity");
-      if (activity !== undefined) {
-        const { operationalState, runMode } = activityToMatter(activity);
-        b.cluster("rvcOperationalState", "operationalState", operationalState);
-        b.cluster("rvcRunMode", "currentMode", runMode);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_FAN_SPEED)) {
-      const fanSpeed = readText(canonicalState, KEY_FAN_SPEED);
-      if (fanSpeed !== undefined) {
-        const mode = resolveCleanModes(descriptor).find((m) => m.token === fanSpeed)?.mode;
-        if (mode !== undefined) {
-          b.cluster("rvcCleanMode", "currentMode", mode);
-        } else {
-          b.rawEntry("fanSpeed", fanSpeed);
-        }
-      }
-    }
-
-    if (hasCapability(descriptor, "vacuum.batteryLevel")) {
-      const pct = readNumber(canonicalState, "vacuum.batteryLevel");
-      if (pct !== undefined) {
-        b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
-      }
-    }
-
-    const rooms = areaTokens(descriptor);
-    if (rooms.length > 0) {
-      const ids = resolveAreaIds(descriptor);
-
-      if (hasCapability(descriptor, KEY_SELECTED_AREAS)) {
-        const areas = readTokens(canonicalState, KEY_SELECTED_AREAS);
-        if (areas !== undefined) {
-          b.cluster("serviceArea", "selectedAreas", areas.map((a) => ids.get(a)).filter((id) => id !== undefined));
-        }
-      }
-
-      if (hasCapability(descriptor, KEY_CURRENT_AREA)) {
-        const current = readText(canonicalState, KEY_CURRENT_AREA);
-        if (current !== undefined) {
-          b.cluster("serviceArea", "currentArea", ids.get(current) ?? null);
-        }
-      }
-    }
+    projectActivityAndFanSpeed(b, canonicalState, descriptor);
+    projectBatteryAndAreas(b, canonicalState, descriptor);
 
     return b.build();
   }

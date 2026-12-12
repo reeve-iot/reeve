@@ -35,7 +35,7 @@ import {
 } from '../devices/controls/capabilityRendering'
 import { describeCoverStatus } from '../devices/controls/coverPresentation'
 import { resolveTileTone } from './tileTone'
-import { toneInkOnTile, toneKnob, toneTint } from '../ui/tone'
+import { toneInkOnTile, toneKnob, toneTint, type Tone } from '../ui/tone'
 import { SENSOR_TREATMENTS, capabilityLabel, getTreatment } from '../devices/controls/sensorCapabilityTreatments'
 import {
   asQuickAction,
@@ -74,6 +74,287 @@ function nextCommandId(): number {
   return commandSequence
 }
 
+interface ControlSlotContext {
+  device: TypedDeviceSummary
+  primary: ReturnType<typeof asQuickAction> | null
+  entries: CapabilityModelEntry[]
+  grouped: ReturnType<typeof groupedPowerGangs>
+  groupedOn: boolean
+  groupedUnreported: boolean
+  pending: number | boolean | null
+  setPending: (value: number | boolean | null) => void
+  actionDisabled: boolean
+  switchSx: object | undefined
+  handleToggle: (next: boolean) => void
+  handleGroupToggle: (next: boolean) => void
+  handleLevel: (next: number) => void
+}
+
+function renderControlSlot(context: ControlSlotContext) {
+  const {
+    device,
+    primary,
+    entries,
+    grouped,
+    groupedOn,
+    groupedUnreported,
+    pending,
+    setPending,
+    actionDisabled,
+    switchSx,
+    handleToggle,
+    handleGroupToggle,
+    handleLevel,
+  } = context
+  return (
+  <Box
+    data-testid="basic-device-control-slot"
+    sx={(theme) => ({
+      position: 'absolute',
+      top: 16,
+      right: 16,
+      height: theme.reeve.size.iconChip,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      minWidth: 0,
+      ...(primary !== null && primary.control === 'level'
+        ? { width: `calc(100% - ${String(theme.reeve.size.iconChip + 32 + 12)}px)` }
+        : { maxWidth: `calc(100% - ${String(theme.reeve.size.iconChip + 32 + 12)}px)` }),
+    })}
+  >
+    {primary !== null && primary.control === 'toggle' && isOneOfManyGangs(primary.entry, entries) && (
+      <Typography variant="caption" color="textSecondary" noWrap data-testid="basic-device-gang-label" sx={{ minWidth: 0, mr: 0.5 }}>
+        {primary.entry.label}
+      </Typography>
+    )}
+    {primary !== null &&
+      (primary.control === 'toggle' ? (
+        <Switch
+          color="success"
+          sx={switchSx}
+          disabled={actionDisabled}
+          checked={typeof pending === 'boolean' ? pending : (currentToggle(primary.entry) ?? false)}
+          onChange={(event) => handleToggle(event.target.checked)}
+          slotProps={{
+            input: {
+              role: 'switch',
+              'aria-label': toggleActionLabel(primary.entry, device.friendlyName, isOneOfManyGangs(primary.entry, entries)),
+            } as React.ComponentPropsWithRef<'input'>,
+          }}
+        />
+      ) : (
+        <Slider
+          value={typeof pending === 'number' ? pending : currentLevel(primary.entry, primary.min)}
+          min={primary.min}
+          max={primary.max}
+          step={primary.step ?? undefined}
+          disabled={actionDisabled}
+          onChange={(_event, value) => setPending(value)}
+          onChangeCommitted={(_event, value) => handleLevel(value)}
+          aria-label={`${primary.entry.label}: ${device.friendlyName}`}
+          size="small"
+          sx={{ mx: 1 }}
+        />
+      ))}
+    {primary === null && grouped.length > 0 && (
+      <Switch
+        color="success"
+        sx={switchSx}
+        disabled={actionDisabled}
+        checked={typeof pending === 'boolean' ? pending : groupedOn}
+        onChange={(event) => handleGroupToggle(event.target.checked)}
+        slotProps={{
+          input: {
+            role: 'switch',
+            'aria-label': groupedToggleLabel(groupedUnreported ? null : groupedOn, device.friendlyName),
+          } as React.ComponentPropsWithRef<'input'>,
+        }}
+      />
+    )}
+  </Box>
+  )
+}
+
+function rollbackFailedCommand(
+  queryClient: QueryClient,
+  deviceId: string,
+  error: Error | null,
+  superseded: boolean,
+  previousEntry: TypedDeviceSummary | undefined,
+) {
+  if (error !== null && !superseded && previousEntry !== undefined) {
+    queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
+      current?.map((entry) => (entry.id === deviceId ? previousEntry : entry)),
+    )
+  }
+}
+
+function unavailablePictureReason(availability: string): string {
+  return availability.toLowerCase() === 'offline' ? 'Offline' : UNAVAILABLE_LABEL
+}
+
+function settleTileCommand(
+  queryClient: QueryClient,
+  deviceId: string,
+  outcome: {
+    error: Error | null
+    superseded: boolean
+    previousEntry: TypedDeviceSummary | undefined
+    isLatest: boolean
+    setPending: (value: number | boolean | null) => void
+  },
+) {
+  rollbackFailedCommand(queryClient, deviceId, outcome.error, outcome.superseded, outcome.previousEntry)
+  if (outcome.isLatest) outcome.setPending(null)
+  void queryClient.invalidateQueries({
+    queryKey: queryKeys.typedDevices,
+    refetchType: 'none',
+  })
+  if (!outcome.superseded) void refreshCommandedDevice(queryClient, deviceId)
+}
+
+function tileSwitchSx(tone: Tone | null) {
+  return tone === null
+    ? undefined
+    : {
+        '& .MuiSwitch-switchBase.Mui-checked': { color: toneKnob(tone) },
+        '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': { bgcolor: `${tone}.main`, opacity: 1 },
+      }
+}
+
+function tileStateSx(tone: Tone | null, isCamera: boolean) {
+  return (theme: Theme) => ({
+    ...(tone === null || isCamera ? {} : { color: toneInkOnTile(theme, tone) }),
+    pr: isCamera ? 0 : 3.5,
+  })
+}
+
+function tileIconChipSx(tone: Tone | null) {
+  return (theme: Theme) => ({
+    width: theme.reeve.size.iconChip,
+    height: theme.reeve.size.iconChip,
+    borderRadius: '50%',
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    bgcolor: tone === null ? 'action.hover' : `${tone}.main`,
+    color: tone === null ? 'text.secondary' : `${tone}.contrastText`,
+  })
+}
+
+function tileStarSlotSx(isCamera: boolean) {
+  return {
+    position: 'absolute',
+    zIndex: 1,
+    ...(isCamera ? { top: 4, right: 4 } : { bottom: 6, right: 6 }),
+  } as const
+}
+
+function tileActionAreaSx(isCamera: boolean) {
+  return {
+    flex: 1,
+    p: 2,
+    pr: isCamera ? 5 : 2,
+    display: 'flex',
+    flexDirection: isCamera ? 'row' : 'column',
+    alignItems: isCamera ? 'flex-end' : 'stretch',
+    justifyContent: 'flex-start',
+    gap: isCamera ? 0 : 1.25,
+    textAlign: 'left',
+  } as const
+}
+
+function tileCardSx(tone: Tone | null, isCamera: boolean, unavailable: boolean) {
+  return {
+    height: '100%',
+    display: 'flex',
+    flexDirection: 'column',
+    position: 'relative',
+    ...(tone === null
+      ? {}
+      : {
+          backgroundImage: (theme: Theme) => {
+            const tint = toneTint(theme, tone, 'tile')
+            return `linear-gradient(${tint}, ${tint})`
+          },
+        }),
+    opacity: unavailable ? 0.55 : 1,
+    ...(isCamera
+      ? {
+          // eslint-disable-next-line no-restricted-syntax -- ink over a picture or its dark scrim, white in both schemes
+          color: 'common.white',
+          textShadow: '0 1px 3px black',
+          minHeight: 200,
+          gridRow: { sm: 'span 2' },
+          gridColumn: { sm: 'span 2' },
+        }
+      : {}),
+  } as const
+}
+
+function resolveTileModel(
+  category: ReturnType<typeof normalizeDeviceCategory>,
+  availabilityDescriptor: TypedDeviceSummary['availabilityDescriptor'],
+  canonicalState: TypedDeviceSummary['canonicalState'],
+  basicTilePreferences: TypedDeviceSummary['basicTilePreferences'],
+) {
+  const modelEntries = tileCapabilityEntries({ availabilityDescriptor, canonicalState })
+  const chosen = resolveTileHeadline(category, modelEntries, basicTilePreferences)
+  const actionEntry = modelEntries.find((entry) => entry.key === chosen.quickActionKey)
+  return {
+    entries: modelEntries,
+    headline: chosen,
+    primary: actionEntry === undefined ? null : asQuickAction(actionEntry),
+  }
+}
+
+function sendTileCommand(
+  device: TypedDeviceSummary,
+  commandDeviceType: CanonicalDeviceType | null,
+  values: DeviceCommandValue[],
+) {
+  if (commandDeviceType === null) {
+    return Promise.reject(new Error(`Unsupported canonical device type: ${device.deviceType}`))
+  }
+  return apiClient.devices.sendCanonicalCommand(device.id, {
+    deviceType: commandDeviceType,
+    values,
+  })
+}
+
+async function applyOptimisticCommand(queryClient: QueryClient, deviceId: string, values: DeviceCommandValue[]) {
+  await queryClient.cancelQueries({ queryKey: queryKeys.typedDevices })
+  const previousEntry = queryClient
+    .getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
+    ?.find((entry) => entry.id === deviceId)
+  queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
+    current?.map((entry) => (entry.id === deviceId ? applyOptimisticValues(entry, values) : entry)),
+  )
+  return { previousEntry }
+}
+
+function groupedGangsFor(
+  primary: ReturnType<typeof asQuickAction> | null,
+  entries: CapabilityModelEntry[],
+  basicTilePreferences: TypedDeviceSummary['basicTilePreferences'],
+): CapabilityModelEntry[] {
+  return primary === null && (basicTilePreferences == null || basicTilePreferences.quickAction === 'auto')
+    ? groupedPowerGangs(entries)
+    : []
+}
+
+function settleConfirmation(
+  confirmed: boolean,
+  fire: () => void,
+  unchangedSinceAsked: boolean,
+  setPending: (value: number | boolean | null) => void,
+) {
+  if (confirmed) fire()
+  else if (unchangedSinceAsked) setPending(null)
+}
+
 export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTileProps) {
   const queryClient = useQueryClient()
 
@@ -81,14 +362,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   const presented = presentedCategory(device)
   const { availabilityDescriptor, canonicalState, basicTilePreferences } = device
   const { entries, headline, primary } = useMemo(() => {
-    const modelEntries = tileCapabilityEntries({ availabilityDescriptor, canonicalState })
-    const chosen = resolveTileHeadline(category, modelEntries, basicTilePreferences)
-    const actionEntry = modelEntries.find((entry) => entry.key === chosen.quickActionKey)
-    return {
-      entries: modelEntries,
-      headline: chosen,
-      primary: actionEntry === undefined ? null : asQuickAction(actionEntry),
-    }
+    return resolveTileModel(category, availabilityDescriptor, canonicalState, basicTilePreferences)
   }, [category, availabilityDescriptor, canonicalState, basicTilePreferences])
 
   const unavailable = useBasicUnavailable(device)
@@ -111,50 +385,23 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   const commandMutation = useMutation({
     mutationKey: commandMutationKey,
     meta: { residentFacingError: COMMAND_FAILURE_COPY },
-    mutationFn: ({ values }: TileCommand) => {
-      if (commandDeviceType === null) {
-        return Promise.reject(new Error(`Unsupported canonical device type: ${device.deviceType}`))
-      }
-      return apiClient.devices.sendCanonicalCommand(device.id, {
-        deviceType: commandDeviceType,
-        values,
-      })
-    },
-    onMutate: async ({ values }: TileCommand) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.typedDevices })
-      const previousEntry = queryClient
-        .getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
-        ?.find((entry) => entry.id === device.id)
-      queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-        current?.map((entry) =>
-          entry.id === device.id ? applyOptimisticValues(entry, values) : entry,
-        ),
-      )
-      return { previousEntry }
-    },
+    mutationFn: ({ values }: TileCommand) => sendTileCommand(device, commandDeviceType, values),
+    onMutate: ({ values }: TileCommand) => applyOptimisticCommand(queryClient, device.id, values),
     onSettled: (_data, error, { commandId }: TileCommand, context) => {
       const superseded = commandId !== latestCommandRef.current || hasLaterCommandInFlight(commandId)
 
-      const previousEntry = context?.previousEntry
-      if (error !== null && !superseded && previousEntry !== undefined) {
-        queryClient.setQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices, (current) =>
-          current?.map((entry) => (entry.id === device.id ? previousEntry : entry)),
-        )
-      }
-      if (commandId === latestCommandRef.current) setPending(null)
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.typedDevices,
-        refetchType: 'none',
+      settleTileCommand(queryClient, device.id, {
+        error,
+        superseded,
+        previousEntry: context?.previousEntry,
+        isLatest: commandId === latestCommandRef.current,
+        setPending,
       })
-      if (!superseded) void refreshCommandedDevice(queryClient, device.id)
     },
   })
 
   const grouped = useMemo(
-    () =>
-      primary === null && (basicTilePreferences == null || basicTilePreferences.quickAction === 'auto')
-        ? groupedPowerGangs(entries)
-        : [],
+    () => groupedGangsFor(primary, entries, basicTilePreferences),
     [primary, entries, basicTilePreferences],
   )
   const groupedUnreported = grouped.length > 0 && grouped.every((gang) => currentToggle(gang) === null)
@@ -183,10 +430,9 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
       return
     }
     const latestWhenAsked = latestCommandRef.current
-    void requestCriticalConfirmation(critical).then((confirmed) => {
-      if (confirmed) fire()
-      else if (latestCommandRef.current === latestWhenAsked) setPending(null)
-    })
+    void requestCriticalConfirmation(critical).then((confirmed) =>
+      settleConfirmation(confirmed, fire, latestCommandRef.current === latestWhenAsked, setPending),
+    )
   }
 
   const handleToggle = (next: boolean) => {
@@ -212,18 +458,10 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
   const lastPress = useLastPress(device, category === DeviceCategory.SceneController)
   const tone = unavailable ? null : resolveTileTone(presented, { on: showsOn, climate })
   const isCamera = category === DeviceCategory.Camera
-  const pictureReason = unavailable
-    ? device.availability.toLowerCase() === 'offline' ? 'Offline' : UNAVAILABLE_LABEL
-    : null
+  const pictureReason = unavailable ? unavailablePictureReason(device.availability) : null
 
   const hasControl = primary !== null || grouped.length > 0
-  const switchSx =
-    tone === null
-      ? undefined
-      : {
-          '& .MuiSwitch-switchBase.Mui-checked': { color: toneKnob(tone) },
-          '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': { bgcolor: `${tone}.main`, opacity: 1 },
-        }
+  const switchSx = tileSwitchSx(tone)
   const nameNode = (
     <Typography
       variant="subtitle1"
@@ -247,7 +485,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
       color={isCamera ? 'inherit' : 'textSecondary'}
       data-testid="basic-device-state"
       noWrap
-      sx={(theme) => ({ ...(tone === null || isCamera ? {} : { color: toneInkOnTile(theme, tone) }), pr: isCamera ? 0 : 3.5 })}
+      sx={tileStateSx(tone, isCamera)}
     >
       {unavailable ? UNAVAILABLE_LABEL : describeState(entries, primary?.entry ?? null, headline, category, climate, lastPress)}
     </Typography>
@@ -260,39 +498,11 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
       data-unavailable={unavailable ? 'true' : 'false'}
       data-on={showsOn ? 'true' : 'false'}
       data-reveals-star=""
-      sx={{
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        position: 'relative',
-        ...(tone === null
-          ? {}
-          : {
-              backgroundImage: (theme: Theme) => {
-                const tint = toneTint(theme, tone, 'tile')
-                return `linear-gradient(${tint}, ${tint})`
-              },
-            }),
-        opacity: unavailable ? 0.55 : 1,
-        ...(isCamera
-          ? {
-              // eslint-disable-next-line no-restricted-syntax -- ink over a picture or its dark scrim, white in both schemes
-              color: 'common.white',
-              textShadow: '0 1px 3px black',
-              minHeight: 200,
-              gridRow: { sm: 'span 2' },
-              gridColumn: { sm: 'span 2' },
-            }
-          : {}),
-      }}
+      sx={tileCardSx(tone, isCamera, unavailable)}
     >
       {isCamera && <CameraTileBackdrop hiddenReason={pictureReason} />}
       <Box
-        sx={{
-          position: 'absolute',
-          zIndex: 1,
-          ...(isCamera ? { top: 4, right: 4 } : { bottom: 6, right: 6 }),
-        }}
+        sx={tileStarSlotSx(isCamera)}
       >
         <FavouriteStar deviceId={device.id} deviceName={device.friendlyName} onImage={isCamera} revealOnHover />
       </Box>
@@ -300,17 +510,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
       <CardActionArea
         onClick={() => onOpen(device)}
         aria-label={device.friendlyName}
-        sx={{
-          flex: 1,
-          p: 2,
-          pr: isCamera ? 5 : 2,
-          display: 'flex',
-          flexDirection: isCamera ? 'row' : 'column',
-          alignItems: isCamera ? 'flex-end' : 'stretch',
-          justifyContent: 'flex-start',
-          gap: isCamera ? 0 : 1.25,
-          textAlign: 'left',
-        }}
+        sx={tileActionAreaSx(isCamera)}
       >
         {isCamera ? (
           <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, minWidth: 0 }}>
@@ -327,17 +527,7 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
           <>
             <Box
               data-testid="basic-device-icon"
-              sx={(theme) => ({
-                width: theme.reeve.size.iconChip,
-                height: theme.reeve.size.iconChip,
-                borderRadius: '50%',
-                flexShrink: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                bgcolor: tone === null ? 'action.hover' : `${tone}.main`,
-                color: tone === null ? 'text.secondary' : `${tone}.contrastText`,
-              })}
+              sx={tileIconChipSx(tone)}
             >
               {getCategoryIcon(presented ?? device.deviceType)}
             </Box>
@@ -349,74 +539,22 @@ export const DeviceTile = memo(function DeviceTile({ device, onOpen }: DeviceTil
         )}
       </CardActionArea>
 
-      {hasControl && !isCamera && (
-        <Box
-          data-testid="basic-device-control-slot"
-          sx={(theme) => ({
-            position: 'absolute',
-            top: 16,
-            right: 16,
-            height: theme.reeve.size.iconChip,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            minWidth: 0,
-            ...(primary !== null && primary.control === 'level'
-              ? { width: `calc(100% - ${String(theme.reeve.size.iconChip + 32 + 12)}px)` }
-              : { maxWidth: `calc(100% - ${String(theme.reeve.size.iconChip + 32 + 12)}px)` }),
-          })}
-        >
-          {primary !== null && primary.control === 'toggle' && isOneOfManyGangs(primary.entry, entries) && (
-            <Typography variant="caption" color="textSecondary" noWrap data-testid="basic-device-gang-label" sx={{ minWidth: 0, mr: 0.5 }}>
-              {primary.entry.label}
-            </Typography>
-          )}
-          {primary !== null &&
-            (primary.control === 'toggle' ? (
-              <Switch
-                color="success"
-                sx={switchSx}
-                disabled={actionDisabled}
-                checked={typeof pending === 'boolean' ? pending : (currentToggle(primary.entry) ?? false)}
-                onChange={(event) => handleToggle(event.target.checked)}
-                slotProps={{
-                  input: {
-                    role: 'switch',
-                    'aria-label': toggleActionLabel(primary.entry, device.friendlyName, isOneOfManyGangs(primary.entry, entries)),
-                  } as React.ComponentPropsWithRef<'input'>,
-                }}
-              />
-            ) : (
-              <Slider
-                value={typeof pending === 'number' ? pending : currentLevel(primary.entry, primary.min)}
-                min={primary.min}
-                max={primary.max}
-                step={primary.step ?? undefined}
-                disabled={actionDisabled}
-                onChange={(_event, value) => setPending(value)}
-                onChangeCommitted={(_event, value) => handleLevel(value)}
-                aria-label={`${primary.entry.label}: ${device.friendlyName}`}
-                size="small"
-                sx={{ mx: 1 }}
-              />
-            ))}
-          {primary === null && grouped.length > 0 && (
-            <Switch
-              color="success"
-              sx={switchSx}
-              disabled={actionDisabled}
-              checked={typeof pending === 'boolean' ? pending : groupedOn}
-              onChange={(event) => handleGroupToggle(event.target.checked)}
-              slotProps={{
-                input: {
-                  role: 'switch',
-                  'aria-label': groupedToggleLabel(groupedUnreported ? null : groupedOn, device.friendlyName),
-                } as React.ComponentPropsWithRef<'input'>,
-              }}
-            />
-          )}
-        </Box>
-      )}
+      {hasControl && !isCamera &&
+        renderControlSlot({
+          device,
+          primary,
+          entries,
+          grouped,
+          groupedOn,
+          groupedUnreported,
+          pending,
+          setPending,
+          actionDisabled,
+          switchSx,
+          handleToggle,
+          handleGroupToggle,
+          handleLevel,
+        })}
     </Card>
   )
 })
@@ -585,10 +723,7 @@ function stateToggleText(entry: CapabilityModelEntry): string | null {
   return toggle ? words.on : words.off
 }
 
-function describeStateWord(
-  entries: CapabilityModelEntry[],
-  primary: CapabilityModelEntry | null,
-): { key: string; text: string } | null {
+function describeToggleStateWord(entries: CapabilityModelEntry[]): { key: string; text: string } | null {
   for (const entry of entries) {
     if (entry.kind !== CapabilityKind.Toggle) continue
     if (isChannelGang(entry.key)) continue
@@ -596,14 +731,32 @@ function describeStateWord(
     const text = stateToggleText(entry)
     if (text !== null && text !== '') return { key: entry.key, text }
   }
+  return null
+}
 
-  const oneOfMany = primary !== null && isOneOfManyGangs(primary, entries)
+function describePrimaryToggleWord(
+  primary: CapabilityModelEntry | null,
+  oneOfMany: boolean,
+): { key: string; text: string } | null {
   if (primary !== null && primary.kind === CapabilityKind.Toggle && !oneOfMany) {
     const toggle = primary.value?.kind === CapabilityKind.Toggle ? primary.value.toggle : null
     if (toggle !== null && toggle !== undefined) {
       return { key: primary.key, text: toggle ? ON_LABEL : OFF_LABEL }
     }
   }
+  return null
+}
+
+function describeStateWord(
+  entries: CapabilityModelEntry[],
+  primary: CapabilityModelEntry | null,
+): { key: string; text: string } | null {
+  const toggleWord = describeToggleStateWord(entries)
+  if (toggleWord !== null) return toggleWord
+
+  const oneOfMany = primary !== null && isOneOfManyGangs(primary, entries)
+  const primaryWord = describePrimaryToggleWord(primary, oneOfMany)
+  if (primaryWord !== null) return primaryWord
 
   if (primary === null || oneOfMany) {
     const fold = foldGangs(entries)
@@ -666,6 +819,35 @@ function speakNamed(entry: CapabilityModelEntry, primaryReadingKey: string | nul
   return `${sentenceCase(capabilityLabel(entry))} ${text}`
 }
 
+function leadStateParts(
+  word: { key: string; text: string } | null,
+  token: { key: string; text: string } | null,
+  cover: { key: string; text: string }[],
+): { key: string; text: string }[] {
+  if (word !== null) return [word]
+  if (token !== null) return [token]
+  return cover
+}
+
+function describeSpecialState(
+  entries: CapabilityModelEntry[],
+  category: ReturnType<typeof normalizeDeviceCategory>,
+  climate: ClimateActivity | null,
+  lastPress: string | undefined,
+): string | null {
+  if (climate !== null) return describeClimate(climate, entries, (entry) => getTreatment(entry).format(entry))
+  if (category === DeviceCategory.Climate) {
+    const byMode = describeClimateMode(entries, (entry) => getTreatment(entry).format(entry))
+    if (byMode !== null) return byMode
+  }
+  if (category === DeviceCategory.SceneController && lastPress !== undefined) return lastPress
+  const chimeEnabled = category === DeviceCategory.Chime ? entries.find((entry) => entry.key === 'chime.enabled') : undefined
+  if (chimeEnabled !== undefined) {
+    return chimeEnabled.value?.kind === CapabilityKind.Toggle && chimeEnabled.value.toggle === false ? 'Disabled' : 'Ready'
+  }
+  return null
+}
+
 function describeState(
   entries: CapabilityModelEntry[],
   primary: CapabilityModelEntry | null,
@@ -681,29 +863,18 @@ function describeState(
   const token = describeStateToken(entries, headline.stateTokenKeys)
   const cover = category === DeviceCategory.Cover ? describeCoverLine(entries, headline.positionKey) : []
   if (headline.chosenReadingKeys !== null) {
-    const lead = word !== null ? [word] : token !== null ? [token] : cover
+    const lead = leadStateParts(word, token, cover)
     return describeChosenState(entries, lead, headline.chosenReadingKeys, headline.primaryReadingKey)
   }
 
-  if (climate !== null) return describeClimate(climate, entries, (entry) => getTreatment(entry).format(entry))
-  if (category === DeviceCategory.Climate) {
-    const byMode = describeClimateMode(entries, (entry) => getTreatment(entry).format(entry))
-    if (byMode !== null) return byMode
-  }
-  if (category === DeviceCategory.SceneController && lastPress !== undefined) return lastPress
-  const chimeEnabled = category === DeviceCategory.Chime ? entries.find((entry) => entry.key === 'chime.enabled') : undefined
-  if (chimeEnabled !== undefined) {
-    return chimeEnabled.value?.kind === CapabilityKind.Toggle && chimeEnabled.value.toggle === false ? 'Disabled' : 'Ready'
-  }
+  const special = describeSpecialState(entries, category, climate, lastPress)
+  if (special !== null) return special
 
-  if (word !== null) {
-    parts.push(word.text)
-    spokenFor.add(word.key)
-  }
-
-  if (token !== null) {
-    parts.push(token.text)
-    spokenFor.add(token.key)
+  for (const spoken of [word, token]) {
+    if (spoken !== null) {
+      parts.push(spoken.text)
+      spokenFor.add(spoken.key)
+    }
   }
 
   for (const part of cover) {

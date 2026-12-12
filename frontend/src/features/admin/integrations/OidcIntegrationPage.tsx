@@ -45,6 +45,298 @@ interface EditableOidcProvider {
   skipTwoFactor: boolean
 }
 
+type IntegrationsData = NonNullable<ReturnType<typeof useIntegrationsQuery>['data']>
+
+function savedOidcSettingsOf(data: IntegrationsData | undefined): EditableOidcSettings {
+  if (!data) return { enabled: false, disableLocalLogin: false, providers: [] }
+  return {
+    enabled: data.oidc.enabled,
+    disableLocalLogin: data.oidc.disableLocalLogin,
+    providers: data.oidc.providers.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      issuer: provider.issuer,
+      authorizationEndpoint: provider.authorizationEndpoint,
+      tokenEndpoint: provider.tokenEndpoint,
+      clientId: provider.clientId,
+      clientSecret: '',
+      clientSecretManagedByDeployment: provider.clientSecretManagedByDeployment,
+      scope: provider.scope,
+      callbackPath: provider.callbackPath,
+      autoProvisionUsers: provider.autoProvisionUsers,
+      useIdpRoles: provider.useIdpRoles,
+      rolesClaimName: provider.rolesClaimName ?? 'roles',
+      trustEmailForLinking: provider.trustEmailForLinking,
+      skipTwoFactor: provider.skipTwoFactor,
+    })),
+  }
+}
+
+function oidcUpdateRequestOf(settings: EditableOidcSettings) {
+  return {
+    enabled: settings.enabled,
+    disableLocalLogin: settings.disableLocalLogin,
+    providers: settings.providers.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      issuer: provider.issuer,
+      authorizationEndpoint: provider.authorizationEndpoint,
+      tokenEndpoint: provider.tokenEndpoint,
+      clientId: provider.clientId,
+      clientSecret: provider.clientSecret || null,
+      scope: provider.scope,
+      callbackPath: provider.callbackPath || null,
+      autoProvisionUsers: provider.autoProvisionUsers,
+      useIdpRoles: provider.useIdpRoles,
+      rolesClaimName: provider.useIdpRoles ? provider.rolesClaimName : null,
+      trustEmailForLinking: provider.trustEmailForLinking,
+      skipTwoFactor: provider.skipTwoFactor,
+    })),
+  }
+}
+
+function emptyOidcProvider(): EditableOidcProvider {
+  return {
+    name: '',
+    issuer: '',
+    authorizationEndpoint: '',
+    tokenEndpoint: '',
+    clientId: '',
+    clientSecret: '',
+    clientSecretManagedByDeployment: false,
+    scope: 'openid profile email',
+    callbackPath: '/oidc/callback',
+    autoProvisionUsers: true,
+    useIdpRoles: false,
+    rolesClaimName: 'roles',
+    trustEmailForLinking: false,
+    skipTwoFactor: false,
+  }
+}
+
+function saveButtonLabel(pending: boolean, providerCount: number): string {
+  if (pending) return 'Saving…'
+  if (providerCount > 0) return `Save OIDC settings (${providerCount} provider${providerCount === 1 ? '' : 's'})`
+  return 'Save OIDC settings'
+}
+
+type UpdateProvider = (index: number, updater: (provider: EditableOidcProvider) => EditableOidcProvider) => void
+
+function renderProviderCard(provider: EditableOidcProvider, index: number, onUpdate: UpdateProvider) {
+  return (
+      <Paper key={`${provider.id ?? 'new'}-${index}`} variant="outlined" sx={{ p: 2, borderRadius: 1.5 }}>
+        <Stack spacing={1.5}>
+          <Grid container spacing={1.5}>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <ManagedTextField
+                label="Name"
+                size="small"
+                value={provider.name}
+                onChange={(event) => onUpdate(index, (item) => ({ ...item, name: event.target.value }))}
+                fullWidth
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <ManagedTextField
+                label="Issuer"
+                size="small"
+                value={provider.issuer}
+                onChange={(event) => onUpdate(index, (item) => ({ ...item, issuer: event.target.value }))}
+                fullWidth
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <ManagedTextField
+                label="Authorization endpoint"
+                size="small"
+                value={provider.authorizationEndpoint}
+                onChange={(event) =>
+                  onUpdate(index, (item) => ({ ...item, authorizationEndpoint: event.target.value }))
+                }
+                fullWidth
+                helperText={
+                  authorizationEndpointPinsPrompt(provider.authorizationEndpoint)
+                    ? 'This endpoint sets its own "prompt", so Reeve cannot add "prompt=login" to '
+                      + 'sign-in — a repeated parameter is an invalid_request at the IdP. Sign-ins '
+                      + 'from the mobile app can then complete silently off an existing session at '
+                      + 'your IdP, which is the check that stops a hostile app starting one. '
+                      + '"prompt=none" gives that up entirely. Re-authentication inside Reeve is '
+                      + 'unaffected — it overrides "prompt" and "max_age" for its own URL.'
+                    : undefined
+                }
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <ManagedTextField
+                label="Token endpoint"
+                size="small"
+                value={provider.tokenEndpoint}
+                onChange={(event) =>
+                  onUpdate(index, (item) => ({ ...item, tokenEndpoint: event.target.value }))
+                }
+                fullWidth
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <ManagedTextField
+                label="Client ID"
+                size="small"
+                value={provider.clientId}
+                onChange={(event) => onUpdate(index, (item) => ({ ...item, clientId: event.target.value }))}
+                fullWidth
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <ManagedTextField
+                label="Client secret"
+                type="password"
+                size="small"
+                value={provider.clientSecret}
+                disabled={provider.clientSecretManagedByDeployment}
+                helperText={provider.clientSecretManagedByDeployment ? 'Managed by deployment' : undefined}
+                onChange={(event) =>
+                  onUpdate(index, (item) => ({ ...item, clientSecret: event.target.value }))
+                }
+                fullWidth
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <ManagedTextField
+                label="Scope"
+                size="small"
+                value={provider.scope}
+                onChange={(event) => onUpdate(index, (item) => ({ ...item, scope: event.target.value }))}
+                fullWidth
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <ManagedTextField
+                label="Callback path"
+                size="small"
+                value={provider.callbackPath}
+                onChange={(event) =>
+                  onUpdate(index, (item) => ({ ...item, callbackPath: event.target.value }))
+                }
+                fullWidth
+              />
+            </Grid>
+          </Grid>
+          <Stack direction="row" spacing={3} sx={{ alignItems: 'center' }}>
+            <FormControlLabel
+              control={
+                <ManagedCheckbox
+                  checked={provider.autoProvisionUsers}
+                  onChange={(event) =>
+                    onUpdate(index, (item) => ({ ...item, autoProvisionUsers: event.target.checked }))
+                  }
+                />
+              }
+              label="Auto-provision users"
+            />
+
+            <FormControlLabel
+              control={
+                <ManagedCheckbox
+                  checked={provider.trustEmailForLinking}
+                  onChange={(event) =>
+                    onUpdate(index, (item) => ({
+                      ...item,
+                      trustEmailForLinking: event.target.checked,
+                    }))
+                  }
+                />
+              }
+              label={
+                <Box>
+                  <Typography variant="body2">Trust this provider&apos;s email claim</Typography>
+                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
+                    Attaches a sign-in to the existing account with the same address, even one that
+                    has a password. Only enable it when this issuer owns its users&apos; addresses —
+                    anyone who can set an address there could otherwise take over that account.
+                  </Typography>
+                </Box>
+              }
+            />
+
+            <FormControlLabel
+              control={
+                <ManagedCheckbox
+                  checked={provider.skipTwoFactor}
+                  onChange={(event) =>
+                    onUpdate(index, (item) => ({
+                      ...item,
+                      skipTwoFactor: event.target.checked,
+                    }))
+                  }
+                />
+              }
+              label={
+                <Box>
+                  <Typography variant="body2">Skip Reeve&apos;s own two-factor prompt</Typography>
+                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
+                    Sign-ins through this provider go straight to a session. It skips every second
+                    factor Reeve knows about — authenticator codes and security keys alike. Only
+                    enable it when this issuer already enforces multi-factor authentication itself.
+                  </Typography>
+                </Box>
+              }
+            />
+
+            <FormControlLabel
+              control={
+                <ManagedCheckbox
+                  checked={provider.useIdpRoles}
+                  onChange={(event) =>
+                    onUpdate(index, (item) => ({ ...item, useIdpRoles: event.target.checked }))
+                  }
+                />
+              }
+              label="Use roles from IdP"
+            />
+
+            {provider.useIdpRoles && (
+              <ManagedTextField
+                label="Roles claim name"
+                size="small"
+                value={provider.rolesClaimName}
+                onChange={(event) =>
+                  onUpdate(index, (item) => ({ ...item, rolesClaimName: event.target.value }))
+                }
+                sx={{ width: 200 }}
+              />
+            )}
+          </Stack>
+        </Stack>
+      </Paper>
+  )
+}
+
+function renderProviders({ providers, loaded, managed, onUpdate }: {
+  providers: EditableOidcProvider[]
+  loaded: boolean
+  managed: boolean
+  onUpdate: UpdateProvider
+}) {
+  if (providers.length === 0) {
+    if (!loaded) return null
+    return (
+      <Box sx={{ py: 3, textAlign: 'center', mt: 2 }}>
+        <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>No providers configured</Typography>
+        <Typography variant="body2" color="textSecondary">
+          {managed
+            ? 'The deployment configuration declares no sign-in providers.'
+            : 'Add a provider to let people sign in with an external account.'}
+        </Typography>
+      </Box>
+    )
+  }
+  return (
+    <Stack spacing={2} sx={{ mt: 2 }}>
+      {providers.map((provider, index) => renderProviderCard(provider, index, onUpdate))}
+    </Stack>
+  )
+}
+
 export function OidcIntegrationPage() {
   const canManageIntegrations = useAuthStore((state) => state.user?.permissions.includes('integrations.manage') ?? false)
   const managed = useIsFeatureManaged(featureKeys.oidc)
@@ -52,29 +344,7 @@ export function OidcIntegrationPage() {
   const [oidcDraft, setOidcDraft] = useState<EditableOidcSettings | null>(null)
   const [savedNotice, setSavedNotice] = useState(false)
 
-  const savedSettings: EditableOidcSettings = integrationsQuery.data
-    ? {
-        enabled: integrationsQuery.data.oidc.enabled,
-        disableLocalLogin: integrationsQuery.data.oidc.disableLocalLogin,
-        providers: integrationsQuery.data.oidc.providers.map((provider) => ({
-          id: provider.id,
-          name: provider.name,
-          issuer: provider.issuer,
-          authorizationEndpoint: provider.authorizationEndpoint,
-          tokenEndpoint: provider.tokenEndpoint,
-          clientId: provider.clientId,
-          clientSecret: '',
-          clientSecretManagedByDeployment: provider.clientSecretManagedByDeployment,
-          scope: provider.scope,
-          callbackPath: provider.callbackPath,
-          autoProvisionUsers: provider.autoProvisionUsers,
-          useIdpRoles: provider.useIdpRoles,
-          rolesClaimName: provider.rolesClaimName ?? 'roles',
-          trustEmailForLinking: provider.trustEmailForLinking,
-          skipTwoFactor: provider.skipTwoFactor,
-        })),
-      }
-    : { enabled: false, disableLocalLogin: false, providers: [] }
+  const savedSettings = savedOidcSettingsOf(integrationsQuery.data)
   const oidcSettings = managed ? savedSettings : (oidcDraft ?? savedSettings)
   const isDirty = !managed && oidcDraft !== null && JSON.stringify(oidcDraft) !== JSON.stringify(savedSettings)
   const administratorHasLinkedIdentity = integrationsQuery.data?.oidc.administratorHasLinkedIdentity ?? true
@@ -130,26 +400,7 @@ export function OidcIntegrationPage() {
             onSubmit={(event) => {
               event.preventDefault()
               if (managed) return
-              updateOidcMutation.mutate({
-                enabled: oidcEnabled,
-                disableLocalLogin: oidcDisableLocalLogin,
-                providers: oidcProviders.map((provider) => ({
-                  id: provider.id,
-                  name: provider.name,
-                  issuer: provider.issuer,
-                  authorizationEndpoint: provider.authorizationEndpoint,
-                  tokenEndpoint: provider.tokenEndpoint,
-                  clientId: provider.clientId,
-                  clientSecret: provider.clientSecret || null,
-                  scope: provider.scope,
-                  callbackPath: provider.callbackPath || null,
-                  autoProvisionUsers: provider.autoProvisionUsers,
-                  useIdpRoles: provider.useIdpRoles,
-                  rolesClaimName: provider.useIdpRoles ? provider.rolesClaimName : null,
-                  trustEmailForLinking: provider.trustEmailForLinking,
-                  skipTwoFactor: provider.skipTwoFactor,
-                })),
-              })
+              updateOidcMutation.mutate(oidcUpdateRequestOf(oidcSettings))
             }}
           >
             <Stack spacing={2}>
@@ -207,22 +458,7 @@ export function OidcIntegrationPage() {
                       ...(current ?? oidcSettings),
                       providers: [
                         ...(current?.providers ?? oidcProviders),
-                        {
-                          name: '',
-                          issuer: '',
-                          authorizationEndpoint: '',
-                          tokenEndpoint: '',
-                          clientId: '',
-                          clientSecret: '',
-                          clientSecretManagedByDeployment: false,
-                          scope: 'openid profile email',
-                          callbackPath: '/oidc/callback',
-                          autoProvisionUsers: true,
-                          useIdpRoles: false,
-                          rolesClaimName: 'roles',
-                          trustEmailForLinking: false,
-                          skipTwoFactor: false,
-                        },
+                        emptyOidcProvider(),
                       ],
                     }))
                   }
@@ -230,215 +466,18 @@ export function OidcIntegrationPage() {
                   Add provider
                 </Button>
                 <Button type="submit" variant="contained" disabled={!isDirty || updateOidcMutation.isPending}>
-                  {updateOidcMutation.isPending
-                    ? 'Saving…'
-                    : oidcProviderCount > 0
-                      ? `Save OIDC settings (${oidcProviderCount} provider${oidcProviderCount === 1 ? '' : 's'})`
-                      : 'Save OIDC settings'}
+                  {saveButtonLabel(updateOidcMutation.isPending, oidcProviderCount)}
                 </Button>
               </Stack>}
             </Stack>
           </Box>
 
-          {oidcProviders.length === 0 ? (
-            integrationsQuery.data === undefined ? null : <Box sx={{ py: 3, textAlign: 'center', mt: 2 }}>
-              <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>No providers configured</Typography>
-              <Typography variant="body2" color="textSecondary">
-                {managed
-                  ? 'The deployment configuration declares no sign-in providers.'
-                  : 'Add a provider to let people sign in with an external account.'}
-              </Typography>
-            </Box>
-          ) : (
-            <Stack spacing={2} sx={{ mt: 2 }}>
-              {oidcProviders.map((provider, index) => (
-                <Paper key={`${provider.id ?? 'new'}-${index}`} variant="outlined" sx={{ p: 2, borderRadius: 1.5 }}>
-                  <Stack spacing={1.5}>
-                    <Grid container spacing={1.5}>
-                      <Grid size={{ xs: 12, sm: 6 }}>
-                        <ManagedTextField
-                          label="Name"
-                          size="small"
-                          value={provider.name}
-                          onChange={(event) => updateOidcProvider(index, (item) => ({ ...item, name: event.target.value }))}
-                          fullWidth
-                        />
-                      </Grid>
-                      <Grid size={{ xs: 12, sm: 6 }}>
-                        <ManagedTextField
-                          label="Issuer"
-                          size="small"
-                          value={provider.issuer}
-                          onChange={(event) => updateOidcProvider(index, (item) => ({ ...item, issuer: event.target.value }))}
-                          fullWidth
-                        />
-                      </Grid>
-                      <Grid size={{ xs: 12, sm: 6 }}>
-                        <ManagedTextField
-                          label="Authorization endpoint"
-                          size="small"
-                          value={provider.authorizationEndpoint}
-                          onChange={(event) =>
-                            updateOidcProvider(index, (item) => ({ ...item, authorizationEndpoint: event.target.value }))
-                          }
-                          fullWidth
-                          helperText={
-                            authorizationEndpointPinsPrompt(provider.authorizationEndpoint)
-                              ? 'This endpoint sets its own "prompt", so Reeve cannot add "prompt=login" to '
-                                + 'sign-in — a repeated parameter is an invalid_request at the IdP. Sign-ins '
-                                + 'from the mobile app can then complete silently off an existing session at '
-                                + 'your IdP, which is the check that stops a hostile app starting one. '
-                                + '"prompt=none" gives that up entirely. Re-authentication inside Reeve is '
-                                + 'unaffected — it overrides "prompt" and "max_age" for its own URL.'
-                              : undefined
-                          }
-                        />
-                      </Grid>
-                      <Grid size={{ xs: 12, sm: 6 }}>
-                        <ManagedTextField
-                          label="Token endpoint"
-                          size="small"
-                          value={provider.tokenEndpoint}
-                          onChange={(event) =>
-                            updateOidcProvider(index, (item) => ({ ...item, tokenEndpoint: event.target.value }))
-                          }
-                          fullWidth
-                        />
-                      </Grid>
-                      <Grid size={{ xs: 12, sm: 6 }}>
-                        <ManagedTextField
-                          label="Client ID"
-                          size="small"
-                          value={provider.clientId}
-                          onChange={(event) => updateOidcProvider(index, (item) => ({ ...item, clientId: event.target.value }))}
-                          fullWidth
-                        />
-                      </Grid>
-                      <Grid size={{ xs: 12, sm: 6 }}>
-                        <ManagedTextField
-                          label="Client secret"
-                          type="password"
-                          size="small"
-                          value={provider.clientSecret}
-                          disabled={provider.clientSecretManagedByDeployment}
-                          helperText={provider.clientSecretManagedByDeployment ? 'Managed by deployment' : undefined}
-                          onChange={(event) =>
-                            updateOidcProvider(index, (item) => ({ ...item, clientSecret: event.target.value }))
-                          }
-                          fullWidth
-                        />
-                      </Grid>
-                      <Grid size={{ xs: 12, sm: 6 }}>
-                        <ManagedTextField
-                          label="Scope"
-                          size="small"
-                          value={provider.scope}
-                          onChange={(event) => updateOidcProvider(index, (item) => ({ ...item, scope: event.target.value }))}
-                          fullWidth
-                        />
-                      </Grid>
-                      <Grid size={{ xs: 12, sm: 6 }}>
-                        <ManagedTextField
-                          label="Callback path"
-                          size="small"
-                          value={provider.callbackPath}
-                          onChange={(event) =>
-                            updateOidcProvider(index, (item) => ({ ...item, callbackPath: event.target.value }))
-                          }
-                          fullWidth
-                        />
-                      </Grid>
-                    </Grid>
-                    <Stack direction="row" spacing={3} sx={{ alignItems: 'center' }}>
-                      <FormControlLabel
-                        control={
-                          <ManagedCheckbox
-                            checked={provider.autoProvisionUsers}
-                            onChange={(event) =>
-                              updateOidcProvider(index, (item) => ({ ...item, autoProvisionUsers: event.target.checked }))
-                            }
-                          />
-                        }
-                        label="Auto-provision users"
-                      />
-
-                      <FormControlLabel
-                        control={
-                          <ManagedCheckbox
-                            checked={provider.trustEmailForLinking}
-                            onChange={(event) =>
-                              updateOidcProvider(index, (item) => ({
-                                ...item,
-                                trustEmailForLinking: event.target.checked,
-                              }))
-                            }
-                          />
-                        }
-                        label={
-                          <Box>
-                            <Typography variant="body2">Trust this provider&apos;s email claim</Typography>
-                            <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
-                              Attaches a sign-in to the existing account with the same address, even one that
-                              has a password. Only enable it when this issuer owns its users&apos; addresses —
-                              anyone who can set an address there could otherwise take over that account.
-                            </Typography>
-                          </Box>
-                        }
-                      />
-
-                      <FormControlLabel
-                        control={
-                          <ManagedCheckbox
-                            checked={provider.skipTwoFactor}
-                            onChange={(event) =>
-                              updateOidcProvider(index, (item) => ({
-                                ...item,
-                                skipTwoFactor: event.target.checked,
-                              }))
-                            }
-                          />
-                        }
-                        label={
-                          <Box>
-                            <Typography variant="body2">Skip Reeve&apos;s own two-factor prompt</Typography>
-                            <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
-                              Sign-ins through this provider go straight to a session. It skips every second
-                              factor Reeve knows about — authenticator codes and security keys alike. Only
-                              enable it when this issuer already enforces multi-factor authentication itself.
-                            </Typography>
-                          </Box>
-                        }
-                      />
-
-                      <FormControlLabel
-                        control={
-                          <ManagedCheckbox
-                            checked={provider.useIdpRoles}
-                            onChange={(event) =>
-                              updateOidcProvider(index, (item) => ({ ...item, useIdpRoles: event.target.checked }))
-                            }
-                          />
-                        }
-                        label="Use roles from IdP"
-                      />
-
-                      {provider.useIdpRoles && (
-                        <ManagedTextField
-                          label="Roles claim name"
-                          size="small"
-                          value={provider.rolesClaimName}
-                          onChange={(event) =>
-                            updateOidcProvider(index, (item) => ({ ...item, rolesClaimName: event.target.value }))
-                          }
-                          sx={{ width: 200 }}
-                        />
-                      )}
-                    </Stack>
-                  </Stack>
-                </Paper>
-              ))}
-            </Stack>
-          )}
+          {renderProviders({
+            providers: oidcProviders,
+            loaded: integrationsQuery.data !== undefined,
+            managed,
+            onUpdate: updateOidcProvider,
+          })}
           </ManagedSection>
         </CardContent>
       </Card>

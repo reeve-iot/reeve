@@ -53,17 +53,20 @@ function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: n
   return { h: h * 60, s, l }
 }
 
+function hueSectorChannels(hp: number, c: number, x: number): [number, number, number] {
+  if (hp >= 0 && hp < 1) return [c, x, 0]
+  if (hp < 2) return [x, c, 0]
+  if (hp < 3) return [0, c, x]
+  if (hp < 4) return [0, x, c]
+  if (hp < 5) return [x, 0, c]
+  return [c, 0, x]
+}
+
 function hslToRgb(h: number, s: number, l: number): { r: number; g: number; b: number } {
   const c = (1 - Math.abs(2 * l - 1)) * s
   const hp = ((h % 360) + 360) % 360 / 60
   const x = c * (1 - Math.abs((hp % 2) - 1))
-  const [r1, g1, b1] =
-    hp >= 0 && hp < 1 ? [c, x, 0] :
-    hp < 2 ? [x, c, 0] :
-    hp < 3 ? [0, c, x] :
-    hp < 4 ? [0, x, c] :
-    hp < 5 ? [x, 0, c] :
-    [c, 0, x]
+  const [r1, g1, b1] = hueSectorChannels(hp, c, x)
 
   const m = l - c / 2
   return {

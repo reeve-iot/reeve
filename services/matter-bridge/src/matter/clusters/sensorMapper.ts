@@ -410,74 +410,15 @@ export class SensorMapper implements DeviceMapper {
     this.#numberCluster(b, canonicalState, descriptor, "sensor.pm10", "pm10ConcentrationMeasurement", "measuredValue", (v) => v);
     this.#numberCluster(b, canonicalState, descriptor, "sensor.formaldehyde", "formaldehydeConcentrationMeasurement", "measuredValue", (v) => v);
 
-    if (hasAny(descriptor, OCCUPANCY_KEYS)) {
-      let occupied: boolean | undefined;
-      for (const key of OCCUPANCY_KEYS) {
-        const v = readToggle(canonicalState, key);
-        if (v !== undefined) {
-          occupied = (occupied ?? false) || v;
-        }
-      }
-      if (occupied !== undefined) {
-        b.cluster("occupancySensing", "occupancy", { occupied });
-      }
-    }
-
-    if (hasCapability(descriptor, "sensor.airQualityIndex")) {
-      const idx = readNumber(canonicalState, "sensor.airQualityIndex");
-      if (idx !== undefined) {
-        b.cluster("airQuality", "airQuality", airQualityBucket(idx));
-        b.rawEntry("airQualityIndex", String(idx));
-      }
-    }
+    projectOccupancy(b, canonicalState, descriptor);
+    projectAirQuality(b, canonicalState, descriptor);
 
     if (!batteryRidesTheBoolean(descriptor)) {
       this.#projectBattery(b, canonicalState, descriptor);
     }
 
-    if (hasCapability(descriptor, "sensor.power")) {
-      const v = readNumber(canonicalState, "sensor.power");
-      if (v !== undefined) {
-        b.cluster("electricalPowerMeasurement", "activePower", scaleToMilliBigInt(v));
-      }
-    }
-    if (hasCapability(descriptor, "sensor.voltage")) {
-      const v = readNumber(canonicalState, "sensor.voltage");
-      if (v !== undefined) {
-        b.cluster("electricalPowerMeasurement", "rmsVoltage", scaleToMilliBigInt(v));
-      }
-    }
-    if (hasCapability(descriptor, "sensor.current")) {
-      const v = readNumber(canonicalState, "sensor.current");
-      if (v !== undefined) {
-        b.cluster("electricalPowerMeasurement", "activeCurrent", scaleToMilliBigInt(v));
-      }
-    }
-    if (hasCapability(descriptor, "sensor.energy")) {
-      const v = readNumber(canonicalState, "sensor.energy");
-      if (v !== undefined) {
-        b.cluster("electricalEnergyMeasurement", "cumulativeEnergyImported", { energy: scaleToMilliBigInt(v) });
-      }
-    }
-
-    for (const [key, raw] of [
-      ["sensor.soilMoisture", "soilMoisture"],
-      ["sensor.noise", "noise"],
-      ["sensor.uvIndex", "uvIndex"],
-      ["sensor.linkQuality", "linkQuality"],
-      ["sensor.flow", "flow"],
-      ["sensor.carbonMonoxide", "carbonMonoxide"],
-      ["sensor.nitrogenDioxide", "nitrogenDioxide"],
-      ["sensor.ozone", "ozone"],
-      ["sensor.radon", "radon"],
-    ] as const) {
-      if (hasCapability(descriptor, key)) {
-        const v = readNumber(canonicalState, key);
-        if (v !== undefined) {
-          b.rawEntry(raw, String(v));
-        }
-      }
-    }
+    projectElectrical(b, canonicalState, descriptor);
+    projectRawNumbers(b, canonicalState, descriptor);
 
     return b.build();
   }
@@ -497,6 +438,95 @@ export class SensorMapper implements DeviceMapper {
     const v = readNumber(state, key);
     if (v !== undefined) {
       b.cluster(clusterId, attr, transform(v));
+    }
+  }
+}
+
+function projectOccupancy(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasAny(descriptor, OCCUPANCY_KEYS)) {
+    let occupied: boolean | undefined;
+    for (const key of OCCUPANCY_KEYS) {
+      const v = readToggle(canonicalState, key);
+      if (v !== undefined) {
+        occupied = (occupied ?? false) || v;
+      }
+    }
+    if (occupied !== undefined) {
+      b.cluster("occupancySensing", "occupancy", { occupied });
+    }
+  }
+}
+
+function projectAirQuality(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "sensor.airQualityIndex")) {
+    const idx = readNumber(canonicalState, "sensor.airQualityIndex");
+    if (idx !== undefined) {
+      b.cluster("airQuality", "airQuality", airQualityBucket(idx));
+      b.rawEntry("airQualityIndex", String(idx));
+    }
+  }
+}
+
+function projectElectrical(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "sensor.power")) {
+    const v = readNumber(canonicalState, "sensor.power");
+    if (v !== undefined) {
+      b.cluster("electricalPowerMeasurement", "activePower", scaleToMilliBigInt(v));
+    }
+  }
+  if (hasCapability(descriptor, "sensor.voltage")) {
+    const v = readNumber(canonicalState, "sensor.voltage");
+    if (v !== undefined) {
+      b.cluster("electricalPowerMeasurement", "rmsVoltage", scaleToMilliBigInt(v));
+    }
+  }
+  if (hasCapability(descriptor, "sensor.current")) {
+    const v = readNumber(canonicalState, "sensor.current");
+    if (v !== undefined) {
+      b.cluster("electricalPowerMeasurement", "activeCurrent", scaleToMilliBigInt(v));
+    }
+  }
+  if (hasCapability(descriptor, "sensor.energy")) {
+    const v = readNumber(canonicalState, "sensor.energy");
+    if (v !== undefined) {
+      b.cluster("electricalEnergyMeasurement", "cumulativeEnergyImported", { energy: scaleToMilliBigInt(v) });
+    }
+  }
+}
+
+function projectRawNumbers(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  for (const [key, raw] of [
+    ["sensor.soilMoisture", "soilMoisture"],
+    ["sensor.noise", "noise"],
+    ["sensor.uvIndex", "uvIndex"],
+    ["sensor.linkQuality", "linkQuality"],
+    ["sensor.flow", "flow"],
+    ["sensor.carbonMonoxide", "carbonMonoxide"],
+    ["sensor.nitrogenDioxide", "nitrogenDioxide"],
+    ["sensor.ozone", "ozone"],
+    ["sensor.radon", "radon"],
+  ] as const) {
+    if (hasCapability(descriptor, key)) {
+      const v = readNumber(canonicalState, key);
+      if (v !== undefined) {
+        b.rawEntry(raw, String(v));
+      }
     }
   }
 }

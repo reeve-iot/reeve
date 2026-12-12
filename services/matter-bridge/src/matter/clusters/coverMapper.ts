@@ -110,6 +110,74 @@ function stateToOperationalStatus(token: string | undefined): number | undefined
   }
 }
 
+function projectTilt(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_TILT_PERCENT)) {
+    const tilt = readNumber(canonicalState, KEY_TILT_PERCENT);
+    if (tilt !== undefined) {
+      b.cluster("windowCovering", "currentPositionTiltPercent100ths", coverPositionToMatter(tilt));
+    }
+  } else if (hasCapability(descriptor, KEY_TILT_ANGLE)) {
+    projectTiltAngle(b, canonicalState, descriptor);
+  }
+}
+
+function projectTiltAngle(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  const angle = readNumber(canonicalState, KEY_TILT_ANGLE);
+  const cap = descriptor.capabilities.find((c) => c.key === KEY_TILT_ANGLE);
+  if (angle !== undefined) {
+    if (cap?.min !== undefined && cap?.max !== undefined && cap.max > cap.min) {
+      const pct = ((angle - cap.min) / (cap.max - cap.min)) * 100;
+      b.cluster("windowCovering", "currentPositionTiltPercent100ths", coverPositionToMatter(pct));
+    } else {
+      b.rawEntry("tiltAngle", String(angle));
+    }
+  }
+}
+
+function projectOperationalStatus(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  state: string | undefined,
+): void {
+  if (state !== undefined && hasCapability(descriptor, KEY_STATE)) {
+    const op = stateToOperationalStatus(state);
+    if (op !== undefined) {
+      b.cluster("windowCovering", "operationalStatus", { global: op, lift: op, tilt: 0 });
+    }
+  }
+
+  const moving = readToggle(canonicalState, "cover.moving");
+  if (moving !== undefined && hasCapability(descriptor, "cover.moving") && state === undefined) {
+    b.cluster("windowCovering", "operationalStatus", { global: moving ? 1 : 0, lift: moving ? 1 : 0, tilt: 0 });
+  }
+}
+
+function projectDeviceClass(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  const deviceClass = readText(canonicalState, "cover.deviceClass");
+  if (deviceClass !== undefined && hasCapability(descriptor, "cover.deviceClass")) {
+    const t = deviceClassToType(deviceClass);
+    if (t !== undefined) {
+      b.cluster("windowCovering", "type", t);
+    }
+    if (deviceClass === "garage") {
+      b.rawEntry("deviceClass", "garage");
+    }
+  }
+}
+
 export class CoverMapper implements DeviceMapper {
   readonly deviceType = "Cover" as const;
 
@@ -156,47 +224,11 @@ export class CoverMapper implements DeviceMapper {
       b.cluster("windowCovering", "currentPositionLiftPercent100ths", coverPositionToMatter(position));
     }
 
-    if (hasCapability(descriptor, KEY_TILT_PERCENT)) {
-      const tilt = readNumber(canonicalState, KEY_TILT_PERCENT);
-      if (tilt !== undefined) {
-        b.cluster("windowCovering", "currentPositionTiltPercent100ths", coverPositionToMatter(tilt));
-      }
-    } else if (hasCapability(descriptor, KEY_TILT_ANGLE)) {
-      const angle = readNumber(canonicalState, KEY_TILT_ANGLE);
-      const cap = descriptor.capabilities.find((c) => c.key === KEY_TILT_ANGLE);
-      if (angle !== undefined) {
-        if (cap?.min !== undefined && cap?.max !== undefined && cap.max > cap.min) {
-          const pct = ((angle - cap.min) / (cap.max - cap.min)) * 100;
-          b.cluster("windowCovering", "currentPositionTiltPercent100ths", coverPositionToMatter(pct));
-        } else {
-          b.rawEntry("tiltAngle", String(angle));
-        }
-      }
-    }
+    projectTilt(b, canonicalState, descriptor);
 
     const state = readText(canonicalState, KEY_STATE);
-    if (state !== undefined && hasCapability(descriptor, KEY_STATE)) {
-      const op = stateToOperationalStatus(state);
-      if (op !== undefined) {
-        b.cluster("windowCovering", "operationalStatus", { global: op, lift: op, tilt: 0 });
-      }
-    }
-
-    const moving = readToggle(canonicalState, "cover.moving");
-    if (moving !== undefined && hasCapability(descriptor, "cover.moving") && state === undefined) {
-      b.cluster("windowCovering", "operationalStatus", { global: moving ? 1 : 0, lift: moving ? 1 : 0, tilt: 0 });
-    }
-
-    const deviceClass = readText(canonicalState, "cover.deviceClass");
-    if (deviceClass !== undefined && hasCapability(descriptor, "cover.deviceClass")) {
-      const t = deviceClassToType(deviceClass);
-      if (t !== undefined) {
-        b.cluster("windowCovering", "type", t);
-      }
-      if (deviceClass === "garage") {
-        b.rawEntry("deviceClass", "garage");
-      }
-    }
+    projectOperationalStatus(b, canonicalState, descriptor, state);
+    projectDeviceClass(b, canonicalState, descriptor);
 
     const batteryLow = readToggle(canonicalState, "cover.batteryLow");
     if (batteryLow !== undefined && hasCapability(descriptor, "cover.batteryLow")) {

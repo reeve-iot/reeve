@@ -22,6 +22,99 @@ import { queryKeys } from '../../../../lib/queryKeys'
 import { usePermissions } from '../../../auth/authStore'
 import { StateTimeline } from './StateTimeline'
 import { PageHeader } from '../../../../components/PageHeader'
+import type { WorkflowExecutionSummaryResponse } from '../../../../contracts/automationContracts'
+
+type ExecutionStatus = WorkflowExecutionSummaryResponse['status']
+
+function executionStatusColor(status: ExecutionStatus): 'primary' | 'info' | 'warning' | 'success' | 'error' | 'default' {
+  switch (status) {
+    case 'Running': return 'primary'
+    case 'Sleeping': return 'info'
+    case 'Waiting': return 'warning'
+    case 'Completed': return 'success'
+    case 'Failed': return 'error'
+    default: return 'default'
+  }
+}
+
+function isTerminalStatus(status: ExecutionStatus): boolean {
+  return status === 'Completed' || status === 'Failed' || status === 'Cancelled'
+}
+
+function renderCurrentBlock(currentBlockPath: string | null | undefined) {
+  if (!currentBlockPath) {
+    return (
+            <Typography variant="body2" color="textSecondary">
+              No block path recorded (execution has not advanced to a block, or has completed).
+            </Typography>
+    )
+  }
+  return (
+          <Box
+            component="pre"
+            sx={{
+              fontFamily: 'monospace',
+              fontSize: '0.75rem',
+              background: (theme) => theme.vars.palette.action.hover,
+              p: 1.5,
+              borderRadius: 1,
+              overflow: 'auto',
+              maxHeight: 400,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-all',
+              m: 0,
+            }}
+          >
+            Current block: {currentBlockPath}
+          </Box>
+  )
+}
+
+function renderTrigger(triggerSource: string | null | undefined) {
+  if (!triggerSource) return null
+  return (
+    <Box>
+      <Typography variant="caption" color="textSecondary">
+        Trigger
+      </Typography>
+      <Typography variant="body2">{triggerSource}</Typography>
+    </Box>
+  )
+}
+
+function renderCancelPanel({ cancelError, pending, onDismissError, onCancel }: {
+  cancelError: string | null
+  pending: boolean
+  onDismissError: () => void
+  onCancel: () => void
+}) {
+  return (
+    <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
+      <Typography variant="subtitle2" gutterBottom>
+        Actions
+      </Typography>
+      {cancelError && (
+        <Alert severity="error" sx={{ mb: 1, ml: -2 }} onClose={onDismissError}>
+          {cancelError}
+        </Alert>
+      )}
+      <Button
+        variant="outlined"
+        color="error"
+        startIcon={<CancelOutlinedIcon />}
+        onClick={onCancel}
+        disabled={pending}
+        size="small"
+      >
+        {pending ? 'Cancelling…' : 'Cancel execution'}
+      </Button>
+      <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
+        This will attempt a CAS transition to Cancelled. The request will be rejected (409) if the
+        execution is already in a terminal state or has been claimed by another replica.
+      </Typography>
+    </Paper>
+  )
+}
 
 export function ExecutionDetailPage() {
   const { executionId } = useParams<{ executionId: string }>()
@@ -87,10 +180,7 @@ export function ExecutionDetailPage() {
   }
 
   const execution = executionQuery.data
-  const isTerminal =
-    execution.status === 'Completed' ||
-    execution.status === 'Failed' ||
-    execution.status === 'Cancelled'
+  const isTerminal = isTerminalStatus(execution.status)
 
   return (
     <Box sx={{ p: 3 }}>
@@ -117,19 +207,7 @@ export function ExecutionDetailPage() {
             <Chip
               label={execution.status}
               size="small"
-              color={
-                execution.status === 'Running'
-                  ? 'primary'
-                  : execution.status === 'Sleeping'
-                  ? 'info'
-                  : execution.status === 'Waiting'
-                  ? 'warning'
-                  : execution.status === 'Completed'
-                  ? 'success'
-                  : execution.status === 'Failed'
-                  ? 'error'
-                  : 'default'
-              }
+              color={executionStatusColor(execution.status)}
             />
             {execution.ownedByReplicaId && (
               <Typography variant="caption" color="textSecondary">
@@ -166,14 +244,7 @@ export function ExecutionDetailPage() {
               </Typography>
               <Typography variant="body2">{execution.workflowVersion}</Typography>
             </Box>
-            {execution.triggerSource && (
-              <Box>
-                <Typography variant="caption" color="textSecondary">
-                  Trigger
-                </Typography>
-                <Typography variant="body2">{execution.triggerSource}</Typography>
-              </Box>
-            )}
+            {renderTrigger(execution.triggerSource)}
           </Stack>
         </Stack>
       </Paper>
@@ -199,59 +270,17 @@ export function ExecutionDetailPage() {
               Current variable snapshot for this execution. Serialised as canonical JSON (sorted keys, ISO-8601 UTC).
               Variables are NOT logged and are NOT exported via configuration backup.
             </Typography>
-            {execution.currentBlockPath ? (
-              <Box
-                component="pre"
-                sx={{
-                  fontFamily: 'monospace',
-                  fontSize: '0.75rem',
-                  background: (theme) => theme.vars.palette.action.hover,
-                  p: 1.5,
-                  borderRadius: 1,
-                  overflow: 'auto',
-                  maxHeight: 400,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-all',
-                  m: 0,
-                }}
-              >
-                Current block: {execution.currentBlockPath}
-              </Box>
-            ) : (
-              <Typography variant="body2" color="textSecondary">
-                No block path recorded (execution has not advanced to a block, or has completed).
-              </Typography>
-            )}
+            {renderCurrentBlock(execution.currentBlockPath)}
           </Box>
         </Collapse>
       </Paper>
 
-      {!isTerminal && canCancel && (
-        <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
-          <Typography variant="subtitle2" gutterBottom>
-            Actions
-          </Typography>
-          {cancelError && (
-            <Alert severity="error" sx={{ mb: 1, ml: -2 }} onClose={() => setCancelError(null)}>
-              {cancelError}
-            </Alert>
-          )}
-          <Button
-            variant="outlined"
-            color="error"
-            startIcon={<CancelOutlinedIcon />}
-            onClick={() => cancelMutation.mutate()}
-            disabled={cancelMutation.isPending}
-            size="small"
-          >
-            {cancelMutation.isPending ? 'Cancelling…' : 'Cancel execution'}
-          </Button>
-          <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
-            This will attempt a CAS transition to Cancelled. The request will be rejected (409) if the
-            execution is already in a terminal state or has been claimed by another replica.
-          </Typography>
-        </Paper>
-      )}
+      {!isTerminal && canCancel && renderCancelPanel({
+        cancelError,
+        pending: cancelMutation.isPending,
+        onDismissError: () => setCancelError(null),
+        onCancel: () => cancelMutation.mutate(),
+      })}
 
       {isTerminal && (
         <Alert severity="info" variant="outlined">

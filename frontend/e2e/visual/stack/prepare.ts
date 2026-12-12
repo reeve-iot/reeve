@@ -134,18 +134,9 @@ async function settle(api: APIRequestContext, sources: Map<string, string>): Pro
   }, 180_000, 1_000)
 }
 
-export async function prepareStack(): Promise<void> {
-  validateHousehold()
-  const sim = await request.newContext({ baseURL: SIMULATOR })
-  await emptySimulator(sim)
-  const anonymous = await request.newContext({ baseURL: API })
-  const unfrozen = await anonymous.post('/api/test/clock/reset')
-  if (!unfrozen.ok()) throw new Error(`reset the test clock to the present: ${unfrozen.status()}`)
-  await anonymous.dispose()
-  const api = await newApiContext()
-  await resetDatabase(api)
-  await setClock(api, start)
+type SceneStep = [deviceId: string, capabilityKey: string, value: unknown]
 
+async function enableVirtualDevices(api: APIRequestContext, sim: APIRequestContext): Promise<string> {
   const instances = await json<Array<{ id: string; pluginTypeId: string }>>(await api.get('/api/plugins/instances'), 'list instances')
   const instance = instances.find((i) => i.pluginTypeId === 'virtual-devices')
   if (!instance) throw new Error('the virtual-devices instance is missing')
@@ -159,24 +150,30 @@ export async function prepareStack(): Promise<void> {
     return listed?.ok() ? ((await listed.json().catch(() => null)) as unknown[] | null) : null
   }, 180_000, 1_000)
   if (leftover.length > 0) throw new Error(`the simulator still holds ${leftover.length} devices after its reset`)
+  return instance.id
+}
 
+async function addSimulatedDevices(sim: APIRequestContext): Promise<void> {
   for (const device of DEVICES) {
     await simulatorCall(sim, 'post', '/api/devices', {
       sourceId: device.id, friendlyName: device.name, deviceType: device.type, online: true, tags: ['silent'],
       state: { ...device.state, ...device.history?.(0) }, features: device.features ?? null, room: null,
     })
   }
+}
+
+async function discoverSources(api: APIRequestContext): Promise<Map<string, string>> {
   const known = await waitFor('every demo device to be discovered', async () => {
     const found = await sourceRows(api)
     const foundIds = new Set(found.map((f) => f.externalId))
     return DEVICES.every((d) => foundIds.has(d.id)) ? found : null
   }, 120_000, 1_000)
-  const sources = new Map(known.map((d) => [d.externalId, d.deviceSourceId]))
-  for (const device of DEVICES) await heard(api, sources, device, start)
+  return new Map(known.map((d) => [d.externalId, d.deviceSourceId]))
+}
 
-  const logical = new Map((await sourceRows(api)).map((r) => [r.externalId, r.logicalDeviceId]))
+async function createDemoScenes(api: APIRequestContext, logical: Map<string, string>): Promise<Map<string, string>> {
   const action = (id: string, capabilityKey: string, value: unknown) => ({ deviceId: logical.get(id)!, capabilityKey, targetValueJson: JSON.stringify(typeof value === 'boolean' ? { kind: 'Toggle', boolValue: value } : { kind: 'Number', numberValue: value }) })
-  const scenes: Array<[string, string, Parameters<typeof action>[]]> = [
+  const scenes: Array<[string, string, SceneStep[]]> = [
     ['Good morning', 'Lights on and the living room warmed to 22 °C', [['living-ceiling', 'light.isOn', true], ['kitchen-counter', 'light.isOn', true], ['living-thermostat', 'climate.targetTemperature', 22]]],
     ['Movie night', 'Dim the living room and switch on the TV', [['living-ceiling', 'light.brightness', 20], ['living-tv', 'outlet.channels[0].isOn', true]]],
     ['Away', 'Lights and the TV off', [['living-ceiling', 'light.isOn', false], ['kitchen-counter', 'light.isOn', false], ['living-tv', 'outlet.channels[0].isOn', false]]],
@@ -185,41 +182,59 @@ export async function prepareStack(): Promise<void> {
   ]
   const created = new Map<string, string>()
   for (const [name, description, actions] of scenes) created.set(name, (await createScene(api, name, description, actions.map((a) => action(...a)))).id)
+  return created
+}
 
+function isSilentAt(device: SimDevice, step: number): boolean {
+  return (device.quietAfter !== undefined && step > device.quietAfter) || (device.gap !== undefined && step >= device.gap[0] && step <= device.gap[1])
+}
+
+function historyPatch(device: SimDevice, step: number, last: boolean): Record<string, unknown> | null {
+  if (isSilentAt(device, step)) return null
+  if (last) return withoutNulls({ ...device.state, ...device.history?.(step) })
+  if (device.history) return withoutNulls(device.history(step))
+  return device.quietAfter === step ? withoutNulls(device.state) : null
+}
+
+async function sendScriptedCommand(api: APIRequestContext, sources: Map<string, string>, device: SimDevice, step: number): Promise<void> {
+  const command = device.commands?.[step - 1]
+  if (!command) return
+  const sourceId = sources.get(device.id)!
+  await awaitWorkloadHeld(api, sourceId, `${command.key} on ${device.id} at step ${step}`)
+  const before = (await sourceRow(api, sourceId))?.canonicalState
+  const sent = await api.post(`/api/devices/sources/${sourceId}/canonical-commands/by-value`, { data: { values: { [command.key]: command.value } } })
+  const outcome = await json<{ status: string; failureReason?: string | null }>(sent, `command ${command.key} on ${device.id}`)
+  if (outcome.status !== 'Accepted') throw new Error(`command ${command.key} on ${device.id} is ${outcome.status}: ${outcome.failureReason ?? 'no reason given'}`)
+  await commandEchoed(api, sourceId, before, `${command.key}=${JSON.stringify(command.value)} on ${device.id} at step ${step}`)
+}
+
+async function replayHistory(api: APIRequestContext, sim: APIRequestContext, sources: Map<string, string>, created: Map<string, string>): Promise<void> {
   for (let step = 1; step <= HISTORY_HOURS; step++) {
     const at = new Date(start.getTime() + step * hour)
     await setClock(api, at)
     const last = step === HISTORY_HOURS
-    const silent = (device: SimDevice) => (device.quietAfter !== undefined && step > device.quietAfter) || (device.gap !== undefined && step >= device.gap[0] && step <= device.gap[1])
     for (const device of DEVICES) {
-      const patch = silent(device) ? null
-        : last ? withoutNulls({ ...device.state, ...device.history?.(step) })
-        : device.history ? withoutNulls(device.history(step))
-        : device.quietAfter === step ? withoutNulls(device.state) : null
+      const patch = historyPatch(device, step, last)
       if (patch && Object.keys(patch).length > 0) {
         await simulatorCall(sim, 'patch', `/api/devices/${device.id}/state`, { state: patch })
         await heard(api, sources, device, at)
       }
     }
     for (const device of DEVICES) {
-      const command = !silent(device) && !last ? device.commands?.[step - 1] : undefined
-      if (command) {
-        const sourceId = sources.get(device.id)!
-        await awaitWorkloadHeld(api, sourceId, `${command.key} on ${device.id} at step ${step}`)
-        const before = (await sourceRow(api, sourceId))?.canonicalState
-        const sent = await api.post(`/api/devices/sources/${sourceId}/canonical-commands/by-value`, { data: { values: { [command.key]: command.value } } })
-        const outcome = await json<{ status: string; failureReason?: string | null }>(sent, `command ${command.key} on ${device.id}`)
-        if (outcome.status !== 'Accepted') throw new Error(`command ${command.key} on ${device.id} is ${outcome.status}: ${outcome.failureReason ?? 'no reason given'}`)
-        await commandEchoed(api, sourceId, before, `${command.key}=${JSON.stringify(command.value)} on ${device.id} at step ${step}`)
-      }
+      if (!isSilentAt(device, step) && !last) await sendScriptedCommand(api, sources, device, step)
     }
     if (step === SCENE_STEP) await runScene(api, created.get('Good morning')!, ['living-thermostat', 'kitchen-counter'].map((id) => sources.get(id)!))
   }
+}
+
+async function takeOfflineDevicesDown(api: APIRequestContext, sim: APIRequestContext, sources: Map<string, string>): Promise<void> {
   for (const device of DEVICES.filter((d) => d.offline)) {
     await simulatorCall(sim, 'patch', `/api/devices/${device.id}/availability`, { online: false })
     await waitFor(`${device.id} to be unavailable`, async () => (await sourceRow(api, sources.get(device.id)!))?.health === 'Offline', 30_000, 200)
   }
+}
 
+async function createRoomsAndAssignDevices(api: APIRequestContext, logical: Map<string, string>): Promise<void> {
   const rooms = new Map<string, string>()
   for (const [i, name] of ROOMS.entries()) {
     rooms.set(name, (await json<{ id: string }>(await api.post('/api/rooms', { data: { name, sortOrder: i, icon: null } }), `create room ${name}`)).id)
@@ -227,9 +242,9 @@ export async function prepareStack(): Promise<void> {
   for (const device of DEVICES.filter((d) => d.room)) {
     await json(await api.put(`/api/devices/${logical.get(device.id)}/assignment`, { data: { roomId: rooms.get(device.room!) } }), `assign ${device.id}`)
   }
+}
 
-  const pluginVersion = (await json<{ installedVersion?: string }>(await api.get(`/api/plugins/instances/${instance.id}`), 'read the instance')).installedVersion ?? 'unknown'
-  const stamp: SeedStamp = { id: seedId(), seededAt: new Date().toISOString(), pluginVersion }
+async function seedViewUsers(api: APIRequestContext, logical: Map<string, string>, stamp: SeedStamp): Promise<void> {
   const adminRole = (await json<Array<{ id: string; name: string }>>(await api.get('/api/admin/roles'), 'list roles')).find((r) => r.name === 'Administrator')!
   for (const [mode, who, displayName] of [['basic', USERS.basic, 'Anna'], ['advanced', USERS.advanced, 'Tom']] as const) {
     await createUser(api, who.userName, displayName, PASSWORD, [adminRole.id])
@@ -242,6 +257,35 @@ export async function prepareStack(): Promise<void> {
     await createAutomationFixture(session)
     await session.dispose()
   }
+}
+
+export async function prepareStack(): Promise<void> {
+  validateHousehold()
+  const sim = await request.newContext({ baseURL: SIMULATOR })
+  await emptySimulator(sim)
+  const anonymous = await request.newContext({ baseURL: API })
+  const unfrozen = await anonymous.post('/api/test/clock/reset')
+  if (!unfrozen.ok()) throw new Error(`reset the test clock to the present: ${unfrozen.status()}`)
+  await anonymous.dispose()
+  const api = await newApiContext()
+  await resetDatabase(api)
+  await setClock(api, start)
+
+  const instanceId = await enableVirtualDevices(api, sim)
+  await addSimulatedDevices(sim)
+  const sources = await discoverSources(api)
+  for (const device of DEVICES) await heard(api, sources, device, start)
+
+  const logical = new Map((await sourceRows(api)).map((r) => [r.externalId, r.logicalDeviceId]))
+  const created = await createDemoScenes(api, logical)
+
+  await replayHistory(api, sim, sources, created)
+  await takeOfflineDevicesDown(api, sim, sources)
+  await createRoomsAndAssignDevices(api, logical)
+
+  const pluginVersion = (await json<{ installedVersion?: string }>(await api.get(`/api/plugins/instances/${instanceId}`), 'read the instance')).installedVersion ?? 'unknown'
+  const stamp: SeedStamp = { id: seedId(), seededAt: new Date().toISOString(), pluginVersion }
+  await seedViewUsers(api, logical, stamp)
   await settle(api, sources)
   await sim.dispose()
   await api.dispose()

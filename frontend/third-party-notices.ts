@@ -21,6 +21,8 @@ interface LicenceText {
   users: Set<string>
 }
 
+type BundleOutputs = Record<string, { type: 'asset'; originalFileNames: string[] } | { type: 'chunk' }>
+
 interface PackageJson {
   name?: string
   version?: string
@@ -108,6 +110,63 @@ function renderNotices(artefact: string, packages: ShippedPackage[], texts: Lice
   return `${lines.join('\n')}\n`
 }
 
+function shippedDirectories(moduleIds: Iterable<string>, bundle: BundleOutputs): Set<string> {
+  const directories = new Set<string>()
+  const record = (id: string) => {
+    const directory = packageDirectoryOf(id)
+    if (directory !== null) directories.add(directory)
+  }
+  for (const id of moduleIds) record(id)
+  for (const output of Object.values(bundle)) {
+    if (output.type === 'asset') output.originalFileNames.forEach(record)
+  }
+  return directories
+}
+
+function shippedPackages(
+  directories: Set<string>,
+  excludedScopes: string[],
+  fail: (message: string) => never,
+): ShippedPackage[] {
+  const packages = new Map<string, ShippedPackage>()
+  for (const directory of directories) {
+    if (!existsSync(join(directory, 'package.json'))) {
+      fail(`Third-party notices: the bundle contains ${directory}, which has no package.json to name its licence.`)
+    }
+    const pkg = describe(directory)
+    if (excludedScopes.some((scope) => pkg.name.startsWith(`${scope}/`))) continue
+    packages.set(`${pkg.name}@${pkg.version}`, pkg)
+  }
+  return [...packages.values()].sort((a, b) => byCodePoint(a.name, b.name) || byCodePoint(a.version, b.version))
+}
+
+function collectLicenceTexts(
+  shipped: ShippedPackage[],
+  supplementaryLicences: Record<string, string>,
+  root: string,
+): { texts: Map<string, LicenceText>; missing: string[] } {
+  const texts = new Map<string, LicenceText>()
+  const missing: string[] = []
+  for (const pkg of shipped) {
+    const label = `${pkg.name} ${pkg.version}`
+    const files = noticeFilesOf(pkg.directory).map((f) => join(pkg.directory, f))
+    const supplement = supplementaryLicences[pkg.name]
+    if (supplement !== undefined) files.push(join(root, supplement))
+    if (supplement === undefined && !files.some((f) => LICENCE_FILE.test(basename(f)))) {
+      missing.push(`${label} (${pkg.licence || 'no licence field'})`)
+    }
+    for (const file of files) {
+      const content = normalise(readFileSync(file, 'utf8'))
+      const key = createHash('sha256').update(content).digest('hex')
+      const name = file.startsWith(pkg.directory) ? file.slice(pkg.directory.length + 1) : basename(file)
+      const text = texts.get(key) ?? { title: `${label}: ${name}`, content, users: new Set<string>() }
+      text.users.add(label)
+      texts.set(key, text)
+    }
+  }
+  return { texts, missing }
+}
+
 export function thirdPartyNotices(options: ThirdPartyNoticesOptions): Plugin {
   let root = process.cwd()
   return {
@@ -117,46 +176,9 @@ export function thirdPartyNotices(options: ThirdPartyNoticesOptions): Plugin {
       root = config.root
     },
     generateBundle(_, bundle) {
-      const directories = new Set<string>()
-      const record = (id: string) => {
-        const directory = packageDirectoryOf(id)
-        if (directory !== null) directories.add(directory)
-      }
-      for (const id of this.getModuleIds()) record(id)
-      for (const output of Object.values(bundle)) {
-        if (output.type === 'asset') output.originalFileNames.forEach(record)
-      }
-
-      const packages = new Map<string, ShippedPackage>()
-      for (const directory of directories) {
-        if (!existsSync(join(directory, 'package.json'))) {
-          this.error(`Third-party notices: the bundle contains ${directory}, which has no package.json to name its licence.`)
-        }
-        const pkg = describe(directory)
-        if (options.excludedScopes.some((scope) => pkg.name.startsWith(`${scope}/`))) continue
-        packages.set(`${pkg.name}@${pkg.version}`, pkg)
-      }
-      const shipped = [...packages.values()].sort((a, b) => byCodePoint(a.name, b.name) || byCodePoint(a.version, b.version))
-
-      const texts = new Map<string, LicenceText>()
-      const missing: string[] = []
-      for (const pkg of shipped) {
-        const label = `${pkg.name} ${pkg.version}`
-        const files = noticeFilesOf(pkg.directory).map((f) => join(pkg.directory, f))
-        const supplement = options.supplementaryLicences[pkg.name]
-        if (supplement !== undefined) files.push(join(root, supplement))
-        if (supplement === undefined && !files.some((f) => LICENCE_FILE.test(basename(f)))) {
-          missing.push(`${label} (${pkg.licence || 'no licence field'})`)
-        }
-        for (const file of files) {
-          const content = normalise(readFileSync(file, 'utf8'))
-          const key = createHash('sha256').update(content).digest('hex')
-          const name = file.startsWith(pkg.directory) ? file.slice(pkg.directory.length + 1) : basename(file)
-          const text = texts.get(key) ?? { title: `${label}: ${name}`, content, users: new Set<string>() }
-          text.users.add(label)
-          texts.set(key, text)
-        }
-      }
+      const directories = shippedDirectories(this.getModuleIds(), bundle)
+      const shipped = shippedPackages(directories, options.excludedScopes, (message) => this.error(message))
+      const { texts, missing } = collectLicenceTexts(shipped, options.supplementaryLicences, root)
       if (missing.length > 0) {
         this.error(
           `Third-party notices: these bundled packages carry no licence file, so ${options.fileName} cannot reproduce their licence: ${missing.join(', ')}. Give each one an entry in supplementaryLicences.`,

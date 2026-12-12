@@ -78,6 +78,11 @@ function parseTargetValue(json: string): DeviceCommandValue | null {
   }
 }
 
+function storedColorOf(json: string) {
+  const parsed = parseTargetValue(json)
+  return parsed?.kind === CapabilityKind.Color ? parsed.colorValue : undefined
+}
+
 function tokenSlug(token: string): string {
   return token
     .normalize('NFD')
@@ -87,6 +92,246 @@ function tokenSlug(token: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
+}
+
+interface ValueInputContext {
+  key: string
+  parsed: DeviceCommandValue | null
+  action: SceneAction
+  valueLabelId: string
+  onChange: (updates: Partial<SceneAction>) => void
+  commitCanonical: (value: DeviceCommandValue) => void
+  storedColor: ReturnType<typeof storedColorOf>
+  showHueSaturation: boolean
+  storedHs: { hue: number; saturation: number }
+  commitHueSaturation: (key: string, hue: number, saturation: number) => void
+  areaLabels: ReturnType<typeof useDeviceAreaLabels>
+}
+
+function renderEnumValueInput(ctx: ValueInputContext, selectedCanonicalCap: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.Enum }>) {
+  const { key, parsed, valueLabelId, commitCanonical } = ctx
+  const tokens = selectedCanonicalCap.allowedTokens ?? []
+  const current = parsed?.kind === CapabilityKind.Enum ? (parsed.tokenValue ?? '') : ''
+  return (
+    <FormControl fullWidth size="small">
+      <InputLabel id={valueLabelId}>Value</InputLabel>
+      <Select
+        labelId={valueLabelId}
+        label="Value"
+        value={current}
+        onChange={(e) => commitCanonical(canonicalEnum(key, e.target.value as string))}
+      >
+        {tokens.map(token => (
+          <MenuItem key={token} value={token}>{formatCanonicalToken(token)}</MenuItem>
+        ))}
+      </Select>
+    </FormControl>
+  )
+}
+
+function renderNumberValueInput(ctx: ValueInputContext, selectedCanonicalCap: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.Number }>) {
+  const { key, parsed, onChange, commitCanonical } = ctx
+  const unit = formatCanonicalUnit(selectedCanonicalCap.unit)
+  const current = parsed?.kind === CapabilityKind.Number ? (parsed.numberValue ?? null) : null
+  return (
+    <DecimalField
+      fullWidth
+      size="small"
+      label="Value"
+      value={current}
+      min={selectedCanonicalCap.min}
+      max={selectedCanonicalCap.max}
+      step={selectedCanonicalCap.step}
+      slotProps={{
+        input: unit
+          ? { endAdornment: <InputAdornment position="end">{unit}</InputAdornment> }
+          : undefined,
+      }}
+      onChange={(num) => {
+        if (num === null) {
+          onChange({ targetValueJson: '' })
+          return
+        }
+        if (Number.isNaN(num)) return
+        commitCanonical(canonicalNumber(key, num))
+      }}
+    />
+  )
+}
+
+function renderToggleValueInput(ctx: ValueInputContext) {
+  const { key, parsed, valueLabelId, commitCanonical } = ctx
+  const current = parsed?.kind === CapabilityKind.Toggle && parsed.boolValue != null
+    ? String(parsed.boolValue)
+    : ''
+  return (
+    <FormControl fullWidth size="small">
+      <InputLabel id={valueLabelId}>Value</InputLabel>
+      <Select
+        labelId={valueLabelId}
+        label="Value"
+        value={current}
+        onChange={(e) => commitCanonical(canonicalToggle(key, e.target.value === 'true'))}
+      >
+        <MenuItem value="true">On</MenuItem>
+        <MenuItem value="false">Off</MenuItem>
+      </Select>
+    </FormControl>
+  )
+}
+
+function renderColorValueInput(ctx: ValueInputContext) {
+  const { key, commitCanonical, storedColor, showHueSaturation, storedHs, commitHueSaturation } = ctx
+  const hex = storedColor ? rgbToHex(storedColor) : '#ffffff'
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <TextField
+        fullWidth
+        size="small"
+        type="color"
+        label="Value"
+        value={hex}
+        slotProps={{ inputLabel: { shrink: true } }}
+        onChange={(e) => {
+          const next = hexToRgb(e.target.value)
+          if (next) commitCanonical(canonicalColor(key, next))
+        }}
+      />
+
+      {showHueSaturation && (
+        <Box>
+          <Typography variant="caption" color="textSecondary">Hue {formatNumber(storedHs.hue, 'degree')}</Typography>
+          <Slider
+            value={storedHs.hue}
+            min={0}
+            max={360}
+            step={1}
+            valueLabelDisplay="auto"
+            valueLabelFormat={(v) => formatNumber(v, 'degree')}
+            data-testid="scene-color-hue-slider"
+            onChange={(_, v) => commitHueSaturation(key, v as number, storedHs.saturation)}
+          />
+          <Typography variant="caption" color="textSecondary">Saturation {formatNumber(storedHs.saturation, 'percent')}</Typography>
+          <Slider
+            value={storedHs.saturation}
+            min={0}
+            max={100}
+            step={1}
+            valueLabelDisplay="auto"
+            valueLabelFormat={(v) => formatNumber(v, 'percent')}
+            data-testid="scene-color-saturation-slider"
+            onChange={(_, v) => commitHueSaturation(key, storedHs.hue, v as number)}
+          />
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+function renderTextValueInput(ctx: ValueInputContext) {
+  const { key, parsed, onChange, commitCanonical } = ctx
+  const current = parsed?.kind === CapabilityKind.Text ? (parsed.textValue ?? '') : ''
+  return (
+    <TextField
+      fullWidth
+      size="small"
+      label="Value"
+      value={current}
+      onChange={(e) => {
+        const raw = e.target.value
+        if (raw === '') {
+          onChange({ targetValueJson: '' })
+          return
+        }
+        commitCanonical(canonicalText(key, raw))
+      }}
+    />
+  )
+}
+
+function renderOpenEnumValueInput(ctx: ValueInputContext) {
+  const { key, parsed, onChange, commitCanonical } = ctx
+  const current = parsed?.kind === CapabilityKind.OpenEnum ? (parsed.textValue ?? '') : ''
+  return (
+    <TextField
+      fullWidth
+      size="small"
+      label="Value"
+      value={current}
+      onChange={(e) => {
+        const raw = e.target.value
+        if (raw === '') {
+          onChange({ targetValueJson: '' })
+          return
+        }
+        commitCanonical(canonicalOpenEnum(key, raw))
+      }}
+    />
+  )
+}
+
+function renderTokenSetValueInput(ctx: ValueInputContext, selectedCanonicalCap: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.TokenSet }>) {
+  const { key, parsed, action, commitCanonical, areaLabels } = ctx
+  const isChosenSet = parsed?.kind === CapabilityKind.TokenSet && parsed.tokensValue !== undefined
+  const chosen = isChosenSet ? (parsed.tokensValue ?? []) : []
+  const advertised = selectedCanonicalCap.kind === CapabilityKind.TokenSet
+    ? (selectedCanonicalCap.allowedTokens ?? null)
+    : null
+  const stale = staleTokens(chosen, advertised)
+  const options = tokenChips(chosen, advertised)
+  const nameOf = (token: string) => areaTextFor(action.capabilityKey, token, options, areaLabels)
+  const commitTokens = (next: string[]) => {
+    const sendable = sendableTokens(next, advertised)
+    if (sendable !== null) commitCanonical(canonicalTokenSet(key, sendable))
+  }
+  return (
+    <Stack spacing={1}>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="body2" color="textSecondary" data-testid="scene-tokenset-summary">
+          {!isChosenSet
+            ? 'Not chosen yet'
+            : chosen.length === 0
+              ? 'All'
+              : `${chosen.length} selected`}
+        </Typography>
+        <Button
+          size="small"
+          onClick={() => commitCanonical(canonicalTokenSet(key, []))}
+          data-testid="scene-tokenset-all"
+        >
+          All
+        </Button>
+      </Stack>
+    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+      {options.map((token) => {
+        const isChosen = chosen.includes(token)
+        return (
+          <Chip
+            key={token}
+            component="button"
+            type="button"
+            clickable
+            label={nameOf(token)}
+            color={isChosen ? 'primary' : 'default'}
+            variant={isChosen ? 'filled' : 'outlined'}
+            aria-pressed={isChosen}
+            data-testid={`scene-token-${tokenSlug(token)}`}
+            onClick={() =>
+              commitTokens(
+                isChosen ? chosen.filter((t) => t !== token) : options.filter((t) => t === token || chosen.includes(t)),
+              )
+            }
+          />
+        )
+      })}
+    </Stack>
+    {stale.length > 0 && (
+      <Typography variant="caption" color="warningText" data-testid="scene-tokenset-stale">
+        {`The device no longer offers ${stale.map(nameOf).join(', ')} — it will be dropped when this selection changes.`}
+      </Typography>
+    )}
+    </Stack>
+  )
 }
 
 export function SceneDeviceActionEditor({ action, devices, deviceDetailsById, deviceRemoved = false, onChange, onRemove }: SceneDeviceActionEditorProps) {
@@ -134,10 +379,7 @@ export function SceneDeviceActionEditor({ action, devices, deviceDetailsById, de
     onChange({ targetValueJson: toTargetValueJson(value) })
   }
 
-  const storedColor = useMemo(() => {
-    const parsed = parseTargetValue(action.targetValueJson)
-    return parsed?.kind === CapabilityKind.Color ? parsed.colorValue : undefined
-  }, [action.targetValueJson])
+  const storedColor = useMemo(() => storedColorOf(action.targetValueJson), [action.targetValueJson])
 
   const showHueSaturation = useMemo(() => {
     const colorModeCap = descriptorCapabilities?.find(c => c.key === LightCapabilityKeys.colorMode)
@@ -165,226 +407,35 @@ export function SceneDeviceActionEditor({ action, devices, deviceDetailsById, de
     const key = selectedCanonicalCap.key
     const parsed = parseTargetValue(action.targetValueJson)
 
+    const ctx: ValueInputContext = {
+      key,
+      parsed,
+      action,
+      valueLabelId,
+      onChange,
+      commitCanonical,
+      storedColor,
+      showHueSaturation,
+      storedHs,
+      commitHueSaturation,
+      areaLabels,
+    }
+
     switch (selectedCanonicalCap.kind) {
-      case CapabilityKind.Enum: {
-        const tokens = selectedCanonicalCap.allowedTokens ?? []
-        const current = parsed?.kind === CapabilityKind.Enum ? (parsed.tokenValue ?? '') : ''
-        return (
-          <FormControl fullWidth size="small">
-            <InputLabel id={valueLabelId}>Value</InputLabel>
-            <Select
-              labelId={valueLabelId}
-              label="Value"
-              value={current}
-              onChange={(e) => commitCanonical(canonicalEnum(key, e.target.value as string))}
-            >
-              {tokens.map(token => (
-                <MenuItem key={token} value={token}>{formatCanonicalToken(token)}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        )
-      }
-
-      case CapabilityKind.Number: {
-        const unit = formatCanonicalUnit(selectedCanonicalCap.unit)
-        const current = parsed?.kind === CapabilityKind.Number ? (parsed.numberValue ?? null) : null
-        return (
-          <DecimalField
-            fullWidth
-            size="small"
-            label="Value"
-            value={current}
-            min={selectedCanonicalCap.min}
-            max={selectedCanonicalCap.max}
-            step={selectedCanonicalCap.step}
-            slotProps={{
-              input: unit
-                ? { endAdornment: <InputAdornment position="end">{unit}</InputAdornment> }
-                : undefined,
-            }}
-            onChange={(num) => {
-              if (num === null) {
-                onChange({ targetValueJson: '' })
-                return
-              }
-              if (Number.isNaN(num)) return
-              commitCanonical(canonicalNumber(key, num))
-            }}
-          />
-        )
-      }
-
-      case CapabilityKind.Toggle: {
-        const current = parsed?.kind === CapabilityKind.Toggle && parsed.boolValue != null
-          ? String(parsed.boolValue)
-          : ''
-        return (
-          <FormControl fullWidth size="small">
-            <InputLabel id={valueLabelId}>Value</InputLabel>
-            <Select
-              labelId={valueLabelId}
-              label="Value"
-              value={current}
-              onChange={(e) => commitCanonical(canonicalToggle(key, e.target.value === 'true'))}
-            >
-              <MenuItem value="true">On</MenuItem>
-              <MenuItem value="false">Off</MenuItem>
-            </Select>
-          </FormControl>
-        )
-      }
-
-      case CapabilityKind.Color: {
-        const hex = storedColor ? rgbToHex(storedColor) : '#ffffff'
-        return (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <TextField
-              fullWidth
-              size="small"
-              type="color"
-              label="Value"
-              value={hex}
-              slotProps={{ inputLabel: { shrink: true } }}
-              onChange={(e) => {
-                const next = hexToRgb(e.target.value)
-                if (next) commitCanonical(canonicalColor(key, next))
-              }}
-            />
-
-            {showHueSaturation && (
-              <Box>
-                <Typography variant="caption" color="textSecondary">Hue {formatNumber(storedHs.hue, 'degree')}</Typography>
-                <Slider
-                  value={storedHs.hue}
-                  min={0}
-                  max={360}
-                  step={1}
-                  valueLabelDisplay="auto"
-                  valueLabelFormat={(v) => formatNumber(v, 'degree')}
-                  data-testid="scene-color-hue-slider"
-                  onChange={(_, v) => commitHueSaturation(key, v as number, storedHs.saturation)}
-                />
-                <Typography variant="caption" color="textSecondary">Saturation {formatNumber(storedHs.saturation, 'percent')}</Typography>
-                <Slider
-                  value={storedHs.saturation}
-                  min={0}
-                  max={100}
-                  step={1}
-                  valueLabelDisplay="auto"
-                  valueLabelFormat={(v) => formatNumber(v, 'percent')}
-                  data-testid="scene-color-saturation-slider"
-                  onChange={(_, v) => commitHueSaturation(key, storedHs.hue, v as number)}
-                />
-              </Box>
-            )}
-          </Box>
-        )
-      }
-
-      case CapabilityKind.Text: {
-        const current = parsed?.kind === CapabilityKind.Text ? (parsed.textValue ?? '') : ''
-        return (
-          <TextField
-            fullWidth
-            size="small"
-            label="Value"
-            value={current}
-            onChange={(e) => {
-              const raw = e.target.value
-              if (raw === '') {
-                onChange({ targetValueJson: '' })
-                return
-              }
-              commitCanonical(canonicalText(key, raw))
-            }}
-          />
-        )
-      }
-
-      case CapabilityKind.OpenEnum: {
-        const current = parsed?.kind === CapabilityKind.OpenEnum ? (parsed.textValue ?? '') : ''
-        return (
-          <TextField
-            fullWidth
-            size="small"
-            label="Value"
-            value={current}
-            onChange={(e) => {
-              const raw = e.target.value
-              if (raw === '') {
-                onChange({ targetValueJson: '' })
-                return
-              }
-              commitCanonical(canonicalOpenEnum(key, raw))
-            }}
-          />
-        )
-      }
-
-      case CapabilityKind.TokenSet: {
-        const isChosenSet = parsed?.kind === CapabilityKind.TokenSet && parsed.tokensValue !== undefined
-        const chosen = isChosenSet ? (parsed.tokensValue ?? []) : []
-        const advertised = selectedCanonicalCap.kind === CapabilityKind.TokenSet
-          ? (selectedCanonicalCap.allowedTokens ?? null)
-          : null
-        const stale = staleTokens(chosen, advertised)
-        const options = tokenChips(chosen, advertised)
-        const nameOf = (token: string) => areaTextFor(action.capabilityKey, token, options, areaLabels)
-        const commitTokens = (next: string[]) => {
-          const sendable = sendableTokens(next, advertised)
-          if (sendable !== null) commitCanonical(canonicalTokenSet(key, sendable))
-        }
-        return (
-          <Stack spacing={1}>
-            <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <Typography variant="body2" color="textSecondary" data-testid="scene-tokenset-summary">
-                {!isChosenSet
-                  ? 'Not chosen yet'
-                  : chosen.length === 0
-                    ? 'All'
-                    : `${chosen.length} selected`}
-              </Typography>
-              <Button
-                size="small"
-                onClick={() => commitCanonical(canonicalTokenSet(key, []))}
-                data-testid="scene-tokenset-all"
-              >
-                All
-              </Button>
-            </Stack>
-          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-            {options.map((token) => {
-              const isChosen = chosen.includes(token)
-              return (
-                <Chip
-                  key={token}
-                  component="button"
-                  type="button"
-                  clickable
-                  label={nameOf(token)}
-                  color={isChosen ? 'primary' : 'default'}
-                  variant={isChosen ? 'filled' : 'outlined'}
-                  aria-pressed={isChosen}
-                  data-testid={`scene-token-${tokenSlug(token)}`}
-                  onClick={() =>
-                    commitTokens(
-                      isChosen ? chosen.filter((t) => t !== token) : options.filter((t) => t === token || chosen.includes(t)),
-                    )
-                  }
-                />
-              )
-            })}
-          </Stack>
-          {stale.length > 0 && (
-            <Typography variant="caption" color="warningText" data-testid="scene-tokenset-stale">
-              {`The device no longer offers ${stale.map(nameOf).join(', ')} — it will be dropped when this selection changes.`}
-            </Typography>
-          )}
-          </Stack>
-        )
-      }
-
+      case CapabilityKind.Enum:
+        return renderEnumValueInput(ctx, selectedCanonicalCap)
+      case CapabilityKind.Number:
+        return renderNumberValueInput(ctx, selectedCanonicalCap)
+      case CapabilityKind.Toggle:
+        return renderToggleValueInput(ctx)
+      case CapabilityKind.Color:
+        return renderColorValueInput(ctx)
+      case CapabilityKind.Text:
+        return renderTextValueInput(ctx)
+      case CapabilityKind.OpenEnum:
+        return renderOpenEnumValueInput(ctx)
+      case CapabilityKind.TokenSet:
+        return renderTokenSetValueInput(ctx, selectedCanonicalCap)
       default:
         return null
     }

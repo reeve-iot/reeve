@@ -28,6 +28,7 @@ import {
   blueprintRepositoriesFixture,
   blueprintsFixture,
 } from './fixtures'
+import type { CapabilityAvailabilityDescriptor } from '../contracts/generated/devices'
 import type { TypedDeviceSummary } from '../contracts/typedDeviceContracts'
 import { SERVED_PORT_TYPE_VOCABULARY } from './portTypeVocabulary'
 
@@ -183,6 +184,25 @@ function withoutNullMembers(value: unknown, keepNullEntries: boolean): unknown {
 }
 
 const driverChannelLabels = new WeakMap<object, string>()
+
+function renameChannel(channel: { label: string }, name: string | null) {
+  if (!driverChannelLabels.has(channel)) driverChannelLabels.set(channel, channel.label)
+  channel.label = name?.trim() || driverChannelLabels.get(channel)!
+}
+
+function renameChannelsIn(
+  descriptors: (CapabilityAvailabilityDescriptor | null | undefined)[],
+  match: RegExpExecArray,
+  name: string | null,
+) {
+  for (const descriptor of descriptors) {
+    const capability = descriptor?.capabilities.find((item) => item.key === match[1])
+    if (capability?.kind !== 'Channel') continue
+    const number = Number(match[2])
+    for (const channel of capability.channels ?? []) if (channel.number === number) renameChannel(channel, name)
+    for (const channel of capability.channelLabels ?? []) if (channel.index === number) renameChannel(channel, name)
+  }
+}
 
 export function createDefaultHandlers() {
   const state = createState()
@@ -405,17 +425,7 @@ export function createDefaultHandlers() {
       for (const [key, name] of Object.entries(body.channelFriendlyNames)) {
         const match = /^(.+\.channels)\[(\d+)\]\.isOn$/.exec(key)
         if (!match) continue
-        for (const descriptor of [detail.availabilityDescriptor, summary?.availabilityDescriptor]) {
-          const capability = descriptor?.capabilities.find((item) => item.key === match[1])
-          if (capability?.kind !== 'Channel') continue
-          const number = Number(match[2])
-          const rename = (channel: { label: string }) => {
-            if (!driverChannelLabels.has(channel)) driverChannelLabels.set(channel, channel.label)
-            channel.label = name?.trim() || driverChannelLabels.get(channel)!
-          }
-          for (const channel of capability.channels ?? []) if (channel.number === number) rename(channel)
-          for (const channel of capability.channelLabels ?? []) if (channel.index === number) rename(channel)
-        }
+        renameChannelsIn([detail.availabilityDescriptor, summary?.availabilityDescriptor], match, name)
       }
 
       return HttpResponse.json(detail)

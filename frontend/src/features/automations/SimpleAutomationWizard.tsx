@@ -258,6 +258,41 @@ type WizardTriggerTypeId =
   | typeof CAMERA_SOUND_DETECTED_TRIGGER_TYPE_ID
   | typeof CAMERA_MOTION_TRIGGER_TYPE_ID
 
+const SCHEMA_CHECKED_TRIGGERS = new Map<WizardTriggerTypeId, { safeParse: (value: unknown) => { success: boolean } }>([
+  [CAMERA_OBJECT_DETECTED_TRIGGER_TYPE_ID, cameraObjectDetectedConfigSchema],
+  [CAMERA_PLATE_RECOGNIZED_TRIGGER_TYPE_ID, cameraPlateRecognizedConfigSchema],
+  [CAMERA_SOUND_DETECTED_TRIGGER_TYPE_ID, cameraSoundDetectedConfigSchema],
+  [CAMERA_MOTION_TRIGGER_TYPE_ID, cameraMotionConfigSchema],
+])
+
+function isParsedTriggerIncomplete(triggerTypeId: WizardTriggerTypeId, parsed: Record<string, unknown>): boolean {
+  if (triggerTypeId === 'StateChange') {
+    const hasCapability = Boolean(parsed.canonicalCapabilityKey)
+    return !parsed.deviceId || !hasCapability || !parsed.toValue
+  }
+  if (triggerTypeId === 'DeviceEvent') return !parsed.deviceId
+  if (triggerTypeId === 'Cron') return !parsed.cronExpression
+  if (triggerTypeId === 'Sun') return !parsed.event
+  const schema = SCHEMA_CHECKED_TRIGGERS.get(triggerTypeId)
+  return schema === undefined ? false : !schema.safeParse(parsed).success
+}
+
+function isTriggerStepIncomplete(triggerTypeId: WizardTriggerTypeId, triggerJson: string): boolean {
+  try {
+    return isParsedTriggerIncomplete(triggerTypeId, JSON.parse(triggerJson) as Record<string, unknown>)
+  } catch {
+    return true
+  }
+}
+
+function isActionStepIncomplete(actionConfig: ActionConfig): boolean {
+  const valueMissing =
+    actionConfig.kind === CapabilityKind.Number
+      ? actionConfig.numberValue === null || Number.isNaN(actionConfig.numberValue)
+      : actionConfig.value === ''
+  return !actionConfig.deviceId || !actionConfig.capabilityKey || valueMissing
+}
+
 const steps = ['General', 'When (trigger)', 'Then (action)']
 
 export function SimpleAutomationWizard({ onCancel, onSuccess }: { onCancel: () => void; onSuccess: (created: AutomationResponse) => void }) {
@@ -275,45 +310,8 @@ export function SimpleAutomationWizard({ onCancel, onSuccess }: { onCancel: () =
   const isNextDisabled = () => {
     if (decimalGuard.blocked) return true
     if (activeStep === 0) return name.trim().length === 0
-    if (activeStep === 1) {
-      try {
-        const parsed = JSON.parse(triggerJson)
-        if (triggerTypeId === 'StateChange') {
-          const hasCapability = Boolean(parsed.canonicalCapabilityKey)
-          return !parsed.deviceId || !hasCapability || !parsed.toValue
-        }
-        if (triggerTypeId === 'DeviceEvent') {
-          return !parsed.deviceId
-        }
-        if (triggerTypeId === 'Cron') {
-          return !parsed.cronExpression
-        }
-        if (triggerTypeId === 'Sun') {
-          return !parsed.event
-        }
-        if (triggerTypeId === CAMERA_OBJECT_DETECTED_TRIGGER_TYPE_ID) {
-          return !cameraObjectDetectedConfigSchema.safeParse(parsed).success
-        }
-        if (triggerTypeId === CAMERA_PLATE_RECOGNIZED_TRIGGER_TYPE_ID) {
-          return !cameraPlateRecognizedConfigSchema.safeParse(parsed).success
-        }
-        if (triggerTypeId === CAMERA_SOUND_DETECTED_TRIGGER_TYPE_ID) {
-          return !cameraSoundDetectedConfigSchema.safeParse(parsed).success
-        }
-        if (triggerTypeId === CAMERA_MOTION_TRIGGER_TYPE_ID) {
-          return !cameraMotionConfigSchema.safeParse(parsed).success
-        }
-      } catch {
-        return true
-      }
-    }
-    if (activeStep === 2) {
-      const valueMissing =
-        actionConfig.kind === CapabilityKind.Number
-          ? actionConfig.numberValue === null || Number.isNaN(actionConfig.numberValue)
-          : actionConfig.value === ''
-      return !actionConfig.deviceId || !actionConfig.capabilityKey || valueMissing
-    }
+    if (activeStep === 1) return isTriggerStepIncomplete(triggerTypeId, triggerJson)
+    if (activeStep === 2) return isActionStepIncomplete(actionConfig)
     return false
   }
 

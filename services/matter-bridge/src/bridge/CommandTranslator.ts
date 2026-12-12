@@ -105,35 +105,52 @@ export class CommandTranslator {
         appliedClusters.push(cluster);
         this.#dropReports.clearPrefix(`${cluster}|`);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        dropped.push({ cluster, error: message });
-        const errorKind = error instanceof Error ? error.constructor.name : typeof error;
-        const occurrences = this.#dropReports.record(`${cluster}|${errorKind}`);
-        if (occurrences !== undefined) {
-          console.warn("[matter-bridge] bridge.state_cluster_dropped", {
-            logicalDeviceId: this.#opts.logicalDeviceId,
-            endpointId: endpoint.id,
-            cluster,
-            error: message,
-            occurrences,
-          });
-        }
+        this.#dropCluster(endpoint, cluster, error, dropped);
       }
     }
 
     if (appliedClusters.length === 0) {
-      const message = atomicError instanceof Error ? atomicError.message : String(atomicError);
-      if (this.#dropReports.record("__empty__|error") !== undefined) {
-        console.error("[matter-bridge] bridge.state_apply_empty", {
-          logicalDeviceId: this.#opts.logicalDeviceId,
-          endpointId: endpoint.id,
-          clusters: dropped.map((d) => d.cluster),
-          error: message,
-        });
-      }
+      this.#reportEmptyApply(endpoint, atomicError, dropped);
     }
 
     return { applied: appliedClusters, dropped };
+  }
+
+  #dropCluster(
+    endpoint: Endpoint,
+    cluster: string,
+    error: unknown,
+    dropped: { cluster: string; error: string }[],
+  ): void {
+    const message = error instanceof Error ? error.message : String(error);
+    dropped.push({ cluster, error: message });
+    const errorKind = error instanceof Error ? error.constructor.name : typeof error;
+    const occurrences = this.#dropReports.record(`${cluster}|${errorKind}`);
+    if (occurrences !== undefined) {
+      console.warn("[matter-bridge] bridge.state_cluster_dropped", {
+        logicalDeviceId: this.#opts.logicalDeviceId,
+        endpointId: endpoint.id,
+        cluster,
+        error: message,
+        occurrences,
+      });
+    }
+  }
+
+  #reportEmptyApply(
+    endpoint: Endpoint,
+    atomicError: unknown,
+    dropped: readonly { cluster: string; error: string }[],
+  ): void {
+    const message = atomicError instanceof Error ? atomicError.message : String(atomicError);
+    if (this.#dropReports.record("__empty__|error") !== undefined) {
+      console.error("[matter-bridge] bridge.state_apply_empty", {
+        logicalDeviceId: this.#opts.logicalDeviceId,
+        endpointId: endpoint.id,
+        clusters: dropped.map((d) => d.cluster),
+        error: message,
+      });
+    }
   }
 
   #mergeRawEntries(endpoint: Endpoint, set: Record<string, unknown>): Record<string, unknown> {

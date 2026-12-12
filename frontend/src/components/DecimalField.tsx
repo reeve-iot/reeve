@@ -20,6 +20,33 @@ type DecimalFieldProps = Omit<TextFieldProps, 'value' | 'defaultValue' | 'onChan
   locale?: string
 }
 
+function readDecimal(raw: string, required: boolean | undefined, locale: string | undefined): number | null {
+  if (raw.trim() !== '') return parseDecimal(raw, locale)
+  return required ? Number.NaN : null
+}
+
+interface DecimalMessageState {
+  textProblem: string | null
+  rangeProblem: string | null
+  invalidMessage: string | undefined
+  empty: boolean
+  required: boolean | undefined
+  edited: boolean
+  lostText: boolean
+  error: boolean | undefined
+}
+
+function decimalFieldMessage(state: DecimalMessageState): string | null {
+  const { textProblem } = state
+  if (textProblem !== null) {
+    return textProblem === DECIMAL_INVALID_MESSAGE ? (state.invalidMessage ?? textProblem) : textProblem
+  }
+  if (state.empty && state.required && (state.edited || state.lostText)) return 'Enter a value'
+  if (state.error) return null
+  if (state.lostText) return state.invalidMessage ?? DECIMAL_INVALID_MESSAGE
+  return state.rangeProblem
+}
+
 export function DecimalField({
   value,
   onChange,
@@ -34,8 +61,7 @@ export function DecimalField({
   slotProps,
   ...props
 }: DecimalFieldProps) {
-  const read = (raw: string): number | null =>
-    raw.trim() === '' ? (required ? Number.NaN : null) : parseDecimal(raw, locale)
+  const read = (raw: string): number | null => readDecimal(raw, required, locale)
   const [text, setText] = useState(formatDecimalInput(value, locale))
   const [edited, setEdited] = useState(false)
   const [mountedOnNaN] = useState(Number.isNaN(value))
@@ -52,18 +78,16 @@ export function DecimalField({
   const lostText = mountedOnNaN && !edited && empty
   useReportDecimalProblem(textProblem !== null || rangeProblem !== null || lostText)
 
-  const message =
-    textProblem !== null
-      ? textProblem === DECIMAL_INVALID_MESSAGE
-        ? (invalidMessage ?? textProblem)
-        : textProblem
-      : empty && required && (edited || lostText)
-        ? 'Enter a value'
-        : error
-          ? null
-          : lostText
-            ? (invalidMessage ?? DECIMAL_INVALID_MESSAGE)
-            : rangeProblem
+  const message = decimalFieldMessage({
+    textProblem,
+    rangeProblem,
+    invalidMessage,
+    empty,
+    required,
+    edited,
+    lostText,
+    error,
+  })
   return (
     <ManagedTextField
       {...props}

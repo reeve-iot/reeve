@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link as RouterLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import AppBar from '@mui/material/AppBar'
 import Avatar from '@mui/material/Avatar'
@@ -160,6 +160,147 @@ export function BasicEnergyRoute() {
   return <BasicEnergyOverview />
 }
 
+type NavGroup = ReturnType<typeof filterNavByMode>[number]
+
+function syncDrawerFocus(
+  mobileOpen: boolean,
+  openedByMore: { current: boolean },
+  moreRef: { current: HTMLButtonElement | null },
+) {
+  if (mobileOpen) {
+    if (openedByMore.current) document.querySelector<HTMLElement>('#mobile-nav-drawer nav a')?.focus({ preventScroll: true })
+    return
+  }
+  if (openedByMore.current) moreRef.current?.focus({ preventScroll: true })
+  openedByMore.current = false
+}
+
+function computeVisibleGroups(
+  viewMode: ViewMode,
+  permissions: readonly string[],
+  features: ClientFeatureFlags | undefined,
+  pluginNavEntries: Parameters<typeof mergePluginNavGroup>[1],
+): NavGroup[] {
+  const staticVisible = filterNavByMode(navigationGroups, viewMode)
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => userCanSeeItem(item, permissions, features)),
+    }))
+    .filter((group) => group.items.length > 0)
+  return filterNavByMode(
+    mergePluginNavGroup(staticVisible, pluginNavEntries, permissions),
+    viewMode,
+  )
+}
+
+function basicNavRank(to: string): number {
+  if (to === '/app') return 0
+  return to === dashboardItem.to ? 1 : 2
+}
+
+function computeBasicNavItems(
+  viewMode: ViewMode,
+  visibleGroups: NavGroup[],
+  dashboardVisible: boolean,
+): NavigationItem[] {
+  if (viewMode !== 'basic') return []
+  const items = visibleGroups.flatMap((group) => group.items)
+  if (dashboardVisible) items.push(dashboardItem)
+  return items.sort((a, b) => basicNavRank(a.to) - basicNavRank(b.to))
+}
+
+function findActiveGroupLabel(visibleGroups: NavGroup[], pathname: string): string | null {
+  const match = visibleGroups.find((group) =>
+    group.items.some((item) => isItemActive(pathname, item)))
+  return match?.label ?? null
+}
+
+function navItemIcon(item: NavigationItem, attention: ReturnType<typeof useAttention>) {
+  const showSystemBadge = item.to === SYSTEM_STATUS_PATH && attention.count > 0
+  return showSystemBadge ? (
+    <Badge
+      color={attention.worst ? SEVERITY_TONE[attention.worst] : 'error'}
+      badgeContent={attention.count}
+      max={99}
+      overlap="circular"
+      data-testid="system-sidebar-badge"
+    >
+      {item.icon}
+    </Badge>
+  ) : (
+    item.icon
+  )
+}
+
+function renderNavGroup(
+  group: NavGroup,
+  expanded: boolean,
+  onToggle: () => void,
+  renderItem: (item: NavigationItem, opts?: { indent?: boolean }) => ReactNode,
+) {
+  return (
+    <Box key={group.label}>
+      <ListItemButton
+        onClick={onToggle}
+        sx={{
+          borderRadius: 2,
+          mx: 1,
+          mt: 1.5,
+          mb: 0.25,
+          '&:hover': { bgcolor: 'rgba(255,255,255,0.06)' },
+        }}
+      >
+        <ListItemText
+          primary={group.label}
+          slotProps={{
+            primary: {
+              variant: 'overline',
+              sx: {
+                color: SIDEBAR_BRASS,
+                opacity: 0.85,
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                fontSize: '0.7rem',
+              },
+            },
+          }}
+        />
+        {expanded ? (
+          <ExpandLessIcon fontSize="small" sx={{ color: 'inherit', opacity: 0.5 }} />
+        ) : (
+          <ExpandMoreIcon fontSize="small" sx={{ color: 'inherit', opacity: 0.5 }} />
+        )}
+      </ListItemButton>
+      <Collapse in={expanded} timeout="auto" unmountOnExit>
+        <List disablePadding>
+          {group.items.map((item) => renderItem(item, { indent: true }))}
+        </List>
+      </Collapse>
+    </Box>
+  )
+}
+
+function automationAlertSeverity(level: AutomationNotification['level']): 'success' | 'warning' | 'error' | 'info' {
+  if (level === 'success') return 'success'
+  if (level === 'warning') return 'warning'
+  if (level === 'error') return 'error'
+  return 'info'
+}
+
+function automationAlert(notification: AutomationNotification, onClose: () => void) {
+  return (
+    <Alert severity={automationAlertSeverity(notification.level)} onClose={onClose}>
+      {notification.title ? (
+        <strong>{notification.title}: </strong>
+      ) : null}
+      {notification.message}
+      {notification.cameraMedia ? (
+        <CameraEventMedia media={notification.cameraMedia} />
+      ) : null}
+    </Alert>
+  )
+}
+
 export function AppLayout() {
   const user = useAuthStore((state) => state.user)
   const navigate = useNavigate()
@@ -189,12 +330,7 @@ export function AppLayout() {
   const moreRef = useRef<HTMLButtonElement>(null)
   const openedByMore = useRef(false)
   useEffect(() => {
-    if (mobileOpen) {
-      if (openedByMore.current) document.querySelector<HTMLElement>('#mobile-nav-drawer nav a')?.focus({ preventScroll: true })
-      return
-    }
-    if (openedByMore.current) moreRef.current?.focus({ preventScroll: true })
-    openedByMore.current = false
+    syncDrawerFocus(mobileOpen, openedByMore, moreRef)
   }, [mobileOpen])
 
   const focusMainAfter = useRef<string | null>(null)
@@ -224,28 +360,17 @@ export function AppLayout() {
 
   const { mode: viewMode } = useViewMode({ navGroups: navigationGroups, dashboardItem })
 
-  const visibleGroups = useMemo(() => {
-    const staticVisible = filterNavByMode(navigationGroups, viewMode)
-      .map((group) => ({
-        ...group,
-        items: group.items.filter((item) => userCanSeeItem(item, permissions, features)),
-      }))
-      .filter((group) => group.items.length > 0)
-    return filterNavByMode(
-      mergePluginNavGroup(staticVisible, pluginNavEntries, permissions),
-      viewMode,
-    )
-  }, [permissions, features, pluginNavEntries, viewMode])
+  const visibleGroups = useMemo(
+    () => computeVisibleGroups(viewMode, permissions, features, pluginNavEntries),
+    [permissions, features, pluginNavEntries, viewMode],
+  )
 
   const dashboardVisible = userCanSeeItem(dashboardItem, permissions, features)
 
-  const basicNavItems = useMemo(() => {
-    if (viewMode !== 'basic') return []
-    const items = visibleGroups.flatMap((group) => group.items)
-    if (dashboardVisible) items.push(dashboardItem)
-    const rank = (to: string) => (to === '/app' ? 0 : to === dashboardItem.to ? 1 : 2)
-    return items.sort((a, b) => rank(a.to) - rank(b.to))
-  }, [viewMode, visibleGroups, dashboardVisible])
+  const basicNavItems = useMemo(
+    () => computeBasicNavItems(viewMode, visibleGroups, dashboardVisible),
+    [viewMode, visibleGroups, dashboardVisible],
+  )
 
   const phone = useMediaQuery((theme) => theme.breakpoints.down('sm'), { noSsr: true })
   const bottomNavItems = useMemo(
@@ -254,11 +379,10 @@ export function AppLayout() {
   )
   const bottomNavShown = phone && viewMode === 'basic'
 
-  const activeGroupLabel = useMemo(() => {
-    const match = visibleGroups.find((group) =>
-      group.items.some((item) => isItemActive(location.pathname, item)))
-    return match?.label ?? null
-  }, [location.pathname, visibleGroups])
+  const activeGroupLabel = useMemo(
+    () => findActiveGroupLabel(visibleGroups, location.pathname),
+    [location.pathname, visibleGroups],
+  )
 
   const [userExpanded, setUserExpanded] = useState<Record<string, boolean>>(loadExpandedFromStorage)
 
@@ -306,20 +430,7 @@ export function AppLayout() {
 
   function renderNavItem(item: NavigationItem, opts: { indent?: boolean } = {}) {
     const active = isItemActive(location.pathname, item)
-    const showSystemBadge = item.to === SYSTEM_STATUS_PATH && attention.count > 0
-    const iconNode = showSystemBadge ? (
-      <Badge
-        color={attention.worst ? SEVERITY_TONE[attention.worst] : 'error'}
-        badgeContent={attention.count}
-        max={99}
-        overlap="circular"
-        data-testid="system-sidebar-badge"
-      >
-        {item.icon}
-      </Badge>
-    ) : (
-      item.icon
-    )
+    const iconNode = navItemIcon(item, attention)
     return (
       <ListItemButton
         key={item.to}
@@ -507,49 +618,10 @@ export function AppLayout() {
 
                 {viewMode !== 'basic' && dashboardVisible && renderNavItem(dashboardItem)}
 
-                {viewMode !== 'basic' && visibleGroups.map((group) => {
-                  const expanded = isGroupExpanded(group.label)
-                  return (
-                    <Box key={group.label}>
-                      <ListItemButton
-                        onClick={() => toggleGroup(group.label)}
-                        sx={{
-                          borderRadius: 2,
-                          mx: 1,
-                          mt: 1.5,
-                          mb: 0.25,
-                          '&:hover': { bgcolor: 'rgba(255,255,255,0.06)' },
-                        }}
-                      >
-                        <ListItemText
-                          primary={group.label}
-                          slotProps={{
-                            primary: {
-                              variant: 'overline',
-                              sx: {
-                                color: SIDEBAR_BRASS,
-                                opacity: 0.85,
-                                fontWeight: 700,
-                                letterSpacing: '0.08em',
-                                fontSize: '0.7rem',
-                              },
-                            },
-                          }}
-                        />
-                        {expanded ? (
-                          <ExpandLessIcon fontSize="small" sx={{ color: 'inherit', opacity: 0.5 }} />
-                        ) : (
-                          <ExpandMoreIcon fontSize="small" sx={{ color: 'inherit', opacity: 0.5 }} />
-                        )}
-                      </ListItemButton>
-                      <Collapse in={expanded} timeout="auto" unmountOnExit>
-                        <List disablePadding>
-                          {group.items.map((item) => renderNavItem(item, { indent: true }))}
-                        </List>
-                      </Collapse>
-                    </Box>
-                  )
-                })}
+                {viewMode !== 'basic' &&
+                  visibleGroups.map((group) =>
+                    renderNavGroup(group, isGroupExpanded(group.label), () => toggleGroup(group.label), renderNavItem),
+                  )}
               </List>
             </nav>
           </Box>
@@ -654,23 +726,7 @@ export function AppLayout() {
       anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
       sx={BELOW_OVERLAYS_TOAST_SX}
     >
-      {automationNotification ? (
-        <Alert
-          severity={automationNotification.level === 'success' ? 'success'
-            : automationNotification.level === 'warning' ? 'warning'
-            : automationNotification.level === 'error' ? 'error'
-            : 'info'}
-          onClose={() => setAutomationNotification(null)}
-        >
-          {automationNotification.title ? (
-            <strong>{automationNotification.title}: </strong>
-          ) : null}
-          {automationNotification.message}
-          {automationNotification.cameraMedia ? (
-            <CameraEventMedia media={automationNotification.cameraMedia} />
-          ) : null}
-        </Alert>
-      ) : undefined}
+      {automationNotification ? automationAlert(automationNotification, () => setAutomationNotification(null)) : undefined}
     </Snackbar>
     </>
   )

@@ -130,6 +130,38 @@ function parseIpAllowlistInput(value: string): string[] {
 
 const CIDR_PATTERN = /^[0-9A-Fa-f:.]+(?:\/\d{1,3})?$/
 
+function buildDeviceFilter(state: CreateDialogState): { devices: PatDeviceFilter | null; error: string | null } {
+  if (state.deviceMode === 'all') {
+    return { devices: { mode: 'all' }, error: null }
+  }
+  if (state.deviceMode === 'groups') {
+    const ids = parseIdCsv(state.groupIdsCsv)
+    if (ids.length === 0) {
+      return { devices: null, error: 'List at least one group id, or switch to "all devices".' }
+    }
+    return { devices: { mode: 'groups', groupIds: ids }, error: null }
+  }
+  const ids = parseIdCsv(state.deviceIdsCsv)
+  if (ids.length === 0) {
+    return { devices: null, error: 'List at least one device id, or switch to "all devices".' }
+  }
+  return { devices: { mode: 'devices', deviceIds: ids }, error: null }
+}
+
+function buildScopes(state: CreateDialogState): {
+  scopes: CreatePersonalAccessTokenRequest['scopes']
+  error: string | null
+} {
+  if (state.fullAccess) return { scopes: null, error: null }
+  const perms = Array.from(state.permissions)
+  if (perms.length === 0) {
+    return { scopes: null, error: 'Select at least one permission, or re-enable Full access.' }
+  }
+  const { devices, error } = buildDeviceFilter(state)
+  if (error !== null || devices === null) return { scopes: null, error }
+  return { scopes: { permissions: perms, devices }, error: null }
+}
+
 function buildCreatePayload(state: CreateDialogState): {
   payload: CreatePersonalAccessTokenRequest | null
   error: string | null
@@ -138,40 +170,15 @@ function buildCreatePayload(state: CreateDialogState): {
     return { payload: null, error: 'Token name is required.' }
   }
 
-  let scopes: CreatePersonalAccessTokenRequest['scopes'] = null
-  if (!state.fullAccess) {
-    const perms = Array.from(state.permissions)
-    if (perms.length === 0) {
-      return { payload: null, error: 'Select at least one permission, or re-enable Full access.' }
-    }
-
-    let devices: PatDeviceFilter
-    if (state.deviceMode === 'all') {
-      devices = { mode: 'all' }
-    } else if (state.deviceMode === 'groups') {
-      const ids = parseIdCsv(state.groupIdsCsv)
-      if (ids.length === 0) {
-        return { payload: null, error: 'List at least one group id, or switch to "all devices".' }
-      }
-      devices = { mode: 'groups', groupIds: ids }
-    } else {
-      const ids = parseIdCsv(state.deviceIdsCsv)
-      if (ids.length === 0) {
-        return { payload: null, error: 'List at least one device id, or switch to "all devices".' }
-      }
-      devices = { mode: 'devices', deviceIds: ids }
-    }
-
-    scopes = { permissions: perms, devices }
+  const { scopes, error: scopesError } = buildScopes(state)
+  if (scopesError !== null) {
+    return { payload: null, error: scopesError }
   }
 
   const ipAllowlist = parseIpAllowlistInput(state.ipAllowlistRaw)
-  if (ipAllowlist.length > 0) {
-    for (const entry of ipAllowlist) {
-      if (!CIDR_PATTERN.test(entry)) {
-        return { payload: null, error: `IP allowlist entry "${entry}" is not a valid CIDR.` }
-      }
-    }
+  const invalidEntry = ipAllowlist.find((entry) => !CIDR_PATTERN.test(entry))
+  if (invalidEntry !== undefined) {
+    return { payload: null, error: `IP allowlist entry "${invalidEntry}" is not a valid CIDR.` }
   }
 
   const notes = state.notes.trim()
@@ -193,23 +200,29 @@ function buildCreatePayload(state: CreateDialogState): {
   }
 }
 
+function describePermissions(scope: PersonalAccessToken['scopes']): string {
+  if (!scope || (scope.permissions.length === 1 && scope.permissions[0] === '*')) return 'All permissions'
+  return `${scope.permissions.length} permission${scope.permissions.length === 1 ? '' : 's'}`
+}
+
+function describeDevices(scope: PersonalAccessToken['scopes']): string {
+  if (scope?.devices.mode === 'groups') {
+    const count = scope.devices.groupIds?.length ?? 0
+    return `${count} group${count === 1 ? '' : 's'}`
+  }
+  if (scope?.devices.mode === 'devices') {
+    const count = scope.devices.deviceIds?.length ?? 0
+    return `${count} device${count === 1 ? '' : 's'}`
+  }
+  return 'All devices'
+}
+
 function describeScope(token: PersonalAccessToken): { permissions: string; devices: string; ip: string; json: string } {
   const scope = token.scopes ?? null
   const ipList = token.ipAllowlist ?? null
 
-  let permissions = 'All permissions'
-  if (scope && !(scope.permissions.length === 1 && scope.permissions[0] === '*')) {
-    permissions = `${scope.permissions.length} permission${scope.permissions.length === 1 ? '' : 's'}`
-  }
-
-  let devices = 'All devices'
-  if (scope?.devices.mode === 'groups') {
-    const count = scope.devices.groupIds?.length ?? 0
-    devices = `${count} group${count === 1 ? '' : 's'}`
-  } else if (scope?.devices.mode === 'devices') {
-    const count = scope.devices.deviceIds?.length ?? 0
-    devices = `${count} device${count === 1 ? '' : 's'}`
-  }
+  const permissions = describePermissions(scope)
+  const devices = describeDevices(scope)
 
   const ip = ipList && ipList.length > 0 ? 'IP-pinned' : 'No IP restriction'
 

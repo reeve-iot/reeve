@@ -66,6 +66,25 @@ function hasBattery(descriptor: CapabilityAvailabilityDescriptor): boolean {
   return hasCapability(descriptor, KEY_BATTERY_LEVEL) || hasCapability(descriptor, KEY_BATTERY_LOW);
 }
 
+function projectBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_BATTERY_LEVEL)) {
+    const pct = readNumber(canonicalState, KEY_BATTERY_LEVEL);
+    if (pct !== undefined) {
+      b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
+    }
+  }
+  if (hasCapability(descriptor, KEY_BATTERY_LOW)) {
+    const low = readToggle(canonicalState, KEY_BATTERY_LOW);
+    if (low !== undefined) {
+      b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
+    }
+  }
+}
+
 export class SceneControllerMapper implements DeviceMapper {
   readonly deviceType = "SceneController" as const;
 
@@ -126,18 +145,7 @@ export class SceneControllerMapper implements DeviceMapper {
     }
 
     if (myIndex === firstDeclaredNumber) {
-      if (hasCapability(descriptor, KEY_BATTERY_LEVEL)) {
-        const pct = readNumber(canonicalState, KEY_BATTERY_LEVEL);
-        if (pct !== undefined) {
-          b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
-        }
-      }
-      if (hasCapability(descriptor, KEY_BATTERY_LOW)) {
-        const low = readToggle(canonicalState, KEY_BATTERY_LOW);
-        if (low !== undefined) {
-          b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
-        }
-      }
+      projectBattery(b, canonicalState, descriptor);
     }
     return b.build();
   }

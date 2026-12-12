@@ -18,32 +18,39 @@ def packets(path):
             data = f.read(incl)
             yield ts_s + ts_u / (1e9 if nano else 1e6), linktype, data
 
+def link_payload(lt, d):
+    if lt == 276:
+        return struct.unpack('>H', d[0:2])[0], d[20:]
+    if lt == 113:
+        return struct.unpack('>H', d[14:16])[0], d[16:]
+    if lt == 1:
+        return struct.unpack('>H', d[12:14])[0], d[14:]
+    raise SystemExit(f'linktype {lt}')
+
+def tcp_part(proto, ip):
+    if proto == 0x0800:
+        ihl = (ip[0] & 0x0f) * 4
+        if ip[9] != 6: return None
+        total = struct.unpack('>H', ip[2:4])[0]
+        return ip[ihl:total]
+    if proto == 0x86dd:
+        if ip[6] != 6: return None
+        plen = struct.unpack('>H', ip[4:6])[0]
+        return ip[40:40 + plen]
+    return None
+
+def ip_endpoints(proto, ip):
+    if proto == 0x0800:
+        return '.'.join(map(str, ip[12:16])), '.'.join(map(str, ip[16:20]))
+    return 'v6', 'v6'
+
 def tcp_segments():
     for ts, lt, d in packets(path):
-        if lt == 276:
-            proto = struct.unpack('>H', d[0:2])[0]; ip = d[20:]
-        elif lt == 113:
-            proto = struct.unpack('>H', d[14:16])[0]; ip = d[16:]
-        elif lt == 1:
-            proto = struct.unpack('>H', d[12:14])[0]; ip = d[14:]
-        else:
-            raise SystemExit(f'linktype {lt}')
-        if proto == 0x0800:
-            ihl = (ip[0] & 0x0f) * 4
-            if ip[9] != 6: continue
-            total = struct.unpack('>H', ip[2:4])[0]
-            tcp = ip[ihl:total]
-        elif proto == 0x86dd:
-            if ip[6] != 6: continue
-            plen = struct.unpack('>H', ip[4:6])[0]
-            tcp = ip[40:40 + plen]
-        else:
-            continue
+        proto, ip = link_payload(lt, d)
+        tcp = tcp_part(proto, ip)
+        if tcp is None: continue
         sport, dport, seq = struct.unpack('>HHI', tcp[:8])
-        if proto == 0x0800:
-            src = '.'.join(map(str, ip[12:16])); dst = '.'.join(map(str, ip[16:20]))
-        else:
-            src = dst = 'v6'
+        src, dst = ip_endpoints(proto, ip)
         off = (tcp[12] >> 4) * 4
         payload = tcp[off:]
         if payload:
@@ -81,54 +88,92 @@ def reassemble(segs):
         yield ts, p
         expect = (s + len(segs[s][1])) & 0xffffffff
 
+NEED_MORE = 'need-more'
+RESYNC = 'resync'
+
+def extended_length(buf, ln):
+    if ln == 126:
+        if len(buf) < 4: return NEED_MORE
+        return struct.unpack('>H', buf[2:4])[0], 4
+    if ln == 127:
+        if len(buf) < 10: return NEED_MORE
+        return struct.unpack('>Q', buf[2:10])[0], 10
+    return ln, 2
+
+def read_mask(buf, has_mask, i):
+    if not has_mask: return None, i
+    if len(buf) < i + 4: return NEED_MORE
+    return bytes(buf[i:i + 4]), i + 4
+
+def read_frame(buf, masked, synced):
+    if len(buf) < 2: return NEED_MORE
+    b0, b1 = buf[0], buf[1]
+    op = b0 & 0x0f; fin = b0 & 0x80; has_mask = b1 & 0x80
+    if not synced:
+        if op not in (0, 1, 2, 8, 9, 10) or bool(has_mask) != masked or (b0 & 0x70):
+            del buf[0]; return RESYNC
+    length = extended_length(buf, b1 & 0x7f)
+    if length is NEED_MORE: return NEED_MORE
+    ln, i = length
+    masking = read_mask(buf, has_mask, i)
+    if masking is NEED_MORE: return NEED_MORE
+    mk, i = masking
+    if len(buf) < i + ln: return NEED_MORE
+    body = bytes(buf[i:i + ln]); hdr = i
+    del buf[:i + ln]
+    if mk:
+        body = bytes(c ^ mk[j % 4] for j, c in enumerate(body))
+    return op, fin, hdr, ln, body
+
+def decode_envelope(raw):
+    try:
+        return json.loads(raw), True
+    except Exception:
+        return None, False
+
+class WsState:
+    def __init__(self):
+        self.buf = bytearray(); self.ts_last = None; self.frag = None; self.synced = False
+
+    def reset(self):
+        self.buf.clear(); self.frag = None; self.synced = False
+
+    def consume(self, frame):
+        op, fin, hdr, ln, body = frame
+        if op in (1, 2):
+            self.frag = (op, bytearray(body), hdr)
+        elif op == 0 and self.frag is not None:
+            self.frag[1].extend(body)
+        else:
+            if self.synced or op in (8, 9, 10):
+                yield self.ts_last, {9: 'ws-ping', 10: 'ws-pong', 8: 'ws-close'}.get(op, 'ws-cont'), hdr + ln, None
+            return
+        if fin and self.frag is not None:
+            yield from self.complete()
+
+    def complete(self):
+        raw = bytes(self.frag[1]); frag_hdr = self.frag[2]; self.frag = None
+        env, parsed = decode_envelope(raw)
+        if not parsed:
+            if self.synced:
+                yield self.ts_last, 'unparsed', len(raw) + frag_hdr, None
+            return
+        self.synced = True
+        t = env.get('type'); dk = env.get('dataKind')
+        label = f'{t}' + (f':{dk}' if dk else '')
+        yield self.ts_last, label, len(raw) + frag_hdr, env
+
 def ws_messages(chunks, masked):
-    buf = bytearray(); ts_last = None; frag = None; synced = False
+    state = WsState()
     for ts, p in chunks:
         if p is None:
-            buf.clear(); frag = None; synced = False; continue
-        buf += p; ts_last = ts
+            state.reset(); continue
+        state.buf += p; state.ts_last = ts
         while True:
-            if len(buf) < 2: break
-            b0, b1 = buf[0], buf[1]
-            op = b0 & 0x0f; fin = b0 & 0x80; has_mask = b1 & 0x80; ln = b1 & 0x7f; i = 2
-            if not synced:
-                if op not in (0, 1, 2, 8, 9, 10) or bool(has_mask) != masked or (b0 & 0x70):
-                    del buf[0]; continue
-            if ln == 126:
-                if len(buf) < 4: break
-                ln = struct.unpack('>H', buf[2:4])[0]; i = 4
-            elif ln == 127:
-                if len(buf) < 10: break
-                ln = struct.unpack('>Q', buf[2:10])[0]; i = 10
-            mk = None
-            if has_mask:
-                if len(buf) < i + 4: break
-                mk = bytes(buf[i:i + 4]); i += 4
-            if len(buf) < i + ln: break
-            body = bytes(buf[i:i + ln]); hdr = i
-            del buf[:i + ln]
-            if mk:
-                body = bytes(c ^ mk[j % 4] for j, c in enumerate(body))
-            if op in (1, 2):
-                frag = (op, bytearray(body), hdr)
-            elif op == 0 and frag is not None:
-                frag[1].extend(body)
-            else:
-                if synced or op in (8, 9, 10):
-                    yield ts_last, {9: 'ws-ping', 10: 'ws-pong', 8: 'ws-close'}.get(op, 'ws-cont'), hdr + ln, None
-                continue
-            if fin and frag is not None:
-                raw = bytes(frag[1]); frag_hdr = frag[2]; frag = None
-                try:
-                    env = json.loads(raw)
-                    synced = True
-                except Exception:
-                    if synced:
-                        yield ts_last, 'unparsed', len(raw) + frag_hdr, None
-                    continue
-                t = env.get('type'); dk = env.get('dataKind')
-                label = f'{t}' + (f':{dk}' if dk else '')
-                yield ts_last, label, len(raw) + frag_hdr, env
+            frame = read_frame(state.buf, masked, state.synced)
+            if frame is NEED_MORE: break
+            if frame is RESYNC: continue
+            yield from state.consume(frame)
 
 report = {}
 for direction, masked in (('up', True), ('down', False)):

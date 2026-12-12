@@ -175,6 +175,52 @@ function toMatterSession(session: LiveWebRtcSession): WebRtcTransportDefinitions
   };
 }
 
+function writeCurrentSessions(
+  provider: ReeveWebRtcTransportProviderServer,
+  entry: EndpointSessions,
+  endpointId: string,
+): void {
+  try {
+    provider.state.currentSessions = [...entry.live.values()].map(toMatterSession);
+  } catch (error) {
+    console.debug("[matter-bridge] bridge.webrtc_state_write_failed", {
+      endpoint: endpointId,
+      aspect: "currentSessions",
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+function releasePendingStreams(
+  av: ReeveFullCameraServer,
+  entry: EndpointSessions,
+  endpointId: string,
+  released: Map<number, number>,
+): void {
+  for (const [streamId, count] of entry.pendingStreamReleases) {
+    let done = 0;
+    try {
+      for (; done < count; done += 1) av.videoStreamDeallocate({ videoStreamId: streamId });
+    } catch (error) {
+      if (StatusResponseError.is(error, Status.NotFound)) done = count;
+      console.debug("[matter-bridge] bridge.webrtc_stream_release_failed", {
+        endpoint: endpointId,
+        videoStreamId: streamId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    if (done > 0) released.set(streamId, done);
+  }
+}
+
+function settleReleasedStreams(entry: EndpointSessions, released: ReadonlyMap<number, number>): void {
+  for (const [streamId, done] of released) {
+    const left = (entry.pendingStreamReleases.get(streamId) ?? 0) - done;
+    if (left > 0) entry.pendingStreamReleases.set(streamId, left);
+    else entry.pendingStreamReleases.delete(streamId);
+  }
+}
+
 const SIGNAL_DEFER_CEILING_MS = 250;
 
 export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderServer {
@@ -248,35 +294,10 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
           await agent.context.transaction.begin();
           if (sessionsByEndpoint.get(endpointId) !== entry) return;
           seen = entry.reconcileRequests;
-          try {
-            provider.state.currentSessions = [...entry.live.values()].map(toMatterSession);
-          } catch (error) {
-            console.debug("[matter-bridge] bridge.webrtc_state_write_failed", {
-              endpoint: endpointId,
-              aspect: "currentSessions",
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-          for (const [streamId, count] of entry.pendingStreamReleases) {
-            let done = 0;
-            try {
-              for (; done < count; done += 1) av.videoStreamDeallocate({ videoStreamId: streamId });
-            } catch (error) {
-              if (StatusResponseError.is(error, Status.NotFound)) done = count;
-              console.debug("[matter-bridge] bridge.webrtc_stream_release_failed", {
-                endpoint: endpointId,
-                videoStreamId: streamId,
-                error: error instanceof Error ? error.message : String(error),
-              });
-            }
-            if (done > 0) released.set(streamId, done);
-          }
+          writeCurrentSessions(provider, entry, endpointId);
+          releasePendingStreams(av, entry, endpointId, released);
         });
-        for (const [streamId, done] of released) {
-          const left = (entry.pendingStreamReleases.get(streamId) ?? 0) - done;
-          if (left > 0) entry.pendingStreamReleases.set(streamId, left);
-          else entry.pendingStreamReleases.delete(streamId);
-        }
+        settleReleasedStreams(entry, released);
       } catch (error) {
         console.warn("[matter-bridge] bridge.webrtc_reconcile_failed", {
           endpoint: endpointId,
