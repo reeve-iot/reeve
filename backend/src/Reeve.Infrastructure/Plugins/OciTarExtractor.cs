@@ -58,35 +58,48 @@ public static class OciTarExtractor
             using var reader = new TarReader(tarStream, leaveOpen: true);
             while (await reader.GetNextEntryAsync(cancellationToken: cancellationToken) is { } entry)
             {
-                if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile))
-                    continue;
-
-                var entryName = entry.Name.Replace('\\', '/').TrimStart('/');
-
-                if (PluginReleaseFiles.IsDebugSymbols(entryName))
-                    continue;
-
-                var destPath = Path.GetFullPath(Path.Combine(fullDir, entryName));
-                if (!destPath.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                    && !destPath.StartsWith(fullDir + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
-                    throw new OciTarExtractionException($"Tar entry '{entry.Name}' escapes the extraction root.");
-
-                Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-                if (File.Exists(destPath))
-                {
-                    try { File.Delete(destPath); }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
-                }
-                await using (var fileStream = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
-                    total = await CopyBoundedAsync(entry.DataStream, fileStream, total, maxBytes, cancellationToken);
-
-                if (isWanted(entryName))
-                    found.Add(entryName);
+                var (extractedName, newTotal) = await ExtractEntryAsync(entry, fullDir, total, maxBytes, cancellationToken);
+                total = newTotal;
+                if (extractedName is not null && isWanted(extractedName))
+                    found.Add(extractedName);
             }
         }
 
         return found;
+    }
+
+    private static async Task<(string? EntryName, long Total)> ExtractEntryAsync(
+        TarEntry entry, string fullDir, long total, long maxBytes, CancellationToken cancellationToken)
+    {
+        if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile))
+            return (null, total);
+
+        var entryName = entry.Name.Replace('\\', '/').TrimStart('/');
+
+        if (PluginReleaseFiles.IsDebugSymbols(entryName))
+            return (null, total);
+
+        var destPath = Path.GetFullPath(Path.Combine(fullDir, entryName));
+        if (!destPath.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && !destPath.StartsWith(fullDir + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+            throw new OciTarExtractionException($"Tar entry '{entry.Name}' escapes the extraction root.");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+        DeleteExisting(destPath);
+        await using (var fileStream = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            total = await CopyBoundedAsync(entry.DataStream, fileStream, total, maxBytes, cancellationToken);
+
+        return (entryName, total);
+    }
+
+    private static void DeleteExisting(string destPath)
+    {
+        if (File.Exists(destPath))
+        {
+            try { File.Delete(destPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     public static async Task<IReadOnlyDictionary<string, byte[]>> ExtractToMemoryAsync(
