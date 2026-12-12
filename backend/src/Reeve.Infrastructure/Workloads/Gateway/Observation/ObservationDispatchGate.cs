@@ -53,36 +53,42 @@ internal sealed class ObservationDispatchGate
                 continue;
             }
 
-            CancellationToken abandoned;
-            lock (_entries) abandoned = (entry.Abandon ??= new CancellationTokenSource()).Token;
+            if (await WaitForGateAsync(instanceId, entry, workloadId, enteredAt, ct).ConfigureAwait(false) is { } lease) return lease;
+        }
+    }
+
+    private async ValueTask<Lease?> WaitForGateAsync(Guid instanceId, Entry entry, string workloadId, long enteredAt, CancellationToken ct)
+    {
+        CancellationToken abandoned;
+        lock (_entries) abandoned = (entry.Abandon ??= new CancellationTokenSource()).Token;
+        try
+        {
+            using var limit = new CancellationTokenSource(_waitLimit, _time);
+            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token, abandoned);
+            Interlocked.Increment(ref _waiting);
             try
             {
-                using var limit = new CancellationTokenSource(_waitLimit, _time);
-                using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token, abandoned);
-                Interlocked.Increment(ref _waiting);
-                try
-                {
-                    await entry.Gate.WaitAsync(waiting.Token).ConfigureAwait(false);
-                }
-                finally
-                {
-                    Interlocked.Decrement(ref _waiting);
-                }
+                await entry.Gate.WaitAsync(waiting.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _waiting);
+            }
 
-                if (Held(instanceId, entry)) return Taken(instanceId, entry, workloadId, enteredAt);
-                continue;
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                Leave(instanceId, entry);
-                if (!abandoned.IsCancellationRequested) Abandon(instanceId, entry);
-            }
-            catch
-            {
-                Leave(instanceId, entry);
-                ct.ThrowIfCancellationRequested();
-                throw;
-            }
+            if (Held(instanceId, entry)) return Taken(instanceId, entry, workloadId, enteredAt);
+            return null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            Leave(instanceId, entry);
+            if (!abandoned.IsCancellationRequested) Abandon(instanceId, entry);
+            return null;
+        }
+        catch
+        {
+            Leave(instanceId, entry);
+            ct.ThrowIfCancellationRequested();
+            throw;
         }
     }
 
