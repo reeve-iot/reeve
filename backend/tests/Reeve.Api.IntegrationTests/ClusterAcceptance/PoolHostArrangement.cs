@@ -327,16 +327,18 @@ internal sealed class PoolHostArrangement
             probe.Dispose();
             return Task.CompletedTask;
         });
-        await AttemptAsync(failures, () => factory.RestoreFleetAsync(historyFailure ?? failures.FirstOrDefault()));
-        if (historyFailure is not null)
+        await AttemptAsync(failures, () => factory.RestoreFleetAsync(historyFailure));
+        if (failures.Count == 0)
         {
-            failures.Insert(0, historyFailure);
+            return;
         }
 
-        if (failures.Count > 0)
+        if (historyFailure is null && failures.Count == 1)
         {
-            throw failures.Count == 1 ? failures[0] : new AggregateException(failures);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
         }
+
+        throw new AggregateException(historyFailure is null ? failures : [historyFailure, .. failures]);
     }
 
     private static async Task AttemptAsync(List<Exception> failures, Func<Task> step)

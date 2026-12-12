@@ -191,7 +191,16 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             first.ErrorText.Should().Contain($"asked the pool {pool.Id} to shut down");
             await AssertNoOutageAsync(rig, deviceId);
             var second = rig.StartProcess(rig.BridgeC, pool);
-            await rig.WaitAdmittedAsync(rig.C, second, pool, PoolHostBounds.AdmissionAfterStop(rig.C.Services));
+            var admitted = rig.WaitAdmittedAsync(rig.C, second, pool, PoolHostBounds.AdmissionAfterStop(rig.C.Services));
+            await Waits.UntilAsync(
+                async () =>
+                {
+                    await AssertNoOutageAsync(rig, deviceId);
+                    return admitted.IsCompleted;
+                },
+                "the new process is admitted at the other replica while no outage is recorded",
+                PoolHostBounds.AdmissionAfterStop(rig.C.Services));
+            await admitted;
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {second.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the new pool process");
             await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId, () => AssertNoOutageAsync(rig, deviceId));
             await Waits.UntilAsync(
