@@ -189,37 +189,11 @@ public sealed partial class DiscoveryService : BackgroundService
 
                 if (existing == null)
                 {
-                    var entity = new CandidateEntity(
-                        id: Guid.NewGuid(),
-                        type: candidate.Type,
-                        identifier: candidate.Identifier,
-                        suggestedPluginTypeId: candidate.SuggestedPluginTypeId,
-                        firstSeenUtc: now,
-                        lastSeenUtc: now,
-                        expiresAtUtc: expiresAt);
-
-                    db.DiscoveredCandidates.Add(entity);
-                    metrics.RecordDiscoveryCandidate(candidate.Type);
-
-                    await discoveryStorage.PutBytesAsync(storageKey, metadataBytes, options: null, ct: cancellationToken);
-                    await db.SaveChangesAsync(cancellationToken);
+                    await InsertCandidateAsync(db, discoveryStorage, candidate, storageKey, metadataBytes, now, expiresAt, cancellationToken);
                 }
                 else
                 {
-                    var oldMetadata = await discoveryStorage.GetBytesAsync(storageKey, cancellationToken);
-                    var metadataChanged = oldMetadata is null || !oldMetadata.AsSpan().SequenceEqual(metadataBytes);
-
-                    if (metadataChanged)
-                    {
-                        await discoveryStorage.PutBytesAsync(storageKey, metadataBytes, options: null, ct: cancellationToken);
-                    }
-
-                    await db.DiscoveredCandidates
-                        .Where(e => e.Id == existing.Id)
-                        .ExecuteUpdateAsync(setters => setters
-                            .SetProperty(e => e.LastSeenUtc, now)
-                            .SetProperty(e => e.ExpiresAtUtc, expiresAt)
-                            .SetProperty(e => e.SuggestedPluginTypeId, candidate.SuggestedPluginTypeId), cancellationToken);
+                    await UpdateCandidateAsync(db, discoveryStorage, candidate, existing.Id, storageKey, metadataBytes, now, expiresAt, cancellationToken);
                 }
 
                 if (isNew)
@@ -239,6 +213,59 @@ public sealed partial class DiscoveryService : BackgroundService
                 db.ChangeTracker.Clear();
             }
         }
+    }
+
+    private async Task InsertCandidateAsync(
+        ReeveDbContext db,
+        IObjectStorage discoveryStorage,
+        CandidateDto candidate,
+        string storageKey,
+        byte[] metadataBytes,
+        DateTimeOffset now,
+        DateTimeOffset expiresAt,
+        CancellationToken cancellationToken)
+    {
+        var entity = new CandidateEntity(
+            id: Guid.NewGuid(),
+            type: candidate.Type,
+            identifier: candidate.Identifier,
+            suggestedPluginTypeId: candidate.SuggestedPluginTypeId,
+            firstSeenUtc: now,
+            lastSeenUtc: now,
+            expiresAtUtc: expiresAt);
+
+        db.DiscoveredCandidates.Add(entity);
+        metrics.RecordDiscoveryCandidate(candidate.Type);
+
+        await discoveryStorage.PutBytesAsync(storageKey, metadataBytes, options: null, ct: cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private static async Task UpdateCandidateAsync(
+        ReeveDbContext db,
+        IObjectStorage discoveryStorage,
+        CandidateDto candidate,
+        Guid existingId,
+        string storageKey,
+        byte[] metadataBytes,
+        DateTimeOffset now,
+        DateTimeOffset expiresAt,
+        CancellationToken cancellationToken)
+    {
+        var oldMetadata = await discoveryStorage.GetBytesAsync(storageKey, cancellationToken);
+        var metadataChanged = oldMetadata is null || !oldMetadata.AsSpan().SequenceEqual(metadataBytes);
+
+        if (metadataChanged)
+        {
+            await discoveryStorage.PutBytesAsync(storageKey, metadataBytes, options: null, ct: cancellationToken);
+        }
+
+        await db.DiscoveredCandidates
+            .Where(e => e.Id == existingId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(e => e.LastSeenUtc, now)
+                .SetProperty(e => e.ExpiresAtUtc, expiresAt)
+                .SetProperty(e => e.SuggestedPluginTypeId, candidate.SuggestedPluginTypeId), cancellationToken);
     }
 
     private void PruneAuditMap(DateTimeOffset now)

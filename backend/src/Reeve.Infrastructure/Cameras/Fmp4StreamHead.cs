@@ -109,12 +109,30 @@ public static class Fmp4StreamReader
         int TrackHeaderStart,
         IReadOnlyList<int> AvcCAncestors);
 
+    private struct MoovScan
+    {
+        public string VideoFormat;
+        public string? VideoCodec;
+        public string? AudioCodec;
+        public int NalLengthSize;
+        public int AvcCStart;
+        public int AvcCLength;
+        public int SampleEntryStart;
+        public int TrackHeaderStart;
+        public List<int> Ancestors;
+    }
+
     private static MoovLayout? ReadMoovLayout(ReadOnlySpan<byte> buffer, int moovStart, int moovEnd)
     {
-        var (videoFormat, videoCodec, audioCodec) = (string.Empty, (string?)null, (string?)null);
-        var (nalLengthSize, avcCStart, avcCLength) = (4, -1, 0);
-        var (sampleEntryStart, trackHeaderStart) = (-1, -1);
-        var ancestors = new List<int>();
+        var scan = new MoovScan
+        {
+            VideoFormat = string.Empty,
+            NalLengthSize = 4,
+            AvcCStart = -1,
+            SampleEntryStart = -1,
+            TrackHeaderStart = -1,
+            Ancestors = new List<int>(),
+        };
 
         foreach (var moovChild in Children(buffer, moovStart))
         {
@@ -123,53 +141,64 @@ public static class Fmp4StreamReader
                 continue;
             }
 
-            var header = FindChild(buffer, moovChild, "tkhd");
-            var stsd = Descend(buffer, moovChild, ["mdia", "minf", "stbl", "stsd"]);
-            if (stsd is not { } sampleDescription)
-            {
-                continue;
-            }
-
-            foreach (var entry in Children(buffer, sampleDescription.BodyStart + 8, sampleDescription.End))
-            {
-                switch (entry.Type)
-                {
-                    case "avc1" or "avc3":
-                    {
-                        var avcC = FindChild(buffer, entry, "avcC", VisualSampleEntryPreamble);
-                        if (avcC is not { } configuration || configuration.Length < 13)
-                        {
-                            break;
-                        }
-
-                        var body = buffer[configuration.BodyStart..configuration.End];
-                        videoFormat = entry.Type;
-                        videoCodec = CodecString(entry.Type, body[1], body[2], body[3]);
-                        nalLengthSize = (body[4] & 3) + 1;
-                        (avcCStart, avcCLength) = (configuration.Start, configuration.Length);
-                        sampleEntryStart = entry.Start;
-                        trackHeaderStart = header?.Start ?? -1;
-                        ancestors = [moovStart, moovChild.Start, .. PathTo(buffer, moovChild, entry)];
-                        break;
-                    }
-
-                    case "mp4a":
-                    {
-                        var esds = FindChild(buffer, entry, "esds", AudioSampleEntryPreamble);
-                        var objectType = esds is { } descriptor
-                            ? ReadAudioObjectType(buffer[descriptor.BodyStart..descriptor.End])
-                            : DefaultAudioObjectType;
-                        audioCodec = string.Create(CultureInfo.InvariantCulture, $"mp4a.40.{objectType}");
-                        break;
-                    }
-                }
-            }
+            ReadTrack(buffer, moovStart, moovChild, ref scan);
         }
 
-        return videoCodec is null && audioCodec is null
+        return scan.VideoCodec is null && scan.AudioCodec is null
             ? null
-            : new MoovLayout(moovStart, moovEnd, videoFormat, videoCodec, audioCodec, nalLengthSize,
-                avcCStart, avcCLength, sampleEntryStart, trackHeaderStart, ancestors);
+            : new MoovLayout(moovStart, moovEnd, scan.VideoFormat, scan.VideoCodec, scan.AudioCodec, scan.NalLengthSize,
+                scan.AvcCStart, scan.AvcCLength, scan.SampleEntryStart, scan.TrackHeaderStart, scan.Ancestors);
+    }
+
+    private static void ReadTrack(ReadOnlySpan<byte> buffer, int moovStart, Box moovChild, ref MoovScan scan)
+    {
+        var header = FindChild(buffer, moovChild, "tkhd");
+        var stsd = Descend(buffer, moovChild, ["mdia", "minf", "stbl", "stsd"]);
+        if (stsd is not { } sampleDescription)
+        {
+            return;
+        }
+
+        foreach (var entry in Children(buffer, sampleDescription.BodyStart + 8, sampleDescription.End))
+        {
+            switch (entry.Type)
+            {
+                case "avc1" or "avc3":
+                    ReadVideoEntry(buffer, moovStart, moovChild, header, entry, ref scan);
+                    break;
+
+                case "mp4a":
+                    ReadAudioEntry(buffer, entry, ref scan);
+                    break;
+            }
+        }
+    }
+
+    private static void ReadVideoEntry(ReadOnlySpan<byte> buffer, int moovStart, Box moovChild, Box? header, Box entry, ref MoovScan scan)
+    {
+        var avcC = FindChild(buffer, entry, "avcC", VisualSampleEntryPreamble);
+        if (avcC is not { } configuration || configuration.Length < 13)
+        {
+            return;
+        }
+
+        var body = buffer[configuration.BodyStart..configuration.End];
+        scan.VideoFormat = entry.Type;
+        scan.VideoCodec = CodecString(entry.Type, body[1], body[2], body[3]);
+        scan.NalLengthSize = (body[4] & 3) + 1;
+        (scan.AvcCStart, scan.AvcCLength) = (configuration.Start, configuration.Length);
+        scan.SampleEntryStart = entry.Start;
+        scan.TrackHeaderStart = header?.Start ?? -1;
+        scan.Ancestors = [moovStart, moovChild.Start, .. PathTo(buffer, moovChild, entry)];
+    }
+
+    private static void ReadAudioEntry(ReadOnlySpan<byte> buffer, Box entry, ref MoovScan scan)
+    {
+        var esds = FindChild(buffer, entry, "esds", AudioSampleEntryPreamble);
+        var objectType = esds is { } descriptor
+            ? ReadAudioObjectType(buffer[descriptor.BodyStart..descriptor.End])
+            : DefaultAudioObjectType;
+        scan.AudioCodec = string.Create(CultureInfo.InvariantCulture, $"mp4a.40.{objectType}");
     }
 
     private static List<int> PathTo(ReadOnlySpan<byte> buffer, Box trak, Box sampleEntry)
