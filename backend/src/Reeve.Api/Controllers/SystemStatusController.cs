@@ -427,12 +427,15 @@ public sealed class SystemStatusController(
             var running = roster.Running.Contains(id) || ReplicaIds.IsSelf(id, recoveryIdentity);
             var refusal = running ? null : roster.RefusalOf(id);
             return new SystemStatusReplica(id,
-                running ? "Running" : row is null ? "Unknown" : refusal is not null ? "Refused" : row.ConsecutiveFailures > 0 ? "Failed" : "Stopped",
+                BootStateOf(running, row is null, refusal is not null, row is not null && row.ConsecutiveFailures > 0),
                 row?.ConsecutiveFailures ?? 0, row?.LastFailureUtc, row?.LastFailureReason,
                 report?.BuildVersion ?? member?.Version, report?.SafeMode, report?.SafeModeReason, report?.ReportedAtUtc,
                 roster.IsExpected(id), ReplicaRoster.LastSeenLive(row, member), report?.HeldUnitKinds ?? [], refusal?.Reason);
         }).ToArray();
     }
+
+    private static string BootStateOf(bool running, bool unknown, bool refused, bool failed) =>
+        running ? "Running" : unknown ? "Unknown" : refused ? "Refused" : failed ? "Failed" : "Stopped";
 
     private async Task<int> CountReplicaIdConflictsAsync(AlertViewer viewer, IReadOnlyDictionary<string, int>? attentionByKind, CancellationToken cancellationToken) =>
         attentionByKind is not null
