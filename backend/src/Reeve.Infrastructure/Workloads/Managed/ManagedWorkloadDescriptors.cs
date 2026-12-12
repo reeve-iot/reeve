@@ -37,26 +37,34 @@ public sealed class WorkloadProvidersDescriptor(IConfiguration configuration) : 
             [nameof(DeclaredWorkloadProviders.Kubernetes)] = declared.Kubernetes is not null,
             [nameof(DeclaredWorkloadProviders.Manual)] = declared.Manual is not null,
         };
+        AddUndeclaredProviderProblems(problems, bound);
+
+        if (bound.Values.All(isBound => !isBound) && problems.Count == 0)
+            problems.Add("no provider is declared");
+        if (declared.Docker?.RegistryCredentials is { } credentials)
+            AddCredentialProblems(problems, credentials);
+
+        return problems;
+    }
+
+    private void AddUndeclaredProviderProblems(List<string> problems, Dictionary<string, bool> bound)
+    {
         foreach (var child in configuration.GetSection(ManagedSections.PathOf(SectionName)).GetChildren())
         {
             if (ProviderKeys.Contains(child.Key, StringComparer.OrdinalIgnoreCase) && !bound[child.Key])
                 problems.Add($"{child.Key} declares no setting, so it cannot count as declared; give it a setting such as {ExampleSetting(child.Key)}");
         }
+    }
 
-        if (bound.Values.All(isBound => !isBound) && problems.Count == 0)
-            problems.Add("no provider is declared");
-        if (declared.Docker?.RegistryCredentials is { } credentials)
+    private static void AddCredentialProblems(List<string> problems, IReadOnlyList<DeclaredRegistryCredential> credentials)
+    {
+        for (var index = 0; index < credentials.Count; index++)
         {
-            for (var index = 0; index < credentials.Count; index++)
-            {
-                var credential = credentials[index];
-                if (string.IsNullOrWhiteSpace(credential.HostPattern)) problems.Add($"Docker:RegistryCredentials:{index}:HostPattern must not be empty");
-                if (string.IsNullOrWhiteSpace(credential.Username)) problems.Add($"Docker:RegistryCredentials:{index}:Username must not be empty");
-                if (string.IsNullOrWhiteSpace(credential.Token)) problems.Add($"Docker:RegistryCredentials:{index}:Token must be set");
-            }
+            var credential = credentials[index];
+            if (string.IsNullOrWhiteSpace(credential.HostPattern)) problems.Add($"Docker:RegistryCredentials:{index}:HostPattern must not be empty");
+            if (string.IsNullOrWhiteSpace(credential.Username)) problems.Add($"Docker:RegistryCredentials:{index}:Username must not be empty");
+            if (string.IsNullOrWhiteSpace(credential.Token)) problems.Add($"Docker:RegistryCredentials:{index}:Token must be set");
         }
-
-        return problems;
     }
 
     private static string ExampleSetting(string provider) =>

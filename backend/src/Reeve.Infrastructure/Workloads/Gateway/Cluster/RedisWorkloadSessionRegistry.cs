@@ -477,6 +477,53 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
         }
     }
 
+    private readonly record struct CommandPoll(WorkloadCommandState? Final, bool Retry, WorkloadCommand? Row);
+
+    private async ValueTask<CommandPoll> PollCommandAsync(
+        Guid commandId, bool untilSent, DateTimeOffset deadline, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var store = scope.ServiceProvider.GetRequiredService<IWorkloadCommandStore>();
+        var row = await store.GetAsync(commandId, cancellationToken).ConfigureAwait(false);
+
+        if (row is null)
+        {
+            return new CommandPoll(WorkloadCommandState.Failed, false, null);
+        }
+
+        if (untilSent && row.SentToSessionId is not null)
+        {
+            if (!row.IsCompleted)
+            {
+                row.CompleteWithResponse(true, null, null, _clock.UtcNow);
+                await store.UpdateAsync(row, cancellationToken).ConfigureAwait(false);
+            }
+
+            return new CommandPoll(WorkloadCommandState.Delivered, false, null);
+        }
+
+        if (row.IsCompleted)
+        {
+            return new CommandPoll(row.State, false, null);
+        }
+
+        if (_clock.UtcNow >= deadline)
+        {
+            row.TimeOut(_clock.UtcNow);
+            if (!await store.UpdateAsync(row, cancellationToken).ConfigureAwait(false))
+            {
+                return new CommandPoll(null, true, null);
+            }
+
+            _logger.LogWarning(
+                "Cross-replica command {CommandId} for instance {InstanceId} timed out after {Timeout}.",
+                commandId, row.InstanceId, timeout);
+            return new CommandPoll(WorkloadCommandState.TimedOut, false, null);
+        }
+
+        return new CommandPoll(null, false, row);
+    }
+
     private async ValueTask<WorkloadCommandState> AwaitCommandCompletionAsync(
         Guid commandId, CancellationToken cancellationToken, TimeSpan? timeoutOverride = null, bool untilSent = false)
     {
@@ -491,47 +538,18 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
         {
             while (true)
             {
-                WorkloadCommand? row;
-                await using (var scope = _scopeFactory.CreateAsyncScope())
+                var polled = await PollCommandAsync(commandId, untilSent, deadline, timeout, cancellationToken).ConfigureAwait(false);
+                if (polled.Final is { } final)
                 {
-                    var store = scope.ServiceProvider.GetRequiredService<IWorkloadCommandStore>();
-                    row = await store.GetAsync(commandId, cancellationToken).ConfigureAwait(false);
-
-                    if (row is null)
-                    {
-                        return WorkloadCommandState.Failed;
-                    }
-
-                    if (untilSent && row.SentToSessionId is not null)
-                    {
-                        if (!row.IsCompleted)
-                        {
-                            row.CompleteWithResponse(true, null, null, _clock.UtcNow);
-                            await store.UpdateAsync(row, cancellationToken).ConfigureAwait(false);
-                        }
-
-                        return WorkloadCommandState.Delivered;
-                    }
-
-                    if (row.IsCompleted)
-                    {
-                        return row.State;
-                    }
-
-                    if (_clock.UtcNow >= deadline)
-                    {
-                        row.TimeOut(_clock.UtcNow);
-                        if (!await store.UpdateAsync(row, cancellationToken).ConfigureAwait(false))
-                        {
-                            continue;
-                        }
-
-                        _logger.LogWarning(
-                            "Cross-replica command {CommandId} for instance {InstanceId} timed out after {Timeout}.",
-                            commandId, row.InstanceId, timeout);
-                        return WorkloadCommandState.TimedOut;
-                    }
+                    return final;
                 }
+
+                if (polled.Retry)
+                {
+                    continue;
+                }
+
+                var row = polled.Row!;
 
                 if (row.State == WorkloadCommandState.Pending)
                 {
@@ -750,40 +768,51 @@ public sealed partial class RedisWorkloadSessionRegistry : IWorkloadSessionRegis
         var pending = await store.GetPendingForInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false);
         foreach (var row in pending.Unreadable)
         {
-            if (await store.TryClaimForDeliveryAsync(row.Id, cancellationToken).ConfigureAwait(false)
-                && await store.TryMarkDeliveryFailedAsync(
-                    row.Id, "The command payload could not be read.", _clock.UtcNow, cancellationToken).ConfigureAwait(false))
-            {
-                await SignalCommandCompletedAsync(row, cancellationToken).ConfigureAwait(false);
-            }
+            await FailUnreadableCommandAsync(store, row, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var row in pending.Deliverable)
         {
-            if (!await store.TryClaimForDeliveryAsync(row.Id, cancellationToken).ConfigureAwait(false))
-            {
-                continue;
-            }
+            await DeliverCommandAsync(store, handle, row, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
-            var envelope = WorkloadCommandEnvelopeFactory.ForRow(row);
-            var sent = await handle.SendAsync(envelope, cancellationToken).ConfigureAwait(false);
-            if (sent)
+    private async Task FailUnreadableCommandAsync(IWorkloadCommandStore store, WorkloadCommand row, CancellationToken cancellationToken)
+    {
+        if (await store.TryClaimForDeliveryAsync(row.Id, cancellationToken).ConfigureAwait(false)
+            && await store.TryMarkDeliveryFailedAsync(
+                row.Id, "The command payload could not be read.", _clock.UtcNow, cancellationToken).ConfigureAwait(false))
+        {
+            await SignalCommandCompletedAsync(row, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task DeliverCommandAsync(
+        IWorkloadCommandStore store, IWorkloadSessionHandle handle, WorkloadCommand row, CancellationToken cancellationToken)
+    {
+        if (!await store.TryClaimForDeliveryAsync(row.Id, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var envelope = WorkloadCommandEnvelopeFactory.ForRow(row);
+        var sent = await handle.SendAsync(envelope, cancellationToken).ConfigureAwait(false);
+        if (sent)
+        {
+            if (await store.MarkSentAsync(row.Id, handle.SessionId, cancellationToken).ConfigureAwait(false))
             {
-                if (await store.MarkSentAsync(row.Id, handle.SessionId, cancellationToken).ConfigureAwait(false))
-                {
-                    await SignalCommandCompletedAsync(row, cancellationToken).ConfigureAwait(false);
-                }
+                await SignalCommandCompletedAsync(row, cancellationToken).ConfigureAwait(false);
             }
-            else
+        }
+        else
+        {
+            if (await store.TryMarkDeliveryFailedAsync(
+                    row.Id,
+                    "Owning replica failed to deliver the command to its live session.",
+                    _clock.UtcNow,
+                    cancellationToken).ConfigureAwait(false))
             {
-                if (await store.TryMarkDeliveryFailedAsync(
-                        row.Id,
-                        "Owning replica failed to deliver the command to its live session.",
-                        _clock.UtcNow,
-                        cancellationToken).ConfigureAwait(false))
-                {
-                    await SignalCommandCompletedAsync(row, cancellationToken).ConfigureAwait(false);
-                }
+                await SignalCommandCompletedAsync(row, cancellationToken).ConfigureAwait(false);
             }
         }
     }
