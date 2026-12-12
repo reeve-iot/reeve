@@ -349,7 +349,7 @@ internal sealed partial class RedisTelemetryLastValueStore(
     {
         var key = RecordKey(advance.Series);
         var next = Encode(advance.Next);
-        RedisValue expected = advance.Expected is { } known ? Encode(known) : RedisValue.Null;
+        var expected = EncodeExpected(advance.Expected);
 
         for (var attempt = 0; attempt < MaxAdvanceAttempts; attempt++)
         {
@@ -372,7 +372,7 @@ internal sealed partial class RedisTelemetryLastValueStore(
                 return true;
             }
 
-            var condition = expected.IsNull ? ValueCondition.NotExists : ValueCondition.Equal(expected);
+            var condition = ConditionFor(expected);
             if (await database.StringSetAsync(key, next, RecordLifetime, condition).WaitAsync(OperationTimeout).ConfigureAwait(false))
             {
                 return true;
@@ -383,6 +383,12 @@ internal sealed partial class RedisTelemetryLastValueStore(
 
         return false;
     }
+
+    private static RedisValue EncodeExpected(TelemetryLastValue? expected) =>
+        expected is { } known ? Encode(known) : RedisValue.Null;
+
+    private static ValueCondition ConditionFor(RedisValue expected) =>
+        expected.IsNull ? ValueCondition.NotExists : ValueCondition.Equal(expected);
 
     private bool CanUseRedis(string operation)
     {
