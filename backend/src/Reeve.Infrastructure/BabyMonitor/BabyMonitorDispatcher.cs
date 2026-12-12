@@ -111,10 +111,10 @@ public sealed class BabyMonitorDispatcher(IServiceScopeFactory scopes, IBabyMoni
 
     private sealed class DeliveryState
     {
-        public AsyncServiceScope? Scope;
+        public AsyncServiceScope? Scope { get; set; }
         public Dictionary<Guid, bool> Verdicts { get; } = new();
         public HashSet<Guid> RevokedSent { get; } = new();
-        public bool AccessUnavailable;
+        public bool AccessUnavailable { get; set; }
     }
 
     private static async Task<bool> IsAllowedAsync(IBabyMonitorUseAccess access, Guid userId, BabyMonitorProfileSnapshot profile, CancellationToken token)
