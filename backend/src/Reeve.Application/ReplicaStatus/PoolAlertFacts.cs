@@ -17,6 +17,8 @@ public sealed record AwayPool(string PoolId, int RequiredProcesses, int WaitingI
 
 public static class ClusterPoolAbsence
 {
+    public const string NoHostText = "no replica hosts it now";
+
     public static IReadOnlyList<AwayPool> Of(PoolAlertFacts facts, ReplicaRoster roster, DateTimeOffset now)
     {
         if (!roster.Clustered || facts.ReaderStartedAtUtc is not { } readerStartedAt)

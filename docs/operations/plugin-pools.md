@@ -23,7 +23,7 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
   it, and a request for one of them that another replica answers is refused with `not_pool_host`, which names the host
   ([what a clustered install does with a pool][clustered]). The pool dials the backend's address, so any replica can
   take the session, and the replicas learn the host from each other's status reports within one or two status
-  intervals. The chart still runs the default pool of a clustered install as a child process of every replica
+  intervals. The chart runs the default pool of a clustered install as a child process of every replica
   ([the default pool](helm-values.md#the-default-pool)).
 - **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
@@ -504,8 +504,8 @@ session ended may be admitted by another replica, which then is the host.
   device command, resync and test notification, 409 for a reload and for an assignment, 503 for a plugin's HTTP
   endpoint). Retry, or send the request again: another replica of the load balancer may be the host. A start that joins
   a start still pending on a replica that skips it is answered "not started" and waits for the next recovery sweep,
-  at most 60 seconds. A type that runs in the pool the backend launches runs on every replica, as before, and a plugin
-  that is not a native one (a WASM or an in-process plugin) starts on every replica as before.
+  at most 60 seconds. A type that runs in the pool the backend launches runs on every replica, and a plugin
+  that is not a native one (a WASM or an in-process plugin) starts on every replica.
 - **How a replica learns the host.** Each replica lists the pools it hosts in its status report, and the others read
   the reports. A replica therefore names a host one or two status intervals after the pool connected, and a pool whose
   host stopped is named by no host from the moment its report is no longer counted. While the reports cannot be read a

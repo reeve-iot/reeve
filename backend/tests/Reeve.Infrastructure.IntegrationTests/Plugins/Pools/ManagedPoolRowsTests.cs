@@ -189,6 +189,43 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
         (await PoolsAsync()).Should().ContainSingle().Which.Name.Should().Be("The garage");
     }
 
+    private async Task<int> RequiredProcessesAsync(string poolId)
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.PluginPools.AsNoTracking().Where(pool => pool.Id == poolId).Select(pool => pool.RequiredProcesses).SingleAsync();
+    }
+
+    [Fact]
+    public async Task A_declared_required_count_that_changes_is_stored_with_one_audit_entry_and_one_log_line()
+    {
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA)));
+        var before = await AuditIdsAsync();
+        lines.Clear();
+
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA) with { RequiredProcesses = 0 }));
+
+        (await RequiredProcessesAsync("garage")).Should().Be(0);
+        var added = await AuditMetadataAddedAfterAsync(before, PluginPoolService.RequiredProcessesChangedAuditEvent);
+        added.Should().ContainSingle().Which.Should().Contain("garage").And.Contain("\"fromRequiredProcesses\":1").And.Contain("\"toRequiredProcesses\":0");
+        lines.Texts.Count.Should().Be(1, "one Information line for the changed count");
+    }
+
+    [Fact]
+    public async Task Applying_an_equal_required_count_writes_nothing_and_no_audit_entry()
+    {
+        var declaration = Declare(Pool("garage", "Garage", TokenA) with { RequiredProcesses = 0 });
+        await ApplyAsync(declaration);
+        var auditBefore = await AuditCountsAsync();
+        lines.Clear();
+
+        var entries = await ApplyAsync(declaration);
+
+        entries.Should().BeEmpty();
+        (await AuditCountsAsync()).Should().Equal(auditBefore);
+        lines.Texts.Count.Should().Be(0);
+    }
+
     [Fact]
     public async Task A_type_declared_under_another_pool_moves_its_row()
     {

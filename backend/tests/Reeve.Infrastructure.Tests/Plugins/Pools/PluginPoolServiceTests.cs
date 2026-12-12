@@ -918,7 +918,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = await RefusedAsync(() => Sut().CreateAsync(actor, "garage", "Garage", requiredProcesses: count));
 
         refused.Code.Should().Be(PoolRequestRefusals.RequiredProcessesInvalidCode);
-        refused.Message.Should().Be("A pool's required process count is 0 (no alert when the pool is away) or 1.");
+        refused.Message.Should().Be("A pool's required process count is 0 (no alert when a pool that connects to a clustered backend is away) or 1.");
         await AssertNoPoolRowAsync("garage");
         (await db.AuditEntries.CountAsync()).Should().Be(0);
     }

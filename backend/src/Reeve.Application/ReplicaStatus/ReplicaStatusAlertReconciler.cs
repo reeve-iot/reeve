@@ -199,7 +199,7 @@ public sealed partial class ReplicaStatusAlertReconciler(
                 {
                     ["pool"] = away.PoolId,
                     ["replicas"] = "any replica",
-                    ["since"] = "no replica hosts it now",
+                    ["since"] = ClusterPoolAbsence.NoHostText,
                     ["waiting"] = away.WaitingInstances.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 }),
                 new PoolAlertMetadata([], away.PoolId), ApplicationJsonContext.Default.PoolAlertMetadata);

@@ -1,6 +1,6 @@
 using Reeve.Application.ReplicaStatus;
 
-namespace Reeve.Infrastructure.Tests.Plugins;
+namespace Reeve.Tests.Shared;
 
 internal sealed class FixedPoolAlertFacts : IPoolAlertFacts
 {

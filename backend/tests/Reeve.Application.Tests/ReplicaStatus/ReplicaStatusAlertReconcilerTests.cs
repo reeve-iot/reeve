@@ -8,6 +8,7 @@ using Reeve.Application.Configuration;
 using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Alerts;
 using Reeve.Domain.Entities;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Application.Tests.ReplicaStatus;
 
@@ -19,7 +20,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
     private static readonly Guid Esphome = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
 
     private readonly FakeReports reports = new();
-    private readonly FakePoolFacts poolFacts = new();
+    private readonly FixedPoolAlertFacts poolFacts = new() { ReaderStartedAtUtc = T0 };
     private readonly FakeAlertStore alerts = new();
     private readonly Dictionary<Guid, string> names = new() { [Matter] = "Matter", [Esphome] = "ESPHome" };
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
@@ -236,7 +237,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
 
     private async Task PassAfterTheFirstDialWindow()
     {
-        alerts.Now = T0 + FakePoolFacts.FirstDialWindow + TimeSpan.FromSeconds(1);
+        alerts.Now = T0 + FixedPoolAlertFacts.FirstDialWindow + TimeSpan.FromSeconds(1);
         await Pass();
     }
 
@@ -285,7 +286,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
         poolFacts.Pools.Add(ConnectingPool("garage"));
         reports.Set(Report(Own));
 
-        alerts.Now = T0 + FakePoolFacts.FirstDialWindow - TimeSpan.FromSeconds(1);
+        alerts.Now = T0 + FixedPoolAlertFacts.FirstDialWindow - TimeSpan.FromSeconds(1);
         await Pass();
 
         PoolAlert("garage").Should().BeNull();
@@ -1216,24 +1217,6 @@ public sealed class ReplicaStatusAlertReconcilerTests
                 .Concat(HistoryIds.Select(id => new ReplicaBootStateRow(id, 0, T0.AddDays(-99), null, null))).ToArray();
             return ReplicaRoster.Compose(Own, Clustered, bootRows, members.Select(id => new ReplicaMember(id, "1.0.0", now)).ToArray(),
                 live, now, TimeSpan.FromHours(24), hostCounted: Counted);
-        }
-    }
-
-    private sealed class FakePoolFacts : IPoolAlertFacts
-    {
-        public static readonly TimeSpan FirstDialWindow = TimeSpan.FromMinutes(2);
-
-        public List<ConnectingPoolFact> Pools { get; } = [];
-        public HashSet<string> HostedHere { get; } = new(StringComparer.Ordinal);
-        public bool Unreadable { get; set; }
-        public int Reads { get; private set; }
-
-        public Task<PoolAlertFacts> ReadAsync(CancellationToken cancellationToken)
-        {
-            Reads++;
-            return Unreadable
-                ? throw new InvalidOperationException("the pool facts are unreadable")
-                : Task.FromResult(new PoolAlertFacts([.. Pools], HostedHere, T0, FirstDialWindow));
         }
     }
 

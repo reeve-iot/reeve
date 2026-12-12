@@ -312,9 +312,16 @@ public sealed class ManagedPoolsTests
     }
 
     [Fact]
-    public void The_pools_are_read_at_start_only()
+    public void The_binding_builds_the_declared_pools_with_their_types_and_required_count()
     {
-        ManagedPools.CreateBinding(new ConfigurationBuilder().Build()).ReadAtStartOnly.Should().BeTrue();
+        var binding = ManagedPools.CreateBinding(new ConfigurationBuilder().Build());
+        var quiet = Pool("quiet", types: ["acme-lock"]);
+        quiet.RequiredProcesses = 0;
+
+        var config = binding.Build(new ManagedPoolsOptions { Pools = [quiet] });
+
+        config.Pools.Should().ContainSingle().Which.Should().Match<PoolConfig>(pool =>
+            pool.Id == "quiet" && pool.RequiredProcesses == 0 && pool.Types.SequenceEqual(new[] { "acme-lock" }));
     }
 
     [Fact]

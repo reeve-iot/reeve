@@ -1,3 +1,4 @@
+using Reeve.Application.ReplicaStatus;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -40,7 +41,7 @@ public sealed class PoolFailures(PoolLaunches launches)
     }
 
     public string NoReplicaHostsHealth(string poolId) =>
-        $"{PooledCallFailures.NotConnected(poolId)} No replica hosts it now.";
+        $"{PooledCallFailures.NotConnected(poolId)} {char.ToUpperInvariant(ClusterPoolAbsence.NoHostText[0])}{ClusterPoolAbsence.NoHostText[1..]}.";
 
     public string PoolNotRunningText(string poolId) =>
         launches.Connects(poolId) ? PooledCallFailures.NotConnected(poolId) : PooledPlugin.PoolNotRunningMessage;

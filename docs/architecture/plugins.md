@@ -3958,8 +3958,8 @@ report lists it in `HostedPools`, this replica does not host it, and the first-d
 later of this process's start and the pool row's creation (the default pool: this process's start). The reports are
 those of the members whose state is `joining` or `active` and whose lease is valid, as for the host table, and this
 replica's own report is never read: its sessions are. The alert is raised for every such pool whose required process
-count is 1, whether or not an instance waits for it, and cleared at the first pass in which a counted report lists the
-pool. The text says "The pool '{pool}' is not available on any replica: no replica hosts it now. Plugin instances
+count is 1, whether or not an instance waits for it, and cleared, under the rule that clears `plugin.load_fault` (no silent replica, faults known), at the first pass in which a counted
+report lists the pool. The text says "The pool '{pool}' is not available on any replica: no replica hosts it now. Plugin instances
 waiting for it: {n}." where `{n}` is the number of the facts, and the alert's `replicas` metadata is an empty list. A
 pool with a count of 0 raises nothing; the health view reads the pool as the cause of its instances either way. A host
 change whose gap spans a run of the job raises the alert until the new host reports, and a report lags the host's session
