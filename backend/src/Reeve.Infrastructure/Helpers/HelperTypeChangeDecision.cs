@@ -32,27 +32,7 @@ internal static class HelperTypeChangeDecision
         var blockers = new List<HelperTypeChangeBlocker>();
         foreach (var version in versions.Where(v => v.ReadsHelper || v.WritesHelper || v.IncrementsHelper || v.WaitsOnComparingTrigger))
         {
-            var subject = $"{version.WorkflowName} (version {version.VersionNumber}{Role(version)})";
-            if (version.UnfinishedRuns > 0)
-                blockers.Add(new(HelperTypeChangeBlocker.UnfinishedRun, subject,
-                    $"{version.UnfinishedRuns} unfinished run(s) were started under this version and hold values stored under the old type."));
-            if (version.ParkedSuspensions > 0)
-                blockers.Add(new(HelperTypeChangeBlocker.ParkedSuspension, subject,
-                    $"{version.ParkedSuspensions} parked suspension(s) of this version hold values stored under the old type."));
-            if (version.WritesHelper)
-                blockers.Add(new(HelperTypeChangeBlocker.SetHelperValueNode, subject,
-                    "A SetHelperValue node names the helper, and the value it writes is meant for the old type."));
-            if (version.IncrementsHelper)
-                blockers.Add(new(HelperTypeChangeBlocker.IncrementHelperNode, subject,
-                    "An IncrementHelper node names the helper, and only a counter can be incremented."));
-            if (version.WaitsOnComparingTrigger)
-                blockers.Add(new(HelperTypeChangeBlocker.WaitForTriggerNode, subject,
-                    "A WaitForTrigger node waits on a state-change trigger of the helper that compares a value, and the trigger would compare the old text."));
-            if (termChanges && (version.IsCurrent || version.IsDraft) && (version.CompileUnanswered || version.CompileDiagnostics.Count > 0))
-                blockers.Add(new(HelperTypeChangeBlocker.VersionDoesNotCompile, subject,
-                    version.CompileUnanswered
-                        ? "Whether this version compiles could not be answered."
-                        : $"It does not compile against the new type: {string.Join("; ", version.CompileDiagnostics)}"));
+            AddVersionBlockers(blockers, version, termChanges);
         }
 
         blockers.AddRange((triggers ?? []).Select(t =>
@@ -69,6 +49,31 @@ internal static class HelperTypeChangeDecision
         blockers.AddRange(readers.Where(r => !r.Untyped && r.Refusal is not null).Select(r =>
             new HelperTypeChangeBlocker(HelperTypeChangeBlocker.ReadingHelperDoesNotType, $"helper {r.Name}", r.Refusal!)));
         return blockers;
+    }
+
+    private static void AddVersionBlockers(List<HelperTypeChangeBlocker> blockers, DependentVersionFacts version, bool termChanges)
+    {
+        var subject = $"{version.WorkflowName} (version {version.VersionNumber}{Role(version)})";
+        if (version.UnfinishedRuns > 0)
+            blockers.Add(new(HelperTypeChangeBlocker.UnfinishedRun, subject,
+                $"{version.UnfinishedRuns} unfinished run(s) were started under this version and hold values stored under the old type."));
+        if (version.ParkedSuspensions > 0)
+            blockers.Add(new(HelperTypeChangeBlocker.ParkedSuspension, subject,
+                $"{version.ParkedSuspensions} parked suspension(s) of this version hold values stored under the old type."));
+        if (version.WritesHelper)
+            blockers.Add(new(HelperTypeChangeBlocker.SetHelperValueNode, subject,
+                "A SetHelperValue node names the helper, and the value it writes is meant for the old type."));
+        if (version.IncrementsHelper)
+            blockers.Add(new(HelperTypeChangeBlocker.IncrementHelperNode, subject,
+                "An IncrementHelper node names the helper, and only a counter can be incremented."));
+        if (version.WaitsOnComparingTrigger)
+            blockers.Add(new(HelperTypeChangeBlocker.WaitForTriggerNode, subject,
+                "A WaitForTrigger node waits on a state-change trigger of the helper that compares a value, and the trigger would compare the old text."));
+        if (termChanges && (version.IsCurrent || version.IsDraft) && (version.CompileUnanswered || version.CompileDiagnostics.Count > 0))
+            blockers.Add(new(HelperTypeChangeBlocker.VersionDoesNotCompile, subject,
+                version.CompileUnanswered
+                    ? "Whether this version compiles could not be answered."
+                    : $"It does not compile against the new type: {string.Join("; ", version.CompileDiagnostics)}"));
     }
 
     private static string Role(DependentVersionFacts version) =>
