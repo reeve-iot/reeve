@@ -185,33 +185,10 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         while (socket.State == WebSocketState.Open && !token.IsCancellationRequested)
         {
             using var message = new MemoryStream();
-            WebSocketReceiveResult result;
-            try
+            var (received, cause) = await ReceiveMessageAsync(message, buffer, token);
+            if (!received)
             {
-                do
-                {
-                    result = await socket.ReceiveAsync(buffer, token);
-                    if (result.MessageType == WebSocketMessageType.Close)
-                    {
-                        return null;
-                    }
-
-                    message.Write(buffer, 0, result.Count);
-                    if (message.Length > MaxInboundMessageBytes)
-                    {
-                        logger.LogWarning("Workload session {SessionId} sent an oversized frame; closing.", SessionId);
-                        return WorkloadSessionDisconnectCause.ProtocolError;
-                    }
-                }
-                while (!result.EndOfMessage);
-            }
-            catch (OperationCanceledException)
-            {
-                return null;
-            }
-            catch (WebSocketException)
-            {
-                return WorkloadSessionDisconnectCause.TransportError;
+                return cause;
             }
 
             var nowUtc = clock();
@@ -242,6 +219,40 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         }
 
         return null;
+    }
+
+    private async Task<(bool Received, WorkloadSessionDisconnectCause? Cause)> ReceiveMessageAsync(MemoryStream message, byte[] buffer, CancellationToken token)
+    {
+        WebSocketReceiveResult result;
+        try
+        {
+            do
+            {
+                result = await socket.ReceiveAsync(buffer, token);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    return (false, null);
+                }
+
+                message.Write(buffer, 0, result.Count);
+                if (message.Length > MaxInboundMessageBytes)
+                {
+                    logger.LogWarning("Workload session {SessionId} sent an oversized frame; closing.", SessionId);
+                    return (false, WorkloadSessionDisconnectCause.ProtocolError);
+                }
+            }
+            while (!result.EndOfMessage);
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, null);
+        }
+        catch (WebSocketException)
+        {
+            return (false, WorkloadSessionDisconnectCause.TransportError);
+        }
+
+        return (true, null);
     }
 
     private async Task MaybeTouchAsync(DateTimeOffset nowUtc, Func<DateTimeOffset, Task> onActivity)

@@ -96,7 +96,24 @@ internal static class ClusterFloorCommand
             return false;
         }
 
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!TryReadValues(rest, expected, out var values))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(values.GetValueOrDefault("by")))
+        {
+            return false;
+        }
+
+        return subcommand == "lower-version"
+            ? TryBuildVersionCommand(values, out command)
+            : TryBuildProtocolCommand(values, out command);
+    }
+
+    private static bool TryReadValues(string[] rest, string[] expected, out Dictionary<string, string> values)
+    {
+        values = new Dictionary<string, string>(StringComparer.Ordinal);
         for (var i = 0; i < rest.Length; i += 2)
         {
             var name = rest[i].StartsWith("--", StringComparison.Ordinal) ? rest[i][2..] : string.Empty;
@@ -107,23 +124,25 @@ internal static class ClusterFloorCommand
             }
         }
 
-        if (string.IsNullOrWhiteSpace(values.GetValueOrDefault("by")))
+        return true;
+    }
+
+    private static bool TryBuildVersionCommand(Dictionary<string, string> values, out ParsedCommand command)
+    {
+        command = default;
+        var version = values["version"] == "none" ? null : values["version"];
+        if (version is not null && !IsNumericVersion(version))
         {
             return false;
         }
 
-        if (subcommand == "lower-version")
-        {
-            var version = values["version"] == "none" ? null : values["version"];
-            if (version is not null && !IsNumericVersion(version))
-            {
-                return false;
-            }
+        command = new ParsedCommand(true, version, 0, values["by"]);
+        return true;
+    }
 
-            command = new ParsedCommand(true, version, 0, values["by"]);
-            return true;
-        }
-
+    private static bool TryBuildProtocolCommand(Dictionary<string, string> values, out ParsedCommand command)
+    {
+        command = default;
         if (!int.TryParse(values["protocol"], NumberStyles.None, CultureInfo.InvariantCulture, out var protocol) || protocol <= 0)
         {
             return false;
