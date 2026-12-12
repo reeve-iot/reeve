@@ -240,12 +240,12 @@ public sealed class MatterOnboardingHandler(
         }
     }
 
-    private async Task ResumePendingCoreAsync(CancellationToken ct, IProgress<OnboardingHandlerProgress>? progress = null)
+    private async Task<MatterOnboardingHold?> ReadHoldAsync(CancellationToken ct)
     {
         var json = await secureStorage.GetAsync(HoldKey, ct);
         if (string.IsNullOrWhiteSpace(json))
         {
-            return;
+            return null;
         }
 
         MatterOnboardingHold? hold;
@@ -256,12 +256,28 @@ public sealed class MatterOnboardingHandler(
         catch (JsonException)
         {
             await secureStorage.RemoveAsync(HoldKey, ct);
-            return;
+            return null;
         }
 
         if (hold is null || string.IsNullOrWhiteSpace(hold.SessionId))
         {
             await secureStorage.RemoveAsync(HoldKey, ct);
+            return null;
+        }
+
+        return hold;
+    }
+
+    private static bool BelongsToAnotherPrincipal(MatterOnboardingHold hold, string? principalId) =>
+        hold.OwnerPrincipalId is { Length: > 0 } owner
+        && principalId is { Length: > 0 } livePrincipal
+        && !string.Equals(owner, livePrincipal, StringComparison.Ordinal);
+
+    private async Task ResumePendingCoreAsync(CancellationToken ct, IProgress<OnboardingHandlerProgress>? progress = null)
+    {
+        var hold = await ReadHoldAsync(ct);
+        if (hold is null)
+        {
             return;
         }
 
@@ -289,9 +305,7 @@ public sealed class MatterOnboardingHandler(
 
         var principalId = CurrentPrincipalId();
 
-        if (hold.OwnerPrincipalId is { Length: > 0 } owner
-            && principalId is { Length: > 0 } livePrincipal
-            && !string.Equals(owner, livePrincipal, StringComparison.Ordinal))
+        if (BelongsToAnotherPrincipal(hold, principalId))
         {
             await secureStorage.RemoveAsync(HoldKey, ct);
             return;
