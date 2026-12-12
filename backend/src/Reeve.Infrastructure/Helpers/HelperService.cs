@@ -209,10 +209,7 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
 
         var declaring = input.ResultType is not null && entity.ResultType is null;
         var retyping = input.ResultType is not null && entity.ResultType is not null && input.ResultType != entity.ResultType;
-        if ((declaring || retyping) && (entity.Type != HelperType.ExpressionDerived
-                || !HelperResultTypes.TryParse(input.ResultType, out _)))
-            throw new HelperInvalidValueDomainException(
-                "Only an expression-derived helper has a result type, and it must be a valid one.");
+        RefuseInvalidResultTypeChange(entity, input, declaring || retyping);
 
         var newValueType = PlanValueTypeChange(entity, input);
         var validatedConfig = ValidateAndCanonicaliseConfig(newValueType ?? entity.Type, input.ConfigJson);
@@ -222,7 +219,7 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
         entity.UpdateMetadata(input.DisplayName, validatedConfig, now);
 
         var oldTerm = HelperTerms.Of(entity);
-        var newTerm = newValueType is { } changed ? HelperTerms.Of(changed) : retyping ? input.ResultType : null;
+        var newTerm = NewTermOf(newValueType, retyping, input);
         var termChanges = newTerm != oldTerm;
         using var proposal = newTerm is not null ? HelperResolver.Propose(entity.Id, newTerm) : null;
 
@@ -256,6 +253,17 @@ public sealed partial class HelperService : IHelperService, IAsyncDisposable
 
         return ToDto(entity, depsForDto.Count > 0 ? depsForDto : null);
     }
+
+    private static void RefuseInvalidResultTypeChange(Helper entity, HelperUpdateInput input, bool changesResultType)
+    {
+        if (changesResultType && (entity.Type != HelperType.ExpressionDerived
+                || !HelperResultTypes.TryParse(input.ResultType, out _)))
+            throw new HelperInvalidValueDomainException(
+                "Only an expression-derived helper has a result type, and it must be a valid one.");
+    }
+
+    private static string? NewTermOf(HelperType? newValueType, bool retyping, HelperUpdateInput input) =>
+        newValueType is { } changed ? HelperTerms.Of(changed) : retyping ? input.ResultType : null;
 
     private async Task<IReadOnlySet<string>> UpdateExpressionAsync(
         IServiceScope scope,

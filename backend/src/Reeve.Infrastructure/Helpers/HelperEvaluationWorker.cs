@@ -257,18 +257,11 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
 
                 if (next is null)
                 {
-                    if (failure is not null)
-                    {
-                        if (rethrowLastFailure)
-                            ExceptionDispatchInfo.Capture(failure).Throw();
-                        _logger.LogError(failure, EvaluationErrorMessage, helperId);
-                    }
-
+                    SettleFailure(failure, helperId, rethrowLastFailure);
                     return;
                 }
 
-                if (failure is not null)
-                    _logger.LogError(failure, EvaluationErrorMessage, helperId);
+                SettleFailure(failure, helperId, false);
                 current = next;
             }
         }
@@ -280,6 +273,15 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
                     _runs.Remove(helperId);
             }
         }
+    }
+
+    private void SettleFailure(Exception? failure, Guid helperId, bool rethrow)
+    {
+        if (failure is null)
+            return;
+        if (rethrow)
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        _logger.LogError(failure, EvaluationErrorMessage, helperId);
     }
 
     private HelperEvaluationRequest? SettlePass(
