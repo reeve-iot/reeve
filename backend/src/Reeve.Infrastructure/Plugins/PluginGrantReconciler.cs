@@ -23,132 +23,154 @@ internal sealed partial class PluginGrantReconciler(
         await passLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var rows = new Dictionary<(Guid RepositoryId, string TypeKey), StoredGrant?>();
-            var provisionalResolutions = new Dictionary<string, (Guid RepositoryId, PluginManifestPermissions Requested)?>(StringComparer.OrdinalIgnoreCase);
-            var reloaded = 0;
-            var unsettled = false;
+            var state = new PassState();
+            await ReconcileArmedTriggersAsync(state, store, cancellationToken).ConfigureAwait(false);
+            await ReconcileAlertSubscribersAsync(state, store, cancellationToken).ConfigureAwait(false);
+            await ReconcileRunningInstancesAsync(state, store, cancellationToken).ConfigureAwait(false);
 
-            foreach (var armed in armedTriggers.ArmedGrants())
-            {
-                var grant = armed.Grant;
-                var resolvedProvisional = false;
-                if (grant.IsProvisional)
-                {
-                    if (!provisionalResolutions.TryGetValue(grant.PluginTypeId, out var resolution))
-                    {
-                        try
-                        {
-                            resolution = await grant.ResolveProvisionalAsync!(cancellationToken).ConfigureAwait(false);
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            if (unresolvedProvisionalTypes.Add(grant.PluginTypeId))
-                                logger.LogWarning(ex, "Could not resolve provisional WASM trigger grant for '{PluginTypeId}'; its plugin_grant generation's next pass retries.", grant.PluginTypeId);
-                            unsettled = true;
-                            resolution = null;
-                        }
-                        provisionalResolutions.Add(grant.PluginTypeId, resolution);
-                    }
-                    if (resolution is { } resolved)
-                    {
-                        unresolvedProvisionalTypes.Remove(grant.PluginTypeId);
-                        resolvedProvisional = true;
-                        grant = grant with { RepositoryId = resolved.RepositoryId, Requested = resolved.Requested };
-                    }
-                }
-
-                if (!resolvedProvisional)
-                {
-                    var row = await CurrentGrantAsync(grant, rows, store, cancellationToken).ConfigureAwait(false);
-                    var current = PluginEffectiveGrant.Resolve(grant.RepositoryId, grant.Requested, row);
-                    if (grant.Effective.Matches(current))
-                    {
-                        continue;
-                    }
-                }
-
-                armedTriggers.RequestRearm(armed);
-                reloaded++;
-                unsettled = true;
-                LogRearmingWasmTrigger(logger, armed.TriggerId, armed.Grant.PluginTypeId);
-            }
-
-            foreach (var alertSubscriber in alertSubscribers.SubscriberGrants())
-            {
-                var row = await CurrentGrantAsync(alertSubscriber.Grant, rows, store, cancellationToken).ConfigureAwait(false);
-                var current = PluginEffectiveGrant.Resolve(
-                    alertSubscriber.Grant.RepositoryId, alertSubscriber.Grant.Requested, row);
-                if (!alertSubscriber.Withdrawn && alertSubscriber.Grant.Effective.Matches(current))
-                {
-                    continue;
-                }
-
-                var outcome = await alertSubscribers.RebuildForGrantAsync(alertSubscriber, cancellationToken)
-                    .ConfigureAwait(false);
-                switch (outcome)
-                {
-                    case AlertSubscriberRebuild.Rebuilt:
-                        reloaded++;
-                        LogAlertSubscriberRebuilt(logger, alertSubscriber.SubscriberType, alertSubscriber.Grant.PluginTypeId);
-                        break;
-                    case AlertSubscriberRebuild.AlreadyMoved:
-                        break;
-                    default:
-                        unsettled = true;
-                        LogAlertSubscriberWithdrawn(logger, alertSubscriber.SubscriberType, alertSubscriber.Grant.PluginTypeId);
-                        break;
-                }
-            }
-
-            foreach (var running in instances.RunningGrants())
-            {
-                var grant = running.Grant;
-                var resolvedProvisional = false;
-                if (grant.IsProvisional)
-                {
-                    if (!provisionalResolutions.TryGetValue(grant.PluginTypeId, out var resolution))
-                    {
-                        try
-                        {
-                            resolution = await grant.ResolveProvisionalAsync!(cancellationToken).ConfigureAwait(false);
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            if (unresolvedProvisionalTypes.Add(grant.PluginTypeId))
-                                logger.LogWarning(ex, "Could not resolve provisional instance grant for '{PluginTypeId}'; its plugin_grant generation's next pass retries.", grant.PluginTypeId);
-                            unsettled = true;
-                            resolution = null;
-                        }
-                        provisionalResolutions.Add(grant.PluginTypeId, resolution);
-                    }
-                    if (resolution is { } resolved)
-                    {
-                        unresolvedProvisionalTypes.Remove(grant.PluginTypeId);
-                        resolvedProvisional = true;
-                        grant = grant with { RepositoryId = resolved.RepositoryId, Requested = resolved.Requested };
-                    }
-                }
-
-                var row = await CurrentGrantAsync(grant, rows, store, cancellationToken).ConfigureAwait(false);
-                var current = PluginEffectiveGrant.Resolve(grant.RepositoryId, grant.Requested, row);
-                if (!resolvedProvisional && running.Grant.Effective.Matches(current))
-                {
-                    continue;
-                }
-
-                unsettled = true;
-                if (instances.TryRequestReloadForGrant(running.InstanceId, current, out var completion))
-                {
-                    reloaded++;
-                    _ = ObserveReloadAsync(running, completion);
-                }
-            }
-
-            return new GrantPassResult(reloaded, unsettled);
+            return new GrantPassResult(state.Reloaded, state.Unsettled);
         }
         finally
         {
             passLock.Release();
+        }
+    }
+
+    private sealed class PassState
+    {
+        internal Dictionary<(Guid RepositoryId, string TypeKey), StoredGrant?> Rows { get; } = new();
+
+        internal Dictionary<string, (Guid RepositoryId, PluginManifestPermissions Requested)?> ProvisionalResolutions { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        internal int Reloaded { get; set; }
+
+        internal bool Unsettled { get; set; }
+    }
+
+    private async Task<PluginGrantSnapshot?> ResolveProvisionalGrantAsync(
+        PluginGrantSnapshot grant,
+        PassState state,
+        bool armedTrigger,
+        CancellationToken cancellationToken)
+    {
+        if (!grant.IsProvisional)
+        {
+            return null;
+        }
+
+        if (!state.ProvisionalResolutions.TryGetValue(grant.PluginTypeId, out var resolution))
+        {
+            try
+            {
+                resolution = await grant.ResolveProvisionalAsync!(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (unresolvedProvisionalTypes.Add(grant.PluginTypeId))
+                {
+                    if (armedTrigger)
+                        logger.LogWarning(ex, "Could not resolve provisional WASM trigger grant for '{PluginTypeId}'; its plugin_grant generation's next pass retries.", grant.PluginTypeId);
+                    else
+                        logger.LogWarning(ex, "Could not resolve provisional instance grant for '{PluginTypeId}'; its plugin_grant generation's next pass retries.", grant.PluginTypeId);
+                }
+                state.Unsettled = true;
+                resolution = null;
+            }
+            state.ProvisionalResolutions.Add(grant.PluginTypeId, resolution);
+        }
+        if (resolution is { } resolved)
+        {
+            unresolvedProvisionalTypes.Remove(grant.PluginTypeId);
+            return grant with { RepositoryId = resolved.RepositoryId, Requested = resolved.Requested };
+        }
+
+        return null;
+    }
+
+    private async Task ReconcileArmedTriggersAsync(PassState state, IPluginGrantStore store, CancellationToken cancellationToken)
+    {
+        foreach (var armed in armedTriggers.ArmedGrants())
+        {
+            var grant = armed.Grant;
+            var resolvedGrant = await ResolveProvisionalGrantAsync(grant, state, true, cancellationToken).ConfigureAwait(false);
+            var resolvedProvisional = resolvedGrant is not null;
+            if (resolvedGrant is { } replaced)
+            {
+                grant = replaced;
+            }
+
+            if (!resolvedProvisional)
+            {
+                var row = await CurrentGrantAsync(grant, state.Rows, store, cancellationToken).ConfigureAwait(false);
+                var current = PluginEffectiveGrant.Resolve(grant.RepositoryId, grant.Requested, row);
+                if (grant.Effective.Matches(current))
+                {
+                    continue;
+                }
+            }
+
+            armedTriggers.RequestRearm(armed);
+            state.Reloaded++;
+            state.Unsettled = true;
+            LogRearmingWasmTrigger(logger, armed.TriggerId, armed.Grant.PluginTypeId);
+        }
+    }
+
+    private async Task ReconcileAlertSubscribersAsync(PassState state, IPluginGrantStore store, CancellationToken cancellationToken)
+    {
+        foreach (var alertSubscriber in alertSubscribers.SubscriberGrants())
+        {
+            var row = await CurrentGrantAsync(alertSubscriber.Grant, state.Rows, store, cancellationToken).ConfigureAwait(false);
+            var current = PluginEffectiveGrant.Resolve(
+                alertSubscriber.Grant.RepositoryId, alertSubscriber.Grant.Requested, row);
+            if (!alertSubscriber.Withdrawn && alertSubscriber.Grant.Effective.Matches(current))
+            {
+                continue;
+            }
+
+            var outcome = await alertSubscribers.RebuildForGrantAsync(alertSubscriber, cancellationToken)
+                .ConfigureAwait(false);
+            switch (outcome)
+            {
+                case AlertSubscriberRebuild.Rebuilt:
+                    state.Reloaded++;
+                    LogAlertSubscriberRebuilt(logger, alertSubscriber.SubscriberType, alertSubscriber.Grant.PluginTypeId);
+                    break;
+                case AlertSubscriberRebuild.AlreadyMoved:
+                    break;
+                default:
+                    state.Unsettled = true;
+                    LogAlertSubscriberWithdrawn(logger, alertSubscriber.SubscriberType, alertSubscriber.Grant.PluginTypeId);
+                    break;
+            }
+        }
+    }
+
+    private async Task ReconcileRunningInstancesAsync(PassState state, IPluginGrantStore store, CancellationToken cancellationToken)
+    {
+        foreach (var running in instances.RunningGrants())
+        {
+            var grant = running.Grant;
+            var resolvedGrant = await ResolveProvisionalGrantAsync(grant, state, false, cancellationToken).ConfigureAwait(false);
+            var resolvedProvisional = resolvedGrant is not null;
+            if (resolvedGrant is { } replaced)
+            {
+                grant = replaced;
+            }
+
+            var row = await CurrentGrantAsync(grant, state.Rows, store, cancellationToken).ConfigureAwait(false);
+            var current = PluginEffectiveGrant.Resolve(grant.RepositoryId, grant.Requested, row);
+            if (!resolvedProvisional && running.Grant.Effective.Matches(current))
+            {
+                continue;
+            }
+
+            state.Unsettled = true;
+            if (instances.TryRequestReloadForGrant(running.InstanceId, current, out var completion))
+            {
+                state.Reloaded++;
+                _ = ObserveReloadAsync(running, completion);
+            }
         }
     }
 

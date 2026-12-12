@@ -221,29 +221,15 @@ public static class PluginHealthComposition
     {
         var status = report.Status;
         var cause = PluginHealthCause.Plugin;
-        var reasons = new List<string>();
         var aggregate = WorkloadHealthAggregation.AggregateHealth(workloads.Select(workload => workload.State));
-        var fromWorkloads = workloads.Count == 0 ? (PluginHealthStatus?)null : aggregate switch
-        {
-            WorkloadInstanceState.Failed => PluginHealthStatus.Unhealthy,
-            WorkloadInstanceState.Degraded or WorkloadInstanceState.VersionSkew or WorkloadInstanceState.Unknown => PluginHealthStatus.Degraded,
-            WorkloadInstanceState.PendingConfiguration or WorkloadInstanceState.AdoptionPending => PluginHealthStatus.NotConfigured,
-            null => PluginHealthStatus.Degraded,
-            _ => null,
-        };
+        var fromWorkloads = StatusFromWorkloads(workloads.Count, aggregate);
         if (fromWorkloads is { } workloadStatus && Rank(workloadStatus) > Rank(status))
         {
             status = workloadStatus;
             cause = PluginHealthCause.Workload;
         }
 
-        if (workloads.Count > 0 && aggregate is null)
-            reasons.Add("All of its workloads are suspended.");
-        foreach (var workload in workloads.OrderBy(item => item.WorkloadId, StringComparer.Ordinal))
-        {
-            if (Reason(workload) is { } reason)
-                reasons.Add(reason);
-        }
+        var reasons = WorkloadReasons(workloads, aggregate);
 
         var sessionLost = session.Reading == AdapterSessionReading.Absent && !awaitingFirstReport && !SessionAbsenceExplained(session);
         if (sessionLost)
@@ -264,6 +250,30 @@ public static class PluginHealthComposition
             return new ComposedPluginHealth(status, report.Message, replicaId, cause, sessionLost);
         var own = string.IsNullOrWhiteSpace(report.Message) ? "" : $" Plugin: {report.Message}";
         return new ComposedPluginHealth(status, string.Join(' ', reasons) + own, replicaId, cause, sessionLost);
+    }
+
+    private static PluginHealthStatus? StatusFromWorkloads(int workloadCount, WorkloadInstanceState? aggregate) =>
+        workloadCount == 0 ? (PluginHealthStatus?)null : aggregate switch
+        {
+            WorkloadInstanceState.Failed => PluginHealthStatus.Unhealthy,
+            WorkloadInstanceState.Degraded or WorkloadInstanceState.VersionSkew or WorkloadInstanceState.Unknown => PluginHealthStatus.Degraded,
+            WorkloadInstanceState.PendingConfiguration or WorkloadInstanceState.AdoptionPending => PluginHealthStatus.NotConfigured,
+            null => PluginHealthStatus.Degraded,
+            _ => null,
+        };
+
+    private static List<string> WorkloadReasons(IReadOnlyList<WorkloadHealthFact> workloads, WorkloadInstanceState? aggregate)
+    {
+        var reasons = new List<string>();
+        if (workloads.Count > 0 && aggregate is null)
+            reasons.Add("All of its workloads are suspended.");
+        foreach (var workload in workloads.OrderBy(item => item.WorkloadId, StringComparer.Ordinal))
+        {
+            if (Reason(workload) is { } reason)
+                reasons.Add(reason);
+        }
+
+        return reasons;
     }
 
     private static bool SessionAbsenceExplained(SessionFact session) =>

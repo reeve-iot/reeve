@@ -15,6 +15,8 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Navigation;
+using Reeve.PluginAbstractions.Views;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
 using Xunit;
 
@@ -48,6 +50,34 @@ public sealed class PluginManagementServiceReloadNotRunningTests : IDisposable
         var message = await RefusalOfAsync(isEnabled: false);
 
         message.Should().Contain($"'{_instanceId}' is not running").And.Contain("Enable it");
+    }
+
+    [Fact]
+    public async Task A_navigation_entry_targeting_an_undeclared_view_is_dropped_without_dropping_the_valid_entries_after_it()
+    {
+        _db.PluginInstances.Add(new PluginInstance(_instanceId, "plugin.test", "Nav Test", true, DateTimeOffset.UnixEpoch));
+        await _db.SaveChangesAsync();
+        _instances.GetLoadedPlugin(_instanceId).Returns(new NavigationPlugin());
+
+        var entries = await CreateService().GetNavigationEntriesAsync(Guid.NewGuid(), CancellationToken.None);
+
+        entries.Should().ContainSingle().Which.ViewId.Should().Be("declared");
+    }
+
+    private sealed class NavigationPlugin : IReevePlugin, IPluginNavigationProvider, IPluginViewProvider
+    {
+        public IReadOnlyCollection<PluginNavEntryDescriptor> NavigationEntries =>
+        [
+            new PluginNavEntryDescriptor("Undeclared", "undeclared"),
+            new PluginNavEntryDescriptor("Declared", "declared"),
+        ];
+        public IReadOnlyCollection<PluginViewDescriptor> Views => [new PluginViewDescriptor("declared", "Declared")];
+        public Task<PluginViewContent?> BuildViewAsync(string viewId, CancellationToken ct)
+            => Task.FromResult<PluginViewContent?>(null);
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private async Task<string> RefusalOfAsync(bool isEnabled)

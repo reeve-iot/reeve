@@ -300,6 +300,99 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
         return true;
     }
 
+    private async Task<bool> RemoveOrphanedTypeAsync(
+        string typeId, DateTimeOffset uninstalledUtc, Func<string, bool> stillUninstalled, CancellationToken cancellationToken)
+    {
+        using var exclusive = await _activationGate.EnterAsync(typeId, cancellationToken).ConfigureAwait(false);
+        if (!stillUninstalled(typeId))
+            return false;
+
+        var retry = false;
+        var lockKey = $"plugin-uninstall-broadcast:{_replicaIdentity.ReplicaId}:{typeId}";
+        IClusterMutex? handle = null;
+        IDisposable? localGate = null;
+        try
+        {
+            handle = await _lockProvider.TryAcquireAsync(lockKey, cancellationToken).ConfigureAwait(false);
+            if (handle is null)
+            {
+                return true;
+            }
+
+            localGate = await _installGate.TryEnterSweepAsync(typeId, cancellationToken).ConfigureAwait(false);
+            if (localGate is null)
+            {
+                LogUninstallRemovalDeferred(_logger, typeId);
+                return true;
+            }
+
+            if (!await ConfirmedUninstallUnchangedAsync(typeId, uninstalledUtc, cancellationToken).ConfigureAwait(false))
+                return false;
+
+            if (handle.Lost.IsCancellationRequested)
+            {
+                return true;
+            }
+
+            var deleted = _artifactDeleter!.TryDeleteInstalledArtifactsBefore(typeId, uninstalledUtc);
+            if (deleted < 0)
+            {
+                _logger.LogWarning(
+                    "Plugin uninstall: '{PluginTypeId}' stays registered on this replica because an artifact directory is newer than its uninstall; remove it from the install root by hand and restart this replica.",
+                    typeId);
+                return false;
+            }
+
+            await ForgetUninstalledTypeAsync(typeId).ConfigureAwait(false);
+            LogPluginUninstallRemovedUninstalledType(_logger, typeId, deleted);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            retry = true;
+            _logger.LogWarning(ex, "Plugin uninstall: failed to remove uninstalled type '{PluginTypeId}'; trying again later.", typeId);
+        }
+        finally
+        {
+            localGate?.Dispose();
+            if (handle is not null)
+            {
+                try { await handle.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception ex) { _logger.LogWarning(ex, "Plugin uninstall: releasing lock for '{PluginTypeId}' failed.", typeId); }
+            }
+        }
+
+        return retry;
+    }
+
+    private async Task<bool> ConfirmedUninstallUnchangedAsync(string typeId, DateTimeOffset uninstalledUtc, CancellationToken cancellationToken)
+    {
+        using var scope = _scopeFactory!.CreateScope();
+        var reader = scope.ServiceProvider.GetRequiredService<IPluginUninstallTombstoneReader>();
+        var currentUninstalledUtc = await reader.FindConfirmedUninstallAsync(typeId, cancellationToken)
+            .ConfigureAwait(false);
+        return currentUninstalledUtc is not null && currentUninstalledUtc == uninstalledUtc;
+    }
+
+    private async Task ForgetUninstalledTypeAsync(string typeId)
+    {
+        if (_reconciler?.Evict(typeId) != true)
+        {
+            _pluginRegistry?.Unregister(typeId);
+            _pluginRegistry?.ClearInstanceless(typeId);
+            _pooledTypeRelease?.Release(typeId);
+            _blockRetirements?.Begin(typeId);
+        }
+        _runtimeRecords.ForgetPartSwaps(typeId);
+        if (_alertSubscribers is not null)
+            await _alertSubscribers.WithdrawOwnedAsync(typeId).ConfigureAwait(false);
+        _manifestCache?.Invalidate();
+        _runtimeRecords.NoteTargetableMayHaveChanged();
+    }
+
     public async Task<bool> ReconcileOrphanedTypesAsync(
         IReadOnlyDictionary<string, DateTimeOffset> confirmedUninstalls, Func<string, bool> stillUninstalled, CancellationToken cancellationToken)
     {
@@ -330,86 +423,8 @@ public sealed partial class PluginInstallBroadcaster : IPluginInstallPublisher, 
                 if (!confirmedUninstalls.TryGetValue(typeId, out var uninstalledUtc))
                     continue;
 
-                using var exclusive = await _activationGate.EnterAsync(typeId, cancellationToken).ConfigureAwait(false);
-                if (!stillUninstalled(typeId))
-                    continue;
-
-                var lockKey = $"plugin-uninstall-broadcast:{_replicaIdentity.ReplicaId}:{typeId}";
-                IClusterMutex? handle = null;
-                IDisposable? localGate = null;
-                try
-                {
-                    handle = await _lockProvider.TryAcquireAsync(lockKey, cancellationToken).ConfigureAwait(false);
-                    if (handle is null)
-                    {
-                        retry = true;
-                        continue;
-                    }
-
-                    localGate = await _installGate.TryEnterSweepAsync(typeId, cancellationToken).ConfigureAwait(false);
-                    if (localGate is null)
-                    {
-                        retry = true;
-                        LogUninstallRemovalDeferred(_logger, typeId);
-                        continue;
-                    }
-
-                    using (var scope = _scopeFactory.CreateScope())
-                    {
-                        var reader = scope.ServiceProvider.GetRequiredService<IPluginUninstallTombstoneReader>();
-                        var currentUninstalledUtc = await reader.FindConfirmedUninstallAsync(typeId, cancellationToken)
-                            .ConfigureAwait(false);
-                        if (currentUninstalledUtc is null || currentUninstalledUtc != uninstalledUtc)
-                            continue;
-                    }
-
-                    if (handle.Lost.IsCancellationRequested)
-                    {
-                        retry = true;
-                        continue;
-                    }
-
-                    var deleted = _artifactDeleter.TryDeleteInstalledArtifactsBefore(typeId, uninstalledUtc);
-                    if (deleted < 0)
-                    {
-                        _logger.LogWarning(
-                            "Plugin uninstall: '{PluginTypeId}' stays registered on this replica because an artifact directory is newer than its uninstall; remove it from the install root by hand and restart this replica.",
-                            typeId);
-                        continue;
-                    }
-
-                    if (_reconciler?.Evict(typeId) != true)
-                    {
-                        _pluginRegistry?.Unregister(typeId);
-                        _pluginRegistry?.ClearInstanceless(typeId);
-                        _pooledTypeRelease?.Release(typeId);
-                        _blockRetirements?.Begin(typeId);
-                    }
-                    _runtimeRecords.ForgetPartSwaps(typeId);
-                    if (_alertSubscribers is not null)
-                        await _alertSubscribers.WithdrawOwnedAsync(typeId).ConfigureAwait(false);
-                    _manifestCache?.Invalidate();
-                    _runtimeRecords.NoteTargetableMayHaveChanged();
-                    LogPluginUninstallRemovedUninstalledType(_logger, typeId, deleted);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
+                if (await RemoveOrphanedTypeAsync(typeId, uninstalledUtc, stillUninstalled, cancellationToken).ConfigureAwait(false))
                     retry = true;
-                    _logger.LogWarning(ex, "Plugin uninstall: failed to remove uninstalled type '{PluginTypeId}'; trying again later.", typeId);
-                }
-                finally
-                {
-                    localGate?.Dispose();
-                    if (handle is not null)
-                    {
-                        try { await handle.DisposeAsync().ConfigureAwait(false); }
-                        catch (Exception ex) { _logger.LogWarning(ex, "Plugin uninstall: releasing lock for '{PluginTypeId}' failed.", typeId); }
-                    }
-                }
             }
         }
         finally
