@@ -51,6 +51,154 @@ function InstancePendingApprovalBadge({ pluginTypeId }: { pluginTypeId: string }
   return <PendingApprovalBadge version={data.pendingApprovalVersion} />
 }
 
+function renderDeletingCard(
+  instance: PluginInstanceResponse,
+  pluginInstallOn: boolean,
+  onDelete: () => void,
+  children: React.ReactNode,
+) {
+  return (
+    <Paper variant="outlined" role="group" aria-label={`Plugin instance ${instance.displayName}`} sx={{ p: 2, borderRadius: 1.5 }}>
+      <Stack spacing={1.5}>
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{instance.displayName}</Typography>
+            <Typography variant="caption" color="textSecondary">{instance.pluginDisplayName}</Typography>
+          </Box>
+          <Chip label="Deleting" color="warning" size="small" data-testid="deleting-badge" />
+        </Box>
+        <Alert severity={instance.deletionCause ? 'warning' : 'info'}>
+          {instance.deletionCause
+            ? `The last delete attempt failed: ${instance.deletionCause} The instance is disabled. Finish the delete before using it again.`
+            : 'Deleting… The instance is disabled. If this does not finish, retry the delete.'}
+        </Alert>
+        <Box>
+          <Button
+            variant="outlined"
+            color="error"
+            size="small"
+            onClick={onDelete}
+            disabled={!pluginInstallOn}
+            title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+          >
+            Delete (retry)
+          </Button>
+        </Box>
+        {children}
+      </Stack>
+    </Paper>
+  )
+}
+
+function renderHealthBadges(instance: PluginInstanceResponse, workloadHealth: PluginWorkloadHealth | null | undefined) {
+  return (
+    <>
+    {workloadHealth ? (
+      <Tooltip
+        title={`${workloadHealth.message ? workloadHealth.message + ' ' : ''}Health: ${instance.healthStatus}; open Deployment for its workloads.`}
+        placement="top"
+      >
+        <Chip
+          label={`Workload ${workloadHealth.state}`}
+          color={toneToChipColor(stateTone(workloadHealth.state))}
+          size="small"
+          data-testid="workload-health-chip"
+        />
+      </Tooltip>
+    ) : null}
+    {workloadHealth && instance.healthStatus === 'Healthy' ? null : (
+      <Tooltip
+        title={
+          instance.healthReplicaId
+            ? `Health across the replicas; the plugin's own report from replica ${instance.healthReplicaId} decided it.`
+            : 'Health across the replicas, decided by a workload or the adapter session.'
+        }
+        placement="top"
+      >
+        <Chip
+          label={
+            instance.healthReplicaId
+              ? `${instance.healthStatus} · ${instance.healthReplicaId}`
+              : instance.healthStatus
+          }
+          color={toneToChipColor(getHealthTone(instance.healthStatus))}
+          size="small"
+          data-testid="health-status-chip"
+        />
+      </Tooltip>
+    )}
+    </>
+  )
+}
+
+function renderStatusBadges(instance: PluginInstanceResponse) {
+  return (
+    <>
+    <Chip
+      label={instance.isEnabled ? 'Enabled' : 'Disabled'}
+      color={toneToChipColor(instance.isEnabled ? 'success' : 'neutral')}
+      size="small"
+      variant="outlined"
+    />
+    {instance.signatureStatus === PluginSignatureStatus.Verified ||
+    instance.signatureStatus === PluginSignatureStatus.Unsigned ||
+    instance.signatureStatus === PluginSignatureStatus.VerificationFailed ? (
+      <SignatureBadge status={instance.signatureStatus} />
+    ) : null}
+    {instance.isEnabled ? <InstancePendingApprovalBadge pluginTypeId={instance.pluginTypeId} /> : null}
+    {instance.updateAvailable ? (
+      <Tooltip title="DLL on disk differs from loaded — click reload to apply" placement="top">
+        <Chip
+          label="Update available"
+          color="warning"
+          size="small"
+          data-testid="update-available-badge"
+        />
+      </Tooltip>
+    ) : null}
+    {instance.hostUpgradeReason ? (
+      <Tooltip
+        title={`${instance.hostUpgradeReason} Upgrade the backend; restarting will not help.`}
+        placement="top"
+      >
+        <Chip
+          label="Backend too old"
+          color="error"
+          size="small"
+          data-testid="host-upgrade-badge"
+        />
+      </Tooltip>
+    ) : null}
+    {!instance.hostUpgradeReason && instance.artifactRejectedReason ? (
+      <Tooltip
+        title={`${instance.artifactRejectedReason}. Install a different version, or remove the conflict it names.`}
+        placement="top"
+      >
+        <Chip
+          label="Rejected"
+          color="error"
+          size="small"
+          data-testid="artifact-rejected-badge"
+        />
+      </Tooltip>
+    ) : null}
+    {instance.requiresRestart && !instance.hostUpgradeReason && !instance.artifactRejectedReason ? (
+      <Tooltip
+        title={instance.restartReason ?? 'Installed but not active — restart the service to load it'}
+        placement="top"
+      >
+        <Chip
+          label="Requires restart"
+          color="error"
+          size="small"
+          data-testid="requires-restart-badge"
+        />
+      </Tooltip>
+    ) : null}
+    </>
+  )
+}
+
 export interface PluginInstanceCardProps {
   instance: PluginInstanceResponse
   pluginType: PluginTypeResponse | undefined
@@ -76,37 +224,7 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
   const runAndClose = (fn: () => void) => () => { closeMenu(); fn() }
 
   if (instance.deletingSinceUtc) {
-    return (
-      <Paper variant="outlined" role="group" aria-label={`Plugin instance ${instance.displayName}`} sx={{ p: 2, borderRadius: 1.5 }}>
-        <Stack spacing={1.5}>
-          <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
-            <Box sx={{ minWidth: 0 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{instance.displayName}</Typography>
-              <Typography variant="caption" color="textSecondary">{instance.pluginDisplayName}</Typography>
-            </Box>
-            <Chip label="Deleting" color="warning" size="small" data-testid="deleting-badge" />
-          </Box>
-          <Alert severity={instance.deletionCause ? 'warning' : 'info'}>
-            {instance.deletionCause
-              ? `The last delete attempt failed: ${instance.deletionCause} The instance is disabled. Finish the delete before using it again.`
-              : 'Deleting… The instance is disabled. If this does not finish, retry the delete.'}
-          </Alert>
-          <Box>
-            <Button
-              variant="outlined"
-              color="error"
-              size="small"
-              onClick={handlers.onDelete}
-              disabled={!pluginInstallOn}
-              title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-            >
-              Delete (retry)
-            </Button>
-          </Box>
-          {children}
-        </Stack>
-      </Paper>
-    )
+    return renderDeletingCard(instance, pluginInstallOn, handlers.onDelete, children)
   }
 
   return (
@@ -121,101 +239,8 @@ export function PluginInstanceCard({ instance, pluginType, canManage, workloadHe
             <Typography variant="caption" color="textSecondary">{instance.pluginDisplayName}</Typography>
           </Box>
           <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-            {workloadHealth ? (
-              <Tooltip
-                title={`${workloadHealth.message ? workloadHealth.message + ' ' : ''}Health: ${instance.healthStatus}; open Deployment for its workloads.`}
-                placement="top"
-              >
-                <Chip
-                  label={`Workload ${workloadHealth.state}`}
-                  color={toneToChipColor(stateTone(workloadHealth.state))}
-                  size="small"
-                  data-testid="workload-health-chip"
-                />
-              </Tooltip>
-            ) : null}
-            {workloadHealth && instance.healthStatus === 'Healthy' ? null : (
-              <Tooltip
-                title={
-                  instance.healthReplicaId
-                    ? `Health across the replicas; the plugin's own report from replica ${instance.healthReplicaId} decided it.`
-                    : 'Health across the replicas, decided by a workload or the adapter session.'
-                }
-                placement="top"
-              >
-                <Chip
-                  label={
-                    instance.healthReplicaId
-                      ? `${instance.healthStatus} · ${instance.healthReplicaId}`
-                      : instance.healthStatus
-                  }
-                  color={toneToChipColor(getHealthTone(instance.healthStatus))}
-                  size="small"
-                  data-testid="health-status-chip"
-                />
-              </Tooltip>
-            )}
-            <Chip
-              label={instance.isEnabled ? 'Enabled' : 'Disabled'}
-              color={toneToChipColor(instance.isEnabled ? 'success' : 'neutral')}
-              size="small"
-              variant="outlined"
-            />
-            {instance.signatureStatus === PluginSignatureStatus.Verified ||
-            instance.signatureStatus === PluginSignatureStatus.Unsigned ||
-            instance.signatureStatus === PluginSignatureStatus.VerificationFailed ? (
-              <SignatureBadge status={instance.signatureStatus} />
-            ) : null}
-            {instance.isEnabled ? <InstancePendingApprovalBadge pluginTypeId={instance.pluginTypeId} /> : null}
-            {instance.updateAvailable ? (
-              <Tooltip title="DLL on disk differs from loaded — click reload to apply" placement="top">
-                <Chip
-                  label="Update available"
-                  color="warning"
-                  size="small"
-                  data-testid="update-available-badge"
-                />
-              </Tooltip>
-            ) : null}
-            {instance.hostUpgradeReason ? (
-              <Tooltip
-                title={`${instance.hostUpgradeReason} Upgrade the backend; restarting will not help.`}
-                placement="top"
-              >
-                <Chip
-                  label="Backend too old"
-                  color="error"
-                  size="small"
-                  data-testid="host-upgrade-badge"
-                />
-              </Tooltip>
-            ) : null}
-            {!instance.hostUpgradeReason && instance.artifactRejectedReason ? (
-              <Tooltip
-                title={`${instance.artifactRejectedReason}. Install a different version, or remove the conflict it names.`}
-                placement="top"
-              >
-                <Chip
-                  label="Rejected"
-                  color="error"
-                  size="small"
-                  data-testid="artifact-rejected-badge"
-                />
-              </Tooltip>
-            ) : null}
-            {instance.requiresRestart && !instance.hostUpgradeReason && !instance.artifactRejectedReason ? (
-              <Tooltip
-                title={instance.restartReason ?? 'Installed but not active — restart the service to load it'}
-                placement="top"
-              >
-                <Chip
-                  label="Requires restart"
-                  color="error"
-                  size="small"
-                  data-testid="requires-restart-badge"
-                />
-              </Tooltip>
-            ) : null}
+            {renderHealthBadges(instance, workloadHealth)}
+            {renderStatusBadges(instance)}
           </Stack>
         </Box>
 

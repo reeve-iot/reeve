@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import type { PersonalAccessToken, AdminUser } from '../../contracts/generated/identity'
+import type {
+  AdminSignInMethods,
+  AdminUser,
+  OidcProviderSummaryResponse,
+  PersonalAccessToken,
+  UserDeviceAccess,
+  UserSceneAccess,
+} from '../../contracts/generated/identity'
 import { PageHeader } from '../../components/PageHeader'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -465,6 +472,664 @@ function SceneTimeWindowsDialog({ open, onClose, userId, sceneId, sceneName }: S
   )
 }
 
+type IdentityLink = AdminUser['externalIdentityLinks'][number]
+
+interface ExternalIdentitiesCardProps {
+  user: AdminUser
+  usersOn: boolean
+  isSelf: boolean
+  identityError: string | null
+  unlinkDialogOpen: boolean
+  lastWayInLink: AdminSignInMethods['usableLinks'][number] | null
+  providers: OidcProviderSummaryResponse[]
+  linkProviderId: string
+  linkSubject: string
+  unlinkPending: boolean
+  linkPending: boolean
+  onDismissError: () => void
+  onUnlink: (identity: IdentityLink) => void
+  onProviderChange: (providerId: string) => void
+  onSubjectChange: (subject: string) => void
+  onLink: () => void
+}
+
+function renderIdentityTable(props: ExternalIdentitiesCardProps) {
+  const { user, usersOn, lastWayInLink, unlinkPending, onUnlink } = props
+  if (user.externalIdentityLinks.length === 0) {
+    return (
+      <Typography variant="body2" color="textSecondary">No external identities linked.</Typography>
+    )
+  }
+  return (
+      <Table size="small">
+        <TableHead>
+          <TableRow>
+            <TableCell sx={{ fontWeight: 600 }}>Provider</TableCell>
+            <TableCell sx={{ fontWeight: 600 }}>Issuer</TableCell>
+            <TableCell sx={{ fontWeight: 600 }}>Subject</TableCell>
+            <TableCell sx={{ fontWeight: 600 }}>Linked at</TableCell>
+            <TableCell sx={{ fontWeight: 600 }} align="right">Actions</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {user.externalIdentityLinks.map((identity) => (
+            <TableRow key={identity.id}>
+              <TableCell>
+                {identity.providerName ? (
+                  <Chip label={identity.providerName} size="small" color="info" variant="outlined" />
+                ) : (
+                  <Typography variant="caption" color="textSecondary">—</Typography>
+                )}
+              </TableCell>
+              <TableCell>
+                <Tooltip title={identity.issuer}>
+                  <Typography variant="caption" sx={{ maxWidth: 160, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {identity.issuer}
+                  </Typography>
+                </Tooltip>
+              </TableCell>
+              <TableCell>
+                <Tooltip title={identity.subject}>
+                  <Typography variant="caption" sx={{ maxWidth: 160, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {identity.subject}
+                  </Typography>
+                </Tooltip>
+              </TableCell>
+              <TableCell>
+                <Typography variant="caption" color="textSecondary">
+                  <Timestamp value={identity.linkedAtUtc} fallback="—" />
+                </Typography>
+              </TableCell>
+              <TableCell align="right">
+                <Tooltip
+                  title={lastWayInLink?.linkId === identity.id ? SET_A_PASSWORD_FIRST : 'Unlink this identity'}
+                >
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label={`Unlink ${identity.providerName ?? 'external'} identity`}
+                      onClick={() => onUnlink(identity)}
+                      disabled={!usersOn || unlinkPending || lastWayInLink?.linkId === identity.id}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+  )
+}
+
+function renderLinkIdentityForm(props: ExternalIdentitiesCardProps) {
+  const { user, usersOn, providers, linkProviderId, linkSubject, linkPending, onProviderChange, onSubjectChange, onLink } = props
+  return (
+      <>
+        <Divider sx={{ my: 2 }} />
+        <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Link an identity</Typography>
+        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1.5 }}>
+          Paste the provider&apos;s subject (the <code>sub</code> claim) shown on the account that
+          currently owns it. Use this to move a sign-in that attached itself to the wrong account.
+        </Typography>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: 'flex-start' }}>
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel id={`link-provider-label-${user.id}`}>Provider</InputLabel>
+            <Select
+              labelId={`link-provider-label-${user.id}`}
+              label="Provider"
+              value={linkProviderId}
+              onChange={(event) => onProviderChange(event.target.value)}
+            >
+              {providers.map((provider) => (
+                <MenuItem key={provider.id} value={provider.id}>{provider.name}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <TextField
+            label="Subject"
+            size="small"
+            value={linkSubject}
+            onChange={(event) => onSubjectChange(event.target.value)}
+            sx={{ flex: 1, minWidth: 200 }}
+          />
+          <Button
+            variant="outlined"
+            startIcon={<AddIcon />}
+            disabled={!usersOn || !linkProviderId || linkSubject.trim().length === 0 || linkPending}
+            title={usersOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+            onClick={onLink}
+          >
+            Link
+          </Button>
+        </Stack>
+      </>
+  )
+}
+
+function renderExternalIdentitiesCard(props: ExternalIdentitiesCardProps) {
+  const { isSelf, identityError, unlinkDialogOpen, lastWayInLink, providers, onDismissError } = props
+  return (
+  <Card elevation={1} sx={{ borderRadius: 2 }}>
+    <CardContent sx={{ p: 3 }}>
+      <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }} gutterBottom>
+        External identities
+      </Typography>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        IdP identities linked to this account.
+      </Typography>
+      {identityError && !unlinkDialogOpen && (
+        <Alert severity="error" role="alert" sx={{ mb: 2 }} onClose={onDismissError}>
+          {identityError}
+        </Alert>
+      )}
+      {lastWayInLink && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {lastWayInLink.providerName} is this account&apos;s only way to sign in: there is no
+          password, and no other linked identity resolves to a configured provider.{' '}
+          {SET_A_PASSWORD_FIRST}
+        </Alert>
+      )}
+      {renderIdentityTable(props)}
+
+      {!isSelf && renderLinkIdentityForm(props)}
+      {providers.length === 0 && (
+        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
+          No identity providers are available. Configure one — or re-enable OIDC — under
+          System → Integrations → OIDC. Unlinking works either way.
+        </Typography>
+      )}
+    </CardContent>
+  </Card>
+  )
+}
+
+interface AccessCardProps<Row> {
+  isLoading: boolean
+  rows: Row[]
+  usersOn: boolean
+  isSelf: boolean
+  updatePending: boolean
+  onModeChange: (id: string, mode: string | null) => void
+  onConfigureTimeWindows: (id: string, name: string) => void
+}
+
+function renderDeviceAccessCard({ isLoading, rows, usersOn, isSelf, updatePending, onModeChange, onConfigureTimeWindows }: AccessCardProps<UserDeviceAccess>) {
+  return (
+  <Card elevation={1} sx={{ borderRadius: 2 }}>
+    <CardContent sx={{ p: 3 }}>
+      <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+        Device access overrides
+      </Typography>
+      <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
+        Explicit overrides
+      </Typography>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        Hide devices or restrict them to view-only mode for this specific user.
+      </Typography>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress size={24} />
+        </Box>
+      ) : (
+        <Table size="small">
+          <TableBody>
+            {rows.map((deviceAccess) => (
+              <TableRow key={deviceAccess.deviceId}>
+                <TableCell sx={{ pl: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{deviceAccess.deviceName}</Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    {deviceAccess.roomName ?? 'Unassigned room'}
+                  </Typography>
+                  {(deviceAccess.timeWindows?.length ?? 0) > 0 && (
+                    <Box sx={{ mt: 0.5 }}>
+                      <Chip
+                        icon={<ScheduleIcon />}
+                        label={`${deviceAccess.timeWindows!.length} time window${deviceAccess.timeWindows!.length > 1 ? 's' : ''}`}
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                      />
+                    </Box>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      native
+                      slotProps={{ input: { 'aria-label': `Access override for ${deviceAccess.deviceName}` } }}
+                      value={deviceAccess.overrideMode ?? 'none'}
+                      disabled={updatePending || !usersOn || isSelf}
+                      onChange={(event) =>
+                        onModeChange(deviceAccess.deviceId, event.target.value === 'none' ? null : event.target.value)
+                      }
+                    >
+                      <option value="none">Role default</option>
+                      <option value="Hidden">Hidden</option>
+                      <option value="ViewOnly">View only</option>
+                    </Select>
+                  </FormControl>
+                </TableCell>
+                <TableCell sx={{ pr: 0 }}>
+                  <Stack spacing={0.5} sx={{ alignItems: 'flex-end' }}>
+                    <Typography variant="caption" color="textSecondary">
+                      {deviceAccess.canControl ? 'Control allowed' : 'No control'}
+                    </Typography>
+                    <Tooltip title="Configure access time windows">
+                      <IconButton
+                        size="small"
+                        aria-label={`Configure time windows for ${deviceAccess.deviceName}`}
+                        disabled={!usersOn || isSelf}
+                        onClick={() => onConfigureTimeWindows(deviceAccess.deviceId, deviceAccess.deviceName)}
+                      >
+                        <ScheduleIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </CardContent>
+  </Card>
+  )
+}
+
+function renderSceneAccessCard({ isLoading, rows, usersOn, isSelf, updatePending, onModeChange, onConfigureTimeWindows }: AccessCardProps<UserSceneAccess>) {
+  return (
+  <Card elevation={1} sx={{ borderRadius: 2 }}>
+    <CardContent sx={{ p: 3 }}>
+      <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+        Scene access
+      </Typography>
+      <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
+        Runnable scenes
+      </Typography>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        Every scene is runnable by default. Revoke a scene to hide it from this user and block them from
+        activating it. This controls who may run the scene; each device action still runs with the user&apos;s
+        own device permissions.
+      </Typography>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress size={24} />
+        </Box>
+      ) : rows.length === 0 ? (
+        <Typography variant="body2" color="textSecondary" sx={{ fontStyle: 'italic' }}>
+          No scenes have been created yet.
+        </Typography>
+      ) : (
+        <Table size="small">
+          <TableBody>
+            {rows.map((sceneAccess) => (
+              <TableRow key={sceneAccess.sceneId}>
+                <TableCell sx={{ pl: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{sceneAccess.sceneName}</Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    {sceneAccess.canAccess ? 'Access allowed' : 'No access'}
+                  </Typography>
+                  {(sceneAccess.timeWindows?.length ?? 0) > 0 && (
+                    <Box sx={{ mt: 0.5 }}>
+                      <Chip
+                        icon={<ScheduleIcon />}
+                        label={`${sceneAccess.timeWindows!.length} time window${sceneAccess.timeWindows!.length > 1 ? 's' : ''}`}
+                        size="small"
+                        color="warning"
+                        variant="outlined"
+                      />
+                    </Box>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <FormControl size="small" fullWidth>
+                    <Select
+                      native
+                      slotProps={{ input: { 'aria-label': `Scene access for ${sceneAccess.sceneName}` } }}
+                      value={sceneAccess.overrideMode ?? 'none'}
+                      disabled={updatePending || !usersOn || isSelf}
+                      onChange={(event) =>
+                        onModeChange(sceneAccess.sceneId, event.target.value === 'none' ? null : event.target.value)
+                      }
+                    >
+                      <option value="none">Full access</option>
+                      <option value="Hidden">No access</option>
+                    </Select>
+                  </FormControl>
+                </TableCell>
+                <TableCell sx={{ pr: 0 }}>
+                  <Stack sx={{ alignItems: 'flex-end' }}>
+                    <Tooltip title="Configure access time windows">
+                      <IconButton
+                        size="small"
+                        aria-label={`Configure time windows for scene ${sceneAccess.sceneName}`}
+                        disabled={!usersOn || isSelf}
+                        onClick={() => onConfigureTimeWindows(sceneAccess.sceneId, sceneAccess.sceneName)}
+                      >
+                        <ScheduleIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  </Stack>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </CardContent>
+  </Card>
+  )
+}
+
+interface TokensCardProps {
+  isLoading: boolean
+  tokens: PersonalAccessToken[]
+  usersOn: boolean
+  revokeAllPending: boolean
+  revokePending: boolean
+  actionError: string | null
+  onRevokeAll: () => void
+  onRevoke: (token: PersonalAccessToken) => void
+}
+
+function tokenStatusOf(token: PersonalAccessToken): { label: string; color: 'success' | 'default' | 'warning' } {
+  if (token.revokedAtUtc !== null) return { label: 'Revoked', color: 'default' }
+  if (token.expiresAtUtc !== null && new Date(token.expiresAtUtc) <= new Date()) return { label: 'Expired', color: 'warning' }
+  return { label: 'Active', color: 'success' }
+}
+
+function renderTokensCard({ isLoading, tokens, usersOn, revokeAllPending, revokePending, actionError, onRevokeAll, onRevoke }: TokensCardProps) {
+  return (
+  <Card elevation={1} sx={{ borderRadius: 2 }}>
+    <CardContent sx={{ p: 3 }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ alignItems: 'flex-start', justifyContent: 'space-between', mb: 1 }}
+      >
+        <Box>
+          <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+            Personal access tokens
+          </Typography>
+          <Typography variant="h6" sx={{ fontWeight: 600 }}>
+            Admin oversight
+          </Typography>
+        </Box>
+        <Button
+          size="small"
+          color="error"
+          variant="outlined"
+          disabled={
+            !usersOn
+            || !tokens.some((token) => token.revokedAtUtc === null)
+            || revokeAllPending
+          }
+          onClick={onRevokeAll}
+        >
+          Revoke all
+        </Button>
+      </Stack>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        Tokens are listed for break-glass review. Token plaintext is never shown. Admins
+        cannot mint tokens on behalf of a user — only the user can do that from their
+        own settings.
+      </Typography>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress size={24} />
+        </Box>
+      ) : tokens.length === 0 ? (
+        <Typography variant="body2" color="textSecondary" sx={{ fontStyle: 'italic' }}>
+          This user has no personal access tokens.
+        </Typography>
+      ) : (
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell sx={{ fontWeight: 600 }}>Name</TableCell>
+              <TableCell sx={{ fontWeight: 600 }}>Prefix</TableCell>
+              <TableCell sx={{ fontWeight: 600 }}>Created</TableCell>
+              <TableCell sx={{ fontWeight: 600 }}>Last used</TableCell>
+              <TableCell sx={{ fontWeight: 600 }}>Status</TableCell>
+              <TableCell />
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {tokens.map((token) => {
+              const isRevoked = token.revokedAtUtc !== null
+              const status = tokenStatusOf(token)
+              return (
+                <TableRow key={token.id}>
+                  <TableCell>{token.name}</TableCell>
+                  <TableCell sx={{ fontFamily: 'monospace' }}>{token.prefix}</TableCell>
+                  <TableCell>
+                    <Typography variant="caption" color="textSecondary">
+                      <Timestamp value={token.createdAtUtc} fallback="—" />
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="caption" color="textSecondary">
+                      <Timestamp value={token.lastUsedAtUtc} fallback="—" />
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Chip size="small" label={status.label} color={status.color} />
+                  </TableCell>
+                  <TableCell sx={{ pr: 0, textAlign: 'right' }}>
+                    <Tooltip title={isRevoked ? 'Already revoked' : 'Revoke token'}>
+                      <span>
+                        <IconButton
+                          size="small"
+                          aria-label={`Revoke ${token.name}`}
+                          disabled={!usersOn || isRevoked || revokePending}
+                          onClick={() => onRevoke(token)}
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      )}
+      {actionError !== null && (
+        <Alert severity="error" sx={{ mt: 2 }}>
+          {actionError}
+        </Alert>
+      )}
+    </CardContent>
+  </Card>
+  )
+}
+
+function renderClear2faCard(props: { displayName: string; disabled: boolean; showSuccess: boolean; onClear: () => void }) {
+  const { displayName, disabled, showSuccess, onClear } = props
+  return (
+  <Card elevation={1} sx={{ borderRadius: 2 }}>
+    <CardContent sx={{ p: 3 }}>
+      <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+        Two-factor authentication
+      </Typography>
+      <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
+        Admin reset
+      </Typography>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        Use this when {displayName} has lost both their authenticator device and
+        their backup codes. Admins cannot enroll 2FA on a user's behalf — only the user
+        can re-enroll from their own settings after the clear.
+      </Typography>
+      <Button
+        size="small"
+        color="error"
+        variant="outlined"
+        disabled={disabled}
+        onClick={onClear}
+      >
+        Clear 2FA
+      </Button>
+      {showSuccess && (
+        <Alert severity="success" sx={{ mt: 2 }}>
+          Two-factor authentication has been cleared for this user.
+        </Alert>
+      )}
+    </CardContent>
+  </Card>
+  )
+}
+
+function renderClearWebAuthnCard(props: { displayName: string; disabled: boolean; revokedCount: number | null; onClear: () => void }) {
+  const { displayName, disabled, revokedCount, onClear } = props
+  return (
+  <Card elevation={1} sx={{ borderRadius: 2 }}>
+    <CardContent sx={{ p: 3 }}>
+      <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
+        Security keys (WebAuthn)
+      </Typography>
+      <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
+        Admin reset
+      </Typography>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        Use this when {displayName} has lost every registered security key. Admins
+        cannot enrol a security key on a user's behalf — only the user can re-enrol from
+        their own settings after the clear.
+      </Typography>
+      <Button
+        size="small"
+        color="error"
+        variant="outlined"
+        disabled={disabled}
+        onClick={onClear}
+      >
+        Clear all WebAuthn credentials
+      </Button>
+      {revokedCount !== null && (
+        <Alert severity="success" sx={{ mt: 2 }}>
+          Revoked {revokedCount} security {revokedCount === 1 ? 'key' : 'keys'} for this user.
+        </Alert>
+      )}
+    </CardContent>
+  </Card>
+  )
+}
+
+interface RevokeTokenDialogState { token: PersonalAccessToken | null; all: boolean }
+
+function revokeTokenDialogMessage(dialog: RevokeTokenDialogState, displayName: string): string {
+  if (dialog.all) {
+    return `This will immediately invalidate every active personal access token belonging to ${displayName}. Any script or integration using one of those tokens will start receiving 401 responses.`
+  }
+  if (dialog.token) {
+    return `Revoking ${dialog.token.name} will immediately invalidate it. Any script or integration using this token will start receiving 401 responses.`
+  }
+  return ''
+}
+
+function renderRevokeTokenDialog(props: {
+  dialog: RevokeTokenDialogState
+  displayName: string
+  pending: boolean
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const { dialog, displayName, pending, onClose, onConfirm } = props
+  return (
+  <Dialog
+    open={dialog.token !== null || dialog.all}
+    onClose={onClose}
+    maxWidth="xs"
+    fullWidth
+  >
+    <DialogTitle>{dialog.all ? 'Revoke all tokens' : 'Revoke token'}</DialogTitle>
+    <DialogContent>
+      <Typography variant="body2">
+        {revokeTokenDialogMessage(dialog, displayName)}
+      </Typography>
+    </DialogContent>
+    <DialogActions>
+      <Button
+        onClick={onClose}
+        disabled={pending}
+      >
+        Cancel
+      </Button>
+      <Button
+        color="error"
+        variant="contained"
+        disabled={pending}
+        onClick={onConfirm}
+      >
+        {pending ? 'Revoking…' : 'Revoke'}
+      </Button>
+    </DialogActions>
+  </Dialog>
+  )
+}
+
+const CLEAR_2FA_BODY =
+  'This will disable two-factor auth for this user. They will be able to log in with just their password until they re-enroll. Continue?'
+
+const CLEAR_WEBAUTHN_BODY =
+  'This will revoke every active security key registered to this user. They will need to re-enrol any keys they still have from their own settings page after the clear. Continue?'
+
+interface ClearDialogProps {
+  open: boolean
+  title: string
+  body: string
+  error: string | null
+  pending: boolean
+  pendingLabel: string
+  confirmLabel: string
+  onClose: () => void
+  onConfirm: () => void
+}
+
+function renderClearDialog({ open, title, body, error, pending, pendingLabel, confirmLabel, onClose, onConfirm }: ClearDialogProps) {
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="xs"
+      fullWidth
+    >
+      <DialogTitle>{title}</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2">
+          {body}
+        </Typography>
+        {error !== null && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            {error}
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button
+          onClick={onClose}
+          disabled={pending}
+        >
+          Cancel
+        </Button>
+        <Button
+          color="error"
+          variant="contained"
+          disabled={pending}
+          onClick={onConfirm}
+        >
+          {pending ? pendingLabel : confirmLabel}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
 export function UserEditPage() {
   const { userId } = useParams<{ userId: string }>()
   const permissions = usePermissions()
@@ -758,139 +1423,24 @@ export function UserEditPage() {
               </CardContent>
             </Card>
 
-            <Card elevation={1} sx={{ borderRadius: 2 }}>
-              <CardContent sx={{ p: 3 }}>
-                <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }} gutterBottom>
-                  External identities
-                </Typography>
-                <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-                  IdP identities linked to this account.
-                </Typography>
-                {identityError && unlinkIdentityDialog === null && (
-                  <Alert severity="error" role="alert" sx={{ mb: 2 }} onClose={() => setIdentityError(null)}>
-                    {identityError}
-                  </Alert>
-                )}
-                {lastWayInLink && (
-                  <Alert severity="info" sx={{ mb: 2 }}>
-                    {lastWayInLink.providerName} is this account&apos;s only way to sign in: there is no
-                    password, and no other linked identity resolves to a configured provider.{' '}
-                    {SET_A_PASSWORD_FIRST}
-                  </Alert>
-                )}
-                {user.externalIdentityLinks.length === 0 ? (
-                  <Typography variant="body2" color="textSecondary">No external identities linked.</Typography>
-                ) : (
-                  <Table size="small">
-                    <TableHead>
-                      <TableRow>
-                        <TableCell sx={{ fontWeight: 600 }}>Provider</TableCell>
-                        <TableCell sx={{ fontWeight: 600 }}>Issuer</TableCell>
-                        <TableCell sx={{ fontWeight: 600 }}>Subject</TableCell>
-                        <TableCell sx={{ fontWeight: 600 }}>Linked at</TableCell>
-                        <TableCell sx={{ fontWeight: 600 }} align="right">Actions</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {user.externalIdentityLinks.map((identity) => (
-                        <TableRow key={identity.id}>
-                          <TableCell>
-                            {identity.providerName ? (
-                              <Chip label={identity.providerName} size="small" color="info" variant="outlined" />
-                            ) : (
-                              <Typography variant="caption" color="textSecondary">—</Typography>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Tooltip title={identity.issuer}>
-                              <Typography variant="caption" sx={{ maxWidth: 160, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {identity.issuer}
-                              </Typography>
-                            </Tooltip>
-                          </TableCell>
-                          <TableCell>
-                            <Tooltip title={identity.subject}>
-                              <Typography variant="caption" sx={{ maxWidth: 160, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {identity.subject}
-                              </Typography>
-                            </Tooltip>
-                          </TableCell>
-                          <TableCell>
-                            <Typography variant="caption" color="textSecondary">
-                              <Timestamp value={identity.linkedAtUtc} fallback="—" />
-                            </Typography>
-                          </TableCell>
-                          <TableCell align="right">
-                            <Tooltip
-                              title={lastWayInLink?.linkId === identity.id ? SET_A_PASSWORD_FIRST : 'Unlink this identity'}
-                            >
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  aria-label={`Unlink ${identity.providerName ?? 'external'} identity`}
-                                  onClick={() => setUnlinkIdentityDialog(identity)}
-                                  disabled={!usersOn || unlinkIdentityMutation.isPending || lastWayInLink?.linkId === identity.id}
-                                >
-                                  <DeleteIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-
-                {!isSelf && (
-                  <>
-                    <Divider sx={{ my: 2 }} />
-                    <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Link an identity</Typography>
-                    <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1.5 }}>
-                      Paste the provider&apos;s subject (the <code>sub</code> claim) shown on the account that
-                      currently owns it. Use this to move a sign-in that attached itself to the wrong account.
-                    </Typography>
-                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: 'flex-start' }}>
-                      <FormControl size="small" sx={{ minWidth: 160 }}>
-                        <InputLabel id={`link-provider-label-${user.id}`}>Provider</InputLabel>
-                        <Select
-                          labelId={`link-provider-label-${user.id}`}
-                          label="Provider"
-                          value={linkProviderId}
-                          onChange={(event) => setLinkProviderId(event.target.value)}
-                        >
-                          {(oidcProvidersQuery.data ?? []).map((provider) => (
-                            <MenuItem key={provider.id} value={provider.id}>{provider.name}</MenuItem>
-                          ))}
-                        </Select>
-                      </FormControl>
-                      <TextField
-                        label="Subject"
-                        size="small"
-                        value={linkSubject}
-                        onChange={(event) => setLinkSubject(event.target.value)}
-                        sx={{ flex: 1, minWidth: 200 }}
-                      />
-                      <Button
-                        variant="outlined"
-                        startIcon={<AddIcon />}
-                        disabled={!usersOn || !linkProviderId || linkSubject.trim().length === 0 || linkIdentityMutation.isPending}
-                        title={usersOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                        onClick={() => linkIdentityMutation.mutate()}
-                      >
-                        Link
-                      </Button>
-                    </Stack>
-                  </>
-                )}
-                {(oidcProvidersQuery.data ?? []).length === 0 && (
-                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
-                    No identity providers are available. Configure one — or re-enable OIDC — under
-                    System → Integrations → OIDC. Unlinking works either way.
-                  </Typography>
-                )}
-              </CardContent>
-            </Card>
+            {renderExternalIdentitiesCard({
+              user,
+              usersOn,
+              isSelf,
+              identityError,
+              unlinkDialogOpen: unlinkIdentityDialog !== null,
+              lastWayInLink,
+              providers: oidcProvidersQuery.data ?? [],
+              linkProviderId,
+              linkSubject,
+              unlinkPending: unlinkIdentityMutation.isPending,
+              linkPending: linkIdentityMutation.isPending,
+              onDismissError: () => setIdentityError(null),
+              onUnlink: setUnlinkIdentityDialog,
+              onProviderChange: setLinkProviderId,
+              onSubjectChange: setLinkSubject,
+              onLink: () => linkIdentityMutation.mutate(),
+            })}
 
             <Dialog open={unlinkIdentityDialog !== null} onClose={() => setUnlinkIdentityDialog(null)} maxWidth="xs" fullWidth>
               <DialogTitle>Unlink external identity?</DialogTitle>
@@ -928,360 +1478,64 @@ export function UserEditPage() {
 
         <Grid size={{ xs: 12, lg: 6 }}>
           <Stack spacing={3}>
-          <Card elevation={1} sx={{ borderRadius: 2 }}>
-            <CardContent sx={{ p: 3 }}>
-              <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
-                Device access overrides
-              </Typography>
-              <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-                Explicit overrides
-              </Typography>
-              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-                Hide devices or restrict them to view-only mode for this specific user.
-              </Typography>
+          {renderDeviceAccessCard({
+            isLoading: userDeviceAccessQuery.isLoading,
+            rows: userDeviceAccessQuery.data ?? [],
+            usersOn,
+            isSelf,
+            updatePending: updateDeviceAccessMutation.isPending,
+            onModeChange: (deviceId, mode) => updateDeviceAccessMutation.mutate({ deviceId, mode }),
+            onConfigureTimeWindows: (deviceId, deviceName) => setTimeWindowDialog({ deviceId, deviceName }),
+          })}
 
-              {userDeviceAccessQuery.isLoading ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                  <CircularProgress size={24} />
-                </Box>
-              ) : (
-                <Table size="small">
-                  <TableBody>
-                    {(userDeviceAccessQuery.data ?? []).map((deviceAccess) => (
-                      <TableRow key={deviceAccess.deviceId}>
-                        <TableCell sx={{ pl: 0 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>{deviceAccess.deviceName}</Typography>
-                          <Typography variant="caption" color="textSecondary">
-                            {deviceAccess.roomName ?? 'Unassigned room'}
-                          </Typography>
-                          {(deviceAccess.timeWindows?.length ?? 0) > 0 && (
-                            <Box sx={{ mt: 0.5 }}>
-                              <Chip
-                                icon={<ScheduleIcon />}
-                                label={`${deviceAccess.timeWindows!.length} time window${deviceAccess.timeWindows!.length > 1 ? 's' : ''}`}
-                                size="small"
-                                color="warning"
-                                variant="outlined"
-                              />
-                            </Box>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <FormControl size="small" fullWidth>
-                            <Select
-                              native
-                              slotProps={{ input: { 'aria-label': `Access override for ${deviceAccess.deviceName}` } }}
-                              value={deviceAccess.overrideMode ?? 'none'}
-                              disabled={updateDeviceAccessMutation.isPending || !usersOn || isSelf}
-                              onChange={(event) =>
-                                updateDeviceAccessMutation.mutate({
-                                  deviceId: deviceAccess.deviceId,
-                                  mode: event.target.value === 'none' ? null : event.target.value,
-                                })
-                              }
-                            >
-                              <option value="none">Role default</option>
-                              <option value="Hidden">Hidden</option>
-                              <option value="ViewOnly">View only</option>
-                            </Select>
-                          </FormControl>
-                        </TableCell>
-                        <TableCell sx={{ pr: 0 }}>
-                          <Stack spacing={0.5} sx={{ alignItems: 'flex-end' }}>
-                            <Typography variant="caption" color="textSecondary">
-                              {deviceAccess.canControl ? 'Control allowed' : 'No control'}
-                            </Typography>
-                            <Tooltip title="Configure access time windows">
-                              <IconButton
-                                size="small"
-                                aria-label={`Configure time windows for ${deviceAccess.deviceName}`}
-                                disabled={!usersOn || isSelf}
-                                onClick={() => setTimeWindowDialog({ deviceId: deviceAccess.deviceId, deviceName: deviceAccess.deviceName })}
-                              >
-                                <ScheduleIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          </Stack>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
+          {renderSceneAccessCard({
+            isLoading: userSceneAccessQuery.isLoading,
+            rows: userSceneAccessQuery.data ?? [],
+            usersOn,
+            isSelf,
+            updatePending: updateSceneAccessMutation.isPending,
+            onModeChange: (sceneId, mode) => updateSceneAccessMutation.mutate({ sceneId, mode }),
+            onConfigureTimeWindows: (sceneId, sceneName) => setSceneTimeWindowDialog({ sceneId, sceneName }),
+          })}
 
-          <Card elevation={1} sx={{ borderRadius: 2 }}>
-            <CardContent sx={{ p: 3 }}>
-              <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
-                Scene access
-              </Typography>
-              <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-                Runnable scenes
-              </Typography>
-              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-                Every scene is runnable by default. Revoke a scene to hide it from this user and block them from
-                activating it. This controls who may run the scene; each device action still runs with the user&apos;s
-                own device permissions.
-              </Typography>
+          {renderTokensCard({
+            isLoading: tokensQuery.isLoading,
+            tokens: tokensQuery.data ?? [],
+            usersOn,
+            revokeAllPending: revokeAllTokensMutation.isPending,
+            revokePending: revokeTokenMutation.isPending,
+            actionError: tokenActionError,
+            onRevokeAll: () => {
+              setTokenActionError(null)
+              setRevokeTokenDialog({ token: null, all: true })
+            },
+            onRevoke: (token) => {
+              setTokenActionError(null)
+              setRevokeTokenDialog({ token, all: false })
+            },
+          })}
 
-              {userSceneAccessQuery.isLoading ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                  <CircularProgress size={24} />
-                </Box>
-              ) : (userSceneAccessQuery.data ?? []).length === 0 ? (
-                <Typography variant="body2" color="textSecondary" sx={{ fontStyle: 'italic' }}>
-                  No scenes have been created yet.
-                </Typography>
-              ) : (
-                <Table size="small">
-                  <TableBody>
-                    {(userSceneAccessQuery.data ?? []).map((sceneAccess) => (
-                      <TableRow key={sceneAccess.sceneId}>
-                        <TableCell sx={{ pl: 0 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>{sceneAccess.sceneName}</Typography>
-                          <Typography variant="caption" color="textSecondary">
-                            {sceneAccess.canAccess ? 'Access allowed' : 'No access'}
-                          </Typography>
-                          {(sceneAccess.timeWindows?.length ?? 0) > 0 && (
-                            <Box sx={{ mt: 0.5 }}>
-                              <Chip
-                                icon={<ScheduleIcon />}
-                                label={`${sceneAccess.timeWindows!.length} time window${sceneAccess.timeWindows!.length > 1 ? 's' : ''}`}
-                                size="small"
-                                color="warning"
-                                variant="outlined"
-                              />
-                            </Box>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <FormControl size="small" fullWidth>
-                            <Select
-                              native
-                              slotProps={{ input: { 'aria-label': `Scene access for ${sceneAccess.sceneName}` } }}
-                              value={sceneAccess.overrideMode ?? 'none'}
-                              disabled={updateSceneAccessMutation.isPending || !usersOn || isSelf}
-                              onChange={(event) =>
-                                updateSceneAccessMutation.mutate({
-                                  sceneId: sceneAccess.sceneId,
-                                  mode: event.target.value === 'none' ? null : event.target.value,
-                                })
-                              }
-                            >
-                              <option value="none">Full access</option>
-                              <option value="Hidden">No access</option>
-                            </Select>
-                          </FormControl>
-                        </TableCell>
-                        <TableCell sx={{ pr: 0 }}>
-                          <Stack sx={{ alignItems: 'flex-end' }}>
-                            <Tooltip title="Configure access time windows">
-                              <IconButton
-                                size="small"
-                                aria-label={`Configure time windows for scene ${sceneAccess.sceneName}`}
-                                disabled={!usersOn || isSelf}
-                                onClick={() => setSceneTimeWindowDialog({ sceneId: sceneAccess.sceneId, sceneName: sceneAccess.sceneName })}
-                              >
-                                <ScheduleIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          </Stack>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
+          {renderClear2faCard({
+            displayName: user.displayName,
+            disabled: !usersOn || isSelf || clear2faMutation.isPending,
+            showSuccess: clear2faSuccess && clear2faError === null,
+            onClear: () => {
+              setClear2faError(null)
+              setClear2faSuccess(false)
+              setClear2faDialogOpen(true)
+            },
+          })}
 
-          <Card elevation={1} sx={{ borderRadius: 2 }}>
-            <CardContent sx={{ p: 3 }}>
-              <Stack
-                direction="row"
-                spacing={1}
-                sx={{ alignItems: 'flex-start', justifyContent: 'space-between', mb: 1 }}
-              >
-                <Box>
-                  <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
-                    Personal access tokens
-                  </Typography>
-                  <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                    Admin oversight
-                  </Typography>
-                </Box>
-                <Button
-                  size="small"
-                  color="error"
-                  variant="outlined"
-                  disabled={
-                    !usersOn
-                    || !(tokensQuery.data ?? []).some((token) => token.revokedAtUtc === null)
-                    || revokeAllTokensMutation.isPending
-                  }
-                  onClick={() => {
-                    setTokenActionError(null)
-                    setRevokeTokenDialog({ token: null, all: true })
-                  }}
-                >
-                  Revoke all
-                </Button>
-              </Stack>
-              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-                Tokens are listed for break-glass review. Token plaintext is never shown. Admins
-                cannot mint tokens on behalf of a user — only the user can do that from their
-                own settings.
-              </Typography>
-
-              {tokensQuery.isLoading ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
-                  <CircularProgress size={24} />
-                </Box>
-              ) : (tokensQuery.data ?? []).length === 0 ? (
-                <Typography variant="body2" color="textSecondary" sx={{ fontStyle: 'italic' }}>
-                  This user has no personal access tokens.
-                </Typography>
-              ) : (
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Name</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>Prefix</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>Created</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>Last used</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>Status</TableCell>
-                      <TableCell />
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {(tokensQuery.data ?? []).map((token) => {
-                      const isRevoked = token.revokedAtUtc !== null
-                      const isExpired = token.expiresAtUtc !== null && new Date(token.expiresAtUtc) <= new Date()
-                      let status: { label: string; color: 'success' | 'default' | 'warning' } = {
-                        label: 'Active',
-                        color: 'success',
-                      }
-                      if (isRevoked) {
-                        status = { label: 'Revoked', color: 'default' }
-                      } else if (isExpired) {
-                        status = { label: 'Expired', color: 'warning' }
-                      }
-                      return (
-                        <TableRow key={token.id}>
-                          <TableCell>{token.name}</TableCell>
-                          <TableCell sx={{ fontFamily: 'monospace' }}>{token.prefix}</TableCell>
-                          <TableCell>
-                            <Typography variant="caption" color="textSecondary">
-                              <Timestamp value={token.createdAtUtc} fallback="—" />
-                            </Typography>
-                          </TableCell>
-                          <TableCell>
-                            <Typography variant="caption" color="textSecondary">
-                              <Timestamp value={token.lastUsedAtUtc} fallback="—" />
-                            </Typography>
-                          </TableCell>
-                          <TableCell>
-                            <Chip size="small" label={status.label} color={status.color} />
-                          </TableCell>
-                          <TableCell sx={{ pr: 0, textAlign: 'right' }}>
-                            <Tooltip title={isRevoked ? 'Already revoked' : 'Revoke token'}>
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  aria-label={`Revoke ${token.name}`}
-                                  disabled={!usersOn || isRevoked || revokeTokenMutation.isPending}
-                                  onClick={() => {
-                                    setTokenActionError(null)
-                                    setRevokeTokenDialog({ token, all: false })
-                                  }}
-                                >
-                                  <DeleteIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-              {tokenActionError !== null && (
-                <Alert severity="error" sx={{ mt: 2 }}>
-                  {tokenActionError}
-                </Alert>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card elevation={1} sx={{ borderRadius: 2 }}>
-            <CardContent sx={{ p: 3 }}>
-              <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
-                Two-factor authentication
-              </Typography>
-              <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-                Admin reset
-              </Typography>
-              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-                Use this when {user.displayName} has lost both their authenticator device and
-                their backup codes. Admins cannot enroll 2FA on a user's behalf — only the user
-                can re-enroll from their own settings after the clear.
-              </Typography>
-              <Button
-                size="small"
-                color="error"
-                variant="outlined"
-                disabled={!usersOn || isSelf || clear2faMutation.isPending}
-                onClick={() => {
-                  setClear2faError(null)
-                  setClear2faSuccess(false)
-                  setClear2faDialogOpen(true)
-                }}
-              >
-                Clear 2FA
-              </Button>
-              {clear2faSuccess && clear2faError === null && (
-                <Alert severity="success" sx={{ mt: 2 }}>
-                  Two-factor authentication has been cleared for this user.
-                </Alert>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card elevation={1} sx={{ borderRadius: 2 }}>
-            <CardContent sx={{ p: 3 }}>
-              <Typography variant="overline" color="primary" sx={{ fontWeight: 600, display: 'block' }}>
-                Security keys (WebAuthn)
-              </Typography>
-              <Typography variant="h6" sx={{ fontWeight: 600 }} gutterBottom>
-                Admin reset
-              </Typography>
-              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-                Use this when {user.displayName} has lost every registered security key. Admins
-                cannot enrol a security key on a user's behalf — only the user can re-enrol from
-                their own settings after the clear.
-              </Typography>
-              <Button
-                size="small"
-                color="error"
-                variant="outlined"
-                disabled={!usersOn || isSelf || clearWebAuthnMutation.isPending}
-                onClick={() => {
-                  setClearWebAuthnError(null)
-                  setClearWebAuthnResult(null)
-                  setClearWebAuthnDialogOpen(true)
-                }}
-              >
-                Clear all WebAuthn credentials
-              </Button>
-              {clearWebAuthnResult !== null && clearWebAuthnError === null && (
-                <Alert severity="success" sx={{ mt: 2 }}>
-                  Revoked {clearWebAuthnResult} security {clearWebAuthnResult === 1 ? 'key' : 'keys'} for this user.
-                </Alert>
-              )}
-            </CardContent>
-          </Card>
+          {renderClearWebAuthnCard({
+            displayName: user.displayName,
+            disabled: !usersOn || isSelf || clearWebAuthnMutation.isPending,
+            revokedCount: clearWebAuthnError === null ? clearWebAuthnResult : null,
+            onClear: () => {
+              setClearWebAuthnError(null)
+              setClearWebAuthnResult(null)
+              setClearWebAuthnDialogOpen(true)
+            },
+          })}
           </Stack>
         </Grid>
       </Grid>
@@ -1306,118 +1560,43 @@ export function UserEditPage() {
         />
       )}
 
-      <Dialog
-        open={revokeTokenDialog.token !== null || revokeTokenDialog.all}
-        onClose={() => setRevokeTokenDialog({ token: null, all: false })}
-        maxWidth="xs"
-        fullWidth
-      >
-        <DialogTitle>{revokeTokenDialog.all ? 'Revoke all tokens' : 'Revoke token'}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2">
-            {revokeTokenDialog.all
-              ? `This will immediately invalidate every active personal access token belonging to ${user.displayName}. Any script or integration using one of those tokens will start receiving 401 responses.`
-              : revokeTokenDialog.token
-                ? `Revoking ${revokeTokenDialog.token.name} will immediately invalidate it. Any script or integration using this token will start receiving 401 responses.`
-                : ''}
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button
-            onClick={() => setRevokeTokenDialog({ token: null, all: false })}
-            disabled={revokeTokenMutation.isPending || revokeAllTokensMutation.isPending}
-          >
-            Cancel
-          </Button>
-          <Button
-            color="error"
-            variant="contained"
-            disabled={revokeTokenMutation.isPending || revokeAllTokensMutation.isPending}
-            onClick={() => {
-              if (revokeTokenDialog.all) {
-                revokeAllTokensMutation.mutate()
-              } else if (revokeTokenDialog.token) {
-                revokeTokenMutation.mutate(revokeTokenDialog.token.id)
-              }
-            }}
-          >
-            {revokeTokenMutation.isPending || revokeAllTokensMutation.isPending ? 'Revoking…' : 'Revoke'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {renderRevokeTokenDialog({
+        dialog: revokeTokenDialog,
+        displayName: user.displayName,
+        pending: revokeTokenMutation.isPending || revokeAllTokensMutation.isPending,
+        onClose: () => setRevokeTokenDialog({ token: null, all: false }),
+        onConfirm: () => {
+          if (revokeTokenDialog.all) {
+            revokeAllTokensMutation.mutate()
+          } else if (revokeTokenDialog.token) {
+            revokeTokenMutation.mutate(revokeTokenDialog.token.id)
+          }
+        },
+      })}
 
-      <Dialog
-        open={clear2faDialogOpen}
-        onClose={() => setClear2faDialogOpen(false)}
-        maxWidth="xs"
-        fullWidth
-      >
-        <DialogTitle>Clear 2FA</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2">
-            This will disable two-factor auth for this user. They will be able to log in with
-            just their password until they re-enroll. Continue?
-          </Typography>
-          {clear2faError !== null && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              {clear2faError}
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button
-            onClick={() => setClear2faDialogOpen(false)}
-            disabled={clear2faMutation.isPending}
-          >
-            Cancel
-          </Button>
-          <Button
-            color="error"
-            variant="contained"
-            disabled={clear2faMutation.isPending}
-            onClick={() => clear2faMutation.mutate()}
-          >
-            {clear2faMutation.isPending ? 'Clearing…' : 'Clear 2FA'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {renderClearDialog({
+        open: clear2faDialogOpen,
+        title: 'Clear 2FA',
+        body: CLEAR_2FA_BODY,
+        error: clear2faError,
+        pending: clear2faMutation.isPending,
+        pendingLabel: 'Clearing…',
+        confirmLabel: 'Clear 2FA',
+        onClose: () => setClear2faDialogOpen(false),
+        onConfirm: () => clear2faMutation.mutate(),
+      })}
 
-      <Dialog
-        open={clearWebAuthnDialogOpen}
-        onClose={() => setClearWebAuthnDialogOpen(false)}
-        maxWidth="xs"
-        fullWidth
-      >
-        <DialogTitle>Clear all WebAuthn credentials</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2">
-            This will revoke every active security key registered to this user. They will need to
-            re-enrol any keys they still have from their own settings page after the clear.
-            Continue?
-          </Typography>
-          {clearWebAuthnError !== null && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              {clearWebAuthnError}
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button
-            onClick={() => setClearWebAuthnDialogOpen(false)}
-            disabled={clearWebAuthnMutation.isPending}
-          >
-            Cancel
-          </Button>
-          <Button
-            color="error"
-            variant="contained"
-            disabled={clearWebAuthnMutation.isPending}
-            onClick={() => clearWebAuthnMutation.mutate()}
-          >
-            {clearWebAuthnMutation.isPending ? 'Clearing…' : 'Clear all WebAuthn'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {renderClearDialog({
+        open: clearWebAuthnDialogOpen,
+        title: 'Clear all WebAuthn credentials',
+        body: CLEAR_WEBAUTHN_BODY,
+        error: clearWebAuthnError,
+        pending: clearWebAuthnMutation.isPending,
+        pendingLabel: 'Clearing…',
+        confirmLabel: 'Clear all WebAuthn',
+        onClose: () => setClearWebAuthnDialogOpen(false),
+        onConfirm: () => clearWebAuthnMutation.mutate(),
+      })}
     </Stack>
   )
 }

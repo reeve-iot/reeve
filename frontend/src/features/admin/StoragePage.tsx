@@ -38,7 +38,11 @@ import {
   objectStorageProviderNamePattern,
   type SaveObjectStorageProviderRequest,
 } from '../../contracts/storageContracts'
-import { type ObjectStorageProvider } from '../../contracts/generated/identity'
+import {
+  type ObjectStorageBackendState,
+  type ObjectStorageMigrationState,
+  type ObjectStorageProvider,
+} from '../../contracts/generated/identity'
 
 interface ProviderForm {
   name: string
@@ -127,6 +131,346 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+function isActiveMigrationStatus(status: string | null | undefined): boolean {
+  return Boolean(status && status !== 'done' && status !== 'failed')
+}
+
+function migrationChipColor(status: string | null): 'success' | 'error' | 'primary' {
+  if (status === 'done') return 'success'
+  if (status === 'failed') return 'error'
+  return 'primary'
+}
+
+type SetProviderField = <K extends keyof ProviderForm>(key: K, value: ProviderForm[K]) => void
+
+function renderProviderFormFields(form: ProviderForm, adding: boolean, setField: SetProviderField) {
+  return (
+    <>
+        {adding ? (
+          <>
+            <TextField
+              label="Name"
+              size="small"
+              fullWidth
+              value={form.name}
+              onChange={(e) => setField('name', e.target.value)}
+              error={form.name.trim().length > 0 && !objectStorageProviderNamePattern.test(form.name.trim())}
+              helperText={
+                form.name.trim().length > 0 && !objectStorageProviderNamePattern.test(form.name.trim())
+                  ? 'Use lowercase letters, digits and hyphens, starting with a letter or digit, up to 63 characters.'
+                  : 'Lowercase letters, digits and hyphens.'
+              }
+              required
+            />
+            <FormControl size="small" fullWidth>
+              <InputLabel id="provider-kind-label">Kind</InputLabel>
+              <Select
+                labelId="provider-kind-label"
+                label="Kind"
+                value={form.kind}
+                onChange={(e) => setField('kind', e.target.value as ProviderForm['kind'])}
+              >
+                <MenuItem value="s3">s3</MenuItem>
+                <MenuItem value="filesystem">filesystem</MenuItem>
+              </Select>
+            </FormControl>
+          </>
+        ) : null}
+        {form.kind === 'filesystem' ? (
+          <TextField
+            label="Filesystem root path"
+            size="small"
+            fullWidth
+            value={form.rootPath}
+            onChange={(e) => setField('rootPath', e.target.value)}
+            helperText="Absolute path to a writable directory on the host (e.g. /var/lib/reeve/object-storage)."
+            required
+          />
+        ) : (
+          <>
+            <TextField label="Bucket" size="small" fullWidth value={form.bucket} onChange={(e) => setField('bucket', e.target.value)} required />
+            <TextField
+              label="Region"
+              size="small"
+              fullWidth
+              value={form.region}
+              onChange={(e) => setField('region', e.target.value)}
+              helperText="AWS region (e.g. us-east-1). MinIO usually accepts any string."
+              required
+            />
+            <TextField
+              label="Endpoint URL"
+              size="small"
+              fullWidth
+              value={form.endpoint}
+              onChange={(e) => setField('endpoint', e.target.value)}
+              helperText="Optional. Leave empty for AWS. For MinIO: http://minio:9000."
+            />
+            <TextField label="Access key" size="small" fullWidth value={form.accessKey} onChange={(e) => setField('accessKey', e.target.value)} required />
+            <TextField
+              label="Secret key"
+              size="small"
+              type="password"
+              fullWidth
+              value={form.secretKey}
+              onChange={(e) => setField('secretKey', e.target.value)}
+              required={adding}
+              helperText={
+                adding
+                  ? 'Stored encrypted at rest via the data-protection key ring.'
+                  : 'Leave empty to keep the stored secret.'
+              }
+            />
+            <TextField
+              label="Key prefix"
+              size="small"
+              fullWidth
+              value={form.prefix}
+              onChange={(e) => setField('prefix', e.target.value)}
+              helperText="Optional. Prepended to every object key (e.g. 'reeve')."
+            />
+            <FormControlLabel
+              control={<Checkbox checked={form.forcePathStyle} onChange={(_, v) => setField('forcePathStyle', v)} />}
+              label="Force path-style addressing (required for MinIO)"
+            />
+          </>
+        )}
+    </>
+  )
+}
+
+interface ProviderRowContext {
+  activeBackend: string
+  isMigrationActive: boolean
+  hostOperationsOn: boolean
+  managed: boolean
+  removePending: boolean
+  onSwitch: (name: string) => void
+  onEdit: (provider: ObjectStorageProvider) => void
+  onRemove: (name: string) => void
+}
+
+function renderProviderRow(provider: ObjectStorageProvider, context: ProviderRowContext) {
+  const { activeBackend, isMigrationActive, hostOperationsOn, managed, removePending } = context
+  const active = provider.name === activeBackend
+  return (
+    <Paper
+      key={provider.name}
+      variant="outlined"
+      sx={{ p: 1.5 }}
+      data-testid={`provider-row-${provider.name}`}
+    >
+      <Stack
+        direction={{ xs: 'column', md: 'row' }}
+        spacing={1}
+        sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between' }}
+      >
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <Typography sx={{ fontWeight: 600 }}>{provider.name}</Typography>
+          <Chip label={provider.kind} size="small" />
+          {active ? (
+            <Chip label="active" color="primary" size="small" data-testid="active-backend-chip" />
+          ) : null}
+          {provider.kind === 's3' ? (
+            <Chip
+              label={provider.secretKeySet ? 'secret set' : 'no secret'}
+              size="small"
+              variant="outlined"
+            />
+          ) : null}
+          <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>
+            {locationOf(provider)}
+          </Typography>
+        </Stack>
+        <Stack direction="row" spacing={1}>
+          <Button
+            size="small"
+            variant="contained"
+            disabled={active || isMigrationActive || !hostOperationsOn}
+            title={hostOperationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+            onClick={() => context.onSwitch(provider.name)}
+            aria-label={`Switch to ${provider.name}`}
+          >
+            Switch to
+          </Button>
+          {provider.origin !== 'builtIn' ? (
+            <>
+              <Button
+                size="small"
+                disabled={managed}
+                onClick={() => context.onEdit(provider)}
+                aria-label={`Edit ${provider.name}`}
+              >
+                Edit
+              </Button>
+              <Button
+                size="small"
+                color="error"
+                disabled={managed || active || removePending}
+                onClick={() => context.onRemove(provider.name)}
+                aria-label={`Remove ${provider.name}`}
+              >
+                Remove
+              </Button>
+            </>
+          ) : null}
+        </Stack>
+      </Stack>
+    </Paper>
+  )
+}
+
+function renderProvidersBody(
+  backend: ObjectStorageBackendState,
+  context: ProviderRowContext,
+) {
+  return (
+    <Stack spacing={1} sx={{ mt: 1 }}>
+      {backend.providers.map((provider) => renderProviderRow(provider, context))}
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <Typography variant="body2" color="textSecondary">
+          Health probe
+        </Typography>
+        {backend.health.ok ? (
+          <Chip label="OK" color="success" size="small" />
+        ) : (
+          <Chip label="FAIL" color="error" size="small" />
+        )}
+        <Typography variant="caption">{backend.health.durationMs} ms</Typography>
+      </Stack>
+      {backend.health.error ? <Alert severity="warning">{backend.health.error}</Alert> : null}
+    </Stack>
+  )
+}
+
+function renderProvidersSection(
+  isLoading: boolean,
+  isError: boolean,
+  backend: ObjectStorageBackendState | undefined,
+  context: ProviderRowContext,
+) {
+  if (isLoading) return <CircularProgress size={24} />
+  if (isError || !backend) return <Alert severity="error">Failed to load backend state.</Alert>
+  return renderProvidersBody(backend, { ...context, activeBackend: backend.activeBackend })
+}
+
+interface MigrationBodyContext {
+  isMigrationActive: boolean
+  canPurge: boolean
+  hostOperationsOn: boolean
+  abortPending: boolean
+  purgeMutation: {
+    isPending: boolean
+    isError: boolean
+    isSuccess: boolean
+    error: unknown
+    data: { deletedObjects: number } | undefined
+    mutate: () => void
+  }
+  onAbort: () => void
+}
+
+function renderMigrationProgress(migration: ObjectStorageMigrationState) {
+  if (migration.totalObjects === null || migration.totalObjects <= 0) return null
+  return (
+    <Box>
+      <LinearProgress
+        variant="determinate"
+        value={Math.round(((migration.copiedObjects ?? 0) * 100) / migration.totalObjects)}
+      />
+      <Typography variant="caption">
+        {migration.copiedObjects ?? 0} / {pluralize(migration.totalObjects, 'object')}
+      </Typography>
+    </Box>
+  )
+}
+
+function renderPurgeResult(purgeMutation: MigrationBodyContext['purgeMutation']) {
+  return (
+    <>
+      {purgeMutation.isError ? (
+        <Alert severity="error">
+          {purgeMutation.error instanceof Error
+            ? purgeMutation.error.message
+            : String(purgeMutation.error)}
+        </Alert>
+      ) : null}
+      {purgeMutation.isSuccess ? (
+        <Alert severity="success">
+          Purged {purgeMutation.data?.deletedObjects} objects from the old backend.
+        </Alert>
+      ) : null}
+    </>
+  )
+}
+
+function renderMigrationSection(
+  isLoading: boolean,
+  isError: boolean,
+  migration: ObjectStorageMigrationState | undefined,
+  context: MigrationBodyContext,
+) {
+  if (isLoading) return <CircularProgress size={24} />
+  if (isError) return <Alert severity="error">Failed to load migration state.</Alert>
+  if (migration?.status) return renderMigrationBody(migration, context)
+  return (
+    <Typography variant="body2" color="textSecondary">
+      No migrations have been started.
+    </Typography>
+  )
+}
+
+function renderMigrationBody(
+  migration: ObjectStorageMigrationState,
+  context: MigrationBodyContext,
+) {
+  const { isMigrationActive, canPurge, hostOperationsOn, abortPending, purgeMutation } = context
+  return (
+    <Stack spacing={2}>
+      <Box>
+        <Chip
+          label={migration.status}
+          color={migrationChipColor(migration.status)}
+          size="small"
+          data-testid="migration-status-chip"
+        />
+        <Typography variant="caption" sx={{ ml: 1 }}>
+          {migration.sourceBackend} → {migration.targetBackend}
+        </Typography>
+      </Box>
+      {renderMigrationProgress(migration)}
+      {migration.error ? <Alert severity="error">{migration.error}</Alert> : null}
+      {isMigrationActive ? (
+        <Box>
+          <Button
+            variant="outlined"
+            color="error"
+            disabled={abortPending || !hostOperationsOn}
+            title={hostOperationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+            onClick={context.onAbort}
+            data-testid="abort-migration-button"
+          >
+            Abort migration
+          </Button>
+        </Box>
+      ) : null}
+      {canPurge ? (
+        <Button
+          variant="outlined"
+          color="warning"
+          disabled={purgeMutation.isPending || !hostOperationsOn}
+          title={hostOperationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+          onClick={() => purgeMutation.mutate()}
+          data-testid="purge-button"
+        >
+          {purgeMutation.isPending ? 'Purging…' : 'Purge old backend'}
+        </Button>
+      ) : null}
+      {renderPurgeResult(purgeMutation)}
+    </Stack>
+  )
+}
+
 export function StoragePage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('home.manage')
@@ -145,13 +489,7 @@ export function StoragePage() {
     queryKey: queryKeys.storage.migration,
     queryFn: ({ signal }) => apiClient.storage.getMigration(signal),
     enabled: canManage,
-    refetchInterval: (query) => {
-      const data = query.state.data
-      if (data?.status && data.status !== 'done' && data.status !== 'failed') {
-        return 1500
-      }
-      return 10_000
-    },
+    refetchInterval: (query) => (isActiveMigrationStatus(query.state.data?.status) ? 1500 : 10_000),
   })
 
   const [dialog, setDialog] = useState<ProviderDialog | null>(null)
@@ -256,9 +594,7 @@ export function StoragePage() {
 
   const backend = backendQuery.data
   const migration = migrationQuery.data
-  const isMigrationActive = Boolean(
-    migration?.status && migration.status !== 'done' && migration.status !== 'failed',
-  )
+  const isMigrationActive = isActiveMigrationStatus(migration?.status)
   const canPurge =
     migration?.status === 'done' &&
     migration.sourceBackend !== null &&
@@ -304,94 +640,16 @@ export function StoragePage() {
                 blocked during the migration; the old provider stays in place until you manually
                 purge it.
               </Typography>
-              {backendQuery.isLoading ? (
-                <CircularProgress size={24} />
-              ) : backendQuery.isError || !backend ? (
-                <Alert severity="error">Failed to load backend state.</Alert>
-              ) : (
-                <Stack spacing={1} sx={{ mt: 1 }}>
-                  {backend.providers.map((provider) => {
-                    const active = provider.name === backend.activeBackend
-                    return (
-                      <Paper
-                        key={provider.name}
-                        variant="outlined"
-                        sx={{ p: 1.5 }}
-                        data-testid={`provider-row-${provider.name}`}
-                      >
-                        <Stack
-                          direction={{ xs: 'column', md: 'row' }}
-                          spacing={1}
-                          sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between' }}
-                        >
-                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                            <Typography sx={{ fontWeight: 600 }}>{provider.name}</Typography>
-                            <Chip label={provider.kind} size="small" />
-                            {active ? (
-                              <Chip label="active" color="primary" size="small" data-testid="active-backend-chip" />
-                            ) : null}
-                            {provider.kind === 's3' ? (
-                              <Chip
-                                label={provider.secretKeySet ? 'secret set' : 'no secret'}
-                                size="small"
-                                variant="outlined"
-                              />
-                            ) : null}
-                            <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>
-                              {locationOf(provider)}
-                            </Typography>
-                          </Stack>
-                          <Stack direction="row" spacing={1}>
-                            <Button
-                              size="small"
-                              variant="contained"
-                              disabled={active || isMigrationActive || !hostOperationsOn}
-                              title={hostOperationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                              onClick={() => setSwitchTarget(provider.name)}
-                              aria-label={`Switch to ${provider.name}`}
-                            >
-                              Switch to
-                            </Button>
-                            {provider.origin !== 'builtIn' ? (
-                              <>
-                                <Button
-                                  size="small"
-                                  disabled={managed}
-                                  onClick={() => openDialog({ mode: 'edit', provider })}
-                                  aria-label={`Edit ${provider.name}`}
-                                >
-                                  Edit
-                                </Button>
-                                <Button
-                                  size="small"
-                                  color="error"
-                                  disabled={managed || active || removeMutation.isPending}
-                                  onClick={() => removeMutation.mutate(provider.name)}
-                                  aria-label={`Remove ${provider.name}`}
-                                >
-                                  Remove
-                                </Button>
-                              </>
-                            ) : null}
-                          </Stack>
-                        </Stack>
-                      </Paper>
-                    )
-                  })}
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                    <Typography variant="body2" color="textSecondary">
-                      Health probe
-                    </Typography>
-                    {backend.health.ok ? (
-                      <Chip label="OK" color="success" size="small" />
-                    ) : (
-                      <Chip label="FAIL" color="error" size="small" />
-                    )}
-                    <Typography variant="caption">{backend.health.durationMs} ms</Typography>
-                  </Stack>
-                  {backend.health.error ? <Alert severity="warning">{backend.health.error}</Alert> : null}
-                </Stack>
-              )}
+              {renderProvidersSection(backendQuery.isLoading, backendQuery.isError, backend, {
+                activeBackend: backend?.activeBackend ?? '',
+                isMigrationActive,
+                hostOperationsOn,
+                managed,
+                removePending: removeMutation.isPending,
+                onSwitch: setSwitchTarget,
+                onEdit: (provider) => openDialog({ mode: 'edit', provider }),
+                onRemove: (name) => removeMutation.mutate(name),
+              })}
             </CardContent>
           </Card>
         </Grid>
@@ -401,87 +659,14 @@ export function StoragePage() {
             <Typography variant="h6" gutterBottom>
               Migration status
             </Typography>
-            {migrationQuery.isLoading ? (
-              <CircularProgress size={24} />
-            ) : migrationQuery.isError ? (
-              <Alert severity="error">Failed to load migration state.</Alert>
-            ) : migration?.status ? (
-              <Stack spacing={2}>
-                <Box>
-                  <Chip
-                    label={migration.status}
-                    color={
-                      migration.status === 'done'
-                        ? 'success'
-                        : migration.status === 'failed'
-                          ? 'error'
-                          : 'primary'
-                    }
-                    size="small"
-                    data-testid="migration-status-chip"
-                  />
-                  <Typography variant="caption" sx={{ ml: 1 }}>
-                    {migration.sourceBackend} → {migration.targetBackend}
-                  </Typography>
-                </Box>
-                {migration.totalObjects !== null && migration.totalObjects > 0 ? (
-                  <Box>
-                    <LinearProgress
-                      variant="determinate"
-                      value={Math.round(
-                        ((migration.copiedObjects ?? 0) * 100) / migration.totalObjects,
-                      )}
-                    />
-                    <Typography variant="caption">
-                      {migration.copiedObjects ?? 0} / {pluralize(migration.totalObjects, 'object')}
-                    </Typography>
-                  </Box>
-                ) : null}
-                {migration.error ? <Alert severity="error">{migration.error}</Alert> : null}
-                {isMigrationActive ? (
-                  <Box>
-                    <Button
-                      variant="outlined"
-                      color="error"
-                      disabled={abortMutation.isPending || !hostOperationsOn}
-                      title={hostOperationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                      onClick={() => setConfirmAbort(true)}
-                      data-testid="abort-migration-button"
-                    >
-                      Abort migration
-                    </Button>
-                  </Box>
-                ) : null}
-                {canPurge ? (
-                  <Button
-                    variant="outlined"
-                    color="warning"
-                    disabled={purgeMutation.isPending || !hostOperationsOn}
-                    title={hostOperationsOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                    onClick={() => purgeMutation.mutate()}
-                    data-testid="purge-button"
-                  >
-                    {purgeMutation.isPending ? 'Purging…' : 'Purge old backend'}
-                  </Button>
-                ) : null}
-                {purgeMutation.isError ? (
-                  <Alert severity="error">
-                    {purgeMutation.error instanceof Error
-                      ? purgeMutation.error.message
-                      : String(purgeMutation.error)}
-                  </Alert>
-                ) : null}
-                {purgeMutation.isSuccess ? (
-                  <Alert severity="success">
-                    Purged {purgeMutation.data.deletedObjects} objects from the old backend.
-                  </Alert>
-                ) : null}
-              </Stack>
-            ) : (
-              <Typography variant="body2" color="textSecondary">
-                No migrations have been started.
-              </Typography>
-            )}
+            {renderMigrationSection(migrationQuery.isLoading, migrationQuery.isError, migration, {
+              isMigrationActive,
+              canPurge,
+              hostOperationsOn,
+              abortPending: abortMutation.isPending,
+              purgeMutation,
+              onAbort: () => setConfirmAbort(true),
+            })}
           </Paper>
         </Grid>
       </Grid>
@@ -490,95 +675,7 @@ export function StoragePage() {
         <DialogTitle>{adding ? 'Add provider' : `Edit ${form.name}`}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            {adding ? (
-              <>
-                <TextField
-                  label="Name"
-                  size="small"
-                  fullWidth
-                  value={form.name}
-                  onChange={(e) => setField('name', e.target.value)}
-                  error={form.name.trim().length > 0 && !objectStorageProviderNamePattern.test(form.name.trim())}
-                  helperText={
-                    form.name.trim().length > 0 && !objectStorageProviderNamePattern.test(form.name.trim())
-                      ? 'Use lowercase letters, digits and hyphens, starting with a letter or digit, up to 63 characters.'
-                      : 'Lowercase letters, digits and hyphens.'
-                  }
-                  required
-                />
-                <FormControl size="small" fullWidth>
-                  <InputLabel id="provider-kind-label">Kind</InputLabel>
-                  <Select
-                    labelId="provider-kind-label"
-                    label="Kind"
-                    value={form.kind}
-                    onChange={(e) => setField('kind', e.target.value as ProviderForm['kind'])}
-                  >
-                    <MenuItem value="s3">s3</MenuItem>
-                    <MenuItem value="filesystem">filesystem</MenuItem>
-                  </Select>
-                </FormControl>
-              </>
-            ) : null}
-            {form.kind === 'filesystem' ? (
-              <TextField
-                label="Filesystem root path"
-                size="small"
-                fullWidth
-                value={form.rootPath}
-                onChange={(e) => setField('rootPath', e.target.value)}
-                helperText="Absolute path to a writable directory on the host (e.g. /var/lib/reeve/object-storage)."
-                required
-              />
-            ) : (
-              <>
-                <TextField label="Bucket" size="small" fullWidth value={form.bucket} onChange={(e) => setField('bucket', e.target.value)} required />
-                <TextField
-                  label="Region"
-                  size="small"
-                  fullWidth
-                  value={form.region}
-                  onChange={(e) => setField('region', e.target.value)}
-                  helperText="AWS region (e.g. us-east-1). MinIO usually accepts any string."
-                  required
-                />
-                <TextField
-                  label="Endpoint URL"
-                  size="small"
-                  fullWidth
-                  value={form.endpoint}
-                  onChange={(e) => setField('endpoint', e.target.value)}
-                  helperText="Optional. Leave empty for AWS. For MinIO: http://minio:9000."
-                />
-                <TextField label="Access key" size="small" fullWidth value={form.accessKey} onChange={(e) => setField('accessKey', e.target.value)} required />
-                <TextField
-                  label="Secret key"
-                  size="small"
-                  type="password"
-                  fullWidth
-                  value={form.secretKey}
-                  onChange={(e) => setField('secretKey', e.target.value)}
-                  required={adding}
-                  helperText={
-                    adding
-                      ? 'Stored encrypted at rest via the data-protection key ring.'
-                      : 'Leave empty to keep the stored secret.'
-                  }
-                />
-                <TextField
-                  label="Key prefix"
-                  size="small"
-                  fullWidth
-                  value={form.prefix}
-                  onChange={(e) => setField('prefix', e.target.value)}
-                  helperText="Optional. Prepended to every object key (e.g. 'reeve')."
-                />
-                <FormControlLabel
-                  control={<Checkbox checked={form.forcePathStyle} onChange={(_, v) => setField('forcePathStyle', v)} />}
-                  label="Force path-style addressing (required for MinIO)"
-                />
-              </>
-            )}
+            {renderProviderFormFields(form, adding, setField)}
             {dialogError ? <Alert severity="error">{dialogError}</Alert> : null}
           </Stack>
         </DialogContent>
