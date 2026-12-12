@@ -28,7 +28,6 @@ import TableRow from '@mui/material/TableRow'
 import Tabs from '@mui/material/Tabs'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { ApiError } from '../../lib/http'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import {
@@ -36,7 +35,6 @@ import {
   type PluginMarketplaceDetail,
   type PluginMarketplaceInstance,
   type PluginUpdateAnomaly,
-  pluginUpdateAnomalySchema,
 } from '../../contracts/generated/plugins'
 import type { PluginAutoUpdateMode } from '../../contracts/pluginMarketplaceContracts'
 import {
@@ -48,6 +46,7 @@ import {
 import { useIsCapabilityOn, usePermissions } from '../auth/authStore'
 import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../../components/CapabilitySwitchedOffNotice'
 import { ANOMALY_CODE_LABELS, deviceTypeChoiceText, hostHoldText } from './pluginAnomalyLabels'
+import { confirmationAnomaliesOf, reportInstallOutcome } from './pluginInstallOutcome'
 import { PluginAnomalyValueChange } from './PluginAnomalyValueChange'
 import { usePluginConfigFields } from './usePluginConfigFields'
 import { pluginSignatureChip, pluginSignatureChipHref } from './pluginSignatureChip'
@@ -592,41 +591,6 @@ interface InstalledInstanceRowProps {
   onUpdateDialogClosed?: () => void
 }
 
-function confirmationAnomaliesOf(error: unknown): PluginUpdateAnomaly[] | null {
-  if (
-    error instanceof ApiError && error.status === 409 &&
-    error.data !== null && typeof error.data === 'object'
-  ) {
-    const body = error.data as Record<string, unknown>
-    if (body.reason === 'requires_confirmation' && Array.isArray(body.anomalies)) {
-      return body.anomalies
-        .map((item: unknown) => pluginUpdateAnomalySchema.safeParse(item))
-        .filter((r): r is { success: true; data: PluginUpdateAnomaly } => r.success)
-        .map((r) => r.data)
-    }
-  }
-  return null
-}
-
-interface InstallOutcomeSetters {
-  setHostUpgradeReason: (reason: string) => void
-  setArtifactRejectedReason: (reason: string) => void
-  setInstallRestartSnackbarOpen: (open: boolean) => void
-}
-
-function reportInstallOutcome(
-  outcome: { hostUpgradeReason?: string | null; artifactRejectedReason?: string | null; requiresRestart?: boolean },
-  setters: InstallOutcomeSetters,
-) {
-  if (outcome.hostUpgradeReason) {
-    setters.setHostUpgradeReason(outcome.hostUpgradeReason)
-  } else if (outcome.artifactRejectedReason) {
-    setters.setArtifactRejectedReason(outcome.artifactRejectedReason)
-  } else if (outcome.requiresRestart) {
-    setters.setInstallRestartSnackbarOpen(true)
-  }
-}
-
 function renderInstanceHeading(instance: PluginMarketplaceInstance | null, installedVersion: string | null) {
   if (instance) {
     return (
@@ -790,7 +754,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
       reportInstallOutcome(data, {
         setHostUpgradeReason,
         setArtifactRejectedReason,
-        setInstallRestartSnackbarOpen,
+        setRestartSnackbarOpen: setInstallRestartSnackbarOpen,
       })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
@@ -997,7 +961,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             reportInstallOutcome(response, {
               setHostUpgradeReason,
               setArtifactRejectedReason,
-              setInstallRestartSnackbarOpen,
+              setRestartSnackbarOpen: setInstallRestartSnackbarOpen,
             })
             void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
             void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
