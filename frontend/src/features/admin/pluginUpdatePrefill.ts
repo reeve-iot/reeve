@@ -31,6 +31,25 @@ const APPARMOR_PROFILE_PARAMETER = 'security.appArmorProfile'
 
 const RESERVED_UPDATE_PREFILL_KEYS = new Set(RESERVED_UPDATE_PREFILL_PARAMETER_NAMES)
 
+function isSkippedPrefillKey(key: string, provider: WorkloadProviderName | null, declared: ReadonlySet<string>): boolean {
+  if (key === USER_NAMESPACE_PARAMETER && provider !== null && provider !== 'kubernetes') return true
+  if (key === APPARMOR_PROFILE_PARAMETER && provider === 'manual') return true
+  return !declared.has(key) && !RESERVED_UPDATE_PREFILL_KEYS.has(key)
+}
+
+function mergePrefillValue(
+  merged: Record<string, string | null>,
+  disputed: Set<string>,
+  key: string,
+  value: string | null,
+) {
+  if (!Object.hasOwn(merged, key)) {
+    merged[key] = value
+  } else if (merged[key] !== value) {
+    disputed.add(key)
+  }
+}
+
 export function computeUpdatePrefillParameters(
   manifest: PluginManifest | null,
   instances: ReadonlyArray<{ provider?: string | null; resolvedParameters?: Record<string, string | null> | null }>,
@@ -41,14 +60,8 @@ export function computeUpdatePrefillParameters(
   const disputed = new Set<string>()
   for (const instance of instances) {
     for (const [key, value] of Object.entries(instance.resolvedParameters ?? {})) {
-      if (key === USER_NAMESPACE_PARAMETER && provider !== null && provider !== 'kubernetes') continue
-      if (key === APPARMOR_PROFILE_PARAMETER && provider === 'manual') continue
-      if (!declared.has(key) && !RESERVED_UPDATE_PREFILL_KEYS.has(key)) continue
-      if (Object.hasOwn(merged, key)) {
-        if (merged[key] !== value) disputed.add(key)
-      } else {
-        merged[key] = value
-      }
+      if (isSkippedPrefillKey(key, provider, declared)) continue
+      mergePrefillValue(merged, disputed, key, value)
     }
   }
   for (const key of disputed) delete merged[key]
