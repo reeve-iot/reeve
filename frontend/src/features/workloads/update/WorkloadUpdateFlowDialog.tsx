@@ -53,7 +53,7 @@ function loadingBody(testId: string) {
 }
 
 interface ObservedBodyState {
-  detailLoading: boolean
+  detailLoading: () => boolean
   detail: WorkloadUpdateIntentDetailResponse | undefined
   abandonRefusedBySwap: boolean
   abandonGatedByPermission: boolean
@@ -63,7 +63,7 @@ interface ObservedBodyState {
 
 function observedBody(state: ObservedBodyState) {
   const { detail } = state
-  if (state.detailLoading) return loadingBody('update-detail-loading')
+  if (state.detailLoading()) return loadingBody('update-detail-loading')
   if (!detail) {
     return (
       <Alert severity="error" data-testid="update-detail-error">
@@ -114,8 +114,8 @@ function observedBody(state: ObservedBodyState) {
   )
 }
 
-function observeOnlyBody(statusLoading: boolean) {
-  if (statusLoading) return loadingBody('update-detail-loading')
+function observeOnlyBody(statusLoading: () => boolean) {
+  if (statusLoading()) return loadingBody('update-detail-loading')
   return (
     <Alert severity="info" data-testid="update-none-observed">
       There is no active update to watch for this deployment.
@@ -261,8 +261,8 @@ function newRequiredParametersNotice() {
 }
 
 interface PreviewBodyState {
-  loading: boolean
-  previewError: boolean
+  loading: () => boolean
+  previewError: () => boolean
   preview: WorkloadUpdateDiffResponse | undefined
   previewBlocked: boolean
   parked: WorkloadUpdateParkedResponse | null | undefined
@@ -274,8 +274,8 @@ interface PreviewBodyState {
 
 function previewBody(state: PreviewBodyState) {
   const { preview } = state
-  if (state.loading) return loadingBody('update-preview-loading')
-  if (state.previewError) {
+  if (state.loading()) return loadingBody('update-preview-loading')
+  if (state.previewError()) {
     return (
       <Alert severity="error" data-testid="update-blocked">
         The update diff could not be loaded. The update is blocked until the preview succeeds.
@@ -384,7 +384,7 @@ interface UpdateBodyState {
   observedId: string | null
   observeOnly: boolean
   observed: ObservedBodyState
-  statusLoading: boolean
+  statusLoading: () => boolean
   preview: PreviewBodyState
 }
 
@@ -511,17 +511,17 @@ export default function WorkloadUpdateFlowDialog({
     observedId,
     observeOnly,
     observed: {
-      detailLoading: detailQuery.isLoading,
+      detailLoading: () => detailQuery.isLoading,
       detail,
       abandonRefusedBySwap,
       abandonGatedByPermission,
       walkFailing,
       abandonError,
     },
-    statusLoading: statusQuery.isLoading,
+    statusLoading: () => statusQuery.isLoading,
     preview: {
-      loading: statusQuery.isLoading || previewQuery.isLoading,
-      previewError: previewQuery.isError,
+      loading: () => statusQuery.isLoading || previewQuery.isLoading,
+      previewError: () => previewQuery.isError,
       preview,
       previewBlocked,
       parked: parkedQuery.data,
