@@ -4,6 +4,7 @@ using System.Text;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Api.Http;
+using Reeve.Application.Generations;
 using Reeve.Domain.Workloads;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
@@ -18,6 +19,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
     private readonly WebSocket socket;
     private readonly IWorkloadSessionSink sink;
     private readonly IObservationSession observation;
+    private readonly IConfigActionRunner actions;
     private readonly TimeProvider time;
     private readonly ILogger logger;
     private readonly MessageDeduplicator deduplicator = new();
@@ -43,12 +45,14 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         DateTimeOffset? tokenExpiresAtUtc,
         IWorkloadSessionSink sink,
         IObservationSession observation,
+        IConfigActionRunner actions,
         TimeProvider time,
         ILogger logger)
     {
         this.socket = socket;
         this.sink = sink;
         this.observation = observation;
+        this.actions = actions;
         this.time = time;
         this.logger = logger;
         InstanceId = instanceId;
@@ -321,7 +325,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
             return;
         }
 
-        var dispatch = DispatchFrameAsync(envelope, token);
+        var dispatch = DispatchUnderPinAsync(envelope, token);
         using (var stall = new CancellationTokenSource(HeartbeatPolicy.StalledDispatchTimeout(HeartbeatSeconds), time))
         {
             try
@@ -389,6 +393,20 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
     {
         var (level, count) = NoteDrop("sink:" + envelope.Type);
         LogSinkThrew(logger, level, ex, SessionId, envelope.Type, count);
+    }
+
+    private async Task DispatchUnderPinAsync(SessionEnvelope envelope, CancellationToken token)
+    {
+        if (AdapterFrameRouting.Of(envelope.Type, envelope.DataKind) == AdapterFrameRoute.CommandResponse)
+        {
+            await DispatchFrameAsync(envelope, token);
+            return;
+        }
+
+        if (!await actions.TryRunAsync(pinned => DispatchFrameAsync(envelope, pinned), token))
+        {
+            NoteSinkDrop(envelope, new InvalidOperationException("This replica does not serve configuration, so the frame was dropped."));
+        }
     }
 
     private async Task DispatchFrameAsync(SessionEnvelope envelope, CancellationToken token)

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
 
@@ -52,7 +53,7 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
             {
                 var repeater = new Repeater(sourceId, placement);
                 _bySource[sourceId] = repeater;
-                repeater.Loop = RunAsync(repeater);
+                repeater.Loop = UnflowedStart.Run(() => RunAsync(repeater));
             }
             else
             {

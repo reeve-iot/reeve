@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Generations;
 
 namespace Reeve.Infrastructure.Plugins;
 
@@ -40,7 +41,7 @@ internal sealed class RealtimePushQueue : IAsyncDisposable
         this.dropped = dropped;
         this.logger = logger;
         this.instanceId = instanceId;
-        drain = Task.Run(() => DrainAsync(stopping.Token), CancellationToken.None);
+        drain = UnflowedStart.Run(() => Task.Run(() => DrainAsync(stopping.Token), CancellationToken.None));
     }
 
     internal int Pending => Volatile.Read(ref pending);

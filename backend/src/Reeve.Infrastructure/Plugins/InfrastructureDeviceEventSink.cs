@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Application.Devices.Canonical;
 using Reeve.Application.Devices.ModelFindings;
 using Reeve.Application.Devices.ModelChanges;
@@ -145,11 +146,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _telemetry = new DeviceStateTelemetry(instanceId, logger);
         _ingestQueue = new DeviceIngestQueue(instanceId, this.pluginTypeId, deviceIngest, queueBudget, metrics, logger, _timeProvider);
 
-        _feedMirrorTask = Task.Run(() => _ingestQueue.DrainFeedMirrorLoopAsync(_cts.Token), CancellationToken.None);
+        _feedMirrorTask = UnflowedStart.Run(() => Task.Run(() => _ingestQueue.DrainFeedMirrorLoopAsync(_cts.Token), CancellationToken.None));
         _realtimePushes = new RealtimePushQueue(
             RealtimePushCapacity, deviceIngest.SinkQueueByteBudget, _realtimeBudget, deviceIngest.RealtimeProcessQueueByteBudget,
             reason => _ingestQueue.RecordQueueDrop("realtime", reason), logger, instanceId);
-        _processingTask = Task.Run(() => _ingestQueue.ProcessUpdatesLoopAsync(ProcessBatchAsync, _cts.Token), CancellationToken.None);
+        _processingTask = UnflowedStart.Run(() => Task.Run(() => _ingestQueue.ProcessUpdatesLoopAsync(ProcessBatchAsync, _cts.Token), CancellationToken.None));
     }
 
     internal void EnqueueFeedPublishForTest(string sourceId, Func<CancellationToken, Task> action, long bytes) =>
