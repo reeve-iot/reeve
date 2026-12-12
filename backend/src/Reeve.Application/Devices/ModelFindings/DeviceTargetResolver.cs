@@ -76,24 +76,9 @@ public static class DeviceTargetResolver
         var write = reference.Kind == DeviceReferenceKind.Write;
         var candidates = new List<string>();
 
-        string? reasonOf(CapabilityAvailabilityDescriptor descriptor)
-        {
-            if (!channelNumber.HasValue)
-                return key is null ? DeviceModelFindingCodes.CapabilityMissing
-                    : DeviceTargetReason.For(descriptor, key, write,
-                        capability => ValueFits(capability, reference, descriptor));
-            var list = reference.Kind == DeviceReferenceKind.ButtonEvent
-                ? descriptor.Capabilities.FirstOrDefault(item => item.Key == ButtonListKey)
-                : key is null
-                ? descriptor.Capabilities.FirstOrDefault(item => item.Kind == CapabilityKind.Channel
-                    && DeclaredChannelNumbersHelper.GetDeclaredNumbers(item)?.Contains(channelNumber.Value) == true)
-                : descriptor.Capabilities.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal));
-            return DeviceTargetReason.ForChannel(list, channelNumber.Value, write);
-        }
-
         foreach (var descriptor in descriptors)
         {
-            var reason = reasonOf(descriptor);
+            var reason = ReasonOf(descriptor, reference, key, channelNumber, write);
             if (reason is null) return null;
             candidates.Add(reason);
         }
@@ -112,6 +97,26 @@ public static class DeviceTargetResolver
             ? FindingSeverity.Warning
             : FindingSeverity.Error;
         return new DeviceModelFindingCandidate(code, severity);
+    }
+
+    private static string? ReasonOf(
+        CapabilityAvailabilityDescriptor descriptor,
+        DeviceReference reference,
+        string? key,
+        int? channelNumber,
+        bool write)
+    {
+        if (!channelNumber.HasValue)
+            return key is null ? DeviceModelFindingCodes.CapabilityMissing
+                : DeviceTargetReason.For(descriptor, key, write,
+                    capability => ValueFits(capability, reference, descriptor));
+        var list = reference.Kind == DeviceReferenceKind.ButtonEvent
+            ? descriptor.Capabilities.FirstOrDefault(item => item.Key == ButtonListKey)
+            : key is null
+            ? descriptor.Capabilities.FirstOrDefault(item => item.Kind == CapabilityKind.Channel
+                && DeclaredChannelNumbersHelper.GetDeclaredNumbers(item)?.Contains(channelNumber.Value) == true)
+            : descriptor.Capabilities.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal));
+        return DeviceTargetReason.ForChannel(list, channelNumber.Value, write);
     }
 
     private static bool anySourceListsButtons(IReadOnlyList<DeviceSourceModel> sources) =>

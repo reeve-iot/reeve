@@ -75,22 +75,7 @@ public static class DashboardDefinitionDeviceReferenceReader
 
         if (type == "camera")
         {
-            if (TryGetProperty(widget, "cameras", out var cameras) && cameras.ValueKind == JsonValueKind.Array)
-            {
-                var cameraIndex = 0;
-                foreach (var camera in cameras.EnumerateArray())
-                {
-                    if (camera.ValueKind == JsonValueKind.Object
-                        && !HasInvalidStringProperty(camera, "id")
-                        && !HasInvalidStringProperty(camera, "source")
-                        && StringProperty(camera, "source") == "device")
-                    {
-                        var cameraPath = ChildPath(widgetPath, StringProperty(camera, "id") ?? $"camera[{cameraIndex}]");
-                        AddReference(camera, "deviceId", null, cameraPath, references);
-                    }
-                    cameraIndex++;
-                }
-            }
+            ReadCameras(widget, widgetPath, references);
             return;
         }
 
@@ -98,6 +83,31 @@ public static class DashboardDefinitionDeviceReferenceReader
             || !TryGetProperty(widget, "series", out var series)
             || series.ValueKind != JsonValueKind.Array) return;
 
+        ReadSeries(series, widgetPath, references);
+    }
+
+    private static void ReadCameras(JsonElement widget, string widgetPath, List<DashboardDeviceReference> references)
+    {
+        if (TryGetProperty(widget, "cameras", out var cameras) && cameras.ValueKind == JsonValueKind.Array)
+        {
+            var cameraIndex = 0;
+            foreach (var camera in cameras.EnumerateArray())
+            {
+                if (camera.ValueKind == JsonValueKind.Object
+                    && !HasInvalidStringProperty(camera, "id")
+                    && !HasInvalidStringProperty(camera, "source")
+                    && StringProperty(camera, "source") == "device")
+                {
+                    var cameraPath = ChildPath(widgetPath, StringProperty(camera, "id") ?? $"camera[{cameraIndex}]");
+                    AddReference(camera, "deviceId", null, cameraPath, references);
+                }
+                cameraIndex++;
+            }
+        }
+    }
+
+    private static void ReadSeries(JsonElement series, string widgetPath, List<DashboardDeviceReference> references)
+    {
         var index = 0;
         foreach (var item in series.EnumerateArray())
         {
