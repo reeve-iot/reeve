@@ -29,47 +29,63 @@ internal static class WorkflowReferenceDefinitionReader
         {
             if (node is null) continue;
             if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var scanned) && scanned.IsTarget)
-            {
-                if (PropertyLiterals.TryReadTarget(node, canvas, scanned.DevicePort, out var target))
-                    result.Add(TargetReference(workflowId, new WorkflowNodeRef(at, node.Id), target, scanned.IsWrite,
-                        scanned.IsWrite ? TargetValue(node, canvas, target.Key) : null));
-            }
+                VisitTargetBlock(node, canvas, at, workflowId, scanned, result);
             else if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out scanned))
-            {
-                var write = scanned.IsWrite;
-                var config = node.Config;
-                var devicePortMappings = WorkflowInputTracer.IncomingMappings(node, canvas).Where(m => m.TargetInput == scanned.DevicePort).ToArray();
-                var keyPortMappings = WorkflowInputTracer.IncomingMappings(node, canvas).Where(m => m.TargetInput == ScannedWorkflowBlocks.KeyPort).ToArray();
-                if (config is not null && devicePortMappings.Length == 0 && TryGuid(config, scanned.DevicePort, out var deviceId))
-                {
-                    var reference = new WorkflowNodeRef(at, node.Id);
-                    if (keyPortMappings.Length == 0 && config.TryGetValue(ScannedWorkflowBlocks.KeyPort, out var keyElement)
-                        && keyElement.ValueKind == JsonValueKind.String && StoredJsonString.Read(keyElement) is { Length: > 0 } key)
-                        result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(reference, key)), deviceId, key, null, null,
-                            write ? DeviceReferenceKind.Write : DeviceReferenceKind.StateRead,
-                            write ? LiteralValue(node, canvas, key) : null));
-                    else
-                        result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(reference, "")), deviceId, null, null, null,
-                            DeviceReferenceKind.Device));
-                }
-            }
+                VisitScannedBlock(node, canvas, at, workflowId, scanned, result);
             else if (string.Equals(node.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase)
                      && WorkflowInputTracer.StaticWorkflowId(node, canvas) is null)
-            {
-                var reference = new WorkflowNodeRef(at, node.Id);
-                foreach (var (input, target) in PropertyLiterals.TargetsOf(node, canvas))
-                    result.Add(ArgumentReference(workflowId, reference, input, target));
-            }
+                VisitSubWorkflowArguments(node, canvas, at, workflowId, result);
             else if (ScannedWorkflowBlocks.TryGetDeviceOnly(node.BlockTypeId, out var devicePort))
-            {
-                var cameraDevicePortMappings = WorkflowInputTracer.IncomingMappings(node, canvas).Where(m => m.TargetInput == devicePort).ToArray();
-                if (cameraDevicePortMappings.Length == 0 && node.Config is { } cameraConfig && TryGuid(cameraConfig, devicePort, out var cameraId))
-                    result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(new WorkflowNodeRef(at, node.Id), "")), cameraId, null, null, null,
-                        DeviceReferenceKind.Device));
-            }
+                VisitDeviceOnlyBlock(node, canvas, at, workflowId, devicePort, result);
             foreach (var (branch, sub) in node.SubCanvases ?? [])
                 if (sub is not null) Visit(sub, at.Child(node.Id, branch), workflowId, result);
         }
+    }
+
+    private static void VisitTargetBlock(WorkflowNodeDefinition node, WorkflowDefinition canvas, CanvasPath at, Guid workflowId,
+        ScannedWorkflowBlock scanned, List<DeviceReference> result)
+    {
+        if (PropertyLiterals.TryReadTarget(node, canvas, scanned.DevicePort, out var target))
+            result.Add(TargetReference(workflowId, new WorkflowNodeRef(at, node.Id), target, scanned.IsWrite,
+                scanned.IsWrite ? TargetValue(node, canvas, target.Key) : null));
+    }
+
+    private static void VisitScannedBlock(WorkflowNodeDefinition node, WorkflowDefinition canvas, CanvasPath at, Guid workflowId,
+        ScannedWorkflowBlock scanned, List<DeviceReference> result)
+    {
+        var write = scanned.IsWrite;
+        var config = node.Config;
+        var devicePortMappings = WorkflowInputTracer.IncomingMappings(node, canvas).Where(m => m.TargetInput == scanned.DevicePort).ToArray();
+        var keyPortMappings = WorkflowInputTracer.IncomingMappings(node, canvas).Where(m => m.TargetInput == ScannedWorkflowBlocks.KeyPort).ToArray();
+        if (config is not null && devicePortMappings.Length == 0 && TryGuid(config, scanned.DevicePort, out var deviceId))
+        {
+            var reference = new WorkflowNodeRef(at, node.Id);
+            if (keyPortMappings.Length == 0 && config.TryGetValue(ScannedWorkflowBlocks.KeyPort, out var keyElement)
+                && keyElement.ValueKind == JsonValueKind.String && StoredJsonString.Read(keyElement) is { Length: > 0 } key)
+                result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(reference, key)), deviceId, key, null, null,
+                    write ? DeviceReferenceKind.Write : DeviceReferenceKind.StateRead,
+                    write ? LiteralValue(node, canvas, key) : null));
+            else
+                result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(reference, "")), deviceId, null, null, null,
+                    DeviceReferenceKind.Device));
+        }
+    }
+
+    private static void VisitSubWorkflowArguments(WorkflowNodeDefinition node, WorkflowDefinition canvas, CanvasPath at, Guid workflowId,
+        List<DeviceReference> result)
+    {
+        var reference = new WorkflowNodeRef(at, node.Id);
+        foreach (var (input, target) in PropertyLiterals.TargetsOf(node, canvas))
+            result.Add(ArgumentReference(workflowId, reference, input, target));
+    }
+
+    private static void VisitDeviceOnlyBlock(WorkflowNodeDefinition node, WorkflowDefinition canvas, CanvasPath at, Guid workflowId,
+        string devicePort, List<DeviceReference> result)
+    {
+        var cameraDevicePortMappings = WorkflowInputTracer.IncomingMappings(node, canvas).Where(m => m.TargetInput == devicePort).ToArray();
+        if (cameraDevicePortMappings.Length == 0 && node.Config is { } cameraConfig && TryGuid(cameraConfig, devicePort, out var cameraId))
+            result.Add(new DeviceReference(WorkflowObjectType, workflowId, BoundReference(WorkflowNodeReferences.For(new WorkflowNodeRef(at, node.Id), "")), cameraId, null, null, null,
+                DeviceReferenceKind.Device));
     }
 
     internal static DeviceReference TargetReference(Guid workflowId, WorkflowNodeRef node, PropertyRef target, bool write,
