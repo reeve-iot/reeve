@@ -90,58 +90,66 @@ internal sealed class TypeAnalysis(IReadOnlyDictionary<Type, HandWrittenSchema> 
         var members = new List<MemberShape>();
         foreach (var property in info.Properties)
         {
-            var member = property.AttributeProvider as MemberInfo
-                ?? throw new ContractsCodegenException($"{type.Name}.{property.Name}: the serializer reports no CLR member");
-            var where = $"{type.Name}.{member.Name}";
-            var ignore = member.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition;
-            if (ignore == JsonIgnoreCondition.Always || property.Get is null)
+            if (BuildMember(type, property) is { } shape)
             {
-                continue;
+                members.Add(shape);
             }
-
-            if (property.IsExtensionData)
-            {
-                throw new ContractsCodegenException($"{where}: [JsonExtensionData] has no zod mapping");
-            }
-
-            if (property.CustomConverter is not null)
-            {
-                throw new ContractsCodegenException(
-                    $"{where}: a member-level [JsonConverter] ({property.CustomConverter.GetType().Name}) is not supported; put it on the type");
-            }
-
-            var memberNullability = member switch
-            {
-                PropertyInfo p => nullability.Create(p),
-                FieldInfo f => nullability.Create(f),
-                _ => throw new ContractsCodegenException($"{where}: unsupported member kind {member.MemberType}"),
-            };
-            var parameter = property.AssociatedParameter;
-            var sources = new List<ICustomAttributeProvider> { member };
-            if (parameter?.AttributeProvider is { } parameterAttributes)
-            {
-                sources.Add(parameterAttributes);
-            }
-
-            members.Add(new MemberShape(
-                property.Name,
-                member.Name,
-                property.PropertyType,
-                Map(property.PropertyType, memberNullability, where),
-                ignore switch
-                {
-                    JsonIgnoreCondition.WhenWritingNull or JsonIgnoreCondition.WhenWritingDefault => IgnoreKind.WhenWriting,
-                    JsonIgnoreCondition.WhenReading => IgnoreKind.WhenReading,
-                    _ => IgnoreKind.None,
-                },
-                property.IsRequired,
-                parameter is not null,
-                parameter?.HasDefaultValue == true,
-                sources));
         }
 
         objects[type] = members;
         return members;
+    }
+
+    private MemberShape? BuildMember(Type type, JsonPropertyInfo property)
+    {
+        var member = property.AttributeProvider as MemberInfo
+            ?? throw new ContractsCodegenException($"{type.Name}.{property.Name}: the serializer reports no CLR member");
+        var where = $"{type.Name}.{member.Name}";
+        var ignore = member.GetCustomAttribute<JsonIgnoreAttribute>()?.Condition;
+        if (ignore == JsonIgnoreCondition.Always || property.Get is null)
+        {
+            return null;
+        }
+
+        if (property.IsExtensionData)
+        {
+            throw new ContractsCodegenException($"{where}: [JsonExtensionData] has no zod mapping");
+        }
+
+        if (property.CustomConverter is not null)
+        {
+            throw new ContractsCodegenException(
+                $"{where}: a member-level [JsonConverter] ({property.CustomConverter.GetType().Name}) is not supported; put it on the type");
+        }
+
+        var memberNullability = member switch
+        {
+            PropertyInfo p => nullability.Create(p),
+            FieldInfo f => nullability.Create(f),
+            _ => throw new ContractsCodegenException($"{where}: unsupported member kind {member.MemberType}"),
+        };
+        var parameter = property.AssociatedParameter;
+        var sources = new List<ICustomAttributeProvider> { member };
+        if (parameter?.AttributeProvider is { } parameterAttributes)
+        {
+            sources.Add(parameterAttributes);
+        }
+
+        return new MemberShape(
+            property.Name,
+            member.Name,
+            property.PropertyType,
+            Map(property.PropertyType, memberNullability, where),
+            ignore switch
+            {
+                JsonIgnoreCondition.WhenWritingNull or JsonIgnoreCondition.WhenWritingDefault => IgnoreKind.WhenWriting,
+                JsonIgnoreCondition.WhenReading => IgnoreKind.WhenReading,
+                _ => IgnoreKind.None,
+            },
+            property.IsRequired,
+            parameter is not null,
+            parameter?.HasDefaultValue == true,
+            sources);
     }
 
     public EnumKind EnumKindOf(Type type)
