@@ -175,12 +175,53 @@ const round12 = (value: number) => Number(value.toPrecision(12))
 
 const BOUND_TOLERANCE = 0.01
 
-export function niceAxis(min: number, max: number, decimals?: number, bounds?: AxisBounds): NiceAxis {
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return niceAxis(0, 1, decimals, bounds)
+const AXIS_EPS = 1e-9
+
+function boundCaps(min: number, max: number, bounds: AxisBounds | undefined) {
   const usable = bounds?.min === undefined || bounds.max === undefined || bounds.min < bounds.max
   const slack = (bound: number) => BOUND_TOLERANCE * Math.max(Math.abs(bound), 1)
   const capHigh = usable && bounds?.max !== undefined && max <= bounds.max + slack(bounds.max) ? bounds.max : undefined
   const capLow = usable && bounds?.min !== undefined && min >= bounds.min - slack(bounds.min) ? bounds.min : undefined
+  return { capHigh, capLow }
+}
+
+function acceptsDecimals(candidate: number, decimals: number | undefined): boolean {
+  if (decimals === undefined) return true
+  const units = candidate * 10 ** decimals
+  return !(units < 1 - AXIS_EPS || Math.abs(units - Math.round(units)) > AXIS_EPS)
+}
+
+function chooseAxisStep(low: number, high: number, decimals: number | undefined): number {
+  let step = 0
+  let exp = Math.floor(Math.log10((high - low) / MAX_AXIS_INTERVALS)) - 1
+  while (step === 0) {
+    for (const mantissa of STEP_MANTISSAS) {
+      const candidate = mantissa * 10 ** exp
+      if (!acceptsDecimals(candidate, decimals)) continue
+      if (Math.ceil(high / candidate - AXIS_EPS) - Math.floor(low / candidate + AXIS_EPS) <= MAX_AXIS_INTERVALS) {
+        step = candidate
+        break
+      }
+    }
+    exp++
+  }
+  return step
+}
+
+function capTicks(ticks: number[], topCap: number | undefined, bottomCap: number | undefined): void {
+  if (topCap !== undefined && ticks.at(-1)! > topCap) {
+    while (ticks.length > 1 && ticks.at(-1)! >= topCap) ticks.pop()
+    ticks.push(topCap)
+  }
+  if (bottomCap !== undefined && ticks[0] < bottomCap) {
+    while (ticks.length > 1 && ticks[0] <= bottomCap) ticks.shift()
+    ticks.unshift(bottomCap)
+  }
+}
+
+export function niceAxis(min: number, max: number, decimals?: number, bounds?: AxisBounds): NiceAxis {
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return niceAxis(0, 1, decimals, bounds)
+  const { capHigh, capLow } = boundCaps(min, max, bounds)
   let low = min
   let high = max
   if (high - low === 0) {
@@ -192,37 +233,14 @@ export function niceAxis(min: number, max: number, decimals?: number, bounds?: A
   const bottomCap = capLow !== undefined && capLow < high ? capLow : undefined
   if (topCap !== undefined) high = Math.min(high, topCap)
   if (bottomCap !== undefined) low = Math.max(low, bottomCap)
-  const eps = 1e-9
-  let step = 0
-  let exp = Math.floor(Math.log10((high - low) / MAX_AXIS_INTERVALS)) - 1
-  while (step === 0) {
-    for (const mantissa of STEP_MANTISSAS) {
-      const candidate = mantissa * 10 ** exp
-      if (decimals !== undefined) {
-        const units = candidate * 10 ** decimals
-        if (units < 1 - eps || Math.abs(units - Math.round(units)) > eps) continue
-      }
-      if (Math.ceil(high / candidate - eps) - Math.floor(low / candidate + eps) <= MAX_AXIS_INTERVALS) {
-        step = candidate
-        break
-      }
-    }
-    exp++
-  }
-  let first = Math.floor(low / step + eps)
-  let last = Math.ceil(high / step - eps)
+  const step = chooseAxisStep(low, high, decimals)
+  let first = Math.floor(low / step + AXIS_EPS)
+  let last = Math.ceil(high / step - AXIS_EPS)
   if (min >= 0 && first < 0) first = 0
   if (max <= 0 && last > 0) last = 0
   if (last === first) last = first + 1
   const ticks = Array.from({ length: last - first + 1 }, (_, i) => round12((first + i) * step))
-  if (topCap !== undefined && ticks.at(-1)! > topCap) {
-    while (ticks.length > 1 && ticks.at(-1)! >= topCap) ticks.pop()
-    ticks.push(topCap)
-  }
-  if (bottomCap !== undefined && ticks[0] < bottomCap) {
-    while (ticks.length > 1 && ticks[0] <= bottomCap) ticks.shift()
-    ticks.unshift(bottomCap)
-  }
+  capTicks(ticks, topCap, bottomCap)
   return { domain: [Math.min(ticks[0], min), Math.max(ticks.at(-1)!, max)], ticks }
 }
 

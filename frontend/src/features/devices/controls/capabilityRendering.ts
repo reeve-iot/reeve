@@ -8,7 +8,7 @@ import type { TypedLightDevice } from '../../../contracts/typedDeviceContracts'
 import { canonicalCapabilityCatalog } from '../../../contracts/generated/canonicalDevices'
 import { formatEnumLabel } from '../../../lib/enumLabel'
 import { CHANNEL_FALLBACK_LABEL, isUnlabelledChannel } from '../../../lib/fallbackNames'
-import { formatNumber } from '../../../lib/formatNumber'
+import { formatCanonicalUnit, formatNumber } from '../../../lib/formatNumber'
 
 const catalogNumberDomain = new Map<string, { min?: number; max?: number }>()
 for (const descriptors of Object.values(canonicalCapabilityCatalog)) {
@@ -291,6 +291,20 @@ export function hasNumberBounds(entry: CapabilityModelEntry | undefined): boolea
   return entry?.min != null && entry?.max != null && entry.max > entry.min
 }
 
+function formatToggleCapability(toggle: boolean | null, trueLabel: string, falseLabel: string): string {
+  if (toggle == null) return '—'
+  return toggle ? trueLabel : falseLabel
+}
+
+function formatTextCapability(text: string | null, format: (text: string) => string): string {
+  return text == null || text === '' ? '—' : format(text)
+}
+
+function formatTokenSetCapability(tokens: string[] | null): string {
+  if (tokens == null) return '—'
+  return tokens.length === 0 ? 'All' : tokens.join(', ')
+}
+
 export function formatCapabilityValue(
   entry: CapabilityModelEntry,
   trueLabel = 'On',
@@ -300,19 +314,46 @@ export function formatCapabilityValue(
   if (value == null) return '—'
   switch (value.kind) {
     case CapabilityKind.Toggle:
-      return value.toggle == null ? '—' : value.toggle ? trueLabel : falseLabel
+      return formatToggleCapability(value.toggle, trueLabel, falseLabel)
     case CapabilityKind.Number:
       return value.number == null ? '—' : formatNumber(value.number, entry.unit)
     case CapabilityKind.Enum:
-      return value.text == null || value.text === '' ? '—' : formatCanonicalToken(value.text)
+      return formatTextCapability(value.text, formatCanonicalToken)
     case CapabilityKind.OpenEnum:
     case CapabilityKind.Text:
-      return value.text == null || value.text === '' ? '—' : value.text
+      return formatTextCapability(value.text, (text) => text)
     case CapabilityKind.TokenSet:
-      if (value.tokens == null) return '—'
-      return value.tokens.length === 0 ? 'All' : value.tokens.join(', ')
+      return formatTokenSetCapability(value.tokens)
     default:
       return '—'
+  }
+}
+
+export function isControllable(canControl: boolean, entry: CapabilityModelEntry | undefined): boolean {
+  return canControl && (entry?.controllable ?? true)
+}
+
+export interface NumberSetting {
+  value: number | null
+  min: number
+  max: number
+  step: number | undefined
+  unit: string
+  can: boolean
+}
+
+export function numberSetting(
+  entry: CapabilityModelEntry | undefined,
+  canControl: boolean,
+  defaults: { min: number; max: number; step?: number; unit: string },
+): NumberSetting {
+  return {
+    value: numberValue(entry),
+    min: entry?.min ?? defaults.min,
+    max: entry?.max ?? defaults.max,
+    step: entry?.step ?? defaults.step,
+    unit: formatCanonicalUnit(entry?.unit) || defaults.unit,
+    can: isControllable(canControl, entry),
   }
 }
 

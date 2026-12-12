@@ -102,14 +102,24 @@ function activityLabel(activity: string | null): string {
   return formatCanonicalToken(activity)
 }
 
-export function VacuumDeviceControl({
-  device,
-  canControl = false,
-  compact = false,
-  areaNameEditing = 'pencils',
-}: VacuumDeviceControlProps) {
-  const { id: deviceId } = device
+function vacuumAccent(isError: boolean, isCleaning: boolean, isReturning: boolean): string {
+  if (isError) return 'error.main'
+  return isCleaning || isReturning ? 'primary.main' : 'text.disabled'
+}
 
+function vacuumBackground(isError: boolean, isCleaning: boolean, isReturning: boolean): string {
+  if (isError) return 'error.light'
+  return isCleaning || isReturning ? 'primary.light' : 'action.disabledBackground'
+}
+
+function vacuumStatusText(c: { isDocked: boolean; isPaused: boolean; isCleaning: boolean; isReturning: boolean }): string {
+  if (c.isDocked) return 'On dock'
+  if (c.isPaused) return 'Paused'
+  if (c.isCleaning) return 'Cleaning in progress'
+  return c.isReturning ? 'Returning to dock' : 'Idle'
+}
+
+function readVacuumReport(device: TypedVacuumDevice) {
   const model = buildCapabilityModel(device)
 
   const activityEntry = getCapability(model, VacuumCapabilityKeys.activity)
@@ -119,19 +129,60 @@ export function VacuumDeviceControl({
   const selectedAreasEntry = getCapability(model, VacuumCapabilityKeys.selectedAreas)
   const currentAreaEntry = getCapability(model, VacuumCapabilityKeys.currentArea)
 
-  const activity = activityEntry?.value?.kind === CapabilityKind.Enum ? activityEntry.value.text : null
-  const fanSpeed = fanSpeedEntry?.value?.kind === CapabilityKind.OpenEnum ? fanSpeedEntry.value.text : null
-  const availableSpeeds = fanSpeedEntry?.allowedTokens ?? null
-  const battery = numberValue(batteryEntry)
+  return {
+    commandEntry,
+    fanSpeedEntry,
+    batteryEntry,
+    selectedAreasEntry,
+    activity: activityEntry?.value?.kind === CapabilityKind.Enum ? activityEntry.value.text : null,
+    fanSpeed: fanSpeedEntry?.value?.kind === CapabilityKind.OpenEnum ? fanSpeedEntry.value.text : null,
+    availableSpeeds: fanSpeedEntry?.allowedTokens ?? null,
+    battery: numberValue(batteryEntry),
+    offeredRooms: selectedAreasEntry?.allowedTokens ?? null,
+    reportedRooms:
+      selectedAreasEntry?.value?.kind === CapabilityKind.TokenSet ? (selectedAreasEntry.value.tokens ?? null) : null,
+    currentArea: currentAreaEntry?.value?.kind === CapabilityKind.OpenEnum ? currentAreaEntry.value.text : null,
+  }
+}
 
-  const offeredRooms = selectedAreasEntry?.allowedTokens ?? null
-  const reportedRooms =
-    selectedAreasEntry?.value?.kind === CapabilityKind.TokenSet ? (selectedAreasEntry.value.tokens ?? null) : null
-  const currentArea =
-    currentAreaEntry?.value?.kind === CapabilityKind.OpenEnum ? currentAreaEntry.value.text : null
+type VacuumReport = ReturnType<typeof readVacuumReport>
 
-  const { pending: pendingRooms, setPending: setPendingRooms } = useOptimisticTokenSet(reportedRooms)
+function deriveVacuumFlags(report: VacuumReport, canControl: boolean, roomChipCount: number) {
+  const { fanSpeedEntry, batteryEntry, selectedAreasEntry, commandEntry, availableSpeeds, battery, activity } = report
+  return {
+    showFanSpeed: fanSpeedEntry !== undefined && availableSpeeds !== null && availableSpeeds.length > 0,
+    showBattery: batteryEntry !== undefined && battery !== null,
+    showRooms: selectedAreasEntry !== undefined && roomChipCount > 0,
+    canCommand: canControl && (commandEntry?.controllable ?? false),
+    canSetFanSpeed: canControl && (fanSpeedEntry?.controllable ?? false),
+    canSelectRooms: canControl && (selectedAreasEntry?.controllable ?? false),
+    isCleaning: activity === 'cleaning',
+    isReturning: activity === 'returning',
+    isPaused: activity === 'paused',
+    isError: activity === 'error',
+    isDocked: activity === 'docked',
+  }
+}
 
+function describeRoomCounter(
+  hasSelection: boolean,
+  selectedCount: number,
+  chipCount: number,
+  isPending: boolean,
+): string {
+  return [
+    hasSelection ? (selectedCount > 0 ? `${selectedCount} of ${chipCount} selected` : '') : 'Not reported yet',
+    isPending ? 'applying' : '',
+  ]
+    .filter((part) => part !== '')
+    .join(' · ')
+}
+
+function deriveRoomView(
+  pendingRooms: string[] | null,
+  reportedRooms: string[] | null,
+  offeredRooms: string[] | null,
+) {
   const selectedRooms = pendingRooms ?? reportedRooms ?? []
   const hasSelection = pendingRooms !== null || reportedRooms !== null
 
@@ -139,33 +190,41 @@ export function VacuumDeviceControl({
     (room, index, all) => all.indexOf(room) === index,
   )
 
-  const staleRooms = staleTokens(knownRooms, offeredRooms)
   const roomChips = tokenChips(knownRooms, offeredRooms)
-  const roomTestIds = buildRoomTestIds(roomChips)
 
-  const selectionUnsendable = selectedRooms.length > 0 && sendableTokens(selectedRooms, offeredRooms) === null
+  return {
+    selectedRooms,
+    staleRooms: staleTokens(knownRooms, offeredRooms),
+    roomChips,
+    roomTestIds: buildRoomTestIds(roomChips),
+    selectionUnsendable: selectedRooms.length > 0 && sendableTokens(selectedRooms, offeredRooms) === null,
+    isWholeHome: hasSelection && selectedRooms.length === 0,
+    counterText: describeRoomCounter(hasSelection, selectedRooms.length, roomChips.length, pendingRooms !== null),
+  }
+}
 
-  const isWholeHome = hasSelection && selectedRooms.length === 0
-  const counterText = [
-    !hasSelection ? 'Not reported yet' : selectedRooms.length > 0 ? `${selectedRooms.length} of ${roomChips.length} selected` : '',
-    pendingRooms !== null ? 'applying' : '',
-  ]
-    .filter((part) => part !== '')
-    .join(' · ')
+function useVacuumControl({
+  device,
+  canControl,
+  compact,
+  areaNameEditing,
+}: {
+  device: TypedVacuumDevice
+  canControl: boolean
+  compact: boolean
+  areaNameEditing: 'pencils' | 'edit-mode'
+}) {
+  const { id: deviceId } = device
 
-  const showFanSpeed = fanSpeedEntry !== undefined && availableSpeeds !== null && availableSpeeds.length > 0
-  const showBattery = batteryEntry !== undefined && battery !== null
-  const showRooms = selectedAreasEntry !== undefined && roomChips.length > 0
+  const report = readVacuumReport(device)
+  const { selectedAreasEntry, offeredRooms, reportedRooms } = report
 
-  const canCommand = canControl && (commandEntry?.controllable ?? false)
-  const canSetFanSpeed = canControl && (fanSpeedEntry?.controllable ?? false)
-  const canSelectRooms = canControl && (selectedAreasEntry?.controllable ?? false)
+  const { pending: pendingRooms, setPending: setPendingRooms } = useOptimisticTokenSet(reportedRooms)
 
-  const isCleaning = activity === 'cleaning'
-  const isReturning = activity === 'returning'
-  const isPaused = activity === 'paused'
-  const isError = activity === 'error'
-  const isDocked = activity === 'docked'
+  const roomView = deriveRoomView(pendingRooms, reportedRooms, offeredRooms)
+  const { selectedRooms, roomChips } = roomView
+
+  const flags = deriveVacuumFlags(report, canControl, roomChips.length)
 
   const commandErrorMeta = useCommandErrorMeta()
   const commands = useDeviceCommandTarget()
@@ -186,20 +245,18 @@ export function VacuumDeviceControl({
     },
   })
 
-  const isCommandPending = canonicalCommandMutation.isPending
-
   const sendCommand = (verb: VacuumCommand) => {
-    if (!canCommand) return
+    if (!flags.canCommand) return
     canonicalCommandMutation.mutate([canonicalEnum(VacuumCapabilityKeys.command, verb)])
   }
 
   const handleFanSpeedChange = (value: string) => {
-    if (!canSetFanSpeed || value === '') return
+    if (!flags.canSetFanSpeed || value === '') return
     canonicalCommandMutation.mutate([canonicalOpenEnum(VacuumCapabilityKeys.fanSpeed, value)])
   }
 
   const sendRooms = (next: string[]) => {
-    if (!canSelectRooms) return
+    if (!flags.canSelectRooms) return
     const sendable = sendableTokens(next, offeredRooms)
     if (sendable === null) return
     setPendingRooms(sendable)
@@ -217,259 +274,360 @@ export function VacuumDeviceControl({
     )
   }
 
-  if (compact) {
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <Box sx={{ opacity: isCleaning || isReturning ? 1 : 0.4, display: 'flex', alignItems: 'center', color: isError ? 'error.main' : isCleaning || isReturning ? 'primary.main' : 'text.disabled' }}>
-          {getCategoryIcon('Vacuum', { fontSize: 'small' })}
-        </Box>
-        <Typography variant="body2" color={isError ? 'errorText' : 'textSecondary'}>
-          {activityLabel(activity)}
-          {showBattery ? ` · ${formatNumber(battery!, 'percent')}` : ''}
-        </Typography>
-      </Box>
-    )
+  return {
+    ...report,
+    ...roomView,
+    ...flags,
+    device,
+    compact,
+    areaNameEditing,
+    logicalDeviceId,
+    areaLabels,
+    editingNames,
+    setEditingNames,
+    renamingArea,
+    setRenamingArea,
+    editMode,
+    areaName,
+    isCommandPending: canonicalCommandMutation.isPending,
+    sendCommand,
+    handleFanSpeedChange,
+    sendRooms,
+    toggleRoom,
   }
+}
+
+type VacuumContext = ReturnType<typeof useVacuumControl>
+
+function renderCompact(c: VacuumContext) {
+  const { activity, battery, showBattery, isCleaning, isReturning, isError } = c
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Box sx={{ opacity: isCleaning || isReturning ? 1 : 0.4, display: 'flex', alignItems: 'center', color: vacuumAccent(isError, isCleaning, isReturning) }}>
+        {getCategoryIcon('Vacuum', { fontSize: 'small' })}
+      </Box>
+      <Typography variant="body2" color={isError ? 'errorText' : 'textSecondary'}>
+        {activityLabel(activity)}
+        {showBattery ? ` · ${formatNumber(battery!, 'percent')}` : ''}
+      </Typography>
+    </Box>
+  )
+}
+
+function renderHeader(c: VacuumContext) {
+  const { activity, battery, showBattery, isCleaning, isReturning, isError } = c
+  return (
+    <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+      <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+        <Box
+          sx={{
+            width: 48,
+            height: 48,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: '50%',
+            bgcolor: vacuumBackground(isError, isCleaning, isReturning),
+            color: vacuumAccent(isError, isCleaning, isReturning),
+            transition: 'all 0.3s ease',
+          }}
+        >
+          {getCategoryIcon('Vacuum', { fontSize: 'medium' })}
+        </Box>
+        <Box>
+          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+            {activityLabel(activity)}
+          </Typography>
+          <Typography variant="body2" color="textSecondary">
+            {vacuumStatusText(c)}
+          </Typography>
+        </Box>
+      </Stack>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        {showBattery && (
+          <Chip
+            icon={<BatteryFullIcon />}
+            label={formatNumber(battery!, 'percent')}
+            size="small"
+            variant="outlined"
+            color={battery! <= 20 ? 'warning' : 'default'}
+            data-testid="vacuum-battery-chip"
+          />
+        )}
+        {isError && <Chip label="Error" size="small" color="error" variant="outlined" />}
+      </Stack>
+    </Stack>
+  )
+}
+
+function renderCommandButtons(c: VacuumContext) {
+  const { canCommand, isCommandPending, sendCommand } = c
+  return (
+    <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+      <Button
+        variant="contained"
+        startIcon={<PlayArrowIcon />}
+        onClick={() => sendCommand('start')}
+        disabled={!canCommand || isCommandPending}
+        data-testid="vacuum-cmd-start"
+      >
+        Start
+      </Button>
+      <Button
+        variant="outlined"
+        startIcon={<PauseIcon />}
+        onClick={() => sendCommand('pause')}
+        disabled={!canCommand || isCommandPending}
+        data-testid="vacuum-cmd-pause"
+      >
+        Pause
+      </Button>
+      <Button
+        variant="outlined"
+        startIcon={<StopIcon />}
+        onClick={() => sendCommand('stop')}
+        disabled={!canCommand || isCommandPending}
+        data-testid="vacuum-cmd-stop"
+      >
+        Stop
+      </Button>
+      <Button
+        variant="outlined"
+        startIcon={<HomeIcon />}
+        onClick={() => sendCommand('return_to_base')}
+        disabled={!canCommand || isCommandPending}
+        data-testid="vacuum-cmd-return"
+      >
+        Dock
+      </Button>
+      <Button
+        variant="outlined"
+        startIcon={<MyLocationIcon />}
+        onClick={() => sendCommand('locate')}
+        disabled={!canCommand || isCommandPending}
+        data-testid="vacuum-cmd-locate"
+      >
+        Locate
+      </Button>
+    </Stack>
+  )
+}
+
+function renderFanSpeed(c: VacuumContext) {
+  const { device, fanSpeed, availableSpeeds, fanSpeedEntry, showFanSpeed, canSetFanSpeed, isCommandPending, handleFanSpeedChange } = c
+  if (!(showFanSpeed)) return null
+  return (
+    <Box sx={{ px: 1 }}>
+      <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+        {speedControlLabel(device, fanSpeedEntry?.label)}
+      </Typography>
+      <TextField
+        select
+        fullWidth
+        size="small"
+        value={fanSpeed ?? ''}
+        onChange={(e) => handleFanSpeedChange(e.target.value)}
+        disabled={!canSetFanSpeed || isCommandPending}
+        data-testid="vacuum-fan-speed-select"
+      >
+        <MenuItem value="">
+          <em>None</em>
+        </MenuItem>
+        {availableSpeeds!.map((s) => (
+          <MenuItem key={s} value={s}>
+            {formatOpenEnumLabel(s)}
+          </MenuItem>
+        ))}
+      </TextField>
+    </Box>
+  )
+}
+
+function renderCurrentArea(c: VacuumContext) {
+  const { currentArea, isCleaning, areaName } = c
+  if (!(currentArea && isCleaning)) return null
+  return (
+    <Stack
+      direction="row"
+      spacing={1}
+      sx={{ alignItems: 'center', px: 1 }}
+      data-testid="vacuum-current-area"
+    >
+      <Box
+        sx={{
+          width: 6,
+          height: 6,
+          borderRadius: '50%',
+          bgcolor: 'primary.main',
+          animation: 'vacuumAreaPulse 1.8s ease-in-out infinite',
+          '@keyframes vacuumAreaPulse': { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.3 } },
+          '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+        }}
+      />
+      <Typography variant="body2" color="textSecondary">
+        {`Currently cleaning: ${areaName(currentArea)}`}
+      </Typography>
+    </Stack>
+  )
+}
+
+function renderRoomChip(c: VacuumContext, room: string, index: number) {
+  const {
+    selectedRooms,
+    staleRooms,
+    roomTestIds,
+    areaNameEditing,
+    logicalDeviceId,
+    areaLabels,
+    editingNames,
+    setRenamingArea,
+    editMode,
+    areaName,
+    isCommandPending,
+    canSelectRooms,
+    toggleRoom,
+  } = c
+  const isSelected = selectedRooms.includes(room)
+  const isStale = staleRooms.includes(room)
+  const named = areaLabels[room] !== undefined
+  const renaming = editingNames && editMode
+  const renameProps = renameChipProps(isStale, named, areaName(room))
+  return (
+    <Box key={room} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
+      <Chip
+        component="button"
+        type="button"
+        label={areaName(room)}
+        clickable
+        onClick={() => (renaming ? setRenamingArea(room) : toggleRoom(room))}
+        disabled={renaming ? isStale && !named : !canSelectRooms || isCommandPending}
+        color={isSelected ? 'primary' : 'default'}
+        variant={isSelected ? 'filled' : 'outlined'}
+        {...(renaming ? renameProps : { 'aria-pressed': isSelected })}
+        data-testid={`vacuum-room-chip-${roomTestIds[index]}`}
+      />
+      {areaNameEditing === 'pencils' && (
+        <AreaRenameButton
+          logicalDeviceId={logicalDeviceId}
+          areaId={room}
+          currentName={areaName(room)}
+          hasLabel={named}
+          stale={isStale}
+        />
+      )}
+    </Box>
+  )
+}
+
+function renameChipProps(isStale: boolean, named: boolean, displayName: string) {
+  if (!isStale) return { icon: <EditIcon />, 'aria-label': `Rename ${displayName}` }
+  return named ? { icon: <EditIcon />, 'aria-label': `Clear the name of ${displayName}` } : {}
+}
+
+function renderRoomsHeading(c: VacuumContext) {
+  const { selectedAreasEntry, counterText, editMode, editingNames, setEditingNames } = c
+  return (
+    <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 1, mb: 1 }}>
+      <Typography variant="body2" sx={{ fontWeight: 600 }}>
+        {selectedAreasEntry?.label ?? 'Rooms'}
+      </Typography>
+      <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+        {counterText !== '' && (
+          <Typography variant="body2" color="textSecondary" sx={{ whiteSpace: 'nowrap' }} data-testid="vacuum-rooms-counter">
+            {counterText}
+          </Typography>
+        )}
+        {editMode && (
+          <Button size="small" onClick={() => setEditingNames((on) => !on)} sx={{ whiteSpace: 'nowrap' }} data-testid="vacuum-rooms-edit-names">
+            {editingNames ? 'Done' : 'Edit names'}
+          </Button>
+        )}
+      </Stack>
+    </Stack>
+  )
+}
+
+function renderRoomChips(c: VacuumContext) {
+  const { roomChips, isWholeHome, canSelectRooms, isCommandPending, editingNames, editMode, sendRooms } = c
+  return (
+    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+      <Chip
+        component="button"
+        type="button"
+        label="Whole home"
+        clickable
+        onClick={() => {
+          if (!isWholeHome) sendRooms([])
+        }}
+        disabled={!canSelectRooms || isCommandPending || (editingNames && editMode)}
+        color={isWholeHome ? 'primary' : 'default'}
+        variant={isWholeHome ? 'filled' : 'outlined'}
+        aria-pressed={isWholeHome}
+        data-testid="vacuum-rooms-whole-home"
+      />
+      {roomChips.map((room, index) => renderRoomChip(c, room, index))}
+    </Stack>
+  )
+}
+
+function renderRoomsNotices(c: VacuumContext) {
+  const { logicalDeviceId, areaLabels, renamingArea, setRenamingArea, staleRooms, selectionUnsendable, areaName } = c
+  return (
+    <>
+      {renamingArea !== null && (
+        <AreaRenameDialog
+          logicalDeviceId={logicalDeviceId}
+          areaId={renamingArea}
+          hasLabel={areaLabels[renamingArea] !== undefined}
+          initialName={areaLabels[renamingArea] ?? ''}
+          clearOnly={staleRooms.includes(renamingArea)}
+          onClose={() => setRenamingArea(null)}
+        />
+      )}
+      {staleRooms.length > 0 && (
+        <Typography
+          variant="caption"
+          color="warningText"
+          sx={{ display: 'block', mt: 1 }}
+          data-testid="vacuum-rooms-stale"
+        >
+          {`The device no longer offers ${staleRooms.map(areaName).join(', ')} — it is left out of every change we send.`}
+          {selectionUnsendable ? ' A selection of only those rooms cannot be sent.' : ''}
+        </Typography>
+      )}
+    </>
+  )
+}
+
+function renderRooms(c: VacuumContext) {
+  if (!c.showRooms) return null
+  return (
+    <Box sx={{ px: 1 }} data-testid="vacuum-rooms">
+      {renderRoomsHeading(c)}
+      {renderRoomChips(c)}
+      {renderRoomsNotices(c)}
+    </Box>
+  )
+}
+
+
+export function VacuumDeviceControl({
+  device,
+  canControl = false,
+  compact = false,
+  areaNameEditing = 'pencils',
+}: VacuumDeviceControlProps) {
+  const context = useVacuumControl({ device, canControl, compact, areaNameEditing })
+
+  if (compact) return renderCompact(context)
 
   return (
     <Stack spacing={3} sx={{ width: '100%', py: 1 }}>
-      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-          <Box
-            sx={{
-              width: 48,
-              height: 48,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: '50%',
-              bgcolor: isError
-                ? 'error.light'
-                : isCleaning || isReturning
-                  ? 'primary.light'
-                  : 'action.disabledBackground',
-              color: isError ? 'error.main' : isCleaning || isReturning ? 'primary.main' : 'text.disabled',
-              transition: 'all 0.3s ease',
-            }}
-          >
-            {getCategoryIcon('Vacuum', { fontSize: 'medium' })}
-          </Box>
-          <Box>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-              {activityLabel(activity)}
-            </Typography>
-            <Typography variant="body2" color="textSecondary">
-              {isDocked ? 'On dock' : isPaused ? 'Paused' : isCleaning ? 'Cleaning in progress' : isReturning ? 'Returning to dock' : 'Idle'}
-            </Typography>
-          </Box>
-        </Stack>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          {showBattery && (
-            <Chip
-              icon={<BatteryFullIcon />}
-              label={formatNumber(battery!, 'percent')}
-              size="small"
-              variant="outlined"
-              color={battery! <= 20 ? 'warning' : 'default'}
-              data-testid="vacuum-battery-chip"
-            />
-          )}
-          {isError && <Chip label="Error" size="small" color="error" variant="outlined" />}
-        </Stack>
-      </Stack>
-
-      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button
-          variant="contained"
-          startIcon={<PlayArrowIcon />}
-          onClick={() => sendCommand('start')}
-          disabled={!canCommand || isCommandPending}
-          data-testid="vacuum-cmd-start"
-        >
-          Start
-        </Button>
-        <Button
-          variant="outlined"
-          startIcon={<PauseIcon />}
-          onClick={() => sendCommand('pause')}
-          disabled={!canCommand || isCommandPending}
-          data-testid="vacuum-cmd-pause"
-        >
-          Pause
-        </Button>
-        <Button
-          variant="outlined"
-          startIcon={<StopIcon />}
-          onClick={() => sendCommand('stop')}
-          disabled={!canCommand || isCommandPending}
-          data-testid="vacuum-cmd-stop"
-        >
-          Stop
-        </Button>
-        <Button
-          variant="outlined"
-          startIcon={<HomeIcon />}
-          onClick={() => sendCommand('return_to_base')}
-          disabled={!canCommand || isCommandPending}
-          data-testid="vacuum-cmd-return"
-        >
-          Dock
-        </Button>
-        <Button
-          variant="outlined"
-          startIcon={<MyLocationIcon />}
-          onClick={() => sendCommand('locate')}
-          disabled={!canCommand || isCommandPending}
-          data-testid="vacuum-cmd-locate"
-        >
-          Locate
-        </Button>
-      </Stack>
-
-      {showFanSpeed && (
-        <Box sx={{ px: 1 }}>
-          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
-            {speedControlLabel(device, fanSpeedEntry?.label)}
-          </Typography>
-          <TextField
-            select
-            fullWidth
-            size="small"
-            value={fanSpeed ?? ''}
-            onChange={(e) => handleFanSpeedChange(e.target.value)}
-            disabled={!canSetFanSpeed || isCommandPending}
-            data-testid="vacuum-fan-speed-select"
-          >
-            <MenuItem value="">
-              <em>None</em>
-            </MenuItem>
-            {availableSpeeds!.map((s) => (
-              <MenuItem key={s} value={s}>
-                {formatOpenEnumLabel(s)}
-              </MenuItem>
-            ))}
-          </TextField>
-        </Box>
-      )}
-
-      {showRooms && (
-        <Box sx={{ px: 1 }} data-testid="vacuum-rooms">
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 1, mb: 1 }}>
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              {selectedAreasEntry?.label ?? 'Rooms'}
-            </Typography>
-            <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-              {counterText !== '' && (
-                <Typography variant="body2" color="textSecondary" sx={{ whiteSpace: 'nowrap' }} data-testid="vacuum-rooms-counter">
-                  {counterText}
-                </Typography>
-              )}
-              {editMode && (
-                <Button size="small" onClick={() => setEditingNames((on) => !on)} sx={{ whiteSpace: 'nowrap' }} data-testid="vacuum-rooms-edit-names">
-                  {editingNames ? 'Done' : 'Edit names'}
-                </Button>
-              )}
-            </Stack>
-          </Stack>
-          <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-            <Chip
-              component="button"
-              type="button"
-              label="Whole home"
-              clickable
-              onClick={() => {
-                if (!isWholeHome) sendRooms([])
-              }}
-              disabled={!canSelectRooms || isCommandPending || (editingNames && editMode)}
-              color={isWholeHome ? 'primary' : 'default'}
-              variant={isWholeHome ? 'filled' : 'outlined'}
-              aria-pressed={isWholeHome}
-              data-testid="vacuum-rooms-whole-home"
-            />
-            {roomChips.map((room, index) => {
-              const isSelected = selectedRooms.includes(room)
-              const isStale = staleRooms.includes(room)
-              const named = areaLabels[room] !== undefined
-              const renaming = editingNames && editMode
-              const renameProps = isStale
-                ? named
-                  ? { icon: <EditIcon />, 'aria-label': `Clear the name of ${areaName(room)}` }
-                  : {}
-                : { icon: <EditIcon />, 'aria-label': `Rename ${areaName(room)}` }
-              return (
-                <Box key={room} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>
-                  <Chip
-                    component="button"
-                    type="button"
-                    label={areaName(room)}
-                    clickable
-                    onClick={() => (renaming ? setRenamingArea(room) : toggleRoom(room))}
-                    disabled={renaming ? isStale && !named : !canSelectRooms || isCommandPending}
-                    color={isSelected ? 'primary' : 'default'}
-                    variant={isSelected ? 'filled' : 'outlined'}
-                    {...(renaming ? renameProps : { 'aria-pressed': isSelected })}
-                    data-testid={`vacuum-room-chip-${roomTestIds[index]}`}
-                  />
-                  {areaNameEditing === 'pencils' && (
-                    <AreaRenameButton
-                      logicalDeviceId={logicalDeviceId}
-                      areaId={room}
-                      currentName={areaName(room)}
-                      hasLabel={named}
-                      stale={isStale}
-                    />
-                  )}
-                </Box>
-              )
-            })}
-          </Stack>
-          {renamingArea !== null && (
-            <AreaRenameDialog
-              logicalDeviceId={logicalDeviceId}
-              areaId={renamingArea}
-              hasLabel={areaLabels[renamingArea] !== undefined}
-              initialName={areaLabels[renamingArea] ?? ''}
-              clearOnly={staleRooms.includes(renamingArea)}
-              onClose={() => setRenamingArea(null)}
-            />
-          )}
-          {staleRooms.length > 0 && (
-            <Typography
-              variant="caption"
-              color="warningText"
-              sx={{ display: 'block', mt: 1 }}
-              data-testid="vacuum-rooms-stale"
-            >
-              {`The device no longer offers ${staleRooms.map(areaName).join(', ')} — it is left out of every change we send.`}
-              {selectionUnsendable ? ' A selection of only those rooms cannot be sent.' : ''}
-            </Typography>
-          )}
-        </Box>
-      )}
-
-      {currentArea && isCleaning && (
-        <Stack
-          direction="row"
-          spacing={1}
-          sx={{ alignItems: 'center', px: 1 }}
-          data-testid="vacuum-current-area"
-        >
-          <Box
-            sx={{
-              width: 6,
-              height: 6,
-              borderRadius: '50%',
-              bgcolor: 'primary.main',
-              animation: 'vacuumAreaPulse 1.8s ease-in-out infinite',
-              '@keyframes vacuumAreaPulse': { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.3 } },
-              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-            }}
-          />
-          <Typography variant="body2" color="textSecondary">
-            {`Currently cleaning: ${areaName(currentArea)}`}
-          </Typography>
-        </Stack>
-      )}
+      {renderHeader(context)}
+      {renderCommandButtons(context)}
+      {renderFanSpeed(context)}
+      {renderRooms(context)}
+      {renderCurrentArea(context)}
     </Stack>
   )
 }

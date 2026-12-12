@@ -98,7 +98,7 @@ function buildRemovalMessage(logicalDeviceDisplayName: string, otherSourceCount:
   )
 }
 
-export function PhysicalDeviceDetailPage() {
+function usePhysicalDevicePage() {
   const { sourceId } = useParams<{ sourceId: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -192,81 +192,41 @@ export function PhysicalDeviceDetailPage() {
       setRemoveFeedback(error.message)
     },
   })
-
-  if (!sourceId) {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Alert severity="error">
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            Device source id is missing
-          </Typography>
-          <Typography variant="body2" color="textSecondary">
-            Open this page from the physical device inventory to view a specific device source.
-          </Typography>
-        </Alert>
-      </Box>
-    )
+  return {
+    sourceId,
+    canManageDevices,
+    showDiagnostics,
+    detailQuery,
+    logicalDeviceQuery,
+    rediscovery,
+    selectedCapability,
+    setSelectedCapability,
+    capabilityValue,
+    setCapabilityValue,
+    commandFeedback,
+    setCommandFeedback,
+    renameOpen,
+    setRenameOpen,
+    removeConfirmOpen,
+    setRemoveConfirmOpen,
+    removalNotices,
+    removeFeedback,
+    setRemoveFeedback,
+    otherSourceCount,
+    controllableCapabilities,
+    commandMutation,
+    removeMutation,
   }
+}
 
-  if (detailQuery.error) {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Alert
-          severity="error"
-          action={
-            <Button color="inherit" size="small" onClick={() => void detailQuery.refetch()}>
-              Retry
-            </Button>
-          }
-        >
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-            Device source detail is unavailable
-          </Typography>
-          <Typography variant="body2" color="textSecondary">
-            {detailQuery.error.message}
-          </Typography>
-        </Alert>
-      </Box>
-    )
-  }
+type PhysicalPageContext = ReturnType<typeof usePhysicalDevicePage>
+type PhysicalDetail = NonNullable<PhysicalPageContext['detailQuery']['data']>
 
-  if (detailQuery.isPending) {
-    return (
-      <Box sx={{ p: 3 }}>
-        <Skeleton variant="rectangular" height={140} sx={{ borderRadius: 2, mb: 3 }} />
-        <Grid container spacing={3}>
-          <Grid size={{ xs: 12, lg: 6 }}>
-            <Skeleton variant="rectangular" height={300} sx={{ borderRadius: 2 }} />
-          </Grid>
-          <Grid size={{ xs: 12, lg: 6 }}>
-            <Skeleton variant="rectangular" height={300} sx={{ borderRadius: 2 }} />
-          </Grid>
-        </Grid>
-      </Box>
-    )
-  }
-
-  const detail = detailQuery.data
-  const isTelemetryStale = detail.freshness.trim().toLowerCase() !== 'fresh'
-  const canControl = detail.effectiveAccess.canControl
-  const isReadOnlyDevice = controllableCapabilities.length === 0
+function buildPhysicalPageView(c: PhysicalPageContext, detail: PhysicalDetail) {
+  const { selectedCapability, controllableCapabilities, setCommandFeedback, commandMutation, capabilityValue } = c
   const resolvedCapability =
     selectedCapability || controllableCapabilities[0]?.capabilityKey || ''
-  const categoryIcon = getCategoryIcon(detail.deviceType, {
-    sx: { fontSize: '2rem', color: 'primary.main' },
-  })
-
   const controlPanelDevice = toControlPanelDevice(detail)
-  const identifierRows = [
-    { label: 'Plugin', value: detail.pluginDisplayName || detail.pluginTypeId || '—', copyable: false },
-    { label: 'Reported name', value: detail.reportedName ?? 'Not reported', copyable: false },
-    { label: 'External ID', value: detail.externalId, copyable: true },
-    { label: 'Device source ID', value: detail.deviceSourceId, copyable: true },
-    { label: 'Logical device ID', value: detail.logicalDeviceId, copyable: true },
-    { label: 'Firmware', value: detail.firmwareVersion ?? 'Not reported', copyable: false },
-    { label: 'Failover priority', value: String(detail.priority), copyable: false },
-    { label: 'Access resolved by', value: toTitleCase(detail.effectiveAccess.resolutionSource), copyable: false },
-  ]
 
   function submitCommand(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -279,157 +239,261 @@ export function PhysicalDeviceDetailPage() {
     commandMutation.mutate({ [resolvedCapability]: parseCapabilityValue(capabilityValue) })
   }
 
-  const diagnostics = (
-      <DiagnosticsSection>
-        {detail.workloadObservation && detail.workloadObservation.length > 0 && (
-          <Box sx={{ mb: 2 }}>
-            <WorkloadObservationBadge observation={detail.workloadObservation} />
-          </Box>
-        )}
-        {canManageDevices && (
-          <DiagnosticsBlock id="identifiers" title="Source identifiers" count={identifierRows.length}>
-            <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
-              {identifierRows.map((row) => (
-                <Box key={row.label}>
-                  <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
-                    {row.label}
-                  </Typography>
-                  <Chip
-                    label={row.value}
-                    variant="outlined"
-                    size="small"
-                    onClick={row.copyable ? () => void navigator.clipboard.writeText(row.value) : undefined}
-                    sx={{ mt: 0.5, fontFamily: row.copyable ? 'monospace' : undefined, cursor: row.copyable ? 'pointer' : 'default' }}
-                  />
-                </Box>
-              ))}
-            </Stack>
-          </DiagnosticsBlock>
-        )}
+  return {
+    detail,
+    isTelemetryStale: detail.freshness.trim().toLowerCase() !== 'fresh',
+    canControl: detail.effectiveAccess.canControl,
+    isReadOnlyDevice: controllableCapabilities.length === 0,
+    resolvedCapability,
+    categoryIcon: getCategoryIcon(detail.deviceType, {
+      sx: { fontSize: '2rem', color: 'primary.main' },
+    }),
+    controlPanelDevice,
+    identifierRows: [
+      { label: 'Plugin', value: detail.pluginDisplayName || detail.pluginTypeId || '—', copyable: false },
+      { label: 'Reported name', value: detail.reportedName ?? 'Not reported', copyable: false },
+      { label: 'External ID', value: detail.externalId, copyable: true },
+      { label: 'Device source ID', value: detail.deviceSourceId, copyable: true },
+      { label: 'Logical device ID', value: detail.logicalDeviceId, copyable: true },
+      { label: 'Firmware', value: detail.firmwareVersion ?? 'Not reported', copyable: false },
+      { label: 'Failover priority', value: String(detail.priority), copyable: false },
+      { label: 'Access resolved by', value: toTitleCase(detail.effectiveAccess.resolutionSource), copyable: false },
+    ],
+    submitCommand,
+  }
+}
 
-        <DiagnosticCapabilitiesBlock device={detail} />
+type PhysicalPageFull = PhysicalPageContext & ReturnType<typeof buildPhysicalPageView>
 
-        <DiagnosticsBlock id="raw-state" title="Raw state" count={countStateFields(detail.state)}>
-          <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
-            Captured <Timestamp value={detail.capturedAtUtc} fallback="at an unknown time" />. The payload this source reported, exactly as it arrived.
-          </Typography>
-          <Box
-            component="pre"
-            sx={{
-              bgcolor: 'surface.inset',
-              border: '1px solid',
-              borderColor: 'divider',
-              borderRadius: 1,
-              p: 1.5,
-              m: 0,
-              fontSize: '0.75rem',
-              fontFamily: 'monospace',
-              overflowX: 'auto',
-            }}
-          >
-            {formatJson(detail.state)}
-          </Box>
-        </DiagnosticsBlock>
-
-        {controllableCapabilities.length > 0 && (
-          <DiagnosticsBlock id="raw-command" title="Raw command" count={controllableCapabilities.length}>
-            <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1.5 }}>
-              Send a value straight to one capability of this source, bypassing the typed controls.
-            </Typography>
-            <Stack spacing={2} component="form" onSubmit={submitCommand}>
-              <FormControl fullWidth size="small" disabled={!canControl}>
-                <InputLabel htmlFor="source-capability-select">Capability</InputLabel>
-                <Select
-                  native
-                  value={resolvedCapability}
-                  onChange={(e) => setSelectedCapability(e.target.value as string)}
-                  slotProps={{ input: { id: 'source-capability-select' } }}
-                  label="Capability"
-                  disabled={!canControl}
-                >
-                  {controllableCapabilities.map((capability) => (
-                    <option key={capability.capabilityKey} value={capability.capabilityKey}>
-                      {resolveCapabilityLabel(detail.capabilities, capability.capabilityKey)}
-                    </option>
-                  ))}
-                </Select>
-              </FormControl>
-
-              <TextField
-                label="Value"
-                value={capabilityValue}
-                onChange={(e) => setCapabilityValue(e.target.value)}
-                placeholder="true, false, 42, ON, or JSON"
-                disabled={!canControl}
-                fullWidth
-                size="small"
-              />
-
-              {(() => {
-                const selected = controllableCapabilities.find((c) => c.capabilityKey === resolvedCapability)
-                const options = selected?.allowedValues
-                if (!options || options.length === 0) return null
-                return (
-                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}>
-                    <Typography variant="caption" color="textSecondary">Options:</Typography>
-                    {options.map((option) => (
-                      <Chip
-                        key={option}
-                        label={option}
-                        size="small"
-                        variant="outlined"
-                        onClick={canControl ? () => setCapabilityValue(option) : undefined}
-                        sx={{ cursor: canControl ? 'pointer' : 'default', fontSize: '0.7rem' }}
-                      />
-                    ))}
-                  </Box>
-                )
-              })()}
-
-              <Button
-                type="submit"
-                variant="outlined"
-                color="primary"
-                disabled={!canControl || commandMutation.isPending}
-                fullWidth
-              >
-                {commandMutation.isPending ? 'Dispatching…' : 'Send raw command'}
-              </Button>
-            </Stack>
-
-            {commandFeedback ? (
-              <Alert severity="info" sx={{ mt: 2 }}>
-                {commandFeedback}
-              </Alert>
-            ) : null}
-          </DiagnosticsBlock>
-        )}
-
-        {detail.recentCommands.length > 0 && (
-          <DiagnosticsBlock id="recent-commands" title="Recent commands" count={detail.recentCommands.length}>
-            <RecentCommandsList commands={detail.recentCommands} capabilities={detail.availabilityDescriptor?.capabilities} logicalDeviceId={detail.logicalDeviceId} />
-          </DiagnosticsBlock>
-        )}
-
-        {controlPanelDevice.unmappedProperties && controlPanelDevice.unmappedProperties.length > 0 && (
-          <DiagnosticsBlock
-            id="unmapped-properties"
-            title="Unmapped properties"
-            count={controlPanelDevice.unmappedProperties.length}
-          >
-            <DeviceCommandTargetProvider layer="physical" logicalDeviceId={detail.logicalDeviceId} critical={null}>
-              <UnmappedPropertyList
-                deviceId={controlPanelDevice.id}
-                properties={controlPanelDevice.unmappedProperties}
-                canControl={canControl}
-              />
-            </DeviceCommandTargetProvider>
-          </DiagnosticsBlock>
-        )}
-      </DiagnosticsSection>
+function renderMissingSourceId() {
+  return (
+    <Box sx={{ p: 3 }}>
+      <Alert severity="error">
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          Device source id is missing
+        </Typography>
+        <Typography variant="body2" color="textSecondary">
+          Open this page from the physical device inventory to view a specific device source.
+        </Typography>
+      </Alert>
+    </Box>
   )
+}
 
-  const glance = (
+function renderDetailError(error: Error, refetch: () => Promise<unknown>) {
+  return (
+    <Box sx={{ p: 3 }}>
+      <Alert
+        severity="error"
+        action={
+          <Button color="inherit" size="small" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        }
+      >
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          Device source detail is unavailable
+        </Typography>
+        <Typography variant="body2" color="textSecondary">
+          {error.message}
+        </Typography>
+      </Alert>
+    </Box>
+  )
+}
+
+function renderDetailLoading() {
+  return (
+    <Box sx={{ p: 3 }}>
+      <Skeleton variant="rectangular" height={140} sx={{ borderRadius: 2, mb: 3 }} />
+      <Grid container spacing={3}>
+        <Grid size={{ xs: 12, lg: 6 }}>
+          <Skeleton variant="rectangular" height={300} sx={{ borderRadius: 2 }} />
+        </Grid>
+        <Grid size={{ xs: 12, lg: 6 }}>
+          <Skeleton variant="rectangular" height={300} sx={{ borderRadius: 2 }} />
+        </Grid>
+      </Grid>
+    </Box>
+  )
+}
+
+function renderCapabilityOptions(c: PhysicalPageFull) {
+  const { controllableCapabilities, resolvedCapability, canControl, setCapabilityValue } = c
+  const selected = controllableCapabilities.find((capability) => capability.capabilityKey === resolvedCapability)
+  const options = selected?.allowedValues
+  if (!options || options.length === 0) return null
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}>
+      <Typography variant="caption" color="textSecondary">Options:</Typography>
+      {options.map((option) => (
+        <Chip
+          key={option}
+          label={option}
+          size="small"
+          variant="outlined"
+          onClick={canControl ? () => setCapabilityValue(option) : undefined}
+          sx={{ cursor: canControl ? 'pointer' : 'default', fontSize: '0.7rem' }}
+        />
+      ))}
+    </Box>
+  )
+}
+
+function renderWorkloadBadge(c: PhysicalPageFull) {
+  const { detail } = c
+  if (!(detail.workloadObservation && detail.workloadObservation.length > 0)) return null
+  return (
+    <Box sx={{ mb: 2 }}>
+      <WorkloadObservationBadge observation={detail.workloadObservation} />
+    </Box>
+  )
+}
+
+function renderIdentifiers(c: PhysicalPageFull) {
+  const { canManageDevices, identifierRows } = c
+  if (!canManageDevices) return null
+  return (
+    <DiagnosticsBlock id="identifiers" title="Source identifiers" count={identifierRows.length}>
+      <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+        {identifierRows.map((row) => (
+          <Box key={row.label}>
+            <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
+              {row.label}
+            </Typography>
+            <Chip
+              label={row.value}
+              variant="outlined"
+              size="small"
+              onClick={row.copyable ? () => void navigator.clipboard.writeText(row.value) : undefined}
+              sx={{ mt: 0.5, fontFamily: row.copyable ? 'monospace' : undefined, cursor: row.copyable ? 'pointer' : 'default' }}
+            />
+          </Box>
+        ))}
+      </Stack>
+    </DiagnosticsBlock>
+  )
+}
+
+function renderRawCommand(c: PhysicalPageFull) {
+  const { canControl, capabilityValue, commandFeedback, commandMutation, controllableCapabilities, detail, resolvedCapability, setCapabilityValue, setSelectedCapability, submitCommand } = c
+  if (!(controllableCapabilities.length > 0)) return null
+  return (
+    <DiagnosticsBlock id="raw-command" title="Raw command" count={controllableCapabilities.length}>
+      <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1.5 }}>
+        Send a value straight to one capability of this source, bypassing the typed controls.
+      </Typography>
+      <Stack spacing={2} component="form" onSubmit={submitCommand}>
+        <FormControl fullWidth size="small" disabled={!canControl}>
+          <InputLabel htmlFor="source-capability-select">Capability</InputLabel>
+          <Select
+            native
+            value={resolvedCapability}
+            onChange={(e) => setSelectedCapability(e.target.value as string)}
+            slotProps={{ input: { id: 'source-capability-select' } }}
+            label="Capability"
+            disabled={!canControl}
+          >
+            {controllableCapabilities.map((capability) => (
+              <option key={capability.capabilityKey} value={capability.capabilityKey}>
+                {resolveCapabilityLabel(detail.capabilities, capability.capabilityKey)}
+              </option>
+            ))}
+          </Select>
+        </FormControl>
+
+        <TextField
+          label="Value"
+          value={capabilityValue}
+          onChange={(e) => setCapabilityValue(e.target.value)}
+          placeholder="true, false, 42, ON, or JSON"
+          disabled={!canControl}
+          fullWidth
+          size="small"
+        />
+
+        {renderCapabilityOptions(c)}
+
+        <Button
+          type="submit"
+          variant="outlined"
+          color="primary"
+          disabled={!canControl || commandMutation.isPending}
+          fullWidth
+        >
+          {commandMutation.isPending ? 'Dispatching…' : 'Send raw command'}
+        </Button>
+      </Stack>
+
+      {commandFeedback ? (
+        <Alert severity="info" sx={{ mt: 2 }}>
+          {commandFeedback}
+        </Alert>
+      ) : null}
+    </DiagnosticsBlock>
+  )
+}
+
+function renderRecentCommands(c: PhysicalPageFull) {
+  const { detail } = c
+  if (!(detail.recentCommands.length > 0)) return null
+  return (
+    <DiagnosticsBlock id="recent-commands" title="Recent commands" count={detail.recentCommands.length}>
+      <RecentCommandsList commands={detail.recentCommands} capabilities={detail.availabilityDescriptor?.capabilities} logicalDeviceId={detail.logicalDeviceId} />
+    </DiagnosticsBlock>
+  )
+}
+
+function renderUnmapped(c: PhysicalPageFull) {
+  const { canControl, controlPanelDevice, detail } = c
+  if (!(controlPanelDevice.unmappedProperties && controlPanelDevice.unmappedProperties.length > 0)) return null
+  return (
+    <DiagnosticsBlock
+      id="unmapped-properties"
+      title="Unmapped properties"
+      count={controlPanelDevice.unmappedProperties.length}
+    >
+      <DeviceCommandTargetProvider layer="physical" logicalDeviceId={detail.logicalDeviceId} critical={null}>
+        <UnmappedPropertyList
+          deviceId={controlPanelDevice.id}
+          properties={controlPanelDevice.unmappedProperties}
+          canControl={canControl}
+        />
+      </DeviceCommandTargetProvider>
+    </DiagnosticsBlock>
+  )
+}
+
+function renderRawState(c: PhysicalPageFull) {
+  const { detail } = c
+  return (
+    <DiagnosticsBlock id="raw-state" title="Raw state" count={countStateFields(detail.state)}>
+      <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
+        Captured <Timestamp value={detail.capturedAtUtc} fallback="at an unknown time" />. The payload this source reported, exactly as it arrived.
+      </Typography>
+      <Box
+        component="pre"
+        sx={{
+          bgcolor: 'surface.inset',
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: 1,
+          p: 1.5,
+          m: 0,
+          fontSize: '0.75rem',
+          fontFamily: 'monospace',
+          overflowX: 'auto',
+        }}
+      >
+        {formatJson(detail.state)}
+      </Box>
+    </DiagnosticsBlock>
+  )
+}
+
+function renderGlance(c: PhysicalPageFull) {
+  const { canManageDevices, detail, showDiagnostics } = c
+  return (
     <DeviceGlanceCard
       rows={[
         { label: 'Integration', value: detail.pluginDisplayName || detail.pluginTypeId || '—' },
@@ -479,8 +543,11 @@ export function PhysicalDeviceDetailPage() {
       </Stack>
     </DeviceGlanceCard>
   )
+}
 
-  const overview = (
+function renderOverview(c: PhysicalPageFull) {
+  const { canControl, controlPanelDevice, detail, isReadOnlyDevice, isTelemetryStale, logicalDeviceQuery } = c
+  return (
     <Stack spacing={3}>
       {isTelemetryStale ? (
         <Alert severity="warning" role="status">
@@ -526,89 +593,110 @@ export function PhysicalDeviceDetailPage() {
 
         <Grid size={{ xs: 12, lg: 4 }}>
           <Stack spacing={3} sx={{ height: '100%' }}>
-            {glance}
+            {renderGlance(c)}
             {logicalDeviceQuery.data ? <BasicDeviceActivityCard device={logicalDeviceQuery.data} /> : null}
           </Stack>
         </Grid>
       </Grid>
     </Stack>
   )
+}
 
-  const tabs: DeviceTabSpec[] = [{ id: 'overview', label: 'Overview', content: overview }]
-  if (showDiagnostics) tabs.push({ id: 'diagnostics', label: 'Diagnostics', content: diagnostics })
-
+function renderDiagnostics(c: PhysicalPageFull) {
   return (
-    <Stack spacing={3} sx={{ p: 3 }}>
-      <DeviceHeader
-        listLabel="Physical devices"
-        listTo="/app/devices"
-        title={detail.displayName}
-        icon={categoryIcon}
-        titleAction={
-          canManageDevices ? (
-            <Tooltip title="Rename">
-              <IconButton
-                size="small"
-                aria-label={`Rename ${detail.displayName}`}
-                data-testid="device-rename-button"
-                onClick={() => setRenameOpen(true)}
-                disabled={removeMutation.isPending}
-                sx={{ flexShrink: 0 }}
-              >
-                <EditIcon sx={{ fontSize: '1.1rem' }} />
-              </IconButton>
-            </Tooltip>
-          ) : undefined
-        }
-        status={detail.health}
-        details={[
-          ...(isTelemetryStale ? [detail.freshness] : []),
-          detail.roomName ?? 'Unassigned',
-          detail.pluginDisplayName || detail.pluginTypeId || '',
-          ...(showDiagnostics && otherSourceCount !== null && otherSourceCount > 0
-            ? [detail.isActiveSource ? 'Primary source' : 'Secondary source']
-            : []),
-          getCategoryName(detail.deviceType),
-        ].filter((part) => part !== '')}
-        menu={
-          canManageDevices
-            ? (close) => [
-                ...(detail.supportsRedescribe === true
-                  ? [
-                      <RediscoverMenuItem
-                        key="rediscover"
-                        rediscovery={rediscovery}
-                        logicalDeviceDisplayName={detail.logicalDeviceDisplayName}
-                        onSelect={close}
-                      />,
-                    ]
-                  : []),
-                <Divider key="divider" />,
-                <MenuItem
-                  key="remove"
-                  disabled={removeMutation.isPending}
-                  sx={{ color: 'error.main' }}
-                  onClick={() => {
-                    close()
-                    setRemoveFeedback(null)
-                    setRemoveConfirmOpen(true)
-                  }}
-                >
-                  Remove source
-                </MenuItem>,
-              ]
-            : undefined
-        }
-      />
+    <DiagnosticsSection>
+      {renderWorkloadBadge(c)}
+      {renderIdentifiers(c)}
 
-      {canManageDevices && <RediscoveryResult rediscovery={rediscovery} />}
+      <DiagnosticCapabilitiesBlock device={c.detail} />
 
-      {removeFeedback ? (
-        <Alert severity="error" role="alert" onClose={() => setRemoveFeedback(null)}>
-          {removeFeedback}
-        </Alert>
-      ) : null}
+      {renderRawState(c)}
 
+      {renderRawCommand(c)}
+
+      {renderRecentCommands(c)}
+
+      {renderUnmapped(c)}
+    </DiagnosticsSection>
+  )
+}
+
+function buildHeaderMenu(c: PhysicalPageFull) {
+  const { canManageDevices, detail, rediscovery, removeMutation, setRemoveFeedback, setRemoveConfirmOpen } = c
+  if (!canManageDevices) return undefined
+  return (close: () => void) => [
+    ...(detail.supportsRedescribe === true
+      ? [
+          <RediscoverMenuItem
+            key="rediscover"
+            rediscovery={rediscovery}
+            logicalDeviceDisplayName={detail.logicalDeviceDisplayName}
+            onSelect={close}
+          />,
+        ]
+      : []),
+    <Divider key="divider" />,
+    <MenuItem
+      key="remove"
+      disabled={removeMutation.isPending}
+      sx={{ color: 'error.main' }}
+      onClick={() => {
+        close()
+        setRemoveFeedback(null)
+        setRemoveConfirmOpen(true)
+      }}
+    >
+      Remove source
+    </MenuItem>,
+  ]
+}
+
+function renderHeader(c: PhysicalPageFull) {
+  const { canManageDevices, categoryIcon, detail, isTelemetryStale, otherSourceCount, removeMutation, setRenameOpen, showDiagnostics } = c
+  return (
+    <DeviceHeader
+      listLabel="Physical devices"
+      listTo="/app/devices"
+      title={detail.displayName}
+      icon={categoryIcon}
+      titleAction={
+        canManageDevices ? (
+          <Tooltip title="Rename">
+            <IconButton
+              size="small"
+              aria-label={`Rename ${detail.displayName}`}
+              data-testid="device-rename-button"
+              onClick={() => setRenameOpen(true)}
+              disabled={removeMutation.isPending}
+              sx={{ flexShrink: 0 }}
+            >
+              <EditIcon sx={{ fontSize: '1.1rem' }} />
+            </IconButton>
+          </Tooltip>
+        ) : undefined
+      }
+      status={detail.health}
+      details={[
+        ...(isTelemetryStale ? [detail.freshness] : []),
+        detail.roomName ?? 'Unassigned',
+        detail.pluginDisplayName || detail.pluginTypeId || '',
+        ...(showDiagnostics && otherSourceCount !== null && otherSourceCount > 0
+          ? [detail.isActiveSource ? 'Primary source' : 'Secondary source']
+          : []),
+        getCategoryName(detail.deviceType),
+      ].filter((part) => part !== '')}
+      menu={buildHeaderMenu(c)}
+    />
+  )
+}
+
+function renderDialogs(c: PhysicalPageFull) {
+  const {
+    canManageDevices, renameOpen, setRenameOpen, detail, removeConfirmOpen, setRemoveConfirmOpen, otherSourceCount,
+    removeMutation, detailQuery, removalNotices,
+  } = c
+  return (
+    <>
       {canManageDevices && renameOpen && (
         <PhysicalDeviceRenameDialog device={detail} onClose={() => setRenameOpen(false)} />
       )}
@@ -628,8 +716,44 @@ export function PhysicalDeviceDetailPage() {
           <PluginRemovalNotices notices={removalNotices} />
         </ConfirmDialog>
       )}
+    </>
+  )
+}
+
+function renderPage(c: PhysicalPageFull) {
+  const { canManageDevices, rediscovery, removeFeedback, setRemoveFeedback, showDiagnostics } = c
+  const tabs: DeviceTabSpec[] = [{ id: 'overview', label: 'Overview', content: renderOverview(c) }]
+  if (showDiagnostics) tabs.push({ id: 'diagnostics', label: 'Diagnostics', content: renderDiagnostics(c) })
+
+  return (
+    <Stack spacing={3} sx={{ p: 3 }}>
+      {renderHeader(c)}
+
+      {canManageDevices && <RediscoveryResult rediscovery={rediscovery} />}
+
+      {removeFeedback ? (
+        <Alert severity="error" role="alert" onClose={() => setRemoveFeedback(null)}>
+          {removeFeedback}
+        </Alert>
+      ) : null}
+
+      {renderDialogs(c)}
 
       <DeviceTabs tabs={tabs} />
     </Stack>
   )
+}
+
+export function PhysicalDeviceDetailPage() {
+  const context = usePhysicalDevicePage()
+  const { sourceId, detailQuery } = context
+
+  if (!sourceId) return renderMissingSourceId()
+
+  if (detailQuery.error) return renderDetailError(detailQuery.error, detailQuery.refetch)
+
+  if (detailQuery.isPending) return renderDetailLoading()
+
+  const detail = detailQuery.data
+  return renderPage({ ...context, ...buildPhysicalPageView(context, detail) })
 }
