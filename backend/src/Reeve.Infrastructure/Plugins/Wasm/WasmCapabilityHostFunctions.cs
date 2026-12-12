@@ -354,6 +354,35 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
         return WasmAbi.Ok();
     }
 
+    private static void AddRequestHeaders(HttpRequestMessage request, IReadOnlyDictionary<string, string>? requestHeaders)
+    {
+        if (requestHeaders is not null)
+        {
+            foreach (var (name, value) in requestHeaders)
+            {
+                if (!request.Headers.TryAddWithoutValidation(name, value))
+                {
+                    request.Content?.Headers.TryAddWithoutValidation(name, value);
+                }
+            }
+        }
+    }
+
+    private static Dictionary<string, string> CollectResponseHeaders(HttpResponseMessage response)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var h in response.Headers)
+        {
+            headers[h.Key] = string.Join(", ", h.Value);
+        }
+        foreach (var h in response.Content.Headers)
+        {
+            headers[h.Key] = string.Join(", ", h.Value);
+        }
+
+        return headers;
+    }
+
     private string HandleHttpFetch(string req)
     {
         var egress = _host.TryGet<IHttpEgress>();
@@ -379,16 +408,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
             request.Content = new ByteArrayContent(Convert.FromBase64String(r.BodyB64));
         }
 
-        if (r.Headers is not null)
-        {
-            foreach (var (name, value) in r.Headers)
-            {
-                if (!request.Headers.TryAddWithoutValidation(name, value))
-                {
-                    request.Content?.Headers.TryAddWithoutValidation(name, value);
-                }
-            }
-        }
+        AddRequestHeaders(request, r.Headers);
 
         using var deadline = WasmAbi.HostCallDeadline(timeout);
         try
@@ -417,15 +437,7 @@ internal sealed class WasmCapabilityHostFunctions : IDisposable
                 bodyBytes = read;
             }
 
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var h in response.Headers)
-            {
-                headers[h.Key] = string.Join(", ", h.Value);
-            }
-            foreach (var h in response.Content.Headers)
-            {
-                headers[h.Key] = string.Join(", ", h.Value);
-            }
+            var headers = CollectResponseHeaders(response);
 
             return WasmAbi.Ok(new HttpFetchResponse((int)response.StatusCode, headers, Convert.ToBase64String(bodyBytes)));
         }
