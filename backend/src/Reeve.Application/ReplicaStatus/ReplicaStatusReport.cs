@@ -6,6 +6,11 @@ public sealed record FaultedPluginStatus(Guid InstanceId, string PluginTypeId, s
 
 public sealed record PoolNotConnectedStatus(string PoolId, DateTimeOffset? LastSessionEndedAtUtc, int WaitingInstances);
 
+public sealed record HostedInstanceStatus(Guid InstanceId, long Incarnation);
+
+public sealed record HostedPoolStatus(
+    string PoolId, Guid PoolReplicaId, DateTimeOffset SinceUtc, string Build, IReadOnlyList<HostedInstanceStatus> Instances);
+
 public sealed record SecretWaitStatus(Guid InstanceId, string Reason);
 
 public sealed record PluginInstanceHealthStatus(Guid InstanceId, string Status, string? Message);
@@ -73,4 +78,5 @@ public sealed record ReplicaStatusReport(
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationErrors = null,
     IReadOnlyList<DeclaredSnapshotStatus>? DeclaredSnapshots = null,
     IReadOnlyList<ManagedConfigurationError>? ManagedConfigurationAwaitingRestart = null,
-    IReadOnlyList<PoolNotConnectedStatus>? PoolsNotConnected = null);
+    IReadOnlyList<PoolNotConnectedStatus>? PoolsNotConnected = null,
+    IReadOnlyList<HostedPoolStatus>? HostedPools = null);

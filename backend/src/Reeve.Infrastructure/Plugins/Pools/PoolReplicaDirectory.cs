@@ -80,6 +80,23 @@ internal sealed partial class PoolReplicaDirectory(ILogger<PoolReplicaDirectory>
         }
     }
 
+    public IReadOnlyList<PoolPresence> Live()
+    {
+        lock (gate)
+        {
+            var live = new List<PoolPresence>();
+            foreach (var state in pools.Values)
+            {
+                if (Live(state) is { } publication)
+                {
+                    live.Add(new PoolPresence(publication.Replica, publication.PublishedAt, true));
+                }
+            }
+
+            return live;
+        }
+    }
+
     public Task<PoolReplica> WaitForLocalAsync(string poolId, CancellationToken cancellationToken)
     {
         lock (gate)

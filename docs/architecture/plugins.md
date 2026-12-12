@@ -3942,6 +3942,23 @@ assignment, "not running" for a pool the backend launches and "not connected" fo
 `PoolFailures`, and the Pools tab words a pool the same way by its `connectsFromOutside`: "Running" and "Not running"
 for a pool the backend launches, "Connected" and "Not connected" for a pool that connects.
 
+### Which replica hosts a pool
+
+The `reeve` status section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id, the pool
+process's replica id, the time the session was published, the build and the running instances as an instance id and
+its incarnation (a number of this replica's process, read together with the report's `ProcessId`). Every report of this
+build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does
+not say. A pool in the grace after its session ended is not listed, nor is the default pool the backend launches
+itself. The member holds no free text. The section reads this replica's memory only: `LocalHostedPools` builds the
+list from the published pool replicas and the manager, and the section never touches the database.
+
+`IPoolHostTable` answers, per pool, which replica hosts it. It reads the replica roster and names a host from the fresh
+report of a member whose state is `joining` or `active` and whose lease is valid; a fenced, draining, expired or unknown-state member names none. Among several
+reports for one pool the latest `SinceUtc` wins, equal times going to the lower replica id. This replica is described by
+its own live sessions alone and its own report is never read, so a report that lags behind a session that has ended
+names no host. A roster that cannot be read answers "not known", which callers say instead of "no host". An entry
+carries the host's replica id and process id, the pool process's replica id, the time, the build and the instances.
+
 ### A clustered host refuses extra pools
 
 A rolling window exists only on a clustered host, and an extra pool's session lives in one backend, so a clustered

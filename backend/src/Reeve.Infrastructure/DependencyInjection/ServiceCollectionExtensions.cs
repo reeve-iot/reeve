@@ -177,6 +177,8 @@ public static class ServiceCollectionExtensions
         services.AddReeveJob<Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob>(Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPluginInstanceNames, Reeve.Infrastructure.Plugins.EfPluginInstanceNames>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IReplicaRosterReader, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaRosterReader>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.LocalHostedPools>();
+        services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolHostTable, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaPoolHostTable>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaLivenessStamper>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaBootStatePruner>();
         services.TryAddSingleton<HeldUnitKinds>();

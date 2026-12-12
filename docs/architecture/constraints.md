@@ -1075,7 +1075,7 @@ These are shared between builds by name and are never renamed or reshaped outsid
 - the plugin connection lease key `plugin-conn:<type>:<instance>:<resource>`
 - the `plugin.holder-call` payload, including the typed `DeviceCommand` inside it. A holder refuses a field or enum value it does not know, so an addition reaches a holder only once its build knows it.
 - bus channels, hub types and method names
-- the required fields of the `reeve` status section, the process-identity keys and the Data Protection purposes
+- the required fields of the `reeve` status section, the `hostedPools` member and its entry fields, the process-identity keys and the Data Protection purposes
 
 A replacement is a new name, gated, and the old one goes by a contract step. A renamed unit kind runs twice, a renamed
 slot key excludes nothing, and a renamed hub type splits the backplane. Nothing compares the names automatically. An
