@@ -3982,12 +3982,14 @@ its incarnation (a number of this replica's process, read together with the repo
 the contract names it exposes, the facts the other backends need (the discovery provider type, the onboarding kind and
 display name, the plugin's version) and whether its granted codes hold `HttpEndpoints`. An instance without the type id,
 the contracts or the grant flag comes from an older report and is skipped by the readers. The facts are carried as the
-instance reports them, each at most 2,048 characters, and the section has no cap of its own. One instance with typical
-facts takes about 310 characters of the section, one with every contract and every fact short about 660, and the worst
-case, a type id and four facts of the full length, about 10.8 thousand. Every report of this
+instance reports them, each at most 2,048 characters, and the section has no cap of its own. For ASCII text, one instance with typical
+facts takes about 310 bytes of the section's JSON, one with every contract and every fact short about 660, and the worst
+case, a type id and four facts of the full length, about 10.8 thousand; a character the JSON writer escapes (a non-ASCII
+character, or one of `<>&'+`) takes up to six bytes. Every report of this
 build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does
 not say. A pool in the grace after its session ended is not listed, nor is the default pool the backend launches
-itself. The member holds no free text. The section reads this replica's memory only: `LocalHostedPools` builds the
+itself. The member holds free text only in the plugin type id, the discovery provider type, the onboarding kind and display
+name and the plugin's version, each cut to 2,048 characters. The section reads this replica's memory only: `LocalHostedPools` builds the
 list from the published pool replicas and the manager, and the section never touches the database.
 
 `IPoolHostTable` answers, per pool, which replica hosts it. It reads the replica roster and names a host from the fresh
@@ -4027,8 +4029,8 @@ backend whose table holds an instance of the type without the `HttpEndpoints` gr
 is refused with `not_pool_host` while the pool is hosted by another backend. The menu of a remote instance (its views,
 navigation and actions) is fetched by a forward of `plugin.menu` on its first read, which answers empty, and at most once
 per status interval after; the list is a status interval behind. Diagnostics of a remote instance take the health from
-the roster as the health view does, and leave out what only a local run has: the start time, the restart count and the
-assembly path. A redescribe on a backend that holds an instance only as a remote object answers not-owner and walks to the
+the roster as the health view does, and leave out what only a local run has: the start time and the assembly path, and
+reports a restart count of 0. A redescribe on a backend that holds an instance only as a remote object answers not-owner and walks to the
 peers, so the host's own walk runs it. The submit of an action is a type-level call and is answered as a retry with the
 `not_pool_host` text: an action started at another backend stops at its first submit.
 

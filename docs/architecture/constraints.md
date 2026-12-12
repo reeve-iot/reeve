@@ -134,7 +134,8 @@ plugin probes for a capability and degrades, and never catches an exception to d
 Code that passes a running plugin to a request or background work gets it from the instance manager's checked
 accessors (`GetPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery and HTTP-endpoint lookups). They
 refuse unless the pinned `plugin_instance` generation admits the instance. `GetLoadedPlugin` skips the check
-and is for the data-frame router and the observation follow set only: it answers a copy that runs in this
+and is for the data-frame router, the observation follow set and the action list of in-process plugins
+(`InProcessPluginFlows`) only: it answers a copy that runs in this
 process and never a remote object. `GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation,
 the action list and diagnostics; it answers the local copy, else a remote object. A remote object stands for an
 instance that runs in a pool another backend hosts: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
