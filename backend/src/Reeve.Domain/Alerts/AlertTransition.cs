@@ -7,17 +7,7 @@ public static class AlertTransition
     public static AlertRecord Raise(AlertKindDefinition kind, AlertFingerprint fingerprint, AlertRecord? current, Guid newRowId,
         IssueSeverity severity, AlertPayload payload, int countDelta, DateTimeOffset now, IReadOnlyCollection<AlertSuppression> suppressions)
     {
-        ArgumentNullException.ThrowIfNull(kind);
-        ArgumentNullException.ThrowIfNull(fingerprint);
-        ArgumentNullException.ThrowIfNull(payload);
-        ArgumentNullException.ThrowIfNull(suppressions);
-        ArgumentException.ThrowIfNullOrWhiteSpace(payload.Message);
-        AlertRules.RequireUtc(now, nameof(now));
-        ArgumentOutOfRangeException.ThrowIfLessThan(countDelta, 1);
-        if (!string.Equals(fingerprint.Kind, kind.Code, StringComparison.Ordinal))
-            throw new ArgumentException("Fingerprint belongs to another alert kind.", nameof(fingerprint));
-        if (kind.Severity is { } fixedSeverity && fixedSeverity != severity)
-            throw new ArgumentException($"Alert kind '{kind.Code}' has a fixed severity.", nameof(severity));
+        ValidateRaise(kind, fingerprint, payload, countDelta, now, suppressions, severity);
 
         var eventDelta = kind.Lifecycle == AlertLifecycle.Event ? countDelta : 1;
         if (current is null)
@@ -50,6 +40,22 @@ public static class AlertTransition
             AcknowledgedAtUtc = reopened ? null : current.AcknowledgedAtUtc
         };
         return AlertRules.AdvanceAttentionEpoch(next, wasAttention, AlertRules.NeedsAttention(next, suppressions, now), now);
+    }
+
+    private static void ValidateRaise(AlertKindDefinition kind, AlertFingerprint fingerprint, AlertPayload payload, int countDelta,
+        DateTimeOffset now, IReadOnlyCollection<AlertSuppression> suppressions, IssueSeverity severity)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(fingerprint);
+        ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(suppressions);
+        ArgumentException.ThrowIfNullOrWhiteSpace(payload.Message);
+        AlertRules.RequireUtc(now, nameof(now));
+        ArgumentOutOfRangeException.ThrowIfLessThan(countDelta, 1);
+        if (!string.Equals(fingerprint.Kind, kind.Code, StringComparison.Ordinal))
+            throw new ArgumentException("Fingerprint belongs to another alert kind.", nameof(fingerprint));
+        if (kind.Severity is { } fixedSeverity && fixedSeverity != severity)
+            throw new ArgumentException($"Alert kind '{kind.Code}' has a fixed severity.", nameof(severity));
     }
 
     public static bool RaiseApplies(AlertRecord? current, bool onlyWhileOpen) => !onlyWhileOpen || current is { State: AlertState.Open };
