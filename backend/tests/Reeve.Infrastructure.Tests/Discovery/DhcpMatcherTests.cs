@@ -62,4 +62,37 @@ public sealed class DhcpMatcherTests
         var candidate = MakeDhcpCandidate();
         DhcpMatcher.Matches(candidate, new Dictionary<string, string>()).Should().BeTrue();
     }
+
+    private static DiscoveredCandidate FromJson(string metadataJson) =>
+        new("dhcp", "id", null, System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object?>>(metadataJson)!);
+
+    [Theory]
+    [InlineData("""{"parameterRequestList":[1,3,6]}""", "6", true)]
+    [InlineData("""{"parameterRequestList":[1,3]}""", "6", false)]
+    [InlineData("""{"parameterRequestList":6}""", "6", false)]
+    [InlineData("""{"parameterRequestList":null}""", "6", false)]
+    [InlineData("""{}""", "6", false)]
+    public void The_parameter_request_list_is_searched_in_metadata_read_from_json(string metadata, string code, bool expected)
+    {
+        var criteria = new Dictionary<string, string> { ["parameterRequestListContains"] = code };
+
+        DhcpMatcher.Matches(FromJson(metadata), criteria).Should().Be(expected);
+    }
+
+    [Fact]
+    public void The_parameter_request_list_is_searched_in_a_plain_collection()
+    {
+        var criteria = new Dictionary<string, string> { ["parameterRequestListContains"] = "6" };
+
+        DhcpMatcher.Matches(MakeDhcpCandidate(prl: [1, 6]), criteria).Should().BeTrue();
+        DhcpMatcher.Matches(MakeDhcpCandidate(prl: [1, 3]), criteria).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_candidate_without_a_hostname_never_matches_a_hostname_pattern()
+    {
+        var criteria = new Dictionary<string, string> { ["hostnamePattern"] = ".*" };
+
+        DhcpMatcher.Matches(FromJson("""{}"""), criteria).Should().BeFalse();
+    }
 }
