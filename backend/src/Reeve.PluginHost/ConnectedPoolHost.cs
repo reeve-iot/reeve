@@ -93,27 +93,10 @@ internal sealed partial class ConnectedPoolHost
         }
 
         await using var stream = WebSocketStream.Create(socket, WebSocketMessageType.Binary, PoolDeadlines.SocketClose);
-        var run = await runner.RunOnceAsync(stream, stream, settings.PoolId, ReplicaId, cancellationToken, backendBuild =>
-        {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                var printable = PoolBuild.Printable(backendBuild);
-                LogAccepted(logger, settings.PoolId, ReplicaId, printable);
-            }
-        }).ConfigureAwait(false);
+        var run = await runner.RunOnceAsync(stream, stream, settings.PoolId, ReplicaId, cancellationToken, LogBackendAccepted).ConfigureAwait(false);
         if (run.SessionAccepted)
         {
-            if (run.ExitCode == PoolHostExitCodes.Ok && !cancellationToken.IsCancellationRequested)
-            {
-                if (run.ShutdownReason is { } reason)
-                {
-                    LogShutdownRequestedWithReason(logger, settings.PoolId, reason);
-                }
-                else
-                {
-                    LogShutdownRequested(logger, settings.PoolId);
-                }
-            }
+            LogShutdownIfRequested(run, cancellationToken);
 
             return new Attempt(run.ExitCode, null);
         }
@@ -128,6 +111,30 @@ internal sealed partial class ConnectedPoolHost
             run.ExitCode == PoolHostExitCodes.HandshakeRefused
                 ? DescribeRefusal(run)
                 : $"the handshake failed with {run.Refusal}");
+    }
+
+    private void LogBackendAccepted(string backendBuild)
+    {
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            var printable = PoolBuild.Printable(backendBuild);
+            LogAccepted(logger, settings.PoolId, ReplicaId, printable);
+        }
+    }
+
+    private void LogShutdownIfRequested(PoolHostRun run, CancellationToken cancellationToken)
+    {
+        if (run.ExitCode == PoolHostExitCodes.Ok && !cancellationToken.IsCancellationRequested)
+        {
+            if (run.ShutdownReason is { } reason)
+            {
+                LogShutdownRequestedWithReason(logger, settings.PoolId, reason);
+            }
+            else
+            {
+                LogShutdownRequested(logger, settings.PoolId);
+            }
+        }
     }
 
     private static string DescribeRefusal(PoolHostRun run) =>
