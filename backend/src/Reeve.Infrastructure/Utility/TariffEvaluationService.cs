@@ -73,33 +73,51 @@ internal sealed class TariffEvaluationService(
 
         foreach (var component in plan.Components)
         {
-            switch (component.ComponentType)
-            {
-                case TariffComponentType.PerUsage:
-                    if (needVariableCost)
-                        variableCost += CalculatePerUsage(component, plan, variableValues);
-                    break;
-                case TariffComponentType.PerScheduledUsage:
-                    if (needVariableCost)
-                        variableCost += await CalculatePerScheduledUsageAsync(plan, component, fromUtc, toUtc, meters, homeZone, variableValues, warnings, ct, preFetchedSamples);
-                    break;
-                case TariffComponentType.FixedPerDay:
-                    if (needFixedCost)
-                        fixedCost += CalculateFixedPerDay(component, fromUtc, toUtc, homeZone);
-                    break;
-                case TariffComponentType.FixedPerMonth:
-                    if (needFixedCost)
-                        fixedCost += CalculateFixedPerMonth(component, fromUtc, toUtc, homeZone);
-                    break;
-                case TariffComponentType.FixedPerBillingPeriod:
-                    if (needFixedCost)
-                        fixedCost += BillingPeriodShares(plan, fromUtc, toUtc, homeZone) * (component.FixedValue ?? 0);
-                    break;
-            }
+            if (needVariableCost)
+                variableCost += await VariableComponentCostAsync(plan, component, fromUtc, toUtc, meters, homeZone, variableValues, warnings, ct, preFetchedSamples);
+            if (needFixedCost)
+                fixedCost += FixedComponentCost(plan, component, fromUtc, toUtc, homeZone);
         }
 
         return new TariffEvaluationResult(variableCost, fixedCost, variableCost + fixedCost, warnings.Distinct().ToList());
     }
+
+    private async Task<double> VariableComponentCostAsync(
+        TariffPlan plan,
+        TariffComponent component,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        MeterScope meters,
+        TimeZoneInfo homeZone,
+        Dictionary<string, double> variableValues,
+        List<string> warnings,
+        CancellationToken ct,
+        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples)
+    {
+        switch (component.ComponentType)
+        {
+            case TariffComponentType.PerUsage:
+                return CalculatePerUsage(component, plan, variableValues);
+            case TariffComponentType.PerScheduledUsage:
+                return await CalculatePerScheduledUsageAsync(plan, component, fromUtc, toUtc, meters, homeZone, variableValues, warnings, ct, preFetchedSamples);
+            default:
+                return 0;
+        }
+    }
+
+    private static double FixedComponentCost(
+        TariffPlan plan,
+        TariffComponent component,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        TimeZoneInfo homeZone) =>
+        component.ComponentType switch
+        {
+            TariffComponentType.FixedPerDay => CalculateFixedPerDay(component, fromUtc, toUtc, homeZone),
+            TariffComponentType.FixedPerMonth => CalculateFixedPerMonth(component, fromUtc, toUtc, homeZone),
+            TariffComponentType.FixedPerBillingPeriod => BillingPeriodShares(plan, fromUtc, toUtc, homeZone) * (component.FixedValue ?? 0),
+            _ => 0
+        };
 
     private async Task<TariffEvaluationResult> EvaluateAdvancedAsync(
         TariffPlan plan,
@@ -178,6 +196,10 @@ internal sealed class TariffEvaluationService(
         return values;
     }
 
+    private sealed record BucketMeterData(
+        Dictionary<Guid, IReadOnlyList<SamplePoint>> MeterSamples,
+        Dictionary<string, IReadOnlyList<UtilityMeter>> VarToMeters);
+
     private async Task<double> EvaluateVariableCostWithBucketsAsync(
         TariffPlan plan,
         DateTimeOffset fromUtc,
@@ -192,6 +214,59 @@ internal sealed class TariffEvaluationService(
         var allRules = scheduledVariables.SelectMany(v => v.Rules).ToList();
         var boundaries = coefficientResolver.SplitIntoBuckets(fromUtc, toUtc, allRules, homeZone, ct);
 
+        var meterData = await LoadBucketMeterDataAsync(plan, fromUtc, toUtc, meters, warnings, ct, preFetchedSamples);
+
+        double totalVariableCost = 0;
+
+        var periodValues = BuildPeriodValues(plan, fromUtc, toUtc, homeZone);
+
+        var additivePeriodValues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var seededPeriodValues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in periodValues)
+        {
+            if (IsPeriodVariableAdditive(plan.Formula!.VariableCostExpression, plan.Variables, kvp.Key, periodValues))
+                additivePeriodValues[kvp.Key] = kvp.Value;
+            else
+                seededPeriodValues[kvp.Key] = kvp.Value;
+        }
+
+        var scheduledRules = scheduledVariables.ToDictionary(sv => sv.Name, sv => sv.Rules.ToList());
+
+        for (int i = 0; i < boundaries.Count - 1; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var bucketFrom = boundaries[i];
+            var bucketTo = boundaries[i+1];
+
+            totalVariableCost += EvaluateBucketCost(plan, bucketFrom, bucketTo, homeZone, scheduledVariables, scheduledRules, additivePeriodValues, seededPeriodValues, meterData, warnings);
+        }
+
+        if (additivePeriodValues.Count > 0)
+        {
+            var periodOnceValues = new Dictionary<string, double>(additivePeriodValues, StringComparer.OrdinalIgnoreCase);
+            foreach (var kvp in seededPeriodValues)
+                periodOnceValues[kvp.Key] = kvp.Value;
+            foreach (var variable in plan.Variables)
+            {
+                if (!periodOnceValues.ContainsKey(variable.Name))
+                    periodOnceValues[variable.Name] = 0;
+            }
+
+            totalVariableCost += formulaEngine.Evaluate(plan.Formula!.VariableCostExpression, periodOnceValues);
+        }
+
+        return totalVariableCost;
+    }
+
+    private async Task<BucketMeterData> LoadBucketMeterDataAsync(
+        TariffPlan plan,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        MeterScope meters,
+        List<string> warnings,
+        CancellationToken ct,
+        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples)
+    {
         var measuredVars = plan.Variables.Where(v => v.Kind == TariffVariableKind.MeasuredUsage).ToList();
         var meterSamples = new Dictionary<Guid, IReadOnlyList<SamplePoint>>();
         var varToMeters = new Dictionary<string, IReadOnlyList<UtilityMeter>>();
@@ -215,8 +290,11 @@ internal sealed class TariffEvaluationService(
             }
         }
 
-        double totalVariableCost = 0;
+        return new BucketMeterData(meterSamples, varToMeters);
+    }
 
+    private static Dictionary<string, double> BuildPeriodValues(TariffPlan plan, DateTimeOffset fromUtc, DateTimeOffset toUtc, TimeZoneInfo homeZone)
+    {
         var periodValues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         foreach (var variable in plan.Variables)
         {
@@ -230,90 +308,86 @@ internal sealed class TariffEvaluationService(
             }
         }
 
-        var additivePeriodValues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        var seededPeriodValues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        foreach (var kvp in periodValues)
+        return periodValues;
+    }
+
+    private double EvaluateBucketCost(
+        TariffPlan plan,
+        DateTimeOffset bucketFrom,
+        DateTimeOffset bucketTo,
+        TimeZoneInfo homeZone,
+        List<TariffVariable> scheduledVariables,
+        Dictionary<string, List<ScheduledCoefficientRule>> scheduledRules,
+        Dictionary<string, double> additivePeriodValues,
+        Dictionary<string, double> seededPeriodValues,
+        BucketMeterData meterData,
+        List<string> warnings)
+    {
+        var variableValues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in additivePeriodValues.Keys)
+            variableValues[name] = 0;
+        foreach (var kvp in seededPeriodValues)
+            variableValues[kvp.Key] = kvp.Value;
+
+        foreach (var variable in plan.Variables)
         {
-            if (IsPeriodVariableAdditive(plan.Formula!.VariableCostExpression, plan.Variables, kvp.Key, periodValues))
-                additivePeriodValues[kvp.Key] = kvp.Value;
-            else
-                seededPeriodValues[kvp.Key] = kvp.Value;
+            if (variable.Kind == TariffVariableKind.Constant ||
+                variable.Kind == TariffVariableKind.BillingPeriodValue)
+            {
+                continue;
+            }
+            if (variable.Kind == TariffVariableKind.MeasuredUsage)
+            {
+                variableValues[variable.Name] = MeasuredBucketUsage(variable, bucketFrom, bucketTo, meterData, warnings);
+            }
+            else if (!variableValues.ContainsKey(variable.Name))
+            {
+                variableValues[variable.Name] = 0;
+            }
         }
 
-        var scheduledRules = scheduledVariables.ToDictionary(sv => sv.Name, sv => sv.Rules.ToList());
-
-        for (int i = 0; i < boundaries.Count - 1; i++)
+        var midpoint = bucketFrom.AddTicks((bucketTo - bucketFrom).Ticks / 2);
+        foreach (var sv in scheduledVariables)
         {
-            ct.ThrowIfCancellationRequested();
-            var bucketFrom = boundaries[i];
-            var bucketTo = boundaries[i+1];
-
-            var variableValues = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            foreach (var name in additivePeriodValues.Keys)
-                variableValues[name] = 0;
-            foreach (var kvp in seededPeriodValues)
-                variableValues[kvp.Key] = kvp.Value;
-
-            foreach (var variable in plan.Variables)
-            {
-                if (variable.Kind == TariffVariableKind.Constant ||
-                    variable.Kind == TariffVariableKind.BillingPeriodValue)
-                {
-                    continue;
-                }
-                if (variable.Kind == TariffVariableKind.MeasuredUsage)
-                {
-                    double bucketUsage = 0;
-                    if (varToMeters.TryGetValue(variable.Name, out var resolvedMeters))
-                    {
-                        foreach (var meter in resolvedMeters)
-                        {
-                            if (!meterSamples.TryGetValue(meter.Id, out var samples)) continue;
-
-                            var bucketSamples = SampleSlicingHelper.Slice(samples, bucketFrom, bucketTo, meter.MeasurementKind);
-                            var result = consumptionService.Calculate(bucketSamples, meter.MeasurementKind, meter.Unit);
-                            bucketUsage += result.NormalizedValue;
-                            foreach (var flag in result.Flags)
-                            {
-                                if (flag != UsageQualityFlag.Ok)
-                                    warnings.Add($"Meter '{meter.Name}': {UsageQualityFlagDescriptions.Describe(flag)}");
-                            }
-                        }
-                    }
-                    variableValues[variable.Name] = bucketUsage;
-                }
-                else if (!variableValues.ContainsKey(variable.Name))
-                {
-                    variableValues[variable.Name] = 0;
-                }
-            }
-
-            var midpoint = bucketFrom.AddTicks((bucketTo - bucketFrom).Ticks / 2);
-            foreach (var sv in scheduledVariables)
-            {
-                var resolution = coefficientResolver.Resolve(sv, scheduledRules[sv.Name], midpoint, homeZone);
-                variableValues[sv.Name] = resolution.Value;
-                foreach (var w in resolution.Warnings) warnings.Add(w);
-            }
-
-            totalVariableCost += formulaEngine.Evaluate(plan.Formula!.VariableCostExpression, variableValues);
+            var resolution = coefficientResolver.Resolve(sv, scheduledRules[sv.Name], midpoint, homeZone);
+            variableValues[sv.Name] = resolution.Value;
+            foreach (var w in resolution.Warnings) warnings.Add(w);
         }
 
-        if (additivePeriodValues.Count > 0)
-        {
-            var periodOnceValues = new Dictionary<string, double>(additivePeriodValues, StringComparer.OrdinalIgnoreCase);
-            foreach (var kvp in seededPeriodValues)
-                periodOnceValues[kvp.Key] = kvp.Value;
-            foreach (var variable in plan.Variables)
-            {
-                if (!periodOnceValues.ContainsKey(variable.Name))
-                    periodOnceValues[variable.Name] = 0;
-            }
+        return formulaEngine.Evaluate(plan.Formula!.VariableCostExpression, variableValues);
+    }
 
-            totalVariableCost += formulaEngine.Evaluate(plan.Formula!.VariableCostExpression, periodOnceValues);
+    private double MeasuredBucketUsage(
+        TariffVariable variable,
+        DateTimeOffset bucketFrom,
+        DateTimeOffset bucketTo,
+        BucketMeterData meterData,
+        List<string> warnings)
+    {
+        double bucketUsage = 0;
+        if (meterData.VarToMeters.TryGetValue(variable.Name, out var resolvedMeters))
+        {
+            foreach (var meter in resolvedMeters)
+            {
+                if (!meterData.MeterSamples.TryGetValue(meter.Id, out var samples)) continue;
+
+                var bucketSamples = SampleSlicingHelper.Slice(samples, bucketFrom, bucketTo, meter.MeasurementKind);
+                var result = consumptionService.Calculate(bucketSamples, meter.MeasurementKind, meter.Unit);
+                bucketUsage += result.NormalizedValue;
+                AddQualityWarnings(meter, result.Flags, warnings);
+            }
         }
 
-        return totalVariableCost;
+        return bucketUsage;
+    }
+
+    private static void AddQualityWarnings(UtilityMeter meter, IEnumerable<UsageQualityFlag> flags, List<string> warnings)
+    {
+        foreach (var flag in flags)
+        {
+            if (flag != UsageQualityFlag.Ok)
+                warnings.Add($"Meter '{meter.Name}': {UsageQualityFlagDescriptions.Describe(flag)}");
+        }
     }
 
     private bool IsPeriodVariableAdditive(
@@ -411,32 +485,7 @@ internal sealed class TariffEvaluationService(
                     values[variable.Name] = variable.ConstantValue ?? 0;
                     break;
                 case TariffVariableKind.MeasuredUsage:
-                    var resolved = ResolveMetersForVariable(variable, meters);
-                    if (resolved.Count > 0)
-                    {
-                        double usage = 0;
-                        foreach (var meter in resolved)
-                        {
-                            if (!meterUsageCache.TryGetValue(meter.Id, out var result))
-                            {
-                                var samples = await GetSamplesAsync(meter, from, to, preFetchedSamples, ct);
-                                result = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
-                                meterUsageCache[meter.Id] = result;
-                                foreach (var flag in result.Flags)
-                                {
-                                    if (flag != UsageQualityFlag.Ok)
-                                        warnings.Add($"Meter '{meter.Name}': {UsageQualityFlagDescriptions.Describe(flag)}");
-                                }
-                            }
-                            usage += result.NormalizedValue;
-                        }
-                        values[variable.Name] = usage;
-                    }
-                    else
-                    {
-                        values[variable.Name] = 0;
-                        warnings.Add(NoMeterResolvedWarning(variable.Name));
-                    }
+                    values[variable.Name] = await ResolveMeasuredUsageAsync(variable, meters, from, to, preFetchedSamples, meterUsageCache, warnings, ct);
                     break;
                 case TariffVariableKind.BillingPeriodValue:
                     values[variable.Name] = CalculateBillingPeriodValue(variable.Name, from, to, plan.BillingPeriodStartDay, homeZone);
@@ -451,6 +500,38 @@ internal sealed class TariffEvaluationService(
         }
 
         return values;
+    }
+
+    private async Task<double> ResolveMeasuredUsageAsync(
+        TariffVariable variable,
+        MeterScope meters,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IReadOnlyDictionary<Guid, IReadOnlyList<SamplePoint>>? preFetchedSamples,
+        Dictionary<Guid, UsageResult> meterUsageCache,
+        List<string> warnings,
+        CancellationToken ct)
+    {
+        var resolved = ResolveMetersForVariable(variable, meters);
+        if (resolved.Count == 0)
+        {
+            warnings.Add(NoMeterResolvedWarning(variable.Name));
+            return 0;
+        }
+
+        double usage = 0;
+        foreach (var meter in resolved)
+        {
+            if (!meterUsageCache.TryGetValue(meter.Id, out var result))
+            {
+                var samples = await GetSamplesAsync(meter, from, to, preFetchedSamples, ct);
+                result = consumptionService.Calculate(samples, meter.MeasurementKind, meter.Unit);
+                meterUsageCache[meter.Id] = result;
+                AddQualityWarnings(meter, result.Flags, warnings);
+            }
+            usage += result.NormalizedValue;
+        }
+        return usage;
     }
 
     private static double CalculatePerUsage(
@@ -509,25 +590,36 @@ internal sealed class TariffEvaluationService(
         foreach (var meter in resolved)
         {
             var samples = await GetSamplesAsync(meter, from, to, preFetchedSamples, ct);
-            for (int i = 0; i < boundaries.Count - 1; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                var bFrom = boundaries[i];
-                var bTo = boundaries[i+1];
+            totalCost = AccumulateScheduledMeterCost(totalCost, meter, samples, boundaries, rateVar, homeZone, warnings, ct);
+        }
 
-                var bucketSamples = SampleSlicingHelper.Slice(samples, bFrom, bTo, meter.MeasurementKind);
-                var usageResult = consumptionService.Calculate(bucketSamples, meter.MeasurementKind, meter.Unit);
-                var midpoint = bFrom.AddTicks((bTo - bFrom).Ticks / 2);
-                var rateResolution = coefficientResolver.Resolve(rateVar, rateVar.Rules.ToList(), midpoint, homeZone);
+        return totalCost;
+    }
 
-                totalCost += usageResult.NormalizedValue * rateResolution.Value;
-                foreach (var w in rateResolution.Warnings) warnings.Add(w);
-                foreach (var flag in usageResult.Flags)
-                {
-                    if (flag != UsageQualityFlag.Ok)
-                        warnings.Add($"Meter '{meter.Name}': {UsageQualityFlagDescriptions.Describe(flag)}");
-                }
-            }
+    private double AccumulateScheduledMeterCost(
+        double totalCost,
+        UtilityMeter meter,
+        IReadOnlyList<SamplePoint> samples,
+        IReadOnlyList<DateTimeOffset> boundaries,
+        TariffVariable rateVar,
+        TimeZoneInfo homeZone,
+        List<string> warnings,
+        CancellationToken ct)
+    {
+        for (int i = 0; i < boundaries.Count - 1; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var bFrom = boundaries[i];
+            var bTo = boundaries[i+1];
+
+            var bucketSamples = SampleSlicingHelper.Slice(samples, bFrom, bTo, meter.MeasurementKind);
+            var usageResult = consumptionService.Calculate(bucketSamples, meter.MeasurementKind, meter.Unit);
+            var midpoint = bFrom.AddTicks((bTo - bFrom).Ticks / 2);
+            var rateResolution = coefficientResolver.Resolve(rateVar, rateVar.Rules.ToList(), midpoint, homeZone);
+
+            totalCost += usageResult.NormalizedValue * rateResolution.Value;
+            foreach (var w in rateResolution.Warnings) warnings.Add(w);
+            AddQualityWarnings(meter, usageResult.Flags, warnings);
         }
 
         return totalCost;
