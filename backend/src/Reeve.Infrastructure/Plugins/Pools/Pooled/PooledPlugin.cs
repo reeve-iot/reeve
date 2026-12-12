@@ -59,6 +59,8 @@ internal class PooledPlugin : IPooledInstance, IPluginCapabilitySource, IPluginV
 
     private static readonly InstanceFacts NoFacts = new(null, null, null, null, null, null);
 
+    private static readonly IReadOnlySet<string> NoContracts = new HashSet<string>(StringComparer.Ordinal);
+
     public PooledPlugin(
         Guid instanceId,
         string pluginTypeId,
@@ -138,6 +140,8 @@ internal class PooledPlugin : IPooledInstance, IPluginCapabilitySource, IPluginV
     public PooledCallBudgets Budgets { get; }
 
     public InstanceFacts Facts => live?.Exposure.Facts ?? NoFacts;
+
+    public IReadOnlySet<string> Contracts => live?.Exposure.Contracts ?? NoContracts;
 
     public TimeProvider TimeProvider => timeProvider;
 

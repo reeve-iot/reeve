@@ -1,0 +1,102 @@
+using System.Text.Json;
+using AwesomeAssertions;
+using NSubstitute;
+using Reeve.Application.ReplicaStatus;
+using Reeve.Infrastructure.Cluster.ReplicaStatus;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
+using Xunit;
+
+namespace Reeve.Infrastructure.Tests.Cluster.ReplicaStatus;
+
+public sealed class HostedInstanceStatusTests
+{
+    private static readonly DateTimeOffset Start = new(2026, 10, 12, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly IPoolPresence presence = Substitute.For<IPoolPresence>();
+    private readonly IPoolPlacements placements = Substitute.For<IPoolPlacements>();
+    private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
+
+    private HostedInstanceStatus Listed(Guid instanceId, IReevePlugin plugin, long incarnation = 5)
+    {
+        presence.Live().Returns([new PoolPresence(
+            new PoolReplica("garage", PoolReplicaId.New(), 4242, Substitute.For<IPoolCaller>(), CancellationToken.None), Start, true)]);
+        placements.RunningPools().Returns(new Dictionary<Guid, string> { [instanceId] = "garage" });
+        manager.GetPluginIncarnation(instanceId).Returns(new PluginIncarnation(plugin, incarnation));
+        return new LocalHostedPools(presence, TestPoolLaunches.Child(), placements, manager).Current().Single().Instances.Single();
+    }
+
+    [Fact]
+    public void A_pooled_instance_is_listed_with_its_type_sorted_contracts_facts_and_endpoint_grant()
+    {
+        var instanceId = Guid.NewGuid();
+        var pooled = Substitute.For<IPooledInstance>();
+        pooled.Contracts.Returns(new HashSet<string> { InstanceContracts.Views, InstanceContracts.Input, InstanceContracts.Onboarding });
+        pooled.Facts.Returns(new InstanceFacts("Provider", "kind", "Display", ["ignored"], 3, "1.2.3"));
+        manager.GetPluginTypeId(instanceId).Returns("pool-fixture");
+        manager.IsPermissionGranted(instanceId, PluginPermissions.HttpEndpoints).Returns(true);
+
+        var listed = Listed(instanceId, pooled);
+
+        listed.Should().BeEquivalentTo(new HostedInstanceStatus(
+            instanceId, 5, "pool-fixture", [InstanceContracts.Input, InstanceContracts.Onboarding, InstanceContracts.Views], "Provider", "kind", "Display", "1.2.3", true),
+            options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public void An_instance_without_the_endpoint_grant_is_listed_with_the_grant_false()
+    {
+        var instanceId = Guid.NewGuid();
+        var pooled = Substitute.For<IPooledInstance>();
+        pooled.Contracts.Returns(new HashSet<string>());
+        pooled.Facts.Returns(new InstanceFacts(null, null, null, null, null, null));
+        manager.GetPluginTypeId(instanceId).Returns("pool-fixture");
+
+        Listed(instanceId, pooled).HttpEndpoints.Should().BeFalse();
+    }
+
+    [Fact]
+    public void An_instance_whose_plugin_is_not_pooled_or_has_no_type_is_listed_with_nothing_but_its_incarnation()
+    {
+        var instanceId = Guid.NewGuid();
+
+        var listed = Listed(instanceId, Substitute.For<IReevePlugin>());
+
+        listed.Should().BeEquivalentTo(new HostedInstanceStatus(instanceId, 5));
+    }
+
+    [Fact]
+    public void The_members_survive_the_status_section_and_a_section_without_them_still_reads()
+    {
+        var instance = new HostedInstanceStatus(Guid.NewGuid(), 4, "pool-fixture", [InstanceContracts.Input], null, null, null, "1.0", false);
+        var legacy = new HostedInstanceStatus(Guid.NewGuid(), 2);
+        var pool = new HostedPoolStatus("garage", Guid.NewGuid(), Start, "build-1", [instance, legacy]);
+        var values = new ReeveStatusValues
+        {
+            ProcessId = Guid.NewGuid(),
+            ProcessStartedAtUtc = Start,
+            SafeMode = false,
+            PluginFaultsKnown = true,
+            FaultedPlugins = [],
+            PluginsWaitingForSecret = [],
+            SecretProvidersKnown = true,
+            SecretProviders = [],
+            HeldUnitKinds = [],
+            HostedPools = [pool],
+        };
+        var written = JsonSerializer.SerializeToElement(values.ToSectionValues());
+
+        var read = ReeveStatusValues.Parse(written)!.HostedPools!.Single().Instances;
+
+        read[0].Should().BeEquivalentTo(instance);
+        read[1].Should().BeEquivalentTo(legacy);
+
+        var olderText = written.GetRawText().Replace("\"pluginTypeId\":\"pool-fixture\",", string.Empty, StringComparison.Ordinal);
+        ReeveStatusValues.Parse(JsonDocument.Parse(olderText).RootElement)!.HostedPools!.Single().Instances[0].PluginTypeId.Should().BeNull();
+    }
+}

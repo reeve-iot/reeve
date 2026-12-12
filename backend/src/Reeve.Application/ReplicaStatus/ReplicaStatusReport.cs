@@ -6,7 +6,16 @@ public sealed record FaultedPluginStatus(Guid InstanceId, string PluginTypeId, s
 
 public sealed record PoolNotConnectedStatus(string PoolId, DateTimeOffset? LastSessionEndedAtUtc, int WaitingInstances);
 
-public sealed record HostedInstanceStatus(Guid InstanceId, long Incarnation);
+public sealed record HostedInstanceStatus(
+    Guid InstanceId,
+    long Incarnation,
+    string? PluginTypeId = null,
+    IReadOnlyList<string>? Contracts = null,
+    string? DiscoveryProviderType = null,
+    string? OnboardingKind = null,
+    string? OnboardingDisplayName = null,
+    string? PluginVersion = null,
+    bool? HttpEndpoints = null);
 
 public sealed record HostedPoolStatus(
     string PoolId, Guid PoolReplicaId, DateTimeOffset SinceUtc, string Build, IReadOnlyList<HostedInstanceStatus> Instances);
