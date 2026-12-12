@@ -63,6 +63,51 @@ function getBrowserLocale(): { timezone: string; locale: string } {
 
 const DEMO_PREFLIGHT_RECHECK_MS = 5_000
 
+interface CompletionInputs {
+  homeManaged: boolean
+  homeName: string
+  timezone: string
+  locale: string
+  currency: string
+  canAddRoom: boolean
+  firstRoomName: string
+}
+
+function buildCompletionRequest(
+  inputs: CompletionInputs,
+  serverSuggestions: OnboardingStatusResponse,
+  choseDemo: boolean,
+) {
+  const { homeManaged } = inputs
+  return {
+    homeName: homeManaged ? undefined : inputs.homeName.trim() || undefined,
+    timezone: homeManaged ? serverSuggestions.suggestedTimezone || 'Etc/UTC' : inputs.timezone,
+    locale: homeManaged ? serverSuggestions.suggestedLocale || 'en-US' : inputs.locale,
+    currency: homeManaged ? serverSuggestions.suggestedCurrency || 'USD' : inputs.currency,
+    firstRoomName: inputs.canAddRoom ? inputs.firstRoomName.trim() || undefined : undefined,
+    choseDemo,
+  }
+}
+
+async function saveHomeLocation(
+  latitude: number | null,
+  longitude: number | null,
+  onToast: ((message: string) => void) | undefined,
+): Promise<void> {
+  const lat = latitude ?? Number.NaN
+  const lon = longitude ?? Number.NaN
+  if (Number.isNaN(lat) || Number.isNaN(lon)) return
+  try {
+    await apiClient.home.updateLocation({ latitude: lat, longitude: lon, radiusMeters: 100 })
+  } catch (err) {
+    if (err instanceof ApiError && isFeatureManagedCode(err.errorCode)) {
+      onToast?.('Setup complete. The home location is managed by the deployment configuration, so the one you entered was not saved.')
+    } else {
+      onToast?.('Setup complete, but saving your location failed. You can set it again later.')
+    }
+  }
+}
+
 export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoStarted }: OnboardingWizardProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -143,14 +188,13 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
     try {
       let demoSeed: DemoContentSeedStatusResponse | null = null
       try {
-        const result = await apiClient.users.completeOnboarding({
-          homeName: homeManaged ? undefined : homeName.trim() || undefined,
-          timezone: homeManaged ? serverSuggestions.suggestedTimezone || 'Etc/UTC' : timezone,
-          locale: homeManaged ? serverSuggestions.suggestedLocale || 'en-US' : locale,
-          currency: homeManaged ? serverSuggestions.suggestedCurrency || 'USD' : currency,
-          firstRoomName: canAddRoom ? firstRoomName.trim() || undefined : undefined,
-          choseDemo,
-        })
+        const result = await apiClient.users.completeOnboarding(
+          buildCompletionRequest(
+            { homeManaged, homeName, timezone, locale, currency, canAddRoom, firstRoomName },
+            serverSuggestions,
+            choseDemo,
+          ),
+        )
         demoSeed = result.demoSeed ?? null
       } catch (err) {
         setErrorMessage(
@@ -159,19 +203,7 @@ export function OnboardingWizard({ serverSuggestions, onClose, onToast, onDemoSt
         return
       }
 
-      const lat = latitude ?? Number.NaN
-      const lon = longitude ?? Number.NaN
-      if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
-        try {
-          await apiClient.home.updateLocation({ latitude: lat, longitude: lon, radiusMeters: 100 })
-        } catch (err) {
-          if (err instanceof ApiError && isFeatureManagedCode(err.errorCode)) {
-            onToast?.('Setup complete. The home location is managed by the deployment configuration, so the one you entered was not saved.')
-          } else {
-            onToast?.('Setup complete, but saving your location failed. You can set it again later.')
-          }
-        }
-      }
+      await saveHomeLocation(latitude, longitude, onToast)
       await queryClient.invalidateQueries({ queryKey: queryKeys.onboarding.status })
 
       if (choseDemo) {
