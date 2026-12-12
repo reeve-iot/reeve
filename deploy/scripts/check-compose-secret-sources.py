@@ -27,17 +27,17 @@ def environment_pairs(service):
     return environment
 
 
-def secret_setting(normalized):
+def matching_setting(normalized):
     return next((candidate for candidate in SECRET_SETTINGS
                  if normalized in (candidate.casefold(), candidate.casefold() + "_file",
                                    candidate.casefold() + "_ref")), None)
 
 
-def secret_sources(environment):
+def configured_sources(environment):
     sources = {}
     for key, value in environment.items():
         normalized = key.casefold()
-        setting = secret_setting(normalized)
+        setting = matching_setting(normalized)
         if setting is None:
             continue
         form = ("value" if normalized == setting.casefold()
@@ -49,7 +49,7 @@ def secret_sources(environment):
 
 def conflicts(config):
     for service_name, service in sorted(config.get("services", {}).items()):
-        sources = secret_sources(environment_pairs(service))
+        sources = configured_sources(environment_pairs(service))
         for setting, forms in sources.values():
             if len(forms) > 1:
                 yield f"{service_name}: {setting} has multiple sources ({', '.join(forms)})"
