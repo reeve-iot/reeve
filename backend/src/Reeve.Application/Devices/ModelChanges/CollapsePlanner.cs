@@ -72,41 +72,7 @@ public static class CollapsePlanner
         var takenNew = new HashSet<int>();
         var mappings = new Dictionary<Guid, List<CollapseChannelMapping>>();
         foreach (var replacement in mine.Where(item => removedIds.Contains(item.OldSourceId)))
-        {
-            var source = oldSources[replacement.OldSourceId];
-            var oldNumber = replacement.OldChannelNumber;
-            if (replacement.OldChannelSourceId is { } channelSourceId)
-            {
-                if (!source.ChannelNumbersBySourceId.TryGetValue(channelSourceId, out var resolved))
-                {
-                    ignored.Add($"{replacement.OldSourceId}: channel '{channelSourceId}' is not declared by the old source, or is declared by more than one of its capabilities; name it by number.");
-                    continue;
-                }
-                oldNumber = resolved;
-            }
-            if (newDevice.ChannelCapabilityKey is null || !newDevice.DeclaredChannelNumbers.Contains(replacement.NewChannelNumber))
-            {
-                ignored.Add($"{replacement.OldSourceId}: new channel {replacement.NewChannelNumber} is not declared by '{newDevice.ExternalId}'.");
-                continue;
-            }
-            if (!mappings.TryGetValue(source.DeviceId, out var list))
-            {
-                list = [];
-                mappings[source.DeviceId] = list;
-            }
-
-            if (list.Any(item => item.OldChannelNumber == oldNumber))
-            {
-                ignored.Add($"{replacement.OldSourceId}: old channel {oldNumber?.ToString() ?? "(whole device)"} is already mapped.");
-                continue;
-            }
-            if (!takenNew.Add(replacement.NewChannelNumber))
-            {
-                ignored.Add($"{replacement.OldSourceId}: new channel {replacement.NewChannelNumber} is already taken.");
-                continue;
-            }
-            list.Add(new CollapseChannelMapping(oldNumber, replacement.NewChannelNumber));
-        }
+            MapReplacement(newDevice, replacement, oldSources[replacement.OldSourceId], takenNew, mappings, ignored);
 
         var devices = removed.GroupBy(source => source.DeviceId).OrderBy(group => group.Key).Select(group =>
         {
@@ -115,5 +81,42 @@ public static class CollapsePlanner
                 retire && mappings.TryGetValue(group.Key, out var carried) ? carried : []);
         }).ToList();
         return new CollapsePlan(newDevice.DeviceId, newDevice.ChannelCapabilityKey, devices, ignored);
+    }
+
+    private static void MapReplacement(CollapseNewDevice newDevice, CollapseReplacement replacement, CollapseOldSource source,
+        HashSet<int> takenNew, Dictionary<Guid, List<CollapseChannelMapping>> mappings, List<string> ignored)
+    {
+        var oldNumber = replacement.OldChannelNumber;
+        if (replacement.OldChannelSourceId is { } channelSourceId)
+        {
+            if (!source.ChannelNumbersBySourceId.TryGetValue(channelSourceId, out var resolved))
+            {
+                ignored.Add($"{replacement.OldSourceId}: channel '{channelSourceId}' is not declared by the old source, or is declared by more than one of its capabilities; name it by number.");
+                return;
+            }
+            oldNumber = resolved;
+        }
+        if (newDevice.ChannelCapabilityKey is null || !newDevice.DeclaredChannelNumbers.Contains(replacement.NewChannelNumber))
+        {
+            ignored.Add($"{replacement.OldSourceId}: new channel {replacement.NewChannelNumber} is not declared by '{newDevice.ExternalId}'.");
+            return;
+        }
+        if (!mappings.TryGetValue(source.DeviceId, out var list))
+        {
+            list = [];
+            mappings[source.DeviceId] = list;
+        }
+
+        if (list.Any(item => item.OldChannelNumber == oldNumber))
+        {
+            ignored.Add($"{replacement.OldSourceId}: old channel {oldNumber?.ToString() ?? "(whole device)"} is already mapped.");
+            return;
+        }
+        if (!takenNew.Add(replacement.NewChannelNumber))
+        {
+            ignored.Add($"{replacement.OldSourceId}: new channel {replacement.NewChannelNumber} is already taken.");
+            return;
+        }
+        list.Add(new CollapseChannelMapping(oldNumber, replacement.NewChannelNumber));
     }
 }

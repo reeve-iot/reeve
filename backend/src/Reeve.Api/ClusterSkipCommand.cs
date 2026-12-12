@@ -215,7 +215,19 @@ internal static class ClusterSkipCommand
             return true;
         }
 
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!TryReadValues(rest, expected, out var values))
+        {
+            return false;
+        }
+
+        return subcommand == "open"
+            ? TryBuildOpenCommand(values, out command)
+            : TryBuildCloseCommand(values, out command);
+    }
+
+    private static bool TryReadValues(string[] rest, string[] expected, out Dictionary<string, string> values)
+    {
+        values = new Dictionary<string, string>(StringComparer.Ordinal);
         for (var i = 0; i < rest.Length; i += 2)
         {
             var name = rest[i].StartsWith("--", StringComparison.Ordinal) ? rest[i][2..] : string.Empty;
@@ -226,17 +238,24 @@ internal static class ClusterSkipCommand
             }
         }
 
-        if (subcommand == "open")
-        {
-            if (!TryPositive(values["from"], out var from))
-            {
-                return false;
-            }
+        return true;
+    }
 
-            command = new ParsedCommand(new SkipRequest(values["type"], from, values["reason"], values["by"]), 0, values["by"]);
-            return true;
+    private static bool TryBuildOpenCommand(Dictionary<string, string> values, out ParsedCommand command)
+    {
+        command = default;
+        if (!TryPositive(values["from"], out var from))
+        {
+            return false;
         }
 
+        command = new ParsedCommand(new SkipRequest(values["type"], from, values["reason"], values["by"]), 0, values["by"]);
+        return true;
+    }
+
+    private static bool TryBuildCloseCommand(Dictionary<string, string> values, out ParsedCommand command)
+    {
+        command = default;
         if (!TryPositive(values["id"], out var id))
         {
             return false;

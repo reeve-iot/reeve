@@ -119,87 +119,118 @@ public static class PinnedShortcutScrub
 
         var plan = RestoreIndex.Build(visible);
 
-        var restore = new List<PinnedShortcutRestore>();
-        var enable = new List<string>();
-        var neutralise = new List<string>();
-        var disable = new List<string>();
-        var unscrubbed = new List<string>();
-
-        var unrestored = new List<string>();
+        var buckets = new EnableBuckets();
 
         foreach (var copy in pinned)
         {
-            var isNeutral = string.Equals(copy.ShortLabel, neutral, StringComparison.Ordinal);
+            Classify(copy, neutral, plan, babyMonitorOffered, log, buckets);
+        }
 
-            if (copy.Id == BabyMonitorShortcuts.ReservedId)
+        return ApplyEnable(surface, buckets, neutral, log);
+    }
+
+    private sealed class EnableBuckets
+    {
+        public List<PinnedShortcutRestore> Restore { get; } = [];
+        public List<string> EnableIds { get; } = [];
+        public List<string> Neutralise { get; } = [];
+        public List<string> DisableIds { get; } = [];
+        public List<string> Unscrubbed { get; } = [];
+        public List<string> Unrestored { get; } = [];
+    }
+
+    private static void Classify(
+        PinnedShortcutSnapshot copy,
+        string neutral,
+        RestoreIndex? plan,
+        bool babyMonitorOffered,
+        Action<string>? log,
+        EnableBuckets buckets)
+    {
+        var isNeutral = string.Equals(copy.ShortLabel, neutral, StringComparison.Ordinal);
+
+        if (copy.Id == BabyMonitorShortcuts.ReservedId)
+        {
+            if (babyMonitorOffered)
             {
-                if (babyMonitorOffered)
-                {
-                    restore.Add(new PinnedShortcutRestore(copy.Id, BabyMonitorShortcuts.Label, BabyMonitorShortcuts.Label, Guid.Empty, null));
-                    enable.Add(copy.Id);
-                    continue;
-                }
-
-                if (!isNeutral)
-                {
-                    neutralise.Add(copy.Id);
-                }
-
-                if (copy.IsEnabled)
-                {
-                    disable.Add(copy.Id);
-                }
-
-                continue;
+                buckets.Restore.Add(new PinnedShortcutRestore(copy.Id, BabyMonitorShortcuts.Label, BabyMonitorShortcuts.Label, Guid.Empty, null));
+                buckets.EnableIds.Add(copy.Id);
+                return;
             }
 
-            var parsed = DeviceControlGangs.TryParseControlId(copy.Id, out var deviceId, out var channelIndex);
-            if (plan is null || !parsed)
+            NeutraliseAndDisable(copy, isNeutral, buckets);
+            return;
+        }
+
+        var parsed = DeviceControlGangs.TryParseControlId(copy.Id, out var deviceId, out var channelIndex);
+        if (plan is null || !parsed)
+        {
+            ClassifyUnresolvable(copy, isNeutral, parsed, buckets);
+            return;
+        }
+
+        if (plan.TryResolve(copy.Id, deviceId, channelIndex, out var instruction))
+        {
+            if (instruction is not null)
             {
-                if (isNeutral)
-                {
-                    enable.Add(copy.Id);
-
-                    if (parsed)
-                    {
-                        unrestored.Add(copy.Id);
-                    }
-                }
-                else if (!copy.IsEnabled)
-                {
-                    unscrubbed.Add(copy.Id);
-                }
-
-                continue;
+                buckets.Restore.Add(instruction);
+            }
+            else
+            {
+                log?.Invoke(
+                    $"PinnedShortcutScrub: pinned shortcut '{copy.Id}' addresses a visible device through a " +
+                    "gang that no longer resolves — re-enabling it without restoring its label.");
             }
 
-            if (plan.TryResolve(copy.Id, deviceId, channelIndex, out var instruction))
-            {
-                if (instruction is not null)
-                {
-                    restore.Add(instruction);
-                }
-                else
-                {
-                    log?.Invoke(
-                        $"PinnedShortcutScrub: pinned shortcut '{copy.Id}' addresses a visible device through a " +
-                        "gang that no longer resolves — re-enabling it without restoring its label.");
-                }
+            buckets.EnableIds.Add(copy.Id);
+            return;
+        }
 
-                enable.Add(copy.Id);
-                continue;
-            }
+        NeutraliseAndDisable(copy, isNeutral, buckets);
+    }
 
-            if (!isNeutral)
-            {
-                neutralise.Add(copy.Id);
-            }
+    private static void NeutraliseAndDisable(PinnedShortcutSnapshot copy, bool isNeutral, EnableBuckets buckets)
+    {
+        if (!isNeutral)
+        {
+            buckets.Neutralise.Add(copy.Id);
+        }
 
-            if (copy.IsEnabled)
+        if (copy.IsEnabled)
+        {
+            buckets.DisableIds.Add(copy.Id);
+        }
+    }
+
+    private static void ClassifyUnresolvable(PinnedShortcutSnapshot copy, bool isNeutral, bool parsed, EnableBuckets buckets)
+    {
+        if (isNeutral)
+        {
+            buckets.EnableIds.Add(copy.Id);
+
+            if (parsed)
             {
-                disable.Add(copy.Id);
+                buckets.Unrestored.Add(copy.Id);
             }
         }
+        else if (!copy.IsEnabled)
+        {
+            buckets.Unscrubbed.Add(copy.Id);
+        }
+    }
+
+    private static PinnedEnableResult ApplyEnable(
+        IPinnedShortcutSurface surface,
+        EnableBuckets buckets,
+        string neutral,
+        Action<string>? log)
+    {
+        var neutralise = buckets.Neutralise;
+        var disable = buckets.DisableIds;
+        var unscrubbed = buckets.Unscrubbed;
+        var restore = buckets.Restore;
+        var enable = buckets.EnableIds;
+        var unrestored = buckets.Unrestored;
 
         if (neutralise.Count > 0 && !TryRelabel(surface, neutralise, neutral, log))
         {
@@ -219,19 +250,7 @@ public static class PinnedShortcutScrub
 
         if (unscrubbed.Count > 0)
         {
-            if (TryRelabel(surface, unscrubbed, neutral, log))
-            {
-                enable.AddRange(unscrubbed);
-
-                unrestored.AddRange(unscrubbed.Where(Repairable));
-            }
-            else
-            {
-                log?.Invoke(
-                    $"PinnedShortcutScrub: {unscrubbed.Count} pinned shortcut(s) still carry a previous session's " +
-                    "label and could not be relabelled — leaving them DISABLED rather than handing this user a " +
-                    "live tile naming (and deep-linking into) somebody else's device.");
-            }
+            RepairUnscrubbed(surface, unscrubbed, neutral, log, enable, unrestored);
         }
 
         if (restore.Count > 0 && !TryRestore(surface, restore, log))
@@ -260,6 +279,29 @@ public static class PinnedShortcutScrub
             "next successful device fetch on this session must re-run the restore.");
 
         return new PinnedEnableResult(unrestored);
+    }
+
+    private static void RepairUnscrubbed(
+        IPinnedShortcutSurface surface,
+        List<string> unscrubbed,
+        string neutral,
+        Action<string>? log,
+        List<string> enable,
+        List<string> unrestored)
+    {
+        if (TryRelabel(surface, unscrubbed, neutral, log))
+        {
+            enable.AddRange(unscrubbed);
+
+            unrestored.AddRange(unscrubbed.Where(Repairable));
+        }
+        else
+        {
+            log?.Invoke(
+                $"PinnedShortcutScrub: {unscrubbed.Count} pinned shortcut(s) still carry a previous session's " +
+                "label and could not be relabelled — leaving them DISABLED rather than handing this user a " +
+                "live tile naming (and deep-linking into) somebody else's device.");
+        }
     }
 
     private static bool TryRelabel(

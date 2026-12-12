@@ -29,41 +29,7 @@ public static partial class BlueprintInputSchemaValidator
 
         foreach (var inputEl in inputsEl.EnumerateArray())
         {
-            BlueprintInputDefinition? input;
-            try
-            {
-                input = ParseInputDefinition(inputEl);
-                if (input != null) ValidateDefault(blueprintId, input);
-            }
-            catch (InvalidBlueprintInputSchemaException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}]",
-                    $"failed to parse: {ex.Message}");
-            }
-
-            if (input == null)
-                throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}]", "is null");
-
-            if (string.IsNullOrWhiteSpace(input.Name))
-                throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].name", "is required");
-
-            if (string.IsNullOrWhiteSpace(input.Label))
-                throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].label", "is required");
-
-            if (input.Selector == null)
-                throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].selector", "is required");
-
-            if (input.VisibleIf != null)
-                throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].visibleIf",
-                    "conditional inputs are not supported in v1; remove visibleIf");
-
-            if (!names.Add(input.Name))
-                throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].name",
-                    $"duplicate name '{input.Name}'");
+            var input = ParseAndCheckInput(blueprintId, inputEl, index, names);
 
             ValidateSelector(blueprintId, input.Name, input.Selector, inputs);
 
@@ -74,6 +40,51 @@ public static partial class BlueprintInputSchemaValidator
         AssignRequiredCapabilityKinds(blueprintId, rootElement, inputs);
 
         return inputs.AsReadOnly();
+    }
+
+    private static BlueprintInputDefinition ParseAndCheckInput(
+        string blueprintId,
+        JsonElement inputEl,
+        int index,
+        HashSet<string> names)
+    {
+        BlueprintInputDefinition? input;
+        try
+        {
+            input = ParseInputDefinition(inputEl);
+            if (input != null) ValidateDefault(blueprintId, input);
+        }
+        catch (InvalidBlueprintInputSchemaException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}]",
+                $"failed to parse: {ex.Message}");
+        }
+
+        if (input == null)
+            throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}]", "is null");
+
+        if (string.IsNullOrWhiteSpace(input.Name))
+            throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].name", "is required");
+
+        if (string.IsNullOrWhiteSpace(input.Label))
+            throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].label", "is required");
+
+        if (input.Selector == null)
+            throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].selector", "is required");
+
+        if (input.VisibleIf != null)
+            throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].visibleIf",
+                "conditional inputs are not supported in v1; remove visibleIf");
+
+        if (!names.Add(input.Name))
+            throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{index}].name",
+                $"duplicate name '{input.Name}'");
+
+        return input;
     }
 
     [GeneratedRegex(@"^\{\{\s*input\.([A-Za-z0-9_]+)\s*\}\}$")]
@@ -103,30 +114,35 @@ public static partial class BlueprintInputSchemaValidator
 
         using (definition)
         {
-            if (!definition.RootElement.TryGetProperty("nodes", out var nodes) || nodes.ValueKind != JsonValueKind.Array)
-                return;
+            AssignFromDefinition(blueprintId, definition.RootElement, inputs);
+        }
+    }
 
-            var targetKeys = TargetKeyPlaceholders(definition.RootElement);
-            var requiredKinds = new Dictionary<string, (IReadOnlyList<CapabilityKind> Kinds, string? DeviceText)>(StringComparer.Ordinal);
+    private static void AssignFromDefinition(string blueprintId, JsonElement definitionRoot, IReadOnlyList<BlueprintInputDefinition> inputs)
+    {
+        if (!definitionRoot.TryGetProperty("nodes", out var nodes) || nodes.ValueKind != JsonValueKind.Array)
+            return;
 
-            foreach (var node in nodes.EnumerateArray())
-            {
-                if (ReadConsumer(node, targetKeys) is { } consumer)
-                    requiredKinds.TryAdd(consumer.InputName, (consumer.Kinds, consumer.DeviceText));
-            }
+        var targetKeys = TargetKeyPlaceholders(definitionRoot);
+        var requiredKinds = new Dictionary<string, (IReadOnlyList<CapabilityKind> Kinds, string? DeviceText)>(StringComparer.Ordinal);
 
-            if (requiredKinds.Count == 0)
-                return;
+        foreach (var node in nodes.EnumerateArray())
+        {
+            if (ReadConsumer(node, targetKeys) is { } consumer)
+                requiredKinds.TryAdd(consumer.InputName, (consumer.Kinds, consumer.DeviceText));
+        }
 
-            foreach (var input in inputs)
-            {
-                if (input.Selector is not CapabilitySelector capSel || !requiredKinds.TryGetValue(input.Name, out var consumer))
-                    continue;
-                if (consumer.DeviceText is { } deviceText && PlaceholderInput(deviceText) != capSel.DeviceInputName)
-                    throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{input.Name}].selector.deviceInputName",
-                        $"is '{capSel.DeviceInputName}', but the Target that takes this key has deviceId '{deviceText}'");
-                capSel.RequiredCapabilityKinds = consumer.Kinds;
-            }
+        if (requiredKinds.Count == 0)
+            return;
+
+        foreach (var input in inputs)
+        {
+            if (input.Selector is not CapabilitySelector capSel || !requiredKinds.TryGetValue(input.Name, out var consumer))
+                continue;
+            if (consumer.DeviceText is { } deviceText && PlaceholderInput(deviceText) != capSel.DeviceInputName)
+                throw new InvalidBlueprintInputSchemaException(blueprintId, $"inputs[{input.Name}].selector.deviceInputName",
+                    $"is '{capSel.DeviceInputName}', but the Target that takes this key has deviceId '{deviceText}'");
+            capSel.RequiredCapabilityKinds = consumer.Kinds;
         }
     }
 
@@ -281,21 +297,7 @@ public static partial class BlueprintInputSchemaValidator
         if (el.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.False)
             required = false;
 
-        object? defaultVal = null;
-        if (el.TryGetProperty("default", out var def))
-        {
-            defaultVal = def.ValueKind switch
-            {
-                JsonValueKind.True => (object?)true,
-                JsonValueKind.False => false,
-                JsonValueKind.Number => def.TryGetDouble(out var dbl) ? dbl : def.Clone(),
-                JsonValueKind.String => def.GetString(),
-                JsonValueKind.Object => ParseTimeRangeDefault(def) ?? (object)def.Clone(),
-                JsonValueKind.Array => def.Clone(),
-                JsonValueKind.Null => null,
-                _ => null
-            };
-        }
+        var defaultVal = ParseDefaultValue(el);
 
         SelectorBase? selector = null;
         if (el.TryGetProperty("selector", out var sel))
@@ -318,6 +320,41 @@ public static partial class BlueprintInputSchemaValidator
         };
     }
 
+    private static object? ParseDefaultValue(JsonElement el)
+    {
+        object? defaultVal = null;
+        if (el.TryGetProperty("default", out var def))
+        {
+            defaultVal = def.ValueKind switch
+            {
+                JsonValueKind.True => (object?)true,
+                JsonValueKind.False => false,
+                JsonValueKind.Number => def.TryGetDouble(out var dbl) ? dbl : def.Clone(),
+                JsonValueKind.String => def.GetString(),
+                JsonValueKind.Object => ParseTimeRangeDefault(def) ?? (object)def.Clone(),
+                JsonValueKind.Array => def.Clone(),
+                JsonValueKind.Null => null,
+                _ => null
+            };
+        }
+
+        return defaultVal;
+    }
+
+    private static DeviceSelector ParseDeviceSelector(JsonElement el) => new()
+    {
+        Capability = el.TryGetProperty("capability", out var cap) ? cap.GetString() : null,
+        DeviceType = el.TryGetProperty("deviceType", out var dt) ? dt.GetString() : null
+    };
+
+    private static NumberSelector ParseNumberSelector(JsonElement el) => new()
+    {
+        Min = el.TryGetProperty("min", out var min) && min.TryGetDouble(out var minD) ? minD : null,
+        Max = el.TryGetProperty("max", out var max) && max.TryGetDouble(out var maxD) ? maxD : null,
+        Step = el.TryGetProperty("step", out var step) && step.TryGetDouble(out var stepD) ? stepD : null,
+        Unit = el.TryGetProperty("unit", out var unit) ? unit.GetString() : null
+    };
+
     private static SelectorBase ParseSelector(JsonElement el)
     {
         string? type = null;
@@ -326,11 +363,7 @@ public static partial class BlueprintInputSchemaValidator
 
         return type switch
         {
-            "device" => new DeviceSelector
-            {
-                Capability = el.TryGetProperty("capability", out var cap) ? cap.GetString() : null,
-                DeviceType = el.TryGetProperty("deviceType", out var dt) ? dt.GetString() : null
-            },
+            "device" => ParseDeviceSelector(el),
             "capability" => new CapabilitySelector
             {
                 DeviceInputName = el.TryGetProperty("deviceInputName", out var din)
@@ -338,13 +371,7 @@ public static partial class BlueprintInputSchemaValidator
                     : null!
             },
             "room" => new RoomSelector(),
-            "number" => new NumberSelector
-            {
-                Min = el.TryGetProperty("min", out var min) && min.TryGetDouble(out var minD) ? minD : null,
-                Max = el.TryGetProperty("max", out var max) && max.TryGetDouble(out var maxD) ? maxD : null,
-                Step = el.TryGetProperty("step", out var step) && step.TryGetDouble(out var stepD) ? stepD : null,
-                Unit = el.TryGetProperty("unit", out var unit) ? unit.GetString() : null
-            },
+            "number" => ParseNumberSelector(el),
             "time_range" => new TimeRangeSelector(),
             "boolean" => new BooleanSelector(),
             _ => throw new JsonException(
@@ -365,60 +392,9 @@ public static partial class BlueprintInputSchemaValidator
         switch (input.Selector)
         {
             case NumberSelector numSel:
-            {
-                double dval;
-                if (value is JsonElement je)
-                {
-                    if (je.ValueKind != JsonValueKind.Number || !je.TryGetDouble(out dval))
-                        return "number.invalid";
-                }
-                else if (!double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Any,
-                             System.Globalization.CultureInfo.InvariantCulture, out dval))
-                    return "number.invalid";
-
-                if (numSel.Min.HasValue && dval < numSel.Min.Value)
-                    return "number.below_min";
-                if (numSel.Max.HasValue && dval > numSel.Max.Value)
-                    return "number.above_max";
-
-                if (numSel.Step.HasValue && numSel.Step.Value > 0)
-                {
-                    var offset = dval - (numSel.Min ?? 0d);
-                    var remainder = Math.IEEERemainder(offset, numSel.Step.Value);
-                    if (Math.Abs(remainder) > 1e-9)
-                        return "number.step_misaligned";
-                }
-                break;
-            }
+                return ValidateNumberValue(numSel, value);
             case TimeRangeSelector:
-            {
-                string? start = null, end = null;
-                if (value is JsonElement je)
-                {
-                    if (je.ValueKind != JsonValueKind.Object)
-                        return "time_range.invalid_start";
-                    if (je.TryGetProperty("start", out var s) && s.ValueKind == JsonValueKind.String) start = s.GetString();
-                    if (je.TryGetProperty("end", out var e) && e.ValueKind == JsonValueKind.String) end = e.GetString();
-                }
-                else if (value is TimeRangeValue trv)
-                {
-                    start = trv.Start;
-                    end = trv.End;
-                }
-
-                if (string.IsNullOrWhiteSpace(start) || !TimeRegex.IsMatch(start))
-                    return "time_range.invalid_start";
-                if (string.IsNullOrWhiteSpace(end) || !TimeRegex.IsMatch(end))
-                    return "time_range.invalid_end";
-
-                var startMinutes = int.Parse(start[..2], System.Globalization.CultureInfo.InvariantCulture) * 60
-                                   + int.Parse(start[3..], System.Globalization.CultureInfo.InvariantCulture);
-                var endMinutes = int.Parse(end[..2], System.Globalization.CultureInfo.InvariantCulture) * 60
-                                 + int.Parse(end[3..], System.Globalization.CultureInfo.InvariantCulture);
-                if (startMinutes > endMinutes)
-                    return "time_range.start_after_end";
-                break;
-            }
+                return ValidateTimeRangeValue(value);
             case BooleanSelector:
             {
                 if (value is JsonElement je && je.ValueKind != JsonValueKind.True && je.ValueKind != JsonValueKind.False)
@@ -437,6 +413,65 @@ public static partial class BlueprintInputSchemaValidator
                 break;
             }
         }
+
+        return null;
+    }
+
+    private static string? ValidateNumberValue(NumberSelector numSel, object value)
+    {
+        double dval;
+        if (value is JsonElement je)
+        {
+            if (je.ValueKind != JsonValueKind.Number || !je.TryGetDouble(out dval))
+                return "number.invalid";
+        }
+        else if (!double.TryParse(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture), System.Globalization.NumberStyles.Any,
+                     System.Globalization.CultureInfo.InvariantCulture, out dval))
+            return "number.invalid";
+
+        if (numSel.Min.HasValue && dval < numSel.Min.Value)
+            return "number.below_min";
+        if (numSel.Max.HasValue && dval > numSel.Max.Value)
+            return "number.above_max";
+
+        if (numSel.Step.HasValue && numSel.Step.Value > 0)
+        {
+            var offset = dval - (numSel.Min ?? 0d);
+            var remainder = Math.IEEERemainder(offset, numSel.Step.Value);
+            if (Math.Abs(remainder) > 1e-9)
+                return "number.step_misaligned";
+        }
+
+        return null;
+    }
+
+    private static string? ValidateTimeRangeValue(object value)
+    {
+        string? start = null, end = null;
+        if (value is JsonElement je)
+        {
+            if (je.ValueKind != JsonValueKind.Object)
+                return "time_range.invalid_start";
+            if (je.TryGetProperty("start", out var s) && s.ValueKind == JsonValueKind.String) start = s.GetString();
+            if (je.TryGetProperty("end", out var e) && e.ValueKind == JsonValueKind.String) end = e.GetString();
+        }
+        else if (value is TimeRangeValue trv)
+        {
+            start = trv.Start;
+            end = trv.End;
+        }
+
+        if (string.IsNullOrWhiteSpace(start) || !TimeRegex.IsMatch(start))
+            return "time_range.invalid_start";
+        if (string.IsNullOrWhiteSpace(end) || !TimeRegex.IsMatch(end))
+            return "time_range.invalid_end";
+
+        var startMinutes = int.Parse(start[..2], System.Globalization.CultureInfo.InvariantCulture) * 60
+                           + int.Parse(start[3..], System.Globalization.CultureInfo.InvariantCulture);
+        var endMinutes = int.Parse(end[..2], System.Globalization.CultureInfo.InvariantCulture) * 60
+                         + int.Parse(end[3..], System.Globalization.CultureInfo.InvariantCulture);
+        if (startMinutes > endMinutes)
+            return "time_range.start_after_end";
 
         return null;
     }

@@ -243,11 +243,7 @@ public static class BabyMonitorSessionMachine
         {
             if (named == s.EndedEpisodeId || !Admits(s, m.SentAtUtc, now, t))
             {
-                if (m.Kind == BabyMonitorMessageKinds.Ended && m.Reason == BabyMonitorReasons.ProfileChanged)
-                {
-                    fx.Add(new ShowNotice(s.ProfileId, NoticeKind.ProfileChanged, null));
-                    fx.Add(new RefreshProfiles(s.ProfileId));
-                }
+                NoticeProfileChangedIfEnded(s, m, fx);
 
                 return s;
             }
@@ -258,32 +254,14 @@ public static class BabyMonitorSessionMachine
         switch (m.Kind)
         {
             case BabyMonitorMessageKinds.Alert when m is { EpisodeId: { } id, RingCount: { } rc }:
-                s = Adopt(s, id);
-                if (s.OpenAcknowledged || s.AckLocal == id)
-                {
-                    return s;
-                }
-
-                s = s with { OpenTrigger = m.Trigger ?? s.OpenTrigger, OpenSoundClass = m.SoundClass ?? s.OpenSoundClass };
-                return Offer(s, id, rc, now, fx);
+                return OnAlertMessage(s, m, id, rc, now, fx);
             case BabyMonitorMessageKinds.Reminder when m is { EpisodeId: { } id, RingCount: { } rc }:
-                s = Adopt(s, id) with { OpenAcknowledged = true, AckPending = false };
-                if (s.Heard is { } known && known.EpisodeId == id && known.RingCount >= rc)
-                {
-                    return s;
-                }
-
-                fx.Add(new ShowNotice(s.ProfileId, NoticeKind.Reminder, null));
-                return s with { Heard = new HeardRing(id, rc, s.Heard?.EpisodeId == id ? s.Heard.At : now) };
+                return OnReminderMessage(s, id, rc, now, fx);
             case BabyMonitorMessageKinds.Acknowledged when m.EpisodeId is { } id:
                 return Adopt(s, id) with { OpenAcknowledged = true, AckPending = false };
             case BabyMonitorMessageKinds.Ended when m.EpisodeId is { } id && (s.OpenEpisodeId is null || s.OpenEpisodeId == id):
                 s = EndEpisode(s) with { EndedEpisodeId = id };
-                if (m.Reason == BabyMonitorReasons.ProfileChanged)
-                {
-                    fx.Add(new ShowNotice(s.ProfileId, NoticeKind.ProfileChanged, null));
-                    fx.Add(new RefreshProfiles(s.ProfileId));
-                }
+                NoticeProfileChangedWhen(s, m, fx);
 
                 return s;
             case BabyMonitorMessageKinds.Revoked:
@@ -294,6 +272,47 @@ public static class BabyMonitorSessionMachine
             default:
                 return s;
         }
+    }
+
+    private static void NoticeProfileChangedIfEnded(MonitorSession s, BabyMonitorMessage m, List<MonitorEffect> fx)
+    {
+        if (m.Kind == BabyMonitorMessageKinds.Ended)
+        {
+            NoticeProfileChangedWhen(s, m, fx);
+        }
+    }
+
+    private static void NoticeProfileChangedWhen(MonitorSession s, BabyMonitorMessage m, List<MonitorEffect> fx)
+    {
+        if (m.Reason == BabyMonitorReasons.ProfileChanged)
+        {
+            fx.Add(new ShowNotice(s.ProfileId, NoticeKind.ProfileChanged, null));
+            fx.Add(new RefreshProfiles(s.ProfileId));
+        }
+    }
+
+    private static MonitorSession OnAlertMessage(MonitorSession s, BabyMonitorMessage m, Guid id, int rc, TimeSpan now, List<MonitorEffect> fx)
+    {
+        s = Adopt(s, id);
+        if (s.OpenAcknowledged || s.AckLocal == id)
+        {
+            return s;
+        }
+
+        s = s with { OpenTrigger = m.Trigger ?? s.OpenTrigger, OpenSoundClass = m.SoundClass ?? s.OpenSoundClass };
+        return Offer(s, id, rc, now, fx);
+    }
+
+    private static MonitorSession OnReminderMessage(MonitorSession s, Guid id, int rc, TimeSpan now, List<MonitorEffect> fx)
+    {
+        s = Adopt(s, id) with { OpenAcknowledged = true, AckPending = false };
+        if (s.Heard is { } known && known.EpisodeId == id && known.RingCount >= rc)
+        {
+            return s;
+        }
+
+        fx.Add(new ShowNotice(s.ProfileId, NoticeKind.Reminder, null));
+        return s with { Heard = new HeardRing(id, rc, s.Heard?.EpisodeId == id ? s.Heard.At : now) };
     }
 
     private static bool Admits(MonitorSession s, DateTimeOffset sentAt, TimeSpan now, MonitorTimings t)
