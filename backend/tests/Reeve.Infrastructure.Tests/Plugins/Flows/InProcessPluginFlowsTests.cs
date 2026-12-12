@@ -297,7 +297,7 @@ public sealed class InProcessPluginFlowsTests
     [Fact]
     public void Actions_of_an_instance_that_is_not_loaded_are_empty()
     {
-        instanceManager.GetLoadedPlugin(Arg.Any<Guid>()).Returns((IReevePlugin?)null);
+        instanceManager.GetLoadedOrRemotePlugin(Arg.Any<Guid>()).Returns((IReevePlugin?)null);
 
         Build().Actions(Guid.NewGuid()).Should().BeEmpty();
     }
@@ -306,7 +306,7 @@ public sealed class InProcessPluginFlowsTests
     public void Actions_of_an_instance_without_action_flows_are_empty()
     {
         var instanceId = Guid.NewGuid();
-        instanceManager.GetLoadedPlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
+        instanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
 
         Build().Actions(instanceId).Should().BeEmpty();
     }
@@ -317,7 +317,7 @@ public sealed class InProcessPluginFlowsTests
         var instanceId = Guid.NewGuid();
         var built6 = ActionPlugin(
             ActionFlow("one", "First", "needs.camera"), ActionFlow("two", "Second"));
-        instanceManager.GetLoadedPlugin(instanceId).Returns(built6);
+        instanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(built6);
 
         Build().Actions(instanceId).Should().Equal(
             new ActionEntry("one", "First", "needs.camera"), new ActionEntry("two", "Second", null));
@@ -329,7 +329,7 @@ public sealed class InProcessPluginFlowsTests
         var instanceId = Guid.NewGuid();
         var plugin = Substitute.For<IReevePlugin, IInstanceActionFlowProvider>();
         ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Returns(_ => throw new InvalidOperationException("getter"));
-        instanceManager.GetLoadedPlugin(instanceId).Returns(plugin);
+        instanceManager.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
 
         var act = () => Build().Actions(instanceId);
 

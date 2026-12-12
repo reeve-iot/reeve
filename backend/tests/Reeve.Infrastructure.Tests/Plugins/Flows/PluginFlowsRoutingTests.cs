@@ -123,7 +123,7 @@ public sealed class PluginFlowsRoutingTests
         flow.StartStep.Returns(ConfigFlowStep.InfoMessage("action-step", "Action"));
         ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Returns([flow]);
         instances.GetPlugin(instanceId).Returns(plugin);
-        instances.GetLoadedPlugin(instanceId).Returns(plugin);
+        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
         var flows = Build();
 
         var answer = await flows.ActionStartAsync(instanceId, "action", CancellationToken.None);

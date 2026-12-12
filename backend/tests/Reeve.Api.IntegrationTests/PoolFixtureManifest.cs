@@ -36,6 +36,12 @@ internal static class PoolFixtureManifest
             ["sha256"] = sha256,
             [PluginDeclarationSchema.Member] = remote ? RemoteSection() : Section(),
         };
+        if (remote)
+        {
+            manifest["permissions"] = new JsonArray(
+                JsonValue.Create("devices.read"), JsonValue.Create(Reeve.PluginAbstractions.PluginPermissions.HttpEndpoints));
+        }
+
         return manifest.ToJsonString();
     }
 }
