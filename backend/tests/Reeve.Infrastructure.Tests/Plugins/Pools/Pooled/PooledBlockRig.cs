@@ -79,7 +79,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
         }
     }
 
-    public static async Task<PooledBlockRig> StartAsync() => new(await ScopeRig.StartAsync());
+    public static async Task<PooledBlockRig> StartAsync() => new(await ScopeRig.StartAsync(ScopeSource.Launched));
 
     public static BlockTypeDescriptor Block(
         string blockTypeId = EchoId,

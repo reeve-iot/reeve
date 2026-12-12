@@ -182,14 +182,7 @@ internal sealed class ScopeRig : IAsyncDisposable
         return extra;
     }
 
-    public static Task<ScopeRig> StartAsync() => StartAsync(null);
-
-    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets) => await StartAsync(extraTargets, new PluginsOptions().CacheMaxEntries);
-
-    public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries) =>
-        await StartAsync(extraTargets, cacheMaxEntries, ScopeSource.Launched, DefaultPoolLaunch.Child);
-
-    public static async Task<ScopeRig> StartAsync(ScopeSource scopeSource, Action<PoolSession>? extraTargets = null, int? cacheMaxEntries = null, PoolEgressProxyOptions? egressSection = null) =>
+    public static async Task<ScopeRig> StartAsync(ScopeSource scopeSource = ScopeSource.Connecting, Action<PoolSession>? extraTargets = null, int? cacheMaxEntries = null, PoolEgressProxyOptions? egressSection = null) =>
         await StartAsync(extraTargets, cacheMaxEntries ?? new PluginsOptions().CacheMaxEntries, scopeSource, scopeSource == ScopeSource.Connecting ? DefaultPoolLaunch.None : DefaultPoolLaunch.Child, egressSection);
 
     public static PoolEgressProxyOptions AdvertisedEgressSection() =>
