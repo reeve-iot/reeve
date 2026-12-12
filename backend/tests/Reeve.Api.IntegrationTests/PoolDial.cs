@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginHost.Protocol;
 using Reeve.PluginHost.Protocol.Handshake;
@@ -14,15 +15,18 @@ internal static class PoolDial
 
     internal static string NewPoolId() => $"pool-{Guid.NewGuid():N}"[..20];
 
-    internal static async Task<WebSocket> ConnectAsync(WebApplicationFactory<Program> host, string poolId, string? bearer)
+    internal static Task<WebSocket> ConnectAsync(WebApplicationFactory<Program> host, string poolId, string? bearer) =>
+        ConnectAsync(host.Server, poolId, bearer);
+
+    internal static async Task<WebSocket> ConnectAsync(TestServer server, string poolId, string? bearer)
     {
-        var client = host.Server.CreateWebSocketClient();
+        var client = server.CreateWebSocketClient();
         if (bearer is not null)
         {
             client.ConfigureRequest = request => request.Headers.Authorization = $"Bearer {bearer}";
         }
 
-        var baseAddress = host.Server.BaseAddress;
+        var baseAddress = server.BaseAddress;
         var builder = new UriBuilder(baseAddress)
         {
             Scheme = baseAddress.Scheme == "https" ? "wss" : "ws",

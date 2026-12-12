@@ -2,7 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Text;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+namespace Reeve.Tests.Shared;
 
 internal sealed class ConnectedPoolProcess : IAsyncDisposable
 {
@@ -59,8 +59,9 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
         : process.HasExited ? $"exited with code {process.ExitCode}"
         : "still running";
 
-    public async Task WaitForErrorAsync(string fragment, int count = 1)
+    public async Task WaitForErrorAsync(string fragment, int count = 1, TimeSpan? bound = null)
     {
+        var limit = bound ?? HangGuard;
         TaskCompletionSource seen;
         lock (gate)
         {
@@ -75,11 +76,11 @@ internal sealed class ConnectedPoolProcess : IAsyncDisposable
 
         try
         {
-            await seen.Task.WaitAsync(HangGuard);
+            await seen.Task.WaitAsync(limit);
         }
         catch (TimeoutException)
         {
-            throw new TimeoutException($"The pool process did not write '{fragment}' {count} time(s) to its error output within {HangGuard.TotalSeconds:0} s.");
+            throw new TimeoutException($"The pool process did not write '{fragment}' {count} time(s) to its error output within {limit.TotalSeconds:0} s.");
         }
     }
 
