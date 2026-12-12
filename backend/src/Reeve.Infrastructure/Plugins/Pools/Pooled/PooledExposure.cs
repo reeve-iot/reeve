@@ -58,6 +58,25 @@ internal sealed class PooledExposure
     public IReadOnlySet<string> Contracts { get; }
     public InstanceFacts Facts { get; }
 
+    private static readonly IReadOnlySet<string> NotExposedRemotely = new HashSet<string>(StringComparer.Ordinal)
+    {
+        InstanceContracts.CameraWebRtc,
+        InstanceContracts.CameraMedia,
+        InstanceContracts.CameraPlaneIngest,
+        InstanceContracts.AdapterTelemetry,
+        InstanceContracts.AdapterDataFrames,
+        InstanceContracts.Observation,
+        InstanceContracts.ObservationCheckpoints,
+        InstanceContracts.Drain,
+    };
+
+    public static PooledExposure BuildRemote(
+        IPooledInstance owner, IEnumerable<string> contracts, InstanceFacts facts, PooledHandles handles, ILoggerFactory loggerFactory)
+    {
+        var exposed = contracts.Where(contract => !NotExposedRemotely.Contains(contract)).ToHashSet(StringComparer.Ordinal);
+        return Build(owner, new InstanceCapabilities([.. exposed], facts), exposed, static () => null, handles, loggerFactory);
+    }
+
     public static PooledExposure Build(
         IPooledInstance owner,
         InstanceCapabilities capabilities,

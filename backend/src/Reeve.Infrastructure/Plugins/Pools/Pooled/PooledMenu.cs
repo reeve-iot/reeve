@@ -4,14 +4,18 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed partial class PooledMenu(Func<CancellationToken, Task<InstanceMenu>> read, ILogger logger, Guid instanceId)
+internal sealed record RemoteMenu(bool HasContract, TimeSpan MinInterval);
+
+internal sealed partial class PooledMenu(
+    Func<CancellationToken, Task<InstanceMenu>> read, ILogger logger, Guid instanceId, RemoteMenu? remote, TimeProvider time)
 {
     private static readonly InstanceMenu Empty = new(null, null, null, []);
 
     private readonly object gate = new();
     private InstanceMenu current = Empty;
     private Task settled = Task.CompletedTask;
-    private bool hasContract;
+    private bool hasContract = remote?.HasContract ?? false;
+    private DateTimeOffset? lastStartedAt;
     private bool refreshing;
     private int generation;
 
@@ -55,9 +59,10 @@ internal sealed partial class PooledMenu(Func<CancellationToken, Task<InstanceMe
         lock (gate)
         {
             menu = current;
-            if (hasContract && !refreshing)
+            if (hasContract && !refreshing && IsDue())
             {
                 refreshing = true;
+                lastStartedAt = time.GetUtcNow();
                 started = generation;
                 refresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 settled = refresh.Task;
@@ -71,6 +76,8 @@ internal sealed partial class PooledMenu(Func<CancellationToken, Task<InstanceMe
 
         return menu;
     }
+
+    private bool IsDue() => remote is null || lastStartedAt is not { } started || time.GetUtcNow() - started >= remote.MinInterval;
 
     private async Task RefreshAsync(TaskCompletionSource refresh, int startedGeneration)
     {
