@@ -8,6 +8,8 @@ internal interface IPooledInstance : IReevePlugin
 {
     Guid InstanceId { get; }
 
+    PoolReplicaId? BoundReplica { get; }
+
     string PoolForFailures { get; }
 
     PoolFailures Failures { get; }

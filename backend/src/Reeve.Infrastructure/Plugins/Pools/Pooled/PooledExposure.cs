@@ -249,7 +249,6 @@ internal sealed class PooledExposure
         capability = null;
     }
 
-
     private static T? When<T>(HashSet<string> contracts, string contract, IPooledInstance owner, Func<IPooledInstance, T> create)
         where T : class =>
         contracts.Contains(contract) ? create(owner) : null;

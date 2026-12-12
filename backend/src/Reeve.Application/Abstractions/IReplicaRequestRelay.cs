@@ -29,7 +29,7 @@ public interface IReplicaRequestRelay
 
     int MaxPayloadBytes { get; }
 
-    int RequestSize(string kind, string payload);
+    int RequestSize(string kind, string payload, bool processAddressed);
 
     int AnswerSize(string payload);
 

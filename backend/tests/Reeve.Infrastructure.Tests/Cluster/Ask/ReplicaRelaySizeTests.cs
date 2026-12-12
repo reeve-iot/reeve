@@ -23,10 +23,10 @@ public sealed class ReplicaRelaySizeTests
         for (var length = 0; length <= 80; length++)
         {
             var body = new string('a', length);
-            var request = new ReplicaRelayRequest(Guid.NewGuid(), "plugin.pool-forward", Guid.NewGuid(), body);
-
-            envelope.SealRequest(request).Length.Should().Be(
-                envelope.SealedRequestSize("plugin.pool-forward", body), $"a body of {length} characters");
+            envelope.SealRequest(new ReplicaRelayRequest(Guid.NewGuid(), "plugin.pool-forward", Guid.NewGuid(), body)).Length.Should().Be(
+                envelope.SealedRequestSize("plugin.pool-forward", body, processAddressed: true), $"a process-addressed body of {length} characters");
+            envelope.SealRequest(new ReplicaRelayRequest(Guid.NewGuid(), "plugin.pool-forward", null, body)).Length.Should().Be(
+                envelope.SealedRequestSize("plugin.pool-forward", body, processAddressed: false), $"a process-less body of {length} characters");
         }
     }
 
@@ -38,7 +38,9 @@ public sealed class ReplicaRelaySizeTests
         foreach (var body in new[] { "\"quoted\"\\", "\u0001\u001f\t\n", "<&>'+", "café 中 \U0001F600" })
         {
             envelope.SealRequest(new ReplicaRelayRequest(Guid.NewGuid(), "k", Guid.NewGuid(), body)).Length
-                .Should().Be(envelope.SealedRequestSize("k", body));
+                .Should().Be(envelope.SealedRequestSize("k", body, true));
+            envelope.SealRequest(new ReplicaRelayRequest(Guid.NewGuid(), "k", null, body)).Length
+                .Should().Be(envelope.SealedRequestSize("k", body, false));
         }
     }
 
@@ -61,6 +63,6 @@ public sealed class ReplicaRelaySizeTests
     {
         var envelope = new ReplicaRelayEnvelope(new EphemeralDataProtectionProvider());
 
-        envelope.SealedRequestSize("k", new string('a', 4096)).Should().BeGreaterThan(envelope.SealedRequestSize("k", new string('a', 1024)));
+        envelope.SealedRequestSize("k", new string('a', 4096), true).Should().BeGreaterThan(envelope.SealedRequestSize("k", new string('a', 1024), true));
     }
 }

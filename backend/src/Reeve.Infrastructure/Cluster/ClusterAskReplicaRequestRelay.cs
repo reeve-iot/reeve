@@ -19,7 +19,7 @@ public sealed class ClusterAskReplicaRequestRelay(
 
     internal static readonly TimeSpan AskShare = TimeSpan.FromSeconds(2);
 
-    internal const int MaxPayload = 1024 * 1024;
+    public const int MaxPayload = 1024 * 1024;
 
     public ReplicaProcess Local => identity.Local;
 
@@ -29,7 +29,7 @@ public sealed class ClusterAskReplicaRequestRelay(
 
     public int MaxPayloadBytes => MaxPayload;
 
-    public int RequestSize(string kind, string payload) => envelope.SealedRequestSize(kind, payload);
+    public int RequestSize(string kind, string payload, bool processAddressed) => envelope.SealedRequestSize(kind, payload, processAddressed);
 
     public int AnswerSize(string payload) => envelope.SealedAnswerSize(payload);
 

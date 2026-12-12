@@ -232,4 +232,55 @@ public sealed class PoolForwardHostTests
         PoolForwardRig.Answer(await fits.HandleAsync(fits.Request())).Status.Should().Be(PoolForwardWire.Ok);
         PoolForwardRig.Answer(await over.HandleAsync(over.Request())).Status.Should().Be(PoolForwardCodes.TooLarge);
     }
+
+    [Fact]
+    public async Task A_json_null_answer_from_the_pool_is_a_malformed_response_as_it_is_locally()
+    {
+        rig.PoolAnswers("null");
+
+        var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request()));
+
+        reply.Status.Should().Be(PoolForwardWire.Failed);
+        reply.Code.Should().Be(PoolCallCodes.MalformedResponse);
+        reply.Message.Should().Be("The response payload is empty.");
+    }
+
+    [Fact]
+    public async Task A_failure_answer_that_does_not_fit_the_relay_is_answered_forward_too_large()
+    {
+        var small = new PoolForwardRig(maxPayloadBytes: 600);
+        small.PoolFails(new PoolCallException("plugin_failed", "it threw", Enumerable.Range(0, 200).ToDictionary(i => "key" + i, i => new string('v', 40))));
+
+        var reply = await small.HandleAsync(small.Request());
+
+        PoolForwardRig.Answer(reply).Status.Should().Be(PoolForwardCodes.TooLarge);
+    }
+
+    [Fact]
+    public async Task An_instance_bound_to_another_pool_replica_than_the_request_names_is_answered_not_host_and_no_call_is_made()
+    {
+        rig.Plugin.BoundReplica.Returns(Reeve.Infrastructure.Plugins.Pools.PoolReplicaId.New());
+
+        PoolForwardRig.Answer(await rig.HandleAsync(rig.Request())).Status.Should().Be(PoolForwardCodes.NotHost);
+        rig.Caller.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_instance_that_is_not_pooled_is_answered_not_host()
+    {
+        rig.Plugins.GetPluginIncarnation(rig.InstanceId).Returns(new PluginIncarnation(Substitute.For<IReevePlugin>(), PoolForwardRig.Incarnation));
+
+        PoolForwardRig.Answer(await rig.HandleAsync(rig.Request())).Status.Should().Be(PoolForwardCodes.NotHost);
+    }
+
+    [Fact]
+    public async Task The_binding_is_read_after_the_instance_is_found_and_before_admission()
+    {
+        rig.Plugin.BoundReplica.Returns(Reeve.Infrastructure.Plugins.Pools.PoolReplicaId.New());
+        rig.Plugins.GetPlugin(rig.InstanceId).Returns((IReevePlugin?)null);
+
+        PoolForwardRig.Answer(await rig.HandleAsync(rig.Request())).Status.Should().Be(PoolForwardCodes.NotHost);
+        rig.Plugins.GetPluginIncarnation(rig.InstanceId).Returns((PluginIncarnation?)null);
+        PoolForwardRig.Answer(await rig.HandleAsync(rig.Request())).Status.Should().Be(PoolForwardCodes.Gone);
+    }
 }

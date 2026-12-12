@@ -10,10 +10,13 @@ internal sealed class PoolForwardSender(IReplicaRequestRelay relay) : IPoolForwa
     public async Task<JsonElement> ForwardAsync(
         PoolForwardDestination destination, string target, JsonElement body, TimeSpan deadline, CancellationToken cancellationToken)
     {
+        if (deadline <= TimeSpan.Zero && !PoolForwardBudget.IsInfinite(deadline))
+            throw new ArgumentOutOfRangeException(nameof(deadline), "A deadline must be positive or infinite.");
+
         var payload = PoolForwardWire.WriteRequest(new PoolForwardRequest(
             PoolBuild.Current, destination.PoolId, destination.PoolReplicaId, destination.InstanceId, destination.Incarnation,
-            target, body, (long)deadline.TotalMilliseconds));
-        if (relay.RequestSize(PoolForwardWire.Kind, payload) > relay.MaxPayloadBytes)
+            target, body, PoolForwardBudget.Carried(deadline)));
+        if (relay.RequestSize(PoolForwardWire.Kind, payload, processAddressed: true) > relay.MaxPayloadBytes)
             throw PoolForwardFailures.Of(PoolForwardCodes.TooLarge, destination);
 
         var answer = PoolForwardBudget.Answer(deadline, relay.SendOverhead);

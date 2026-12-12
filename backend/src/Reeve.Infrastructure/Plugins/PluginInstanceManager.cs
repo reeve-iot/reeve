@@ -1035,8 +1035,7 @@ public sealed partial class PluginInstanceManager(
                 continue;
             }
 
-            if (instanceGrantedCodes.TryGetValue(instanceId, out var codes)
-                && codes.Contains(PluginPermissions.HttpEndpoints)
+            if (IsPermissionGranted(instanceId, PluginPermissions.HttpEndpoints)
                 && Admitted(view, instanceId, entry.PluginTypeId))
             {
                 return endpoint;

@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Cluster.Ask;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -28,10 +29,11 @@ internal sealed class PoolForwardRig
         {
             relay.SendOverhead.Returns(TimeSpan.FromSeconds(4));
             relay.MaxPayloadBytes.Returns(maxPayloadBytes);
-            relay.RequestSize(Arg.Any<string>(), Arg.Any<string>()).Returns(call => Envelope.SealedRequestSize(call.ArgAt<string>(0), call.ArgAt<string>(1)));
+            relay.RequestSize(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>()).Returns(call => Envelope.SealedRequestSize(call.ArgAt<string>(0), call.ArgAt<string>(1), call.ArgAt<bool>(2)));
             relay.AnswerSize(Arg.Any<string>()).Returns(call => Envelope.SealedAnswerSize(call.ArgAt<string>(0)));
         }
 
+        Plugin.BoundReplica.Returns(ReplicaId);
         Replicas.Find(ReplicaId).Returns(new PoolReplica(PoolId, ReplicaId, 1, Caller, CancellationToken.None));
         Plugins.GetPluginIncarnation(InstanceId).Returns(new PluginIncarnation(Plugin, Incarnation));
         Plugins.GetPlugin(InstanceId).Returns(Plugin);
@@ -61,7 +63,7 @@ internal sealed class PoolForwardRig
 
     public IPluginInstanceManager Plugins { get; } = Substitute.For<IPluginInstanceManager>();
 
-    public IReevePlugin Plugin { get; } = Substitute.For<IReevePlugin>();
+    public IPooledInstance Plugin { get; } = Substitute.For<IPooledInstance>();
 
     public ReplicaEligibility Eligibility { get; } = new();
 

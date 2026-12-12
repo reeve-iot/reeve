@@ -112,6 +112,8 @@ internal class PooledPlugin : IPooledInstance, IPluginCapabilitySource, IPluginV
 
     internal string? PoolId => poolId;
 
+    public PoolReplicaId? BoundReplica => live?.Binding.ReplicaId;
+
     public PoolFailures Failures => calls.Failures;
 
     public string PoolForFailures => poolId ?? assignments.PoolOf(pluginTypeId);
@@ -341,18 +343,21 @@ internal class PooledPlugin : IPooledInstance, IPluginCapabilitySource, IPluginV
         where T : class =>
         live?.Exposure.TryGetCapability<T>(this);
 
-    public async Task<TResponse> CallAsync<TRequest, TResponse>(
+    public Task<TResponse> CallAsync<TRequest, TResponse>(
         string target,
         TRequest request,
         JsonTypeInfo<TRequest> requestInfo,
         JsonTypeInfo<TResponse> responseInfo,
         TimeSpan deadline,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        MappedAsync(funnel.CallAsync(
+            target, request, requestInfo, responseInfo, deadline, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, cancellationToken));
+
+    private async Task<TResponse> MappedAsync<TResponse>(Task<TResponse> call)
     {
         try
         {
-            return await funnel.CallAsync(
-                target, request, requestInfo, responseInfo, deadline, PoolOwners.Instance(InstanceId), PoolCallClass.Normal, cancellationToken).ConfigureAwait(false);
+            return await call.ConfigureAwait(false);
         }
         catch (PoolCallException exception)
         {
@@ -360,7 +365,7 @@ internal class PooledPlugin : IPooledInstance, IPluginCapabilitySource, IPluginV
         }
     }
 
-    private async Task<TResponse> InvokeAsync<TRequest, TResponse>(
+    private Task<TResponse> InvokeAsync<TRequest, TResponse>(
         PoolReplicaId replicaId,
         string target,
         TRequest request,
@@ -369,17 +374,8 @@ internal class PooledPlugin : IPooledInstance, IPluginCapabilitySource, IPluginV
         TimeSpan deadline,
         CancellationToken cancellationToken,
         string? owner = null,
-        PoolCallClass callClass = PoolCallClass.Normal)
-    {
-        try
-        {
-            return await calls.CallAsync(replicaId, target, request, requestInfo, responseInfo, new PoolCallOptions(deadline, Owner: owner, Class: callClass), cancellationToken).ConfigureAwait(false);
-        }
-        catch (PoolCallException exception)
-        {
-            throw calls.Failures.Map(exception, PoolForFailures);
-        }
-    }
+        PoolCallClass callClass = PoolCallClass.Normal) =>
+        MappedAsync(calls.CallAsync(replicaId, target, request, requestInfo, responseInfo, new PoolCallOptions(deadline, Owner: owner, Class: callClass), cancellationToken));
 
     private PoolReplicaId? RunningOn() =>
         started && startedBinding is { } current && calls.IsPublished(current.ReplicaId) ? current.ReplicaId : null;

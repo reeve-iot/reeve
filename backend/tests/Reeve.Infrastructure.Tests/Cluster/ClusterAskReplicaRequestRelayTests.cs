@@ -280,7 +280,7 @@ public sealed class ClusterAskReplicaRequestRelayTests : IDisposable
         var sealing = new ClusterAskReplicaRequestRelay(
             Identity("a"), localDispatcher, envelope, new Lazy<IClusterAsk>(() => ask), status, time, NullLogger<ClusterAskReplicaRequestRelay>.Instance);
 
-        sealing.RequestSize(Kind, "payload").Should().Be(envelope.SealedRequestSize(Kind, "payload"));
+        sealing.RequestSize(Kind, "payload", true).Should().Be(envelope.SealedRequestSize(Kind, "payload", true));
         sealing.AnswerSize("payload").Should().Be(envelope.SealedAnswerSize("payload"));
     }
 

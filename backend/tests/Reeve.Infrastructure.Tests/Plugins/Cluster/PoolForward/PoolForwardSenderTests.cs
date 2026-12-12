@@ -200,7 +200,7 @@ public sealed class PoolForwardSenderTests
         var payload = PoolForwardWire.WriteRequest(new PoolForwardRequest(
             Reeve.PluginHost.Protocol.PoolBuild.Current, PoolForwardRig.PoolId, probe.ReplicaId.Value, probe.InstanceId, PoolForwardRig.Incarnation,
             InputTargets.Resync, body, 1000));
-        var exact = probe.Envelope.SealedRequestSize(PoolForwardWire.Kind, payload);
+        var exact = probe.Envelope.SealedRequestSize(PoolForwardWire.Kind, payload, true);
 
         var fits = new PoolForwardRig(maxPayloadBytes: exact);
         fits.PoolAnswers("{}");
@@ -219,5 +219,63 @@ public sealed class PoolForwardSenderTests
         await Forward().Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<PooledPluginCallException>();
 
         rig.SenderRelay.ReceivedCalls().Count(call => call.GetMethodInfo().Name == nameof(IReplicaRequestRelay.SendWithoutRosterAsync)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_non_ascii_body_is_written_as_its_characters_and_costs_what_its_bytes_need()
+    {
+        var text = new string('\u4e2d', 1000) + "<&>'+";
+        rig.PoolAnswers("{}");
+
+        await Forward(body: PoolForwardRig.Json(JsonSerializer.Serialize(text)));
+
+        var payload = (string)rig.SenderRelay.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IReplicaRequestRelay.SendWithoutRosterAsync)).GetArguments()[2]!;
+        payload.Should().NotContain("\\u").And.Contain(text);
+        PoolForwardWire.ReadRequest(payload).Body.GetString().Should().Be(text);
+        rig.Envelope.SealedRequestSize(PoolForwardWire.Kind, payload, true).Should().BeLessThan(1000 * 3 + 1024);
+    }
+
+    [Fact]
+    public void A_non_ascii_answer_is_written_as_its_characters()
+    {
+        var text = new string('\u4e2d', 1000) + "<&>'+";
+
+        var reply = PoolForwardWire.WriteAnswer(new PoolForwardAnswer(PoolForwardWire.Ok, PoolForwardRig.Json(JsonSerializer.Serialize(text)), null, null, null));
+
+        reply.Should().NotContain("\\u").And.Contain(text);
+        PoolForwardWire.ReadAnswer(reply).Body!.Value.GetString().Should().Be(text);
+        rig.Envelope.SealedAnswerSize(reply).Should().BeLessThan(1000 * 3 + 1024);
+    }
+
+    [Fact]
+    public async Task A_deadline_under_a_millisecond_is_carried_as_one_millisecond()
+    {
+        rig.PoolAnswers("{}");
+
+        await Forward(TimeSpan.FromTicks(5));
+
+        var payload = (string)rig.SenderRelay.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IReplicaRequestRelay.SendWithoutRosterAsync)).GetArguments()[2]!;
+        ((long?)PoolForwardWire.ReadRequest(payload).DeadlineMilliseconds).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_infinite_deadline_is_carried_as_absent_with_a_finite_answer_budget_and_the_host_replays_with_none()
+    {
+        rig.PoolAnswers("{}");
+
+        await Forward(Timeout.InfiniteTimeSpan);
+
+        var send = rig.SenderRelay.ReceivedCalls().Single(call => call.GetMethodInfo().Name == nameof(IReplicaRequestRelay.SendWithoutRosterAsync)).GetArguments();
+        ((long?)PoolForwardWire.ReadRequest((string)send[2]!).DeadlineMilliseconds).Should().BeNull();
+        ((TimeSpan)send[3]!).Should().BePositive().And.BeLessThan(TimeSpan.MaxValue);
+        ((TimeSpan)send[4]!).Should().BePositive();
+        ((PoolCallOptions)rig.PoolCalls().Single().GetArguments()[4]!).Deadline.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_deadline_that_is_not_positive_is_refused_at_the_sender()
+    {
+        await Forward(TimeSpan.Zero).Awaiting(f => f.WaitAsync(Guard)).Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await rig.SenderRelay.DidNotReceiveWithAnyArgs().SendWithoutRosterAsync(default!, default!, default!, default, default, default);
     }
 }

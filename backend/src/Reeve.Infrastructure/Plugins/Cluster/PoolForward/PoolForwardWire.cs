@@ -1,5 +1,9 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
@@ -11,7 +15,7 @@ internal sealed record PoolForwardRequest(
     long Incarnation,
     [property: JsonRequired] string Target,
     [property: JsonRequired] JsonElement Body,
-    long DeadlineMilliseconds);
+    long? DeadlineMilliseconds);
 
 internal sealed record PoolForwardAnswer(
     [property: JsonRequired] string Status,
@@ -43,20 +47,31 @@ internal static class PoolForwardWire
     public const string Unreadable = "unreadable";
 
     public static string WriteRequest(PoolForwardRequest request) =>
-        JsonSerializer.Serialize(request, PoolForwardJsonContext.Default.PoolForwardRequest);
+        Write(request, PoolForwardJsonContext.Default.PoolForwardRequest);
 
     public static PoolForwardRequest ReadRequest(string payload)
     {
         var request = JsonSerializer.Deserialize(payload, PoolForwardJsonContext.Default.PoolForwardRequest)
             ?? throw new JsonException("A pool forward carried no request.");
         return string.IsNullOrEmpty(request.Build) || string.IsNullOrEmpty(request.PoolId) || string.IsNullOrEmpty(request.Target)
-            || request.InstanceId == Guid.Empty || request.PoolReplicaId == Guid.Empty || request.DeadlineMilliseconds <= 0
+            || request.InstanceId == Guid.Empty || request.PoolReplicaId == Guid.Empty || request.DeadlineMilliseconds is <= 0
             ? throw new JsonException("A pool forward does not name its pool, instance, target and deadline.")
             : request;
     }
 
     public static string WriteAnswer(PoolForwardAnswer answer) =>
-        JsonSerializer.Serialize(answer, PoolForwardJsonContext.Default.PoolForwardAnswer);
+        Write(answer, PoolForwardJsonContext.Default.PoolForwardAnswer);
+
+    private static string Write<T>(T value, JsonTypeInfo<T> typeInfo)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            JsonSerializer.Serialize(writer, value, typeInfo);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
 
     public static PoolForwardAnswer ReadAnswer(string reply) =>
         JsonSerializer.Deserialize(reply, PoolForwardJsonContext.Default.PoolForwardAnswer)

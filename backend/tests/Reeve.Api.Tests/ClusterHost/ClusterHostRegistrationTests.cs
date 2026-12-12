@@ -385,6 +385,23 @@ public sealed class ClusterHostRegistrationTests
         circular.Should().BeEmpty("the host builds this graph at boot");
     }
 
+    [Fact]
+    public async Task The_limit_the_library_enforces_on_a_relay_request_is_the_limit_the_size_check_uses()
+    {
+        var configuration = ProductionConfiguration(trustedKeysManaged: false, clustered: true);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.AddSingleton(Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>());
+        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
+        services.AddReeveClusterHost(configuration, new StartupWatchdog(new FakeTimeProvider()), migrateOnly: false);
+        await using var provider = services.BuildServiceProvider();
+
+        provider.GetRequiredService<IOptions<ClusterRedisOptions>>().Value.AskMaxPayloadBytes
+            .Should().Be(provider.GetRequiredService<IReplicaRequestRelay>().MaxPayloadBytes);
+    }
+
     private static void Resolve(IServiceProvider provider, Type type, List<string> circular)
     {
         try
