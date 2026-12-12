@@ -15,28 +15,41 @@ SECRET_SETTINGS = (
 )
 
 
+def environment_pairs(service):
+    environment = service.get("environment") or {}
+    if isinstance(environment, list):
+        pairs = {}
+        for item in environment:
+            if "=" in item:
+                key, value = item.split("=", 1)
+                pairs[key] = value
+        environment = pairs
+    return environment
+
+
+def secret_setting(normalized):
+    return next((candidate for candidate in SECRET_SETTINGS
+                 if normalized in (candidate.casefold(), candidate.casefold() + "_file",
+                                   candidate.casefold() + "_ref")), None)
+
+
+def secret_sources(environment):
+    sources = {}
+    for key, value in environment.items():
+        normalized = key.casefold()
+        setting = secret_setting(normalized)
+        if setting is None:
+            continue
+        form = ("value" if normalized == setting.casefold()
+                else "file" if normalized.endswith("_file") else "ref")
+        if value is not None and (form == "file" or str(value).strip()):
+            sources.setdefault(setting, (setting, []))[1].append(form)
+    return sources
+
+
 def conflicts(config):
     for service_name, service in sorted(config.get("services", {}).items()):
-        environment = service.get("environment") or {}
-        if isinstance(environment, list):
-            pairs = {}
-            for item in environment:
-                if "=" in item:
-                    key, value = item.split("=", 1)
-                    pairs[key] = value
-            environment = pairs
-        sources = {}
-        for key, value in environment.items():
-            normalized = key.casefold()
-            setting = next((candidate for candidate in SECRET_SETTINGS
-                            if normalized in (candidate.casefold(), candidate.casefold() + "_file",
-                                              candidate.casefold() + "_ref")), None)
-            if setting is None:
-                continue
-            form = ("value" if normalized == setting.casefold()
-                    else "file" if normalized.endswith("_file") else "ref")
-            if value is not None and (form == "file" or str(value).strip()):
-                sources.setdefault(setting, (setting, []))[1].append(form)
+        sources = secret_sources(environment_pairs(service))
         for setting, forms in sources.values():
             if len(forms) > 1:
                 yield f"{service_name}: {setting} has multiple sources ({', '.join(forms)})"
