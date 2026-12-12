@@ -294,6 +294,35 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
         }
     }
 
+    private static IEnumerable<string?> TextsOf(BlockPortDescriptor? port)
+    {
+        if (port is null)
+        {
+            yield return null;
+            yield break;
+        }
+
+        yield return port.Name;
+        yield return port.DisplayName;
+        yield return port.Type;
+        foreach (var allowed in port.AllowedValues ?? [])
+        {
+            yield return allowed;
+        }
+
+        foreach (var variable in port.ScopeVariables)
+        {
+            if (variable is null)
+            {
+                yield return null;
+                continue;
+            }
+
+            yield return variable.Name;
+            yield return variable.Type;
+        }
+    }
+
     private static IEnumerable<string?> ConfigurationTextsOf(BlockTypeDescriptor descriptor)
     {
         foreach (var field in descriptor.ConfigurationSchema)
@@ -356,35 +385,6 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             {
                 yield return text;
             }
-        }
-    }
-
-    private static IEnumerable<string?> TextsOf(BlockPortDescriptor? port)
-    {
-        if (port is null)
-        {
-            yield return null;
-            yield break;
-        }
-
-        yield return port.Name;
-        yield return port.DisplayName;
-        yield return port.Type;
-        foreach (var allowed in port.AllowedValues ?? [])
-        {
-            yield return allowed;
-        }
-
-        foreach (var variable in port.ScopeVariables)
-        {
-            if (variable is null)
-            {
-                yield return null;
-                continue;
-            }
-
-            yield return variable.Name;
-            yield return variable.Type;
         }
     }
 

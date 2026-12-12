@@ -87,7 +87,7 @@ internal sealed partial class PooledHandles(TimeProvider timeProvider, ILogger<P
         }
     }
 
-    private Exception? AdmitLocked(
+    private PoolCallException? AdmitLocked(
         PooledBinding binding, Guid handleId, Entry entry, IAsyncDisposable resource, bool closeWhenIdle,
         PooledHandleCap? cap, PooledHandleCap? replicaCap, TimeSpan? lifetime)
     {

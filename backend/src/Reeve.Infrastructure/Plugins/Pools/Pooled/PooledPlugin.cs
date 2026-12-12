@@ -417,76 +417,75 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
         return false;
     }
 
-    private static bool TrySecondCapability<T>(Exposed current, out object? capability)
+    private static void TrySecondCapability<T>(Exposed current, out object? capability)
     {
         if (typeof(T) == typeof(IDiscoveryProvider))
         {
             capability = current.Discovery;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(IDeviceOnboardingProvider))
         {
             capability = current.Onboarding;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(IHttpEndpointPlugin))
         {
             capability = current.HttpEndpoint;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(ICameraWebRtcSource))
         {
             capability = current.WebRtc;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(ICameraMediaSource))
         {
             capability = current.CameraMedia;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(ICameraPlaneIngestSource))
         {
             capability = current.PlaneIngest;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(IAdapterTelemetryIngestor))
         {
             capability = current.Telemetry;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(IAdapterDataFrameIngestor))
         {
             capability = current.DataFrames;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(IAdapterObservationConsumer))
         {
             capability = current.Observation;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(IAdapterObservationCheckpointSource))
         {
             capability = current.Checkpoints;
-            return true;
+            return;
         }
 
         if (typeof(T) == typeof(IPluginDrainable))
         {
             capability = current.Drain;
-            return true;
+            return;
         }
 
         capability = null;
-        return false;
     }
 
     internal async Task<TResponse> CallAsync<TRequest, TResponse>(

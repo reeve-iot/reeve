@@ -137,7 +137,7 @@ public sealed class PluginMarketplaceService(
         return allReleases;
     }
 
-    private List<PluginMarketplaceItemDto> BuildSearchItems(
+    private static List<PluginMarketplaceItemDto> BuildSearchItems(
         List<PluginRepositoryRelease> perRepo,
         Dictionary<Guid, PluginRepository> reposById,
         Dictionary<Guid, int> countsByRepo,
