@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link as RouterLink, useNavigate, useParams, useSearchParams, type NavigateFunction, type SetURLSearchParams } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -33,6 +33,7 @@ import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import {
   type AutoUpdateSubscription,
+  type PluginMarketplaceDetail,
   type PluginMarketplaceInstance,
   type PluginUpdateAnomaly,
   pluginUpdateAnomalySchema,
@@ -74,33 +75,11 @@ const AUTO_UPDATE_OPTIONS: { value: PluginAutoUpdateMode; label: string; descrip
   { value: 'FollowLatestMinor', label: 'Follow minor', description: 'Auto-install upstream minor releases (same major).' },
 ]
 
-export function PluginMarketplaceDetailPage() {
-  const navigate = useNavigate()
-  const { id } = useParams<{ id: string }>()
-  const repositoryId = id ?? ''
-  const permissions = usePermissions()
-  const canManage = permissions.includes('integrations.manage')
-  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
-  const canChange = canManage && pluginInstallOn
-  const changeTitle = canManage ? (pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE) : 'Requires integrations.manage'
-  const canViewRuns = permissions.includes('audit.view')
-
-  const detailQuery = useQuery({
-    queryKey: queryKeys.pluginMarketplaceDetail(repositoryId),
-    queryFn: ({ signal }) => apiClient.pluginMarketplace.detail(repositoryId, signal),
-    enabled: Boolean(repositoryId),
-  })
-
-  const [tab, setTab] = useState(0)
-  const [manualInstallFor, setManualInstallFor] = useState<string | null>(null)
-  const [dismissedFor, setDismissedFor] = useState<string | null>(null)
-  const [installSessionFor, setInstallSessionFor] = useState<string | null>(null)
-  const [updateSessionFor, setUpdateSessionFor] = useState<string | null>(null)
-  const [uninstallFor, setUninstallFor] = useState<string | null>(null)
-  const [searchParams, setSearchParams] = useSearchParams()
-
-  useWorkloadRealtimeSync()
-
+function renderDetailGuard(
+  repositoryId: string,
+  detailQuery: { isLoading: boolean; error: unknown; data: PluginMarketplaceDetail | null | undefined },
+  navigate: NavigateFunction,
+) {
   if (!repositoryId) {
     return <Alert severity="error" role="alert">Missing repository id.</Alert>
   }
@@ -110,9 +89,7 @@ export function PluginMarketplaceDetailPage() {
   if (detailQuery.error) {
     return <Box sx={{ p: 3 }}><Alert severity="error" role="alert">{(detailQuery.error as Error).message}</Alert></Box>
   }
-
-  const detail = detailQuery.data
-  if (!detail) {
+  if (!detailQuery.data) {
     return (
       <Box sx={{ p: 3 }}>
         <Alert severity="info">No releases cached for this repository.</Alert>
@@ -122,95 +99,94 @@ export function PluginMarketplaceDetailPage() {
       </Box>
     )
   }
+  return null
+}
 
-  const notInstalled = !detail.isInstalled
-  const switchFrom = notInstalled ? (detail.installedFrom ?? null) : null
-  const switchInstance = switchFrom?.instances[0] ?? null
-  const manifestTypeId = pluginTypeIdOf(detail.manifestJson)
-  const installedTypeId = notInstalled ? null : manifestTypeId
-  const hasInstances = detail.installedInstances.length > 0
-  const autoInstall =
-    searchParams.get('install') === '1' && canChange && notInstalled && dismissedFor !== repositoryId
-  if (autoInstall && installSessionFor !== repositoryId) {
-    setInstallSessionFor(repositoryId)
-  }
-  const installOpen = manualInstallFor === repositoryId || autoInstall || installSessionFor === repositoryId
+function renderConsentRenewal(installedTypeId: string | null, canManage: boolean, detail: PluginMarketplaceDetail) {
+  return installedTypeId && canManage && detail.deployment?.hasDeployment ? (
+    <WorkloadConsentRenewalNotice pluginTypeId={installedTypeId} />
+  ) : undefined
+}
 
-  const autoUpdate = searchParams.get('update') === '1' && canChange && !notInstalled
-  if (autoUpdate && updateSessionFor !== repositoryId) {
-    setUpdateSessionFor(repositoryId)
-  }
-  if (searchParams.get('update') === '1' && notInstalled) {
-    const next = new URLSearchParams(searchParams)
-    next.delete('update')
-    setSearchParams(next, { replace: true })
-  }
-  const firstInstanceId = detail.installedInstances[0]?.pluginInstanceId ?? null
-  let latestManifest: PluginManifest | null = null
-  let manifestParseOk = true
+function renderReplicaOutcomes(manifestTypeId: string | null, canManage: boolean, canViewRuns: boolean) {
+  return manifestTypeId && canManage ? (
+    <PluginReplicaOutcomesPanel
+      pluginTypeId={manifestTypeId}
+      runsPath={canViewRuns ? pluginRunsPath(manifestTypeId) : null}
+    />
+  ) : undefined
+}
+
+function authorSubtitle(author: string | null | undefined): string | undefined {
+  return author ? `by ${author}` : undefined
+}
+
+function parseLatestManifest(manifestJson: string): { latestManifest: PluginManifest | null; manifestParseOk: boolean } {
   try {
-    latestManifest = JSON.parse(detail.manifestJson) as PluginManifest
+    return { latestManifest: JSON.parse(manifestJson) as PluginManifest, manifestParseOk: true }
   } catch {
-    manifestParseOk = false
+    return { latestManifest: null, manifestParseOk: false }
   }
-  const deploymentBearing = !manifestParseOk || manifestIsDeploymentBearing(latestManifest)
+}
 
+function changeTitleOf(canManage: boolean, pluginInstallOn: boolean): string | undefined {
+  if (!canManage) return 'Requires integrations.manage'
+  return pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE
+}
+
+function isAutoInstallRequested(searchParams: URLSearchParams, mayInstall: boolean, notDismissed: boolean): boolean {
+  return searchParams.get('install') === '1' && mayInstall && notDismissed
+}
+
+function removeSearchParamIfPresent(searchParams: URLSearchParams, setSearchParams: SetURLSearchParams, key: string) {
+  if (searchParams.get(key)) {
+    removeSearchParam(searchParams, setSearchParams, key)
+  }
+}
+
+function removeSearchParam(searchParams: URLSearchParams, setSearchParams: SetURLSearchParams, key: string) {
+  const next = new URLSearchParams(searchParams)
+  next.delete(key)
+  setSearchParams(next, { replace: true })
+}
+
+function renderSignatureChip(signatureStatus: PluginMarketplaceDetail['signatureStatus'], repositoryId: string) {
+  const sigHref = pluginSignatureChipHref(signatureStatus, repositoryId)
   return (
-    <Box sx={{ p: 3 }}>
-      <Link component={RouterLink} to="/app/admin/plugin-marketplace" sx={{ mb: 2, display: 'inline-block' }}>
-        ← Back to marketplace
-      </Link>
-      {pluginInstallOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ alignItems: 'flex-start' }}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Box sx={{ mb: 1 }}>
-            <PageHeader title={detail.displayName} subtitle={detail.author ? `by ${detail.author}` : undefined} />
-          </Box>
-          <Stack direction="row" spacing={1} sx={{ mt: 1, mb: 2 }}>
-            <Chip size="small" label={`v${detail.latestVersion}`} variant="outlined" />
-            {(() => {
-              const sigHref = pluginSignatureChipHref(detail.signatureStatus, detail.repositoryId)
-              return (
-                <Chip
-                  size="small"
-                  label={pluginSignatureChip(detail.signatureStatus).label}
-                  color={pluginSignatureChip(detail.signatureStatus).color}
-                  variant="outlined"
-                  title={pluginSignatureChip(detail.signatureStatus).title}
-                  {...(sigHref ? { component: RouterLink, to: sigHref, clickable: true } : {})}
-                />
-              )
-            })()}
-            <Chip size="small" label={pluralize(detail.installCount, 'install')} variant="outlined" />
-            {detail.capabilities.map((cap) => (
-              <Chip key={cap} size="small" label={cap} />
-            ))}
-          </Stack>
+    <Chip
+      size="small"
+      label={pluginSignatureChip(signatureStatus).label}
+      color={pluginSignatureChip(signatureStatus).color}
+      variant="outlined"
+      title={pluginSignatureChip(signatureStatus).title}
+      {...(sigHref ? { component: RouterLink, to: sigHref, clickable: true } : {})}
+    />
+  )
+}
 
-          <DeploymentSection deployment={detail.deployment} />
+function renderDetailTab(tab: number, detail: PluginMarketplaceDetail) {
+  return (
+    <>
+      {tab === 0 && <OverviewTab description={detail.description ?? ''} readmeUrl={detail.readmeUrl ?? null} />}
+      {tab === 1 && <VersionsTab releases={detail.releases} />}
+      {tab === 2 && <ScreenshotsTab urls={detail.screenshotUrls} />}
+      {tab === 3 && <ManifestTab json={detail.manifestJson} />}
+    </>
+  )
+}
 
-          {installedTypeId && canManage && detail.deployment?.hasDeployment && (
-            <WorkloadConsentRenewalNotice pluginTypeId={installedTypeId} />
-          )}
+interface InstallPanelProps {
+  switchFrom: PluginMarketplaceDetail['installedFrom'] | null
+  latestVersion: string
+  canChange: boolean
+  canManage: boolean
+  changeTitle: string | undefined
+  onInstall: () => void
+}
 
-          <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
-            <Tab label="Overview" />
-            <Tab label="Versions" />
-            <Tab label="Screenshots" />
-            <Tab label="Manifest" />
-          </Tabs>
-
-          <Box sx={{ mt: 2 }} role="tabpanel">
-            {tab === 0 && <OverviewTab description={detail.description ?? ''} readmeUrl={detail.readmeUrl ?? null} />}
-            {tab === 1 && <VersionsTab releases={detail.releases} />}
-            {tab === 2 && <ScreenshotsTab urls={detail.screenshotUrls} />}
-            {tab === 3 && <ManifestTab json={detail.manifestJson} />}
-          </Box>
-        </Box>
-
-        <Paper sx={{ p: 2, width: { xs: '100%', md: 320 }, flexShrink: 0 }} elevation={1}>
-          {notInstalled ? (
-            <>
+function renderInstallPanel({ switchFrom, latestVersion, canChange, canManage, changeTitle, onInstall }: InstallPanelProps) {
+  return (
+    <>
               <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
                 {switchFrom ? 'Switch source' : 'Install'}
               </Typography>
@@ -223,7 +199,7 @@ export function PluginMarketplaceDetailPage() {
                 fullWidth
                 variant="contained"
                 disabled={!canChange}
-                onClick={() => setManualInstallFor(repositoryId)}
+                onClick={onInstall}
                 title={changeTitle}
                 data-testid={switchFrom ? 'switch-source' : undefined}
               >
@@ -231,12 +207,31 @@ export function PluginMarketplaceDetailPage() {
               </Button>
               <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>
                 {canChange
-                  ? `Installs the latest version (v${detail.latestVersion}).`
+                  ? `Installs the latest version (v${latestVersion}).`
                   : canManage ? CAPABILITY_SWITCHED_OFF_TITLE : 'Requires the integrations.manage permission.'}
               </Typography>
-            </>
-          ) : (
-            <>
+    </>
+  )
+}
+
+interface InstalledPanelContext {
+  installedTypeId: string | null
+  hasInstances: boolean
+  latestManifest: PluginManifest | null
+  deploymentBearing: boolean
+  canChange: boolean
+  canManage: boolean
+  canViewRuns: boolean
+  changeTitle: string | undefined
+  autoOpenUpdate: (instanceId: string | null) => boolean
+  onUpdateDialogClosed: () => void
+  onUninstall: (pluginTypeId: string) => void
+}
+
+function renderInstalledPanel(detail: PluginMarketplaceDetail, context: InstalledPanelContext) {
+  const { installedTypeId, hasInstances, latestManifest, deploymentBearing } = context
+  return (
+    <>
               <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Auto-update</Typography>
               <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
                 One subscription per plugin. Default is off.
@@ -256,28 +251,18 @@ export function PluginMarketplaceDetailPage() {
                       pluginTypeId={installedTypeId}
                       autoUpdateMode={detail.autoUpdateMode}
                       installedVersion={detail.installedVersion ?? null}
-                      canManage={canChange}
+                      canManage={context.canChange}
                       latestVersion={detail.latestVersion}
                       latestManifest={latestManifest}
                       latestManifestJson={detail.manifestJson}
                       deploymentBearing={deploymentBearing}
-                      autoOpenUpdate={
-                        updateSessionFor === repositoryId &&
-                        (instance?.pluginInstanceId ?? null) === firstInstanceId
-                      }
-                      onUpdateDialogClosed={() => {
-                        setUpdateSessionFor(null)
-                        if (searchParams.get('update')) {
-                          const next = new URLSearchParams(searchParams)
-                          next.delete('update')
-                          setSearchParams(next, { replace: true })
-                        }
-                      }}
+                      autoOpenUpdate={context.autoOpenUpdate(instance?.pluginInstanceId ?? null)}
+                      onUpdateDialogClosed={context.onUpdateDialogClosed}
                     />
                   ))}
                 </Stack>
               )}
-              {installedTypeId && canViewRuns && (
+              {installedTypeId && context.canViewRuns && (
                 <>
                   <Divider sx={{ my: 2 }} />
                   <Link component={RouterLink} to={pluginRunsPath(installedTypeId)} data-testid="plugin-runs-link">
@@ -301,25 +286,139 @@ export function PluginMarketplaceDetailPage() {
                     variant="outlined"
                     color="error"
                     data-testid="uninstall-type"
-                    disabled={!canChange}
-                    title={changeTitle}
-                    onClick={() => setUninstallFor(installedTypeId)}
+                    disabled={!context.canChange}
+                    title={context.changeTitle}
+                    onClick={() => context.onUninstall(installedTypeId)}
                   >
                     Uninstall
                   </Button>
                 </>
               )}
-            </>
-          )}
+    </>
+  )
+}
+
+export function PluginMarketplaceDetailPage() {
+  const navigate = useNavigate()
+  const { id } = useParams<{ id: string }>()
+  const repositoryId = id ?? ''
+  const permissions = usePermissions()
+  const canManage = permissions.includes('integrations.manage')
+  const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const canChange = canManage && pluginInstallOn
+  const changeTitle = changeTitleOf(canManage, pluginInstallOn)
+  const canViewRuns = permissions.includes('audit.view')
+
+  const detailQuery = useQuery({
+    queryKey: queryKeys.pluginMarketplaceDetail(repositoryId),
+    queryFn: ({ signal }) => apiClient.pluginMarketplace.detail(repositoryId, signal),
+    enabled: Boolean(repositoryId),
+  })
+
+  const [tab, setTab] = useState(0)
+  const [manualInstallFor, setManualInstallFor] = useState<string | null>(null)
+  const [dismissedFor, setDismissedFor] = useState<string | null>(null)
+  const [installSessionFor, setInstallSessionFor] = useState<string | null>(null)
+  const [updateSessionFor, setUpdateSessionFor] = useState<string | null>(null)
+  const [uninstallFor, setUninstallFor] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  useWorkloadRealtimeSync()
+
+  const guard = renderDetailGuard(repositoryId, detailQuery, navigate)
+  const detail = detailQuery.data
+  if (guard || !detail) return guard
+
+  const notInstalled = !detail.isInstalled
+  const switchFrom = notInstalled ? (detail.installedFrom ?? null) : null
+  const switchInstance = switchFrom?.instances[0] ?? null
+  const manifestTypeId = pluginTypeIdOf(detail.manifestJson)
+  const installedTypeId = notInstalled ? null : manifestTypeId
+  const hasInstances = detail.installedInstances.length > 0
+  const autoInstall = isAutoInstallRequested(searchParams, canChange && notInstalled, dismissedFor !== repositoryId)
+  if (autoInstall && installSessionFor !== repositoryId) {
+    setInstallSessionFor(repositoryId)
+  }
+  const installOpen = manualInstallFor === repositoryId || autoInstall || installSessionFor === repositoryId
+
+  const autoUpdate = searchParams.get('update') === '1' && canChange && !notInstalled
+  if (autoUpdate && updateSessionFor !== repositoryId) {
+    setUpdateSessionFor(repositoryId)
+  }
+  if (searchParams.get('update') === '1' && notInstalled) {
+    removeSearchParam(searchParams, setSearchParams, 'update')
+  }
+  const firstInstanceId = detail.installedInstances[0]?.pluginInstanceId ?? null
+  const { latestManifest, manifestParseOk } = parseLatestManifest(detail.manifestJson)
+  const deploymentBearing = !manifestParseOk || manifestIsDeploymentBearing(latestManifest)
+
+  return (
+    <Box sx={{ p: 3 }}>
+      <Link component={RouterLink} to="/app/admin/plugin-marketplace" sx={{ mb: 2, display: 'inline-block' }}>
+        ← Back to marketplace
+      </Link>
+      {pluginInstallOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ alignItems: 'flex-start' }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box sx={{ mb: 1 }}>
+            <PageHeader title={detail.displayName} subtitle={authorSubtitle(detail.author)} />
+          </Box>
+          <Stack direction="row" spacing={1} sx={{ mt: 1, mb: 2 }}>
+            <Chip size="small" label={`v${detail.latestVersion}`} variant="outlined" />
+            {renderSignatureChip(detail.signatureStatus, detail.repositoryId)}
+            <Chip size="small" label={pluralize(detail.installCount, 'install')} variant="outlined" />
+            {detail.capabilities.map((cap) => (
+              <Chip key={cap} size="small" label={cap} />
+            ))}
+          </Stack>
+
+          <DeploymentSection deployment={detail.deployment} />
+
+          {renderConsentRenewal(installedTypeId, canManage, detail)}
+
+          <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ borderBottom: 1, borderColor: 'divider' }}>
+            <Tab label="Overview" />
+            <Tab label="Versions" />
+            <Tab label="Screenshots" />
+            <Tab label="Manifest" />
+          </Tabs>
+
+          <Box sx={{ mt: 2 }} role="tabpanel">
+            {renderDetailTab(tab, detail)}
+          </Box>
+        </Box>
+
+        <Paper sx={{ p: 2, width: { xs: '100%', md: 320 }, flexShrink: 0 }} elevation={1}>
+          {notInstalled
+            ? renderInstallPanel({
+                switchFrom,
+                latestVersion: detail.latestVersion,
+                canChange,
+                canManage,
+                changeTitle,
+                onInstall: () => setManualInstallFor(repositoryId),
+              })
+            : renderInstalledPanel(detail, {
+                installedTypeId,
+                hasInstances,
+                latestManifest,
+                deploymentBearing,
+                canChange,
+                canManage,
+                canViewRuns,
+                changeTitle,
+                autoOpenUpdate: (instanceId) =>
+                  updateSessionFor === repositoryId && instanceId === firstInstanceId,
+                onUpdateDialogClosed: () => {
+                  setUpdateSessionFor(null)
+                  removeSearchParamIfPresent(searchParams, setSearchParams, 'update')
+                },
+                onUninstall: setUninstallFor,
+              })}
         </Paper>
       </Stack>
 
-      {manifestTypeId && canManage && (
-        <PluginReplicaOutcomesPanel
-          pluginTypeId={manifestTypeId}
-          runsPath={canViewRuns ? pluginRunsPath(manifestTypeId) : null}
-        />
-      )}
+      {renderReplicaOutcomes(manifestTypeId, canManage, canViewRuns)}
 
       {uninstallFor && (
         <PluginUninstallDialog
@@ -370,11 +469,7 @@ export function PluginMarketplaceDetailPage() {
           setManualInstallFor(null)
           setInstallSessionFor(null)
           setDismissedFor(repositoryId)
-          if (searchParams.get('install')) {
-            const next = new URLSearchParams(searchParams)
-            next.delete('install')
-            setSearchParams(next, { replace: true })
-          }
+          removeSearchParamIfPresent(searchParams, setSearchParams, 'install')
         }}
         onInstalled={() => {
           void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
@@ -497,6 +592,106 @@ interface InstalledInstanceRowProps {
   onUpdateDialogClosed?: () => void
 }
 
+function confirmationAnomaliesOf(error: unknown): PluginUpdateAnomaly[] | null {
+  if (
+    error instanceof ApiError && error.status === 409 &&
+    error.data !== null && typeof error.data === 'object'
+  ) {
+    const body = error.data as Record<string, unknown>
+    if (body.reason === 'requires_confirmation' && Array.isArray(body.anomalies)) {
+      return body.anomalies
+        .map((item: unknown) => pluginUpdateAnomalySchema.safeParse(item))
+        .filter((r): r is { success: true; data: PluginUpdateAnomaly } => r.success)
+        .map((r) => r.data)
+    }
+  }
+  return null
+}
+
+interface InstallOutcomeSetters {
+  setHostUpgradeReason: (reason: string) => void
+  setArtifactRejectedReason: (reason: string) => void
+  setInstallRestartSnackbarOpen: (open: boolean) => void
+}
+
+function reportInstallOutcome(
+  outcome: { hostUpgradeReason?: string | null; artifactRejectedReason?: string | null; requiresRestart?: boolean },
+  setters: InstallOutcomeSetters,
+) {
+  if (outcome.hostUpgradeReason) {
+    setters.setHostUpgradeReason(outcome.hostUpgradeReason)
+  } else if (outcome.artifactRejectedReason) {
+    setters.setArtifactRejectedReason(outcome.artifactRejectedReason)
+  } else if (outcome.requiresRestart) {
+    setters.setInstallRestartSnackbarOpen(true)
+  }
+}
+
+function renderInstanceHeading(instance: PluginMarketplaceInstance | null, installedVersion: string | null) {
+  if (instance) {
+    return (
+      <>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>{instance.displayName}</Typography>
+        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
+          {instance.currentVersion ? `Currently v${instance.currentVersion}` : 'Version unknown'}
+          {' · '}
+          {instance.isEnabled ? 'Enabled' : 'Disabled'}
+        </Typography>
+      </>
+    )
+  }
+  return (
+    <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
+      {installedVersion ? `Installed v${installedVersion}` : 'Installed'} · no instances yet
+    </Typography>
+  )
+}
+
+interface UpdateOutcomeAlertsProps {
+  updateDoneVersion: string | null
+  hostUpgradeReason: string | null
+  artifactRejectedReason: string | null
+  latestVersion: string
+  onDismissHostUpgrade: () => void
+  onDismissArtifactRejected: () => void
+}
+
+function renderUpdateOutcomeAlerts(props: UpdateOutcomeAlertsProps) {
+  const { updateDoneVersion, hostUpgradeReason, artifactRejectedReason, latestVersion } = props
+  const { onDismissHostUpgrade, onDismissArtifactRejected } = props
+  return (
+    <>
+    {updateDoneVersion && (
+      <Alert severity="success" sx={{ mt: 1 }} data-testid="plugin-update-done">
+        Updated to v{updateDoneVersion}.
+      </Alert>
+    )}
+    {hostUpgradeReason && (
+      <Alert
+        severity="error"
+        sx={{ mt: 1 }}
+        data-testid="plugin-update-host-upgrade"
+        onClose={onDismissHostUpgrade}
+      >
+        Installed v{latestVersion}, but this backend is too old to run it — {hostUpgradeReason} Upgrade the
+        backend; restarting the service will not help.
+      </Alert>
+    )}
+    {artifactRejectedReason && (
+      <Alert
+        severity="error"
+        sx={{ mt: 1 }}
+        data-testid="plugin-update-artifact-rejected"
+        onClose={onDismissArtifactRejected}
+      >
+        Installed, but this backend refused the artifact — {artifactRejectedReason}. Install a different
+        version, or remove the conflict it names.
+      </Alert>
+    )}
+    </>
+  )
+}
+
 export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, autoUpdateMode, installedVersion, canManage, latestVersion, latestManifest, latestManifestJson, deploymentBearing = false, autoOpenUpdate = false, onUpdateDialogClosed }: InstalledInstanceRowProps) {
   const initialMode = (autoUpdateMode ?? 'None') as PluginAutoUpdateMode
   const [mode, setMode] = useState<PluginAutoUpdateMode>(initialMode)
@@ -592,13 +787,11 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
       setUpdateAnomalies(null)
       setHostUpgradeReason(null)
       setArtifactRejectedReason(null)
-      if (data.hostUpgradeReason) {
-        setHostUpgradeReason(data.hostUpgradeReason)
-      } else if (data.artifactRejectedReason) {
-        setArtifactRejectedReason(data.artifactRejectedReason)
-      } else if (data.requiresRestart) {
-        setInstallRestartSnackbarOpen(true)
-      }
+      reportInstallOutcome(data, {
+        setHostUpgradeReason,
+        setArtifactRejectedReason,
+        setInstallRestartSnackbarOpen,
+      })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
       if (!data.hostUpgradeReason && !data.artifactRejectedReason) {
@@ -611,21 +804,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
       void queryClient.invalidateQueries({ queryKey: queryKeys.pluginRepositoryReleases(repositoryId) })
     },
     onError: (error: unknown) => {
-      if (
-        error instanceof ApiError && error.status === 409 &&
-        error.data !== null && typeof error.data === 'object'
-      ) {
-        const body = error.data as Record<string, unknown>
-        if (body.reason === 'requires_confirmation' && Array.isArray(body.anomalies)) {
-          const parsed = body.anomalies
-            .map((item: unknown) => pluginUpdateAnomalySchema.safeParse(item))
-            .filter((r): r is { success: true; data: PluginUpdateAnomaly } => r.success)
-            .map((r) => r.data)
-          setUpdateAnomalies(parsed)
-          return
-        }
-      }
-      setUpdateAnomalies(null)
+      setUpdateAnomalies(confirmationAnomaliesOf(error))
     },
   })
 
@@ -678,20 +857,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
 
   return (
     <Box>
-      {instance ? (
-        <>
-          <Typography variant="body2" sx={{ fontWeight: 600 }}>{instance.displayName}</Typography>
-          <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
-            {instance.currentVersion ? `Currently v${instance.currentVersion}` : 'Version unknown'}
-            {' · '}
-            {instance.isEnabled ? 'Enabled' : 'Disabled'}
-          </Typography>
-        </>
-      ) : (
-        <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 1 }}>
-          {installedVersion ? `Installed v${installedVersion}` : 'Installed'} · no instances yet
-        </Typography>
-      )}
+      {renderInstanceHeading(instance, installedVersion)}
 
       {instance && (
         <PluginUpdateProgressAffordance
@@ -783,33 +949,14 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
           )}
         </>
       )}
-      {updateDoneVersion && (
-        <Alert severity="success" sx={{ mt: 1 }} data-testid="plugin-update-done">
-          Updated to v{updateDoneVersion}.
-        </Alert>
-      )}
-      {hostUpgradeReason && (
-        <Alert
-          severity="error"
-          sx={{ mt: 1 }}
-          data-testid="plugin-update-host-upgrade"
-          onClose={() => setHostUpgradeReason(null)}
-        >
-          Installed v{latestVersion}, but this backend is too old to run it — {hostUpgradeReason} Upgrade the
-          backend; restarting the service will not help.
-        </Alert>
-      )}
-      {artifactRejectedReason && (
-        <Alert
-          severity="error"
-          sx={{ mt: 1 }}
-          data-testid="plugin-update-artifact-rejected"
-          onClose={() => setArtifactRejectedReason(null)}
-        >
-          Installed, but this backend refused the artifact — {artifactRejectedReason}. Install a different
-          version, or remove the conflict it names.
-        </Alert>
-      )}
+      {renderUpdateOutcomeAlerts({
+        updateDoneVersion,
+        hostUpgradeReason,
+        artifactRejectedReason,
+        latestVersion,
+        onDismissHostUpgrade: () => setHostUpgradeReason(null),
+        onDismissArtifactRejected: () => setArtifactRejectedReason(null),
+      })}
       <Snackbar
         open={updateDoneToast}
         autoHideDuration={6000}
@@ -847,9 +994,11 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
           onInstalled={(response) => {
             setHostUpgradeReason(null)
             setArtifactRejectedReason(null)
-            if (response.hostUpgradeReason) setHostUpgradeReason(response.hostUpgradeReason)
-            else if (response.artifactRejectedReason) setArtifactRejectedReason(response.artifactRejectedReason)
-            else if (response.requiresRestart) setInstallRestartSnackbarOpen(true)
+            reportInstallOutcome(response, {
+              setHostUpgradeReason,
+              setArtifactRejectedReason,
+              setInstallRestartSnackbarOpen,
+            })
             void queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repositoryId) })
             void queryClient.invalidateQueries({ queryKey: queryKeys.pluginPermissions(pluginTypeId) })
           }}
