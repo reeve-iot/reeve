@@ -117,6 +117,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         var replicaId = PoolReplicaId.New();
         var process = new FakePoolProcess(new PoolLaunchRequest(poolId, replicaId, "Reeve.PluginHost.dll"), _ => { }, Environment.ProcessId);
         var accept = Sessions.AcceptAsync(poolId, null, Sessions.CloseStamp(poolId), new DuplexStream(process.FromPool, process.ToPool), CancellationToken.None, null);
+        _ = CloseServerSideWhenDoneAsync(accept, process);
         var connecting = FakePool.ConnectAsync(process, replicaId.Value, poolId, register: register);
         try
         {
@@ -145,6 +146,19 @@ internal sealed class ConnectingScopePool : ScopePoolSource
         }
 
         return connection;
+    }
+
+    private static async Task CloseServerSideWhenDoneAsync(Task accept, FakePoolProcess process)
+    {
+        try
+        {
+            await accept;
+        }
+        catch (Exception)
+        {
+        }
+
+        await process.ToPool.DisposeAsync();
     }
 
     public async Task LoseAsync(PoolConnection connection)

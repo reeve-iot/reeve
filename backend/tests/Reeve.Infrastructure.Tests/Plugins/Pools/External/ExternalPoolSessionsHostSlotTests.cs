@@ -461,7 +461,8 @@ public sealed partial class ExternalPoolSessionsTests
         await dial.ShutdownRequested.WaitAsync(HangGuard);
         await dial.Accept.WaitAsync(HangGuard);
         await rig.Time.WaitForTimerAsync(rig.Sessions.Grace);
-        rig.Time.Advance(rig.Sessions.Grace);
+        rig.Time.Advance(RenewInterval);
+        rig.Time.Advance(rig.Sessions.Grace - RenewInterval);
         await lost.WaitAsync(HangGuard);
         await rig.WhenHostSlotReleasedAsync("garage", replica);
 
@@ -487,7 +488,8 @@ public sealed partial class ExternalPoolSessionsTests
         rig.Slots.Renews.Should().ContainSingle("the slot is renewed while the session is in its grace");
         rig.Slots.RenewScript = (_, _) => Task.FromResult(SlotRenewResult.Ended);
         await TickAsync(rig);
-        rig.Time.Advance(rig.Sessions.Grace);
+        rig.Time.Advance(RenewInterval);
+        rig.Time.Advance(rig.Sessions.Grace - 2 * RenewInterval);
         await lost.WaitAsync(HangGuard);
         await rig.WhenHostSlotReleasedAsync("garage", replica);
 
@@ -504,6 +506,12 @@ public sealed partial class ExternalPoolSessionsTests
         var replica = await rig.Directory.WaitForLocalAsync("garage", CancellationToken.None).WaitAsync(HangGuard);
         var lost = Rig.WhenCancelled(replica.Lost);
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelledAtRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Slots.ReleaseScript = _ =>
+        {
+            cancelledAtRelease.TrySetResult(cancelled.Task.IsCompleted);
+            return Task.FromResult(true);
+        };
         rig.Slots.RenewScript = async (_, cancellationToken) =>
         {
             try
@@ -528,6 +536,7 @@ public sealed partial class ExternalPoolSessionsTests
         await rig.WhenHostSlotReleasedAsync("garage", replica);
 
         await cancelled.Task.WaitAsync(HangGuard);
+        (await cancelledAtRelease.Task.WaitAsync(HangGuard)).Should().BeTrue("the renewal in flight was cancelled before the release began");
         rig.Slots.Order.Select(call => call.Kind).Should().Equal("acquire", "renew", "release");
     }
 

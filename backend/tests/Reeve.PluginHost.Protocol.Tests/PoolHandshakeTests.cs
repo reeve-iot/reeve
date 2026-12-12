@@ -431,7 +431,7 @@ public sealed class PoolHandshakeTests
                 return ValueTask.FromResult<string?>(null);
             },
             time,
-            cancellation.Token);
+            cancellation.Token).WaitAsync(HangGuard);
 
         seen.Should().Be(HelloFor("1.2.0"));
         token.Should().Be(cancellation.Token);
@@ -515,9 +515,9 @@ public sealed class PoolHandshakeTests
         await entered.Task.WaitAsync(HangGuard);
         await cancellation.CancelAsync();
 
-        await accept.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        await accept.Invoking(task => task.WaitAsync(HangGuard)).Should().ThrowAsync<OperationCanceledException>();
         await streams.BOutput.DisposeAsync();
-        (await PoolFrameCodec.ReadAsync(streams.AInput, CancellationToken.None)).Should().BeNull("neither an acknowledgement nor a refusal was written");
+        (await PoolFrameCodec.ReadAsync(streams.AInput, CancellationToken.None).AsTask().WaitAsync(HangGuard)).Should().BeNull("neither an acknowledgement nor a refusal was written");
     }
 
     [Fact]
