@@ -106,26 +106,7 @@ public static partial class ManagedIndexes
         var keys = new HashSet<string>(StringComparer.Ordinal);
         for (var position = 0; position < options.Indexes.Count; position++)
         {
-            var index = options.Indexes[position];
-            var at = $"Indexes:{position}";
-            var key = (index.Key ?? string.Empty).Trim();
-            if (key.Length == 0 || key.Length > MaxKeyLength || !Slug().IsMatch(ManagedIndexIdentity.Normalise(key)))
-                problems.Add($"{at}:Key must be a slug of lowercase letters, digits and hyphens, at most {MaxKeyLength} characters");
-            else if (!keys.Add(ManagedIndexIdentity.Normalise(key)))
-                problems.Add($"{at}:Key is declared more than once");
-
-            if (string.IsNullOrWhiteSpace(index.Name) || index.Name.Trim().Length > MaxNameLength)
-                problems.Add($"{at}:Name is required and at most {MaxNameLength} characters");
-
-            ValidateUrl(index, at, hostPolicy, problems);
-
-            if (index.Branch is { } branch && (branch.Trim().Length == 0 || branch.Trim().Length > MaxBranchLength))
-                problems.Add($"{at}:Branch must not be blank and at most {MaxBranchLength} characters");
-
-            if (index.TokenRefusal is { } refusal)
-                problems.Add(refusal);
-            else if (index.Token is { } token && string.IsNullOrWhiteSpace(token))
-                problems.Add($"{at}:Token must not be blank");
+            ValidateIndex(options.Indexes[position], position, keys, hostPolicy, problems);
         }
 
         return problems;
@@ -163,6 +144,29 @@ public static partial class ManagedIndexes
         }
 
         return options;
+    }
+
+    private static void ValidateIndex(ManagedIndexOptions index, int position, HashSet<string> keys, RepositoryHostPolicy hostPolicy, List<string> problems)
+    {
+        var at = $"Indexes:{position}";
+        var key = (index.Key ?? string.Empty).Trim();
+        if (key.Length == 0 || key.Length > MaxKeyLength || !Slug().IsMatch(ManagedIndexIdentity.Normalise(key)))
+            problems.Add($"{at}:Key must be a slug of lowercase letters, digits and hyphens, at most {MaxKeyLength} characters");
+        else if (!keys.Add(ManagedIndexIdentity.Normalise(key)))
+            problems.Add($"{at}:Key is declared more than once");
+
+        if (string.IsNullOrWhiteSpace(index.Name) || index.Name.Trim().Length > MaxNameLength)
+            problems.Add($"{at}:Name is required and at most {MaxNameLength} characters");
+
+        ValidateUrl(index, at, hostPolicy, problems);
+
+        if (index.Branch is { } branch && (branch.Trim().Length == 0 || branch.Trim().Length > MaxBranchLength))
+            problems.Add($"{at}:Branch must not be blank and at most {MaxBranchLength} characters");
+
+        if (index.TokenRefusal is { } refusal)
+            problems.Add(refusal);
+        else if (index.Token is { } token && string.IsNullOrWhiteSpace(token))
+            problems.Add($"{at}:Token must not be blank");
     }
 
     private static void ValidateUrl(ManagedIndexOptions index, string at, RepositoryHostPolicy hostPolicy, List<string> problems)

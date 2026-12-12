@@ -68,23 +68,7 @@ public sealed class BlueprintEntityResolver(ReeveDbContext db) : IBlueprintEntit
             .ThenInclude(source => source.CurrentState)
             .ToListAsync(cancellationToken);
 
-        var kindsByDevice = new Dictionary<Guid, IReadOnlyDictionary<string, CapabilityKind>>();
-        foreach (var device in devicesWithSources)
-        {
-            Dictionary<string, CapabilityKind>? merged = null;
-            foreach (var source in device.Sources)
-            {
-                var parsed = ParseDescriptorKinds(source.CurrentState?.CapabilityDescriptorJson);
-                if (parsed.Count == 0)
-                    continue;
-                merged ??= new Dictionary<string, CapabilityKind>(StringComparer.OrdinalIgnoreCase);
-                foreach (var (key, kind) in parsed)
-                    merged[key] = kind;
-            }
-
-            if (merged is not null)
-                kindsByDevice[device.Id] = merged;
-        }
+        var kindsByDevice = MergeDescriptorKindsByDevice(devicesWithSources);
 
         return rows
             .GroupBy(c => c.LogicalDeviceId)
@@ -103,6 +87,29 @@ public sealed class BlueprintEntityResolver(ReeveDbContext db) : IBlueprintEntit
 
                     return (IReadOnlyDictionary<string, CapabilityKind?>)map;
                 });
+    }
+
+    private static Dictionary<Guid, IReadOnlyDictionary<string, CapabilityKind>> MergeDescriptorKindsByDevice(List<Reeve.Domain.Entities.LogicalDevice> devicesWithSources)
+    {
+        var kindsByDevice = new Dictionary<Guid, IReadOnlyDictionary<string, CapabilityKind>>();
+        foreach (var device in devicesWithSources)
+        {
+            Dictionary<string, CapabilityKind>? merged = null;
+            foreach (var source in device.Sources)
+            {
+                var parsed = ParseDescriptorKinds(source.CurrentState?.CapabilityDescriptorJson);
+                if (parsed.Count == 0)
+                    continue;
+                merged ??= new Dictionary<string, CapabilityKind>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (key, kind) in parsed)
+                    merged[key] = kind;
+            }
+
+            if (merged is not null)
+                kindsByDevice[device.Id] = merged;
+        }
+
+        return kindsByDevice;
     }
 
     internal static IReadOnlyDictionary<string, CapabilityKind> ParseDescriptorKinds(JsonDocument? descriptorJson)
