@@ -691,9 +691,9 @@ function describeState(
     if (byMode !== null) return byMode
   }
   if (category === DeviceCategory.SceneController && lastPress !== undefined) return lastPress
-  if (category === DeviceCategory.Chime) {
-    const enabled = entries.find((entry) => entry.key === 'chime.enabled')
-    return enabled?.value?.kind === CapabilityKind.Toggle && enabled.value.toggle === false ? 'Disabled' : 'Ready'
+  const chimeEnabled = category === DeviceCategory.Chime ? entries.find((entry) => entry.key === 'chime.enabled') : undefined
+  if (chimeEnabled !== undefined) {
+    return chimeEnabled.value?.kind === CapabilityKind.Toggle && chimeEnabled.value.toggle === false ? 'Disabled' : 'Ready'
   }
 
   if (word !== null) {

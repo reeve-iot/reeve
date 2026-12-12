@@ -78,15 +78,14 @@ public sealed class MatterBridgeProjectionTests
     }
 
     [Fact]
-    public void Exactly_nineteen_real_types_are_eligible_by_default()
+    public void Every_real_type_except_the_coordinator_is_eligible_by_default()
     {
         var eligible = Enum.GetValues<DeviceType>()
             .Where(t => MatterBridgeProjection.IsEligibleType(t, exposeCoordinators: false))
             .ToList();
 
-        eligible.Should().HaveCount(19);
-        eligible.Should().NotContain(DeviceType.Coordinator);
-        eligible.Should().NotContain(DeviceType.Unknown);
+        eligible.Should().BeEquivalentTo(
+            Enum.GetValues<DeviceType>().Where(t => t is not (DeviceType.Coordinator or DeviceType.Unknown)));
         eligible.Should().Contain(DeviceType.Camera);
         eligible.Should().Contain(DeviceType.Light);
         eligible.Should().Contain(DeviceType.AlarmControlPanel);

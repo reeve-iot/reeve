@@ -95,9 +95,7 @@ public sealed class WorkflowPortTypesApiTests : IDisposable
 
         var subtypes = body!.Types.Where(t => t.Name.EndsWith("Device", StringComparison.Ordinal) && t.Name != "Device").ToArray();
         subtypes.Select(t => t.Name).Should().BeEquivalentTo(
-            "SwitchDevice", "LightDevice", "OutletDevice", "SensorDevice", "ClimateDevice", "CoverDevice", "LockDevice", "FanDevice",
-            "SmokeCoDetectorDevice", "GasDetectorDevice", "ValveDevice", "CoordinatorDevice", "SirenDevice", "HumidifierDevice",
-            "WaterHeaterDevice", "VacuumDevice", "SceneControllerDevice", "MediaPlayerDevice", "AlarmControlPanelDevice", "CameraDevice");
+            Enum.GetNames<Reeve.Contracts.Devices.Canonical.DeviceType>().Where(name => name != "Unknown").Select(name => name + "Device"));
         subtypes.Should().NotBeEmpty().And.OnlyContain(t => t.WidensTo.SequenceEqual(new[] { "Device" }));
     }
 
