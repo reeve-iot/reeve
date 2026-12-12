@@ -22,16 +22,17 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
     private static readonly DateTimeOffset Now = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
     private readonly ReeveDbContext db = new(new DbContextOptionsBuilder<ReeveDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
-        .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
+        .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).UseDistinctTransactions().Options);
     private readonly ISceneService scenes = Substitute.For<ISceneService>();
+    private readonly Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator revalidator = Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>();
     private readonly WorkflowBundleService sut;
 
     public WorkflowBundleSceneGateTests()
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        sut = new WorkflowBundleService(db, db.WorkflowStore(), clock, Substitute.For<IWorkflowService>(), draftPublisher: null!,
-            modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(),
+        sut = new WorkflowBundleService(db, db.WorkflowStore(), clock, Substitute.For<IWorkflowService>(), draftPublisher: new WorkflowDraftPublisher(null!, null!, null!, null!, null!),
+            modelRevalidator: revalidator,
             secrets: new ReeveWorkflow.Core.Hosting.WorkflowDefinitionSecrets(new WorkflowBlockRegistry([], []), null),
             Substitute.For<Reeve.Cluster.IChangeLog>(), DeploymentCapabilities.All, scenes);
     }
@@ -53,6 +54,35 @@ public sealed class WorkflowBundleSceneGateTests : IDisposable
         (await db.Scenes.AnyAsync()).Should().BeFalse();
         await scenes.Received(1).EnsureCanCreateSceneAsync(
             importer, Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { mapped })), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_bundle_of_scenes_is_stored_with_mapped_devices_and_the_chosen_names_and_each_scene_is_revalidated()
+    {
+        var exported = Guid.NewGuid();
+        var mapped = Guid.NewGuid();
+        var importer = Guid.NewGuid();
+        var request = Request(exported, mapped) with { SceneNameOverrides = new Dictionary<string, string> { ["night"] = "Bedtime" } };
+
+        var result = await sut.ImportBundleAsync(importer, ManifestOnlyBundle(), request);
+
+        result.WorkflowIds.Should().BeEmpty();
+        var sceneId = result.SceneIds.Should().ContainSingle().Subject;
+        var stored = await db.Scenes.Include(scene => scene.DeviceActions).SingleAsync(scene => scene.Id == sceneId);
+        stored.Name.Should().Be("Bedtime");
+        stored.CreatedByUserId.Should().Be(importer);
+        stored.DeviceActions.Should().ContainSingle().Which.LogicalDeviceId.Should().Be(mapped);
+        await revalidator.Received(1).RevalidateObjectAsync("scene", sceneId, Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_scene_without_a_chosen_name_keeps_the_exported_one()
+    {
+        var exported = Guid.NewGuid();
+
+        var result = await sut.ImportBundleAsync(Guid.NewGuid(), ManifestOnlyBundle(), Request(exported, exported));
+
+        (await db.Scenes.SingleAsync(scene => scene.Id == result.SceneIds.Single())).Name.Should().Be("Night");
     }
 
     private static BundleImportRequest Request(Guid exportedDevice, Guid mappedDevice) => new(
