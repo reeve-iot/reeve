@@ -58,6 +58,7 @@ internal sealed class LeaseReplica : IAsyncDisposable
             });
         Manager = Substitute.For<IPluginInstanceManager>();
         Manager.GetInputPlugin(Arg.Any<Guid>()).Returns(call => InputOf(call.Arg<Guid>()));
+        Manager.IsInstanceRunning(Arg.Any<Guid>()).Returns(true);
         Manager.GetPluginTypeId(Arg.Any<Guid>()).Returns(LeaseCluster.PluginTypeId);
         Manager.RestartInstanceWithResultAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<CallResult>(new CallResult.Ok(null)));
         HolderCalls = new PluginHolderCalls(

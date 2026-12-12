@@ -107,6 +107,7 @@ public sealed class OnboardingProviderEnumerationTests
             new ConcurrentDictionary<Guid, (IReevePlugin, InfrastructureDeviceEventSink, string, string, IPluginFactory, IPluginHostServices, long)>());
 
         Set(manager, "<generationGuard>P", Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance);
+        Set(manager, "<remotePlugins>P", Reeve.Tests.Shared.NoRemotePlugins.Lookup);
         Set(manager, "instanceRevisions", new ConcurrentDictionary<Guid, RunningInstanceRevision>());
         Set(manager, "instanceGrantSnapshots", new ConcurrentDictionary<Guid, PluginGrantSnapshot>());
 
