@@ -123,47 +123,62 @@ internal static class Lexer
                 throw new FormulaParseException("Too many tokens.");
             var ch = expression[i];
             if (char.IsWhiteSpace(ch)) { i++; continue; }
-            if (char.IsDigit(ch) || (ch == '.' && i + 1 < expression.Length && char.IsDigit(expression[i + 1])))
+            if (IsNumberStart(expression, i, ch))
             {
-                var start = i;
-                while (i < expression.Length && (char.IsDigit(expression[i]) || expression[i] == '.')) i++;
-                if (i < expression.Length && (expression[i] == 'e' || expression[i] == 'E'))
-                {
-                    i++;
-                    if (i < expression.Length && (expression[i] == '+' || expression[i] == '-')) i++;
-                    while (i < expression.Length && char.IsDigit(expression[i])) i++;
-                }
-                var text = expression[start..i];
-                if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out var val))
-                    throw new FormulaParseException($"Invalid number literal '{text}'.");
-                tokens.Add(new Token(TokenKind.Number, text, val));
+                tokens.Add(ReadNumber(expression, ref i));
                 continue;
             }
             if (char.IsLetter(ch) || ch == '_')
             {
-                var start = i;
-                while (i < expression.Length && (char.IsLetterOrDigit(expression[i]) || expression[i] == '_')) i++;
-                tokens.Add(new Token(TokenKind.Identifier, expression[start..i]));
+                tokens.Add(ReadIdentifier(expression, ref i));
                 continue;
             }
-            switch (ch)
-            {
-                case '+': tokens.Add(new Token(TokenKind.Plus, "+")); break;
-                case '-': tokens.Add(new Token(TokenKind.Minus, "-")); break;
-                case '*': tokens.Add(new Token(TokenKind.Star, "*")); break;
-                case '/': tokens.Add(new Token(TokenKind.Slash, "/")); break;
-                case '(': tokens.Add(new Token(TokenKind.LParen, "(")); break;
-                case ')': tokens.Add(new Token(TokenKind.RParen, ")")); break;
-                case ',': tokens.Add(new Token(TokenKind.Comma, ",")); break;
-                default:
-                    throw new FormulaParseException($"Unexpected character '{ch}' at position {i}.");
-            }
+            tokens.Add(SymbolToken(ch, i));
             i++;
         }
         tokens.Add(new Token(TokenKind.End, string.Empty));
         return tokens;
     }
+
+    private static bool IsNumberStart(string expression, int i, char ch) =>
+        char.IsDigit(ch) || (ch == '.' && i + 1 < expression.Length && char.IsDigit(expression[i + 1]));
+
+    private static Token ReadNumber(string expression, ref int i)
+    {
+        var start = i;
+        while (i < expression.Length && (char.IsDigit(expression[i]) || expression[i] == '.')) i++;
+        if (i < expression.Length && (expression[i] == 'e' || expression[i] == 'E'))
+        {
+            i++;
+            if (i < expression.Length && (expression[i] == '+' || expression[i] == '-')) i++;
+            while (i < expression.Length && char.IsDigit(expression[i])) i++;
+        }
+        var text = expression[start..i];
+        if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var val))
+            throw new FormulaParseException($"Invalid number literal '{text}'.");
+        return new Token(TokenKind.Number, text, val);
+    }
+
+    private static Token ReadIdentifier(string expression, ref int i)
+    {
+        var start = i;
+        while (i < expression.Length && (char.IsLetterOrDigit(expression[i]) || expression[i] == '_')) i++;
+        return new Token(TokenKind.Identifier, expression[start..i]);
+    }
+
+    private static Token SymbolToken(char ch, int i) =>
+        ch switch
+        {
+            '+' => new Token(TokenKind.Plus, "+"),
+            '-' => new Token(TokenKind.Minus, "-"),
+            '*' => new Token(TokenKind.Star, "*"),
+            '/' => new Token(TokenKind.Slash, "/"),
+            '(' => new Token(TokenKind.LParen, "("),
+            ')' => new Token(TokenKind.RParen, ")"),
+            ',' => new Token(TokenKind.Comma, ","),
+            _ => throw new FormulaParseException($"Unexpected character '{ch}' at position {i}.")
+        };
 }
 
 internal sealed class Parser(List<Token> tokens)
@@ -273,23 +288,7 @@ internal sealed class Parser(List<Token> tokens)
                 var name = Consume().Text;
                 if (Current.Kind == TokenKind.LParen)
                 {
-                    Consume();
-                    var args = new List<AstNode>();
-                    if (Current.Kind != TokenKind.RParen)
-                    {
-                        args.Add(ParseExpression());
-                        while (Current.Kind == TokenKind.Comma)
-                        {
-                            Consume();
-                            args.Add(ParseExpression());
-                        }
-                    }
-                    Expect(TokenKind.RParen);
-                    if (!IsAllowedFunction(name))
-                        throw new FormulaParseException($"Function '{name}' is not allowed. Allowed functions: min, max, round, ceil, floor, abs.");
-
-                    ValidateFunctionArity(name, args.Count);
-                    return new FunctionCallNode(name, args);
+                    return ParseFunctionCall(name);
                 }
                 return new VariableNode(name);
             }
@@ -303,6 +302,27 @@ internal sealed class Parser(List<Token> tokens)
             throw new FormulaParseException($"Unexpected token '{Current.Text}' at position {_pos}.");
         }
         finally { _depth--; }
+    }
+
+    private AstNode ParseFunctionCall(string name)
+    {
+        Consume();
+        var args = new List<AstNode>();
+        if (Current.Kind != TokenKind.RParen)
+        {
+            args.Add(ParseExpression());
+            while (Current.Kind == TokenKind.Comma)
+            {
+                Consume();
+                args.Add(ParseExpression());
+            }
+        }
+        Expect(TokenKind.RParen);
+        if (!IsAllowedFunction(name))
+            throw new FormulaParseException($"Function '{name}' is not allowed. Allowed functions: min, max, round, ceil, floor, abs.");
+
+        ValidateFunctionArity(name, args.Count);
+        return new FunctionCallNode(name, args);
     }
 
     private static void ValidateFunctionArity(string name, int argCount)
