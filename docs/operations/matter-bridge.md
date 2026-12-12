@@ -5,7 +5,7 @@ Amazon Alexa and Home Assistant commission it once per ecosystem and then contro
 LAN: no Reeve cloud, no per-vendor OAuth fulfilment, no public HTTPS endpoint. It is the way Reeve
 reaches voice assistants and ecosystem apps; Reeve has no Google Home or Alexa cloud integration.
 
-The bridge can expose 19 of Reeve's 21 canonical device types, all but Coordinator and Unknown. Nothing
+The bridge can expose 20 of Reeve's 22 canonical device types, all but Coordinator and Unknown. Nothing
 is exported until you mark it: a device is bridged only when it is marked exported on the Devices tab,
 and a scene only when it is marked exported in the Scenes section of the same page.
 
@@ -282,6 +282,7 @@ cluster that Home Assistant can read and the other ecosystems ignore; see
 | Sensor | Measurement clusters, read-only | full | full |
 | SmokeCoDetector, GasDetector | Boolean-state alarm sensor | alarm sensor only | full |
 | MediaPlayer | Speaker subset (on/off and volume); transport, title and artist on the raw cluster | on/off and volume only, or nothing | full transport |
+| Chime | Matter Chime (installed sounds, selected sound, enabled); PlayChimeSound plays the sound through `chime.command` | controller-dependent | controller-dependent |
 | Siren | A switch | a switch, not a siren panel | usable |
 | AlarmControlPanel | Arm and disarm through ModeSelect, a triggered Boolean-state, PIN on the raw cluster | sensor only, not a panel | usable |
 | Vacuum | RVC run and clean modes, operational state, battery, ServiceArea rooms; `locate` rides Identify | core works; mode names depend on the controller | full |
