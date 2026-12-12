@@ -2,7 +2,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -72,7 +71,7 @@ public sealed class PooledScopeHostCallTests
     [Fact]
     public async Task A_type_scope_reaches_a_granted_facade_and_is_refused_an_ungranted_one()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var subjectId = Guid.NewGuid();
         var fakes = PoolHostFakes.Create();
         var store = GrantSettings(fakes.Host);
@@ -91,7 +90,7 @@ public sealed class PooledScopeHostCallTests
     [Fact]
     public async Task A_type_scope_that_names_an_instance_s_id_cannot_use_that_instance_s_handle()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var storage = new InMemoryObjectStorage();
         var instanceId = Guid.NewGuid();
         var instanceHost = PoolHostFakes.Create();
@@ -114,7 +113,7 @@ public sealed class PooledScopeHostCallTests
     [Fact]
     public async Task A_closed_scope_s_late_host_call_cannot_touch_a_new_scope_of_the_same_subject()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var subjectId = Guid.NewGuid();
         var firstHost = PoolHostFakes.Create();
         var store = GrantSettings(firstHost.Host);
@@ -136,7 +135,7 @@ public sealed class PooledScopeHostCallTests
     [Fact]
     public async Task Losing_the_replica_releases_a_scope_s_storage_handle_once()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var subjectId = Guid.NewGuid();
         var host = PoolHostFakes.Create();
         GrantStorage(host.Host, new InMemoryObjectStorage());
@@ -146,12 +145,13 @@ public sealed class PooledScopeHostCallTests
         var counted = new CountedHandle();
         rig.Handles.Open(binding, counted, closeWhenIdle: false);
         rig.Handles.Count<object>(binding).Should().Be(2);
-        var observed = new ObservedReplicas(rig.Supervisor.Replicas);
-        using var recovery = new PoolLossRecovery(observed, rig.Bindings, Substitute.For<IPluginInstanceManager>(), Substitute.For<IExternalPoolSessions>(), NullLogger<PoolLossRecovery>.Instance);
+        var observed = new ObservedReplicas(rig.Directory);
+        using var recovery = new PoolLossRecovery(observed, rig.Bindings, Substitute.For<IPluginInstanceManager>(), rig.Sessions, NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
 
-        await rig.LoseReplicaAsync();
+        await rig.LosePoolAsync();
+        await rig.PassGraceAsync();
         await counted.Disposed.WaitAsync(HangGuard);
         await recovery.StopAsync(CancellationToken.None).WaitAsync(HangGuard);
         await ScopeRig.CloseAsync(scope);

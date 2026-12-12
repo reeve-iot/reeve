@@ -97,7 +97,7 @@ public sealed class PluginDirectoriesInUseTests : IDisposable
     [Fact]
     public async Task An_open_scope_keeps_its_directory_until_it_closes()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var held = Version("4.0.0");
         var inUse = Over(partsRig.Registrar(), rig.Scopes);
 
@@ -113,7 +113,7 @@ public sealed class PluginDirectoriesInUseTests : IDisposable
     [Fact]
     public async Task A_scope_of_a_lost_replica_releases_its_directory()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var held = Version("5.0.0");
         var inUse = Over(partsRig.Registrar(), rig.Scopes);
         await rig.OpenAsync(rig.RequestFor(assemblyPath: DllIn(held)));
