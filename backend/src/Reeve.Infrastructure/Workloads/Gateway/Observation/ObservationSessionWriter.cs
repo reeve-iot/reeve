@@ -273,12 +273,13 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
             }
 
             _generation = result.Generation;
-            switch (await HandleOpenResultAsync(result, forced, ct).ConfigureAwait(false))
+            switch (HandleOpenResult(result, forced))
             {
                 case OpenLoopStep.Opened:
                     return true;
                 case OpenLoopStep.Waited:
                     backoff = TimeSpan.FromMilliseconds(_options.OpenRetryMilliseconds);
+                    await Task.Delay(backoff, _time, ct).ConfigureAwait(false);
                     continue;
                 default:
                     return false;
@@ -322,7 +323,7 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
         }
     }
 
-    private async Task<OpenLoopStep> HandleOpenResultAsync(ObservationOpenResult result, bool forced, CancellationToken ct)
+    private OpenLoopStep HandleOpenResult(ObservationOpenResult result, bool forced)
     {
         switch (result.Status)
         {
@@ -333,7 +334,6 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
                 SetState(_paused ? ObservationWriterState.Paused : ObservationWriterState.Open);
                 return OpenLoopStep.Opened;
             case ObservationOpenStatus.Wait:
-                await Task.Delay(TimeSpan.FromMilliseconds(_options.OpenRetryMilliseconds), _time, ct).ConfigureAwait(false);
                 return OpenLoopStep.Waited;
             default:
                 StopSuperseded(RegistrationPath);
@@ -593,14 +593,12 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
         if (_options.CloseFlushMilliseconds <= 0 || Queue.Count == 0) return;
         using var budget = new CancellationTokenSource(TimeSpan.FromMilliseconds(_options.CloseFlushMilliseconds), _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, budget.Token);
-        var repaired = false;
+        var run = new FlushRun();
         try
         {
             while (Queue.Count > 0)
             {
-                var step = await FlushBatchAsync(repaired, linked.Token).ConfigureAwait(false);
-                if (step == FlushStep.Stop) return;
-                if (step == FlushStep.Repaired) repaired = true;
+                if (!await FlushBatchAsync(run, linked.Token).ConfigureAwait(false)) return;
             }
         }
         catch (Exception ex)
@@ -611,14 +609,12 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
         }
     }
 
-    private enum FlushStep
+    private sealed class FlushRun
     {
-        Appended,
-        Repaired,
-        Stop,
+        public bool Repaired { get; set; }
     }
 
-    private async Task<FlushStep> FlushBatchAsync(bool repaired, CancellationToken token)
+    private async Task<bool> FlushBatchAsync(FlushRun run, CancellationToken token)
     {
         var share = await _shares.GetShareAsync(token).ConfigureAwait(false);
         var taken = Queue.Peek(_options.MaxBatchEntries, ObservationBudget.BatchLimit(_options, share));
@@ -626,23 +622,24 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
         ObservationAppendResult result;
         try
         {
-            if (await PermitWriteLockedAsync(token).ConfigureAwait(false) is not null) return FlushStep.Stop;
+            if (await PermitWriteLockedAsync(token).ConfigureAwait(false) is not null) return false;
             result = await _store.AppendAsync(_instanceId, _sessionId, limited, Queue.AssignedQ,
                 share, _nonce!, token).ConfigureAwait(false);
         }
-        catch (ObservationStoreCorruptionException ex) when (!repaired)
+        catch (ObservationStoreCorruptionException ex) when (!run.Repaired)
         {
+            run.Repaired = true;
             if (ex.Committed) Queue.Acknowledge(taken, []);
             LogStoreFailure(ex, "close flush");
             await _store.RepairAsync(_instanceId, token).ConfigureAwait(false);
-            return FlushStep.Repaired;
+            return true;
         }
 
-        if (result.Status != ObservationWriteStatus.Ok) return FlushStep.Stop;
+        if (result.Status != ObservationWriteStatus.Ok) return false;
         RecordPublishDelay(limited);
         Queue.Acknowledge(taken, result.Ids);
         if (taken.Count > 0) _hints.Appended(_instanceId, _workloadId);
-        return FlushStep.Appended;
+        return true;
     }
 
     internal static bool IsAmbiguousWrite(Exception ex) => ex is not (ObservationStoreCorruptionException or RedisServerException);

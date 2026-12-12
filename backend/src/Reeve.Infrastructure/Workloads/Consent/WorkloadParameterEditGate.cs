@@ -136,7 +136,7 @@ public sealed partial class WorkloadParameterEditGate(
             return preparedRefusal;
         }
 
-        var (precondition, noPins) = preparedStep.Value!;
+        var precondition = preparedStep.Value!;
 
         var writeStep = await WriteWithRetryAsync(instance, judged, newValues, actorUserId, precondition, cancellationToken).ConfigureAwait(false);
         if (writeStep.Refusal is { } writeRefusal)
@@ -155,7 +155,7 @@ public sealed partial class WorkloadParameterEditGate(
         await AuditSecretBindingChangesAsync(actorUserId, instance.GroupInstanceId, instance.WorkloadId,
             bindingChanges, cancellationToken).ConfigureAwait(false);
 
-        if (reaccept && noPins && instance.ReadAttachmentPin().Value is not null)
+        if (reaccept && precondition.AttachmentPins.Count == 0 && instance.ReadAttachmentPin().Value is not null)
         {
             await ClearPinAsync(instance, cancellationToken).ConfigureAwait(false);
         }
@@ -188,8 +188,6 @@ public sealed partial class WorkloadParameterEditGate(
         bool NeedsApproval,
         Reeve.Domain.Entities.PluginGrant? Grant,
         IReadOnlyList<string>? ConsentedNames);
-
-    private sealed record PreparedWrite(WorkloadWritePrecondition Precondition, bool NoPins);
 
     private sealed record WrittenEdit(WorkloadParameterEditResult Written, WorkloadInstance Instance);
 
@@ -341,7 +339,7 @@ public sealed partial class WorkloadParameterEditGate(
             : null;
     }
 
-    private async Task<Step<PreparedWrite>> PrepareWriteAsync(
+    private async Task<Step<WorkloadWritePrecondition>> PrepareWriteAsync(
         WorkloadInstance instance,
         WorkloadManifest manifest,
         WorkloadPrivilegeRequirements after,
@@ -358,7 +356,7 @@ public sealed partial class WorkloadParameterEditGate(
             logger.LogWarning(
                 "workloads.parameter_edit: instance={InstanceId} REFUSED by the day-2 network gate (checkId={CheckId}); nothing persisted.",
                 instance.Id, network.CheckId);
-            return Step<PreparedWrite>.Refuse(new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: refusal));
+            return Step<WorkloadWritePrecondition>.Refuse(new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: refusal));
         }
 
         var pinnedNames = reaccept ? posture.NewAttachments : consentedNames;
@@ -369,7 +367,7 @@ public sealed partial class WorkloadParameterEditGate(
             : new Dictionary<string, WorkloadAttachmentPin>(StringComparer.Ordinal);
 
         var precondition = new WorkloadWritePrecondition { RequirementsFingerprint = facts.Fingerprint, AttachmentPins = pins };
-        return Step<PreparedWrite>.Proceed(new PreparedWrite(precondition, pins.Count == 0));
+        return Step<WorkloadWritePrecondition>.Proceed(precondition);
     }
 
     private async Task<Step<WrittenEdit>> WriteWithRetryAsync(

@@ -277,10 +277,10 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
 
     private sealed class DrainSchedule(long start)
     {
-        public long NextHolderRefresh = start;
-        public long NextHolderAsk = start;
-        public long NextExposureRefresh = long.MaxValue;
-        public Task? SignalWait;
+        public long NextHolderRefresh { get; set; } = start;
+        public long NextHolderAsk { get; set; } = start;
+        public long NextExposureRefresh { get; set; } = long.MaxValue;
+        public Task? SignalWait { get; set; }
     }
 
     [Flags]
