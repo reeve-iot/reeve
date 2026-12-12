@@ -468,7 +468,7 @@ public sealed class PooledPluginFlowsTests
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
 
         var answer = await rig.Flows.RepairSubmitAsync(
-            rig.Type, "step", Answers, RepairContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+            rig.Type, "step", Answers, RepairContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
 
         answer.Lookup.Should().Be(FlowLookup.Found);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
@@ -488,7 +488,7 @@ public sealed class PooledPluginFlowsTests
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(instanceId));
 
         var answer = await rig.Flows.ActionSubmitAsync(
-            TypeId, "step", Answers, ActionContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+            TypeId, "step", Answers, ActionContext(instanceId, fakes.Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
 
         answer.Lookup.Should().Be(FlowLookup.Found);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message
@@ -522,7 +522,7 @@ public sealed class PooledPluginFlowsTests
         rig.Scope.Refusals.RefusingPool(SecondPool, NonHostText);
 
         var answer = await rig.Flows.RepairSubmitAsync(
-            rig.Type, "step", Answers, RepairContext(Guid.NewGuid(), PoolHostFakes.Create().Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+            rig.Type, "step", Answers, RepairContext(Guid.NewGuid(), PoolHostFakes.Create().Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
 
         answer.Lookup.Should().Be(FlowLookup.Found);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Be(NonHostText);
@@ -540,7 +540,7 @@ public sealed class PooledPluginFlowsTests
         rig.Serve(instanceId);
 
         var answer = await rig.Flows.ActionSubmitAsync(
-            TypeId, "step", Answers, ActionContext(instanceId, PoolHostFakes.Create().Host), TimeSpan.FromSeconds(30), CancellationToken.None);
+            TypeId, "step", Answers, ActionContext(instanceId, PoolHostFakes.Create().Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
 
         answer.Lookup.Should().Be(FlowLookup.Found);
         answer.Value.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Be(NonHostText);

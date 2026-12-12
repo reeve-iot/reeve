@@ -69,7 +69,7 @@ internal sealed partial class PooledPluginFlows(
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ConfigSubmit, request, PoolPluginJson.Default.ConfigSubmitRequest, deadline, instanceKeyed: false, token),
             cancellationToken,
-            onProxyAddressMissing: RefusedAnswer);
+            onNamedRefusal: RefusedAnswer);
     }
 
     public Task ConfigEndedAsync(
@@ -136,7 +136,7 @@ internal sealed partial class PooledPluginFlows(
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.RepairSubmit, request, PoolPluginJson.Default.RepairSubmitRequest, deadline, instanceKeyed: false, token),
             cancellationToken,
-            onProxyAddressMissing: RefusedAnswer);
+            onNamedRefusal: RefusedAnswer);
     }
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId)
@@ -207,7 +207,7 @@ internal sealed partial class PooledPluginFlows(
             RetryAnswer,
             (scope, token) => SubmitCallAsync(scope, FlowTargets.ActionSubmit, request, PoolPluginJson.Default.ActionSubmitRequest, deadline, instanceKeyed: true, token),
             cancellationToken,
-            onProxyAddressMissing: RefusedAnswer);
+            onNamedRefusal: RefusedAnswer);
     }
 
     public async Task ActionEndedAsync(
@@ -295,7 +295,7 @@ internal sealed partial class PooledPluginFlows(
         Func<TResult>? onLoss,
         Func<PooledScope, CancellationToken, Task<TResult>> call,
         CancellationToken cancellationToken,
-        Func<string, TResult>? onProxyAddressMissing = null)
+        Func<string, TResult>? onNamedRefusal = null)
     {
         using var expiry = new CancellationTokenSource(deadline, timeProvider);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
@@ -316,9 +316,9 @@ internal sealed partial class PooledPluginFlows(
         {
             return onLoss();
         }
-        catch (PooledPluginCallException exception) when (onProxyAddressMissing is not null && (exception.Code == PooledCallFailures.EgressProxyNotConfigured || PooledCallFailures.IsNotPoolHost(exception)))
+        catch (PooledPluginCallException exception) when (onNamedRefusal is not null && (exception.Code == PooledCallFailures.EgressProxyNotConfigured || PooledCallFailures.IsNotPoolHost(exception)))
         {
-            return onProxyAddressMissing(exception.Message);
+            return onNamedRefusal(exception.Message);
         }
 
         var answered = false;
