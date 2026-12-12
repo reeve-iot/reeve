@@ -79,7 +79,7 @@ internal sealed class PooledBlockRig : IAsyncDisposable
         }
     }
 
-    public static async Task<PooledBlockRig> StartAsync() => new(await ScopeRig.StartAsync(ScopeSource.Launched));
+    public static async Task<PooledBlockRig> StartAsync(ScopeSource scopeSource = ScopeSource.Connecting) => new(await ScopeRig.StartAsync(scopeSource));
 
     public static BlockTypeDescriptor Block(
         string blockTypeId = EchoId,
@@ -185,10 +185,11 @@ internal sealed class PooledBlockRig : IAsyncDisposable
 
     public async Task RelaunchAsync(int launchNumber)
     {
-        await LoseReplicaAsync();
-        await Scopes.Time.WaitForTimerAsync(TimeSpan.FromSeconds(1), 1);
-        Scopes.Time.Advance(TimeSpan.FromSeconds(1));
-        await Scopes.PublishAsync(launchNumber);
+        var lost = Scopes.Replica.ReplicaId;
+        await Scopes.LosePoolAsync();
+        await Scopes.PassGraceAsync();
+        Scopes.Bindings.UnbindReplica(lost);
+        await Scopes.ConnectNewPoolAsync(launchNumber);
     }
 
     public async ValueTask DisposeAsync()

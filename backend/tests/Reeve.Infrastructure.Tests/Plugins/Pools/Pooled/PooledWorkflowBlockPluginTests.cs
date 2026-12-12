@@ -223,7 +223,9 @@ public sealed partial class PooledWorkflowBlockPluginTests
         await using var run = rig.NewRun();
         await ExecuteAsync(rig, factory, run);
 
-        await rig.Scopes.RelaunchAsync(2);
+        await rig.Scopes.LosePoolAsync();
+        await rig.Scopes.PassGraceAsync();
+        await rig.Scopes.ConnectNewPoolAsync(2);
         await ExecuteAsync(rig, factory, run);
 
         rig.Scopes.Opened.Should().HaveCount(2);
@@ -277,7 +279,8 @@ public sealed partial class PooledWorkflowBlockPluginTests
         await ExecuteAsync(rig, factory, run);
 
         var opened = rig.Scopes.Opened.Single();
-        opened.Grant.AssemblyPath.Should().Be(rig.Owner.AssemblyPath);
+        opened.Grant.AssemblyPath.Should().Be(FakeFileLists.EntryInBuild);
+        rig.Scopes.FileLists.Asked.Should().ContainSingle().Which.Should().Be(rig.Owner.AssemblyPath);
         opened.Grant.PluginTypeId.Should().Be(rig.Owner.PluginTypeId);
         rig.Scopes.Bindings.Find(opened.BindingId, rig.Scopes.Replica.ReplicaId)!.HostServices.Should().BeSameAs(rig.Facades.Single());
     }
@@ -503,7 +506,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
 
         var execution = ExecuteAsync(rig, factory, run, cancellationToken: live.Token);
         await rig.Scopes.WaitForExecutedAsync(1);
-        await rig.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
         var failure = await FailureAsync(() => execution);
 
         failure.Should().BeOfType<PooledBlockPoolLostException>().Which.Code.Should().Be("plugin-pool-lost");
@@ -559,7 +562,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
     [Fact]
     public async Task An_attempt_during_a_relaunch_waits_for_the_replica_inside_the_node_s_token()
     {
-        await using var rig = await PooledBlockRig.StartAsync();
+        await using var rig = await PooledBlockRig.StartAsync(ScopeSource.Launched);
         var factory = rig.Factory();
         await using var run = rig.NewRun();
         await ExecuteAsync(rig, factory, run);
@@ -578,7 +581,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
     [Fact]
     public async Task An_attempt_cancelled_while_it_waits_for_the_replica_ends_as_a_cancellation()
     {
-        await using var rig = await PooledBlockRig.StartAsync();
+        await using var rig = await PooledBlockRig.StartAsync(ScopeSource.Launched);
         var factory = rig.Factory();
         await using var run = rig.NewRun();
         await ExecuteAsync(rig, factory, run);
@@ -673,7 +676,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
 
         var execution = ExecuteAsync(rig, factory, run);
         await rig.Scopes.WaitForExecutedAsync(1);
-        await rig.LoseReplicaAsync();
+        await rig.Scopes.LosePoolAsync();
         var failure = await FailureAsync(() => execution);
 
         failure.Should().BeAssignableTo<HttpRequestException>();
@@ -712,7 +715,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
     [Fact]
     public async Task A_fault_s_data_reaches_the_caller_of_a_scope_call()
     {
-        await using var rig = await ScopeRig.StartAsync(ScopeSource.Launched);
+        await using var rig = await ScopeRig.StartAsync();
         rig.OnExecute = (_, _, _) => throw Fault("fixture_fault", "The fixture refused.", ("alpha", "one"), ("beta", "two"));
         var scope = await rig.OpenAsync();
 
@@ -808,7 +811,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
     [Fact]
     public async Task A_block_waiting_for_the_default_pool_ends_with_the_nodes_token()
     {
-        await using var rig = await PooledBlockRig.StartAsync();
+        await using var rig = await PooledBlockRig.StartAsync(ScopeSource.Launched);
         await rig.Scopes.LoseReplicaAsync();
         var factory = rig.Factory();
         await using var run = rig.NewRun();
