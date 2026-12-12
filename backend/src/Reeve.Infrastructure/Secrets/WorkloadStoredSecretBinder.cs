@@ -60,21 +60,8 @@ public sealed class WorkloadStoredSecretBinder(
                 parameter.Name == parameterName && parameter.Type == Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadParameterType.Password))
             return WorkloadStoredSecretBindOutcome.NotStoredValue;
 
-        IReadOnlyDictionary<string, string?> stored;
-        try
-        {
-            if (!instance.GetResolvedParameters().TryGetValue(parameterName, out var rawValue) || rawValue is null)
-                return WorkloadStoredSecretBindOutcome.NotStoredValue;
-            stored = codec.Unprotect(workloadInputs.WorkloadManifest,
-                new Dictionary<string, string?> { [parameterName] = rawValue });
-        }
-        catch (Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolutionException)
-        {
-            return WorkloadStoredSecretBindOutcome.Unreadable;
-        }
-        if (!stored.TryGetValue(parameterName, out var prior) || prior is null)
-            return WorkloadStoredSecretBindOutcome.NotStoredValue;
-        if (SecretReferenceParser.IsReference(prior)) return WorkloadStoredSecretBindOutcome.AlreadyReference;
+        var priorRefusal = TryReadStoredLiteral(instance, workloadInputs.WorkloadManifest, parameterName, out var prior);
+        if (priorRefusal is { } priorOutcome) return priorOutcome;
         knownSecrets.Register($"workload:{workloadInstanceId:D}:{parameterName}", prior);
 
         SecretReference parsed;
@@ -85,9 +72,7 @@ public sealed class WorkloadStoredSecretBinder(
         }
         catch (SecretProviderException ex)
         {
-            return ex.Kind is SecretProviderFailureKind.InvalidReference or SecretProviderFailureKind.Forbidden or SecretProviderFailureKind.UnknownProvider
-                ? WorkloadStoredSecretBindOutcome.PolicyRefused
-                : WorkloadStoredSecretBindOutcome.Unresolved;
+            return MapProviderFailure(ex);
         }
 
         try
@@ -116,27 +101,57 @@ public sealed class WorkloadStoredSecretBinder(
                     .ConfigureAwait(false);
                 return WorkloadStoredSecretBindOutcome.Match;
             }
-            return edit.Outcome switch
-            {
-                Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.Success => await AuditBindAsync(
-                    actorUserId, instance.GroupInstanceId, instance.WorkloadId, parameterName, reference).ConfigureAwait(false),
-                Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.PreconditionFailed when edit.FailureCode ==
-                    Reeve.Workloads.Abstractions.WorkloadParameterEditFailureCode.AlreadyReference => WorkloadStoredSecretBindOutcome.AlreadyReference,
-                Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.PreconditionFailed => WorkloadStoredSecretBindOutcome.ConcurrentChange,
-                Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.Conflict => WorkloadStoredSecretBindOutcome.ActiveUpdate,
-                Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.NotFound => WorkloadStoredSecretBindOutcome.NotStoredValue,
-                Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.ValidationFailed => WorkloadStoredSecretBindOutcome.ValidationRefused,
-                Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.HostRefused => WorkloadStoredSecretBindOutcome.HostRefused,
-                _ => throw new InvalidOperationException($"Unknown workload parameter edit outcome: {edit.Outcome}."),
-            };
+            return await MapEditOutcomeAsync(edit, actorUserId, instance, parameterName, reference).ConfigureAwait(false);
         }
         catch (SecretProviderException ex)
         {
-            return ex.Kind is SecretProviderFailureKind.InvalidReference or SecretProviderFailureKind.Forbidden or SecretProviderFailureKind.UnknownProvider
-                ? WorkloadStoredSecretBindOutcome.PolicyRefused
-                : WorkloadStoredSecretBindOutcome.Unresolved;
+            return MapProviderFailure(ex);
         }
     }
+
+    private static WorkloadStoredSecretBindOutcome MapProviderFailure(SecretProviderException ex) =>
+        ex.Kind is SecretProviderFailureKind.InvalidReference or SecretProviderFailureKind.Forbidden or SecretProviderFailureKind.UnknownProvider
+            ? WorkloadStoredSecretBindOutcome.PolicyRefused
+            : WorkloadStoredSecretBindOutcome.Unresolved;
+
+    private WorkloadStoredSecretBindOutcome? TryReadStoredLiteral(
+        WorkloadInstance instance, WorkloadManifest manifest, string parameterName, out string prior)
+    {
+        prior = string.Empty;
+        IReadOnlyDictionary<string, string?> stored;
+        try
+        {
+            if (!instance.GetResolvedParameters().TryGetValue(parameterName, out var rawValue) || rawValue is null)
+                return WorkloadStoredSecretBindOutcome.NotStoredValue;
+            stored = codec.Unprotect(manifest,
+                new Dictionary<string, string?> { [parameterName] = rawValue });
+        }
+        catch (Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolutionException)
+        {
+            return WorkloadStoredSecretBindOutcome.Unreadable;
+        }
+        if (!stored.TryGetValue(parameterName, out var storedValue) || storedValue is null)
+            return WorkloadStoredSecretBindOutcome.NotStoredValue;
+        prior = storedValue;
+        if (SecretReferenceParser.IsReference(storedValue)) return WorkloadStoredSecretBindOutcome.AlreadyReference;
+        return null;
+    }
+
+    private async Task<WorkloadStoredSecretBindOutcome> MapEditOutcomeAsync(
+        WorkloadParameterEditResult edit, Guid actorUserId, WorkloadInstance instance, string parameterName, string reference) =>
+        edit.Outcome switch
+        {
+            Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.Success => await AuditBindAsync(
+                actorUserId, instance.GroupInstanceId, instance.WorkloadId, parameterName, reference).ConfigureAwait(false),
+            Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.PreconditionFailed when edit.FailureCode ==
+                Reeve.Workloads.Abstractions.WorkloadParameterEditFailureCode.AlreadyReference => WorkloadStoredSecretBindOutcome.AlreadyReference,
+            Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.PreconditionFailed => WorkloadStoredSecretBindOutcome.ConcurrentChange,
+            Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.Conflict => WorkloadStoredSecretBindOutcome.ActiveUpdate,
+            Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.NotFound => WorkloadStoredSecretBindOutcome.NotStoredValue,
+            Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.ValidationFailed => WorkloadStoredSecretBindOutcome.ValidationRefused,
+            Reeve.Workloads.Abstractions.WorkloadParameterEditOutcome.HostRefused => WorkloadStoredSecretBindOutcome.HostRefused,
+            _ => throw new InvalidOperationException($"Unknown workload parameter edit outcome: {edit.Outcome}."),
+        };
 
     private async Task<WorkloadStoredSecretBindOutcome> AuditBindAsync(
         Guid actorUserId, Guid groupId, string workload, string parameter, string reference)

@@ -103,6 +103,15 @@ internal static class WorkflowInputWalk
                 return;
             }
 
+            var devices = WalkDevices(view, node, devicePort, deviceInputs, values);
+            var keys = WalkKeys(view, node, deviceOnly, keyInputs, values);
+
+            onBlock(new BlockUse(view, node, isWrite, deviceOnly, devices, keys, own, []));
+        }
+
+        private static List<WalkedDevice> WalkDevices(WorkflowVersionView view, WorkflowNodeRef node, string devicePort, string[] deviceInputs,
+            IReadOnlyDictionary<string, SuppliedValue> values)
+        {
             var devices = new List<WalkedDevice>();
             foreach (var input in deviceInputs)
                 if (values.GetValueOrDefault(input) is { AsDevice: true } device && Guid.TryParse(device.Text, out var id))
@@ -111,7 +120,12 @@ internal static class WorkflowInputWalk
                 && ConfiguredText(view.Definition, node, devicePort) is { } configuredDevice
                 && Guid.TryParse(configuredDevice, out var configuredId))
                 devices.Add(new WalkedDevice(configuredId, null));
+            return devices;
+        }
 
+        private static List<WalkedKey> WalkKeys(WorkflowVersionView view, WorkflowNodeRef node, bool deviceOnly, string[] keyInputs,
+            IReadOnlyDictionary<string, SuppliedValue> values)
+        {
             var keys = new List<WalkedKey>();
             foreach (var input in keyInputs)
                 if (values.GetValueOrDefault(input) is { Target: null } key && !keys.Any(held => held.Key == key.Text && held.Param == key.Param))
@@ -119,8 +133,7 @@ internal static class WorkflowInputWalk
             if (!deviceOnly && keys.Count == 0 && !view.Trace.UntracedWired.Contains((node, ScannedWorkflowBlocks.KeyPort))
                 && ConfiguredText(view.Definition, node, ScannedWorkflowBlocks.KeyPort) is { } configuredKey)
                 keys.Add(new WalkedKey(configuredKey, null));
-
-            onBlock(new BlockUse(view, node, isWrite, deviceOnly, devices, keys, own, []));
+            return keys;
         }
 
         private static Dictionary<string, SuppliedValue> ArgumentsOf(WorkflowVersionView view, WorkflowNodeRef call,

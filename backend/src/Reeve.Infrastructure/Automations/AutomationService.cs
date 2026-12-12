@@ -25,6 +25,7 @@ using ReeveWorkflow.Abstractions;
 using CanonicalCapabilityCatalog = Reeve.Contracts.Devices.Canonical.Generated.CanonicalCapabilityCatalog;
 using CanonicalPropertyKey = Reeve.Contracts.Devices.Canonical.CanonicalPropertyKey;
 using CanonicalDeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
+using CapabilityAvailabilityDescriptor = Reeve.Contracts.Devices.Canonical.CapabilityAvailabilityDescriptor;
 using CapabilityKind = Reeve.Contracts.Devices.Canonical.CapabilityKind;
 using DeclaredChannelNumbersHelper = Reeve.Contracts.Devices.Canonical.DeclaredChannelNumbersHelper;
 namespace Reeve.Infrastructure.Automations;
@@ -690,31 +691,7 @@ public sealed class AutomationService(
 
         if (string.Equals(triggerTypeId, "StateChange", StringComparison.OrdinalIgnoreCase))
         {
-            var hasDevice = TriggerConfigJson.IsPresent(config, "deviceId");
-            var hasHelper = TriggerConfigJson.IsPresent(config, "helperId");
-            if (hasDevice == hasHelper)
-            {
-                throw new ArgumentException(
-                    "Trigger 'StateChange' requires exactly one of 'deviceId' or 'helperId'.",
-                    nameof(configurationJson));
-            }
-
-            if (hasDevice && !TriggerConfigJson.IsPresent(config, "canonicalCapabilityKey"))
-            {
-                throw new ArgumentException(
-                    "Trigger 'StateChange' on a device requires 'canonicalCapabilityKey'.",
-                    nameof(configurationJson));
-            }
-
-            if (StateChangeComparison.DescribeConfigurationRefusal(config) is { } refusal)
-            {
-                throw new ArgumentException(refusal, nameof(configurationJson));
-            }
-
-            if (hasDevice)
-            {
-                await ValidateCanonicalCapabilityKeyResolvesAsync(config!, nameof(configurationJson), cancellationToken).ConfigureAwait(false);
-            }
+            await ValidateStateChangeTriggerAsync(config, nameof(configurationJson), cancellationToken).ConfigureAwait(false);
         }
 
         if (string.Equals(triggerTypeId, "CameraMotion", StringComparison.OrdinalIgnoreCase)
@@ -735,6 +712,41 @@ public sealed class AutomationService(
                 .ConfigureAwait(false);
         }
 
+        ValidateCronExpression(triggerTypeId, config, nameof(configurationJson));
+    }
+
+    private async Task ValidateStateChangeTriggerAsync(
+        Dictionary<string, JsonElement>? config, string parameterName, CancellationToken cancellationToken)
+    {
+        var hasDevice = TriggerConfigJson.IsPresent(config, "deviceId");
+        var hasHelper = TriggerConfigJson.IsPresent(config, "helperId");
+        if (hasDevice == hasHelper)
+        {
+            throw new ArgumentException(
+                "Trigger 'StateChange' requires exactly one of 'deviceId' or 'helperId'.",
+                parameterName);
+        }
+
+        if (hasDevice && !TriggerConfigJson.IsPresent(config, "canonicalCapabilityKey"))
+        {
+            throw new ArgumentException(
+                "Trigger 'StateChange' on a device requires 'canonicalCapabilityKey'.",
+                parameterName);
+        }
+
+        if (StateChangeComparison.DescribeConfigurationRefusal(config) is { } refusal)
+        {
+            throw new ArgumentException(refusal, parameterName);
+        }
+
+        if (hasDevice)
+        {
+            await ValidateCanonicalCapabilityKeyResolvesAsync(config!, parameterName, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static void ValidateCronExpression(string triggerTypeId, Dictionary<string, JsonElement>? config, string parameterName)
+    {
         if (string.Equals(triggerTypeId, "Cron", StringComparison.OrdinalIgnoreCase)
             && TriggerConfigJson.Text(config, "cronExpression") is { } cron
             && !string.IsNullOrWhiteSpace(cron))
@@ -746,7 +758,7 @@ public sealed class AutomationService(
             catch (CronFormatException exception)
             {
                 throw new ArgumentException(
-                    $"Trigger 'Cron' has an invalid cron expression: {exception.Message}", nameof(configurationJson));
+                    $"Trigger 'Cron' has an invalid cron expression: {exception.Message}", parameterName);
             }
         }
     }
@@ -773,39 +785,7 @@ public sealed class AutomationService(
 
         if (capabilityKey.Contains(".channels[", StringComparison.Ordinal))
         {
-            if (!CanonicalPropertyKey.TryParse(capabilityKey, out var channelRoot, out var channelNumber, out _))
-            {
-                throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
-            }
-
-            var expectedDeviceType = channelRoot switch
-            {
-                "switch" => CanonicalDeviceType.Switch,
-                "outlet" => CanonicalDeviceType.Outlet,
-                _ => (CanonicalDeviceType?)null,
-            };
-            if (expectedDeviceType is null
-                || descriptor is null
-                || !Enum.TryParse<CanonicalDeviceType>(device.DeviceType, ignoreCase: true, out var deviceType)
-                || deviceType != expectedDeviceType.Value
-                || descriptor.DeviceType != deviceType
-                || !CanonicalCapabilityCatalog.All.TryGetValue(deviceType, out var supportedCapabilities)
-                || !supportedCapabilities.Any(capability =>
-                    capability.Kind == CapabilityKind.Channel
-                    && string.Equals(capability.Key, $"{channelRoot}.channels", StringComparison.Ordinal)))
-            {
-                throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
-            }
-
-            var declaration = descriptor.Capabilities.FirstOrDefault(capability =>
-                capability.Kind == CapabilityKind.Channel
-                && string.Equals(capability.Key, $"{channelRoot}.channels", StringComparison.Ordinal));
-            if (declaration is null
-                || DeclaredChannelNumbersHelper.GetDeclaredNumbers(declaration)?.Contains(channelNumber) != true)
-            {
-                throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
-            }
-
+            ValidateChannelCapabilityKey(capabilityKey, device, descriptor, parameterName);
             return;
         }
 
@@ -822,6 +802,43 @@ public sealed class AutomationService(
             throw new ArgumentException(
                 $"Trigger 'StateChange' capability key '{capabilityKey}' is not part of this device's canonical state — it would never resolve, so the automation would never fire. Momentary events such as button presses carry no state; observe those with the 'DeviceEvent' trigger.",
                 parameterName);
+        }
+    }
+
+    private static void ValidateChannelCapabilityKey(
+        string capabilityKey, LogicalDevice device, CapabilityAvailabilityDescriptor? descriptor, string parameterName)
+    {
+        if (!CanonicalPropertyKey.TryParse(capabilityKey, out var channelRoot, out var channelNumber, out _))
+        {
+            throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
+        }
+
+        var expectedDeviceType = channelRoot switch
+        {
+            "switch" => CanonicalDeviceType.Switch,
+            "outlet" => CanonicalDeviceType.Outlet,
+            _ => (CanonicalDeviceType?)null,
+        };
+        if (expectedDeviceType is null
+            || descriptor is null
+            || !Enum.TryParse<CanonicalDeviceType>(device.DeviceType, ignoreCase: true, out var deviceType)
+            || deviceType != expectedDeviceType.Value
+            || descriptor.DeviceType != deviceType
+            || !CanonicalCapabilityCatalog.All.TryGetValue(deviceType, out var supportedCapabilities)
+            || !supportedCapabilities.Any(capability =>
+                capability.Kind == CapabilityKind.Channel
+                && string.Equals(capability.Key, $"{channelRoot}.channels", StringComparison.Ordinal)))
+        {
+            throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
+        }
+
+        var declaration = descriptor.Capabilities.FirstOrDefault(capability =>
+            capability.Kind == CapabilityKind.Channel
+            && string.Equals(capability.Key, $"{channelRoot}.channels", StringComparison.Ordinal));
+        if (declaration is null
+            || DeclaredChannelNumbersHelper.GetDeclaredNumbers(declaration)?.Contains(channelNumber) != true)
+        {
+            throw InvalidCanonicalChannelKey(capabilityKey, parameterName);
         }
     }
 

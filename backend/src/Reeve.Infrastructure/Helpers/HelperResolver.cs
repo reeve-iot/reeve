@@ -159,12 +159,12 @@ public sealed class HelperResolver : IHelperResolver
         return values;
     }
 
-    private async Task<Dictionary<HelperPath, Helper>> FindAsync(
-        IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken)
+    private static void CollectNames(
+        IReadOnlyCollection<HelperPath> paths,
+        HashSet<string> standaloneNames,
+        HashSet<string> deviceNames,
+        HashSet<string> attachedNames)
     {
-        var standaloneNames = new HashSet<string>(StringComparer.Ordinal);
-        var deviceNames = new HashSet<string>(StringComparer.Ordinal);
-        var attachedNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
             switch (path.Segments.Count)
@@ -178,6 +178,15 @@ public sealed class HelperResolver : IHelperResolver
                     break;
             }
         }
+    }
+
+    private async Task<Dictionary<HelperPath, Helper>> FindAsync(
+        IReadOnlyCollection<HelperPath> paths, CancellationToken cancellationToken)
+    {
+        var standaloneNames = new HashSet<string>(StringComparer.Ordinal);
+        var deviceNames = new HashSet<string>(StringComparer.Ordinal);
+        var attachedNames = new HashSet<string>(StringComparer.Ordinal);
+        CollectNames(paths, standaloneNames, deviceNames, attachedNames);
 
         var found = new Dictionary<HelperPath, Helper>();
         if (standaloneNames.Count == 0 && deviceNames.Count == 0)

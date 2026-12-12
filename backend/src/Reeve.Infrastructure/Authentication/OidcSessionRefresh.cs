@@ -59,21 +59,9 @@ internal sealed partial class OidcSessionRefresh(
         while (true)
         {
             var holder = Guid.NewGuid().ToString("N");
-            OidcRefreshLeaseOutcome taken;
-            try
+            var takenOrFailed = await TryTakeLeaseAsync(sessionId, holder, cancellationToken);
+            if (takenOrFailed is not { } taken)
             {
-                taken = await lease.TryTakeAsync(sessionId, holder, timings.LeaseTtl, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                await ReleaseLeaseAsync(sessionId, holder);
-                throw;
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(
-                    exception, "Taking the OIDC refresh lease of session {SessionFingerprint} failed.", SessionIdFingerprint.Of(sessionId));
-                await ReleaseLeaseAsync(sessionId, holder);
                 return OidcSessionRefreshOutcome.Unavailable;
             }
 
@@ -87,19 +75,9 @@ internal sealed partial class OidcSessionRefresh(
                 return OidcSessionRefreshOutcome.Unavailable;
             }
 
-            StoredSession? current;
-            try
+            var (read, current) = await TryReadSessionWhileWaitingAsync(sessionId, cancellationToken);
+            if (!read)
             {
-                current = await sessionStore.GetSessionAsync(sessionId, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(
-                    exception, "Reading session {SessionFingerprint} while waiting for its OIDC refresh failed.", SessionIdFingerprint.Of(sessionId));
                 return OidcSessionRefreshOutcome.Unavailable;
             }
 
@@ -117,6 +95,44 @@ internal sealed partial class OidcSessionRefresh(
             }
 
             await Task.Delay(timings.PollInterval, cancellationToken);
+        }
+    }
+
+    private async Task<OidcRefreshLeaseOutcome?> TryTakeLeaseAsync(string sessionId, string holder, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await lease.TryTakeAsync(sessionId, holder, timings.LeaseTtl, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await ReleaseLeaseAsync(sessionId, holder);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                exception, "Taking the OIDC refresh lease of session {SessionFingerprint} failed.", SessionIdFingerprint.Of(sessionId));
+            await ReleaseLeaseAsync(sessionId, holder);
+            return null;
+        }
+    }
+
+    private async Task<(bool Read, StoredSession? Current)> TryReadSessionWhileWaitingAsync(string sessionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (true, await sessionStore.GetSessionAsync(sessionId, cancellationToken));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(
+                exception, "Reading session {SessionFingerprint} while waiting for its OIDC refresh failed.", SessionIdFingerprint.Of(sessionId));
+            return (false, null);
         }
     }
 

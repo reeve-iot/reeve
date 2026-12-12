@@ -243,14 +243,10 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
 
         if (reAttemptRetryable)
         {
-            try
+            var lostReopenRace = await ReopenForRetryAsync(session, caller, ct).ConfigureAwait(false);
+            if (lostReopenRace is not null)
             {
-                await _store.ReopenForRetryAsync(session.Id, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (IsLostTransition(ex))
-            {
-                LogReattemptLostReopenRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
-                return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
+                return lostReopenRace;
             }
         }
 
@@ -261,6 +257,105 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
                 session, caller, OnboardingFailureKind.Retryable, "plugin no longer available", ct).ConfigureAwait(false);
         }
 
+        var refused = await RefuseUnusableRequestAsync(session, caller, request, ct).ConfigureAwait(false);
+        if (refused is not null)
+        {
+            return refused;
+        }
+
+        var onboardingResult = new OnboardingResult(
+            new NetworkLocation(request.NetworkLocation!.IpAddress, request.NetworkLocation.Port),
+            request.Passcode,
+            new DeviceDescriptor(request.DeviceDescriptor!.VendorId, request.DeviceDescriptor.ProductId, request.DeviceDescriptor.DeviceType));
+
+        var (context, contextFailure) = await ObtainContextAsync(session, caller, provider, ct).ConfigureAwait(false);
+        if (contextFailure is not null)
+        {
+            return contextFailure;
+        }
+
+        try
+        {
+            await _store.BeginCommissioningAsync(session.Id, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsLostTransition(ex))
+        {
+            LogCompleteLostCommissioningRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
+            return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
+        }
+
+        var (commission, commissionFailure) = await RunCommissionAsync(session, caller, provider, onboardingResult, context!, ct).ConfigureAwait(false);
+        if (commissionFailure is not null)
+        {
+            return commissionFailure;
+        }
+
+        return await FinishCommissionAsync(session, caller, commission!, ct).ConfigureAwait(false);
+    }
+
+    private async Task<(OnboardingContext? Context, CompleteOnboardingResult? Failure)> ObtainContextAsync(
+        OnboardingSession session, OnboardingCaller caller, IDeviceOnboardingProvider provider, CancellationToken ct)
+    {
+        try
+        {
+            return (await WithTimeoutAsync(
+                t => provider.GetContextAsync(t), _options.ProviderContextTimeout, ct).ConfigureAwait(false), null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Onboarding complete failed for session {SessionId} (instance {InstanceId}, kind {Kind}): "
+                + "the provider did not produce an onboarding context.",
+                session.Id, session.PluginInstanceId, session.Kind);
+
+            return (null, await FailPendingAndReportAsync(
+                session, caller, OnboardingFailureKind.Retryable, "onboarding context unavailable", ct).ConfigureAwait(false));
+        }
+    }
+
+    private async Task<(CommissionResult? Commission, CompleteOnboardingResult? Failure)> RunCommissionAsync(
+        OnboardingSession session,
+        OnboardingCaller caller,
+        IDeviceOnboardingProvider provider,
+        OnboardingResult onboardingResult,
+        OnboardingContext context,
+        CancellationToken ct)
+    {
+        try
+        {
+            return (await WithTimeoutAsync(
+                t => provider.CompleteOnboardingAsync(onboardingResult, context, t),
+                _options.ProviderCommissionTimeout, ct).ConfigureAwait(false), null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogWarning(
+                "Onboarding commission timed out for session {SessionId} (instance {InstanceId}, kind {Kind}); "
+                + "leaving it commissioning — the node may already have joined, so the timeout sweep owns the verdict.",
+                session.Id, session.PluginInstanceId, session.Kind);
+            return (null, CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false)));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Onboarding commission threw for session {SessionId} (instance {InstanceId}, kind {Kind}); "
+                + "leaving it commissioning — the node may already have joined, so the timeout sweep owns the verdict.",
+                session.Id, session.PluginInstanceId, session.Kind);
+            return (null, CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false)));
+        }
+    }
+
+    private async Task<CompleteOnboardingResult?> RefuseUnusableRequestAsync(
+        OnboardingSession session, OnboardingCaller caller, CompleteDeviceOnboardingRequest request, CancellationToken ct)
+    {
         if (!NetworkLocationValidator.IsPrivateLanAddress(request.NetworkLocation?.IpAddress))
         {
             return await FailPendingAndReportAsync(
@@ -282,70 +377,26 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
                 session, caller, OnboardingFailureKind.Terminal, "invalid device descriptor", ct).ConfigureAwait(false);
         }
 
-        var onboardingResult = new OnboardingResult(
-            new NetworkLocation(request.NetworkLocation.IpAddress, request.NetworkLocation.Port),
-            request.Passcode,
-            new DeviceDescriptor(request.DeviceDescriptor.VendorId, request.DeviceDescriptor.ProductId, request.DeviceDescriptor.DeviceType));
+        return null;
+    }
 
-        OnboardingContext context;
+    private async Task<CompleteOnboardingResult?> ReopenForRetryAsync(OnboardingSession session, OnboardingCaller caller, CancellationToken ct)
+    {
         try
         {
-            context = await WithTimeoutAsync(
-                t => provider.GetContextAsync(t), _options.ProviderContextTimeout, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "Onboarding complete failed for session {SessionId} (instance {InstanceId}, kind {Kind}): "
-                + "the provider did not produce an onboarding context.",
-                session.Id, session.PluginInstanceId, session.Kind);
-
-            return await FailPendingAndReportAsync(
-                session, caller, OnboardingFailureKind.Retryable, "onboarding context unavailable", ct).ConfigureAwait(false);
-        }
-
-        try
-        {
-            await _store.BeginCommissioningAsync(session.Id, ct).ConfigureAwait(false);
+            await _store.ReopenForRetryAsync(session.Id, ct).ConfigureAwait(false);
+            return null;
         }
         catch (Exception ex) when (IsLostTransition(ex))
         {
-            LogCompleteLostCommissioningRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
+            LogReattemptLostReopenRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
             return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
         }
+    }
 
-        CommissionResult commission;
-        try
-        {
-            commission = await WithTimeoutAsync(
-                t => provider.CompleteOnboardingAsync(onboardingResult, context, t),
-                _options.ProviderCommissionTimeout, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (TimeoutException)
-        {
-            _logger.LogWarning(
-                "Onboarding commission timed out for session {SessionId} (instance {InstanceId}, kind {Kind}); "
-                + "leaving it commissioning — the node may already have joined, so the timeout sweep owns the verdict.",
-                session.Id, session.PluginInstanceId, session.Kind);
-            return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex,
-                "Onboarding commission threw for session {SessionId} (instance {InstanceId}, kind {Kind}); "
-                + "leaving it commissioning — the node may already have joined, so the timeout sweep owns the verdict.",
-                session.Id, session.PluginInstanceId, session.Kind);
-            return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
-        }
-
+    private async Task<CompleteOnboardingResult> FinishCommissionAsync(
+        OnboardingSession session, OnboardingCaller caller, CommissionResult commission, CancellationToken ct)
+    {
         if (NamesNoNode(commission.NodeId))
         {
             await FailAsync(session, OnboardingFailureKind.Retryable, "the device never joined the fabric", ct).ConfigureAwait(false);

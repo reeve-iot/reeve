@@ -95,34 +95,10 @@ public static class CSharpScriptHostSurface
             return RenderType(underlying, nullInfo?.GenericTypeArguments.ElementAtOrDefault(0)) + "?";
 
         if (type.IsGenericType)
-        {
-            var name = type.Name;
-            var tick = name.IndexOf('`');
-            if (tick >= 0)
-                name = name[..tick];
-
-            var typeArgs = type.GetGenericArguments();
-            var nullArgs = nullInfo?.GenericTypeArguments;
-
-            var args = typeArgs.Select((t, i) =>
-                RenderType(t, nullArgs is not null && i < nullArgs.Length ? nullArgs[i] : null));
-
-            var rendered = $"{name}<{string.Join(", ", args)}>";
-
-            if (nullInfo is not null && !type.IsValueType && nullInfo.ReadState == NullabilityState.Nullable)
-                rendered += "?";
-
-            return rendered;
-        }
+            return RenderGenericType(type, nullInfo);
 
         if (type.IsArray)
-        {
-            var elemNullInfo = nullInfo?.ElementType;
-            var rendered = RenderType(type.GetElementType()!, elemNullInfo) + "[]";
-            if (nullInfo is not null && nullInfo.ReadState == NullabilityState.Nullable)
-                rendered += "?";
-            return rendered;
-        }
+            return RenderArrayType(type, nullInfo);
 
         var plain = KeywordAlias(type) ?? type.Name;
 
@@ -130,6 +106,36 @@ public static class CSharpScriptHostSurface
             plain += "?";
 
         return plain;
+    }
+
+    private static string RenderGenericType(Type type, NullabilityInfo? nullInfo)
+    {
+        var name = type.Name;
+        var tick = name.IndexOf('`');
+        if (tick >= 0)
+            name = name[..tick];
+
+        var typeArgs = type.GetGenericArguments();
+        var nullArgs = nullInfo?.GenericTypeArguments;
+
+        var args = typeArgs.Select((t, i) =>
+            RenderType(t, nullArgs is not null && i < nullArgs.Length ? nullArgs[i] : null));
+
+        var rendered = $"{name}<{string.Join(", ", args)}>";
+
+        if (nullInfo is not null && !type.IsValueType && nullInfo.ReadState == NullabilityState.Nullable)
+            rendered += "?";
+
+        return rendered;
+    }
+
+    private static string RenderArrayType(Type type, NullabilityInfo? nullInfo)
+    {
+        var elemNullInfo = nullInfo?.ElementType;
+        var rendered = RenderType(type.GetElementType()!, elemNullInfo) + "[]";
+        if (nullInfo is not null && nullInfo.ReadState == NullabilityState.Nullable)
+            rendered += "?";
+        return rendered;
     }
 
     private static string? KeywordAlias(Type type) => Type.GetTypeCode(type) switch

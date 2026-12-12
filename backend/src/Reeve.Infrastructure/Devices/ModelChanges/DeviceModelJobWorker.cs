@@ -45,10 +45,7 @@ public sealed class DeviceModelJobWorker(
                     }
                     var worked = await RunOneAsync(stoppingToken).ConfigureAwait(false);
                     if (worked) { loopFailures = 0; continue; }
-                    var next = IsServing ? await NextWakeDelayAsync(stoppingToken).ConfigureAwait(false) : null;
-                    var idlePoll = coordination.Value.Clustered == true ? PollInterval : TimeSpan.FromMinutes(5);
-                    var timeout = next is null ? idlePoll : TimeSpan.FromTicks(Math.Min(next.Value.Ticks, idlePoll.Ticks));
-                    await signal.WaitAsync(timeout, stoppingToken).ConfigureAwait(false);
+                    await WaitForWorkAsync(stoppingToken).ConfigureAwait(false);
                     loopFailures = 0;
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -61,6 +58,14 @@ public sealed class DeviceModelJobWorker(
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    private async Task WaitForWorkAsync(CancellationToken stoppingToken)
+    {
+        var next = IsServing ? await NextWakeDelayAsync(stoppingToken).ConfigureAwait(false) : null;
+        var idlePoll = coordination.Value.Clustered == true ? PollInterval : TimeSpan.FromMinutes(5);
+        var timeout = next is null ? idlePoll : TimeSpan.FromTicks(Math.Min(next.Value.Ticks, idlePoll.Ticks));
+        await signal.WaitAsync(timeout, stoppingToken).ConfigureAwait(false);
     }
 
     private bool IsServing => _eligibility.IsEligible && phase.Current == ReplicaPhase.Serving;
@@ -95,30 +100,7 @@ public sealed class DeviceModelJobWorker(
         var renewal = RenewLeaseAsync(job.Id, ownershipLost, renewalCancellation.Token);
         try
         {
-            if (job.Kind is DeviceModelJobKinds.Revalidate or DeviceModelJobKinds.Settle)
-            {
-                var revalidator = scope.ServiceProvider.GetRequiredService<IDeviceModelRevalidator>();
-                var settle = job.Kind == DeviceModelJobKinds.Settle;
-                await revalidator.RevalidateDeviceAsync(job.DeviceId,
-                    job.ModelEventId is null && !settle ? RevalidationMode.Passthrough : RevalidationMode.Structural,
-                    job.ModelEventId, settle ? null : job.ChangedKeys?.ToHashSet(), ModelScanKind.JobTableRow, executionCancellation.Token).ConfigureAwait(false);
-                await TryPersistCompletionAsync(store, job, DeviceModelJobStates.Done, null, job.ModelEventId, cancellationToken).ConfigureAwait(false);
-            }
-            else if (job.Kind == DeviceModelJobKinds.Collapse)
-            {
-                var eventId = await scope.ServiceProvider.GetRequiredService<IDeviceModelCollapseHandler>()
-                    .HandleAsync(job, executionCancellation.Token).ConfigureAwait(false);
-                await TryPersistCompletionAsync(store, job, DeviceModelJobStates.Done, null, eventId, cancellationToken).ConfigureAwait(false);
-                await scope.ServiceProvider.GetRequiredService<ICollapseStuckAlerts>().ClearAsync(job, cancellationToken).ConfigureAwait(false);
-            }
-            else if (job.Kind == DeviceModelJobKinds.Redescribe)
-                await scope.ServiceProvider.GetRequiredService<IDeviceModelRedescribeHandler>().HandleAsync(job, executionCancellation.Token).ConfigureAwait(false);
-            else
-            {
-                var delay = RetryDelay(job.Attempts);
-                await store.ScheduleRetryAsync(job.Id, workerId, delay, cancellationToken).ConfigureAwait(false);
-                logger.LogWarning("Model job {JobId} has kind {Kind}, which this build does not run; it stays queued for {Delay}.", job.Id, job.Kind, delay);
-            }
+            await RunJobAsync(scope, store, job, executionCancellation.Token, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) when (ownershipLost.IsCancellationRequested)
@@ -133,30 +115,7 @@ public sealed class DeviceModelJobWorker(
                 logger.LogWarning(ex, "Stopped model job {JobId} after its execution was cancelled.", job.Id);
             }
             else
-            {
-                try
-                {
-                    if (job.Kind != DeviceModelJobKinds.Redescribe)
-                    {
-                        var delay = RetryDelay(job.Attempts);
-                        var outcome = await store.ScheduleRetryAsync(job.Id, workerId, delay, cancellationToken).ConfigureAwait(false);
-                        if (outcome == DeviceModelJobRetryOutcome.Merged)
-                            logger.LogWarning(ex, "Model {Kind} job {JobId} failed and was merged into a queued job of its device.", job.Kind, job.Id);
-                        else
-                            logger.LogWarning(ex, "Model {Kind} job {JobId} failed and will be retried after {Delay}.", job.Kind, job.Id, delay);
-                        if (job.Kind == DeviceModelJobKinds.Collapse && outcome == DeviceModelJobRetryOutcome.Requeued)
-                            await scope.ServiceProvider.GetRequiredService<ICollapseStuckAlerts>().RaiseAsync(job, ex.Message, cancellationToken).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        var reason = ex is NotSupportedException ? "not-supported" : "handler-failed";
-                        await store.TryCompleteAsync(job.Id, workerId, DeviceModelJobStates.Failed, reason, job.ModelEventId, cancellationToken).ConfigureAwait(false);
-                        logger.LogWarning(ex, "Device model job {JobId} failed.", job.Id);
-                    }
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch (Exception persistenceError) { logger.LogError(persistenceError, "Could not persist failure outcome for model job {JobId}.", job.Id); }
-            }
+                await PersistFailureOutcomeAsync(scope, store, job, ex, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -164,17 +123,76 @@ public sealed class DeviceModelJobWorker(
             try { await renewal.ConfigureAwait(false); }
             catch (OperationCanceledException) when (renewalCancellation.IsCancellationRequested) { }
             if (cancellationToken.IsCancellationRequested)
-            {
-                try
-                {
-                    using var releaseScope = scopeFactory.CreateScope();
-                    var releaseStore = releaseScope.ServiceProvider.GetRequiredService<IDeviceModelJobStore>();
-                    if (await releaseStore.ReleaseClaimAsync(job.Id, workerId, CancellationToken.None).ConfigureAwait(false)) signal.Pulse();
-                }
-                catch (Exception ex) { logger.LogWarning(ex, "Could not release model job {JobId} during shutdown; its lease will expire.", job.Id); }
-            }
+                await ReleaseClaimOnShutdownAsync(job).ConfigureAwait(false);
         }
         return true;
+    }
+
+    private async Task RunJobAsync(IServiceScope scope, IDeviceModelJobStore store, DeviceModelJob job,
+        CancellationToken executionToken, CancellationToken cancellationToken)
+    {
+        if (job.Kind is DeviceModelJobKinds.Revalidate or DeviceModelJobKinds.Settle)
+        {
+            var revalidator = scope.ServiceProvider.GetRequiredService<IDeviceModelRevalidator>();
+            var settle = job.Kind == DeviceModelJobKinds.Settle;
+            await revalidator.RevalidateDeviceAsync(job.DeviceId,
+                job.ModelEventId is null && !settle ? RevalidationMode.Passthrough : RevalidationMode.Structural,
+                job.ModelEventId, settle ? null : job.ChangedKeys?.ToHashSet(), ModelScanKind.JobTableRow, executionToken).ConfigureAwait(false);
+            await TryPersistCompletionAsync(store, job, DeviceModelJobStates.Done, null, job.ModelEventId, cancellationToken).ConfigureAwait(false);
+        }
+        else if (job.Kind == DeviceModelJobKinds.Collapse)
+        {
+            var eventId = await scope.ServiceProvider.GetRequiredService<IDeviceModelCollapseHandler>()
+                .HandleAsync(job, executionToken).ConfigureAwait(false);
+            await TryPersistCompletionAsync(store, job, DeviceModelJobStates.Done, null, eventId, cancellationToken).ConfigureAwait(false);
+            await scope.ServiceProvider.GetRequiredService<ICollapseStuckAlerts>().ClearAsync(job, cancellationToken).ConfigureAwait(false);
+        }
+        else if (job.Kind == DeviceModelJobKinds.Redescribe)
+            await scope.ServiceProvider.GetRequiredService<IDeviceModelRedescribeHandler>().HandleAsync(job, executionToken).ConfigureAwait(false);
+        else
+        {
+            var delay = RetryDelay(job.Attempts);
+            await store.ScheduleRetryAsync(job.Id, workerId, delay, cancellationToken).ConfigureAwait(false);
+            logger.LogWarning("Model job {JobId} has kind {Kind}, which this build does not run; it stays queued for {Delay}.", job.Id, job.Kind, delay);
+        }
+    }
+
+    private async Task PersistFailureOutcomeAsync(IServiceScope scope, IDeviceModelJobStore store, DeviceModelJob job,
+        Exception ex, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (job.Kind != DeviceModelJobKinds.Redescribe)
+            {
+                var delay = RetryDelay(job.Attempts);
+                var outcome = await store.ScheduleRetryAsync(job.Id, workerId, delay, cancellationToken).ConfigureAwait(false);
+                if (outcome == DeviceModelJobRetryOutcome.Merged)
+                    logger.LogWarning(ex, "Model {Kind} job {JobId} failed and was merged into a queued job of its device.", job.Kind, job.Id);
+                else
+                    logger.LogWarning(ex, "Model {Kind} job {JobId} failed and will be retried after {Delay}.", job.Kind, job.Id, delay);
+                if (job.Kind == DeviceModelJobKinds.Collapse && outcome == DeviceModelJobRetryOutcome.Requeued)
+                    await scope.ServiceProvider.GetRequiredService<ICollapseStuckAlerts>().RaiseAsync(job, ex.Message, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var reason = ex is NotSupportedException ? "not-supported" : "handler-failed";
+                await store.TryCompleteAsync(job.Id, workerId, DeviceModelJobStates.Failed, reason, job.ModelEventId, cancellationToken).ConfigureAwait(false);
+                logger.LogWarning(ex, "Device model job {JobId} failed.", job.Id);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception persistenceError) { logger.LogError(persistenceError, "Could not persist failure outcome for model job {JobId}.", job.Id); }
+    }
+
+    private async Task ReleaseClaimOnShutdownAsync(DeviceModelJob job)
+    {
+        try
+        {
+            using var releaseScope = scopeFactory.CreateScope();
+            var releaseStore = releaseScope.ServiceProvider.GetRequiredService<IDeviceModelJobStore>();
+            if (await releaseStore.ReleaseClaimAsync(job.Id, workerId, CancellationToken.None).ConfigureAwait(false)) signal.Pulse();
+        }
+        catch (Exception ex) { logger.LogWarning(ex, "Could not release model job {JobId} during shutdown; its lease will expire.", job.Id); }
     }
 
     private async Task TryPersistCompletionAsync(IDeviceModelJobStore store, DeviceModelJob job, string state,

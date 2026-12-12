@@ -112,31 +112,7 @@ public static class ManagedOidc
         var ids = new HashSet<Guid>();
         for (var position = 0; position < options.Providers.Count; position++)
         {
-            var provider = options.Providers[position];
-            var at = $"Providers:{position}";
-            if (!Guid.TryParse(provider.Id?.Trim(), out var id) || id == Guid.Empty)
-                problems.Add($"{at}:Id must be a GUID that stays the same for this provider");
-            else if (!ids.Add(id))
-                problems.Add($"{at}:Id is declared more than once");
-
-            Required(provider.Name, $"{at}:Name", MaxNameLength, problems);
-            if (!IsHttpUrl(provider.Issuer?.Trim()))
-                problems.Add($"{at}:Issuer must be an absolute http or https URL");
-            else if (provider.Issuer!.Trim().Length > MaxUrlLength)
-                problems.Add($"{at}:Issuer is longer than {MaxUrlLength} characters");
-            Optional(provider.MetadataAddress, $"{at}:MetadataAddress", MaxUrlLength, problems);
-            Required(provider.AuthorizationEndpoint, $"{at}:AuthorizationEndpoint", MaxUrlLength, problems);
-            Required(provider.TokenEndpoint, $"{at}:TokenEndpoint", MaxUrlLength, problems);
-            Required(provider.ClientId, $"{at}:ClientId", MaxClientIdLength, problems);
-            Optional(provider.Scope, $"{at}:Scope", MaxScopeLength, problems);
-            Optional(provider.CallbackPath, $"{at}:CallbackPath", MaxUrlLength, problems);
-            Optional(provider.RolesClaimName, $"{at}:RolesClaimName", MaxRolesClaimNameLength, problems);
-
-            if (provider.ClientSecretRefusal is { } refusal) problems.Add(refusal);
-            else if (string.IsNullOrWhiteSpace(provider.ClientSecret))
-                problems.Add($"{at}:ClientSecret is required; declare one of ClientSecret, ClientSecret_FILE and ClientSecret_REF");
-            else if (provider.ClientSecret.Length > MaxClientSecretLength)
-                problems.Add($"{at}:ClientSecret is longer than {MaxClientSecretLength} characters");
+            ValidateProvider(options.Providers[position], position, ids, problems);
         }
 
         if (options.DisableLocalLogin && !options.Enabled)
@@ -145,6 +121,34 @@ public static class ManagedOidc
             problems.Add("Enabled requires at least one provider");
 
         return problems;
+    }
+
+    private static void ValidateProvider(ManagedOidcProviderOptions provider, int position, HashSet<Guid> ids, List<string> problems)
+    {
+        var at = $"Providers:{position}";
+        if (!Guid.TryParse(provider.Id?.Trim(), out var id) || id == Guid.Empty)
+            problems.Add($"{at}:Id must be a GUID that stays the same for this provider");
+        else if (!ids.Add(id))
+            problems.Add($"{at}:Id is declared more than once");
+
+        Required(provider.Name, $"{at}:Name", MaxNameLength, problems);
+        if (!IsHttpUrl(provider.Issuer?.Trim()))
+            problems.Add($"{at}:Issuer must be an absolute http or https URL");
+        else if (provider.Issuer!.Trim().Length > MaxUrlLength)
+            problems.Add($"{at}:Issuer is longer than {MaxUrlLength} characters");
+        Optional(provider.MetadataAddress, $"{at}:MetadataAddress", MaxUrlLength, problems);
+        Required(provider.AuthorizationEndpoint, $"{at}:AuthorizationEndpoint", MaxUrlLength, problems);
+        Required(provider.TokenEndpoint, $"{at}:TokenEndpoint", MaxUrlLength, problems);
+        Required(provider.ClientId, $"{at}:ClientId", MaxClientIdLength, problems);
+        Optional(provider.Scope, $"{at}:Scope", MaxScopeLength, problems);
+        Optional(provider.CallbackPath, $"{at}:CallbackPath", MaxUrlLength, problems);
+        Optional(provider.RolesClaimName, $"{at}:RolesClaimName", MaxRolesClaimNameLength, problems);
+
+        if (provider.ClientSecretRefusal is { } refusal) problems.Add(refusal);
+        else if (string.IsNullOrWhiteSpace(provider.ClientSecret))
+            problems.Add($"{at}:ClientSecret is required; declare one of ClientSecret, ClientSecret_FILE and ClientSecret_REF");
+        else if (provider.ClientSecret.Length > MaxClientSecretLength)
+            problems.Add($"{at}:ClientSecret is longer than {MaxClientSecretLength} characters");
     }
 
     public static OidcConfig Build(ManagedOidcOptions options) => new(
