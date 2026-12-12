@@ -620,7 +620,7 @@ def read_pair_file(path: str) -> dict[str, str]:
     return pair
 
 
-def collect_and_tear_down(run: "Run", stack: "Stack", args, candidate: str, workdir: str) -> None:
+def collect_and_tear_down(run: Run, stack: Stack, args, candidate: str, workdir: str) -> None:
     os.makedirs(args.out, exist_ok=True)
     if run.results:
         run.write_reports(args.out)

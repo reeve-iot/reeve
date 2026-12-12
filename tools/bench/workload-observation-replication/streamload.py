@@ -299,8 +299,8 @@ def sum_gaps(rd):
         for reason, n in r['gaps'].items(): gaps[reason] = gaps.get(reason, 0) + n
     return gaps
 
-def real_row(v, w, rd, instances, rate, size, budget_mib, readers, poll_ms, lag_ms, consumer_delay_ms, dispatch_ms, wall, seconds,
-             written, cpu, peak_used, m_base, peak_stream, peak_stream_one, share, total, stream_ratio, total_ratio,
+def real_row(*, v, w, rd, instances, rate, size, budget_mib, readers, poll_ms, lag_ms, consumer_delay_ms, dispatch_ms, wall,
+             seconds, written, cpu, peak_used, m_base, peak_stream, peak_stream_one, share, total, stream_ratio, total_ratio,
              bound_ok, failed, appended, gaps):
     return {'engine': 'real', 'redis': v, 'instances': instances, 'rate_per_instance': rate, 'frame_bytes': size,
                'reader_mode': rd[0]['reader_mode'],
@@ -361,9 +361,11 @@ def run_real(instances, rate, size, seconds, readers, poll_ms, budget_mib, dotne
     attach_allowance = 2 * rate * instances
     failed = conditions(w, rd, instances, written, appended, attach_allowance, bool(lag_ms or consumer_delay_ms))
     if not bound_ok: failed.insert(0, f'the bound broke at {stream_ratio} per stream and {total_ratio} across streams')
-    out = real_row(v, w, rd, instances, rate, size, budget_mib, readers, poll_ms, lag_ms, consumer_delay_ms, dispatch_ms, wall, seconds,
-                   written, cpu, peak_used, m_base, peak_stream, peak_stream_one, share, total, stream_ratio, total_ratio,
-                   bound_ok, failed, appended, gaps)
+    out = real_row(v=v, w=w, rd=rd, instances=instances, rate=rate, size=size, budget_mib=budget_mib, readers=readers,
+                   poll_ms=poll_ms, lag_ms=lag_ms, consumer_delay_ms=consumer_delay_ms, dispatch_ms=dispatch_ms, wall=wall,
+                   seconds=seconds, written=written, cpu=cpu, peak_used=peak_used, m_base=m_base, peak_stream=peak_stream,
+                   peak_stream_one=peak_stream_one, share=share, total=total, stream_ratio=stream_ratio, total_ratio=total_ratio,
+                   bound_ok=bound_ok, failed=failed, appended=appended, gaps=gaps)
     print(json.dumps(out), flush=True)
 
 def pairs(spec):
