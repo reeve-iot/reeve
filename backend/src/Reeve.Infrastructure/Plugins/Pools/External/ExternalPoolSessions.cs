@@ -176,6 +176,30 @@ internal sealed partial class ExternalPoolSessions(
             return;
         }
 
+        await RunHandshakeAcceptedAsync(slot, handshakeAccepted).ConfigureAwait(false);
+
+        var token = await ReadRevocationAsync(slot, currentTokenHash, aborted).ConfigureAwait(false);
+        if (!token.Proceed)
+        {
+            return;
+        }
+
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closedBeforeLive = GoLive(slot, token.Revoked);
+
+        if (closedBeforeLive is not null)
+        {
+            LogClosed(logger, slot.PoolId, slot.ReplicaId, closedBeforeLive);
+            await FreeAsync(slot).ConfigureAwait(false);
+            return;
+        }
+
+        var run = RunSessionAsync(slot, result.Hello!, socket, ended);
+        await Task.WhenAny(ended.Task, run).ConfigureAwait(false);
+    }
+
+    private async Task RunHandshakeAcceptedAsync(Slot slot, Func<Task>? handshakeAccepted)
+    {
         try
         {
             if (handshakeAccepted is not null)
@@ -188,29 +212,35 @@ internal sealed partial class ExternalPoolSessions(
             await FreeAsync(slot).ConfigureAwait(false);
             throw;
         }
+    }
 
-        string? revoked = null;
-        if (currentTokenHash is not null && slot.TokenHash is not null)
+    private async Task<(bool Proceed, string? Revoked)> ReadRevocationAsync(
+        Slot slot, Func<CancellationToken, Task<string?>>? currentTokenHash, CancellationToken aborted)
+    {
+        if (currentTokenHash is null || slot.TokenHash is null)
         {
-            try
-            {
-                revoked = RevokedReason(slot.TokenHash, await currentTokenHash(aborted).ConfigureAwait(false));
-            }
-            catch (OperationCanceledException) when (aborted.IsCancellationRequested)
-            {
-                await FreeAsync(slot).ConfigureAwait(false);
-                throw;
-            }
-            catch (Exception exception)
-            {
-                LogTokenReadFailed(logger, exception, slot.PoolId);
-                await FreeAsync(slot).ConfigureAwait(false);
-                return;
-            }
+            return (true, null);
         }
 
-        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        string? closedBeforeLive;
+        try
+        {
+            return (true, RevokedReason(slot.TokenHash, await currentTokenHash(aborted).ConfigureAwait(false)));
+        }
+        catch (OperationCanceledException) when (aborted.IsCancellationRequested)
+        {
+            await FreeAsync(slot).ConfigureAwait(false);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            LogTokenReadFailed(logger, exception, slot.PoolId);
+            await FreeAsync(slot).ConfigureAwait(false);
+            return (false, null);
+        }
+    }
+
+    private string? GoLive(Slot slot, string? revoked)
+    {
         lock (gate)
         {
             if (revoked is not null)
@@ -218,22 +248,14 @@ internal sealed partial class ExternalPoolSessions(
                 slot.CloseReason ??= revoked;
             }
 
-            closedBeforeLive = slot.CloseReason;
+            var closedBeforeLive = slot.CloseReason;
             if (closedBeforeLive is null)
             {
                 slot.Phase = Phase.Live;
             }
-        }
 
-        if (closedBeforeLive is not null)
-        {
-            LogClosed(logger, slot.PoolId, slot.ReplicaId, closedBeforeLive);
-            await FreeAsync(slot).ConfigureAwait(false);
-            return;
+            return closedBeforeLive;
         }
-
-        var run = RunSessionAsync(slot, result.Hello!, socket, ended);
-        await Task.WhenAny(ended.Task, run).ConfigureAwait(false);
     }
 
     private async Task ReleaseClosedDuringHandshakeAsync(Slot slot, Stream socket, CancellationToken aborted)

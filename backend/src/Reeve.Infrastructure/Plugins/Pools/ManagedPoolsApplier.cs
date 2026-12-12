@@ -47,8 +47,21 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         var wanted = config.Pools
             .SelectMany(pool => pool.Types.Select(type => (Type: type, PoolId: pool.Id)))
             .ToDictionary(item => item.Type, item => item.PoolId, StringComparer.Ordinal);
-        var changes = 0;
+        var changes = ReconcileAssignments(assignments, wanted, now);
+        changes += RemoveUndeclaredPools(rows, declared);
+        changes += ReconcilePools(config, rows, now);
 
+        if (changes > 0)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private int ReconcileAssignments(List<PluginPoolAssignment> assignments, Dictionary<string, string> wanted, DateTimeOffset now)
+    {
+        var changes = 0;
         foreach (var assignment in assignments)
         {
             if (!wanted.TryGetValue(assignment.PluginTypeId, out var poolId))
@@ -74,6 +87,12 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
             changes++;
         }
 
+        return changes;
+    }
+
+    private int RemoveUndeclaredPools(List<PluginPool> rows, Dictionary<string, PoolConfig> declared)
+    {
+        var changes = 0;
         foreach (var row in rows.Where(row => !declared.ContainsKey(row.Id)))
         {
             db.PluginPools.Remove(row);
@@ -82,55 +101,63 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
             changes++;
         }
 
+        return changes;
+    }
+
+    private int ReconcilePools(PoolsConfig config, List<PluginPool> rows, DateTimeOffset now)
+    {
+        var changes = 0;
         var existing = rows.ToDictionary(row => row.Id, StringComparer.Ordinal);
         foreach (var pool in config.Pools)
         {
-            if (!existing.TryGetValue(pool.Id, out var row))
-            {
-                db.PluginPools.Add(new PluginPool(pool.Id, pool.Name, pool.Token.Hash, now, pool.RequiredProcesses));
-                Audit(
-                    PluginPoolService.CreatedAuditEvent, nameof(PluginPool),
-                    new { poolId = pool.Id, name = pool.Name, requiredProcesses = pool.RequiredProcesses });
-                LogCreated(logger, pool.Id);
-                changes++;
-                continue;
-            }
-
-            if (!string.Equals(row.TokenHash, pool.Token.Hash, StringComparison.Ordinal))
-            {
-                row.ReplaceTokenHash(pool.Token.Hash);
-                Audit(PluginPoolService.TokenRotatedAuditEvent, nameof(PluginPool), new { poolId = row.Id });
-                LogTokenReplaced(logger, row.Id);
-                changes++;
-            }
-
-            if (!string.Equals(row.Name, pool.Name, StringComparison.Ordinal))
-            {
-                var from = row.Name;
-                row.Rename(pool.Name);
-                Audit(RenamedAuditEvent, nameof(PluginPool), new { poolId = row.Id, fromName = from, toName = pool.Name });
-                LogRenamed(logger, row.Id);
-                changes++;
-            }
-
-            if (row.RequiredProcesses != pool.RequiredProcesses)
-            {
-                var from = row.RequiredProcesses;
-                row.SetRequiredProcesses(pool.RequiredProcesses);
-                Audit(
-                    PluginPoolService.RequiredProcessesChangedAuditEvent, nameof(PluginPool),
-                    new { poolId = row.Id, fromRequiredProcesses = from, toRequiredProcesses = pool.RequiredProcesses });
-                LogRequiredProcessesChanged(logger, row.Id);
-                changes++;
-            }
+            changes += existing.TryGetValue(pool.Id, out var row) ? UpdatePool(row, pool) : CreatePool(pool, now);
         }
 
-        if (changes > 0)
+        return changes;
+    }
+
+    private int CreatePool(PoolConfig pool, DateTimeOffset now)
+    {
+        db.PluginPools.Add(new PluginPool(pool.Id, pool.Name, pool.Token.Hash, now, pool.RequiredProcesses));
+        Audit(
+            PluginPoolService.CreatedAuditEvent, nameof(PluginPool),
+            new { poolId = pool.Id, name = pool.Name, requiredProcesses = pool.RequiredProcesses });
+        LogCreated(logger, pool.Id);
+        return 1;
+    }
+
+    private int UpdatePool(PluginPool row, PoolConfig pool)
+    {
+        var changes = 0;
+        if (!string.Equals(row.TokenHash, pool.Token.Hash, StringComparison.Ordinal))
         {
-            await db.SaveChangesAsync(cancellationToken);
+            row.ReplaceTokenHash(pool.Token.Hash);
+            Audit(PluginPoolService.TokenRotatedAuditEvent, nameof(PluginPool), new { poolId = row.Id });
+            LogTokenReplaced(logger, row.Id);
+            changes++;
         }
 
-        await transaction.CommitAsync(cancellationToken);
+        if (!string.Equals(row.Name, pool.Name, StringComparison.Ordinal))
+        {
+            var from = row.Name;
+            row.Rename(pool.Name);
+            Audit(RenamedAuditEvent, nameof(PluginPool), new { poolId = row.Id, fromName = from, toName = pool.Name });
+            LogRenamed(logger, row.Id);
+            changes++;
+        }
+
+        if (row.RequiredProcesses != pool.RequiredProcesses)
+        {
+            var from = row.RequiredProcesses;
+            row.SetRequiredProcesses(pool.RequiredProcesses);
+            Audit(
+                PluginPoolService.RequiredProcessesChangedAuditEvent, nameof(PluginPool),
+                new { poolId = row.Id, fromRequiredProcesses = from, toRequiredProcesses = pool.RequiredProcesses });
+            LogRequiredProcessesChanged(logger, row.Id);
+            changes++;
+        }
+
+        return changes;
     }
 
     private void RecordAssigned(string pluginTypeId, string fromPoolId, string toPoolId)

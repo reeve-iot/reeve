@@ -121,29 +121,12 @@ internal sealed partial class PoolHostSlots(
                     continue;
                 }
 
-                switch (answer)
+                if (await ApplyRenewAnswerAsync(answer, failing, poolId, ended).ConfigureAwait(false) is not { } stillFailing)
                 {
-                    case SlotRenewResult.Renewed:
-                        if (failing)
-                        {
-                            LogRenewalRecovered(logger, poolId);
-                            failing = false;
-                        }
-
-                        break;
-                    case SlotRenewResult.Unknown:
-                        if (!failing)
-                        {
-                            LogRenewalUnknown(logger, poolId);
-                            failing = true;
-                        }
-
-                        break;
-                    default:
-                        LogHostSlotEnded(logger, poolId, answer.ToString());
-                        await ended().ConfigureAwait(false);
-                        return;
+                    return;
                 }
+
+                failing = stillFailing;
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -152,6 +135,33 @@ internal sealed partial class PoolHostSlots(
         catch (Exception exception)
         {
             LogRenewalLoopFailed(logger, exception, poolId);
+        }
+    }
+
+    private async Task<bool?> ApplyRenewAnswerAsync(SlotRenewResult answer, bool failing, string poolId, Func<Task> ended)
+    {
+        switch (answer)
+        {
+            case SlotRenewResult.Renewed:
+                if (failing)
+                {
+                    LogRenewalRecovered(logger, poolId);
+                    return false;
+                }
+
+                return failing;
+            case SlotRenewResult.Unknown:
+                if (!failing)
+                {
+                    LogRenewalUnknown(logger, poolId);
+                    return true;
+                }
+
+                return failing;
+            default:
+                LogHostSlotEnded(logger, poolId, answer.ToString());
+                await ended().ConfigureAwait(false);
+                return null;
         }
     }
 
