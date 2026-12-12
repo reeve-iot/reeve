@@ -323,6 +323,13 @@ public sealed class PluginPoolService(
 
         await VerifyAsync(factory, replica, typeId, poolId, cancellationToken);
 
+        ApplyAssignment(row, typeId, poolId);
+
+        await SaveAssignmentAsync(actorUserId, typeId, current, poolId, cancellationToken);
+    }
+
+    private void ApplyAssignment(PluginPoolAssignment? row, string typeId, string poolId)
+    {
         if (poolId == PoolIds.Default)
         {
             db.PluginPoolAssignments.Remove(row!);
@@ -335,8 +342,6 @@ public sealed class PluginPoolService(
         {
             row.MoveTo(poolId, clock.UtcNow);
         }
-
-        await SaveAssignmentAsync(actorUserId, typeId, current, poolId, cancellationToken);
     }
 
     private async Task<bool> RemoveRowOfAbsentTypeAsync(Guid actorUserId, string pluginTypeId, CancellationToken cancellationToken)
