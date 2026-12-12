@@ -40,35 +40,10 @@ public static class WorkloadDeploymentSummaryBuilder
             kinds.Add(KindToWire(w.Kind));
 
             if (w.Network is { } net)
-            {
-                if (net.HostNetwork) privileges.Add(DeploymentPrivilegeTokens.HostNetwork);
-                if (net.Mdns) privileges.Add(DeploymentPrivilegeTokens.Mdns);
-                if (net.Ipv6Required) privileges.Add(DeploymentPrivilegeTokens.Ipv6Required);
-                if (net.Attachments.Count > 0) privileges.Add(DeploymentPrivilegeTokens.NetworkAttachment);
-            }
+                AddNetworkPrivileges(net, privileges);
 
             if (w.Privileges is { } priv)
-            {
-                if (priv.Privileged) privileges.Add(DeploymentPrivilegeTokens.Privileged);
-                if (priv.RunAsRoot) privileges.Add(DeploymentPrivilegeTokens.RunAsRoot);
-                if (priv.HostDbus) privileges.Add(DeploymentPrivilegeTokens.HostDbus);
-                if (priv.TunDevice) privileges.Add(DeploymentPrivilegeTokens.TunDevice);
-                if (priv.CallsBackendRest) privileges.Add(DeploymentPrivilegeTokens.CallsBackendRest);
-                if (priv.NodeLocalState is not null) privileges.Add(DeploymentPrivilegeTokens.NodeLocalState);
-                if (priv.FsGroup is not null) privileges.Add(DeploymentPrivilegeTokens.FsGroup);
-
-                foreach (var cap in priv.Capabilities)
-                    privileges.Add(DeploymentPrivilegeTokens.CapabilityPrefix + CapabilityToWire(cap));
-
-                if (priv.Devices.Count > 0)
-                    privileges.Add(DeploymentPrivilegeTokens.DevicePath);
-
-                if (priv.Devices.Any(d => d.Group != WorkloadDeviceGroup.None))
-                    privileges.Add(DeploymentPrivilegeTokens.DeviceGroup);
-
-                if (priv.HostPaths.Count > 0)
-                    privileges.Add(DeploymentPrivilegeTokens.HostPath);
-            }
+                AddPrivilegeTokens(priv, privileges);
 
             if (w.UnsupportedPodPatch is { } patch && HasPatchOps(patch))
                 hasUnsupportedPodPatch = true;
@@ -80,6 +55,37 @@ public static class WorkloadDeploymentSummaryBuilder
             Privileges: privileges.ToList(),
             HasUnsupportedPodPatch: hasUnsupportedPodPatch,
             CrossRegistry: null);
+    }
+
+    private static void AddNetworkPrivileges(WorkloadNetwork net, SortedSet<string> privileges)
+    {
+        if (net.HostNetwork) privileges.Add(DeploymentPrivilegeTokens.HostNetwork);
+        if (net.Mdns) privileges.Add(DeploymentPrivilegeTokens.Mdns);
+        if (net.Ipv6Required) privileges.Add(DeploymentPrivilegeTokens.Ipv6Required);
+        if (net.Attachments.Count > 0) privileges.Add(DeploymentPrivilegeTokens.NetworkAttachment);
+    }
+
+    private static void AddPrivilegeTokens(WorkloadPrivileges priv, SortedSet<string> privileges)
+    {
+        if (priv.Privileged) privileges.Add(DeploymentPrivilegeTokens.Privileged);
+        if (priv.RunAsRoot) privileges.Add(DeploymentPrivilegeTokens.RunAsRoot);
+        if (priv.HostDbus) privileges.Add(DeploymentPrivilegeTokens.HostDbus);
+        if (priv.TunDevice) privileges.Add(DeploymentPrivilegeTokens.TunDevice);
+        if (priv.CallsBackendRest) privileges.Add(DeploymentPrivilegeTokens.CallsBackendRest);
+        if (priv.NodeLocalState is not null) privileges.Add(DeploymentPrivilegeTokens.NodeLocalState);
+        if (priv.FsGroup is not null) privileges.Add(DeploymentPrivilegeTokens.FsGroup);
+
+        foreach (var cap in priv.Capabilities)
+            privileges.Add(DeploymentPrivilegeTokens.CapabilityPrefix + CapabilityToWire(cap));
+
+        if (priv.Devices.Count > 0)
+            privileges.Add(DeploymentPrivilegeTokens.DevicePath);
+
+        if (priv.Devices.Any(d => d.Group != WorkloadDeviceGroup.None))
+            privileges.Add(DeploymentPrivilegeTokens.DeviceGroup);
+
+        if (priv.HostPaths.Count > 0)
+            privileges.Add(DeploymentPrivilegeTokens.HostPath);
     }
 
     private static string KindToWire(WorkloadKind kind) => kind switch

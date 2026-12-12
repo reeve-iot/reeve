@@ -98,29 +98,42 @@ public sealed class PluginDeviceOwnershipIndex : IPluginDeviceOwnershipIndex
             ? entry.Value
             : snapshot.Base.Forward.GetValueOrDefault(key);
 
-    private bool Best(Guid logicalDeviceId, string? externalId, out OwnedDevice owned)
+    private static bool MatchesExternalId(OwnedSource source, string? externalId) =>
+        externalId is null || string.Equals(source.ExternalId, externalId, StringComparison.Ordinal);
+
+    private static OwnedSource? FirstBaseCandidate(View snapshot, Guid logicalDeviceId, string? externalId)
     {
-        var snapshot = Volatile.Read(ref view);
-        OwnedSource? best = null;
         if (snapshot.Base.ByLogical.TryGetValue(logicalDeviceId, out var sources))
         {
             foreach (var source in sources)
             {
-                if (externalId is not null && !string.Equals(source.ExternalId, externalId, StringComparison.Ordinal)) continue;
+                if (!MatchesExternalId(source, externalId)) continue;
                 if (snapshot.Overlay.ContainsKey(source.Key)) continue;
-                best = source;
-                break;
+                return source;
             }
         }
+        return null;
+    }
+
+    private static OwnedSource? BestOverlayCandidate(View snapshot, Guid logicalDeviceId, string? externalId, OwnedSource? best)
+    {
+        foreach (var entry in snapshot.Overlay)
+        {
+            var source = entry.Value.Value;
+            if (source is null || source.LogicalDeviceId != logicalDeviceId) continue;
+            if (!MatchesExternalId(source, externalId)) continue;
+            if (best is null || OwnedSource.Compare(source, best) < 0) best = source;
+        }
+        return best;
+    }
+
+    private bool Best(Guid logicalDeviceId, string? externalId, out OwnedDevice owned)
+    {
+        var snapshot = Volatile.Read(ref view);
+        var best = FirstBaseCandidate(snapshot, logicalDeviceId, externalId);
         if (!snapshot.Overlay.IsEmpty)
         {
-            foreach (var entry in snapshot.Overlay)
-            {
-                var source = entry.Value.Value;
-                if (source is null || source.LogicalDeviceId != logicalDeviceId) continue;
-                if (externalId is not null && !string.Equals(source.ExternalId, externalId, StringComparison.Ordinal)) continue;
-                if (best is null || OwnedSource.Compare(source, best) < 0) best = source;
-            }
+            best = BestOverlayCandidate(snapshot, logicalDeviceId, externalId, best);
         }
         if (best is null)
         {

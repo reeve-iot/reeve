@@ -152,6 +152,41 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
             cancellationToken);
     }
 
+    private static IReadOnlyDictionary<string, object?>? RollAwareMetadata(
+        string trimmedCode, IReadOnlyDictionary<string, object?>? metadata)
+    {
+        var intentId = metadata is not null && metadata.TryGetValue("intentId", out var intentValue)
+            ? Convert.ToString(intentValue, System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+        if (PluginIssueAlerts.IsRollIncompleteCode(trimmedCode)
+            && (!Guid.TryParse(intentId, out var parsedIntentId) || parsedIntentId == Guid.Empty))
+        {
+            throw new ArgumentException("A valid update intent id is required to raise a plugin roll alert.", nameof(metadata));
+        }
+        IReadOnlyDictionary<string, object?>? storedMetadata = metadata;
+        if (PluginIssueAlerts.IsRollIncompleteCode(trimmedCode))
+        {
+            intentId = Guid.Parse(intentId!).ToString("D");
+            storedMetadata = new Dictionary<string, object?>(metadata!, StringComparer.Ordinal) { ["intentId"] = intentId };
+        }
+
+        return storedMetadata;
+    }
+
+    private static bool IsHaltedRoll(string kindCode, IReadOnlyDictionary<string, object?>? metadata) =>
+        string.Equals(kindCode, "plugin.roll_incomplete", StringComparison.Ordinal)
+            && metadata is not null
+            && ((metadata.TryGetValue("halted", out var halted) && halted is true)
+                || (metadata.TryGetValue("haltId", out var haltId) && haltId is not null));
+
+    private static bool CreatedOrChanged(AlertRecord? before, AlertRecord after) =>
+        before is null
+            || before.State != AlertState.Open
+            || before.Severity != after.Severity
+            || !string.Equals(before.Payload.Message, after.Payload.Message, StringComparison.Ordinal)
+            || !string.Equals(before.Payload.FixHint, after.Payload.FixHint, StringComparison.Ordinal)
+            || !string.Equals(before.Payload.DocsUrl, after.Payload.DocsUrl, StringComparison.Ordinal);
+
     private async Task RaiseIssueCoreAsync(
         string code,
         PluginAbstractionsIssueSeverity severity,
@@ -169,26 +204,10 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
         var trimmedCode = NormaliseCode(code);
         var normalizedSubject = NormaliseSubject(subject);
         EnsureSubjectSupported(trimmedCode, normalizedSubject);
-        var intentId = metadata is not null && metadata.TryGetValue("intentId", out var intentValue)
-            ? Convert.ToString(intentValue, System.Globalization.CultureInfo.InvariantCulture)
-            : null;
-        if (PluginIssueAlerts.IsRollIncompleteCode(trimmedCode)
-            && (!Guid.TryParse(intentId, out var parsedIntentId) || parsedIntentId == Guid.Empty))
-        {
-            throw new ArgumentException("A valid update intent id is required to raise a plugin roll alert.", nameof(metadata));
-        }
-        IReadOnlyDictionary<string, object?>? storedMetadata = metadata;
-        if (PluginIssueAlerts.IsRollIncompleteCode(trimmedCode))
-        {
-            intentId = Guid.Parse(intentId!).ToString("D");
-            storedMetadata = new Dictionary<string, object?>(metadata!, StringComparer.Ordinal) { ["intentId"] = intentId };
-        }
+        var storedMetadata = RollAwareMetadata(trimmedCode, metadata);
         var fingerprint = PluginIssueAlerts.FingerprintOf(pluginInstanceId, trimmedCode, normalizedSubject);
         var kind = AlertKindCatalog.All[fingerprint.Kind];
-        var haltedRoll = string.Equals(kind.Code, "plugin.roll_incomplete", StringComparison.Ordinal)
-            && metadata is not null
-            && ((metadata.TryGetValue("halted", out var halted) && halted is true)
-                || (metadata.TryGetValue("haltId", out var haltId) && haltId is not null));
+        var haltedRoll = IsHaltedRoll(kind.Code, metadata);
         var domainSeverity = haltedRoll ? IssueSeverity.Error : kind.Severity ?? ToDomainSeverity(severity);
         var payload = new AlertPayload(
             NormaliseMessage(message),
@@ -222,12 +241,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
                 return;
             }
 
-            var createdOrChanged = before is null
-                || before.State != AlertState.Open
-                || before.Severity != after.Severity
-                || !string.Equals(before.Payload.Message, after.Payload.Message, StringComparison.Ordinal)
-                || !string.Equals(before.Payload.FixHint, after.Payload.FixHint, StringComparison.Ordinal)
-                || !string.Equals(before.Payload.DocsUrl, after.Payload.DocsUrl, StringComparison.Ordinal);
+            var createdOrChanged = CreatedOrChanged(before, after);
             if (!createdOrChanged) return;
 
             var auditPayload = new Dictionary<string, object?>

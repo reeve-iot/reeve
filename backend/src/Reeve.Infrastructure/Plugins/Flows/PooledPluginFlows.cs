@@ -306,11 +306,11 @@ internal sealed partial class PooledPluginFlows(
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && expiry.IsCancellationRequested)
         {
-            return onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool) : onLoss();
+            return LostOrThrow(type, onLoss);
         }
         catch (PooledPluginCallException exception) when (PooledCallFailures.MetNoPoolAtOpen(exception))
         {
-            return onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool) : onLoss();
+            return LostOrThrow(type, onLoss);
         }
         catch (PooledPluginCallException exception) when (onLoss is not null && exception.Code == PoolCallCodes.SessionEnded)
         {
@@ -348,6 +348,9 @@ internal sealed partial class PooledPluginFlows(
             }
         }
     }
+
+    private static TResult LostOrThrow<TResult>(PooledPluginFactory type, Func<TResult>? onLoss) =>
+        onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool) : onLoss();
 
     private async Task CloseInBackgroundAsync(PooledScope scope)
     {

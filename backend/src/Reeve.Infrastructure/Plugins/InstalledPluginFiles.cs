@@ -226,32 +226,7 @@ public sealed partial class InstalledPluginFiles(
             {
                 try
                 {
-                    var typeId = installation.PluginTypeId.Trim();
-                    var release = string.IsNullOrWhiteSpace(installation.ArtifactManifestJson)
-                        ? PickReleaseForInstalledVersion(
-                            repoReleases.Where(r => ManifestDeclaresPluginType(r.ManifestJson, typeId)), installation.InstalledVersion)
-                        : null;
-                    var manifestJson = string.IsNullOrWhiteSpace(installation.ArtifactManifestJson)
-                        ? release?.ManifestJson
-                        : installation.ArtifactManifestJson;
-                    if (manifestJson is null)
-                        continue;
-
-                    var installedManifest = PickInstalledManifest(
-                        diskManifests.Where(m => m.PluginTypeId.Equals(typeId, StringComparison.OrdinalIgnoreCase)),
-                        installation.InstalledVersion, installation.RepositoryId);
-                    var entry = installedManifest is null
-                        ? Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, hostRuntime).Entry
-                        : (entryResolutions is not null
-                            && entryResolutions.TryGetValue(Path.GetFullPath(installedManifest.DirectoryPath), out var cached)
-                                ? cached
-                                : installedManifest.ResolveEntry(hostRuntime)).Entry;
-                    if (entry is not Reeve.Application.Versioning.PluginEntry.Resolved selectedEntry)
-                        continue;
-
-                    var repository = repositories.GetValueOrDefault(installation.RepositoryId);
-                    if (SigningInfoOf(installation, manifestJson, repository, trusted, selectedEntry) is { } info)
-                        result[SigningKeyOf(installedManifest is not null, selectedEntry)] = info;
+                    AddSigningInfo(result, installation, repoReleases, diskManifests, repositories, trusted, entryResolutions);
                 }
                 catch (Exception ex)
                 {
@@ -268,6 +243,43 @@ public sealed partial class InstalledPluginFiles(
         }
 
         return result;
+    }
+
+    private void AddSigningInfo(
+        Dictionary<string, DllSigningInfo> result,
+        PluginInstallation installation,
+        List<PluginRepositoryRelease> repoReleases,
+        IReadOnlyList<InstalledPluginManifest> diskManifests,
+        Dictionary<Guid, PluginRepository> repositories,
+        TrustedKeysConfig trusted,
+        IReadOnlyDictionary<string, Reeve.Application.Versioning.PluginEntryResolution>? entryResolutions)
+    {
+        var typeId = installation.PluginTypeId.Trim();
+        var release = string.IsNullOrWhiteSpace(installation.ArtifactManifestJson)
+            ? PickReleaseForInstalledVersion(
+                repoReleases.Where(r => ManifestDeclaresPluginType(r.ManifestJson, typeId)), installation.InstalledVersion)
+            : null;
+        var manifestJson = string.IsNullOrWhiteSpace(installation.ArtifactManifestJson)
+            ? release?.ManifestJson
+            : installation.ArtifactManifestJson;
+        if (manifestJson is null)
+            return;
+
+        var installedManifest = PickInstalledManifest(
+            diskManifests.Where(m => m.PluginTypeId.Equals(typeId, StringComparison.OrdinalIgnoreCase)),
+            installation.InstalledVersion, installation.RepositoryId);
+        var entry = installedManifest is null
+            ? Reeve.Application.Versioning.PluginEntryResolver.ResolveManifest(manifestJson, hostRuntime).Entry
+            : (entryResolutions is not null
+                && entryResolutions.TryGetValue(Path.GetFullPath(installedManifest.DirectoryPath), out var cached)
+                    ? cached
+                    : installedManifest.ResolveEntry(hostRuntime)).Entry;
+        if (entry is not Reeve.Application.Versioning.PluginEntry.Resolved selectedEntry)
+            return;
+
+        var repository = repositories.GetValueOrDefault(installation.RepositoryId);
+        if (SigningInfoOf(installation, manifestJson, repository, trusted, selectedEntry) is { } info)
+            result[SigningKeyOf(installedManifest is not null, selectedEntry)] = info;
     }
 
     internal static DllSigningInfo? SigningInfoOf(
@@ -394,27 +406,7 @@ public sealed partial class InstalledPluginFiles(
         var statusChanged = result.Status != info.StoredStatus;
         if (statusChanged)
         {
-            var installationId = info.InstallationId;
-            var newStatus = result.Status;
-            var pubKey = result.VerifyingPublicKeyMlDsa65;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    using var scope = scopeFactory.CreateScope();
-                    var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-                    var installation = await db.PluginInstallations.FindAsync(installationId);
-                    if (installation != null)
-                    {
-                        installation.SetSignature(newStatus, pubKey);
-                        await db.SaveChangesAsync();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LogFailedPersistUpdatedSignatureStatus(logger, ex, installationId);
-                }
-            });
+            PersistSignatureStatusFireAndForget(info.InstallationId, result.Status, result.VerifyingPublicKeyMlDsa65);
         }
 
         if (_options.RequireSignature && result.Status != SignatureStatus.Verified)
@@ -425,24 +417,7 @@ public sealed partial class InstalledPluginFiles(
                 "Refusing to load '{Assembly}' — signature verification failed ({Reason}). RequireSignature=true.",
                 assemblyPath, reason);
 
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    using var scope = scopeFactory.CreateScope();
-                    var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
-                    await writer.WriteAsync(new AppAuditEntry(
-                        ActorUserId: null,
-                        Action: "plugin.signature.rejected",
-                        EntityType: "PluginInstallation",
-                        EntityId: info.InstallationId,
-                        Metadata: new { dllName, reason }));
-                }
-                catch (Exception ex)
-                {
-                    LogSignatureRejectedAuditWriteFailed(logger, ex, dllName);
-                }
-            });
+            AuditSignatureRejectedFireAndForget(info.InstallationId, dllName, reason);
 
             return false;
         }
@@ -471,31 +446,73 @@ public sealed partial class InstalledPluginFiles(
                 SignatureStatus.Unsigned => "plugin.signature.unsigned",
                 _ => "plugin.signature.rejected",
             };
-            var previousStatus = info.StoredStatus.ToString();
-            var status = result.Status.ToString();
-            var reason = result.Reason;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    using var scope = scopeFactory.CreateScope();
-                    var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
-                    await writer.WriteAsync(new AppAuditEntry(
-                        ActorUserId: null,
-                        Action: action,
-                        EntityType: "PluginInstallation",
-                        EntityId: info.InstallationId,
-                        Metadata: new { dllName, previousStatus, status, reason }));
-                }
-                catch (Exception ex)
-                {
-                    LogSignatureAuditWriteFailed(logger, ex, action, dllName);
-                }
-            });
+            AuditSignatureChangeFireAndForget(
+                info.InstallationId, action, dllName, info.StoredStatus.ToString(), result.Status.ToString(), result.Reason);
         }
 
         return true;
     }
+
+    private void PersistSignatureStatusFireAndForget(Guid installationId, SignatureStatus newStatus, string? pubKey) =>
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+                var installation = await db.PluginInstallations.FindAsync(installationId);
+                if (installation != null)
+                {
+                    installation.SetSignature(newStatus, pubKey);
+                    await db.SaveChangesAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                LogFailedPersistUpdatedSignatureStatus(logger, ex, installationId);
+            }
+        });
+
+    private void AuditSignatureRejectedFireAndForget(Guid installationId, string dllName, string reason) =>
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
+                await writer.WriteAsync(new AppAuditEntry(
+                    ActorUserId: null,
+                    Action: "plugin.signature.rejected",
+                    EntityType: "PluginInstallation",
+                    EntityId: installationId,
+                    Metadata: new { dllName, reason }));
+            }
+            catch (Exception ex)
+            {
+                LogSignatureRejectedAuditWriteFailed(logger, ex, dllName);
+            }
+        });
+
+    private void AuditSignatureChangeFireAndForget(
+        Guid installationId, string action, string dllName, string previousStatus, string status, string? reason) =>
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var writer = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
+                await writer.WriteAsync(new AppAuditEntry(
+                    ActorUserId: null,
+                    Action: action,
+                    EntityType: "PluginInstallation",
+                    EntityId: installationId,
+                    Metadata: new { dllName, previousStatus, status, reason }));
+            }
+            catch (Exception ex)
+            {
+                LogSignatureAuditWriteFailed(logger, ex, action, dllName);
+            }
+        });
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Failed to write the {Action} audit entry for {PluginTypeId}.")]
     private static partial void LogInstallAuditWriteFailed(ILogger logger, Exception exception, string action, string pluginTypeId);

@@ -163,13 +163,7 @@ public static class PluginConfigHosts
         string portText;
         if (authority.StartsWith('['))
         {
-            var close = authority.IndexOf(']');
-            if (close < 0) return false;
-            name = authority[1..close];
-            var rest = authority[(close + 1)..];
-            if (rest.Length > 0 && !rest.StartsWith(':')) return false;
-            portText = rest.Length > 0 ? rest[1..] : string.Empty;
-            if (!name.Contains(':')) return false;
+            if (!TryBracketedAuthority(authority, out name, out portText)) return false;
         }
         else
         {
@@ -178,6 +172,55 @@ public static class PluginConfigHosts
             portText = colon < 0 ? string.Empty : authority[(colon + 1)..];
         }
         return portText.Length == 0 || TryPort(portText, out port);
+    }
+
+    private static bool TryBracketedAuthority(string authority, out string name, out string portText)
+    {
+        name = string.Empty;
+        portText = string.Empty;
+        var close = authority.IndexOf(']');
+        if (close < 0) return false;
+        name = authority[1..close];
+        var rest = authority[(close + 1)..];
+        if (rest.Length > 0 && !rest.StartsWith(':')) return false;
+        portText = rest.Length > 0 ? rest[1..] : string.Empty;
+        return name.Contains(':');
+    }
+
+    private static bool TryBracketedHost(string value, out string name, out string? portText)
+    {
+        name = string.Empty;
+        portText = null;
+        var close = value.IndexOf(']');
+        if (close < 0) return false;
+        name = value[1..close];
+        var rest = value[(close + 1)..];
+        if (rest.Length > 0)
+        {
+            if (!rest.StartsWith(':')) return false;
+            portText = rest[1..];
+        }
+        return name.Contains(':');
+    }
+
+    private static void SplitPlainHost(string value, out string name, out string? portText)
+    {
+        portText = null;
+        var colons = value.Count(c => c == ':');
+        if (colons > 1)
+        {
+            name = value;
+        }
+        else if (colons == 1)
+        {
+            var split = value.IndexOf(':');
+            name = value[..split];
+            portText = value[(split + 1)..];
+        }
+        else
+        {
+            name = value;
+        }
     }
 
     private static bool TryPort(string text, out int? port)
@@ -201,34 +244,11 @@ public static class PluginConfigHosts
         string? portText = null;
         if (value.StartsWith('['))
         {
-            var close = value.IndexOf(']');
-            if (close < 0) return false;
-            name = value[1..close];
-            var rest = value[(close + 1)..];
-            if (rest.Length > 0)
-            {
-                if (!rest.StartsWith(':')) return false;
-                portText = rest[1..];
-            }
-            if (!name.Contains(':')) return false;
+            if (!TryBracketedHost(value, out name, out portText)) return false;
         }
         else
         {
-            var colons = value.Count(c => c == ':');
-            if (colons > 1)
-            {
-                name = value;
-            }
-            else if (colons == 1)
-            {
-                var split = value.IndexOf(':');
-                name = value[..split];
-                portText = value[(split + 1)..];
-            }
-            else
-            {
-                name = value;
-            }
+            SplitPlainHost(value, out name, out portText);
         }
 
         if (portText is not null && !TryPort(portText, out port))

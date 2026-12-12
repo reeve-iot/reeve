@@ -121,107 +121,18 @@ public sealed class LocationService(
         var notifications = new List<Func<CancellationToken, Task>>();
         var sourceId = LocationReporter.SourceId(request.DeviceKind, userId, request.ReporterLabel);
 
-        var logicalDevice = await dbContext.LogicalDevices
+        var existingDevice = await dbContext.LogicalDevices
             .Include(d => d.Sources)
             .ThenInclude(s => s.CurrentState)
             .FirstOrDefaultAsync(d => d.Sources.Any(s => s.ExternalId == sourceId), cancellationToken);
 
         var now = systemClock.UtcNow;
-        var createdInThisReport = false;
 
-        if (logicalDevice == null)
-        {
-            var user = await dbContext.Users.FindAsync([userId], cancellationToken);
-            var userDisplayName = user?.DisplayName ?? "User";
-            var reporterName = LocationReporter.TokenOf(request.ReporterLabel) is { } tokenId
-                ? await dbContext.PersonalAccessTokens
-                    .Where(token => token.Id == tokenId && token.UserId == userId)
-                    .Select(token => token.Name)
-                    .FirstOrDefaultAsync(cancellationToken) ?? request.ReporterLabel
-                : request.ReporterLabel;
-            var deviceDisplayName = string.IsNullOrWhiteSpace(request.DeviceName)
-                ? string.IsNullOrEmpty(reporterName)
-                    ? $"{userDisplayName} {request.DeviceKind}"
-                    : $"{userDisplayName} {request.DeviceKind} ({reporterName})"
-                : $"{userDisplayName} — {request.DeviceName.Trim()}";
-
-            if (deviceDisplayName.Length > MaxFriendlyNameLength)
-            {
-                deviceDisplayName = deviceDisplayName[..MaxFriendlyNameLength];
-            }
-
-            var source = new DeviceSource(
-                SeedIds.SystemPluginInstanceId,
-                sourceId,
-                request.DeviceKind.ToString(),
-                null,
-                now);
-
-            logicalDevice = new LogicalDevice(
-                Guid.NewGuid(),
-                request.DeviceKind.ToString(),
-                deviceDisplayName,
-                null,
-                source,
-                now);
-
-            await ClaimPresenceRowAsync(logicalDevice.Id, userId, request, cancellationToken);
-            dbContext.LogicalDevices.Add(logicalDevice);
-
-            try
-            {
-                await dbContext.SaveChangesAsync(cancellationToken);
-                createdInThisReport = true;
-            }
-            catch (DbUpdateException insertRace) when (insertRace.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-            {
-                dbContext.Entry(logicalDevice).State = EntityState.Detached;
-                foreach (var addedSource in logicalDevice.Sources)
-                {
-                    dbContext.Entry(addedSource).State = EntityState.Detached;
-                }
-
-                foreach (var entry in dbContext.ChangeTracker.Entries<UserPresenceDevice>().ToList())
-                {
-                    entry.State = EntityState.Detached;
-                }
-
-                logicalDevice = await dbContext.LogicalDevices
-                    .Include(d => d.Sources)
-                    .ThenInclude(s => s.CurrentState)
-                    .FirstOrDefaultAsync(d => d.Sources.Any(s => s.ExternalId == sourceId), cancellationToken);
-
-                if (logicalDevice == null)
-                {
-                    throw;
-                }
-            }
-        }
-        else
-        {
-            await ClaimPresenceRowAsync(logicalDevice.Id, userId, request, cancellationToken);
-        }
+        var (logicalDevice, createdInThisReport) = await ResolveReporterDeviceAsync(existingDevice, sourceId, userId, request, now, cancellationToken);
 
         var home = homeConfig.TryGet() ?? throw new ReplicaNotServingException();
 
-        string? presenceValue = null;
-        string? previousPresence = null;
-        Guid? previousChangeId = null;
-
-        if (home.Latitude is { } homeLatitude && home.Longitude is { } homeLongitude)
-        {
-            var distance = CalculateDistance(request.Latitude!.Value, request.Longitude!.Value, homeLatitude, homeLongitude);
-            presenceValue = distance <= home.RadiusMeters ? "home" : "away";
-
-            var previousChange = await dbContext.DeviceStateEvents
-                .Where(e => e.LogicalDeviceId == logicalDevice.Id && e.StateProperty == PresenceKey)
-                .OrderByDescending(e => e.OccurredAtUtc)
-                .ThenByDescending(e => e.Id)
-                .Select(e => new { e.Id, e.NewValue })
-                .FirstOrDefaultAsync(cancellationToken);
-            previousPresence = previousChange?.NewValue;
-            previousChangeId = previousChange?.Id;
-        }
+        var (presenceValue, previousPresence, previousChangeId) = await ReadPresenceAsync(home, logicalDevice, request, cancellationToken);
 
         var stateJson = presenceValue is null ? null : JsonSerializer.Serialize(new { presence = presenceValue });
 
@@ -277,6 +188,119 @@ public sealed class LocationService(
         }
 
         return notifications;
+    }
+
+    private async Task<(LogicalDevice Device, bool CreatedInThisReport)> ResolveReporterDeviceAsync(
+        LogicalDevice? logicalDevice,
+        string sourceId,
+        Guid userId,
+        UpdateUserLocationRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (logicalDevice != null)
+        {
+            await ClaimPresenceRowAsync(logicalDevice.Id, userId, request, cancellationToken);
+            return (logicalDevice, false);
+        }
+
+        var deviceDisplayName = await ReporterDeviceDisplayNameAsync(userId, request, cancellationToken);
+
+        var source = new DeviceSource(
+            SeedIds.SystemPluginInstanceId,
+            sourceId,
+            request.DeviceKind.ToString(),
+            null,
+            now);
+
+        logicalDevice = new LogicalDevice(
+            Guid.NewGuid(),
+            request.DeviceKind.ToString(),
+            deviceDisplayName,
+            null,
+            source,
+            now);
+
+        await ClaimPresenceRowAsync(logicalDevice.Id, userId, request, cancellationToken);
+        dbContext.LogicalDevices.Add(logicalDevice);
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return (logicalDevice, true);
+        }
+        catch (DbUpdateException insertRace) when (insertRace.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            dbContext.Entry(logicalDevice).State = EntityState.Detached;
+            foreach (var addedSource in logicalDevice.Sources)
+            {
+                dbContext.Entry(addedSource).State = EntityState.Detached;
+            }
+
+            foreach (var entry in dbContext.ChangeTracker.Entries<UserPresenceDevice>().ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            logicalDevice = await dbContext.LogicalDevices
+                .Include(d => d.Sources)
+                .ThenInclude(s => s.CurrentState)
+                .FirstOrDefaultAsync(d => d.Sources.Any(s => s.ExternalId == sourceId), cancellationToken);
+
+            if (logicalDevice == null)
+            {
+                throw;
+            }
+
+            return (logicalDevice, false);
+        }
+    }
+
+    private async Task<string> ReporterDeviceDisplayNameAsync(Guid userId, UpdateUserLocationRequest request, CancellationToken cancellationToken)
+    {
+        var user = await dbContext.Users.FindAsync([userId], cancellationToken);
+        var userDisplayName = user?.DisplayName ?? "User";
+        var reporterName = LocationReporter.TokenOf(request.ReporterLabel) is { } tokenId
+            ? await dbContext.PersonalAccessTokens
+                .Where(token => token.Id == tokenId && token.UserId == userId)
+                .Select(token => token.Name)
+                .FirstOrDefaultAsync(cancellationToken) ?? request.ReporterLabel
+            : request.ReporterLabel;
+        var deviceDisplayName = string.IsNullOrWhiteSpace(request.DeviceName)
+            ? string.IsNullOrEmpty(reporterName)
+                ? $"{userDisplayName} {request.DeviceKind}"
+                : $"{userDisplayName} {request.DeviceKind} ({reporterName})"
+            : $"{userDisplayName} — {request.DeviceName.Trim()}";
+
+        if (deviceDisplayName.Length > MaxFriendlyNameLength)
+        {
+            deviceDisplayName = deviceDisplayName[..MaxFriendlyNameLength];
+        }
+
+        return deviceDisplayName;
+    }
+
+    private async Task<(string? PresenceValue, string? PreviousPresence, Guid? PreviousChangeId)> ReadPresenceAsync(
+        HomeConfig home,
+        LogicalDevice logicalDevice,
+        UpdateUserLocationRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (home.Latitude is not { } homeLatitude || home.Longitude is not { } homeLongitude)
+        {
+            return (null, null, null);
+        }
+
+        var distance = CalculateDistance(request.Latitude!.Value, request.Longitude!.Value, homeLatitude, homeLongitude);
+        var presenceValue = distance <= home.RadiusMeters ? "home" : "away";
+
+        var previousChange = await dbContext.DeviceStateEvents
+            .Where(e => e.LogicalDeviceId == logicalDevice.Id && e.StateProperty == PresenceKey)
+            .OrderByDescending(e => e.OccurredAtUtc)
+            .ThenByDescending(e => e.Id)
+            .Select(e => new { e.Id, e.NewValue })
+            .FirstOrDefaultAsync(cancellationToken);
+        return (presenceValue, previousChange?.NewValue, previousChange?.Id);
     }
 
     private async Task<IReadOnlyCollection<GeofenceCrossing>> EvaluateGeofencesAsync(

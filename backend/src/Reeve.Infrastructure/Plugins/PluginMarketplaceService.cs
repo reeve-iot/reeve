@@ -47,23 +47,7 @@ public sealed class PluginMarketplaceService(
         pageSize = pageSize is < 1 or > 100 ? 30 : pageSize;
         (page, pageSize) = Paging.ClampPage(page, pageSize, 100);
 
-        List<PluginRepositoryRelease> allReleases;
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            var q = PluginMarketplaceTextQuery.ToPrefixTsQuery(query);
-            allReleases = await db.PluginRepositoryReleases
-                .AsNoTracking()
-                .Where(r => !r.IsYanked
-                    && EF.Property<NpgsqlTsVector>(r, "manifest_search_vector").Matches(EF.Functions.ToTsQuery("english", q)))
-                .ToListAsync(cancellationToken);
-        }
-        else
-        {
-            allReleases = await db.PluginRepositoryReleases
-                .AsNoTracking()
-                .Where(r => !r.IsYanked)
-                .ToListAsync(cancellationToken);
-        }
+        var allReleases = await LoadSearchReleasesAsync(query, cancellationToken);
 
         var repoIds = allReleases.Select(r => r.RepositoryId).Distinct().ToList();
         var repos = await db.PluginRepositories
@@ -93,8 +77,77 @@ public sealed class PluginMarketplaceService(
             })
             .ToList();
 
-        var items = new List<PluginMarketplaceItemDto>(perRepo.Count);
         var authorSet = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var items = BuildSearchItems(perRepo, reposById, countsByRepo, installations, trustedKeys, capabilities, author, authorSet);
+
+        var yanks = await Reeve.Infrastructure.Repositories.PluginIndexYanks.ForRepositoriesAsync(db, repos, cancellationToken);
+        string PrecedenceKey(PluginMarketplaceItemDto item) =>
+            yanks.TryGetValue(item.RepositoryId, out var own) && own.ResourceId is { } id ? id : item.Slug;
+        var precedence = await Reeve.Infrastructure.Repositories.MarketplaceIndexPrecedence.ResolveAsync(
+            db, indexes, "plugin", items.Select(i => (PrecedenceKey(i), (string?)i.LatestVersion)), cancellationToken);
+        items = items
+            .Select(i => i with
+            {
+                Origin = precedence.TryGetValue(PrecedenceKey(i), out var p) ? p.Origin : i.Origin,
+                Yanked = yanks.TryGetValue(i.RepositoryId, out var own) && own.IsYanked(i.LatestVersion),
+            })
+            .ToList();
+
+        items = ApplyOwnerIndexOrigins(items, repos, reposById);
+
+        items = sort switch
+        {
+            PluginMarketplaceSort.Installs => items.OrderByDescending(i => i.IsInstalled).ThenByDescending(i => i.InstallCount).ThenBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase).ToList(),
+            PluginMarketplaceSort.Updated => items.OrderByDescending(i => i.LastUpdatedUtc).ThenBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase).ToList(),
+            PluginMarketplaceSort.Name => items.OrderBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase).ToList(),
+            _ => items,
+        };
+
+        var totalCount = items.Count;
+        var paged = items.ApplyPage(page, pageSize, 100).ToList();
+
+        return new PluginMarketplaceSearchResponse(
+            Items: paged,
+            Page: page,
+            PageSize: pageSize,
+            TotalCount: totalCount,
+            AvailableAuthors: authorSet.ToList());
+    }
+
+    private async Task<List<PluginRepositoryRelease>> LoadSearchReleasesAsync(string? query, CancellationToken cancellationToken)
+    {
+        List<PluginRepositoryRelease> allReleases;
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var q = PluginMarketplaceTextQuery.ToPrefixTsQuery(query);
+            allReleases = await db.PluginRepositoryReleases
+                .AsNoTracking()
+                .Where(r => !r.IsYanked
+                    && EF.Property<NpgsqlTsVector>(r, "manifest_search_vector").Matches(EF.Functions.ToTsQuery("english", q)))
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            allReleases = await db.PluginRepositoryReleases
+                .AsNoTracking()
+                .Where(r => !r.IsYanked)
+                .ToListAsync(cancellationToken);
+        }
+
+        return allReleases;
+    }
+
+    private static List<PluginMarketplaceItemDto> BuildSearchItems(
+        List<PluginRepositoryRelease> perRepo,
+        Dictionary<Guid, PluginRepository> reposById,
+        Dictionary<Guid, int> countsByRepo,
+        List<PluginInstallation> installations,
+        TrustedKeysConfig trustedKeys,
+        IReadOnlyCollection<string> capabilities,
+        string? author,
+        SortedSet<string> authorSet)
+    {
+        var items = new List<PluginMarketplaceItemDto>(perRepo.Count);
         foreach (var latest in perRepo)
         {
             if (!reposById.TryGetValue(latest.RepositoryId, out var repo) || !repo.IsEnabled) continue;
@@ -105,22 +158,12 @@ public sealed class PluginMarketplaceService(
             if (!string.IsNullOrWhiteSpace(manifest.Author))
                 authorSet.Add(manifest.Author);
 
-            if (capabilities.Count > 0 && !capabilities.All(c => manifest.Capabilities.Contains(c, StringComparer.OrdinalIgnoreCase)))
-                continue;
-
-            if (!string.IsNullOrWhiteSpace(author)
-                && !string.Equals(author, manifest.Author, StringComparison.OrdinalIgnoreCase))
+            if (!PassesSearchFilters(manifest, capabilities, author))
                 continue;
 
             countsByRepo.TryGetValue(repo.Id, out var totalInstalls);
 
-            var installation = PluginInstallationPrecedence.Pick(installations, manifest.PluginTypeId ?? string.Empty);
-            Guid? installedFromRepositoryId = null;
-            if (installation is not null && installation.RepositoryId != repo.Id)
-            {
-                installedFromRepositoryId = installation.RepositoryId;
-                installation = null;
-            }
+            var (installation, installedFromRepositoryId) = PickInstallation(installations, manifest, repo);
 
             items.Add(new PluginMarketplaceItemDto(
                 RepositoryId: repo.Id,
@@ -144,19 +187,40 @@ public sealed class PluginMarketplaceService(
                 InstalledFromRepositoryId: installedFromRepositoryId));
         }
 
-        var yanks = await Reeve.Infrastructure.Repositories.PluginIndexYanks.ForRepositoriesAsync(db, repos, cancellationToken);
-        string PrecedenceKey(PluginMarketplaceItemDto item) =>
-            yanks.TryGetValue(item.RepositoryId, out var own) && own.ResourceId is { } id ? id : item.Slug;
-        var precedence = await Reeve.Infrastructure.Repositories.MarketplaceIndexPrecedence.ResolveAsync(
-            db, indexes, "plugin", items.Select(i => (PrecedenceKey(i), (string?)i.LatestVersion)), cancellationToken);
-        items = items
-            .Select(i => i with
-            {
-                Origin = precedence.TryGetValue(PrecedenceKey(i), out var p) ? p.Origin : i.Origin,
-                Yanked = yanks.TryGetValue(i.RepositoryId, out var own) && own.IsYanked(i.LatestVersion),
-            })
-            .ToList();
+        return items;
+    }
 
+    private static bool PassesSearchFilters(ParsedManifest manifest, IReadOnlyCollection<string> capabilities, string? author)
+    {
+        if (capabilities.Count > 0 && !capabilities.All(c => manifest.Capabilities.Contains(c, StringComparer.OrdinalIgnoreCase)))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(author)
+            && !string.Equals(author, manifest.Author, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return true;
+    }
+
+    private static (PluginInstallation? Installation, Guid? InstalledFromRepositoryId) PickInstallation(
+        List<PluginInstallation> installations, ParsedManifest manifest, PluginRepository repo)
+    {
+        var installation = PluginInstallationPrecedence.Pick(installations, manifest.PluginTypeId ?? string.Empty);
+        Guid? installedFromRepositoryId = null;
+        if (installation is not null && installation.RepositoryId != repo.Id)
+        {
+            installedFromRepositoryId = installation.RepositoryId;
+            installation = null;
+        }
+
+        return (installation, installedFromRepositoryId);
+    }
+
+    private List<PluginMarketplaceItemDto> ApplyOwnerIndexOrigins(
+        List<PluginMarketplaceItemDto> items,
+        List<PluginRepository> repos,
+        Dictionary<Guid, PluginRepository> reposById)
+    {
         var ownerIndexIds = repos.Where(r => r.OwnerIndexId != null).Select(r => r.OwnerIndexId!.Value).Distinct().ToList();
         if (ownerIndexIds.Count > 0)
         {
@@ -171,23 +235,7 @@ public sealed class PluginMarketplaceService(
                 .ToList();
         }
 
-        items = sort switch
-        {
-            PluginMarketplaceSort.Installs => items.OrderByDescending(i => i.IsInstalled).ThenByDescending(i => i.InstallCount).ThenBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase).ToList(),
-            PluginMarketplaceSort.Updated => items.OrderByDescending(i => i.LastUpdatedUtc).ThenBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase).ToList(),
-            PluginMarketplaceSort.Name => items.OrderBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase).ToList(),
-            _ => items,
-        };
-
-        var totalCount = items.Count;
-        var paged = items.ApplyPage(page, pageSize, 100).ToList();
-
-        return new PluginMarketplaceSearchResponse(
-            Items: paged,
-            Page: page,
-            PageSize: pageSize,
-            TotalCount: totalCount,
-            AvailableAuthors: authorSet.ToList());
+        return items;
     }
 
     public async Task<PluginMarketplaceDetailDto?> GetDetailAsync(
@@ -573,19 +621,13 @@ public sealed class PluginMarketplaceService(
             hosts);
     }
 
-    private async Task EnsureWorkloadApproveForEscalatingDeploymentAsync(
+    private async Task<(bool RequiresApprove, string DecisionReason)> DecideWorkloadApproveRequirementAsync(
         Guid actorUserId,
         PluginAutoUpdateSubscription sub,
         Reeve.Infrastructure.Workloads.Update.WorkloadUpdateReview? typeReview,
-        bool isDeploymentBearing,
         string parkedVersion,
         CancellationToken cancellationToken)
     {
-        if (!isDeploymentBearing)
-        {
-            return;
-        }
-
         bool requiresApprove;
         string decisionReason;
         if (workloadUpdateReview is null)
@@ -625,6 +667,24 @@ public sealed class PluginMarketplaceService(
                 decisionReason = requiresApprove ? "diff_escalates" : "diff_no_escalation";
             }
         }
+
+        return (requiresApprove, decisionReason);
+    }
+
+    private async Task EnsureWorkloadApproveForEscalatingDeploymentAsync(
+        Guid actorUserId,
+        PluginAutoUpdateSubscription sub,
+        Reeve.Infrastructure.Workloads.Update.WorkloadUpdateReview? typeReview,
+        bool isDeploymentBearing,
+        string parkedVersion,
+        CancellationToken cancellationToken)
+    {
+        if (!isDeploymentBearing)
+        {
+            return;
+        }
+
+        var (requiresApprove, decisionReason) = await DecideWorkloadApproveRequirementAsync(actorUserId, sub, typeReview, parkedVersion, cancellationToken);
 
         if (!requiresApprove)
         {
@@ -782,6 +842,26 @@ public sealed class PluginMarketplaceService(
         bool HasDeployment = false,
         string? SignedBy = null);
 
+    private static List<string> ReadStrings(JsonElement root, string name)
+    {
+        var values = new List<string>();
+        if (root.TryGetProperty(name, out var array) && array.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in array.EnumerateArray())
+                if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+                    values.Add(item.GetString()!);
+        }
+
+        return values;
+    }
+
+    private static bool DeclaresWorkloads(JsonElement root) =>
+        root.TryGetProperty("deployment", out var dep) &&
+        dep.ValueKind == JsonValueKind.Object &&
+        dep.TryGetProperty("workloads", out var wls) &&
+        wls.ValueKind == JsonValueKind.Array &&
+        wls.GetArrayLength() > 0;
+
     internal static ParsedManifest? TryParseManifest(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
@@ -794,28 +874,9 @@ public sealed class PluginMarketplaceService(
             string? ReadString(string name) =>
                 root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
 
-            var capabilities = new List<string>();
-            if (root.TryGetProperty("capabilities", out var caps) && caps.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var c in caps.EnumerateArray())
-                    if (c.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(c.GetString()))
-                        capabilities.Add(c.GetString()!);
-            }
-
-            var screenshots = new List<string>();
-            if (root.TryGetProperty("screenshots", out var shots) && shots.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var s in shots.EnumerateArray())
-                    if (s.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(s.GetString()))
-                        screenshots.Add(s.GetString()!);
-            }
-
-            var hasDeployment =
-                root.TryGetProperty("deployment", out var dep) &&
-                dep.ValueKind == JsonValueKind.Object &&
-                dep.TryGetProperty("workloads", out var wls) &&
-                wls.ValueKind == JsonValueKind.Array &&
-                wls.GetArrayLength() > 0;
+            var capabilities = ReadStrings(root, "capabilities");
+            var screenshots = ReadStrings(root, "screenshots");
+            var hasDeployment = DeclaresWorkloads(root);
 
             return new ParsedManifest(
                 PluginTypeId: ReadString("pluginTypeId")?.Trim(),

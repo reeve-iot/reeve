@@ -90,8 +90,8 @@ internal static class FlowAdoption
             unanswered = null;
 
             var stored = read(raw!);
-            if (stored is null || ownerOf(stored) != owner)
-                return new FlowWriteResult(FlowWrite.NotOwner, stored is null ? null : ownerOf(stored));
+            if (RefuseUnlessOwner(stored, ownerOf, owner) is { } refusal)
+                return refusal;
             var payload = withOwner(state, owner);
 
             var transaction = db.CreateTransaction();
@@ -112,6 +112,15 @@ internal static class FlowAdoption
         }
 
         throw new InvalidOperationException($"Another write to {key} landed first {MaxAttempts} times in a row.");
+    }
+
+    private static FlowWriteResult? RefuseUnlessOwner<TState>(
+        TState? stored, Func<TState, ReplicaProcess?> ownerOf, ReplicaProcess owner)
+        where TState : class
+    {
+        if (stored is null || ownerOf(stored) != owner)
+            return new FlowWriteResult(FlowWrite.NotOwner, stored is null ? null : ownerOf(stored));
+        return null;
     }
 
     public static async Task<FlowWriteResult> ClaimEndAsOwnerAsync<TState>(

@@ -83,58 +83,9 @@ internal sealed class BlueprintMarketplaceService(
         var items = new List<BlueprintMarketplaceItemDto>();
         foreach (var entry in allEntries)
         {
-            var manifestJson = await ReadCacheBlobAsync(entry.ManifestKey, cancellationToken);
-            if (manifestJson == null)
-                continue;
-
-            BlueprintManifestEntry? manifest = null;
-            try
-            {
-                manifest = JsonSerializer.Deserialize<BlueprintManifestEntry>(
-                    manifestJson,
-                    CaseInsensitiveJson);
-            }
-            catch
-            {
-                continue;
-            }
-
-            if (manifest is null)
-                continue;
-
-            var category = ExtractCategory(manifestJson);
-            if (!string.IsNullOrWhiteSpace(request.Category) &&
-                !string.Equals(category, request.Category, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            if (!string.IsNullOrWhiteSpace(request.Search))
-            {
-                var q = request.Search;
-                var matchName = manifest.Name.Contains(q, StringComparison.OrdinalIgnoreCase);
-                var matchDesc = manifest.Description?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false;
-                var matchTags = manifest.Tags?.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase)) ?? false;
-                if (!matchName && !matchDesc && !matchTags)
-                    continue;
-            }
-
-            if (request.HasRecentUpdates == true && entry.FetchedUtc < recentThreshold)
-                continue;
-
-            installCountMap.TryGetValue((entry.RepositoryId, entry.BlueprintId), out var count);
-
-            items.Add(new BlueprintMarketplaceItemDto(
-                BlueprintSlug: entry.BlueprintId,
-                RepositoryId: entry.RepositoryId,
-                RepositoryName: entry.Repository.Name,
-                Name: manifest.Name,
-                Description: manifest.Description,
-                Category: category,
-                Version: entry.Version,
-                Tags: manifest.Tags ?? [],
-                Author: manifest.Author,
-                InstallCount: count,
-                LastUpdatedUtc: entry.FetchedUtc,
-                SourceDeepLinkUrl: BuildSourceDeepLink(entry.Repository, manifest.File, entry.Repository.LastCommitSha)));
+            var item = await BuildListItemAsync(entry, request, installCountMap, recentThreshold, cancellationToken);
+            if (item is not null)
+                items.Add(item);
         }
 
         var precedence = await Reeve.Infrastructure.Repositories.MarketplaceIndexPrecedence.ResolveAsync(
@@ -151,6 +102,67 @@ internal sealed class BlueprintMarketplaceService(
             .ToArray();
 
         return new BlueprintMarketplaceListDto(paged, totalCount, page, pageSize);
+    }
+
+    private async Task<BlueprintMarketplaceItemDto?> BuildListItemAsync(
+        BlueprintCacheEntry entry,
+        BlueprintMarketplaceListRequest request,
+        Dictionary<(Guid RepositoryId, string BlueprintSlug), int> installCountMap,
+        DateTimeOffset recentThreshold,
+        CancellationToken cancellationToken)
+    {
+        var manifestJson = await ReadCacheBlobAsync(entry.ManifestKey, cancellationToken);
+        if (manifestJson == null)
+            return null;
+
+        BlueprintManifestEntry? manifest = null;
+        try
+        {
+            manifest = JsonSerializer.Deserialize<BlueprintManifestEntry>(
+                manifestJson,
+                CaseInsensitiveJson);
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (manifest is null)
+            return null;
+
+        var category = ExtractCategory(manifestJson);
+        if (!string.IsNullOrWhiteSpace(request.Category) &&
+            !string.Equals(category, request.Category, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var q = request.Search;
+            var matchName = manifest.Name.Contains(q, StringComparison.OrdinalIgnoreCase);
+            var matchDesc = manifest.Description?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false;
+            var matchTags = manifest.Tags?.Any(t => t.Contains(q, StringComparison.OrdinalIgnoreCase)) ?? false;
+            if (!matchName && !matchDesc && !matchTags)
+                return null;
+        }
+
+        if (request.HasRecentUpdates == true && entry.FetchedUtc < recentThreshold)
+            return null;
+
+        installCountMap.TryGetValue((entry.RepositoryId, entry.BlueprintId), out var count);
+
+        return new BlueprintMarketplaceItemDto(
+            BlueprintSlug: entry.BlueprintId,
+            RepositoryId: entry.RepositoryId,
+            RepositoryName: entry.Repository.Name,
+            Name: manifest.Name,
+            Description: manifest.Description,
+            Category: category,
+            Version: entry.Version,
+            Tags: manifest.Tags ?? [],
+            Author: manifest.Author,
+            InstallCount: count,
+            LastUpdatedUtc: entry.FetchedUtc,
+            SourceDeepLinkUrl: BuildSourceDeepLink(entry.Repository, manifest.File, entry.Repository.LastCommitSha));
     }
 
     public async Task<BlueprintMarketplaceDetailDto> GetDetailAsync(

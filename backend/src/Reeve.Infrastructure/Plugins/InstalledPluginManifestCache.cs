@@ -77,54 +77,65 @@ public sealed class InstalledPluginManifestCache
 
         lock (gate)
         {
-            var key = RootKey(root);
-            roots.TryGetValue(key, out var snapshot);
-            if (snapshot is null || !snapshot.Settled || DirectoriesChanged(snapshot))
-            {
-                var started = time.GetTimestamp();
-                var walked = scan(root);
-                snapshot = BuildSnapshot(walked, snapshot, started, time.GetTimestamp());
-                roots[key] = snapshot;
-            }
+            var snapshot = CurrentSnapshot(root);
 
             var result = new List<InstalledPluginManifest>();
             foreach (var path in snapshot.ManifestPaths)
-            {
-                var file = new FileInfo(path);
-                try
-                {
-                    var length = file.Length;
-                    var lastWrite = file.LastWriteTimeUtc;
-                    if (!snapshot.Files.TryGetValue(path, out var entry)
-                        || entry.Length != length || entry.LastWriteUtc != lastWrite)
-                    {
-                        var manifest = read(file.DirectoryName!);
-                        entry = new FileEntry(length, lastWrite, manifest);
-                        snapshot.Files[path] = entry;
-                    }
-
-                    if (entry.Manifest is null)
-                        onInvalidManifest?.Invoke(path);
-                    else
-                        result.Add(entry.Manifest);
-                }
-                catch (IOException)
-                {
-                    var manifest = read(file.DirectoryName!);
-                    if (manifest is null)
-                        onInvalidManifest?.Invoke(path);
-                    else
-                        result.Add(manifest);
-                    snapshot.Files.Remove(path);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    onInvalidManifest?.Invoke(path);
-                    snapshot.Files.Remove(path);
-                }
-            }
+                CollectManifest(snapshot, path, onInvalidManifest, result);
 
             return Array.AsReadOnly(result.ToArray());
+        }
+    }
+
+    private RootSnapshot CurrentSnapshot(string root)
+    {
+        var key = RootKey(root);
+        roots.TryGetValue(key, out var snapshot);
+        if (snapshot is null || !snapshot.Settled || DirectoriesChanged(snapshot))
+        {
+            var started = time.GetTimestamp();
+            var walked = scan(root);
+            snapshot = BuildSnapshot(walked, snapshot, started, time.GetTimestamp());
+            roots[key] = snapshot;
+        }
+
+        return snapshot;
+    }
+
+    private void CollectManifest(
+        RootSnapshot snapshot, string path, Action<string>? onInvalidManifest, List<InstalledPluginManifest> result)
+    {
+        var file = new FileInfo(path);
+        try
+        {
+            var length = file.Length;
+            var lastWrite = file.LastWriteTimeUtc;
+            if (!snapshot.Files.TryGetValue(path, out var entry)
+                || entry.Length != length || entry.LastWriteUtc != lastWrite)
+            {
+                var manifest = read(file.DirectoryName!);
+                entry = new FileEntry(length, lastWrite, manifest);
+                snapshot.Files[path] = entry;
+            }
+
+            if (entry.Manifest is null)
+                onInvalidManifest?.Invoke(path);
+            else
+                result.Add(entry.Manifest);
+        }
+        catch (IOException)
+        {
+            var manifest = read(file.DirectoryName!);
+            if (manifest is null)
+                onInvalidManifest?.Invoke(path);
+            else
+                result.Add(manifest);
+            snapshot.Files.Remove(path);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            onInvalidManifest?.Invoke(path);
+            snapshot.Files.Remove(path);
         }
     }
 

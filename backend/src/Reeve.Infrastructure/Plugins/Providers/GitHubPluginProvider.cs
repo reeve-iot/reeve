@@ -42,42 +42,62 @@ public sealed class GitHubPluginProvider(
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(client.BaseAddress!, nextUrl));
             ApplyToken(request, token);
             using var response = await client.SendAsync(request, cancellationToken);
-            if ((int)response.StatusCode == 429)
-            {
-                var retryAfter = response.Headers.RetryAfter?.Delta?.TotalSeconds
-                    ?? (response.Headers.RetryAfter?.Date.HasValue == true
-                        ? (response.Headers.RetryAfter.Date.Value - DateTimeOffset.UtcNow).TotalSeconds
-                        : (double?)null);
-                throw new PluginInstallFailedException("rate_limited", $"GitHub returned 429 (retry-after {retryAfter ?? -1:F0}s).");
-            }
-
-            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-            {
-                throw new PluginInstallFailedException("repository_not_found", $"GitHub repository '{slug}' was not found or is private.");
-            }
-
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new PluginInstallFailedException("sync_error", $"GitHub returned {(int)response.StatusCode} for repository '{slug}'.");
-            }
+            ThrowForFailedPage(response, slug);
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var page = await JsonSerializer.DeserializeAsync<List<GitHubRelease>>(stream, JsonOptions, cancellationToken);
             if (page != null) allReleases.AddRange(page);
 
-            nextUrl = null;
-            if (response.Headers.TryGetValues("Link", out var linkValues))
-            {
-                foreach (var raw in linkValues)
-                {
-                    var next = ParseNextLink(raw);
-                    if (next != null) { nextUrl = next; break; }
-                }
-            }
+            nextUrl = NextPageUrl(response);
 
             if (allReleases.Count >= options.MaxReleasesPerRepo) break;
         }
 
+        var projected = ProjectReleases(allReleases, slug);
+
+        assetLookups[slug] = allReleases;
+        return projected;
+    }
+
+    private static void ThrowForFailedPage(HttpResponseMessage response, string slug)
+    {
+        if ((int)response.StatusCode == 429)
+        {
+            var retryAfter = response.Headers.RetryAfter?.Delta?.TotalSeconds
+                ?? (response.Headers.RetryAfter?.Date.HasValue == true
+                    ? (response.Headers.RetryAfter.Date.Value - DateTimeOffset.UtcNow).TotalSeconds
+                    : (double?)null);
+            throw new PluginInstallFailedException("rate_limited", $"GitHub returned 429 (retry-after {retryAfter ?? -1:F0}s).");
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            throw new PluginInstallFailedException("repository_not_found", $"GitHub repository '{slug}' was not found or is private.");
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new PluginInstallFailedException("sync_error", $"GitHub returned {(int)response.StatusCode} for repository '{slug}'.");
+        }
+    }
+
+    private static string? NextPageUrl(HttpResponseMessage response)
+    {
+        string? nextUrl = null;
+        if (response.Headers.TryGetValues("Link", out var linkValues))
+        {
+            foreach (var raw in linkValues)
+            {
+                var next = ParseNextLink(raw);
+                if (next != null) { nextUrl = next; break; }
+            }
+        }
+
+        return nextUrl;
+    }
+
+    private List<ProviderRelease> ProjectReleases(List<GitHubRelease> allReleases, string slug)
+    {
         var projected = new List<ProviderRelease>(allReleases.Count);
         foreach (var release in allReleases)
         {
@@ -101,7 +121,6 @@ public sealed class GitHubPluginProvider(
                 DllAssetUrl: string.Empty));
         }
 
-        assetLookups[slug] = allReleases;
         return projected;
     }
 

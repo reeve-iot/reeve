@@ -268,40 +268,64 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
             foreach (var s3Obj in listResp.S3Objects ?? Enumerable.Empty<S3Object>())
             {
                 ct.ThrowIfCancellationRequested();
-                GetObjectMetadataResponse headResp;
-                try
-                {
-                    headResp = await client.GetObjectMetadataAsync(new GetObjectMetadataRequest
-                    {
-                        BucketName = cfg.Bucket,
-                        Key = s3Obj.Key,
-                    }, ct).ConfigureAwait(false);
-                }
-                catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+                var headResp = await TryGetObjectMetadataAsync(client, cfg.Bucket, s3Obj.Key, ct).ConfigureAwait(false);
+                if (headResp is null)
                 {
                     continue;
                 }
 
-                var originalKey = headResp.Metadata[ShortKeyOriginalKey];
-                if (string.IsNullOrEmpty(originalKey))
+                var entry = ToEnumeratedEntry(headResp, s3Obj, ns, cfg);
+                if (entry is null)
                 {
-                    _logger.LogWarning("S3 enumeration: object {Bucket}/{Key} is missing the {MetaKey} metadata header; skipping.",
-                        cfg.Bucket, s3Obj.Key, ShortKeyOriginalKey);
                     continue;
                 }
 
-                var (sizeBytes, sensitive, _, _) = ReadMetadata(headResp.Metadata, originalKey, headResp.ContentLength, headResp.LastModified ?? _timeProvider.GetUtcNow().UtcDateTime);
-                var nsOut = ns ?? ExtractNamespaceFromObjectKey(cfg.Prefix, s3Obj.Key);
-                if (nsOut is null)
-                {
-                    continue;
-                }
-                yield return (nsOut, originalKey, sizeBytes, sensitive);
+                yield return entry.Value;
             }
 
             continuationToken = listResp.IsTruncated == true ? listResp.NextContinuationToken : null;
         }
         while (continuationToken is not null);
+    }
+
+    private (string Namespace, string Key, long Size, bool Sensitive)? ToEnumeratedEntry(
+        GetObjectMetadataResponse headResp,
+        S3Object s3Obj,
+        string? ns,
+        S3ConnectionConfig cfg)
+    {
+        var originalKey = headResp.Metadata[ShortKeyOriginalKey];
+        if (string.IsNullOrEmpty(originalKey))
+        {
+            _logger.LogWarning("S3 enumeration: object {Bucket}/{Key} is missing the {MetaKey} metadata header; skipping.",
+                cfg.Bucket, s3Obj.Key, ShortKeyOriginalKey);
+            return null;
+        }
+
+        var (sizeBytes, sensitive, _, _) = ReadMetadata(headResp.Metadata, originalKey, headResp.ContentLength, headResp.LastModified ?? _timeProvider.GetUtcNow().UtcDateTime);
+        var nsOut = ns ?? ExtractNamespaceFromObjectKey(cfg.Prefix, s3Obj.Key);
+        if (nsOut is null)
+        {
+            return null;
+        }
+
+        return (nsOut, originalKey, sizeBytes, sensitive);
+    }
+
+    private static async Task<GetObjectMetadataResponse?> TryGetObjectMetadataAsync(IAmazonS3 client, string bucket, string key, CancellationToken ct)
+    {
+        try
+        {
+            return await client.GetObjectMetadataAsync(new GetObjectMetadataRequest
+            {
+                BucketName = bucket,
+                Key = key,
+            }, ct).ConfigureAwait(false);
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
     }
 
     internal static string BuildObjectKey(string prefix, string ns, string key)
@@ -528,25 +552,14 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
                 var read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                 {
-                    if (_total < hint)
-                    {
-                        throw new ArgumentException($"The object payload ended at {_total} bytes, before its size hint of {hint} bytes.");
-                    }
+                    ThrowIfEndedBeforeHint();
 
                     _ended = true;
                     break;
                 }
 
                 _total += read;
-                if (_total > cap || _total > hint)
-                {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(buffer),
-                        _total,
-                        _total > cap
-                            ? $"Object payload exceeds the maximum of {cap} bytes."
-                            : $"Object payload exceeds its size hint of {hint} bytes.");
-                }
+                ThrowIfOverLimit(nameof(buffer));
 
                 if (_total < hint)
                 {
@@ -561,6 +574,32 @@ internal sealed class S3ObjectStorageBackend : IObjectStorageBackend, IDisposabl
                 }
             }
 
+            return ReleaseHeldByte(buffer);
+        }
+
+        private void ThrowIfEndedBeforeHint()
+        {
+            if (_total < hint)
+            {
+                throw new ArgumentException($"The object payload ended at {_total} bytes, before its size hint of {hint} bytes.");
+            }
+        }
+
+        private void ThrowIfOverLimit(string paramName)
+        {
+            if (_total > cap || _total > hint)
+            {
+                throw new ArgumentOutOfRangeException(
+                    paramName,
+                    _total,
+                    _total > cap
+                        ? $"Object payload exceeds the maximum of {cap} bytes."
+                        : $"Object payload exceeds its size hint of {hint} bytes.");
+            }
+        }
+
+        private int ReleaseHeldByte(Memory<byte> buffer)
+        {
             if (_holding)
             {
                 _holding = false;
