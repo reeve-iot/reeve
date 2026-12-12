@@ -130,6 +130,45 @@ public sealed class WorkloadPresenceSweeperTests
         (await presence.TryGetAsync(InstanceA)).Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task A_session_replaced_between_the_read_and_the_removal_is_neither_evicted_nor_announced()
+    {
+        await presence.UpsertAsync(Entry(InstanceA, Now.AddSeconds(-200)));
+        var replacement = Entry(InstanceA, Now.AddSeconds(-1));
+        presence.BeforeRemoveIfSession = async () => await presence.UpsertAsync(replacement);
+
+        var evicted = await sweeper.SweepAsync();
+
+        evicted.Should().Be(0);
+        (await presence.TryGetAsync(InstanceA))!.SessionId.Should().Be(replacement.SessionId);
+        notifier.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_removal_that_fails_leaves_the_entry_and_does_not_stop_the_sweep_of_the_others()
+    {
+        await presence.UpsertAsync(Entry(InstanceA, Now.AddSeconds(-200)));
+        await presence.UpsertAsync(Entry(InstanceB, Now.AddSeconds(-200)));
+        presence.BeforeRemoveIfSession = () =>
+        {
+            presence.FaultRemovals = true;
+            presence.BeforeRemoveIfSession = () =>
+            {
+                presence.FaultRemovals = false;
+                return Task.CompletedTask;
+            };
+            return Task.CompletedTask;
+        };
+
+        var evicted = await sweeper.SweepAsync();
+
+        evicted.Should().Be(1);
+        notifier.Events.Should().ContainSingle();
+        (await presence.TryGetAsync(notifier.Events.Single().InstanceId)).Should().BeNull();
+        var survivor = notifier.Events.Single().InstanceId == InstanceA ? InstanceB : InstanceA;
+        (await presence.TryGetAsync(survivor)).Should().NotBeNull("its removal failed, so the next sweep retries it");
+    }
+
     private sealed class FakeNotifier : IWorkloadPresenceNotifier
     {
         public readonly List<WorkloadPresenceEvent> Events = new();

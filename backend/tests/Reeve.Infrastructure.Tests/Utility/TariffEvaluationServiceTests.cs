@@ -199,6 +199,26 @@ public sealed class TariffEvaluationServiceTests
         result.FixedCost.Should().BeApproximately(10.0 * periods, 1e-9);
     }
 
+    [Theory]
+    [InlineData(1, 1, 2, 1, 1.0)]
+    [InlineData(1, 1, 4, 1, 3.0)]
+    [InlineData(2, 15, 3, 1, 0.5)]
+    [InlineData(2, 1, 3, 1, 1.0)]
+    public async Task EvaluateAsync_FixedPerMonth_ChargesEachCalendarMonthByTheShareOfItCovered(
+        int fromMonth, int fromDay, int toMonth, int toDay, double months)
+    {
+        var plan = new TariffPlan(Guid.NewGuid(), "Plan", UtilityType.Electricity, "PLN", null, null, 1,
+            TariffMode.SimpleComponents, DateTimeOffset.UtcNow);
+        plan.AddComponent(new TariffComponent(Guid.NewGuid(), plan.Id, "Standing", TariffComponentType.FixedPerMonth, null, null, 10.0, null));
+        var service = new TariffEvaluationService(_consumptionService, new FormulaEngine(), new ScheduledCoefficientResolver(), HomeConfigs.Default, _logger);
+        var from = new DateTimeOffset(2026, fromMonth, fromDay, 0, 0, 0, TimeSpan.Zero);
+        var to = new DateTimeOffset(2026, toMonth, toDay, 0, 0, 0, TimeSpan.Zero);
+
+        var result = await service.EvaluateAsync(plan, from, to, [], fixedCostOnly: true);
+
+        result.FixedCost.Should().BeApproximately(10.0 * months, 1e-9);
+    }
+
     [Fact]
     public async Task EvaluateAsync_FixedFormula_OverThreeBillingPeriods_ChargesEachPeriodWithItsOwnDays()
     {
