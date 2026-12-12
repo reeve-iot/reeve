@@ -126,24 +126,29 @@ internal sealed partial class ModuleWriter(AreaBuilder area, Graph graph, Regist
             code += ".nullable()";
         }
 
-        var optional = requestOnly
-            ? member.Ignore == IgnoreKind.WhenReading
-                || (!member.IsRequired && !bounds.Required && (nullable || !member.HasParameter || member.ParameterHasDefault))
-            : member.Ignore == IgnoreKind.WhenWriting;
-        if (optional || overrides.Any(o => o.Tolerance == MemberTolerance.Optional))
+        if (IsOptional(member, requestOnly, bounds, nullable) || overrides.Any(o => o.Tolerance == MemberTolerance.Optional))
         {
             code += ".optional()";
         }
 
         if (overrides.FirstOrDefault(o => o.Tolerance == MemberTolerance.Default) is { } fallback)
         {
-            code += fallback.Value is EmptyCollection
-                ? (inner is RecordExpr ? ".default({})" : ".default([])")
-                : $".default({Literal(fallback.Value)})";
+            code += DefaultSuffix(fallback, inner);
         }
 
         return (code, deferred);
     }
+
+    private static bool IsOptional(MemberShape member, bool requestOnly, Bounds bounds, bool nullable) =>
+        requestOnly
+            ? member.Ignore == IgnoreKind.WhenReading
+                || (!member.IsRequired && !bounds.Required && (nullable || !member.HasParameter || member.ParameterHasDefault))
+            : member.Ignore == IgnoreKind.WhenWriting;
+
+    private static string DefaultSuffix(MemberOverride fallback, TsExpr inner) =>
+        fallback.Value is EmptyCollection
+            ? (inner is RecordExpr ? ".default({})" : ".default([])")
+            : $".default({Literal(fallback.Value)})";
 
     private string Code(TsExpr expr) => expr switch
     {
@@ -247,62 +252,10 @@ internal sealed partial class ModuleWriter(AreaBuilder area, Graph graph, Regist
             .SelectMany(source => source.GetCustomAttributes(typeof(ValidationAttribute), inherit: true))
             .Cast<ValidationAttribute>();
 
+        var shape = new MemberShapeFlags(isString, isBoundString, isArray, isNumber);
         foreach (var attribute in attributes)
         {
-            var name = attribute.GetType().Name.Replace("Attribute", "", StringComparison.Ordinal);
-            void Need(bool fits, string what)
-            {
-                if (!fits)
-                {
-                    throw new ContractsCodegenException($"{where}: [{name}] needs {what}");
-                }
-            }
-
-            switch (attribute)
-            {
-                case RequiredAttribute required:
-                    bounds.Required = true;
-                    bounds.NotBlank |= isString && !required.AllowEmptyStrings;
-                    break;
-                case StringLengthAttribute length:
-                    Need(isString || isBoundString, "a string member");
-                    bounds.String(length.MinimumLength, length.MaximumLength);
-                    break;
-                case MinLengthAttribute minimum:
-                    Need(isString || isBoundString || isArray, "a string or collection member");
-                    if (isArray) bounds.Items(minimum.Length, null); else bounds.String(minimum.Length, null);
-                    break;
-                case MaxLengthAttribute maximum:
-                    Need(isString || isBoundString || isArray, "a string or collection member");
-                    int? max = maximum.Length < 0 ? null : maximum.Length;
-                    if (isArray) bounds.Items(0, max); else bounds.String(0, max);
-                    break;
-                case MaxItemsAttribute items:
-                    Need(isArray, "a collection member");
-                    bounds.Items(0, items.Count);
-                    break;
-                case RangeAttribute range:
-                    Need(isNumber, "a number member");
-                    bounds.Range(range, where);
-                    break;
-                case RegularExpressionAttribute regex:
-                    Need(isString || isBoundString, "a string member");
-                    bounds.Patterns.Add(RegexLiteral(regex.Pattern, where));
-                    break;
-                case NoControlCharactersAttribute control:
-                    Need(isString || isBoundString, "a string member");
-                    bounds.Refines.Add(control.AllowLineBreaks ? "hasNoControlCharactersExceptLineBreaks" : "hasNoControlCharacters");
-                    break;
-                default:
-                    if (!area.IgnoredValidation.ContainsKey(attribute.GetType()) || node.Owner != area.Name)
-                    {
-                        throw new ContractsCodegenException(
-                            $"{where}: [{name}] has no zod mapping; map it in the generator or IgnoreValidation<{attribute.GetType().Name}>(reason) in '{node.Owner}'");
-                    }
-
-                    graph.UsedIgnores.Add((area.Name, attribute.GetType()));
-                    break;
-            }
+            ApplyAttribute(attribute, bounds, node, shape, where);
         }
 
         if (isBoundString)
@@ -321,6 +274,79 @@ internal sealed partial class ModuleWriter(AreaBuilder area, Graph graph, Regist
         }
 
         return bounds;
+    }
+
+    private readonly record struct MemberShapeFlags(bool IsString, bool IsBoundString, bool IsArray, bool IsNumber);
+
+    private static void Need(bool fits, string name, string where, string what)
+    {
+        if (!fits)
+        {
+            throw new ContractsCodegenException($"{where}: [{name}] needs {what}");
+        }
+    }
+
+    private void ApplyAttribute(ValidationAttribute attribute, Bounds bounds, Node node, MemberShapeFlags shape, string where)
+    {
+        var name = attribute.GetType().Name.Replace("Attribute", "", StringComparison.Ordinal);
+        var isString = shape.IsString;
+        var isBoundString = shape.IsBoundString;
+        var isArray = shape.IsArray;
+        switch (attribute)
+        {
+            case RequiredAttribute required:
+                bounds.Required = true;
+                bounds.NotBlank |= isString && !required.AllowEmptyStrings;
+                break;
+            case StringLengthAttribute length:
+                Need(isString || isBoundString, name, where, "a string member");
+                bounds.String(length.MinimumLength, length.MaximumLength);
+                break;
+            case MinLengthAttribute minimum:
+                Need(isString || isBoundString || isArray, name, where, "a string or collection member");
+                if (isArray) bounds.Items(minimum.Length, null); else bounds.String(minimum.Length, null);
+                break;
+            case MaxLengthAttribute maximum:
+                Need(isString || isBoundString || isArray, name, where, "a string or collection member");
+                ApplyMaxLength(bounds, maximum, isArray);
+                break;
+            case MaxItemsAttribute items:
+                Need(isArray, name, where, "a collection member");
+                bounds.Items(0, items.Count);
+                break;
+            case RangeAttribute range:
+                Need(shape.IsNumber, name, where, "a number member");
+                bounds.Range(range, where);
+                break;
+            case RegularExpressionAttribute regex:
+                Need(isString || isBoundString, name, where, "a string member");
+                bounds.Patterns.Add(RegexLiteral(regex.Pattern, where));
+                break;
+            case NoControlCharactersAttribute control:
+                Need(isString || isBoundString, name, where, "a string member");
+                bounds.Refines.Add(control.AllowLineBreaks ? "hasNoControlCharactersExceptLineBreaks" : "hasNoControlCharacters");
+                break;
+            default:
+                IgnoreOrReject(attribute, node, name, where);
+                break;
+        }
+    }
+
+    private static void ApplyMaxLength(Bounds bounds, MaxLengthAttribute maximum, bool isArray)
+    {
+        int? max = maximum.Length < 0 ? null : maximum.Length;
+        if (isArray) bounds.Items(0, max); else bounds.String(0, max);
+    }
+
+    private void IgnoreOrReject(ValidationAttribute attribute, Node node, string name, string where)
+    {
+        if (!area.IgnoredValidation.ContainsKey(attribute.GetType()) || node.Owner != area.Name)
+        {
+            throw new ContractsCodegenException(
+                $"{where}: [{name}] has no zod mapping; map it in the generator or IgnoreValidation<{attribute.GetType().Name}>(reason) in '{node.Owner}'");
+        }
+
+        graph.UsedIgnores.Add((area.Name, attribute.GetType()));
     }
 
     private static string RegexLiteral(string pattern, string where)
