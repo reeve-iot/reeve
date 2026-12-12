@@ -131,25 +131,33 @@ public static class PluginEntryResolver
         if (string.IsNullOrWhiteSpace(dllName) || reading.InvalidDetail is not null || reading.Builds.Count == 0)
             return new PluginEntryResolution(facts, new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest));
 
-        string Under(params string[] segments) =>
-            versionDirectory is null ? Path.Combine(segments) : Path.Combine([versionDirectory, .. segments]);
+        return reading.IsList
+            ? ResolveListed(facts, reading, host, versionDirectory, dllName)
+            : ResolveFlat(facts, reading, host, versionDirectory, dllName);
+    }
 
-        if (!reading.IsList)
-        {
-            var flatFloor = reading.Builds[0].SdkFloor;
-            var verdict = SdkCompatibility.Judge(host.SdkVersion, flatFloor);
-            if (!verdict.IsCompatible && !(host.WarnOnFloor && verdict.IsWarnable))
-                return new PluginEntryResolution(facts, SdkRefusal(flatFloor, verdict));
-            return new PluginEntryResolution(facts, new PluginEntry.Resolved(Under(dllName))
-            {
-                Build = reading.Builds[0],
-                UnmetFloor = verdict.IsCompatible ? null : flatFloor,
-            });
-        }
+    private static string Under(string? versionDirectory, params string[] segments) =>
+        versionDirectory is null ? Path.Combine(segments) : Path.Combine([versionDirectory, .. segments]);
 
-        return new PluginEntryResolution(facts, PluginBuildSelector.Select(reading.Builds, host.Major, host.SdkVersion, host.WarnOnFloor) switch
+    private static PluginEntryResolution ResolveFlat(PluginReleaseFacts facts, PluginBuildsReading reading, IHostRuntimeVersion host,
+        string? versionDirectory, string dllName)
+    {
+        var flatFloor = reading.Builds[0].SdkFloor;
+        var verdict = SdkCompatibility.Judge(host.SdkVersion, flatFloor);
+        if (!verdict.IsCompatible && !(host.WarnOnFloor && verdict.IsWarnable))
+            return new PluginEntryResolution(facts, SdkRefusal(flatFloor, verdict));
+        return new PluginEntryResolution(facts, new PluginEntry.Resolved(Under(versionDirectory, dllName))
         {
-            PluginBuildSelection.Selected selected => new PluginEntry.Resolved(Under(selected.Build.TargetFramework!, dllName))
+            Build = reading.Builds[0],
+            UnmetFloor = verdict.IsCompatible ? null : flatFloor,
+        });
+    }
+
+    private static PluginEntryResolution ResolveListed(PluginReleaseFacts facts, PluginBuildsReading reading, IHostRuntimeVersion host,
+        string? versionDirectory, string dllName) =>
+        new(facts, PluginBuildSelector.Select(reading.Builds, host.Major, host.SdkVersion, host.WarnOnFloor) switch
+        {
+            PluginBuildSelection.Selected selected => new PluginEntry.Resolved(Under(versionDirectory, selected.Build.TargetFramework!, dllName))
             {
                 Build = selected.Build,
                 UnmetFloor = selected.UnmetFloor,
@@ -166,7 +174,6 @@ public static class PluginEntryResolver
                 refused.Verdict),
             _ => new PluginEntry.Refused(PluginEntryRefusal.InvalidManifest),
         });
-    }
 
     private static PluginEntry.Refused SdkRefusal(SemVer? floor, SdkCompatibilityVerdict verdict) =>
         new(PluginEntryRefusal.SdkIncompatible, null, floor, verdict);

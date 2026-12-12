@@ -45,9 +45,17 @@ public static class SecretReferenceParser
             throw new SecretProviderException(SecretProviderFailureKind.InvalidReference, "Secret reference provider id is invalid.");
         var path = value[(colon + 1)..hash];
         var keyVersion = value[(hash + 1)..];
+        var key = ParseKeyAndVersion(keyVersion, out var version);
+        if (key.Length == 0 || key.EndsWith('@'))
+            throw new SecretProviderException(SecretProviderFailureKind.InvalidReference, "Secret reference key or version is empty.");
+        return new SecretReference(provider, path, key, version);
+    }
+
+    private static string ParseKeyAndVersion(string keyVersion, out string? version)
+    {
         var at = keyVersion.LastIndexOf('@');
         string key;
-        string? version = null;
+        version = null;
         if (at >= 0 && at < keyVersion.Length - 1 && keyVersion[(at + 1)..].All(char.IsDigit))
         {
             key = keyVersion[..at];
@@ -62,9 +70,7 @@ public static class SecretReferenceParser
                 throw new SecretProviderException(SecretProviderFailureKind.InvalidReference, "Secret reference version must be a positive integer.");
             key = keyVersion;
         }
-        if (key.Length == 0 || key.EndsWith('@'))
-            throw new SecretProviderException(SecretProviderFailureKind.InvalidReference, "Secret reference key or version is empty.");
-        return new SecretReference(provider, path, key, version);
+        return key;
     }
 }
 
