@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Core.Expressions;
 using Reeve.Application.Configuration;
 using Reeve.Application.Helpers;
@@ -246,30 +247,7 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
 
                 bypassDebounce = false;
 
-                HelperEvaluationRequest? next;
-                lock (_runs)
-                {
-                    next = run.Pending;
-                    if (wait is { } debounced)
-                    {
-                        var newest = next ?? current;
-                        run.NotBefore = debounced.WindowEnd;
-                        run.Pending = newest with
-                        {
-                            EnqueuedAtUtc = newest.EnqueuedAtUtc > debounced.WindowEnd ? newest.EnqueuedAtUtc : debounced.WindowEnd,
-                        };
-                        released = true;
-                    }
-                    else if (next is null)
-                    {
-                        _runs.Remove(helperId);
-                        released = true;
-                    }
-                    else
-                    {
-                        run.Pending = null;
-                    }
-                }
+                var next = SettlePass(run, helperId, current, wait, ref released);
 
                 if (wait is { } scheduled)
                 {
@@ -279,18 +257,11 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
 
                 if (next is null)
                 {
-                    if (failure is not null)
-                    {
-                        if (rethrowLastFailure)
-                            ExceptionDispatchInfo.Capture(failure).Throw();
-                        _logger.LogError(failure, EvaluationErrorMessage, helperId);
-                    }
-
+                    SettleFailure(failure, helperId, rethrowLastFailure);
                     return;
                 }
 
-                if (failure is not null)
-                    _logger.LogError(failure, EvaluationErrorMessage, helperId);
+                SettleFailure(failure, helperId, false);
                 current = next;
             }
         }
@@ -302,6 +273,46 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
                     _runs.Remove(helperId);
             }
         }
+    }
+
+    private void SettleFailure(Exception? failure, Guid helperId, bool rethrow)
+    {
+        if (failure is null)
+            return;
+        if (rethrow)
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        _logger.LogError(failure, EvaluationErrorMessage, helperId);
+    }
+
+    private HelperEvaluationRequest? SettlePass(
+        HelperRun run, Guid helperId, HelperEvaluationRequest current, DebounceWait? wait, ref bool released)
+    {
+        HelperEvaluationRequest? next;
+        lock (_runs)
+        {
+            next = run.Pending;
+            if (wait is { } debounced)
+            {
+                var newest = next ?? current;
+                run.NotBefore = debounced.WindowEnd;
+                run.Pending = newest with
+                {
+                    EnqueuedAtUtc = newest.EnqueuedAtUtc > debounced.WindowEnd ? newest.EnqueuedAtUtc : debounced.WindowEnd,
+                };
+                released = true;
+            }
+            else if (next is null)
+            {
+                _runs.Remove(helperId);
+                released = true;
+            }
+            else
+            {
+                run.Pending = null;
+            }
+        }
+
+        return next;
     }
 
     private void ScheduleTrailingPass(HelperRun run, Guid helperId, TimeSpan delay, CancellationToken cancellationToken)
@@ -391,22 +402,8 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
             return null;
         }
 
-        var debounceMs = helper.EvaluationDebounceMs;
-        if (debounceMs > 0 && !bypassDebounce)
-        {
-            var now = request.EnqueuedAtUtc;
-            if (_lastEvaluated.TryGetValue(helper.Id, out var lastEval))
-            {
-                var elapsed = (now - lastEval).TotalMilliseconds;
-                if (elapsed < debounceMs)
-                {
-                    LogDebounced(_logger, helper.Id, elapsed, debounceMs);
-                    var windowEnd = lastEval.AddMilliseconds(debounceMs);
-                    var remaining = Math.Max(0, (windowEnd - _clock.UtcNow).TotalMilliseconds);
-                    return new DebounceWait(TimeSpan.FromMilliseconds(Math.Min(debounceMs, remaining)), windowEnd);
-                }
-            }
-        }
+        if (DebounceWaitFor(helper, request, bypassDebounce) is { } debounceWait)
+            return debounceWait;
 
         _lastEvaluated.AddOrUpdate(helper.Id, request.EnqueuedAtUtc,
             (_, prev) => request.EnqueuedAtUtc > prev ? request.EnqueuedAtUtc : prev);
@@ -426,6 +423,28 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
 
         if (change is { } persisted)
             await EmitChangeAsync(persisted.Entity, persisted.Previous, persisted.Current, cancellationToken);
+        return null;
+    }
+
+    private DebounceWait? DebounceWaitFor(Helper helper, HelperEvaluationRequest request, bool bypassDebounce)
+    {
+        var debounceMs = helper.EvaluationDebounceMs;
+        if (debounceMs > 0 && !bypassDebounce)
+        {
+            var now = request.EnqueuedAtUtc;
+            if (_lastEvaluated.TryGetValue(helper.Id, out var lastEval))
+            {
+                var elapsed = (now - lastEval).TotalMilliseconds;
+                if (elapsed < debounceMs)
+                {
+                    LogDebounced(_logger, helper.Id, elapsed, debounceMs);
+                    var windowEnd = lastEval.AddMilliseconds(debounceMs);
+                    var remaining = Math.Max(0, (windowEnd - _clock.UtcNow).TotalMilliseconds);
+                    return new DebounceWait(TimeSpan.FromMilliseconds(Math.Min(debounceMs, remaining)), windowEnd);
+                }
+            }
+        }
+
         return null;
     }
 
@@ -482,33 +501,9 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
         var tree = _treeCache.TryGet(helper.Id, inputs);
         if (tree is null)
         {
-            _treeCache.Remove(helper.Id);
-            var typed = ExpressionTyper.Type(helper.ExpressionBody!, expressionScope.Typing);
-            if (typed.Tree is null)
-            {
-                var refusal = typed.Refusal;
-                var status = refusal?.RuleId switch
-                {
-                    ReeveWorkflow.Core.Compilation.CompilationRules.ExpressionSyntax => HelperEvaluationStatus.SyntaxError,
-                    ReeveWorkflow.Core.Compilation.CompilationRules.ExpressionUnknownNamespace => HelperEvaluationStatus.UnresolvedReference,
-                    _ => HelperEvaluationStatus.EvaluationError,
-                };
-                _logger.LogWarning("Helper {HelperId}: expression refused: {Reason}", helper.Id, refusal?.Message);
-                await RecordOutcomeAsync(dbContext, helper.Id, status, refusal?.Message, cancellationToken);
+            tree = await TypeAndCacheTreeAsync(dbContext, helper, declared, expressionScope, depKeys, inputs, cancellationToken);
+            if (tree is null)
                 return null;
-            }
-
-            if (!HelperResultTypes.Admits(declared, typed.Tree.Term))
-            {
-                var mismatch = HelperResultTypes.Mismatch(declared, typed.Tree.Term);
-                _logger.LogWarning("Helper {HelperId}: {Reason}", helper.Id, mismatch);
-                await RecordOutcomeAsync(dbContext, helper.Id, HelperEvaluationStatus.EvaluationError, mismatch, cancellationToken);
-                return null;
-            }
-
-            tree = typed.Tree;
-            if (!depKeys.Any(key => key.StartsWith("helper:", StringComparison.Ordinal)))
-                _treeCache.Store(helper.Id, inputs, tree);
         }
 
         object? result;
@@ -551,6 +546,46 @@ public sealed partial class HelperEvaluationWorker : BackgroundService
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return new PersistedChange(tracked, previousValue, newValueJson);
+    }
+
+    private async Task<TypedExpression?> TypeAndCacheTreeAsync(
+        ReeveDbContext dbContext,
+        Helper helper,
+        PortTerm declared,
+        HelperExpressionScope expressionScope,
+        IReadOnlySet<string> depKeys,
+        HelperTypingInputs inputs,
+        CancellationToken cancellationToken)
+    {
+        _treeCache.Remove(helper.Id);
+        var typed = ExpressionTyper.Type(helper.ExpressionBody!, expressionScope.Typing);
+        if (typed.Tree is null)
+        {
+            var refusal = typed.Refusal;
+            var status = refusal?.RuleId switch
+            {
+                ReeveWorkflow.Core.Compilation.CompilationRules.ExpressionSyntax => HelperEvaluationStatus.SyntaxError,
+                ReeveWorkflow.Core.Compilation.CompilationRules.ExpressionUnknownNamespace => HelperEvaluationStatus.UnresolvedReference,
+                _ => HelperEvaluationStatus.EvaluationError,
+            };
+            _logger.LogWarning("Helper {HelperId}: expression refused: {Reason}", helper.Id, refusal?.Message);
+            await RecordOutcomeAsync(dbContext, helper.Id, status, refusal?.Message, cancellationToken);
+            return null;
+        }
+
+        if (!HelperResultTypes.Admits(declared, typed.Tree.Term))
+        {
+            var mismatch = HelperResultTypes.Mismatch(declared, typed.Tree.Term);
+            _logger.LogWarning("Helper {HelperId}: {Reason}", helper.Id, mismatch);
+            await RecordOutcomeAsync(dbContext, helper.Id, HelperEvaluationStatus.EvaluationError, mismatch, cancellationToken);
+            return null;
+        }
+
+        var tree = typed.Tree;
+        if (!depKeys.Any(key => key.StartsWith("helper:", StringComparison.Ordinal)))
+            _treeCache.Store(helper.Id, inputs, tree);
+
+        return tree;
     }
 
     internal Task ProcessRequestForTestAsync(HelperEvaluationRequest request, CancellationToken cancellationToken)

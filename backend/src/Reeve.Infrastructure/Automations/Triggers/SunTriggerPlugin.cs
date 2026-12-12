@@ -60,13 +60,7 @@ public sealed partial class SunTriggerPlugin(
 
             var (latitude, longitude) = coordinates.Value;
 
-            var eventType = config.GetValueOrDefault("event") ?? SunriseEvent;
-            if (!eventType.Equals(SunriseEvent, StringComparison.OrdinalIgnoreCase) &&
-                !eventType.Equals("Sunset", StringComparison.OrdinalIgnoreCase))
-            {
-                logger.LogWarning("Invalid sun event type '{EventType}'. Expected 'Sunrise' or 'Sunset'. Falling back to 'Sunrise'.", eventType);
-                eventType = SunriseEvent;
-            }
+            var eventType = ResolveEventType();
             var offsetMinutes = OffsetMinutesOf(config);
 
             var now = DateTimeOffset.UtcNow;
@@ -95,6 +89,19 @@ public sealed partial class SunTriggerPlugin(
                 await Task.Delay(TimeSpan.FromSeconds(60), cancellationToken);
             }
         }
+    }
+
+    private string ResolveEventType()
+    {
+        var eventType = config.GetValueOrDefault("event") ?? SunriseEvent;
+        if (!eventType.Equals(SunriseEvent, StringComparison.OrdinalIgnoreCase) &&
+            !eventType.Equals("Sunset", StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogWarning("Invalid sun event type '{EventType}'. Expected 'Sunrise' or 'Sunset'. Falling back to 'Sunrise'.", eventType);
+            eventType = SunriseEvent;
+        }
+
+        return eventType;
     }
 
     private static async Task<bool> WaitUnlessHomeChangesAsync(TimeSpan delay, Task homeChanged, CancellationToken cancellationToken)
