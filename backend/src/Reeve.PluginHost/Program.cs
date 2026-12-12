@@ -13,37 +13,7 @@ static async Task<int> RunHostAsync(string[] args)
     using var exitBound = new PoolExitBound(TimeProvider.System, Environment.Exit, Console.Error);
     if (args.Length == 0 && Environment.GetEnvironmentVariable(PoolConnectSettings.PoolIdVariable) is not null)
     {
-        if (!PoolConnectSettings.TryRead(Environment.GetEnvironmentVariable, ReadTokenFile, out var settings, out var settingsError))
-        {
-            await Console.Error.WriteLineAsync(settingsError);
-            return PoolHostExitCodes.BadArguments;
-        }
-
-        try
-        {
-            settings.ReadyMarker?.Lower();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            await Console.Error.WriteLineAsync($"{PoolConnectSettings.ReadyFileVariable} names a file that cannot be removed: {exception.Message}");
-            return PoolHostExitCodes.BadArguments;
-        }
-
-        try
-        {
-            settings.FilesDirectory.Prepare();
-        }
-        catch (PoolFileDirectoryException exception)
-        {
-            await Console.Error.WriteLineAsync(exception.Message);
-            return PoolHostExitCodes.BadArguments;
-        }
-
-        return await RunUntilStoppedAsync(utcTimestamp: true, (loggerFactory, stop) =>
-        {
-            var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: true, filesDirectory: settings.FilesDirectory, readyMarker: settings.ReadyMarker);
-            return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
-        });
+        return await RunConnectedAsync(exitBound);
     }
 
     if (!PoolHostArguments.TryParse(args, out var arguments, out var error))
@@ -67,6 +37,41 @@ static async Task<int> RunHostAsync(string[] args)
         }
 
         return await new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: false).RunAsync(input, output, arguments, stop);
+    });
+}
+
+static async Task<int> RunConnectedAsync(PoolExitBound exitBound)
+{
+    if (!PoolConnectSettings.TryRead(Environment.GetEnvironmentVariable, ReadTokenFile, out var settings, out var settingsError))
+    {
+        await Console.Error.WriteLineAsync(settingsError);
+        return PoolHostExitCodes.BadArguments;
+    }
+
+    try
+    {
+        settings.ReadyMarker?.Lower();
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+    {
+        await Console.Error.WriteLineAsync($"{PoolConnectSettings.ReadyFileVariable} names a file that cannot be removed: {exception.Message}");
+        return PoolHostExitCodes.BadArguments;
+    }
+
+    try
+    {
+        settings.FilesDirectory.Prepare();
+    }
+    catch (PoolFileDirectoryException exception)
+    {
+        await Console.Error.WriteLineAsync(exception.Message);
+        return PoolHostExitCodes.BadArguments;
+    }
+
+    return await RunUntilStoppedAsync(utcTimestamp: true, (loggerFactory, stop) =>
+    {
+        var runner = new PoolHostRunner(TimeProvider.System, loggerFactory, exitBound, connectsFromOutside: true, filesDirectory: settings.FilesDirectory, readyMarker: settings.ReadyMarker);
+        return new ConnectedPoolHost(settings, TimeProvider.System, loggerFactory, runner, new ReconnectBackoff()).RunAsync(stop);
     });
 }
 
