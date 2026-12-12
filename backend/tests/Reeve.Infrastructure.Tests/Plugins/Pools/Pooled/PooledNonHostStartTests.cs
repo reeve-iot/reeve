@@ -1,3 +1,5 @@
+using Reeve.Infrastructure.Plugins.Wasm;
+using Reeve.PluginAbstractions;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Domain.Entities;
@@ -122,6 +124,39 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
 
         rule.HostedElsewhere(PoolIds.Default);
         manager = NewManager(registryFactory: new StubFactory(), poolHostRule: rule, logger: log);
+        _records.MarkBootFinished();
+
+        manager.SelectInstancesNeedingRecovery([(_instanceId, TypeId)]).Should().Equal(_instanceId);
+        var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
+
+        result.Should().BeOfType<CallResult.Ok>();
+        manager.IsInstanceRunning(_instanceId).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_wasm_instance_starts_although_the_rule_holds_for_the_default_pool()
+    {
+        using (var db = NewDb())
+        {
+            db.PluginInstances.Add(new PluginInstance(_instanceId, TypeId, "Instance", true, DateTimeOffset.UtcNow));
+            db.SaveChanges();
+        }
+
+        var descriptor = new WasmPluginDescriptor(
+            SchemaVersion: "1.0.0",
+            WorkflowBlocks: [],
+            Kind: WasmPluginKind.NotificationSink,
+            DisplayName: "Wasm",
+            Description: "A WASM plugin.",
+            Category: "notification",
+            ConfigSchema: [],
+            RequestedPermissions: [],
+            RequestedDeviceTypes: []);
+        var factory = new WasmPluginFactoryProxy(
+            TypeId, "/installed/wasm.wasm", descriptor, PluginManifestPermissions.Empty,
+            NSubstitute.Substitute.For<IWasmRuntime>());
+        rule.HostedElsewhere(PoolIds.Default);
+        manager = NewManager(registryFactory: factory, poolHostRule: rule, logger: log);
         _records.MarkBootFinished();
 
         manager.SelectInstancesNeedingRecovery([(_instanceId, TypeId)]).Should().Equal(_instanceId);

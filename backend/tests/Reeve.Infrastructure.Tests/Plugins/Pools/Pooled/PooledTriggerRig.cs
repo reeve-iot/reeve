@@ -93,6 +93,17 @@ internal sealed class PooledTriggerRig : IAsyncDisposable
         ["Token"] = "decrypted-token",
     };
 
+    public ITriggerPlugin NewPluginOver(Guid triggerId, IPooledScopes scopes)
+    {
+        var plugin = new PooledTriggerFactory(Owner, PooledTriggerFactoryTests.Descriptor(TriggerTypeId), Services with { Scopes = scopes }).Create(Config(triggerId));
+        lock (gate)
+        {
+            plugins.Add(plugin);
+        }
+
+        return plugin;
+    }
+
     public ITriggerPlugin NewPlugin(Guid triggerId, string? pluginTypeId = null, IPoolReplicas? replicas = null)
     {
         var plugin = Factory(pluginTypeId, replicas).Create(Config(triggerId));

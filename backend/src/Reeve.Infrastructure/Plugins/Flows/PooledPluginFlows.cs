@@ -316,7 +316,7 @@ internal sealed partial class PooledPluginFlows(
         {
             return onLoss();
         }
-        catch (PooledPluginCallException exception) when (onProxyAddressMissing is not null && exception.Code == PooledCallFailures.EgressProxyNotConfigured)
+        catch (PooledPluginCallException exception) when (onProxyAddressMissing is not null && (exception.Code == PooledCallFailures.EgressProxyNotConfigured || PooledCallFailures.IsNotPoolHost(exception)))
         {
             return onProxyAddressMissing(exception.Message);
         }

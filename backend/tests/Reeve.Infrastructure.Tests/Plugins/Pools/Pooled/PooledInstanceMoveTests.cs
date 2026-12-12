@@ -86,6 +86,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
         await StartRunningAsync();
         rig.Assignments.Assign(FixtureTypeId, SecondPool);
         rule.HostedElsewhere(SecondPool);
+        rig.Replicas.TryGetLocal(SecondPool).Should().BeNull();
 
         await Convergence().RunAsync(CancellationToken.None).WaitAsync(HangGuard);
 
