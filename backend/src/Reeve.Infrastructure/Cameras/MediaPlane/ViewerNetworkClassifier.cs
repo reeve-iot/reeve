@@ -79,14 +79,26 @@ public static class ViewerNetworkClassifier
         }
 
         var bytes = address.GetAddressBytes();
-        return bytes[0] != 10 && !(bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
-            && !(bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
-            && !(bytes[0] == 192 && (bytes[1] == 168
-                || bytes[1] == 0 && bytes[2] is 0 or 2
-                || bytes[1] == 88 && bytes[2] == 99))
-            && !(bytes[0] == 198 && (bytes[1] is 18 or 19 || bytes[1] == 51 && bytes[2] == 100))
-            && !(bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113)
-            && bytes[0] != 127 && bytes[0] != 0 && !(bytes[0] == 169 && bytes[1] == 254)
-            && bytes[0] < 224;
+        return IsOutsidePrivateRanges(bytes)
+            && IsOutsideReserved192Range(bytes)
+            && IsOutsideTestNetworks(bytes)
+            && IsRoutableUnicast(bytes);
     }
+
+    private static bool IsOutsidePrivateRanges(byte[] bytes)
+        => bytes[0] != 10 && !(bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
+            && !(bytes[0] == 172 && bytes[1] is >= 16 and <= 31);
+
+    private static bool IsOutsideReserved192Range(byte[] bytes)
+        => !(bytes[0] == 192 && (bytes[1] == 168
+            || bytes[1] == 0 && bytes[2] is 0 or 2
+            || bytes[1] == 88 && bytes[2] == 99));
+
+    private static bool IsOutsideTestNetworks(byte[] bytes)
+        => !(bytes[0] == 198 && (bytes[1] is 18 or 19 || bytes[1] == 51 && bytes[2] == 100))
+            && !(bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
+
+    private static bool IsRoutableUnicast(byte[] bytes)
+        => bytes[0] != 127 && bytes[0] != 0 && !(bytes[0] == 169 && bytes[1] == 254)
+            && bytes[0] < 224;
 }

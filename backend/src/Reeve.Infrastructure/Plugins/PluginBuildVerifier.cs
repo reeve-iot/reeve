@@ -106,11 +106,7 @@ internal static class PluginBuildVerifier
                     $"Asset '{dllAssetName}' is not a valid .NET assembly ({assemblyReason}).");
 
         if (declared.TargetFramework is not null)
-        {
-            var attribute = PluginTargetFrameworkReader.Read(entry);
-            if (attribute != new Version(PluginBuildsReader.FrameworkMajor(declared.TargetFramework), 0))
-                throw Invalid($"Build {label}: its assembly targets {(attribute is null ? "no .NETCoreApp framework" : "net" + attribute)}, not {label}.");
-        }
+            EnsureTargetFrameworkMatches(entry, declared.TargetFramework, label);
 
         var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(entry))).ToLowerInvariant();
         if (!string.Equals(actual, declared.Sha256, StringComparison.Ordinal))
@@ -123,6 +119,13 @@ internal static class PluginBuildVerifier
             throw new PluginInstallFailedException(belowBuild.ReasonCode!, $"Build {label}: {belowBuild.Message}");
 
         return new VerifiedBuild(declared, directory, entry, signature);
+    }
+
+    private static void EnsureTargetFrameworkMatches(string entry, string targetFramework, string label)
+    {
+        var attribute = PluginTargetFrameworkReader.Read(entry);
+        if (attribute != new Version(PluginBuildsReader.FrameworkMajor(targetFramework), 0))
+            throw Invalid($"Build {label}: its assembly targets {(attribute is null ? "no .NETCoreApp framework" : "net" + attribute)}, not {label}.");
     }
 
     public static void RefuseNestedManifests(string layerDirectory)

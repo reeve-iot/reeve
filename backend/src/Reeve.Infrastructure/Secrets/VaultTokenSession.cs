@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -74,32 +75,56 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
         {
             if (IsTokenFileMethod()) await RefreshTokenFileIfChangedAsync(cancellationToken);
             var now = clock.GetUtcNow();
-            var refreshDue = token is null || !tokenValidated || renewAt is not null && now >= renewAt;
+            var refreshDue = IsRefreshDue(now);
             if (refreshDue && refreshNotBefore is not null && now < refreshNotBefore)
-            {
-                if (tokenValidated && token is not null && (expiresAt is null || now < expiresAt)) return token;
-                throw Unavailable("Vault authentication refresh is waiting to retry after a failure.", lastRefreshFailure);
-            }
-            if (token is null || !tokenValidated) await LoginOrLookupAsync(cancellationToken);
-            if (renewAt is not null && clock.GetUtcNow() >= renewAt) await RenewDueAsync(cancellationToken);
-            if (token is null || expiresAt is not null && clock.GetUtcNow() >= expiresAt)
-                throw Unavailable("Vault authentication token is expired or unavailable.");
-            return token;
+                return ServeTokenDuringRefreshBackoff(now);
+            await LoginOrRenewIfNeededAsync(cancellationToken);
+            return RequireLiveToken();
         }
         catch (Exception exception)
         {
             if (exception is OperationCanceledException && cancellationToken.IsCancellationRequested) throw;
             RecordFailure(exception);
-            if (token is null || !tokenValidated || renewAt is not null && clock.GetUtcNow() >= renewAt)
-                ScheduleRefreshRetry(exception);
-            if (token is not null && tokenValidated && (expiresAt is null || clock.GetUtcNow() < expiresAt) &&
-                (exception is HttpRequestException || exception is SecretProviderException
-                    { Kind: SecretProviderFailureKind.Unavailable or SecretProviderFailureKind.Forbidden }))
-                return token;
+            ScheduleRetryWhenRefreshIsDue(exception);
+            if (CanServeCachedTokenAfter(exception)) return token;
             throw;
         }
         finally { gate.Release(); }
     }
+
+    private bool IsRefreshDue(DateTimeOffset now) =>
+        token is null || !tokenValidated || renewAt is not null && now >= renewAt;
+
+    private async Task LoginOrRenewIfNeededAsync(CancellationToken cancellationToken)
+    {
+        if (token is null || !tokenValidated) await LoginOrLookupAsync(cancellationToken);
+        if (renewAt is not null && clock.GetUtcNow() >= renewAt) await RenewDueAsync(cancellationToken);
+    }
+
+    private string RequireLiveToken()
+    {
+        if (token is null || expiresAt is not null && clock.GetUtcNow() >= expiresAt)
+            throw Unavailable("Vault authentication token is expired or unavailable.");
+        return token;
+    }
+
+    private string ServeTokenDuringRefreshBackoff(DateTimeOffset now)
+    {
+        if (tokenValidated && token is not null && (expiresAt is null || now < expiresAt)) return token;
+        throw Unavailable("Vault authentication refresh is waiting to retry after a failure.", lastRefreshFailure);
+    }
+
+    private void ScheduleRetryWhenRefreshIsDue(Exception exception)
+    {
+        if (token is null || !tokenValidated || renewAt is not null && clock.GetUtcNow() >= renewAt)
+            ScheduleRefreshRetry(exception);
+    }
+
+    [MemberNotNullWhen(true, nameof(token))]
+    private bool CanServeCachedTokenAfter(Exception exception) =>
+        token is not null && tokenValidated && (expiresAt is null || clock.GetUtcNow() < expiresAt) &&
+        (exception is HttpRequestException || exception is SecretProviderException
+            { Kind: SecretProviderFailureKind.Unavailable or SecretProviderFailureKind.Forbidden });
 
     public async Task MaintainAsync(CancellationToken cancellationToken)
     {
@@ -285,16 +310,7 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
         if (renewAt is null || clock.GetUtcNow() < renewAt) return;
         if (!renewable)
         {
-            if (IsTokenFileMethod())
-            {
-                var updated = await ReadFileOrValueAsync(options.Token.File, null, cancellationToken);
-                if (!string.IsNullOrWhiteSpace(updated) && !StringComparer.Ordinal.Equals(updated, fileToken))
-                {
-                    await LookupCandidateAsync(updated, cancellationToken);
-                }
-                else SetRenewalAt(null);
-            }
-            else await LoginOrLookupAsync(cancellationToken);
+            await ReplaceNonRenewableTokenAsync(cancellationToken);
             return;
         }
         using var response = await SendRawAsync(HttpMethod.Post, "v1/auth/token/renew-self", token, cancellationToken);
@@ -305,41 +321,65 @@ public sealed class VaultTokenSession(HttpClient client, Uri address, string? na
         }
         if ((int)response.StatusCode == 400)
         {
-            if (IsTokenFileMethod())
-            {
-                var currentFileToken = await ReadFileOrValueAsync(options.Token.File, null, cancellationToken);
-                if (!string.IsNullOrWhiteSpace(currentFileToken) && !StringComparer.Ordinal.Equals(currentFileToken, fileToken))
-                {
-                    renewable = false;
-                    await LookupCandidateAsync(currentFileToken, cancellationToken);
-                }
-                else
-                {
-                    renewable = false;
-                    SetRenewalAt(null);
-                }
-            }
-            else
-            {
-                renewable = false;
-                await LoginOrLookupAsync(cancellationToken);
-            }
+            await ReplaceTokenRefusedForRenewalAsync(cancellationToken);
             return;
         }
         if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
         {
-            var replacement = await ValidateOrRecoverTokenAsync(token!, cancellationToken, gateHeld: true);
-            if (replacement is null)
-            {
-                renewable = false;
-                if (lastObservedExpiry > expiresAt) expiresAt = lastObservedExpiry;
-                SetRenewalAt(expiresAt is null ? null : expiresAt.Value.AddSeconds(-1));
-            }
+            await RecoverTokenDeniedForRenewalAsync(cancellationToken);
             return;
         }
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw Unavailable("Vault token renewal endpoint was not found.");
         await EnsureSuccessAsync(response, "Vault token renewal");
+    }
+
+    private async Task ReplaceNonRenewableTokenAsync(CancellationToken cancellationToken)
+    {
+        if (IsTokenFileMethod())
+        {
+            var updated = await ReadFileOrValueAsync(options.Token.File, null, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(updated) && !StringComparer.Ordinal.Equals(updated, fileToken))
+            {
+                await LookupCandidateAsync(updated, cancellationToken);
+            }
+            else SetRenewalAt(null);
+        }
+        else await LoginOrLookupAsync(cancellationToken);
+    }
+
+    private async Task ReplaceTokenRefusedForRenewalAsync(CancellationToken cancellationToken)
+    {
+        if (IsTokenFileMethod())
+        {
+            var currentFileToken = await ReadFileOrValueAsync(options.Token.File, null, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(currentFileToken) && !StringComparer.Ordinal.Equals(currentFileToken, fileToken))
+            {
+                renewable = false;
+                await LookupCandidateAsync(currentFileToken, cancellationToken);
+            }
+            else
+            {
+                renewable = false;
+                SetRenewalAt(null);
+            }
+        }
+        else
+        {
+            renewable = false;
+            await LoginOrLookupAsync(cancellationToken);
+        }
+    }
+
+    private async Task RecoverTokenDeniedForRenewalAsync(CancellationToken cancellationToken)
+    {
+        var replacement = await ValidateOrRecoverTokenAsync(token!, cancellationToken, gateHeld: true);
+        if (replacement is null)
+        {
+            renewable = false;
+            if (lastObservedExpiry > expiresAt) expiresAt = lastObservedExpiry;
+            SetRenewalAt(expiresAt is null ? null : expiresAt.Value.AddSeconds(-1));
+        }
     }
 
     private async Task AcceptAuthResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)

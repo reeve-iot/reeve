@@ -59,22 +59,13 @@ public sealed class DeviceModelRevalidator(
         {
             if (input.Retired is { } retired)
             {
-                if (!RetiredDeviceReferences.Keeps(reference)) continue;
-                var replacementMessage = ModelFindingMessages.Replaced(input.DeviceName, retired.ReplacementExists);
-                desired.Add(new(reference, "device.replaced", FindingSeverity.Error, replacementMessage));
+                AddRetiredFinding(desired, reference, input, retired);
                 continue;
             }
 
             if (reference.ObjectType == "device")
             {
-                var exists = input.Descriptors.Any(descriptor => descriptor?.Capabilities.Any(capability =>
-                    string.Equals(capability.Key, reference.CapabilityKey, StringComparison.OrdinalIgnoreCase)
-                    && capability.Kind == Reeve.Contracts.Devices.Canonical.CapabilityKind.Channel
-                    && Reeve.Contracts.Devices.Canonical.DeclaredChannelNumbersHelper.GetDeclaredNumbers(capability)
-                        ?.Contains(reference.ChannelNumber!.Value) == true) == true);
-                if (!exists)
-                    desired.Add(new(reference, "device.channel.labels-orphaned", FindingSeverity.Warning,
-                        ModelFindingMessages.LabelOrphaned(reference, input), ModelFindingMessages.LabelFor(reference, input)));
+                AddOrphanedLabelFinding(desired, reference, input);
                 continue;
             }
 
@@ -87,6 +78,26 @@ public sealed class DeviceModelRevalidator(
             desired.Add(new(reference, candidate.Code, candidate.Severity, message, ModelFindingMessages.LabelFor(reference, input)));
         }
         return new DeviceModelFindingEvaluation(evaluated, desired, scope);
+    }
+
+    private static void AddRetiredFinding(List<DeviceModelFindingProposal> desired, DeviceReference reference, DeviceModelScanInput input,
+        DeviceRetirement retired)
+    {
+        if (!RetiredDeviceReferences.Keeps(reference)) return;
+        var replacementMessage = ModelFindingMessages.Replaced(input.DeviceName, retired.ReplacementExists);
+        desired.Add(new(reference, "device.replaced", FindingSeverity.Error, replacementMessage));
+    }
+
+    private static void AddOrphanedLabelFinding(List<DeviceModelFindingProposal> desired, DeviceReference reference, DeviceModelScanInput input)
+    {
+        var exists = input.Descriptors.Any(descriptor => descriptor?.Capabilities.Any(capability =>
+            string.Equals(capability.Key, reference.CapabilityKey, StringComparison.OrdinalIgnoreCase)
+            && capability.Kind == Reeve.Contracts.Devices.Canonical.CapabilityKind.Channel
+            && Reeve.Contracts.Devices.Canonical.DeclaredChannelNumbersHelper.GetDeclaredNumbers(capability)
+                ?.Contains(reference.ChannelNumber!.Value) == true) == true);
+        if (!exists)
+            desired.Add(new(reference, "device.channel.labels-orphaned", FindingSeverity.Warning,
+                ModelFindingMessages.LabelOrphaned(reference, input), ModelFindingMessages.LabelFor(reference, input)));
     }
 
     private static bool IsAffectedBy(DeviceReference reference, IReadOnlySet<string> changedKeys)

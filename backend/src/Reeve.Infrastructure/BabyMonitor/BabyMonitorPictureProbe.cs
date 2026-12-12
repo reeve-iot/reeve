@@ -90,19 +90,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
         var budget = onPlane ? TimeSpan.FromTicks(Math.Max(attempt.Ticks, (settings.PlaneReadTimeout + CameraMediaPlaneOptions.LadderStep).Ticks)) : attempt;
         try
         {
-            var gotBytes = await BoundedAsync(async token =>
-            {
-                while (true)
-                {
-                    var started = time.GetTimestamp();
-                    var got = false;
-                    try { got = await OpenOnceAsync(proxy, uri, origin, attempt, token); }
-                    catch (Exception) when (onPlane && !token.IsCancellationRequested) { }
-                    if (got || !onPlane) return got;
-                    var rest = attempt - time.GetElapsedTime(started);
-                    if (rest > TimeSpan.Zero) await Task.Delay(rest, time, token);
-                }
-            }, new Slot(route.PluginInstanceId, route.ExternalId, Step.Snapshot), budget, abandoned, ct);
+            var gotBytes = await BoundedAsync(token => OpenUntilGotBytesAsync(proxy, uri, origin, attempt, onPlane, token), new Slot(route.PluginInstanceId, route.ExternalId, Step.Snapshot), budget, abandoned, ct);
             return gotBytes ? BabyMonitorVerdict.Ok : BabyMonitorVerdict.Failing;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -114,6 +102,20 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
                 LogPictureSnapshotFailed(logger, ex, authority);
             }
             return BabyMonitorVerdict.Failing;
+        }
+    }
+
+    private async Task<bool> OpenUntilGotBytesAsync(CameraProxyClient proxy, Uri uri, CameraMediaOrigin origin, TimeSpan attempt, bool onPlane, CancellationToken token)
+    {
+        while (true)
+        {
+            var started = time.GetTimestamp();
+            var got = false;
+            try { got = await OpenOnceAsync(proxy, uri, origin, attempt, token); }
+            catch (Exception) when (onPlane && !token.IsCancellationRequested) { }
+            if (got || !onPlane) return got;
+            var rest = attempt - time.GetElapsedTime(started);
+            if (rest > TimeSpan.Zero) await Task.Delay(rest, time, token);
         }
     }
 

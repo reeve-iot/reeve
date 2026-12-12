@@ -235,13 +235,7 @@ public sealed class WorkflowHostSeamRegistrationTests
         var types = provider.GetRequiredService<CompilationOptions>().Vocabulary.Types
             .Where(t => t.Owner == "host").ToDictionary(t => t.Name);
 
-        string[] subtypes =
-        [
-            "SwitchDevice", "LightDevice", "OutletDevice", "SensorDevice", "ClimateDevice", "CoverDevice", "LockDevice",
-            "FanDevice", "SmokeCoDetectorDevice", "GasDetectorDevice", "ValveDevice", "CoordinatorDevice", "SirenDevice",
-            "HumidifierDevice", "WaterHeaterDevice", "VacuumDevice", "SceneControllerDevice", "MediaPlayerDevice",
-            "AlarmControlPanelDevice", "CameraDevice",
-        ];
+        string[] subtypes = [.. Enum.GetNames<Reeve.Contracts.Devices.Canonical.DeviceType>().Where(name => name != "Unknown").Select(name => name + "Device")];
 
         string[] channelAtoms = ["OutletChannel", "SwitchChannel"];
 

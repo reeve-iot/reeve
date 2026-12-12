@@ -5,6 +5,8 @@ import { TemperatureSensorDevice } from "@matter/main/devices/temperature-sensor
 import { HumiditySensorDevice } from "@matter/main/devices/humidity-sensor";
 import { LightSensorDevice } from "@matter/main/devices/light-sensor";
 import { WaterLeakDetectorDevice } from "@matter/main/devices/water-leak-detector";
+import { RainSensorDevice } from "@matter/main/devices/rain-sensor";
+import { WaterFreezeDetectorDevice } from "@matter/main/devices/water-freeze-detector";
 import { BridgedDeviceBasicInformationServer } from "@matter/main/behaviors/bridged-device-basic-information";
 import { TemperatureMeasurementServer } from "@matter/main/behaviors/temperature-measurement";
 import { RelativeHumidityMeasurementServer } from "@matter/main/behaviors/relative-humidity-measurement";
@@ -57,6 +59,8 @@ const BOOLEAN_FANOUT_KEYS = [
   "sensor.vibrationDetected",
   "sensor.tamperDetected",
   "sensor.gasDetected",
+  "sensor.rainDetected",
+  "sensor.freezeDetected",
 ] as const;
 
 const OCCUPANCY_KEYS = ["sensor.motionDetected", "sensor.occupancyDetected", "sensor.presenceDetected"] as const;
@@ -84,6 +88,19 @@ const ZERO_ACCURACY = {
 
 function hasAny(d: CapabilityAvailabilityDescriptor, keys: readonly string[]): boolean {
   return keys.some((k) => hasCapability(d, k));
+}
+
+function booleanDeviceType(key: string) {
+  switch (key) {
+    case "sensor.leakDetected":
+      return WaterLeakDetectorDevice;
+    case "sensor.rainDetected":
+      return RainSensorDevice;
+    case "sensor.freezeDetected":
+      return WaterFreezeDetectorDevice;
+    default:
+      return ContactSensorDevice;
+  }
 }
 
 function declaredBooleanFanout(d: CapabilityAvailabilityDescriptor): string[] {
@@ -150,10 +167,7 @@ export class SensorMapper implements DeviceMapper {
 
     const booleans = declaredBooleanFanout(d);
     booleans.forEach((key, i) => {
-      const dev =
-        key === "sensor.leakDetected"
-          ? WaterLeakDetectorDevice
-          : ContactSensorDevice;
+      const dev = booleanDeviceType(key);
       const hostsBattery = batteryOnBoolean && i === 0;
       const behaviors: unknown[] = [BridgedDeviceBasicInformationServer];
       const defaults: Record<string, unknown> = { booleanState: { stateValue: key === "sensor.contactOpen" } };
@@ -396,74 +410,15 @@ export class SensorMapper implements DeviceMapper {
     this.#numberCluster(b, canonicalState, descriptor, "sensor.pm10", "pm10ConcentrationMeasurement", "measuredValue", (v) => v);
     this.#numberCluster(b, canonicalState, descriptor, "sensor.formaldehyde", "formaldehydeConcentrationMeasurement", "measuredValue", (v) => v);
 
-    if (hasAny(descriptor, OCCUPANCY_KEYS)) {
-      let occupied: boolean | undefined;
-      for (const key of OCCUPANCY_KEYS) {
-        const v = readToggle(canonicalState, key);
-        if (v !== undefined) {
-          occupied = (occupied ?? false) || v;
-        }
-      }
-      if (occupied !== undefined) {
-        b.cluster("occupancySensing", "occupancy", { occupied });
-      }
-    }
-
-    if (hasCapability(descriptor, "sensor.airQualityIndex")) {
-      const idx = readNumber(canonicalState, "sensor.airQualityIndex");
-      if (idx !== undefined) {
-        b.cluster("airQuality", "airQuality", airQualityBucket(idx));
-        b.rawEntry("airQualityIndex", String(idx));
-      }
-    }
+    projectOccupancy(b, canonicalState, descriptor);
+    projectAirQuality(b, canonicalState, descriptor);
 
     if (!batteryRidesTheBoolean(descriptor)) {
       this.#projectBattery(b, canonicalState, descriptor);
     }
 
-    if (hasCapability(descriptor, "sensor.power")) {
-      const v = readNumber(canonicalState, "sensor.power");
-      if (v !== undefined) {
-        b.cluster("electricalPowerMeasurement", "activePower", scaleToMilliBigInt(v));
-      }
-    }
-    if (hasCapability(descriptor, "sensor.voltage")) {
-      const v = readNumber(canonicalState, "sensor.voltage");
-      if (v !== undefined) {
-        b.cluster("electricalPowerMeasurement", "rmsVoltage", scaleToMilliBigInt(v));
-      }
-    }
-    if (hasCapability(descriptor, "sensor.current")) {
-      const v = readNumber(canonicalState, "sensor.current");
-      if (v !== undefined) {
-        b.cluster("electricalPowerMeasurement", "activeCurrent", scaleToMilliBigInt(v));
-      }
-    }
-    if (hasCapability(descriptor, "sensor.energy")) {
-      const v = readNumber(canonicalState, "sensor.energy");
-      if (v !== undefined) {
-        b.cluster("electricalEnergyMeasurement", "cumulativeEnergyImported", { energy: scaleToMilliBigInt(v) });
-      }
-    }
-
-    for (const [key, raw] of [
-      ["sensor.soilMoisture", "soilMoisture"],
-      ["sensor.noise", "noise"],
-      ["sensor.uvIndex", "uvIndex"],
-      ["sensor.linkQuality", "linkQuality"],
-      ["sensor.flow", "flow"],
-      ["sensor.carbonMonoxide", "carbonMonoxide"],
-      ["sensor.nitrogenDioxide", "nitrogenDioxide"],
-      ["sensor.ozone", "ozone"],
-      ["sensor.radon", "radon"],
-    ] as const) {
-      if (hasCapability(descriptor, key)) {
-        const v = readNumber(canonicalState, key);
-        if (v !== undefined) {
-          b.rawEntry(raw, String(v));
-        }
-      }
-    }
+    projectElectrical(b, canonicalState, descriptor);
+    projectRawNumbers(b, canonicalState, descriptor);
 
     return b.build();
   }
@@ -483,6 +438,95 @@ export class SensorMapper implements DeviceMapper {
     const v = readNumber(state, key);
     if (v !== undefined) {
       b.cluster(clusterId, attr, transform(v));
+    }
+  }
+}
+
+function projectOccupancy(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasAny(descriptor, OCCUPANCY_KEYS)) {
+    let occupied: boolean | undefined;
+    for (const key of OCCUPANCY_KEYS) {
+      const v = readToggle(canonicalState, key);
+      if (v !== undefined) {
+        occupied = (occupied ?? false) || v;
+      }
+    }
+    if (occupied !== undefined) {
+      b.cluster("occupancySensing", "occupancy", { occupied });
+    }
+  }
+}
+
+function projectAirQuality(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "sensor.airQualityIndex")) {
+    const idx = readNumber(canonicalState, "sensor.airQualityIndex");
+    if (idx !== undefined) {
+      b.cluster("airQuality", "airQuality", airQualityBucket(idx));
+      b.rawEntry("airQualityIndex", String(idx));
+    }
+  }
+}
+
+function projectElectrical(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "sensor.power")) {
+    const v = readNumber(canonicalState, "sensor.power");
+    if (v !== undefined) {
+      b.cluster("electricalPowerMeasurement", "activePower", scaleToMilliBigInt(v));
+    }
+  }
+  if (hasCapability(descriptor, "sensor.voltage")) {
+    const v = readNumber(canonicalState, "sensor.voltage");
+    if (v !== undefined) {
+      b.cluster("electricalPowerMeasurement", "rmsVoltage", scaleToMilliBigInt(v));
+    }
+  }
+  if (hasCapability(descriptor, "sensor.current")) {
+    const v = readNumber(canonicalState, "sensor.current");
+    if (v !== undefined) {
+      b.cluster("electricalPowerMeasurement", "activeCurrent", scaleToMilliBigInt(v));
+    }
+  }
+  if (hasCapability(descriptor, "sensor.energy")) {
+    const v = readNumber(canonicalState, "sensor.energy");
+    if (v !== undefined) {
+      b.cluster("electricalEnergyMeasurement", "cumulativeEnergyImported", { energy: scaleToMilliBigInt(v) });
+    }
+  }
+}
+
+function projectRawNumbers(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  for (const [key, raw] of [
+    ["sensor.soilMoisture", "soilMoisture"],
+    ["sensor.noise", "noise"],
+    ["sensor.uvIndex", "uvIndex"],
+    ["sensor.linkQuality", "linkQuality"],
+    ["sensor.flow", "flow"],
+    ["sensor.carbonMonoxide", "carbonMonoxide"],
+    ["sensor.nitrogenDioxide", "nitrogenDioxide"],
+    ["sensor.ozone", "ozone"],
+    ["sensor.radon", "radon"],
+  ] as const) {
+    if (hasCapability(descriptor, key)) {
+      const v = readNumber(canonicalState, key);
+      if (v !== undefined) {
+        b.rawEntry(raw, String(v));
+      }
     }
   }
 }
@@ -512,6 +556,10 @@ function booleanLabel(key: string): string {
       return "Contact";
     case "sensor.leakDetected":
       return "Leak";
+    case "sensor.rainDetected":
+      return "Rain";
+    case "sensor.freezeDetected":
+      return "Freeze";
     case "sensor.vibrationDetected":
       return "Vibration";
     case "sensor.tamperDetected":

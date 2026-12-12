@@ -517,35 +517,11 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
     {
         await EnsureCanManageAsync(logicalDeviceId, cancellationToken);
         var aggregate = await GetAggregateAsync(logicalDeviceId, cancellationToken);
-        if (preferences is null) throw new BasicTilePreferencesRejectedException(logicalDeviceId, "Preferences are required.");
-        if (preferences.StateLine is null) throw new BasicTilePreferencesRejectedException(logicalDeviceId, "State line is required.");
-        BasicTilePreferences domainPreferences;
-        try
-        {
-            domainPreferences = new BasicTilePreferences(preferences.QuickAction,
-                preferences.StateLine.IsAuto ? null : preferences.StateLine.CapabilityKeys,
-                (Reeve.Domain.Entities.BasicTileVisibility)preferences.Visibility,
-                (Reeve.Domain.Entities.BasicTilePresentation)preferences.PresentsAs);
-        }
-        catch (ArgumentException exception)
-        {
-            throw new BasicTilePreferencesRejectedException(logicalDeviceId, exception.Message, exception);
-        }
+        var domainPreferences = ToDomainBasicTilePreferences(logicalDeviceId, preferences);
         if (PresentsAsRefusal(aggregate.DeviceType, domainPreferences.PresentsAs) is { } refusal)
             throw new BasicTilePreferencesRejectedException(logicalDeviceId, refusal);
         var descriptor = DeviceProjection.DeserializeAvailabilityDescriptor(aggregate.CurrentState?.CapabilityDescriptorJson);
-        var declaredKeys = new HashSet<string>(StringComparer.Ordinal);
-        if (descriptor?.Capabilities is { } capabilities)
-        {
-            foreach (var capability in capabilities)
-            {
-                declaredKeys.Add(capability.Key);
-                if (capability.Kind != Reeve.Contracts.Devices.Canonical.CapabilityKind.Channel
-                    || capability.Key is not ("outlet.channels" or "switch.channels")) continue;
-                foreach (var number in Reeve.Contracts.Devices.Canonical.DeclaredChannelNumbersHelper.GetDeclaredNumbers(capability) ?? new HashSet<int>())
-                    declaredKeys.Add($"{capability.Key}[{number}].isOn");
-            }
-        }
+        var declaredKeys = DeclaredCapabilityKeys(descriptor);
         if (domainPreferences.QuickAction is not ("auto" or "none") && !declaredKeys.Contains(domainPreferences.QuickAction))
             throw new BasicTilePreferencesRejectedException(logicalDeviceId, "Quick action capability is not declared by this device.");
         if (domainPreferences.StateLine?.Any(key => !declaredKeys.Contains(key)) == true)
@@ -558,6 +534,40 @@ public sealed partial class LogicalDeviceService : ILogicalDeviceService
             System.Text.Json.JsonSerializer.Serialize(domainPreferences), clock.UtcNow));
         await dbContext.SaveChangesAsync(cancellationToken);
         await NotifyChangedAsync(aggregate, cancellationToken);
+    }
+
+    private static BasicTilePreferences ToDomainBasicTilePreferences(Guid logicalDeviceId, BasicTilePreferencesDto preferences)
+    {
+        if (preferences is null) throw new BasicTilePreferencesRejectedException(logicalDeviceId, "Preferences are required.");
+        if (preferences.StateLine is null) throw new BasicTilePreferencesRejectedException(logicalDeviceId, "State line is required.");
+        try
+        {
+            return new BasicTilePreferences(preferences.QuickAction,
+                preferences.StateLine.IsAuto ? null : preferences.StateLine.CapabilityKeys,
+                (Reeve.Domain.Entities.BasicTileVisibility)preferences.Visibility,
+                (Reeve.Domain.Entities.BasicTilePresentation)preferences.PresentsAs);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new BasicTilePreferencesRejectedException(logicalDeviceId, exception.Message, exception);
+        }
+    }
+
+    private static HashSet<string> DeclaredCapabilityKeys(Reeve.Contracts.Devices.Canonical.CapabilityAvailabilityDescriptor? descriptor)
+    {
+        var declaredKeys = new HashSet<string>(StringComparer.Ordinal);
+        if (descriptor?.Capabilities is { } capabilities)
+        {
+            foreach (var capability in capabilities)
+            {
+                declaredKeys.Add(capability.Key);
+                if (capability.Kind != Reeve.Contracts.Devices.Canonical.CapabilityKind.Channel
+                    || capability.Key is not ("outlet.channels" or "switch.channels")) continue;
+                foreach (var number in Reeve.Contracts.Devices.Canonical.DeclaredChannelNumbersHelper.GetDeclaredNumbers(capability) ?? new HashSet<int>())
+                    declaredKeys.Add($"{capability.Key}[{number}].isOn");
+            }
+        }
+        return declaredKeys;
     }
 
     public async Task SetAverageTemperatureExclusionAsync(Guid logicalDeviceId, bool exclude, CancellationToken cancellationToken = default)

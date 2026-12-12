@@ -113,52 +113,8 @@ public sealed class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterc
         List<Guid>? descriptorSources = null;
         foreach (var entry in db.ChangeTracker.Entries())
         {
-            if (entry.Entity is DeviceSource tracked
-                && entry.State != EntityState.Detached
-                && entry.Property(LogicalDeviceIdColumn).CurrentValue is Guid owner
-                && owner != Guid.Empty)
-            {
-                (deviceOfSource ??= [])[tracked.Id] = owner;
-            }
-
-            if (entry.State is EntityState.Unchanged or EntityState.Detached)
-            {
-                continue;
-            }
-
-            switch (entry.Entity)
-            {
-                case LogicalDevice device:
-                    if (CarriedFieldChanged(entry, LogicalDeviceStructureFields))
-                    {
-                        pending.AddLocal(db, device.Id);
-                    }
-
-                    if (IsModified(entry, nameof(LogicalDevice.LastActiveSourceId)))
-                    {
-                        pending.Add(db, device.Id);
-                    }
-
-                    break;
-                case DeviceSource source:
-                    if (CarriedFieldChanged(entry, SourceStructureFields))
-                    {
-                        AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: false);
-                    }
-
-                    if (IsModified(entry, nameof(DeviceSource.Health)))
-                    {
-                        AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: true);
-                    }
-
-                    break;
-                case DeviceChannelLabel label:
-                    pending.Add(db, label.LogicalDeviceId);
-                    break;
-                case DeviceCurrentState state when DescriptorChanged(entry):
-                    (descriptorSources ??= []).Add(state.DeviceSourceId);
-                    break;
-            }
+            RecordSourceOwner(entry, ref deviceOfSource);
+            CollectChange(db, entry, ref descriptorSources);
         }
 
         if (descriptorSources is null)
@@ -176,6 +132,67 @@ public sealed class DeviceIngestViewInvalidationInterceptor : ISaveChangesInterc
             {
                 pending.AddSource(db, sourceId);
             }
+        }
+    }
+
+    private static void RecordSourceOwner(EntityEntry entry, ref Dictionary<Guid, Guid>? deviceOfSource)
+    {
+        if (entry.Entity is DeviceSource tracked
+            && entry.State != EntityState.Detached
+            && entry.Property(LogicalDeviceIdColumn).CurrentValue is Guid owner
+            && owner != Guid.Empty)
+        {
+            (deviceOfSource ??= [])[tracked.Id] = owner;
+        }
+    }
+
+    private void CollectChange(ReeveDbContext db, EntityEntry entry, ref List<Guid>? descriptorSources)
+    {
+        if (entry.State is EntityState.Unchanged or EntityState.Detached)
+        {
+            return;
+        }
+
+        switch (entry.Entity)
+        {
+            case LogicalDevice device:
+                CollectLogicalDevice(db, entry, device);
+                break;
+            case DeviceSource source:
+                CollectSource(db, entry, source);
+                break;
+            case DeviceChannelLabel label:
+                pending.Add(db, label.LogicalDeviceId);
+                break;
+            case DeviceCurrentState state when DescriptorChanged(entry):
+                (descriptorSources ??= []).Add(state.DeviceSourceId);
+                break;
+        }
+    }
+
+    private void CollectLogicalDevice(ReeveDbContext db, EntityEntry entry, LogicalDevice device)
+    {
+        if (CarriedFieldChanged(entry, LogicalDeviceStructureFields))
+        {
+            pending.AddLocal(db, device.Id);
+        }
+
+        if (IsModified(entry, nameof(LogicalDevice.LastActiveSourceId)))
+        {
+            pending.Add(db, device.Id);
+        }
+    }
+
+    private void CollectSource(ReeveDbContext db, EntityEntry entry, DeviceSource source)
+    {
+        if (CarriedFieldChanged(entry, SourceStructureFields))
+        {
+            AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: false);
+        }
+
+        if (IsModified(entry, nameof(DeviceSource.Health)))
+        {
+            AddDevice(db, source.Id, entry.Property(LogicalDeviceIdColumn), published: true);
         }
     }
 

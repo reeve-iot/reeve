@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import type { UseMutationResult } from '@tanstack/react-query'
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -40,7 +40,7 @@ import { ExecutionHistoryTable } from './executions/ExecutionHistoryTable'
 import { ExecutionDetails } from './executions/ExecutionDetails'
 import { SimpleAutomationWizard } from './SimpleAutomationWizard'
 import type { AutomationResponse, AutomationSummaryResponse } from '../../contracts/automationContracts'
-import type { UpdateAutomationRequest } from '../../contracts/generated/automations'
+import type { AutomationFolderResponse, CreateAutomationRequest, UpdateAutomationRequest } from '../../contracts/generated/automations'
 import { contentWidthSx } from '../../components/contentWidth'
 import { PageHeader } from '../../components/PageHeader'
 import { PageTabs } from '../layout/PageTabs'
@@ -218,152 +218,30 @@ export function AutomationsPage() {
 
       {formMode ? (
         <Paper variant="outlined" sx={{ p: 3, borderRadius: 2 }}>
-          {formMode.kind === 'create-wizard' ? (
-            <SimpleAutomationWizard
-              onCancel={() => setFormMode(null)}
-              onSuccess={(created) => {
-                setFormMode(null)
-                void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
-                setSavedNotice(`Automation "${created.name}" created.`)
-              }}
-            />
-          ) : formMode.kind === 'history' ? (
-            <Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
-                <IconButton
-                  onClick={() => selectedExecutionId ? setSelectedExecutionId(null) : setFormMode(null)}
-                  size="small"
-                >
-                  <ArrowBackIcon />
-                </IconButton>
-                <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                    {selectedExecutionId ? 'Execution details' : `History: ${formMode.automation.name}`}
-                  </Typography>
-                  {!selectedExecutionId && (
-                    <Typography variant="caption" color="textSecondary">
-                      Showing recent executions for this automation.
-                    </Typography>
-                  )}
-                </Box>
-              </Box>
-
-              {selectedExecutionId ? (
-                <ExecutionDetails
-                  automationId={formMode.automation.id}
-                  executionId={selectedExecutionId}
-                />
-              ) : (
-                <ExecutionHistoryTable
-                  automationId={formMode.automation.id}
-                  onSelectExecution={setSelectedExecutionId}
-                />
-              )}
-            </Box>
-          ) : (
-            <>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-                <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                  {formMode.kind === 'create' ? 'New automation' : `Edit ${formMode.automation.name}`}
-                </Typography>
-              </Box>
-              <AutomationForm
-                key={editQuery.data?.id ?? 'new'}
-                existingAutomation={editQuery.data}
-                isPending={createMutation.isPending || updateMutation.isPending || editQuery.isLoading}
-                onCancel={() => setFormMode(null)}
-                onDebugToggle={(isDebugMode) => toggleDebugMutation.mutate({ id: editQuery.data!.id, isDebugMode })}
-                isDebugPending={toggleDebugMutation.isPending}
-                onSubmit={({ triggers, ...automation }) => {
-                  if (formMode.kind === 'create') {
-                    createMutation.mutate({
-                      ...automation,
-                      triggers: triggers.map(({ triggerTypeId, configurationJson }) => ({ triggerTypeId, configurationJson })),
-                    })
-                  } else {
-                    updateMutation.mutate({ id: formMode.automation.id, payload: { ...automation, triggers } })
-                  }
-                }}
-              />
-              {(createMutation.error || updateMutation.error || editQuery.error) && (
-                <Alert severity="error" sx={{ mt: 2 }}>
-                  {createMutation.error?.message || updateMutation.error?.message || editQuery.error?.message}
-                </Alert>
-              )}
-            </>
-          )}
+          {renderFormPanel(formMode, {
+            selectedExecutionId,
+            setSelectedExecutionId,
+            setFormMode,
+            setSavedNotice,
+            editQuery,
+            createMutation,
+            updateMutation,
+            toggleDebugMutation,
+          })}
         </Paper>
       ) : (
-        <>
-          {automationsQuery.error ? (
-            <Alert severity="error">{automationsQuery.error.message}</Alert>
-          ) : null}
-
-          {automationsQuery.isLoading ? (
-            <Stack spacing={1}>
-              {[1, 2].map(i => (
-                <Skeleton key={i} variant="rectangular" height={120} sx={{ borderRadius: 2, mb: 1 }} />
-              ))}
-            </Stack>
-          ) : automations.length === 0 && !automationsQuery.error ? (
-            <Paper variant="outlined" sx={{ py: 6, textAlign: 'center', borderRadius: 2 }}>
-              <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>
-                No automations found
-              </Typography>
-              <Typography variant="body2" color="textSecondary">
-                Click "New automation" to create your first one.
-              </Typography>
-            </Paper>
-          ) : (
-            <Stack spacing={4}>
-              {groupedAutomations.map(({ folder, automations }) => (
-                <Box key={folder.id}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-                    <FolderIcon style={{ color: folder.color || undefined }} />
-                    <Typography variant="h6" sx={{ fontWeight: 600 }}>{folder.name}</Typography>
-                    <Typography variant="caption" color="textSecondary">({automations.length})</Typography>
-                  </Box>
-                  <Stack spacing={2}>
-                    {automations.map((automation) => (
-                      <AutomationCard
-                        key={automation.id}
-                        automation={automation}
-                        toggleEnabledMutation={toggleEnabledMutation}
-                        setFormMode={setFormMode}
-                        setSelectedExecutionId={setSelectedExecutionId}
-                        setDeleteConfirm={setDeleteConfirm}
-                        deleteConfirm={deleteConfirm}
-                        deleteMutation={deleteMutation}
-                      />
-                    ))}
-                  </Stack>
-                </Box>
-              ))}
-
-              {ungroupedAutomations.length > 0 && (
-                <Box>
-                  {groupedAutomations.length > 0 && (
-                    <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Ungrouped</Typography>
-                  )}
-                  <Stack spacing={2}>
-                    {ungroupedAutomations.map((automation) => (
-                      <AutomationCard
-                        key={automation.id}
-                        automation={automation}
-                        toggleEnabledMutation={toggleEnabledMutation}
-                        setFormMode={setFormMode}
-                        setSelectedExecutionId={setSelectedExecutionId}
-                        setDeleteConfirm={setDeleteConfirm}
-                        deleteConfirm={deleteConfirm}
-                        deleteMutation={deleteMutation}
-                      />
-                    ))}
-                  </Stack>
-                </Box>
-              )}
-            </Stack>
-          )}
-        </>
+        renderAutomationList({
+          automationsQuery,
+          automations,
+          groupedAutomations,
+          ungroupedAutomations,
+          toggleEnabledMutation,
+          setFormMode,
+          setSelectedExecutionId,
+          setDeleteConfirm,
+          deleteConfirm,
+          deleteMutation,
+        })
       )}
 
       <Snackbar
@@ -377,6 +255,210 @@ export function AutomationsPage() {
         </Alert>
       </Snackbar>
     </Stack>
+  )
+}
+
+interface FormPanelContext {
+  selectedExecutionId: string | null
+  setSelectedExecutionId: (id: string | null) => void
+  setFormMode: (mode: FormMode) => void
+  setSavedNotice: (notice: string | null) => void
+  editQuery: UseQueryResult<AutomationResponse, Error>
+  createMutation: UseMutationResult<AutomationResponse, Error, CreateAutomationRequest>
+  updateMutation: UseMutationResult<AutomationResponse, Error, { id: string; payload: UpdateAutomationRequest }>
+  toggleDebugMutation: UseMutationResult<AutomationResponse, Error, { id: string; isDebugMode: boolean }>
+}
+
+function renderFormPanel(formMode: NonNullable<FormMode>, context: FormPanelContext) {
+  const {
+    selectedExecutionId,
+    setSelectedExecutionId,
+    setFormMode,
+    setSavedNotice,
+    editQuery,
+    createMutation,
+    updateMutation,
+    toggleDebugMutation,
+  } = context
+  if (formMode.kind === 'create-wizard') {
+    return (
+      <SimpleAutomationWizard
+        onCancel={() => setFormMode(null)}
+        onSuccess={(created) => {
+          setFormMode(null)
+          void queryClient.invalidateQueries({ queryKey: queryKeys.automations })
+          setSavedNotice(`Automation "${created.name}" created.`)
+        }}
+      />
+    )
+  }
+  if (formMode.kind === 'history') {
+    return (
+      <Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
+          <IconButton
+            onClick={() => selectedExecutionId ? setSelectedExecutionId(null) : setFormMode(null)}
+            size="small"
+          >
+            <ArrowBackIcon />
+          </IconButton>
+          <Box>
+            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+              {selectedExecutionId ? 'Execution details' : `History: ${formMode.automation.name}`}
+            </Typography>
+            {!selectedExecutionId && (
+              <Typography variant="caption" color="textSecondary">
+                Showing recent executions for this automation.
+              </Typography>
+            )}
+          </Box>
+        </Box>
+
+        {selectedExecutionId ? (
+          <ExecutionDetails
+            automationId={formMode.automation.id}
+            executionId={selectedExecutionId}
+          />
+        ) : (
+          <ExecutionHistoryTable
+            automationId={formMode.automation.id}
+            onSelectExecution={setSelectedExecutionId}
+          />
+        )}
+      </Box>
+    )
+  }
+  return (
+  <>
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+      <Typography variant="h6" sx={{ fontWeight: 700 }}>
+        {formMode.kind === 'create' ? 'New automation' : `Edit ${formMode.automation.name}`}
+      </Typography>
+    </Box>
+    <AutomationForm
+      key={editQuery.data?.id ?? 'new'}
+      existingAutomation={editQuery.data}
+      isPending={createMutation.isPending || updateMutation.isPending || editQuery.isLoading}
+      onCancel={() => setFormMode(null)}
+      onDebugToggle={(isDebugMode) => toggleDebugMutation.mutate({ id: editQuery.data!.id, isDebugMode })}
+      isDebugPending={toggleDebugMutation.isPending}
+      onSubmit={({ triggers, ...automation }) => {
+        if (formMode.kind === 'create') {
+          createMutation.mutate({
+            ...automation,
+            triggers: triggers.map(({ triggerTypeId, configurationJson }) => ({ triggerTypeId, configurationJson })),
+          })
+        } else {
+          updateMutation.mutate({ id: formMode.automation.id, payload: { ...automation, triggers } })
+        }
+      }}
+    />
+    {(createMutation.error || updateMutation.error || editQuery.error) && (
+      <Alert severity="error" sx={{ mt: 2 }}>
+        {createMutation.error?.message || updateMutation.error?.message || editQuery.error?.message}
+      </Alert>
+    )}
+  </>
+  )
+}
+
+interface AutomationListContext {
+  automationsQuery: UseQueryResult<AutomationSummaryResponse[], Error>
+  automations: AutomationSummaryResponse[]
+  groupedAutomations: Array<{ folder: AutomationFolderResponse; automations: AutomationSummaryResponse[] }>
+  ungroupedAutomations: AutomationSummaryResponse[]
+  toggleEnabledMutation: UseMutationResult<AutomationResponse, Error, { id: string; isEnabled: boolean }>
+  setFormMode: (mode: FormMode) => void
+  setSelectedExecutionId: (id: string | null) => void
+  setDeleteConfirm: (id: string | null) => void
+  deleteConfirm: string | null
+  deleteMutation: UseMutationResult<void, Error, string>
+}
+
+function renderAutomationList(context: AutomationListContext) {
+  const {
+    automationsQuery,
+    automations,
+    groupedAutomations,
+    ungroupedAutomations,
+    toggleEnabledMutation,
+    setFormMode,
+    setSelectedExecutionId,
+    setDeleteConfirm,
+    deleteConfirm,
+    deleteMutation,
+  } = context
+  return (
+    <>
+    {automationsQuery.error ? (
+      <Alert severity="error">{automationsQuery.error.message}</Alert>
+    ) : null}
+
+    {automationsQuery.isLoading ? (
+      <Stack spacing={1}>
+        {[1, 2].map(i => (
+          <Skeleton key={i} variant="rectangular" height={120} sx={{ borderRadius: 2, mb: 1 }} />
+        ))}
+      </Stack>
+    ) : automations.length === 0 && !automationsQuery.error ? (
+      <Paper variant="outlined" sx={{ py: 6, textAlign: 'center', borderRadius: 2 }}>
+        <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>
+          No automations found
+        </Typography>
+        <Typography variant="body2" color="textSecondary">
+          Click "New automation" to create your first one.
+        </Typography>
+      </Paper>
+    ) : (
+      <Stack spacing={4}>
+        {groupedAutomations.map(({ folder, automations }) => (
+          <Box key={folder.id}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+              <FolderIcon style={{ color: folder.color || undefined }} />
+              <Typography variant="h6" sx={{ fontWeight: 600 }}>{folder.name}</Typography>
+              <Typography variant="caption" color="textSecondary">({automations.length})</Typography>
+            </Box>
+            <Stack spacing={2}>
+              {automations.map((automation) => (
+                <AutomationCard
+                  key={automation.id}
+                  automation={automation}
+                  toggleEnabledMutation={toggleEnabledMutation}
+                  setFormMode={setFormMode}
+                  setSelectedExecutionId={setSelectedExecutionId}
+                  setDeleteConfirm={setDeleteConfirm}
+                  deleteConfirm={deleteConfirm}
+                  deleteMutation={deleteMutation}
+                />
+              ))}
+            </Stack>
+          </Box>
+        ))}
+
+        {ungroupedAutomations.length > 0 && (
+          <Box>
+            {groupedAutomations.length > 0 && (
+              <Typography variant="h6" sx={{ fontWeight: 600, mb: 2 }}>Ungrouped</Typography>
+            )}
+            <Stack spacing={2}>
+              {ungroupedAutomations.map((automation) => (
+                <AutomationCard
+                  key={automation.id}
+                  automation={automation}
+                  toggleEnabledMutation={toggleEnabledMutation}
+                  setFormMode={setFormMode}
+                  setSelectedExecutionId={setSelectedExecutionId}
+                  setDeleteConfirm={setDeleteConfirm}
+                  deleteConfirm={deleteConfirm}
+                  deleteMutation={deleteMutation}
+                />
+              ))}
+            </Stack>
+          </Box>
+        )}
+      </Stack>
+    )}
+    </>
   )
 }
 

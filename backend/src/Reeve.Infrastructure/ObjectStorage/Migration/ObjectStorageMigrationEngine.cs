@@ -155,6 +155,37 @@ internal sealed partial class ObjectStorageMigrationEngine
             InvalidateBackendCaps(scope.ServiceProvider);
         }
 
+        var enteredSnapshot = await EnterSnapshotAsync(migration, migrationId, owner, ct).ConfigureAwait(false);
+        if (enteredSnapshot is not null)
+        {
+            return enteredSnapshot.Value;
+        }
+
+        var stagesOutcome = await RunSnapshotCopyVerifyAsync(migration, migrationId, owner, ct).ConfigureAwait(false);
+        if (stagesOutcome is not null)
+        {
+            return stagesOutcome.Value;
+        }
+
+        if (migration.Status is not (
+                ObjectStorageMigrationStatus.Cutover
+                or ObjectStorageMigrationStatus.Verifying
+                or ObjectStorageMigrationStatus.Copying
+                or ObjectStorageMigrationStatus.ResnapshotInProgress
+                or ObjectStorageMigrationStatus.Snapshotting
+                or ObjectStorageMigrationStatus.Pending))
+        {
+            _logger.LogWarning(
+                "Migration {MigrationId} has unrecognised non-terminal status {Status}; refusing to cut over without a fresh snapshot+copy+verify.",
+                migrationId, migration.Status);
+            return ObjectStorageMigrationRunOutcome.Completed;
+        }
+
+        return await CutoverAsync(migrationId, owner, ct).ConfigureAwait(false);
+    }
+
+    private async Task<ObjectStorageMigrationRunOutcome?> EnterSnapshotAsync(ObjectStorageMigrationEntity migration, Guid migrationId, OwnedContext owner, CancellationToken ct)
+    {
         if (migration.Status == ObjectStorageMigrationStatus.Pending)
         {
             var claim = await TryClaimPendingAsync(migrationId, owner, ct).ConfigureAwait(false);
@@ -194,6 +225,11 @@ internal sealed partial class ObjectStorageMigrationEngine
             migration.Status = ObjectStorageMigrationStatus.ResnapshotInProgress;
         }
 
+        return null;
+    }
+
+    private async Task<ObjectStorageMigrationRunOutcome?> RunSnapshotCopyVerifyAsync(ObjectStorageMigrationEntity migration, Guid migrationId, OwnedContext owner, CancellationToken ct)
+    {
         if (migration.Status == ObjectStorageMigrationStatus.ResnapshotInProgress)
         {
             await SnapshotAsync(migrationId, owner, ct).ConfigureAwait(false);
@@ -220,21 +256,7 @@ internal sealed partial class ObjectStorageMigrationEngine
             migration.Status = ObjectStorageMigrationStatus.Cutover;
         }
 
-        if (migration.Status is not (
-                ObjectStorageMigrationStatus.Cutover
-                or ObjectStorageMigrationStatus.Verifying
-                or ObjectStorageMigrationStatus.Copying
-                or ObjectStorageMigrationStatus.ResnapshotInProgress
-                or ObjectStorageMigrationStatus.Snapshotting
-                or ObjectStorageMigrationStatus.Pending))
-        {
-            _logger.LogWarning(
-                "Migration {MigrationId} has unrecognised non-terminal status {Status}; refusing to cut over without a fresh snapshot+copy+verify.",
-                migrationId, migration.Status);
-            return ObjectStorageMigrationRunOutcome.Completed;
-        }
-
-        return await CutoverAsync(migrationId, owner, ct).ConfigureAwait(false);
+        return null;
     }
 
     private async Task<ObjectStorageMigrationEntity?> LoadAsync(Guid migrationId, CancellationToken ct)

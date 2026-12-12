@@ -343,93 +343,149 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             return null;
         }
 
-        object? capability = null;
-        if (typeof(T) == typeof(IReevePlugin))
+        if (!TryFirstCapability<T>(current, out var capability))
         {
-            capability = this;
-        }
-        else if (typeof(T) == typeof(IInputPlugin))
-        {
-            capability = current.Input;
-        }
-        else if (typeof(T) == typeof(INotificationSink))
-        {
-            capability = current.Sink;
-        }
-        else if (typeof(T) == typeof(IOutputPlugin))
-        {
-            capability = current.Sink ?? (object?)current.Output;
-        }
-        else if (typeof(T) == typeof(IPeerCallHandler))
-        {
-            capability = current.Peer;
-        }
-        else if (typeof(T) == typeof(IPluginViewProvider))
-        {
-            capability = current.Views;
-        }
-        else if (typeof(T) == typeof(IPluginNavigationProvider))
-        {
-            capability = current.Navigation;
-        }
-        else if (typeof(T) == typeof(IPluginDiagnostics))
-        {
-            capability = current.Diagnostics;
-        }
-        else if (typeof(T) == typeof(IPluginDiagnosticsView))
-        {
-            capability = current.DiagnosticsView;
-        }
-        else if (typeof(T) == typeof(IDeviceSourceRemovalHandler))
-        {
-            capability = current.SourceRemoval;
-        }
-        else if (typeof(T) == typeof(IDiscoveryProvider))
-        {
-            capability = current.Discovery;
-        }
-        else if (typeof(T) == typeof(IDeviceOnboardingProvider))
-        {
-            capability = current.Onboarding;
-        }
-        else if (typeof(T) == typeof(IHttpEndpointPlugin))
-        {
-            capability = current.HttpEndpoint;
-        }
-        else if (typeof(T) == typeof(ICameraWebRtcSource))
-        {
-            capability = current.WebRtc;
-        }
-        else if (typeof(T) == typeof(ICameraMediaSource))
-        {
-            capability = current.CameraMedia;
-        }
-        else if (typeof(T) == typeof(ICameraPlaneIngestSource))
-        {
-            capability = current.PlaneIngest;
-        }
-        else if (typeof(T) == typeof(IAdapterTelemetryIngestor))
-        {
-            capability = current.Telemetry;
-        }
-        else if (typeof(T) == typeof(IAdapterDataFrameIngestor))
-        {
-            capability = current.DataFrames;
-        }
-        else if (typeof(T) == typeof(IAdapterObservationConsumer))
-        {
-            capability = current.Observation;
-        }
-        else if (typeof(T) == typeof(IAdapterObservationCheckpointSource))
-        {
-            capability = current.Checkpoints;
-        }
-        else if (typeof(T) == typeof(IPluginDrainable))
-        {
-            capability = current.Drain;
+            TrySecondCapability<T>(current, out capability);
         }
 
         return capability as T;
+    }
+
+    private bool TryFirstCapability<T>(Exposed current, out object? capability)
+    {
+        if (typeof(T) == typeof(IReevePlugin))
+        {
+            capability = this;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IInputPlugin))
+        {
+            capability = current.Input;
+            return true;
+        }
+
+        if (typeof(T) == typeof(INotificationSink))
+        {
+            capability = current.Sink;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IOutputPlugin))
+        {
+            capability = current.Sink ?? (object?)current.Output;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IPeerCallHandler))
+        {
+            capability = current.Peer;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IPluginViewProvider))
+        {
+            capability = current.Views;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IPluginNavigationProvider))
+        {
+            capability = current.Navigation;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IPluginDiagnostics))
+        {
+            capability = current.Diagnostics;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IPluginDiagnosticsView))
+        {
+            capability = current.DiagnosticsView;
+            return true;
+        }
+
+        if (typeof(T) == typeof(IDeviceSourceRemovalHandler))
+        {
+            capability = current.SourceRemoval;
+            return true;
+        }
+
+        capability = null;
+        return false;
+    }
+
+    private static void TrySecondCapability<T>(Exposed current, out object? capability)
+    {
+        if (typeof(T) == typeof(IDiscoveryProvider))
+        {
+            capability = current.Discovery;
+            return;
+        }
+
+        if (typeof(T) == typeof(IDeviceOnboardingProvider))
+        {
+            capability = current.Onboarding;
+            return;
+        }
+
+        if (typeof(T) == typeof(IHttpEndpointPlugin))
+        {
+            capability = current.HttpEndpoint;
+            return;
+        }
+
+        if (typeof(T) == typeof(ICameraWebRtcSource))
+        {
+            capability = current.WebRtc;
+            return;
+        }
+
+        if (typeof(T) == typeof(ICameraMediaSource))
+        {
+            capability = current.CameraMedia;
+            return;
+        }
+
+        if (typeof(T) == typeof(ICameraPlaneIngestSource))
+        {
+            capability = current.PlaneIngest;
+            return;
+        }
+
+        if (typeof(T) == typeof(IAdapterTelemetryIngestor))
+        {
+            capability = current.Telemetry;
+            return;
+        }
+
+        if (typeof(T) == typeof(IAdapterDataFrameIngestor))
+        {
+            capability = current.DataFrames;
+            return;
+        }
+
+        if (typeof(T) == typeof(IAdapterObservationConsumer))
+        {
+            capability = current.Observation;
+            return;
+        }
+
+        if (typeof(T) == typeof(IAdapterObservationCheckpointSource))
+        {
+            capability = current.Checkpoints;
+            return;
+        }
+
+        if (typeof(T) == typeof(IPluginDrainable))
+        {
+            capability = current.Drain;
+            return;
+        }
+
+        capability = null;
     }
 
     internal async Task<TResponse> CallAsync<TRequest, TResponse>(
@@ -604,26 +660,30 @@ internal class PooledPlugin : IReevePlugin, IPluginCapabilitySource, IPluginVers
             sink,
             output,
             peer,
-            contracts.Contains(InstanceContracts.Views) ? new PooledViewProvider(this) : null,
-            contracts.Contains(InstanceContracts.Navigation) ? new PooledNavigationProvider(this) : null,
-            contracts.Contains(InstanceContracts.Diagnostics) ? new PooledDiagnostics(this) : null,
-            contracts.Contains(InstanceContracts.DiagnosticsView) ? new PooledDiagnosticsView(this) : null,
-            contracts.Contains(InstanceContracts.SourceRemoval) ? new PooledSourceRemovalHandler(this) : null,
-            contracts.Contains(InstanceContracts.Discovery) ? new PooledDiscoveryProvider(this) : null,
-            contracts.Contains(InstanceContracts.Onboarding) ? new PooledOnboardingProvider(this) : null,
-            contracts.Contains(InstanceContracts.HttpEndpoint) ? new PooledHttpEndpoint(this) : null,
-            contracts.Contains(InstanceContracts.CameraWebRtc) ? new PooledWebRtcSource(this, handles, loggerFactory) : null,
-            contracts.Contains(InstanceContracts.CameraMedia) ? new PooledCameraMediaSource(this) : null,
-            contracts.Contains(InstanceContracts.CameraPlaneIngest) ? new PooledPlaneIngestSource(this) : null,
-            contracts.Contains(InstanceContracts.AdapterTelemetry) ? new PooledTelemetryIngestor(this) : null,
-            contracts.Contains(InstanceContracts.AdapterDataFrames) ? new PooledDataFrameIngestor(this) : null,
+            When(contracts, InstanceContracts.Views, this, static self => new PooledViewProvider(self)),
+            When(contracts, InstanceContracts.Navigation, this, static self => new PooledNavigationProvider(self)),
+            When(contracts, InstanceContracts.Diagnostics, this, static self => new PooledDiagnostics(self)),
+            When(contracts, InstanceContracts.DiagnosticsView, this, static self => new PooledDiagnosticsView(self)),
+            When(contracts, InstanceContracts.SourceRemoval, this, static self => new PooledSourceRemovalHandler(self)),
+            When(contracts, InstanceContracts.Discovery, this, static self => new PooledDiscoveryProvider(self)),
+            When(contracts, InstanceContracts.Onboarding, this, static self => new PooledOnboardingProvider(self)),
+            When(contracts, InstanceContracts.HttpEndpoint, this, static self => new PooledHttpEndpoint(self)),
+            When(contracts, InstanceContracts.CameraWebRtc, this, static self => new PooledWebRtcSource(self, self.handles, self.loggerFactory)),
+            When(contracts, InstanceContracts.CameraMedia, this, static self => new PooledCameraMediaSource(self)),
+            When(contracts, InstanceContracts.CameraPlaneIngest, this, static self => new PooledPlaneIngestSource(self)),
+            When(contracts, InstanceContracts.AdapterTelemetry, this, static self => new PooledTelemetryIngestor(self)),
+            When(contracts, InstanceContracts.AdapterDataFrames, this, static self => new PooledDataFrameIngestor(self)),
             contracts.Contains(InstanceContracts.Observation) ? new PooledObservationConsumer(this, facts) : null,
-            contracts.Contains(InstanceContracts.ObservationCheckpoints) ? new PooledCheckpointSource(this) : null,
-            contracts.Contains(InstanceContracts.Drain) ? new PooledDrainable(this) : null,
+            When(contracts, InstanceContracts.ObservationCheckpoints, this, static self => new PooledCheckpointSource(self)),
+            When(contracts, InstanceContracts.Drain, this, static self => new PooledDrainable(self)),
             contracts,
             facts,
             bound);
     }
+
+    private static T? When<T>(HashSet<string> contracts, string contract, PooledPlugin self, Func<PooledPlugin, T> create)
+        where T : class =>
+        contracts.Contains(contract) ? create(self) : null;
 
     private sealed record Exposed(
         PooledInputPlugin? Input,

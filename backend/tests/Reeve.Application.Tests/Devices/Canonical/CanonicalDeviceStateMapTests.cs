@@ -341,6 +341,8 @@ public sealed class CanonicalDeviceStateMapTests
     [InlineData("sensor.occupancyDetected", "OccupancyDetected")]
     [InlineData("sensor.presenceDetected",  "PresenceDetected")]
     [InlineData("sensor.leakDetected",      "LeakDetected")]
+    [InlineData("sensor.rainDetected",      "RainDetected")]
+    [InlineData("sensor.freezeDetected",    "FreezeDetected")]
     [InlineData("sensor.vibrationDetected", "VibrationDetected")]
     [InlineData("sensor.tamperDetected",    "TamperDetected")]
     [InlineData("sensor.gasDetected",       "GasDetected")]
@@ -366,6 +368,8 @@ public sealed class CanonicalDeviceStateMapTests
     [InlineData("sensor.occupancyDetected", "OccupancyDetected")]
     [InlineData("sensor.presenceDetected",  "PresenceDetected")]
     [InlineData("sensor.leakDetected",      "LeakDetected")]
+    [InlineData("sensor.rainDetected",      "RainDetected")]
+    [InlineData("sensor.freezeDetected",    "FreezeDetected")]
     [InlineData("sensor.vibrationDetected", "VibrationDetected")]
     [InlineData("sensor.tamperDetected",    "TamperDetected")]
     [InlineData("sensor.gasDetected",       "GasDetected")]
@@ -391,6 +395,8 @@ public sealed class CanonicalDeviceStateMapTests
     [InlineData("sensor.occupancyDetected")]
     [InlineData("sensor.presenceDetected")]
     [InlineData("sensor.leakDetected")]
+    [InlineData("sensor.rainDetected")]
+    [InlineData("sensor.freezeDetected")]
     [InlineData("sensor.vibrationDetected")]
     [InlineData("sensor.tamperDetected")]
     [InlineData("sensor.gasDetected")]
@@ -420,6 +426,8 @@ public sealed class CanonicalDeviceStateMapTests
             "OccupancyDetected" => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now, OccupancyDetected: value),
             "PresenceDetected"  => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now, PresenceDetected:  value),
             "LeakDetected"      => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now, LeakDetected:      value),
+            "RainDetected"      => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now) { RainDetected = value },
+            "FreezeDetected"    => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now) { FreezeDetected = value },
             "VibrationDetected" => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now, VibrationDetected: value),
             "TamperDetected"    => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now, TamperDetected:    value),
             "GasDetected"       => new CanonicalContracts.SensorDevice(id, "s", "S", true, Now, GasDetected:       value),
@@ -782,6 +790,26 @@ public sealed class CanonicalDeviceStateMapTests
 
         map.Should().ContainKey("fan.presetMode", "presence from descriptor regardless of value");
         map["fan.presetMode"].Should().BeNull("no current preset mode value");
+    }
+
+    [Fact]
+    public void Chime_Settings_ResolveAndTheCommandCarriesNoState()
+    {
+        var chime = new CanonicalContracts.ChimeDevice(
+            Guid.NewGuid(), "chime-1", "Chime", Online: true, LastUpdateUtc: Now,
+            Command: "play", Sound: "ding", Enabled: true);
+
+        var descriptor = CanonicalAvailabilityDescriptor(
+            DeviceType.Chime,
+            ("chime.command", CapabilityKind.Enum),
+            ("chime.sound", CapabilityKind.OpenEnum),
+            ("chime.enabled", CapabilityKind.Toggle));
+
+        var map = CanonicalDeviceStateMap.Build(StateOf(chime), descriptor);
+
+        map["chime.sound"]!.Text.Should().Be("ding");
+        map["chime.enabled"]!.Toggle.Should().Be(true);
+        map["chime.command"].Should().BeNull("a chime plays once and keeps no command state");
     }
 
     [Fact]

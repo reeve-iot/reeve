@@ -236,54 +236,56 @@ public sealed class CameraMediaController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     public Task<IActionResult> GetSocketStream(Guid id, CancellationToken cancellationToken)
-        => WithRouteAsync(id, route => WithOriginAsync(route, async origin =>
+        => WithRouteAsync(id, route => WithOriginAsync(route, origin => OpenSocketStreamAsync(id, route, origin, cancellationToken), cancellationToken), cancellationToken);
+
+    private async Task<IActionResult> OpenSocketStreamAsync(Guid id, CameraMediaRoute route, CameraMediaOrigin origin, CancellationToken cancellationToken)
+    {
+        if (!HttpContext.WebSockets.IsWebSocketRequest)
         {
-            if (!HttpContext.WebSockets.IsWebSocketRequest)
-            {
-                return BadRequest(CreateProblem(
-                    StatusCodes.Status400BadRequest, "This route accepts WebSocket connections only"));
-            }
+            return BadRequest(CreateProblem(
+                StatusCodes.Status400BadRequest, "This route accepts WebSocket connections only"));
+        }
 
-            var uri = origin.ResolveMseUri();
-            if (uri is null)
-            {
-                return NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no such stream"));
-            }
+        var uri = origin.ResolveMseUri();
+        if (uri is null)
+        {
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound, "This camera has no such stream"));
+        }
 
-            var slotToken = Guid.NewGuid().ToString("N");
-            if (!await slots.TryAcquireAsync(id, slotToken, options.Value.MaxViewers, cancellationToken))
-            {
-                throw new CameraViewerLimitExceededException(id);
-            }
+        var slotToken = Guid.NewGuid().ToString("N");
+        if (!await slots.TryAcquireAsync(id, slotToken, options.Value.MaxViewers, cancellationToken))
+        {
+            throw new CameraViewerLimitExceededException(id);
+        }
 
-            CameraUpstreamResponse? upstream = null;
-            try
+        CameraUpstreamResponse? upstream = null;
+        try
+        {
+            upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken);
+            if ((int)upstream.StatusCode is < 200 or > 299)
             {
-                upstream = await proxy.OpenAsync(uri, origin.Headers, cancellationToken);
-                if ((int)upstream.StatusCode is < 200 or > 299)
-                {
-                    upstream.Dispose();
-                    upstream = null;
-                    await slots.ReleaseAsync(id, slotToken);
-                    return Unavailable();
-                }
-
-                return Revocable(route, new CameraSocketStreamResult(
-                    upstream,
-                    options.Value,
-                    new CameraViewerSlot(
-                        () => slots.RenewAsync(id, slotToken, options.Value.MaxViewers),
-                        () => slots.ReleaseAsync(id, slotToken),
-                        slots.RenewInterval, clock),
-                    loggerFactory.CreateLogger<CameraSocketStreamResult>()));
-            }
-            catch
-            {
-                upstream?.Dispose();
+                upstream.Dispose();
+                upstream = null;
                 await slots.ReleaseAsync(id, slotToken);
-                throw;
+                return Unavailable();
             }
-        }, cancellationToken), cancellationToken);
+
+            return Revocable(route, new CameraSocketStreamResult(
+                upstream,
+                options.Value,
+                new CameraViewerSlot(
+                    () => slots.RenewAsync(id, slotToken, options.Value.MaxViewers),
+                    () => slots.ReleaseAsync(id, slotToken),
+                    slots.RenewInterval, clock),
+                loggerFactory.CreateLogger<CameraSocketStreamResult>()));
+        }
+        catch
+        {
+            upstream?.Dispose();
+            await slots.ReleaseAsync(id, slotToken);
+            throw;
+        }
+    }
 
     private Task<IActionResult> WithEventMediaAsync(
         Guid id,

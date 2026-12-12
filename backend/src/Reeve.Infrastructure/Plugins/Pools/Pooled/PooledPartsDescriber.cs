@@ -278,60 +278,19 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
             yield return text;
         }
 
-        foreach (var field in descriptor.ConfigurationSchema)
+        foreach (var text in ConfigurationTextsOf(descriptor))
         {
-            if (field is null)
-            {
-                yield return null;
-                continue;
-            }
-
-            yield return field.Name;
-            yield return field.Label;
-            if (field.DefaultValue is { } defaultValue)
-            {
-                yield return defaultValue;
-            }
-
-            if (field.Description is { } description)
-            {
-                yield return description;
-            }
-
-            foreach (var allowed in field.AllowedValues ?? [])
-            {
-                yield return allowed;
-            }
+            yield return text;
         }
 
-        foreach (var parameter in descriptor.TypeParameters)
+        foreach (var text in TypeParameterTextsOf(descriptor))
         {
-            if (parameter is null)
-            {
-                yield return null;
-                continue;
-            }
-
-            yield return parameter.Name;
-            foreach (var constraint in parameter.Constraints)
-            {
-                yield return constraint;
-            }
+            yield return text;
         }
 
-        foreach (var canvas in descriptor.SubCanvases)
+        foreach (var text in SubCanvasTextsOf(descriptor))
         {
-            if (canvas is null)
-            {
-                yield return null;
-                continue;
-            }
-
-            yield return canvas.Name;
-            foreach (var text in canvas.Inputs.Concat(canvas.Outputs).SelectMany(TextsOf))
-            {
-                yield return text;
-            }
+            yield return text;
         }
     }
 
@@ -361,6 +320,71 @@ public sealed class PooledPartsDescriber(IWorkflowTypeRegistry typeRegistry, ILo
 
             yield return variable.Name;
             yield return variable.Type;
+        }
+    }
+
+    private static IEnumerable<string?> ConfigurationTextsOf(BlockTypeDescriptor descriptor)
+    {
+        foreach (var field in descriptor.ConfigurationSchema)
+        {
+            if (field is null)
+            {
+                yield return null;
+                continue;
+            }
+
+            yield return field.Name;
+            yield return field.Label;
+            if (field.DefaultValue is { } defaultValue)
+            {
+                yield return defaultValue;
+            }
+
+            if (field.Description is { } description)
+            {
+                yield return description;
+            }
+
+            foreach (var allowed in field.AllowedValues ?? [])
+            {
+                yield return allowed;
+            }
+        }
+    }
+
+    private static IEnumerable<string?> TypeParameterTextsOf(BlockTypeDescriptor descriptor)
+    {
+        foreach (var parameter in descriptor.TypeParameters)
+        {
+            if (parameter is null)
+            {
+                yield return null;
+                continue;
+            }
+
+            yield return parameter.Name;
+            foreach (var constraint in parameter.Constraints)
+            {
+                yield return constraint;
+            }
+        }
+    }
+
+    private static IEnumerable<string?> SubCanvasTextsOf(BlockTypeDescriptor descriptor)
+    {
+        foreach (var canvas in descriptor.SubCanvases)
+        {
+            if (canvas is null)
+            {
+                yield return null;
+                continue;
+            }
+
+            yield return canvas.Name;
+            foreach (var text in canvas.Inputs.Concat(canvas.Outputs).SelectMany(TextsOf))
+            {
+                yield return text;
+            }
         }
     }
 

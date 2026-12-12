@@ -45,6 +45,146 @@ function soleMethodMode(methods: string[]): TwoFaMode {
   return 'totp'
 }
 
+function classifyFailure(error: Error, fallbackMessage: string): { message: string; spent: boolean } {
+  const message = error.message.toLowerCase()
+  if (error.name === 'NotAllowedError') {
+    return { message: 'Security key sign-in was cancelled or timed out.', spent: false }
+  }
+  if (message.includes('expired')) {
+    return { message: 'The 2FA challenge has expired. Please log in again.', spent: true }
+  }
+  if (message.includes('totp_locked')) {
+    return {
+      message: 'Too many wrong authenticator codes for this account. Try again later, or use a backup code or a security key.',
+      spent: false,
+    }
+  }
+  if (message.includes('rate_limited')) {
+    return { message: 'Too many failed attempts. Please log in again.', spent: true }
+  }
+  if (message.includes('unknown_or_used')) {
+    return { message: 'Invalid or already-used backup code.', spent: false }
+  }
+  if (message.includes('unknown_credential')) {
+    return { message: 'Security key not recognised. Choose a different method or contact your admin.', spent: false }
+  }
+  return { message: fallbackMessage, spent: false }
+}
+
+function twoFaTitle(mode: TwoFaMode): string {
+  if (mode === 'totp') return 'Enter the 6-digit code from your authenticator app.'
+  if (mode === 'webauthn') return 'Use your security key to sign in.'
+  return 'Enter a backup code.'
+}
+
+function isVerifyDisabled(mode: TwoFaMode, pending: boolean, spent: boolean, totpCode: string, backupCode: string): boolean {
+  return (
+    pending ||
+    spent ||
+    (mode === 'totp' && totpCode.length !== 6) ||
+    (mode === 'backup' && backupCode.length === 0)
+  )
+}
+
+function modeOfMethodValue(value: string): TwoFaMode {
+  return value === 'backup_code' ? 'backup' : (value as TwoFaMode)
+}
+
+function renderMethodChooser({ methods, twoFaMode, onModeChange, onContinue, onCancel }: {
+  methods: string[]
+  twoFaMode: TwoFaMode
+  onModeChange: (mode: TwoFaMode) => void
+  onContinue: () => void
+  onCancel: () => void
+}) {
+  return (
+    <Box
+      sx={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        bgcolor: 'background.default',
+      }}
+    >
+      <Paper
+        elevation={2}
+        sx={{ width: '100%', maxWidth: 440, p: { xs: 3, sm: 4 }, borderRadius: 2 }}
+      >
+        <Stack spacing={0.5} sx={{ mb: 3 }}>
+          <Typography variant="overline" color="primary" sx={{ fontWeight: 700, letterSpacing: 1.5 }}>
+            Two-factor authentication
+          </Typography>
+          <Typography variant="h5" color="textPrimary" sx={{ fontWeight: 700 }}>
+            Choose how to verify your identity
+          </Typography>
+        </Stack>
+        <FormControl component="fieldset" fullWidth>
+          <RadioGroup
+            aria-label="2FA method"
+            value={twoFaMode === 'backup' ? 'backup_code' : twoFaMode}
+            onChange={(e) => onModeChange(modeOfMethodValue(e.target.value))}
+          >
+            {methods.includes('webauthn') && (
+              <FormControlLabel value="webauthn" control={<Radio />} label="Authenticate with security key" />
+            )}
+            {methods.includes('totp') && (
+              <FormControlLabel value="totp" control={<Radio />} label="Use authenticator app code" />
+            )}
+            {methods.includes('backup_code') && (
+              <FormControlLabel value="backup_code" control={<Radio />} label="Use a backup code" />
+            )}
+          </RadioGroup>
+        </FormControl>
+        <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
+          <Button
+            variant="contained"
+            onClick={onContinue}
+            fullWidth
+          >
+            Continue
+          </Button>
+          <Button variant="outlined" onClick={onCancel}>
+            Back
+          </Button>
+        </Stack>
+      </Paper>
+    </Box>
+  )
+}
+
+function renderSwitchLink({ twoFaSpent, multipleMethods, twoFaMode, onChooseDifferent, onUseBackup, onUseTotp }: {
+  twoFaSpent: boolean
+  multipleMethods: boolean
+  twoFaMode: TwoFaMode
+  onChooseDifferent: () => void
+  onUseBackup: () => void
+  onUseTotp: () => void
+}) {
+  if (!twoFaSpent && multipleMethods) {
+    return (
+      <Link component="button" type="button" variant="body2" onClick={onChooseDifferent}>
+        Choose a different method
+      </Link>
+    )
+  }
+  if (!twoFaSpent && twoFaMode === 'totp') {
+    return (
+      <Link component="button" type="button" variant="body2" onClick={onUseBackup}>
+        Use backup code instead
+      </Link>
+    )
+  }
+  if (!twoFaSpent && twoFaMode === 'backup') {
+    return (
+      <Link component="button" type="button" variant="body2" onClick={onUseTotp}>
+        Use authenticator code instead
+      </Link>
+    )
+  }
+  return <Box />
+}
+
 export function TwoFactorChallenge({ challengeToken, availableMethods, onCancel }: TwoFactorChallengeProps) {
   const navigate = useNavigate()
   const setAuthenticated = useAuthStore((state) => state.setAuthenticated)
@@ -74,24 +214,9 @@ export function TwoFactorChallenge({ challengeToken, availableMethods, onCancel 
   }
 
   function reportFailure(error: Error, fallbackMessage: string) {
-    const message = error.message.toLowerCase()
-    if (error.name === 'NotAllowedError') {
-      setTwoFaError('Security key sign-in was cancelled or timed out.')
-    } else if (message.includes('expired')) {
-      setTwoFaError('The 2FA challenge has expired. Please log in again.')
-      setTwoFaSpent(true)
-    } else if (message.includes('totp_locked')) {
-      setTwoFaError('Too many wrong authenticator codes for this account. Try again later, or use a backup code or a security key.')
-    } else if (message.includes('rate_limited')) {
-      setTwoFaError('Too many failed attempts. Please log in again.')
-      setTwoFaSpent(true)
-    } else if (message.includes('unknown_or_used')) {
-      setTwoFaError('Invalid or already-used backup code.')
-    } else if (message.includes('unknown_credential')) {
-      setTwoFaError('Security key not recognised. Choose a different method or contact your admin.')
-    } else {
-      setTwoFaError(fallbackMessage)
-    }
+    const failure = classifyFailure(error, fallbackMessage)
+    setTwoFaError(failure.message)
+    if (failure.spent) setTwoFaSpent(true)
   }
 
   const verify2faMutation = useMutation({
@@ -150,72 +275,18 @@ export function TwoFactorChallenge({ challengeToken, availableMethods, onCancel 
   }
 
   if (!methodChosen && methods.length > 1) {
-    return (
-      <Box
-        sx={{
-          minHeight: '100vh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          bgcolor: 'background.default',
-        }}
-      >
-        <Paper
-          elevation={2}
-          sx={{ width: '100%', maxWidth: 440, p: { xs: 3, sm: 4 }, borderRadius: 2 }}
-        >
-          <Stack spacing={0.5} sx={{ mb: 3 }}>
-            <Typography variant="overline" color="primary" sx={{ fontWeight: 700, letterSpacing: 1.5 }}>
-              Two-factor authentication
-            </Typography>
-            <Typography variant="h5" color="textPrimary" sx={{ fontWeight: 700 }}>
-              Choose how to verify your identity
-            </Typography>
-          </Stack>
-          <FormControl component="fieldset" fullWidth>
-            <RadioGroup
-              aria-label="2FA method"
-              value={twoFaMode === 'backup' ? 'backup_code' : twoFaMode}
-              onChange={(e) => {
-                const v = e.target.value
-                if (v === 'backup_code') {
-                  setTwoFaMode('backup')
-                } else {
-                  setTwoFaMode(v as TwoFaMode)
-                }
-              }}
-            >
-              {methods.includes('webauthn') && (
-                <FormControlLabel value="webauthn" control={<Radio />} label="Authenticate with security key" />
-              )}
-              {methods.includes('totp') && (
-                <FormControlLabel value="totp" control={<Radio />} label="Use authenticator app code" />
-              )}
-              {methods.includes('backup_code') && (
-                <FormControlLabel value="backup_code" control={<Radio />} label="Use a backup code" />
-              )}
-            </RadioGroup>
-          </FormControl>
-          <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
-            <Button
-              variant="contained"
-              onClick={() => {
-                setMethodChosen(true)
-                if (twoFaMode === 'webauthn') {
-                  startWebAuthn()
-                }
-              }}
-              fullWidth
-            >
-              Continue
-            </Button>
-            <Button variant="outlined" onClick={onCancel}>
-              Back
-            </Button>
-          </Stack>
-        </Paper>
-      </Box>
-    )
+    return renderMethodChooser({
+      methods,
+      twoFaMode,
+      onModeChange: setTwoFaMode,
+      onContinue: () => {
+        setMethodChosen(true)
+        if (twoFaMode === 'webauthn') {
+          startWebAuthn()
+        }
+      },
+      onCancel,
+    })
   }
 
   return (
@@ -242,11 +313,7 @@ export function TwoFactorChallenge({ challengeToken, availableMethods, onCancel 
             Two-factor authentication
           </Typography>
           <Typography variant="h5" color="textPrimary" sx={{ fontWeight: 700 }}>
-            {twoFaMode === 'totp'
-              ? 'Enter the 6-digit code from your authenticator app.'
-              : twoFaMode === 'webauthn'
-                ? 'Use your security key to sign in.'
-                : 'Enter a backup code.'}
+            {twoFaTitle(twoFaMode)}
           </Typography>
         </Stack>
 
@@ -294,12 +361,7 @@ export function TwoFactorChallenge({ challengeToken, availableMethods, onCancel 
                 variant="contained"
                 color="primary"
                 fullWidth
-                disabled={
-                  verify2faMutation.isPending ||
-                  twoFaSpent ||
-                  (twoFaMode === 'totp' && totpCode.length !== 6) ||
-                  (twoFaMode === 'backup' && backupCode.length === 0)
-                }
+                disabled={isVerifyDisabled(twoFaMode, verify2faMutation.isPending, twoFaSpent, totpCode, backupCode)}
                 sx={{ py: 1.25 }}
               >
                 {verify2faMutation.isPending ? 'Verifying…' : 'Verify'}
@@ -320,50 +382,28 @@ export function TwoFactorChallenge({ challengeToken, availableMethods, onCancel 
             )}
 
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              {!twoFaSpent && methods.length > 1 ? (
-                <Link
-                  component="button"
-                  type="button"
-                  variant="body2"
-                  onClick={() => {
-                    setMethodChosen(false)
-                    setTwoFaError(null)
-                    setTotpCode('')
-                    setBackupCode('')
-                    webAuthnAssertMutation.reset()
-                  }}
-                >
-                  Choose a different method
-                </Link>
-              ) : !twoFaSpent && twoFaMode === 'totp' ? (
-                <Link
-                  component="button"
-                  type="button"
-                  variant="body2"
-                  onClick={() => {
-                    setTwoFaMode('backup')
-                    setTotpCode('')
-                    setTwoFaError(null)
-                  }}
-                >
-                  Use backup code instead
-                </Link>
-              ) : !twoFaSpent && twoFaMode === 'backup' ? (
-                <Link
-                  component="button"
-                  type="button"
-                  variant="body2"
-                  onClick={() => {
-                    setTwoFaMode('totp')
-                    setBackupCode('')
-                    setTwoFaError(null)
-                  }}
-                >
-                  Use authenticator code instead
-                </Link>
-              ) : (
-                <Box />
-              )}
+              {renderSwitchLink({
+                twoFaSpent,
+                multipleMethods: methods.length > 1,
+                twoFaMode,
+                onChooseDifferent: () => {
+                  setMethodChosen(false)
+                  setTwoFaError(null)
+                  setTotpCode('')
+                  setBackupCode('')
+                  webAuthnAssertMutation.reset()
+                },
+                onUseBackup: () => {
+                  setTwoFaMode('backup')
+                  setTotpCode('')
+                  setTwoFaError(null)
+                },
+                onUseTotp: () => {
+                  setTwoFaMode('totp')
+                  setBackupCode('')
+                  setTwoFaError(null)
+                },
+              })}
               <Link
                 component="button"
                 type="button"

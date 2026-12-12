@@ -375,6 +375,28 @@ internal sealed class MeterReportBuilder
         }
 
         integral = valueType == typeof(byte) || valueType == typeof(short) || valueType == typeof(int) || valueType == typeof(long);
+        var textRefusal = RefuseText(meter, instrument);
+        if (textRefusal is not null)
+        {
+            return textRefusal;
+        }
+
+        if (!TryTags(meter.Tags, out meterTags, out meterCost, out var refusal))
+        {
+            return $"a meter tag breaks a limit: {refusal}";
+        }
+
+        if (!TryTags(instrument.Tags, out instrumentTags, out instrumentCost, out refusal))
+        {
+            return $"an instrument tag breaks a limit: {refusal}";
+        }
+
+        boundaries = Boundaries(instrument);
+        return RefuseBoundaries(instrument, boundaries);
+    }
+
+    private static string? RefuseText(Meter meter, Instrument instrument)
+    {
         if (meter.Name.Length > MetricsWireLimits.MaxNameLength || !MeterText.IsWellFormed(meter.Name))
         {
             return $"the meter name is not text or is longer than {MetricsWireLimits.MaxNameLength} characters";
@@ -400,17 +422,11 @@ internal sealed class MeterReportBuilder
             return $"the description is not text or is longer than {MetricsWireLimits.MaxDescriptionLength} characters";
         }
 
-        if (!TryTags(meter.Tags, out meterTags, out meterCost, out var refusal))
-        {
-            return $"a meter tag breaks a limit: {refusal}";
-        }
+        return null;
+    }
 
-        if (!TryTags(instrument.Tags, out instrumentTags, out instrumentCost, out refusal))
-        {
-            return $"an instrument tag breaks a limit: {refusal}";
-        }
-
-        boundaries = Boundaries(instrument);
+    private static string? RefuseBoundaries(Instrument instrument, double[]? boundaries)
+    {
         if (boundaries is not null && (boundaries.Length > MetricsWireLimits.MaxBucketBoundaries || boundaries.Any(boundary => !double.IsFinite(boundary))))
         {
             return $"it has more than {MetricsWireLimits.MaxBucketBoundaries} bucket boundaries or a boundary that is not a finite number";

@@ -797,29 +797,50 @@ public sealed partial class SecurityViewModel : ObservableObject
     [RelayCommand]
     private void ToggleQrCode() => ShowsQrCode = !ShowsQrCode && !string.IsNullOrWhiteSpace(OtpAuthUri);
 
-    [RelayCommand]
-    private async Task ConfirmEnrollmentAsync()
+    private bool TryReadEnrollmentCode(out string code)
     {
+        code = string.Empty;
         if (IsBusy)
         {
-            return;
+            return false;
         }
 
         if (EnrollmentIssuedCodes && !BackupCodesAcknowledged)
         {
             ErrorMessage = BackupCodesUnacknowledgedMessage;
-            return;
+            return false;
         }
 
         if (Step != SecurityScreenStep.ConfirmCode)
         {
-            return;
+            return false;
         }
 
-        var code = TotpCode.Trim();
+        code = TotpCode.Trim();
         if (code.Length != TotpCodeLength)
         {
             ErrorMessage = TotpCodeLengthMessage;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static string ConfirmEnrollmentRejection(ApiException exception) =>
+        exception.StatusCode switch
+        {
+            400 when exception.Message.Contains(
+                EnrollmentUnconfirmedDetail, StringComparison.OrdinalIgnoreCase) => WrongTotpMessage,
+            400 => EnrollmentGoneMessage,
+            429 => EnrollRateLimitedMessage,
+            _ => ConfirmFailedMessage,
+        };
+
+    [RelayCommand]
+    private async Task ConfirmEnrollmentAsync()
+    {
+        if (!TryReadEnrollmentCode(out var code))
+        {
             return;
         }
 
@@ -864,14 +885,7 @@ public sealed partial class SecurityViewModel : ObservableObject
         {
             TotpCode = string.Empty;
 
-            ErrorMessage = exception.StatusCode switch
-            {
-                400 when exception.Message.Contains(
-                    EnrollmentUnconfirmedDetail, StringComparison.OrdinalIgnoreCase) => WrongTotpMessage,
-                400 => EnrollmentGoneMessage,
-                429 => EnrollRateLimitedMessage,
-                _ => ConfirmFailedMessage,
-            };
+            ErrorMessage = ConfirmEnrollmentRejection(exception);
         }
         catch (OperationCanceledException)
         {

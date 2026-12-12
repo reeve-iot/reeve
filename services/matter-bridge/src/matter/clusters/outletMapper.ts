@@ -43,6 +43,46 @@ function hasMetering(descriptor: CapabilityAvailabilityDescriptor): boolean {
   );
 }
 
+function projectPower(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  const power = readNumber(canonicalState, "outlet.power.power");
+  if (power !== undefined && hasCapability(descriptor, "outlet.power.power")) {
+    b.cluster("electricalPowerMeasurement", "activePower", scaleToMilliBigInt(power));
+  }
+  const voltage = readNumber(canonicalState, "outlet.power.voltage");
+  if (voltage !== undefined && hasCapability(descriptor, "outlet.power.voltage")) {
+    b.cluster("electricalPowerMeasurement", "rmsVoltage", scaleToMilliBigInt(voltage));
+  }
+  const current = readNumber(canonicalState, "outlet.power.current");
+  if (current !== undefined && hasCapability(descriptor, "outlet.power.current")) {
+    b.cluster("electricalPowerMeasurement", "activeCurrent", scaleToMilliBigInt(current));
+  }
+  const energy = readNumber(canonicalState, "outlet.power.energy");
+  if (energy !== undefined && hasCapability(descriptor, "outlet.power.energy")) {
+    b.cluster("electricalEnergyMeasurement", "cumulativeEnergyImported", {
+      energy: scaleToMilliBigInt(energy),
+    });
+  }
+}
+
+function projectBacklightAndChildLock(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  const backlight = readToggle(canonicalState, "outlet.backlight");
+  if (backlight !== undefined && hasCapability(descriptor, "outlet.backlight")) {
+    b.rawEntry("backlight", backlight ? "on" : "off");
+  }
+  const childLock = readText(canonicalState, "outlet.childLock");
+  if (childLock !== undefined && hasCapability(descriptor, "outlet.childLock")) {
+    b.rawEntry("childLock", childLock);
+  }
+}
+
 export class OutletMapper implements DeviceMapper {
   readonly deviceType = "Outlet" as const;
 
@@ -118,35 +158,11 @@ export class OutletMapper implements DeviceMapper {
 
     const meteredGang = indices[0] ?? 0;
     if (channelIndex === meteredGang) {
-      const power = readNumber(canonicalState, "outlet.power.power");
-      if (power !== undefined && hasCapability(descriptor, "outlet.power.power")) {
-        b.cluster("electricalPowerMeasurement", "activePower", scaleToMilliBigInt(power));
-      }
-      const voltage = readNumber(canonicalState, "outlet.power.voltage");
-      if (voltage !== undefined && hasCapability(descriptor, "outlet.power.voltage")) {
-        b.cluster("electricalPowerMeasurement", "rmsVoltage", scaleToMilliBigInt(voltage));
-      }
-      const current = readNumber(canonicalState, "outlet.power.current");
-      if (current !== undefined && hasCapability(descriptor, "outlet.power.current")) {
-        b.cluster("electricalPowerMeasurement", "activeCurrent", scaleToMilliBigInt(current));
-      }
-      const energy = readNumber(canonicalState, "outlet.power.energy");
-      if (energy !== undefined && hasCapability(descriptor, "outlet.power.energy")) {
-        b.cluster("electricalEnergyMeasurement", "cumulativeEnergyImported", {
-          energy: scaleToMilliBigInt(energy),
-        });
-      }
+      projectPower(b, canonicalState, descriptor);
     }
 
     if (channelIndex === (indices[0] ?? 0)) {
-      const backlight = readToggle(canonicalState, "outlet.backlight");
-      if (backlight !== undefined && hasCapability(descriptor, "outlet.backlight")) {
-        b.rawEntry("backlight", backlight ? "on" : "off");
-      }
-      const childLock = readText(canonicalState, "outlet.childLock");
-      if (childLock !== undefined && hasCapability(descriptor, "outlet.childLock")) {
-        b.rawEntry("childLock", childLock);
-      }
+      projectBacklightAndChildLock(b, canonicalState, descriptor);
     }
 
     return b.build();

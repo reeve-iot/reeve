@@ -41,7 +41,7 @@ availability alone.
 Permitted only between the same device type. **Detach** is the inverse: the remainder keeps the
 original logical device id, so scenes and automations referencing it keep working.
 
-**Device type** — one of twenty-one canonical types. The set is closed and append-only, because its
+**Device type** — one of twenty-two canonical types. The set is closed and append-only, because its
 ordinals are the on-disk format.
 
 **Capability** — a named member of the closed canonical vocabulary that a device type may expose, such

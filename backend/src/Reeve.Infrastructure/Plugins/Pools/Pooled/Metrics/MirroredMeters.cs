@@ -272,6 +272,17 @@ internal sealed class MirroredMeters : IDisposable
         }
 
         var plan = new ReportPlan();
+        ValidateMeters(report, plan);
+        ValidateInstruments(report, plan);
+        ValidatePoints(report, plan);
+        ValidateObservations(report, plan);
+        ValidateCompleted(report, plan);
+        CheckCapacity(plan);
+        return plan;
+    }
+
+    private void ValidateMeters(MetricsReport report, ReportPlan plan)
+    {
         var meterIds = new HashSet<int>();
         foreach (var meter in report.Meters)
         {
@@ -295,7 +306,10 @@ internal sealed class MirroredMeters : IDisposable
             plan.NewMeters.Add(meter);
             plan.KnownMeters.Add(meter.MeterId);
         }
+    }
 
+    private void ValidateInstruments(MetricsReport report, ReportPlan plan)
+    {
         var instrumentIds = new HashSet<int>();
         foreach (var instrument in report.Instruments)
         {
@@ -324,7 +338,10 @@ internal sealed class MirroredMeters : IDisposable
             plan.NewInstruments.Add(instrument);
             plan.Declared[instrument.InstrumentId] = instrument;
         }
+    }
 
+    private void ValidatePoints(MetricsReport report, ReportPlan plan)
+    {
         foreach (var point in report.Points)
         {
             var instrument = Find(plan, point.InstrumentId);
@@ -341,7 +358,10 @@ internal sealed class MirroredMeters : IDisposable
 
             plan.Points.Add(new PlannedPoint(point.InstrumentId, DecodeTags(point.Tags), point.Value));
         }
+    }
 
+    private void ValidateObservations(MetricsReport report, ReportPlan plan)
+    {
         foreach (var observation in report.Observations)
         {
             var instrument = Find(plan, observation.InstrumentId);
@@ -364,7 +384,10 @@ internal sealed class MirroredMeters : IDisposable
 
             plan.Observations.Add(new PlannedObservation(observation.InstrumentId, samples));
         }
+    }
 
+    private void ValidateCompleted(MetricsReport report, ReportPlan plan)
+    {
         foreach (var id in report.Completed)
         {
             RequirePositive(id, "instrument");
@@ -373,9 +396,6 @@ internal sealed class MirroredMeters : IDisposable
                 plan.Completed.Add(id);
             }
         }
-
-        CheckCapacity(plan);
-        return plan;
     }
 
     private MetricInstrument Find(ReportPlan plan, int id)

@@ -94,6 +94,9 @@ export type TwoWayTalkToken = z.infer<typeof twoWayTalkTokenSchema>
 export const threeLevelAutoTokenSchema = z.enum(['auto', 'low', 'medium', 'high'])
 export type ThreeLevelAutoToken = z.infer<typeof threeLevelAutoTokenSchema>
 
+export const chimeCommandTokenSchema = z.enum(['play'])
+export type ChimeCommandToken = z.infer<typeof chimeCommandTokenSchema>
+
 export const ColorModel = {
   Rgb: 0,
   HueSaturation: 1,
@@ -253,6 +256,8 @@ export const sensorDeviceSchema = z.object({
   nitrogenDioxide: z.number().nullable().optional(),
   ozone: z.number().nullable().optional(),
   radon: z.number().nullable().optional(),
+  rainDetected: z.boolean().nullable().optional(),
+  freezeDetected: z.boolean().nullable().optional(),
   unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
 }).passthrough()
 export type SensorDevice = z.infer<typeof sensorDeviceSchema>
@@ -579,6 +584,20 @@ export const cameraDeviceSchema = z.object({
 }).passthrough()
 export type CameraDevice = z.infer<typeof cameraDeviceSchema>
 
+export const chimeDeviceSchema = z.object({
+  id: guidSchema,
+  sourceId: z.string(),
+  friendlyName: z.string(),
+  type: z.literal('Chime'),
+  online: z.boolean(),
+  lastUpdateUtc: isoDateTimeSchema.nullable(),
+  command: chimeCommandTokenSchema.nullable().optional(),
+  sound: z.string().nullable().optional(),
+  enabled: z.boolean().nullable().optional(),
+  unmappedProperties: z.array(canonicalUnmappedPropertySchema).nullable().optional(),
+}).passthrough()
+export type ChimeDevice = z.infer<typeof chimeDeviceSchema>
+
 export interface CanonicalCapabilityDescriptor {
   key: string
   kind: CapabilityKind
@@ -660,6 +679,8 @@ export const canonicalCapabilityCatalog = {
     { key: 'sensor.nitrogenDioxide', kind: 'Number', label: 'Nitrogen dioxide', unit: 'microgram_per_cubic_meter' },
     { key: 'sensor.ozone', kind: 'Number', label: 'Ozone', unit: 'microgram_per_cubic_meter' },
     { key: 'sensor.radon', kind: 'Number', label: 'Radon', unit: 'becquerel_per_cubic_meter' },
+    { key: 'sensor.rainDetected', kind: 'Toggle', label: 'Rain detected' },
+    { key: 'sensor.freezeDetected', kind: 'Toggle', label: 'Freeze detected' },
   ],
   Climate: [
     { key: 'climate.currentTemperature', kind: 'Number', label: 'Current temperature', unit: 'celsius' },
@@ -838,6 +859,11 @@ export const canonicalCapabilityCatalog = {
     { key: 'camera.statusLightBrightness', kind: 'Enum', label: 'Status light brightness', allowedTokens: ['auto', 'low', 'medium', 'high'], role: 'Setting' },
     { key: 'camera.chimeEnabled', kind: 'Toggle', label: 'Chime enabled', role: 'Setting' },
     { key: 'camera.chimeSound', kind: 'OpenEnum', label: 'Chime sound', role: 'Setting' },
+  ],
+  Chime: [
+    { key: 'chime.command', kind: 'Enum', label: 'Command', allowedTokens: ['play'], isCommand: true },
+    { key: 'chime.sound', kind: 'OpenEnum', label: 'Sound', role: 'Setting' },
+    { key: 'chime.enabled', kind: 'Toggle', label: 'Enabled', role: 'Setting' },
   ],
 } as const satisfies Record<string, readonly CanonicalCapabilityDescriptor[]>
 

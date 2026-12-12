@@ -222,38 +222,14 @@ public sealed partial class ReeveDatabaseInitializer(
             .ToDictionary(entity => entity.Code, StringComparer.OrdinalIgnoreCase);
         var newlyInsertedCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var definition in PermissionSeedDefinitions)
-        {
-            if (existingPermissions.TryGetValue(definition.Code, out var existingPermission))
-            {
-                if (!string.Equals(existingPermission.Description, definition.Description, StringComparison.Ordinal))
-                {
-                    dbContext.Entry(existingPermission).Property(permission => permission.Description).CurrentValue = definition.Description;
-                }
-                continue;
-            }
-
-            dbContext.Permissions.Add(new Permission(definition.Id, definition.Code, definition.DisplayName, definition.Description, true));
-            newlyInsertedCodes.Add(definition.Code);
-        }
+        AddMissingPermissions(existingPermissions, newlyInsertedCodes);
 
         var existingRoleIds = await dbContext.Roles
             .Select(entity => entity.Id)
             .ToHashSetAsync(cancellationToken);
         var newlyCreatedRoleIds = new HashSet<Guid>();
 
-        foreach (var definition in RoleSeedDefinitions)
-        {
-            if (existingRoleIds.Contains(definition.Id))
-            {
-                if (freshDatabase)
-                    newlyCreatedRoleIds.Add(definition.Id);
-                continue;
-            }
-
-            dbContext.Roles.Add(new Role(definition.Id, definition.Name, definition.Description, definition.IsSystem));
-            newlyCreatedRoleIds.Add(definition.Id);
-        }
+        AddMissingRoles(existingRoleIds, freshDatabase, newlyCreatedRoleIds);
 
         if (!await dbContext.PluginInstances.AnyAsync(entity => entity.Id == SeedIds.SystemPluginInstanceId, cancellationToken))
         {
@@ -281,6 +257,40 @@ public sealed partial class ReeveDatabaseInitializer(
             .ToDictionary(entry => entry.Code, entry => entry.Id, StringComparer.OrdinalIgnoreCase);
 
         await EnsureRolePermissionSeedsAsync(newlyCreatedRoleIds, newlyInsertedCodes, permissionsByCode, cancellationToken);
+    }
+
+    private void AddMissingPermissions(Dictionary<string, Permission> existingPermissions, HashSet<string> newlyInsertedCodes)
+    {
+        foreach (var definition in PermissionSeedDefinitions)
+        {
+            if (existingPermissions.TryGetValue(definition.Code, out var existingPermission))
+            {
+                if (!string.Equals(existingPermission.Description, definition.Description, StringComparison.Ordinal))
+                {
+                    dbContext.Entry(existingPermission).Property(permission => permission.Description).CurrentValue = definition.Description;
+                }
+                continue;
+            }
+
+            dbContext.Permissions.Add(new Permission(definition.Id, definition.Code, definition.DisplayName, definition.Description, true));
+            newlyInsertedCodes.Add(definition.Code);
+        }
+    }
+
+    private void AddMissingRoles(HashSet<Guid> existingRoleIds, bool freshDatabase, HashSet<Guid> newlyCreatedRoleIds)
+    {
+        foreach (var definition in RoleSeedDefinitions)
+        {
+            if (existingRoleIds.Contains(definition.Id))
+            {
+                if (freshDatabase)
+                    newlyCreatedRoleIds.Add(definition.Id);
+                continue;
+            }
+
+            dbContext.Roles.Add(new Role(definition.Id, definition.Name, definition.Description, definition.IsSystem));
+            newlyCreatedRoleIds.Add(definition.Id);
+        }
     }
 
     private async Task EnsureRolePermissionSeedsAsync(
@@ -321,56 +331,70 @@ public sealed partial class ReeveDatabaseInitializer(
 
         foreach (var (roleId, permissionCodes) in DefaultRolePermissionSeeds)
         {
-            var existingMappings = await dbContext.RolePermissions
-                .Where(entity => entity.RoleId == roleId)
-                .ToListAsync(cancellationToken);
-
-            var roleIsNew = newlyCreatedRoleIds.Contains(roleId);
-            var expectedPermissionIds = permissionCodes
-                .Select(code => permissionsByCode.TryGetValue(code, out var id) ? (Guid?)id : null)
-                .Where(id => id.HasValue)
-                .Select(id => id!.Value)
-                .ToHashSet();
-            var grantablePermissionIds = roleIsNew
-                ? expectedPermissionIds
-                : permissionCodes
-                    .Where(newlyInsertedCodes.Contains)
-                    .Select(code => permissionsByCode.TryGetValue(code, out var id) ? (Guid?)id : null)
-                    .Where(id => id.HasValue)
-                    .Select(id => id!.Value)
-                    .ToHashSet();
-
-            if (roleIsNew)
-            {
-                var extraMappings = existingMappings
-                    .Where(m => !expectedPermissionIds.Contains(m.PermissionId))
-                    .ToArray();
-
-                if (extraMappings.Length > 0)
-                {
-                    dbContext.RolePermissions.RemoveRange(extraMappings);
-                    changed = true;
-                }
-            }
-
-            var existingPermissionIds = existingMappings
-                .Select(m => m.PermissionId)
-                .ToHashSet();
-
-            foreach (var permissionId in grantablePermissionIds)
-            {
-                if (existingPermissionIds.Contains(permissionId))
-                    continue;
-
-                dbContext.RolePermissions.Add(new RolePermission(roleId, permissionId));
-                changed = true;
-            }
+            changed |= await SeedDefaultRolePermissionsAsync(roleId, permissionCodes, newlyCreatedRoleIds, newlyInsertedCodes, permissionsByCode, cancellationToken);
         }
 
         if (changed || dbContext.ChangeTracker.HasChanges())
         {
             await dbContext.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    private async Task<bool> SeedDefaultRolePermissionsAsync(
+        Guid roleId,
+        string[] permissionCodes,
+        HashSet<Guid> newlyCreatedRoleIds,
+        HashSet<string> newlyInsertedCodes,
+        Dictionary<string, Guid> permissionsByCode,
+        CancellationToken cancellationToken)
+    {
+        var changed = false;
+        var existingMappings = await dbContext.RolePermissions
+            .Where(entity => entity.RoleId == roleId)
+            .ToListAsync(cancellationToken);
+
+        var roleIsNew = newlyCreatedRoleIds.Contains(roleId);
+        var expectedPermissionIds = permissionCodes
+            .Select(code => permissionsByCode.TryGetValue(code, out var id) ? (Guid?)id : null)
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .ToHashSet();
+        var grantablePermissionIds = roleIsNew
+            ? expectedPermissionIds
+            : permissionCodes
+                .Where(newlyInsertedCodes.Contains)
+                .Select(code => permissionsByCode.TryGetValue(code, out var id) ? (Guid?)id : null)
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .ToHashSet();
+
+        if (roleIsNew)
+        {
+            var extraMappings = existingMappings
+                .Where(m => !expectedPermissionIds.Contains(m.PermissionId))
+                .ToArray();
+
+            if (extraMappings.Length > 0)
+            {
+                dbContext.RolePermissions.RemoveRange(extraMappings);
+                changed = true;
+            }
+        }
+
+        var existingPermissionIds = existingMappings
+            .Select(m => m.PermissionId)
+            .ToHashSet();
+
+        foreach (var permissionId in grantablePermissionIds)
+        {
+            if (existingPermissionIds.Contains(permissionId))
+                continue;
+
+            dbContext.RolePermissions.Add(new RolePermission(roleId, permissionId));
+            changed = true;
+        }
+
+        return changed;
     }
 
     private static readonly IReadOnlyCollection<PermissionSeedDefinition> PermissionSeedDefinitions =
@@ -601,7 +625,26 @@ public sealed partial class ReeveDatabaseInitializer(
         var ownedPlugins = await dbContext.PluginRepositories
             .Where(r => r.OwnerIndexId != null)
             .ToListAsync(cancellationToken);
-        foreach (var repo in ownedPlugins)
+        changed |= ReconcilePluginRepositories(ownedPlugins, indexEnabledById);
+
+        var ownedBlueprints = await dbContext.BlueprintRepositories
+            .Where(r => r.OwnerIndexId != null)
+            .ToListAsync(cancellationToken);
+        changed |= ReconcileBlueprintRepositories(ownedBlueprints, indexEnabledById);
+
+        var ownedWidgets = await dbContext.WidgetRepositories
+            .Where(r => r.OwnerIndexId != null)
+            .ToListAsync(cancellationToken);
+        changed |= ReconcileWidgetRepositories(ownedWidgets, indexEnabledById);
+
+        if (changed)
+            await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private static bool ReconcilePluginRepositories(List<PluginRepository> repositories, Dictionary<Guid, bool> indexEnabledById)
+    {
+        var changed = false;
+        foreach (var repo in repositories)
         {
             if (indexEnabledById.TryGetValue(repo.OwnerIndexId!.Value, out var enabled) && repo.IsEnabled != enabled)
             {
@@ -610,10 +653,13 @@ public sealed partial class ReeveDatabaseInitializer(
             }
         }
 
-        var ownedBlueprints = await dbContext.BlueprintRepositories
-            .Where(r => r.OwnerIndexId != null)
-            .ToListAsync(cancellationToken);
-        foreach (var repo in ownedBlueprints)
+        return changed;
+    }
+
+    private static bool ReconcileBlueprintRepositories(List<BlueprintRepository> repositories, Dictionary<Guid, bool> indexEnabledById)
+    {
+        var changed = false;
+        foreach (var repo in repositories)
         {
             if (indexEnabledById.TryGetValue(repo.OwnerIndexId!.Value, out var enabled) && repo.Enabled != enabled)
             {
@@ -622,10 +668,13 @@ public sealed partial class ReeveDatabaseInitializer(
             }
         }
 
-        var ownedWidgets = await dbContext.WidgetRepositories
-            .Where(r => r.OwnerIndexId != null)
-            .ToListAsync(cancellationToken);
-        foreach (var repo in ownedWidgets)
+        return changed;
+    }
+
+    private static bool ReconcileWidgetRepositories(List<WidgetRepository> repositories, Dictionary<Guid, bool> indexEnabledById)
+    {
+        var changed = false;
+        foreach (var repo in repositories)
         {
             if (indexEnabledById.TryGetValue(repo.OwnerIndexId!.Value, out var enabled) && repo.Enabled != enabled)
             {
@@ -634,7 +683,6 @@ public sealed partial class ReeveDatabaseInitializer(
             }
         }
 
-        if (changed)
-            await dbContext.SaveChangesAsync(cancellationToken);
+        return changed;
     }
 }

@@ -61,17 +61,28 @@ public sealed partial class PluginInstanceOutage(
 
     private enum Change { Down, Up, SessionAbsent }
 
+    private static Expression<Func<DeviceSource, bool>> AffectedBy(Guid instanceId, bool record) => record
+        ? s => s.PluginInstanceId == instanceId && s.Health != DomainSourceHealth.Offline
+        : s => s.PluginInstanceId == instanceId && s.OfflineByHost;
+
+    private static Expression<Func<DeviceSource, bool>> NotSeenSince(DateTimeOffset? seenBefore) =>
+        seenBefore is { } bound ? s => s.LastSeenAtUtc < bound : s => true;
+
+    private static Expression<Func<DeviceSource, bool>> SeenInSession(DateTimeOffset? seenSince) =>
+        seenSince is { } since ? s => s.LastSeenAtUtc >= since : s => true;
+
+    private static Expression<Func<DeviceSource, bool>> Listed(IReadOnlyCollection<Guid>? only) =>
+        only is not null ? s => only.Contains(s.Id) : s => true;
+
     private async Task<IReadOnlyList<Guid>> ApplyAsync(
         Guid instanceId, Change change, bool requireDisabled, DateTimeOffset? seenBefore, DateTimeOffset? seenSince,
         IReadOnlyCollection<Guid>? only, CancellationToken cancellationToken)
     {
         var record = change != Change.Up;
-        Expression<Func<DeviceSource, bool>> affected = record
-            ? s => s.PluginInstanceId == instanceId && s.Health != DomainSourceHealth.Offline
-            : s => s.PluginInstanceId == instanceId && s.OfflineByHost;
-        Expression<Func<DeviceSource, bool>> notSeenSince = seenBefore is { } bound ? s => s.LastSeenAtUtc < bound : s => true;
-        Expression<Func<DeviceSource, bool>> seenInSession = seenSince is { } since ? s => s.LastSeenAtUtc >= since : s => true;
-        Expression<Func<DeviceSource, bool>> listed = only is not null ? s => only.Contains(s.Id) : s => true;
+        var affected = AffectedBy(instanceId, record);
+        var notSeenSince = NotSeenSince(seenBefore);
+        var seenInSession = SeenInSession(seenSince);
+        var listed = Listed(only);
         var health = record ? DomainSourceHealth.Offline : DomainSourceHealth.Online;
         var now = clock.UtcNow;
 

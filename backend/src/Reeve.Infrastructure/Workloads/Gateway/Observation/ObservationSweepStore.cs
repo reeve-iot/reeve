@@ -36,21 +36,7 @@ internal sealed class ObservationSweepStore(ObservationRedisConnection connectio
 
                 if (server.IsReplica) continue;
                 primaries++;
-                await foreach (var key in server.KeysAsync(transactions.Db.Database, ObservationKeys.ScanPattern, ScanCount)
-                                   .WithCancellation(ct).ConfigureAwait(false))
-                {
-                    if (ObservationKeys.Parse(key) is not { } parsed) continue;
-                    var (instanceId, kind) = parsed;
-                    if (kind != ObservationKeyKind.Cursor)
-                    {
-                        if (kind != ObservationKeyKind.Probe) holders.Add(instanceId);
-                        continue;
-                    }
-
-                    if (!cursors.Add(instanceId)) continue;
-                    page.Add(instanceId);
-                    if (page.Count >= BatchSize) await ReadPageAsync(page, scanned, ct).ConfigureAwait(false);
-                }
+                await ScanKeysAsync(server, scanned, page, cursors, holders, ct).ConfigureAwait(false);
 
                 await ReadPageAsync(page, scanned, ct).ConfigureAwait(false);
                 if (!server.IsConnected || server.IsReplica) complete = false;
@@ -63,6 +49,31 @@ internal sealed class ObservationSweepStore(ObservationRedisConnection connectio
         finally
         {
             multiplexer.ConnectionFailed -= OnFailed;
+        }
+    }
+
+    private async Task ScanKeysAsync(
+        IServer server,
+        List<ObservationInstanceScan> scanned,
+        List<Guid> page,
+        HashSet<Guid> cursors,
+        HashSet<Guid> holders,
+        CancellationToken ct)
+    {
+        await foreach (var key in server.KeysAsync(transactions.Db.Database, ObservationKeys.ScanPattern, ScanCount)
+                           .WithCancellation(ct).ConfigureAwait(false))
+        {
+            if (ObservationKeys.Parse(key) is not { } parsed) continue;
+            var (instanceId, kind) = parsed;
+            if (kind != ObservationKeyKind.Cursor)
+            {
+                if (kind != ObservationKeyKind.Probe) holders.Add(instanceId);
+                continue;
+            }
+
+            if (!cursors.Add(instanceId)) continue;
+            page.Add(instanceId);
+            if (page.Count >= BatchSize) await ReadPageAsync(page, scanned, ct).ConfigureAwait(false);
         }
     }
 

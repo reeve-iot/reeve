@@ -106,42 +106,11 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             }
             else if (pending.Lane is { } lane)
             {
-                if (lane.Calls.Count == 0 && !draining && lane.Outstanding < lane.Limit)
-                {
-                    lane.Outstanding++;
-                    startNow = true;
-                }
-                else if (Volatile.Read(ref pending.State) == Waiting)
-                {
-                    pending.Node = lane.Calls.AddLast(pending);
-                    queued++;
-                    StartTimer(pending, completion, options.Deadline);
-                }
+                startNow = AdmitToLane(pending, completion, options.Deadline, lane);
             }
             else
             {
-                var queue = QueueOf(pending.Owner);
-                pending.Queue = queue;
-                if (queue.Calls.Count == 0 && !draining && outstanding < maxOutstanding && HasRoom(queue) && HasWorkRoom(pending.Work))
-                {
-                    Take(queue, pending.Work);
-                    startNow = true;
-                }
-                else if (queue.Calls.Count >= PoolCallLimits.MaxQueuedPerOwner)
-                {
-                    refusal = new PoolCallException(PoolCallCodes.Busy, "The owner has too many calls waiting.");
-                }
-                else if (Volatile.Read(ref pending.State) == Waiting)
-                {
-                    pending.Node = queue.Calls.AddLast(pending);
-                    queued++;
-                    StartTimer(pending, completion, options.Deadline);
-                }
-
-                if (!startNow)
-                {
-                    Settle(queue);
-                }
+                AdmitToOwnerQueue(pending, completion, options.Deadline, out startNow, out refusal);
             }
         }
 
@@ -164,6 +133,52 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
         }
 
         return completion.Task;
+    }
+
+    private bool AdmitToLane<TResponse>(Pending pending, TaskCompletionSource<TResponse> completion, TimeSpan? deadline, ClassLane lane)
+    {
+        if (lane.Calls.Count == 0 && !draining && lane.Outstanding < lane.Limit)
+        {
+            lane.Outstanding++;
+            return true;
+        }
+
+        if (Volatile.Read(ref pending.State) == Waiting)
+        {
+            pending.Node = lane.Calls.AddLast(pending);
+            queued++;
+            StartTimer(pending, completion, deadline);
+        }
+
+        return false;
+    }
+
+    private void AdmitToOwnerQueue<TResponse>(Pending pending, TaskCompletionSource<TResponse> completion, TimeSpan? deadline, out bool startNow, out PoolCallException? refusal)
+    {
+        startNow = false;
+        refusal = null;
+        var queue = QueueOf(pending.Owner);
+        pending.Queue = queue;
+        if (queue.Calls.Count == 0 && !draining && outstanding < maxOutstanding && HasRoom(queue) && HasWorkRoom(pending.Work))
+        {
+            Take(queue, pending.Work);
+            startNow = true;
+        }
+        else if (queue.Calls.Count >= PoolCallLimits.MaxQueuedPerOwner)
+        {
+            refusal = new PoolCallException(PoolCallCodes.Busy, "The owner has too many calls waiting.");
+        }
+        else if (Volatile.Read(ref pending.State) == Waiting)
+        {
+            pending.Node = queue.Calls.AddLast(pending);
+            queued++;
+            StartTimer(pending, completion, deadline);
+        }
+
+        if (!startNow)
+        {
+            Settle(queue);
+        }
     }
 
     public void Dispose()
@@ -437,37 +452,8 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
             List<OwnerQueue> served = [];
             lock (sync)
             {
-                foreach (var lane in lanes)
-                {
-                    while (lane.Outstanding < lane.Limit && lane.Calls.First is { } laneNode)
-                    {
-                        lane.Calls.RemoveFirst();
-                        laneNode.Value.Node = null;
-                        queued--;
-                        lane.Outstanding++;
-                        batch.Add(laneNode.Value);
-                    }
-                }
-
-                while (outstanding < maxOutstanding && ready.First is { } readyNode)
-                {
-                    var queue = readyNode.Value;
-                    if (!HasRoom(queue) || HeldByWork(queue))
-                    {
-                        Settle(queue);
-                        continue;
-                    }
-
-                    var head = queue.Calls.First!;
-                    queue.Calls.RemoveFirst();
-                    head.Value.Node = null;
-                    queued--;
-                    Take(queue, head.Value.Work);
-                    batch.Add(head.Value);
-                    ready.RemoveFirst();
-                    queue.ReadyNode = null;
-                    served.Add(queue);
-                }
+                DrainLanes(batch);
+                DrainReadyQueues(batch, served);
 
                 foreach (var queue in served)
                 {
@@ -491,6 +477,44 @@ public sealed class GatedPoolCaller : IPoolCaller, IDisposable
                     }
                 }
             }
+        }
+    }
+
+    private void DrainLanes(List<Pending> batch)
+    {
+        foreach (var lane in lanes)
+        {
+            while (lane.Outstanding < lane.Limit && lane.Calls.First is { } laneNode)
+            {
+                lane.Calls.RemoveFirst();
+                laneNode.Value.Node = null;
+                queued--;
+                lane.Outstanding++;
+                batch.Add(laneNode.Value);
+            }
+        }
+    }
+
+    private void DrainReadyQueues(List<Pending> batch, List<OwnerQueue> served)
+    {
+        while (outstanding < maxOutstanding && ready.First is { } readyNode)
+        {
+            var queue = readyNode.Value;
+            if (!HasRoom(queue) || HeldByWork(queue))
+            {
+                Settle(queue);
+                continue;
+            }
+
+            var head = queue.Calls.First!;
+            queue.Calls.RemoveFirst();
+            head.Value.Node = null;
+            queued--;
+            Take(queue, head.Value.Work);
+            batch.Add(head.Value);
+            ready.RemoveFirst();
+            queue.ReadyNode = null;
+            served.Add(queue);
         }
     }
 

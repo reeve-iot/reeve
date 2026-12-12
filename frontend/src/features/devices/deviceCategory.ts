@@ -13,6 +13,7 @@ import LocalFireDepartmentOutlinedIcon from '@mui/icons-material/LocalFireDepart
 import GasMeterOutlinedIcon from '@mui/icons-material/GasMeterOutlined'
 import PlumbingOutlinedIcon from '@mui/icons-material/PlumbingOutlined'
 import CampaignOutlinedIcon from '@mui/icons-material/CampaignOutlined'
+import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined'
 import WaterDropOutlinedIcon from '@mui/icons-material/WaterDropOutlined'
 import WaterDamageOutlinedIcon from '@mui/icons-material/WaterDamageOutlined'
 import CleaningServicesOutlinedIcon from '@mui/icons-material/CleaningServicesOutlined'
@@ -47,6 +48,7 @@ export const DeviceCategory = {
   AlarmControlPanel: 'AlarmControlPanel',
   SceneController: 'SceneController',
   Camera: 'Camera',
+  Chime: 'Chime',
   Presence: 'Presence',
 } as const
 
@@ -116,6 +118,8 @@ function getCategoryLabel(key: string | null | undefined): string {
       return 'Scene controller'
     case DeviceCategory.Camera:
       return 'Camera'
+    case DeviceCategory.Chime:
+      return 'Chime'
     case DeviceCategory.Presence:
       return 'Presence'
     default:
@@ -148,6 +152,7 @@ const CATEGORY_ICONS: Record<DeviceCategoryKey, ComponentType<SvgIconProps>> = {
   [DeviceCategory.AlarmControlPanel]: ShieldOutlinedIcon,
   [DeviceCategory.SceneController]: DashboardCustomizeOutlinedIcon,
   [DeviceCategory.Camera]: VideocamOutlinedIcon,
+  [DeviceCategory.Chime]: NotificationsActiveOutlinedIcon,
   [DeviceCategory.Presence]: SmartphoneOutlinedIcon,
   [DeviceCategory.Unknown]: DeviceUnknownOutlinedIcon,
 }

@@ -33,20 +33,28 @@ internal static class WorkflowDraftDefinitionRewrite
         foreach (var node in canvas.Nodes ?? [])
         {
             if (node is null) continue;
-            var nodeAt = new WorkflowNodeRef(at, node.Id);
-            if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var target) && target.IsTarget)
-                changed |= RewriteTarget(canvas, node, target.DevicePort, map, key => WorkflowNodeReferences.For(nodeAt, key), keyChanges);
-            else if (string.Equals(node.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase))
-                foreach (var input in PropertyLiterals.TargetsOf(node, canvas).Keys)
-                    changed |= RewriteTarget(canvas, node, input, map, key => WorkflowNodeReferences.For(nodeAt, "input", input, key), keyChanges);
-            else if (node.Config is { } config)
-            {
-                var ports = wired.GetValueOrDefault(node.Id) ?? [];
-                if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var scanned)) changed |= RewriteBlock(config, ports, scanned.DevicePort, true, map, nodeAt, keyChanges);
-                else if (DeviceOnlyBlocks.Contains(node.BlockTypeId)) changed |= RewriteBlock(config, ports, CameraDevicePort, false, map, nodeAt, keyChanges);
-            }
+            changed |= RewriteNode(canvas, node, at, wired, map, keyChanges);
             foreach (var (branch, sub) in node.SubCanvases ?? [])
                 if (sub is not null) changed |= Visit(sub, at.Child(node.Id, branch), map, keyChanges);
+        }
+        return changed;
+    }
+
+    private static bool RewriteNode(WorkflowDefinition canvas, WorkflowNodeDefinition node, CanvasPath at,
+        Dictionary<string, HashSet<string>> wired, IDeviceReferenceMap map, List<(string OldReference, string NewReference)>? keyChanges)
+    {
+        var changed = false;
+        var nodeAt = new WorkflowNodeRef(at, node.Id);
+        if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var target) && target.IsTarget)
+            changed |= RewriteTarget(canvas, node, target.DevicePort, map, key => WorkflowNodeReferences.For(nodeAt, key), keyChanges);
+        else if (string.Equals(node.BlockTypeId, WorkflowGraphHelpers.SubWorkflowBlockTypeId, StringComparison.OrdinalIgnoreCase))
+            foreach (var input in PropertyLiterals.TargetsOf(node, canvas).Keys)
+                changed |= RewriteTarget(canvas, node, input, map, key => WorkflowNodeReferences.For(nodeAt, "input", input, key), keyChanges);
+        else if (node.Config is { } config)
+        {
+            var ports = wired.GetValueOrDefault(node.Id) ?? [];
+            if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var scanned)) changed |= RewriteBlock(config, ports, scanned.DevicePort, true, map, nodeAt, keyChanges);
+            else if (DeviceOnlyBlocks.Contains(node.BlockTypeId)) changed |= RewriteBlock(config, ports, CameraDevicePort, false, map, nodeAt, keyChanges);
         }
         return changed;
     }

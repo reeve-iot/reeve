@@ -33,22 +33,7 @@ public sealed class SafeRedirectHandler : DelegatingHandler
             if (request.RequestUri!.Scheme == Uri.UriSchemeHttps && target.Scheme == Uri.UriSchemeHttp)
                 return response;
 
-            var next = new HttpRequestMessage(HttpMethod.Get, target);
-            if (request.Options.TryGetValue(EgressPathRedaction.RecordedPathKey, out _))
-                next.Options.Set(EgressPathRedaction.RecordedPathKey, EgressPathRedaction.Redact(next));
-            var current = request.RequestUri;
-            var hostChanged = !string.Equals(target.Host, current.Host, StringComparison.OrdinalIgnoreCase);
-            var portChanged = target.Port != current.Port;
-            var crossedBoundary = hostChanged || portChanged;
-            var gitLabTokenStays = GitLabRedirects.StaysInProject(current, target);
-            foreach (var header in request.Headers)
-            {
-                if (crossedBoundary && !CrossHostSafeHeaders.Contains(header.Key))
-                    continue;
-                if (!gitLabTokenStays && string.Equals(header.Key, GitLabTokenHeader, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                next.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            }
+            var next = BuildRedirectRequest(request, target);
 
             response.Dispose();
             request = next;
@@ -62,6 +47,28 @@ public sealed class SafeRedirectHandler : DelegatingHandler
         }
 
         return response;
+    }
+
+    private static HttpRequestMessage BuildRedirectRequest(HttpRequestMessage request, Uri target)
+    {
+        var next = new HttpRequestMessage(HttpMethod.Get, target);
+        if (request.Options.TryGetValue(EgressPathRedaction.RecordedPathKey, out _))
+            next.Options.Set(EgressPathRedaction.RecordedPathKey, EgressPathRedaction.Redact(next));
+        var current = request.RequestUri!;
+        var hostChanged = !string.Equals(target.Host, current.Host, StringComparison.OrdinalIgnoreCase);
+        var portChanged = target.Port != current.Port;
+        var crossedBoundary = hostChanged || portChanged;
+        var gitLabTokenStays = GitLabRedirects.StaysInProject(current, target);
+        foreach (var header in request.Headers)
+        {
+            if (crossedBoundary && !CrossHostSafeHeaders.Contains(header.Key))
+                continue;
+            if (!gitLabTokenStays && string.Equals(header.Key, GitLabTokenHeader, StringComparison.OrdinalIgnoreCase))
+                continue;
+            next.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        return next;
     }
 
     private static bool IsRedirect(HttpStatusCode status) => status switch

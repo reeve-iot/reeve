@@ -23,31 +23,7 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
             return false;
         }
 
-        var values = new Dictionary<string, string>();
-        var seen = new HashSet<string>();
-        string? unknown = null;
-        string? duplicate = null;
-        var index = 0;
-        while (index < args.Count)
-        {
-            var option = args[index++];
-            if (!Options.Contains(option))
-            {
-                unknown ??= option;
-                continue;
-            }
-
-            if (seen.Contains(option))
-            {
-                duplicate ??= option;
-            }
-
-            seen.Add(option);
-            if (index < args.Count)
-            {
-                values.TryAdd(option, args[index++]);
-            }
-        }
+        ScanOptions(args, out var values, out var unknown, out var duplicate);
 
         if (unknown is not null)
         {
@@ -61,13 +37,9 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
             return false;
         }
 
-        foreach (var option in Options)
+        if (!AllOptionsPresent(values, out error))
         {
-            if (!values.ContainsKey(option))
-            {
-                error = $"The option {option} is required.";
-                return false;
-            }
+            return false;
         }
 
         if (!IsPoolId(values[PoolOption]))
@@ -95,6 +67,50 @@ public sealed partial record PoolHostArguments(string PoolId, Guid PoolReplicaId
         }
 
         arguments = new PoolHostArguments(values[PoolOption], replicaId, values[InOption], values[OutOption]);
+        error = null;
+        return true;
+    }
+
+    private static void ScanOptions(IReadOnlyList<string> args, out Dictionary<string, string> values, out string? unknown, out string? duplicate)
+    {
+        values = new Dictionary<string, string>();
+        var seen = new HashSet<string>();
+        unknown = null;
+        duplicate = null;
+        var index = 0;
+        while (index < args.Count)
+        {
+            var option = args[index++];
+            if (!Options.Contains(option))
+            {
+                unknown ??= option;
+                continue;
+            }
+
+            if (seen.Contains(option))
+            {
+                duplicate ??= option;
+            }
+
+            seen.Add(option);
+            if (index < args.Count)
+            {
+                values.TryAdd(option, args[index++]);
+            }
+        }
+    }
+
+    private static bool AllOptionsPresent(Dictionary<string, string> values, [NotNullWhen(false)] out string? error)
+    {
+        foreach (var option in Options)
+        {
+            if (!values.ContainsKey(option))
+            {
+                error = $"The option {option} is required.";
+                return false;
+            }
+        }
+
         error = null;
         return true;
     }

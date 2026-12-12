@@ -93,10 +93,32 @@ internal static class CanonicalModel
         var label = Humanize(member.Name);
         var underlying = Nullable.GetUnderlyingType(member.PropertyType) ?? member.PropertyType;
 
+        if (MapScalar(deviceType, member, parentKey, key, label, underlying) is { } scalar)
+        {
+            yield return scalar;
+            yield break;
+        }
+
+        if (IsCompositeRecord(underlying))
+        {
+            foreach (var leaf in MapComposite(key, underlying))
+            {
+                yield return leaf;
+            }
+
+            yield break;
+        }
+
+        throw new InvalidOperationException(
+            $"Unmapped capability member {deviceType}.{member.Name} of type {member.PropertyType}.");
+    }
+
+    private static CanonicalCapabilityDescriptor? MapScalar(
+        DeviceType deviceType, PropertyInfo member, string parentKey, string key, string label, Type underlying)
+    {
         if (IsChannelList(underlying))
         {
-            yield return new CanonicalCapabilityDescriptor($"{parentKey}.channels", CapabilityKind.Channel, label);
-            yield break;
+            return new CanonicalCapabilityDescriptor($"{parentKey}.channels", CapabilityKind.Channel, label);
         }
 
         if (GetAttribute<CanonicalTokenSetAttribute>(member) is not null)
@@ -108,72 +130,58 @@ internal static class CanonicalModel
                     "a TokenSet member must be an IReadOnlyList<string>.");
             }
 
-            yield return new CanonicalCapabilityDescriptor(key, CapabilityKind.TokenSet, label) { Role = RoleOf(member) };
-            yield break;
+            return new CanonicalCapabilityDescriptor(key, CapabilityKind.TokenSet, label) { Role = RoleOf(member) };
         }
 
         if (underlying == typeof(ColorValue))
         {
-            yield return new CanonicalCapabilityDescriptor(key, CapabilityKind.Color, label) { Role = RoleOf(member) };
-            yield break;
+            return new CanonicalCapabilityDescriptor(key, CapabilityKind.Color, label) { Role = RoleOf(member) };
         }
 
         if (underlying == typeof(bool))
         {
-            yield return new CanonicalCapabilityDescriptor(key, CapabilityKind.Toggle, label) { Role = RoleOf(member) };
-            yield break;
-        }
-
-        if (underlying == typeof(string) && TryGetEnumTokens(member, out var tokens))
-        {
-            yield return new CanonicalCapabilityDescriptor(
-                key, CapabilityKind.Enum, label, AllowedTokens: tokens) { Role = RoleOf(member) };
-            yield break;
-        }
-
-        if (underlying == typeof(string) && GetAttribute<CanonicalOpenEnumAttribute>(member) is not null)
-        {
-            yield return new CanonicalCapabilityDescriptor(key, CapabilityKind.OpenEnum, label) { Role = RoleOf(member) };
-            yield break;
+            return new CanonicalCapabilityDescriptor(key, CapabilityKind.Toggle, label) { Role = RoleOf(member) };
         }
 
         if (underlying == typeof(string))
         {
-            yield return new CanonicalCapabilityDescriptor(key, CapabilityKind.Text, label) { Role = RoleOf(member) };
-            yield break;
+            return MapString(member, key, label);
         }
 
-        if (IsNumeric(underlying))
+        return IsNumeric(underlying) ? MapNumber(key, label, member) : null;
+    }
+
+    private static CanonicalCapabilityDescriptor MapString(PropertyInfo member, string key, string label)
+    {
+        if (TryGetEnumTokens(member, out var tokens))
         {
-            yield return MapNumber(key, label, member);
-            yield break;
+            return new CanonicalCapabilityDescriptor(
+                key, CapabilityKind.Enum, label, AllowedTokens: tokens) { Role = RoleOf(member) };
         }
 
-        if (IsCompositeRecord(underlying))
+        var kind = GetAttribute<CanonicalOpenEnumAttribute>(member) is not null ? CapabilityKind.OpenEnum : CapabilityKind.Text;
+        return new CanonicalCapabilityDescriptor(key, kind, label) { Role = RoleOf(member) };
+    }
+
+    private static IEnumerable<CanonicalCapabilityDescriptor> MapComposite(string key, Type composite)
+    {
+        foreach (var leaf in EnumerateCapabilityMembers(composite))
         {
-            foreach (var leaf in EnumerateCapabilityMembers(underlying))
+            var leafUnderlying = Nullable.GetUnderlyingType(leaf.PropertyType) ?? leaf.PropertyType;
+            if (!IsNumeric(leafUnderlying))
             {
-                var leafUnderlying = Nullable.GetUnderlyingType(leaf.PropertyType) ?? leaf.PropertyType;
-                if (!IsNumeric(leafUnderlying))
-                {
-                    throw new InvalidOperationException(
-                        $"Composite '{underlying.Name}.{leaf.Name}' is not numeric; one-level recursion only supports numeric leaves.");
-                }
-
-                if (GetAttribute<CanonicalCommandAttribute>(leaf) is not null)
-                {
-                    throw new InvalidOperationException(
-                        $"Composite leaf '{underlying.Name}.{leaf.Name}' carries [CanonicalCommand]; only a top-level member can be a command.");
-                }
-
-                yield return MapNumber($"{key}.{CamelCase(leaf.Name)}", Humanize(leaf.Name), leaf);
+                throw new InvalidOperationException(
+                    $"Composite '{composite.Name}.{leaf.Name}' is not numeric; one-level recursion only supports numeric leaves.");
             }
 
-            yield break;
-        }
+            if (GetAttribute<CanonicalCommandAttribute>(leaf) is not null)
+            {
+                throw new InvalidOperationException(
+                    $"Composite leaf '{composite.Name}.{leaf.Name}' carries [CanonicalCommand]; only a top-level member can be a command.");
+            }
 
-        throw new InvalidOperationException(
-            $"Unmapped capability member {deviceType}.{member.Name} of type {member.PropertyType}.");
+            yield return MapNumber($"{key}.{CamelCase(leaf.Name)}", Humanize(leaf.Name), leaf);
+        }
     }
 
     private static CanonicalCapabilityDescriptor MapNumber(string key, string label, PropertyInfo member)

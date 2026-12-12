@@ -47,25 +47,46 @@ internal static class UtilityPropertyClassifier
 
         if (normalizedUnit.Length > 0)
         {
-            if (EnergyUnits.Contains(normalizedUnit))
-                return new ClassifiedMeterProperty(ElectricityAndHeat, nameof(MeasurementKind.CumulativeCounter));
-
-            if (PowerUnits.Contains(normalizedUnit))
-                return new ClassifiedMeterProperty(ElectricityAndHeat, nameof(MeasurementKind.InstantaneousPower));
-
-            if (VolumeUnits.Contains(normalizedUnit))
-                return new ClassifiedMeterProperty(VolumeTypes, nameof(MeasurementKind.CumulativeCounter));
-
-            if (HeatEnergyUnits.Contains(normalizedUnit))
-                return new ClassifiedMeterProperty([nameof(UtilityType.Heat)], nameof(MeasurementKind.CumulativeCounter));
-
-            if (NonUtilityUnits.Contains(normalizedUnit))
-                return ClassifiedMeterProperty.None;
+            var byUnit = ClassifyByUnit(normalizedUnit);
+            if (byUnit is not null)
+                return byUnit;
         }
 
         if (AntiHints.Any(hint => key.Contains(hint, StringComparison.Ordinal)))
             return ClassifiedMeterProperty.None;
 
+        var byKeyword = ClassifyByKeyword(key);
+        if (byKeyword is not null)
+            return byKeyword;
+
+        if (normalizedUnit.Length == 0 && GenericMeterHints.Any(hint => key.Contains(hint, StringComparison.Ordinal)))
+            return new ClassifiedMeterProperty(AllUtilityTypes, SuggestedMeasurementKind: null);
+
+        return ClassifiedMeterProperty.None;
+    }
+
+    private static ClassifiedMeterProperty? ClassifyByUnit(string normalizedUnit)
+    {
+        if (EnergyUnits.Contains(normalizedUnit))
+            return new ClassifiedMeterProperty(ElectricityAndHeat, nameof(MeasurementKind.CumulativeCounter));
+
+        if (PowerUnits.Contains(normalizedUnit))
+            return new ClassifiedMeterProperty(ElectricityAndHeat, nameof(MeasurementKind.InstantaneousPower));
+
+        if (VolumeUnits.Contains(normalizedUnit))
+            return new ClassifiedMeterProperty(VolumeTypes, nameof(MeasurementKind.CumulativeCounter));
+
+        if (HeatEnergyUnits.Contains(normalizedUnit))
+            return new ClassifiedMeterProperty([nameof(UtilityType.Heat)], nameof(MeasurementKind.CumulativeCounter));
+
+        if (NonUtilityUnits.Contains(normalizedUnit))
+            return ClassifiedMeterProperty.None;
+
+        return null;
+    }
+
+    private static ClassifiedMeterProperty? ClassifyByKeyword(string key)
+    {
         if (key.Contains("sewage", StringComparison.Ordinal) || key.Contains("wastewater", StringComparison.Ordinal))
             return new ClassifiedMeterProperty([nameof(UtilityType.Sewage)], nameof(MeasurementKind.CumulativeCounter));
 
@@ -88,10 +109,7 @@ internal static class UtilityPropertyClassifier
         if (key.Contains("power", StringComparison.Ordinal))
             return new ClassifiedMeterProperty(ElectricityAndHeat, nameof(MeasurementKind.InstantaneousPower));
 
-        if (normalizedUnit.Length == 0 && GenericMeterHints.Any(hint => key.Contains(hint, StringComparison.Ordinal)))
-            return new ClassifiedMeterProperty(AllUtilityTypes, SuggestedMeasurementKind: null);
-
-        return ClassifiedMeterProperty.None;
+        return null;
     }
 
     private static HashSet<string> Set(params string[] values) =>

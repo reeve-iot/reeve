@@ -69,7 +69,7 @@ export const canonicalCommandByValueRequestSchema = z.object({
 })
 export type CanonicalCommandByValueRequest = z.infer<typeof canonicalCommandByValueRequestSchema>
 
-export const canonicalDeviceTypeSchema = z.enum(['Switch', 'Light', 'Outlet', 'Sensor', 'Climate', 'Cover', 'Lock', 'Fan', 'SmokeCoDetector', 'GasDetector', 'Valve', 'Coordinator', 'Siren', 'Humidifier', 'WaterHeater', 'Vacuum', 'SceneController', 'MediaPlayer', 'AlarmControlPanel', 'Unknown', 'Camera'])
+export const canonicalDeviceTypeSchema = z.enum(['Switch', 'Light', 'Outlet', 'Sensor', 'Climate', 'Cover', 'Lock', 'Fan', 'SmokeCoDetector', 'GasDetector', 'Valve', 'Coordinator', 'Siren', 'Humidifier', 'WaterHeater', 'Vacuum', 'SceneController', 'MediaPlayer', 'AlarmControlPanel', 'Unknown', 'Camera', 'Chime'])
 export type CanonicalDeviceType = z.infer<typeof canonicalDeviceTypeSchema>
 
 export const deviceCommandValueSchema = z.object({
@@ -429,7 +429,7 @@ export const deviceStateChangedEventSchema = z.object({
 })
 export type DeviceStateChangedEvent = z.infer<typeof deviceStateChangedEventSchema>
 
-export const deviceTypeTokenSchema = z.enum(['Light', 'Switch', 'Outlet', 'Sensor', 'Climate', 'Cover', 'Lock', 'Fan', 'SmokeCoDetector', 'GasDetector', 'Valve', 'SceneController', 'Coordinator', 'Siren', 'Humidifier', 'WaterHeater', 'Vacuum', 'MediaPlayer', 'AlarmControlPanel', 'Camera'])
+export const deviceTypeTokenSchema = z.enum(['Light', 'Switch', 'Outlet', 'Sensor', 'Climate', 'Cover', 'Lock', 'Fan', 'SmokeCoDetector', 'GasDetector', 'Valve', 'SceneController', 'Coordinator', 'Siren', 'Humidifier', 'WaterHeater', 'Vacuum', 'MediaPlayer', 'AlarmControlPanel', 'Camera', 'Chime'])
 export type DeviceTypeToken = z.infer<typeof deviceTypeTokenSchema>
 
 export const failoverPolicySchema = z.enum(['PreferPrimary', 'Sticky'])

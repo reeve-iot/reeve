@@ -93,6 +93,7 @@ public static class CanonicalDeviceStateReader
                 CanonicalContracts.DeviceType.MediaPlayer => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.MediaPlayerDevice),
                 CanonicalContracts.DeviceType.AlarmControlPanel => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.AlarmControlPanelDevice),
                 CanonicalContracts.DeviceType.Camera => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.CameraDevice),
+                CanonicalContracts.DeviceType.Chime => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.ChimeDevice),
                 CanonicalContracts.DeviceType.SceneController => typedStateJson.Deserialize(CanonicalWireJsonContext.Default.SceneControllerDevice),
                 _ => null,
             };

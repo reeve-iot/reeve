@@ -40,37 +40,38 @@ public static class DescriptorDiff
         var before = CanonicalDescriptor.Normalize(stored)!.Capabilities.ToDictionary(x => x.Key, StringComparer.Ordinal);
         var after = CanonicalDescriptor.Normalize(matched.Descriptor)!.Capabilities.ToDictionary(x => x.Key, StringComparer.Ordinal);
         foreach (var key in before.Keys.Union(after.Keys, StringComparer.Ordinal))
-        {
-            before.TryGetValue(key, out var old); after.TryGetValue(key, out var next);
-            if (old is null)
-            {
-                changes.Add(new(next!.Kind == CapabilityKind.Channel ? DescriptorDeltaKind.ChannelAdded : DescriptorDeltaKind.CapabilityAdded,
-                    DescriptorDeltaCategory.Additive, key)); continue;
-            }
-            if (next is null)
-            {
-                changes.Add(new(old.Kind == CapabilityKind.Channel ? DescriptorDeltaKind.ChannelRemoved : DescriptorDeltaKind.CapabilityRemoved,
-                    DescriptorDeltaCategory.Breaking, key)); continue;
-            }
-            if (old.Kind != next.Kind) { changes.Add(new(DescriptorDeltaKind.CapabilityKindChanged, DescriptorDeltaCategory.Breaking, key)); continue; }
-            if (old.Controllable != next.Controllable) changes.Add(new(DescriptorDeltaKind.CapabilityControllabilityChanged, DescriptorDeltaCategory.Additive, key));
-            if (old.Label != next.Label) changes.Add(new(DescriptorDeltaKind.CapabilityLabelChanged, DescriptorDeltaCategory.Additive, key));
-            if (old.IsCritical != next.IsCritical) changes.Add(new(DescriptorDeltaKind.CriticalityChanged, DescriptorDeltaCategory.Additive, key));
-            if (old.Unit != next.Unit || old.Min != next.Min || old.Max != next.Max || old.Step != next.Step)
-                changes.Add(new(DescriptorDeltaKind.ValueDomainChanged, DescriptorDeltaCategory.Breaking, key));
-            var tokenDelta = TokenDelta(old.AllowedTokens, next.AllowedTokens);
-            if (tokenDelta is not null) changes.Add(new(tokenDelta.Value.Kind, tokenDelta.Value.Category, key));
-            if (!CanonicalDescriptor.OptionsEqual(old.Options, next.Options)) changes.Add(new(DescriptorDeltaKind.OptionMetadataChanged, DescriptorDeltaCategory.Additive, key));
-            if (old.Kind == CapabilityKind.Channel)
-            {
-                CompareChannels(old, next, matched.Pairings.GetValueOrDefault(key) ?? new Dictionary<int, int>(), changes);
-                continue;
-            }
-        }
+            DiffCapability(key, before, after, matched, changes);
         var canonicallyEqual = CanonicalDescriptor.Equals(stored, matched.Descriptor);
         var adoptionOnly = matched.HasAdoptedIds && changes.Count == 0
             && CanonicalDescriptor.Equals(stored, WithoutAdoptedIds(stored, matched));
         return Result(changes, canonicallyEqual, matched.HasAdoptedIds, adoptionOnly);
+    }
+
+    private static void DiffCapability(string key, Dictionary<string, CapabilityAvailability> before,
+        Dictionary<string, CapabilityAvailability> after, ChannelMatchResult matched, List<DescriptorDelta> changes)
+    {
+        before.TryGetValue(key, out var old); after.TryGetValue(key, out var next);
+        if (old is null)
+        {
+            changes.Add(new(next!.Kind == CapabilityKind.Channel ? DescriptorDeltaKind.ChannelAdded : DescriptorDeltaKind.CapabilityAdded,
+                DescriptorDeltaCategory.Additive, key)); return;
+        }
+        if (next is null)
+        {
+            changes.Add(new(old.Kind == CapabilityKind.Channel ? DescriptorDeltaKind.ChannelRemoved : DescriptorDeltaKind.CapabilityRemoved,
+                DescriptorDeltaCategory.Breaking, key)); return;
+        }
+        if (old.Kind != next.Kind) { changes.Add(new(DescriptorDeltaKind.CapabilityKindChanged, DescriptorDeltaCategory.Breaking, key)); return; }
+        if (old.Controllable != next.Controllable) changes.Add(new(DescriptorDeltaKind.CapabilityControllabilityChanged, DescriptorDeltaCategory.Additive, key));
+        if (old.Label != next.Label) changes.Add(new(DescriptorDeltaKind.CapabilityLabelChanged, DescriptorDeltaCategory.Additive, key));
+        if (old.IsCritical != next.IsCritical) changes.Add(new(DescriptorDeltaKind.CriticalityChanged, DescriptorDeltaCategory.Additive, key));
+        if (old.Unit != next.Unit || old.Min != next.Min || old.Max != next.Max || old.Step != next.Step)
+            changes.Add(new(DescriptorDeltaKind.ValueDomainChanged, DescriptorDeltaCategory.Breaking, key));
+        var tokenDelta = TokenDelta(old.AllowedTokens, next.AllowedTokens);
+        if (tokenDelta is not null) changes.Add(new(tokenDelta.Value.Kind, tokenDelta.Value.Category, key));
+        if (!CanonicalDescriptor.OptionsEqual(old.Options, next.Options)) changes.Add(new(DescriptorDeltaKind.OptionMetadataChanged, DescriptorDeltaCategory.Additive, key));
+        if (old.Kind == CapabilityKind.Channel)
+            CompareChannels(old, next, matched.Pairings.GetValueOrDefault(key) ?? new Dictionary<int, int>(), changes);
     }
 
     private static (DescriptorDeltaKind Kind, DescriptorDeltaCategory Category)? TokenDelta(
@@ -113,15 +114,20 @@ public static class DescriptorDiff
                 ? newChannels.SingleOrDefault(x => x.Number == newNumber) : null;
             if (current is null) { changes.Add(new(DescriptorDeltaKind.ChannelRemoved, DescriptorDeltaCategory.Breaking, old.Key, prior.Number, Label: prior.Label)); continue; }
             pairedIncoming.Add(current.Number);
-            if (prior.Number != current.Number) changes.Add(new(DescriptorDeltaKind.ChannelRenumbered, DescriptorDeltaCategory.Breaking, old.Key, prior.Number, current.Number, prior.Label));
-            if (prior.SourceId is not null && current.SourceId is not null && prior.SourceId != current.SourceId)
-                changes.Add(new(DescriptorDeltaKind.ChannelIdentityChanged, DescriptorDeltaCategory.Breaking, old.Key, prior.Number, current.Number, prior.Label));
-            if (prior.Label != current.Label) changes.Add(new(DescriptorDeltaKind.ChannelLabelChanged, DescriptorDeltaCategory.Additive, old.Key, prior.Number, current.Number));
-            if (prior.Controllable != current.Controllable) changes.Add(new(DescriptorDeltaKind.ChannelControllabilityChanged, DescriptorDeltaCategory.Additive, old.Key, prior.Number, current.Number));
+            ComparePairedChannel(old.Key, prior, current, changes);
         }
         foreach (var current in newChannels)
             if (!pairedIncoming.Contains(current.Number))
                 changes.Add(new(DescriptorDeltaKind.ChannelAdded, DescriptorDeltaCategory.Additive, old.Key, null, current.Number));
+    }
+
+    private static void ComparePairedChannel(string key, ChannelDeclaration prior, ChannelDeclaration current, List<DescriptorDelta> changes)
+    {
+        if (prior.Number != current.Number) changes.Add(new(DescriptorDeltaKind.ChannelRenumbered, DescriptorDeltaCategory.Breaking, key, prior.Number, current.Number, prior.Label));
+        if (prior.SourceId is not null && current.SourceId is not null && prior.SourceId != current.SourceId)
+            changes.Add(new(DescriptorDeltaKind.ChannelIdentityChanged, DescriptorDeltaCategory.Breaking, key, prior.Number, current.Number, prior.Label));
+        if (prior.Label != current.Label) changes.Add(new(DescriptorDeltaKind.ChannelLabelChanged, DescriptorDeltaCategory.Additive, key, prior.Number, current.Number));
+        if (prior.Controllable != current.Controllable) changes.Add(new(DescriptorDeltaKind.ChannelControllabilityChanged, DescriptorDeltaCategory.Additive, key, prior.Number, current.Number));
     }
 
     private static DescriptorDelta? TypeDelta(DeviceType stored, DeviceType reported, DeviceType logical)

@@ -54,6 +54,28 @@ public sealed partial class SessionCookieAuthenticationHandler(
             return AuthenticateResult.Fail("Session expired or invalid.");
         }
 
+        var (refreshFailure, refreshedSession) = await RefreshIdpRolesIfDueAsync(sessionId, session);
+        if (refreshFailure is not null)
+        {
+            return refreshFailure;
+        }
+
+        session = refreshedSession;
+
+        var now = TimeProvider.GetUtcNow();
+        var (slideFailure, slidSession) = await SlideSessionIfDueAsync(sessionId, session, now);
+        if (slideFailure is not null)
+        {
+            return slideFailure;
+        }
+
+        session = slidSession;
+
+        return AuthenticateResult.Success(CreateTicket(sessionId, session));
+    }
+
+    private async Task<(AuthenticateResult? Failure, StoredSession Session)> RefreshIdpRolesIfDueAsync(string sessionId, StoredSession session)
+    {
         if (session.OidcProviderId is { } providerId && session.IdpAccessTokenExpiresAt <= DateTimeOffset.UtcNow
             && !string.IsNullOrWhiteSpace(session.IdpRefreshToken))
         {
@@ -90,23 +112,28 @@ public sealed partial class SessionCookieAuthenticationHandler(
                 switch (outcome.Verdict)
                 {
                     case OidcSessionRefreshVerdict.Ended:
-                        return AuthenticateResult.Fail("OIDC session ended.");
+                        return (AuthenticateResult.Fail("OIDC session ended."), session);
                     case OidcSessionRefreshVerdict.Unavailable:
                         Context.Items[RefreshUnavailableItemKey] = true;
-                        return AuthenticateResult.Fail("OIDC session refresh is unavailable.");
+                        return (AuthenticateResult.Fail("OIDC session refresh is unavailable."), session);
                 }
 
                 session = outcome.Session!;
             }
         }
 
-        var now = TimeProvider.GetUtcNow();
+        return (null, session);
+    }
+
+    private async Task<(AuthenticateResult? Failure, StoredSession Session)> SlideSessionIfDueAsync(
+        string sessionId, StoredSession session, DateTimeOffset now)
+    {
         if (slideThrottle.IsDue(sessionId, now) && await ReadGrantsAsync(sessionId, session.UserId) is { Answered: true } answer)
         {
             var synced = await SyncGrantsAsync(sessionId, session, answer.Grants);
             if (synced is null)
             {
-                return AuthenticateResult.Fail("The session's user can no longer sign in.");
+                return (AuthenticateResult.Fail("The session's user can no longer sign in."), session);
             }
 
             session = synced;
@@ -124,6 +151,11 @@ public sealed partial class SessionCookieAuthenticationHandler(
             slideThrottle.MarkSlid(sessionId, now);
         }
 
+        return (null, session);
+    }
+
+    private AuthenticationTicket CreateTicket(string sessionId, StoredSession session)
+    {
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, session.UserId.ToString()),
@@ -145,7 +177,7 @@ public sealed partial class SessionCookieAuthenticationHandler(
         var identity = new ClaimsIdentity(claims, Scheme.Name);
         var principal = new ClaimsPrincipal(identity);
 
-        return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));
+        return new AuthenticationTicket(principal, Scheme.Name);
     }
 
     private async Task<GrantAnswer> ReadGrantsAsync(string sessionId, Guid userId)

@@ -67,15 +67,7 @@ internal static class TypeWorkloadRequirementsJoin
 
     internal static WorkloadPrivilegeRequirements? Join(WorkloadPrivilegeRequirements left, WorkloadPrivilegeRequirements right)
     {
-        if (left.Kind != right.Kind || left.UnsupportedPodPatchDigest != right.UnsupportedPodPatchDigest
-            || (left.NetworkMode != right.NetworkMode && left.NetworkMode != WorkloadNetworkMode.Cluster
-                && right.NetworkMode != WorkloadNetworkMode.Cluster)
-            || (left.NodeLocalState is not null && right.NodeLocalState is not null && left.NodeLocalState != right.NodeLocalState)
-            || (left.FsGroup is not null && right.FsGroup is not null && left.FsGroup != right.FsGroup)
-            || (left.AppArmorProfile is not null && right.AppArmorProfile is not null
-                && !string.Equals(left.AppArmorProfile, right.AppArmorProfile, StringComparison.Ordinal))
-            || left.Volumes.Join(right.Volumes, a => a.Id, b => b.Id, (a, b) => (a, b))
-                .Any(pair => pair.a.Size != pair.b.Size || pair.a.Criticality != pair.b.Criticality)) return null;
+        if (ModeConflicts(left, right) || StateConflicts(left, right) || VolumesConflict(left, right)) return null;
         return left with
         {
             HostNetwork = left.HostNetwork || right.HostNetwork, Mdns = left.Mdns || right.Mdns,
@@ -96,6 +88,21 @@ internal static class TypeWorkloadRequirementsJoin
                 .Select(g => g.First()).ToArray(),
         };
     }
+
+    private static bool ModeConflicts(WorkloadPrivilegeRequirements left, WorkloadPrivilegeRequirements right) =>
+        left.Kind != right.Kind || left.UnsupportedPodPatchDigest != right.UnsupportedPodPatchDigest
+            || (left.NetworkMode != right.NetworkMode && left.NetworkMode != WorkloadNetworkMode.Cluster
+                && right.NetworkMode != WorkloadNetworkMode.Cluster);
+
+    private static bool StateConflicts(WorkloadPrivilegeRequirements left, WorkloadPrivilegeRequirements right) =>
+        (left.NodeLocalState is not null && right.NodeLocalState is not null && left.NodeLocalState != right.NodeLocalState)
+            || (left.FsGroup is not null && right.FsGroup is not null && left.FsGroup != right.FsGroup)
+            || (left.AppArmorProfile is not null && right.AppArmorProfile is not null
+                && !string.Equals(left.AppArmorProfile, right.AppArmorProfile, StringComparison.Ordinal));
+
+    private static bool VolumesConflict(WorkloadPrivilegeRequirements left, WorkloadPrivilegeRequirements right) =>
+        left.Volumes.Join(right.Volumes, a => a.Id, b => b.Id, (a, b) => (a, b))
+            .Any(pair => pair.a.Size != pair.b.Size || pair.a.Criticality != pair.b.Criticality);
 
     private static HashSet<string> Union(IReadOnlySet<string> left, IReadOnlySet<string> right)
         => left.Union(right, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);

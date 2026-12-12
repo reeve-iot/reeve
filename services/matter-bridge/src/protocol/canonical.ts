@@ -19,7 +19,8 @@ export type DeviceType =
   | "MediaPlayer"
   | "AlarmControlPanel"
   | "Unknown"
-  | "Camera";
+  | "Camera"
+  | "Chime";
 
 export type CapabilityKind =
   | "Toggle"

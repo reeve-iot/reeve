@@ -160,31 +160,7 @@ internal sealed partial class ExternalPoolSessions(
         catch (OperationCanceledException) when (!aborted.IsCancellationRequested
             && (slot.Close.IsCancellationRequested || lifetime.ApplicationStopping.IsCancellationRequested))
         {
-            string? closedDuringHandshake;
-            bool admitted;
-            bool backendStopping;
-            lock (gate)
-            {
-                closedDuringHandshake = slot.CloseReason;
-                admitted = slot.Admitted;
-                backendStopping = stopping;
-            }
-
-            if (closedDuringHandshake is not null && admitted)
-            {
-                LogClosed(logger, slot.PoolId, slot.ReplicaId, closedDuringHandshake);
-            }
-
-            await FreeAsync(slot).ConfigureAwait(false);
-            if (!admitted)
-            {
-                var refusal = backendStopping || lifetime.ApplicationStopping.IsCancellationRequested
-                    ? PoolRefusals.BackendStopping
-                    : PoolRefusals.PoolUnexpected;
-                await PoolHandshake.RefuseAsync(
-                    socket, PoolBuild.Current, heartbeatSeconds, refusal, aborted).ConfigureAwait(false);
-            }
-
+            await ReleaseClosedDuringHandshakeAsync(slot, socket, aborted).ConfigureAwait(false);
             return;
         }
         catch
@@ -196,18 +172,7 @@ internal sealed partial class ExternalPoolSessions(
         if (!result.Accepted)
         {
             await FreeAsync(slot).ConfigureAwait(false);
-            if (result.Refusal is { } refusal)
-            {
-                if (refusal == PoolRefusals.BuildMismatch && result.Hello is { } refused)
-                {
-                    LogBuildMismatch(logger, poolId, refusal, PoolBuild.Printable(refused.Build), PoolBuild.Current);
-                }
-                else
-                {
-                    LogRefused(logger, poolId, refusal);
-                }
-            }
-
+            LogHandshakeRefusal(poolId, result);
             return;
         }
 
@@ -269,6 +234,49 @@ internal sealed partial class ExternalPoolSessions(
 
         var run = RunSessionAsync(slot, result.Hello!, socket, ended);
         await Task.WhenAny(ended.Task, run).ConfigureAwait(false);
+    }
+
+    private async Task ReleaseClosedDuringHandshakeAsync(Slot slot, Stream socket, CancellationToken aborted)
+    {
+        string? closedDuringHandshake;
+        bool admitted;
+        bool backendStopping;
+        lock (gate)
+        {
+            closedDuringHandshake = slot.CloseReason;
+            admitted = slot.Admitted;
+            backendStopping = stopping;
+        }
+
+        if (closedDuringHandshake is not null && admitted)
+        {
+            LogClosed(logger, slot.PoolId, slot.ReplicaId, closedDuringHandshake);
+        }
+
+        await FreeAsync(slot).ConfigureAwait(false);
+        if (!admitted)
+        {
+            var refusal = backendStopping || lifetime.ApplicationStopping.IsCancellationRequested
+                ? PoolRefusals.BackendStopping
+                : PoolRefusals.PoolUnexpected;
+            await PoolHandshake.RefuseAsync(
+                socket, PoolBuild.Current, heartbeatSeconds, refusal, aborted).ConfigureAwait(false);
+        }
+    }
+
+    private void LogHandshakeRefusal(string poolId, PoolHandshakeResult result)
+    {
+        if (result.Refusal is { } refusal)
+        {
+            if (refusal == PoolRefusals.BuildMismatch && result.Hello is { } refused)
+            {
+                LogBuildMismatch(logger, poolId, refusal, PoolBuild.Printable(refused.Build), PoolBuild.Current);
+            }
+            else
+            {
+                LogRefused(logger, poolId, refusal);
+            }
+        }
     }
 
     public async Task<bool> CloseAsync(string poolId, string reason)

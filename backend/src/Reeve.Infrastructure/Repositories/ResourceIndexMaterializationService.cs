@@ -42,6 +42,39 @@ internal sealed class ResourceIndexMaterializationService(
 
         var desiredPluginSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unmappedYankedPluginIds = new HashSet<string>(StringComparer.Ordinal);
+        await MaterializePluginsAsync(index, entries, desiredPluginSlugs, unmappedYankedPluginIds, pluginRepoIds, warnings, cancellationToken);
+
+        var desiredBlueprintUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await MaterializeBlueprintsAsync(index, entries, indexHost, desiredBlueprintUrls, blueprintRepoIds, warnings, cancellationToken);
+
+        var desiredWidgetUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await MaterializeWidgetsAsync(index, entries, indexHost, desiredWidgetUrls, widgetRepoIds, warnings, cancellationToken);
+
+        AddUnsupportedResourceTypeWarnings(entries, warnings);
+
+        await ReapPluginsAsync(index, desiredPluginSlugs, unmappedYankedPluginIds, pluginRepoIds, cancellationToken);
+        var removedSnapshots = await ReapBlueprintsAsync(index, desiredBlueprintUrls, cancellationToken);
+        await ReapWidgetsAsync(index, desiredWidgetUrls, cancellationToken);
+
+        await db.SaveChangesAsync(cancellationToken);
+        await Reeve.Infrastructure.Blueprints.BlueprintRepositoryRemoval.DeleteSnapshotsAsync(objectStorageProvider, removedSnapshots, logger);
+
+        if (warnings.Count > 0)
+            logger.LogWarning("Resource index {IndexId} ({Name}) materialization produced {Count} warning(s): {Warnings}",
+                index.Id, index.Name, warnings.Count, string.Join(" | ", warnings));
+
+        return new MaterializeResult(pluginRepoIds, blueprintRepoIds, widgetRepoIds, warnings);
+    }
+
+    private async Task MaterializePluginsAsync(
+        ResourceIndex index,
+        List<ResourceIndexEntry> entries,
+        HashSet<string> desiredPluginSlugs,
+        HashSet<string> unmappedYankedPluginIds,
+        List<Guid> pluginRepoIds,
+        List<string> warnings,
+        CancellationToken cancellationToken)
+    {
         foreach (var entry in entries.Where(e => e.ResourceType == "plugin"))
         {
             if (!TryMapPlugin(entry, out var slug, out var provider, out var displayName, out var mapWarn))
@@ -62,8 +95,17 @@ internal sealed class ResourceIndexMaterializationService(
             }
             await UpsertPluginAsync(index, slug, provider, displayName, pluginRepoIds, cancellationToken);
         }
+    }
 
-        var desiredBlueprintUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private async Task MaterializeBlueprintsAsync(
+        ResourceIndex index,
+        List<ResourceIndexEntry> entries,
+        string? indexHost,
+        HashSet<string> desiredBlueprintUrls,
+        List<Guid> blueprintRepoIds,
+        List<string> warnings,
+        CancellationToken cancellationToken)
+    {
         var blueprintGroups = entries
             .Where(e => e.ResourceType == "blueprint")
             .Select(e => (Entry: e, Url: BuildBlueprintRepoUrl(e, indexHost)))
@@ -83,8 +125,17 @@ internal sealed class ResourceIndexMaterializationService(
             desiredBlueprintUrls.Add(url);
             await UpsertBlueprintAsync(index, url, branch, ScopedCredential(index, url, warnings), blueprintRepoIds, cancellationToken);
         }
+    }
 
-        var desiredWidgetUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private async Task MaterializeWidgetsAsync(
+        ResourceIndex index,
+        List<ResourceIndexEntry> entries,
+        string? indexHost,
+        HashSet<string> desiredWidgetUrls,
+        List<Guid> widgetRepoIds,
+        List<string> warnings,
+        CancellationToken cancellationToken)
+    {
         foreach (var entry in entries.Where(e => e.ResourceType == "widget"))
         {
             if (!TryMapWidget(entry, indexHost, out var url, out var provider, out var displayName, out var mapWarn))
@@ -107,7 +158,10 @@ internal sealed class ResourceIndexMaterializationService(
                 : index.CredentialId;
             await UpsertWidgetAsync(index, url, provider, displayName, widgetCredential, widgetRepoIds, cancellationToken);
         }
+    }
 
+    private static void AddUnsupportedResourceTypeWarnings(List<ResourceIndexEntry> entries, List<string> warnings)
+    {
         foreach (var unsupported in entries
             .Where(e => e.ResourceType != "plugin" && e.ResourceType != "blueprint" && e.ResourceType != "widget")
             .GroupBy(e => e.ResourceType, StringComparer.OrdinalIgnoreCase))
@@ -115,19 +169,6 @@ internal sealed class ResourceIndexMaterializationService(
             var count = unsupported.Count();
             warnings.Add($"resource type '{unsupported.Key}' ({count} entr{(count == 1 ? "y" : "ies")}) is advertised by this index but is not materialized yet (only plugin, blueprint and widget are supported); skipped.");
         }
-
-        await ReapPluginsAsync(index, desiredPluginSlugs, unmappedYankedPluginIds, pluginRepoIds, cancellationToken);
-        var removedSnapshots = await ReapBlueprintsAsync(index, desiredBlueprintUrls, cancellationToken);
-        await ReapWidgetsAsync(index, desiredWidgetUrls, cancellationToken);
-
-        await db.SaveChangesAsync(cancellationToken);
-        await Reeve.Infrastructure.Blueprints.BlueprintRepositoryRemoval.DeleteSnapshotsAsync(objectStorageProvider, removedSnapshots, logger);
-
-        if (warnings.Count > 0)
-            logger.LogWarning("Resource index {IndexId} ({Name}) materialization produced {Count} warning(s): {Warnings}",
-                index.Id, index.Name, warnings.Count, string.Join(" | ", warnings));
-
-        return new MaterializeResult(pluginRepoIds, blueprintRepoIds, widgetRepoIds, warnings);
     }
 
     public async Task PropagateIndexSettingsAsync(ResourceIndex index, CancellationToken cancellationToken)

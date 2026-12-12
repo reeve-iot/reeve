@@ -40,7 +40,7 @@ it is working.
 
 ## What it does
 
-**Devices.** Twenty-one canonical device types with a closed capability vocabulary. One physical
+**Devices.** Twenty-two canonical device types with a closed capability vocabulary. One physical
 device can be reported by several integrations at once as a single logical device, with configurable
 failover between sources and per-source health. Every integration translates its vendor vocabulary
 into the canonical model — no vendor field name reaches core code.

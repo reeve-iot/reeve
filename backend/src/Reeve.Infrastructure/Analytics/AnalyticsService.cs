@@ -136,7 +136,7 @@ public sealed class AnalyticsService(
 
         var scopeAllowed = await ResolvePatScopeAllowedDevicesAsync(request.Series, ct);
         var accessibleSeries = request.Series
-            .Where(s => ResolveCanView(accessContext, s.LogicalDeviceId) && (scopeAllowed is null || scopeAllowed.Contains(s.LogicalDeviceId)))
+            .Where(s => IsSeriesAccessible(accessContext, scopeAllowed, s))
             .ToArray();
 
         var capabilityLookup = await BatchFetchCapabilityInfoAsync(accessibleSeries, ct);
@@ -158,17 +158,14 @@ public sealed class AnalyticsService(
         var allPoints = new List<ChartDataPointRaw>();
         if (measuredSeries.Length > 0)
         {
-            allPoints.AddRange(source == AnalyticsSource.HourlyAggregate
-                ? await QueryChartPointsFromHourlyAggregateAsync(measuredSeries, request.FromUtc, request.ToUtc, bucketInterval, ct)
-                : await QueryChartPointsFromRawAsync(measuredSeries, request.FromUtc, request.ToUtc, bucketInterval, lastPerBucket: false, ct));
+            allPoints.AddRange(await QueryMeasuredChartPointsAsync(source, measuredSeries, request, bucketInterval, ct));
         }
 
         var carryIns = new Dictionary<(Guid, string), ChartDataPointRaw>();
         if (stepSeries.Length > 0)
         {
             allPoints.AddRange(await QueryChartPointsFromRawAsync(stepSeries, request.FromUtc, request.ToUtc, bucketInterval, lastPerBucket: true, ct));
-            foreach (var carry in await QueryEdgePointsAsync(stepSeries, request.FromUtc, ct))
-                carryIns[(carry.LogicalDeviceId, carry.MetricName)] = carry;
+            await CollectCarryInsAsync(stepSeries, request.FromUtc, carryIns, ct);
         }
 
         var lastReportByDevice = await BatchFetchLastReportAsync(accessibleSeries, ct);
@@ -178,8 +175,7 @@ public sealed class AnalyticsService(
         var lastReadingOfGone = new Dictionary<(Guid, string), DateTimeOffset>();
         if (goneSeries.Length > 0)
         {
-            foreach (var reading in await QueryEdgePointsAsync(goneSeries, request.ToUtc, ct))
-                lastReadingOfGone[(reading.LogicalDeviceId, reading.MetricName)] = reading.Bucket;
+            await CollectLastReadingsAsync(goneSeries, request.ToUtc, lastReadingOfGone, ct);
         }
 
         var pointsGrouped = allPoints
@@ -198,43 +194,93 @@ public sealed class AnalyticsService(
 
         foreach (var series in accessibleSeries)
         {
-            capabilityLookup.TryGetValue((series.LogicalDeviceId, series.MetricName), out var capInfo);
-            var displayName = capInfo?.DisplayName;
-            deviceNameLookup.TryGetValue(series.LogicalDeviceId, out var deviceFriendlyName);
-
-            pointsGrouped.TryGetValue((series.LogicalDeviceId, series.MetricName), out var points);
-            carryIns.TryGetValue((series.LogicalDeviceId, series.MetricName), out var carry);
-            var unit = points?.Select(p => p.Unit).FirstOrDefault(u => u is not null) ?? carry?.Unit ?? capInfo?.Unit;
-            var isStep = stepKeys.Contains((series.LogicalDeviceId, series.MetricName));
-
-            lastReportByDevice.TryGetValue(series.LogicalDeviceId, out var report);
-            DateTimeOffset? lastStored = lastReadingOfGone.TryGetValue((series.LogicalDeviceId, series.MetricName), out var lastReading)
-                ? lastReading
-                : points is { Count: > 0 } ? points.Max(p => p.Bucket) : carry?.Bucket;
-            var heldUntil = ChartSeriesSemantics.HeldUntil(
-                unit, report?.LastReportUtc, request.ToUtc, report?.Holds(series.MetricName) ?? true, lastStored);
-            var carryIn = isStep && carry is not null
-                ? ChartSeriesSemantics.CarryIn(carry.Value, heldUntil, request.FromUtc)
-                : null;
-
-            seriesResults.Add(new ChartSeriesResult(
-                series.LogicalDeviceId,
-                deviceFriendlyName ?? string.Empty,
-                series.MetricName,
-                displayName,
-                unit,
-                points?.Select(p => new ChartDataPoint(p.Bucket, p.Value)).ToArray() ?? [],
-                isStep ? ChartInterpolation.Step : ChartInterpolation.Linear,
-                carryIn,
-                heldUntil)
-            {
-                Use = counterUse.TryGetValue((series.LogicalDeviceId, series.MetricName), out var use)
-                    ? use.Buckets().Select(b => new ChartDataPoint(b.Start, b.Use)).ToArray()
-                    : null
-            });
+            seriesResults.Add(BuildChartSeriesResult(
+                series, request, capabilityLookup, deviceNameLookup, pointsGrouped, carryIns, stepKeys,
+                lastReportByDevice, lastReadingOfGone, counterUse));
         }
 
         return new HistoricalChartResponse(request.FromUtc, request.ToUtc, bucketInterval, seriesResults);
+    }
+
+    private static bool IsSeriesAccessible(UserAccessContext accessContext, IReadOnlySet<Guid>? scopeAllowed, AnalyticsSeriesConfig series) =>
+        ResolveCanView(accessContext, series.LogicalDeviceId) && (scopeAllowed is null || scopeAllowed.Contains(series.LogicalDeviceId));
+
+    private async Task<List<ChartDataPointRaw>> QueryMeasuredChartPointsAsync(
+        AnalyticsSource source,
+        AnalyticsSeriesConfig[] measuredSeries,
+        HistoricalChartRequest request,
+        string bucketInterval,
+        CancellationToken ct) =>
+        source == AnalyticsSource.HourlyAggregate
+            ? await QueryChartPointsFromHourlyAggregateAsync(measuredSeries, request.FromUtc, request.ToUtc, bucketInterval, ct)
+            : await QueryChartPointsFromRawAsync(measuredSeries, request.FromUtc, request.ToUtc, bucketInterval, lastPerBucket: false, ct);
+
+    private async Task CollectCarryInsAsync(
+        AnalyticsSeriesConfig[] stepSeries,
+        DateTimeOffset fromUtc,
+        Dictionary<(Guid, string), ChartDataPointRaw> carryIns,
+        CancellationToken ct)
+    {
+        foreach (var carry in await QueryEdgePointsAsync(stepSeries, fromUtc, ct))
+            carryIns[(carry.LogicalDeviceId, carry.MetricName)] = carry;
+    }
+
+    private async Task CollectLastReadingsAsync(
+        AnalyticsSeriesConfig[] goneSeries,
+        DateTimeOffset toUtc,
+        Dictionary<(Guid, string), DateTimeOffset> lastReadingOfGone,
+        CancellationToken ct)
+    {
+        foreach (var reading in await QueryEdgePointsAsync(goneSeries, toUtc, ct))
+            lastReadingOfGone[(reading.LogicalDeviceId, reading.MetricName)] = reading.Bucket;
+    }
+
+    private static ChartSeriesResult BuildChartSeriesResult(
+        AnalyticsSeriesConfig series,
+        HistoricalChartRequest request,
+        Dictionary<(Guid LogicalDeviceId, string MetricName), CapabilityInfo> capabilityLookup,
+        Dictionary<Guid, string> deviceNameLookup,
+        Dictionary<(Guid LogicalDeviceId, string MetricName), List<ChartDataPointRaw>> pointsGrouped,
+        Dictionary<(Guid, string), ChartDataPointRaw> carryIns,
+        HashSet<(Guid LogicalDeviceId, string MetricName)> stepKeys,
+        Dictionary<Guid, DeviceReport> lastReportByDevice,
+        Dictionary<(Guid, string), DateTimeOffset> lastReadingOfGone,
+        Dictionary<(Guid, string), CounterUse.Accumulator> counterUse)
+    {
+        capabilityLookup.TryGetValue((series.LogicalDeviceId, series.MetricName), out var capInfo);
+        var displayName = capInfo?.DisplayName;
+        deviceNameLookup.TryGetValue(series.LogicalDeviceId, out var deviceFriendlyName);
+
+        pointsGrouped.TryGetValue((series.LogicalDeviceId, series.MetricName), out var points);
+        carryIns.TryGetValue((series.LogicalDeviceId, series.MetricName), out var carry);
+        var unit = points?.Select(p => p.Unit).FirstOrDefault(u => u is not null) ?? carry?.Unit ?? capInfo?.Unit;
+        var isStep = stepKeys.Contains((series.LogicalDeviceId, series.MetricName));
+
+        lastReportByDevice.TryGetValue(series.LogicalDeviceId, out var report);
+        DateTimeOffset? lastStored = lastReadingOfGone.TryGetValue((series.LogicalDeviceId, series.MetricName), out var lastReading)
+            ? lastReading
+            : points is { Count: > 0 } ? points.Max(p => p.Bucket) : carry?.Bucket;
+        var heldUntil = ChartSeriesSemantics.HeldUntil(
+            unit, report?.LastReportUtc, request.ToUtc, report?.Holds(series.MetricName) ?? true, lastStored);
+        var carryIn = isStep && carry is not null
+            ? ChartSeriesSemantics.CarryIn(carry.Value, heldUntil, request.FromUtc)
+            : null;
+
+        return new ChartSeriesResult(
+            series.LogicalDeviceId,
+            deviceFriendlyName ?? string.Empty,
+            series.MetricName,
+            displayName,
+            unit,
+            points?.Select(p => new ChartDataPoint(p.Bucket, p.Value)).ToArray() ?? [],
+            isStep ? ChartInterpolation.Step : ChartInterpolation.Linear,
+            carryIn,
+            heldUntil)
+        {
+            Use = counterUse.TryGetValue((series.LogicalDeviceId, series.MetricName), out var use)
+                ? use.Buckets().Select(b => new ChartDataPoint(b.Start, b.Use)).ToArray()
+                : null
+        };
     }
 
     public async Task<StatisticsResponse> GetStatisticsAsync(
@@ -257,7 +303,7 @@ public sealed class AnalyticsService(
 
         var scopeAllowed = await ResolvePatScopeAllowedDevicesAsync(request.Series, ct);
         var accessibleSeries = request.Series
-            .Where(s => ResolveCanView(accessContext, s.LogicalDeviceId) && (scopeAllowed is null || scopeAllowed.Contains(s.LogicalDeviceId)))
+            .Where(s => IsSeriesAccessible(accessContext, scopeAllowed, s))
             .ToArray();
 
         var capabilityLookup = await BatchFetchCapabilityInfoAsync(accessibleSeries, ct);
@@ -291,38 +337,49 @@ public sealed class AnalyticsService(
 
         foreach (var series in accessibleSeries)
         {
-            capabilityLookup.TryGetValue((series.LogicalDeviceId, series.MetricName), out var capInfo);
-            var displayName = capInfo?.DisplayName;
-            deviceNameLookup.TryGetValue(series.LogicalDeviceId, out var deviceFriendlyName);
-
-            if (rowsBySeries.TryGetValue((series.LogicalDeviceId, series.MetricName), out var raw))
-            {
-                rows.Add(new StatisticsRowResult(
-                    series.LogicalDeviceId,
-                    deviceFriendlyName ?? string.Empty,
-                    series.MetricName,
-                    displayName,
-                    raw.Unit,
-                    raw.Count,
-                    raw.Min,
-                    raw.Max,
-                    raw.Avg,
-                    raw.Stddev,
-                    raw.Median,
-                    raw.P95,
-                    raw.Sum,
-                    raw.First,
-                    raw.Last,
-                    raw.Min.HasValue && raw.Max.HasValue ? raw.Max.Value - raw.Min.Value : null)
-                {
-                    Use = counterUse.TryGetValue((series.LogicalDeviceId, series.MetricName), out var use) && use.Measured
-                        ? use.Buckets().Sum(b => b.Use)
-                        : null
-                });
-            }
+            AddStatisticsRow(rows, series, capabilityLookup, deviceNameLookup, rowsBySeries, counterUse);
         }
 
         return new StatisticsResponse(request.FromUtc, request.ToUtc, normalizedMetrics, rows);
+    }
+
+    private static void AddStatisticsRow(
+        List<StatisticsRowResult> rows,
+        AnalyticsSeriesConfig series,
+        Dictionary<(Guid LogicalDeviceId, string MetricName), CapabilityInfo> capabilityLookup,
+        Dictionary<Guid, string> deviceNameLookup,
+        Dictionary<(Guid LogicalDeviceId, string MetricName), StatisticsRaw> rowsBySeries,
+        Dictionary<(Guid, string), CounterUse.Accumulator> counterUse)
+    {
+        capabilityLookup.TryGetValue((series.LogicalDeviceId, series.MetricName), out var capInfo);
+        var displayName = capInfo?.DisplayName;
+        deviceNameLookup.TryGetValue(series.LogicalDeviceId, out var deviceFriendlyName);
+
+        if (rowsBySeries.TryGetValue((series.LogicalDeviceId, series.MetricName), out var raw))
+        {
+            rows.Add(new StatisticsRowResult(
+                series.LogicalDeviceId,
+                deviceFriendlyName ?? string.Empty,
+                series.MetricName,
+                displayName,
+                raw.Unit,
+                raw.Count,
+                raw.Min,
+                raw.Max,
+                raw.Avg,
+                raw.Stddev,
+                raw.Median,
+                raw.P95,
+                raw.Sum,
+                raw.First,
+                raw.Last,
+                raw.Min.HasValue && raw.Max.HasValue ? raw.Max.Value - raw.Min.Value : null)
+            {
+                Use = counterUse.TryGetValue((series.LogicalDeviceId, series.MetricName), out var use) && use.Measured
+                    ? use.Buckets().Sum(b => b.Use)
+                    : null
+            });
+        }
     }
 
     private Task<List<ChartDataPointRaw>> QueryChartPointsFromRawAsync(

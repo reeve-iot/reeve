@@ -18,6 +18,7 @@ import { gasMapper } from "../src/matter/clusters/gasMapper.js";
 import { valveMapper } from "../src/matter/clusters/valveMapper.js";
 import { coordinatorMapper, COORDINATOR_DEFAULT_ELIGIBLE } from "../src/matter/clusters/coordinatorMapper.js";
 import { sirenMapper } from "../src/matter/clusters/sirenMapper.js";
+import { chimeMapper } from "../src/matter/clusters/chimeMapper.js";
 import { humidifierMapper } from "../src/matter/clusters/humidifierMapper.js";
 import { waterHeaterMapper } from "../src/matter/clusters/waterHeaterMapper.js";
 import { vacuumMapper } from "../src/matter/clusters/vacuumMapper.js";
@@ -223,6 +224,28 @@ describe("Siren", () => {
   function siren(desc: CapabilityAvailabilityDescriptor, state: Parameters<typeof sirenMapper.stateToAttributes>[1]): StateProjection {
     return sirenMapper.stateToAttributes(M_SINGLE, state, desc);
   }
+});
+
+
+describe("Chime", () => {
+  const caps = [cap("chime.command", "Enum", true, ["play"]), cap("chime.sound", "OpenEnum", true, ["ding", "dong"]), cap("chime.enabled", "Toggle")];
+  const d = descriptor("Chime", caps);
+
+  it("sound → the selected chime index (with a raw mirror); enabled → Chime Enabled", () => {
+    const proj = chimeMapper.stateToAttributes(
+      M_SINGLE,
+      { "chime.sound": { kind: "OpenEnum", text: "dong" }, "chime.enabled": { kind: "Toggle", toggle: false } },
+      d,
+    );
+    expect(applied(proj, "chime", "selectedChime")).toBe(1);
+    expect(applied(proj, "chime", "enabled")).toBe(false);
+    expect(rawValue(proj, "sound")).toBe("dong");
+  });
+
+  it("the play command has no state to project", () => {
+    const proj = chimeMapper.stateToAttributes(M_SINGLE, { "chime.command": { kind: "Enum", text: "play" } }, d);
+    expect(proj.applied).toHaveLength(0);
+  });
 });
 
 

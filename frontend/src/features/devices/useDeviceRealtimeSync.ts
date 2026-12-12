@@ -348,16 +348,16 @@ function prependOrReplaceCommand(commands: DeviceCommandLogResponse[], event: De
   return [nextCommand, ...commands].slice(0, 8)
 }
 
-function readVisibleDeviceIds(): Set<string> {
-  const ids = new Set<string>()
-
+function addListDeviceIds(ids: Set<string>) {
   const list = queryClient.getQueryData<TypedDeviceSummary[]>(queryKeys.typedDevices)
   if (list) {
     for (const device of list) {
       ids.add(device.id)
     }
   }
+}
 
+function addDetailDeviceIds(ids: Set<string>) {
   const listKeyHead = queryKeys.typedDevices[0]
   const queries = queryClient.getQueryCache().findAll({ queryKey: [listKeyHead] })
   for (const query of queries) {
@@ -372,22 +372,34 @@ function readVisibleDeviceIds(): Set<string> {
       ids.add(detailId)
     }
   }
+}
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
+
+function addPhysicalDeviceIds(ids: Set<string>) {
   const physicalList = queryClient.getQueryData<PhysicalDeviceSummaryResponse[]>(queryKeys.physicalDevices)
   if (physicalList) {
     for (const source of physicalList) {
-      if (typeof source.logicalDeviceId === 'string' && source.logicalDeviceId.length > 0) {
+      if (isNonEmptyString(source.logicalDeviceId)) {
         ids.add(source.logicalDeviceId)
       }
     }
   }
   for (const entry of readCachedPhysicalDetails()) {
     const logicalDeviceId = entry.data?.logicalDeviceId
-    if (typeof logicalDeviceId === 'string' && logicalDeviceId.length > 0) {
+    if (isNonEmptyString(logicalDeviceId)) {
       ids.add(logicalDeviceId)
     }
   }
+}
 
+function readVisibleDeviceIds(): Set<string> {
+  const ids = new Set<string>()
+  addListDeviceIds(ids)
+  addDetailDeviceIds(ids)
+  addPhysicalDeviceIds(ids)
   return ids
 }
 

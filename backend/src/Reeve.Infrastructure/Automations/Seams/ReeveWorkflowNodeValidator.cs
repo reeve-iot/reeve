@@ -34,21 +34,7 @@ internal sealed class ReeveWorkflowNodeValidator(IServiceScopeFactory scopeFacto
         {
             foreach (var (port, literal) in node.Literals)
             {
-                if (PropertyTargetCheck.TryReadSiteTerm(literal.Term, out var argument, out var nullable, out var channel))
-                {
-                    if (nullable && literal.Value.ValueKind == JsonValueKind.Null)
-                        continue;
-                    if (PropertyTargets.TryRead(literal.Value, out var target, out var refusal))
-                        properties.Add(new((node, port), target, argument, channel));
-                    else
-                        findings.Add(Finding(node, port, PropertyTargetCheck.Malformed(refusal)));
-                }
-                else if (DeviceSubtypeCheck.TryReadSiteTerm(literal.Term, out var required))
-                {
-                    if (!DeviceSubtypeCheck.TryReadIds(literal.Value, out var ids))
-                        throw new InvalidOperationException($"Literal on '{node.NodeId}.{port}' of {literal.Term} arrived as {literal.Value.ValueKind}.");
-                    subtypes.AddRange(ids.Select(id => new DeviceSubtypeSite<(WorkflowNodeToValidate, string)>((node, port), id, required)));
-                }
+                CollectLiteralSite(node, port, literal.Term, literal.Value, properties, subtypes, findings);
             }
         }
 
@@ -62,6 +48,32 @@ internal sealed class ReeveWorkflowNodeValidator(IServiceScopeFactory scopeFacto
         findings.AddRange(PropertyTargetCheck.Judge(properties, request.Phase, types).Select(r => Finding(r.Site.Node, r.Site.Port, r.Refusal)));
         findings.AddRange(DeviceSubtypeCheck.Judge(subtypes, request.Phase, types).Select(r => Finding(r.Site.Node, r.Site.Port, r.Refusal)));
         return findings;
+    }
+
+    private static void CollectLiteralSite(
+        WorkflowNodeToValidate node,
+        string port,
+        string term,
+        JsonElement value,
+        List<PropertyTargetSite<(WorkflowNodeToValidate Node, string Port)>> properties,
+        List<DeviceSubtypeSite<(WorkflowNodeToValidate Node, string Port)>> subtypes,
+        List<WorkflowValidationFinding> findings)
+    {
+        if (PropertyTargetCheck.TryReadSiteTerm(term, out var argument, out var nullable, out var channel))
+        {
+            if (nullable && value.ValueKind == JsonValueKind.Null)
+                return;
+            if (PropertyTargets.TryRead(value, out var target, out var refusal))
+                properties.Add(new((node, port), target, argument, channel));
+            else
+                findings.Add(Finding(node, port, PropertyTargetCheck.Malformed(refusal)));
+        }
+        else if (DeviceSubtypeCheck.TryReadSiteTerm(term, out var required))
+        {
+            if (!DeviceSubtypeCheck.TryReadIds(value, out var ids))
+                throw new InvalidOperationException($"Literal on '{node.NodeId}.{port}' of {term} arrived as {value.ValueKind}.");
+            subtypes.AddRange(ids.Select(id => new DeviceSubtypeSite<(WorkflowNodeToValidate, string)>((node, port), id, required)));
+        }
     }
 
     private static WorkflowValidationFinding Finding(WorkflowNodeToValidate node, string port, DeviceTargetRefusal refusal) =>

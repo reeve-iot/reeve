@@ -41,30 +41,37 @@ public sealed class KnownSecretActivityProcessor(IKnownSecretRegistry knownSecre
         var values = tags.ToArray();
         if (tags is ActivityTagsCollection mutableTags)
         {
-            foreach (var tag in values)
-            {
-                if (ContainsMatch(tag.Value))
-                {
-                    mutableTags[tag.Key] = MaskValue(tag.Value);
-                }
-            }
-
+            MaskMutableTags(mutableTags, values);
             return;
         }
         if (tags is ICollection<KeyValuePair<string, object?>> collection && !collection.IsReadOnly)
+            MaskCollectionTags(collection, values);
+    }
+
+    private void MaskMutableTags(ActivityTagsCollection mutableTags, KeyValuePair<string, object?>[] values)
+    {
+        foreach (var tag in values)
         {
-            foreach (var tag in values)
-                if (tag.Value is not null)
-                {
-                    var text = tag.Value.ToString() ?? "";
-                    var masked = knownSecrets.Mask(text);
-                    if (masked != text)
-                    {
-                        collection.Remove(tag);
-                        collection.Add(new KeyValuePair<string, object?>(tag.Key, masked));
-                    }
-                }
+            if (ContainsMatch(tag.Value))
+            {
+                mutableTags[tag.Key] = MaskValue(tag.Value);
+            }
         }
+    }
+
+    private void MaskCollectionTags(ICollection<KeyValuePair<string, object?>> collection, KeyValuePair<string, object?>[] values)
+    {
+        foreach (var tag in values)
+            if (tag.Value is not null)
+            {
+                var text = tag.Value.ToString() ?? "";
+                var masked = knownSecrets.Mask(text);
+                if (masked != text)
+                {
+                    collection.Remove(tag);
+                    collection.Add(new KeyValuePair<string, object?>(tag.Key, masked));
+                }
+            }
     }
 
     private bool ContainsMatch(object? value)

@@ -176,19 +176,7 @@ public sealed class AdministrationService(
 
         if (wasActive && newStatus != UserStatus.Active)
         {
-            var isAdmin = user.UserRoles.Any(ur => ur.Role.IsSystem);
-            if (isAdmin)
-            {
-                var otherActiveAdminCount = await dbContext.UserRoles
-                    .Where(ur => ur.UserId != userId && ur.Role.IsSystem && ur.User.Status == UserStatus.Active)
-                    .Select(ur => ur.UserId)
-                    .Distinct()
-                    .CountAsync(cancellationToken);
-                if (otherActiveAdminCount == 0)
-                {
-                    throw new LastAdministratorException(userId);
-                }
-            }
+            await EnsureNotLastActiveAdministratorAsync(user, userId, cancellationToken);
         }
 
         if (request.Password is not null)
@@ -196,19 +184,7 @@ public sealed class AdministrationService(
             passwordPolicyValidator.Validate(request.Password);
         }
 
-        var passwordChanged = false;
-        if (!string.IsNullOrWhiteSpace(request.Password))
-        {
-            if (user.LocalCredential is null)
-            {
-                dbContext.LocalCredentials.Add(new LocalCredential(user.Id, passwordHasher.HashPassword(request.Password), false, false, systemClock.UtcNow, systemClock.UtcNow));
-            }
-            else
-            {
-                user.LocalCredential.ChangePassword(passwordHasher.HashPassword(request.Password), systemClock.UtcNow);
-            }
-            passwordChanged = true;
-        }
+        var passwordChanged = !string.IsNullOrWhiteSpace(request.Password) && SetLocalPassword(user, request.Password);
 
         dbContext.AuditEntries.Add(CreateAudit(actorUserId, "admin.users.updated", UsersAuditCategory, $"User '{user.UserName}' updated.", new { user.Id, user.DisplayName, Status = user.Status.ToString() }));
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -221,6 +197,37 @@ public sealed class AdministrationService(
             await sessionStore.DeleteAllUserSessionsAsync(userId, cancellationToken);
         }
         return MapUser(user);
+    }
+
+    private async Task EnsureNotLastActiveAdministratorAsync(User user, Guid userId, CancellationToken cancellationToken)
+    {
+        var isAdmin = user.UserRoles.Any(ur => ur.Role.IsSystem);
+        if (isAdmin)
+        {
+            var otherActiveAdminCount = await dbContext.UserRoles
+                .Where(ur => ur.UserId != userId && ur.Role.IsSystem && ur.User.Status == UserStatus.Active)
+                .Select(ur => ur.UserId)
+                .Distinct()
+                .CountAsync(cancellationToken);
+            if (otherActiveAdminCount == 0)
+            {
+                throw new LastAdministratorException(userId);
+            }
+        }
+    }
+
+    private bool SetLocalPassword(User user, string password)
+    {
+        if (user.LocalCredential is null)
+        {
+            dbContext.LocalCredentials.Add(new LocalCredential(user.Id, passwordHasher.HashPassword(password), false, false, systemClock.UtcNow, systemClock.UtcNow));
+        }
+        else
+        {
+            user.LocalCredential.ChangePassword(passwordHasher.HashPassword(password), systemClock.UtcNow);
+        }
+
+        return true;
     }
 
     public async Task<IReadOnlyCollection<AdminRoleResponse>> GetRolesAsync(Guid actorUserId, CancellationToken cancellationToken = default)
@@ -1081,12 +1088,7 @@ public sealed class AdministrationService(
 
         while (totalWritten < maxRecords)
         {
-            IQueryable<AuditEntry> pageQuery = query.OrderByDescending(entity => entity.CreatedAtUtc).ThenByDescending(entity => entity.Id);
-
-            if (lastCreatedAtUtc.HasValue && lastId.HasValue)
-            {
-                pageQuery = pageQuery.Where(entity => entity.CreatedAtUtc < lastCreatedAtUtc || (entity.CreatedAtUtc == lastCreatedAtUtc && entity.Id < lastId));
-            }
+            var pageQuery = ApplyAuditCursor(query, lastCreatedAtUtc, lastId);
 
             var entries = await pageQuery
                 .Take(pageSize + 1)
@@ -1121,6 +1123,18 @@ public sealed class AdministrationService(
         }
 
         await writer.FlushAsync(cancellationToken);
+    }
+
+    private static IQueryable<AuditEntry> ApplyAuditCursor(IQueryable<AuditEntry> query, DateTimeOffset? lastCreatedAtUtc, Guid? lastId)
+    {
+        IQueryable<AuditEntry> pageQuery = query.OrderByDescending(entity => entity.CreatedAtUtc).ThenByDescending(entity => entity.Id);
+
+        if (lastCreatedAtUtc.HasValue && lastId.HasValue)
+        {
+            pageQuery = pageQuery.Where(entity => entity.CreatedAtUtc < lastCreatedAtUtc || (entity.CreatedAtUtc == lastCreatedAtUtc && entity.Id < lastId));
+        }
+
+        return pageQuery;
     }
 
     private static IQueryable<AuditEntry> ApplyAuditFilter(IQueryable<AuditEntry> query, AuditLogFilter filter)

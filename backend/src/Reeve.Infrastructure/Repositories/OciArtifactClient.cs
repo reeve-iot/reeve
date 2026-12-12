@@ -175,7 +175,11 @@ public sealed class OciArtifactClient(
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
 
-        var declared = response.Content.Headers.ContentLength;
+        return await ReadBlobBodyAsync(stream, response.Content.Headers.ContentLength, cap, ct);
+    }
+
+    private static async Task<byte[]> ReadBlobBodyAsync(Stream stream, long? declared, long cap, CancellationToken ct)
+    {
         if (declared > Array.MaxLength)
             throw new OciBlobTooLargeException(declared.Value, Array.MaxLength);
 
@@ -277,50 +281,61 @@ public sealed class OciArtifactClient(
 
             var tokenUrl = $"{realm}?{string.Join('&', query)}";
             using var request = new HttpRequestMessage(HttpMethod.Get, tokenUrl);
-            if (!string.IsNullOrWhiteSpace(credential))
+            if (!string.IsNullOrWhiteSpace(credential) && !TryPresentCredential(request, tokenUrl, credential, oci))
             {
-                if (!Uri.TryCreate(tokenUrl, UriKind.Absolute, out var realmUri)
-                    || !realmUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-                {
-                    logger.LogWarning("OCI challenge realm is not HTTPS; refusing to present the registry credential.");
-                    return null;
-                }
-
-                if (!ChallengeMayReceiveCredential(oci, realmUri))
-                {
-                    logger.LogWarning(
-                        "OCI challenge from plain-HTTP registry {Registry} names realm host {RealmHost}; refusing to present the registry credential to a host that is neither the registry nor on the repository host allowlist.",
-                        oci.Registry, realmUri.Host);
-                    return null;
-                }
-
-                var (user, secret) = SplitCredential(credential);
-                var basic = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{user}:{secret}"));
-                request.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
+                return null;
             }
             using var resp = await httpClient.SendAsync(request, ct);
             if (!resp.IsSuccessStatusCode) return null;
 
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
 
-            var lifetime = doc.RootElement.TryGetProperty("expires_in", out var exp)
-                && exp.ValueKind == JsonValueKind.Number
-                && exp.TryGetInt32(out var seconds)
-                && seconds > 0
-                    ? TimeSpan.FromSeconds(seconds)
-                    : OciRegistryTokenCache.DefaultLifetime;
-
-            if (doc.RootElement.TryGetProperty("token", out var t) && t.ValueKind == JsonValueKind.String)
-                return t.GetString() is { Length: > 0 } tok ? (tok, lifetime) : null;
-            if (doc.RootElement.TryGetProperty("access_token", out var at) && at.ValueKind == JsonValueKind.String)
-                return at.GetString() is { Length: > 0 } atok ? (atok, lifetime) : null;
-            return null;
+            return ReadTokenGrant(doc);
         }
         catch (Exception ex)
         {
             logger.LogDebug(ex, "OCI bearer token exchange failed.");
             return null;
         }
+    }
+
+    private bool TryPresentCredential(HttpRequestMessage request, string tokenUrl, string credential, OciReference oci)
+    {
+        if (!Uri.TryCreate(tokenUrl, UriKind.Absolute, out var realmUri)
+            || !realmUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogWarning("OCI challenge realm is not HTTPS; refusing to present the registry credential.");
+            return false;
+        }
+
+        if (!ChallengeMayReceiveCredential(oci, realmUri))
+        {
+            logger.LogWarning(
+                "OCI challenge from plain-HTTP registry {Registry} names realm host {RealmHost}; refusing to present the registry credential to a host that is neither the registry nor on the repository host allowlist.",
+                oci.Registry, realmUri.Host);
+            return false;
+        }
+
+        var (user, secret) = SplitCredential(credential);
+        var basic = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{user}:{secret}"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
+        return true;
+    }
+
+    private static (string Token, TimeSpan Lifetime)? ReadTokenGrant(JsonDocument doc)
+    {
+        var lifetime = doc.RootElement.TryGetProperty("expires_in", out var exp)
+            && exp.ValueKind == JsonValueKind.Number
+            && exp.TryGetInt32(out var seconds)
+            && seconds > 0
+                ? TimeSpan.FromSeconds(seconds)
+                : OciRegistryTokenCache.DefaultLifetime;
+
+        if (doc.RootElement.TryGetProperty("token", out var t) && t.ValueKind == JsonValueKind.String)
+            return t.GetString() is { Length: > 0 } tok ? (tok, lifetime) : null;
+        if (doc.RootElement.TryGetProperty("access_token", out var at) && at.ValueKind == JsonValueKind.String)
+            return at.GetString() is { Length: > 0 } atok ? (atok, lifetime) : null;
+        return null;
     }
 
     private bool ChallengeMayReceiveCredential(OciReference oci, Uri realm) =>

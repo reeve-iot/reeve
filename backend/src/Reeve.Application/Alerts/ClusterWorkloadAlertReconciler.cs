@@ -46,6 +46,19 @@ public sealed class ClusterWorkloadAlertReconciler(
             return;
         }
 
+        var desired = DesiredAlerts(replicas, volumes);
+
+        var now = clock.UtcNow;
+        foreach (var item in desired.Values)
+            await RaiseDesiredAsync(item, now, cancellationToken).ConfigureAwait(false);
+
+        foreach (var stale in open.Where(item => Kinds.Contains(item.Kind, StringComparer.Ordinal) && !desired.ContainsKey(item.Fingerprint)))
+            await ClearStaleAsync(stale, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Dictionary<string, (AlertFingerprint Fingerprint, IssueSeverity Severity, string Message, string? Metadata)> DesiredAlerts(
+        IReadOnlyList<ReplicaBootStateRow> replicas, IReadOnlyList<RetainedVolume> volumes)
+    {
         var desired = new Dictionary<string, (AlertFingerprint Fingerprint, IssueSeverity Severity, string Message, string? Metadata)>();
         var bootKind = AlertKindCatalog.All["cluster.boot_failing"];
         foreach (var replica in replicas.Where(row => row.ConsecutiveFailures > 0 && !BootRefusal.IsRefusal(row.LastFailureReason)))
@@ -70,39 +83,42 @@ public sealed class ClusterWorkloadAlertReconciler(
             desired[fingerprint.Hash] = (fingerprint, IssueSeverity.Warning, message, null);
         }
 
-        var now = clock.UtcNow;
-        foreach (var item in desired.Values)
-        {
-            try
-            {
-                var kind = AlertKindCatalog.All[item.Fingerprint.Kind];
-                await alerts.RaiseAsync(new AlertRaiseRequest(item.Fingerprint, item.Severity,
-                    new AlertPayload(item.Message, null, null, kind.DocumentationPath, item.Metadata), now), cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(exception, "Could not raise {Kind} alert {Fingerprint}; the next pass retries.", item.Fingerprint.Kind, item.Fingerprint.Hash);
-            }
-        }
+        return desired;
+    }
 
-        foreach (var stale in open.Where(item => Kinds.Contains(item.Kind, StringComparer.Ordinal) && !desired.ContainsKey(item.Fingerprint)))
+    private async Task RaiseDesiredAsync(
+        (AlertFingerprint Fingerprint, IssueSeverity Severity, string Message, string? Metadata) item, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            if (stale.Kind == "plugin.roll_incomplete")
-            {
-                if (!await IsRollTerminalAsync(stale, cancellationToken).ConfigureAwait(false)) continue;
-                try { await ClearRollAlertAsync(stale, cancellationToken).ConfigureAwait(false); }
-                catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                {
-                    logger.LogWarning(exception, "Could not clear terminal roll alert {Fingerprint}; the next pass retries.", stale.Fingerprint);
-                }
-                continue;
-            }
-            try { await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false); }
+            var kind = AlertKindCatalog.All[item.Fingerprint.Kind];
+            await alerts.RaiseAsync(new AlertRaiseRequest(item.Fingerprint, item.Severity,
+                new AlertPayload(item.Message, null, null, kind.DocumentationPath, item.Metadata), now), cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Could not raise {Kind} alert {Fingerprint}; the next pass retries.", item.Fingerprint.Kind, item.Fingerprint.Hash);
+        }
+    }
+
+    private async Task ClearStaleAsync(OpenAlertRef stale, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (stale.Kind == "plugin.roll_incomplete")
+        {
+            if (!await IsRollTerminalAsync(stale, cancellationToken).ConfigureAwait(false)) return;
+            try { await ClearRollAlertAsync(stale, cancellationToken).ConfigureAwait(false); }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                logger.LogWarning(exception, "Could not clear {Kind} alert {Fingerprint}; the next pass retries.", stale.Kind, stale.Fingerprint);
+                logger.LogWarning(exception, "Could not clear terminal roll alert {Fingerprint}; the next pass retries.", stale.Fingerprint);
             }
+            return;
+        }
+        try { await alerts.ClearAsync(stale.Fingerprint, now, cancellationToken: cancellationToken).ConfigureAwait(false); }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Could not clear {Kind} alert {Fingerprint}; the next pass retries.", stale.Kind, stale.Fingerprint);
         }
     }
 

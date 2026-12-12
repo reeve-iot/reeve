@@ -19,12 +19,9 @@ public sealed class BabyMonitorDispatcher(IServiceScopeFactory scopes, IBabyMoni
 
     public async Task DispatchAsync(BabyMonitorProfileSnapshot profile, BabyMonitorSessionList sessions, IReadOnlyList<BabyMonitorOutgoing> outgoing, CancellationToken deliveryToken)
     {
-        AsyncServiceScope? scope = null;
+        var state = new DeliveryState();
         try
         {
-            var verdicts = new Dictionary<Guid, bool>();
-            var revokedSent = new HashSet<Guid>();
-            var accessUnavailable = false;
             foreach (var item in outgoing)
             {
                 var candidates = item.Audience switch
@@ -37,59 +34,87 @@ public sealed class BabyMonitorDispatcher(IServiceScopeFactory scopes, IBabyMoni
                     && item.Message.Reason == BabyMonitorReasons.ProfileChanged;
                 foreach (var userId in candidates.Select(s => s.UserId).Distinct())
                 {
-                    if (deliveryToken.IsCancellationRequested) { Abandon(profile.Id); return; }
-                    if (!endedForRemovedCamera)
-                    {
-                        var known = verdicts.TryGetValue(userId, out var allowed);
-                        if (!known && accessUnavailable) allowed = true;
-                        else if (!known)
-                        {
-                            scope ??= scopes.CreateAsyncScope();
-                            using var timeout = new CancellationTokenSource(CheckTimeout, time);
-                            using var checkBudget = CancellationTokenSource.CreateLinkedTokenSource(deliveryToken, timeout.Token);
-                            Task<bool>? check = null;
-                            try
-                            {
-                                check = IsAllowedAsync(scope.Value.ServiceProvider.GetRequiredService<IBabyMonitorUseAccess>(), userId, profile, checkBudget.Token);
-                                allowed = await check.WaitAsync(checkBudget.Token);
-                            }
-                            catch (Exception) when (deliveryToken.IsCancellationRequested) { Abandon(profile.Id); return; }
-                            catch (Exception ex)
-                            {
-                                accessUnavailable = timeout.IsCancellationRequested;
-                                logger.LogWarning(ex, "Baby monitor access check failed for recipient {UserId}; delivering the message.", userId);
-                                allowed = true;
-                            }
-                            finally
-                            {
-                                if (check is { IsCompleted: false }) { _ = DisposeAfterAsync(check, scope.Value); scope = null; }
-                            }
-                            verdicts[userId] = allowed;
-                        }
-                        if (profile.CameraDeviceId is null) continue;
-                        if (deliveryToken.IsCancellationRequested) { Abandon(profile.Id); return; }
-                        if (!allowed)
-                        {
-                            if (revokedSent.Add(userId))
-                            {
-                                var revoked = new BabyMonitorMessage(profile.Id, BabyMonitorMessageKinds.Revoked, item.Message.SentAtUtc)
-                                {
-                                    ProfileName = profile.Name, Reason = BabyMonitorReasons.Access
-                                };
-                                if (!await TrySendAsync(userId, revoked, deliveryToken)) { Abandon(profile.Id); return; }
-                                if (!await TryDeleteSessionsAsync(profile.Id, userId, sessions, deliveryToken)) { Abandon(profile.Id); return; }
-                            }
-                            continue;
-                        }
-                    }
-                    if (!await TrySendAsync(userId, item.Message, deliveryToken)) { Abandon(profile.Id); return; }
+                    if (!await DeliverToRecipientAsync(profile, sessions, item, userId, endedForRemovedCamera, state, deliveryToken))
+                        return;
                 }
             }
         }
         finally
         {
-            if (scope is { } open) await open.DisposeAsync();
+            if (state.Scope is { } open) await open.DisposeAsync();
         }
+    }
+
+    private async Task<bool> DeliverToRecipientAsync(
+        BabyMonitorProfileSnapshot profile, BabyMonitorSessionList sessions, BabyMonitorOutgoing item, Guid userId,
+        bool endedForRemovedCamera, DeliveryState state, CancellationToken deliveryToken)
+    {
+        if (deliveryToken.IsCancellationRequested) { Abandon(profile.Id); return false; }
+        if (!endedForRemovedCamera)
+        {
+            var verdict = await ResolveVerdictAsync(profile, userId, state, deliveryToken);
+            if (verdict is null) return false;
+            if (profile.CameraDeviceId is null) return true;
+            if (deliveryToken.IsCancellationRequested) { Abandon(profile.Id); return false; }
+            if (!verdict.Value)
+            {
+                if (state.RevokedSent.Add(userId))
+                    return await RevokeRecipientAsync(profile, sessions, item, userId, deliveryToken);
+                return true;
+            }
+        }
+        if (!await TrySendAsync(userId, item.Message, deliveryToken)) { Abandon(profile.Id); return false; }
+        return true;
+    }
+
+    private async Task<bool> RevokeRecipientAsync(
+        BabyMonitorProfileSnapshot profile, BabyMonitorSessionList sessions, BabyMonitorOutgoing item, Guid userId, CancellationToken deliveryToken)
+    {
+        var revoked = new BabyMonitorMessage(profile.Id, BabyMonitorMessageKinds.Revoked, item.Message.SentAtUtc)
+        {
+            ProfileName = profile.Name, Reason = BabyMonitorReasons.Access
+        };
+        if (!await TrySendAsync(userId, revoked, deliveryToken)) { Abandon(profile.Id); return false; }
+        if (!await TryDeleteSessionsAsync(profile.Id, userId, sessions, deliveryToken)) { Abandon(profile.Id); return false; }
+        return true;
+    }
+
+    private async Task<bool?> ResolveVerdictAsync(BabyMonitorProfileSnapshot profile, Guid userId, DeliveryState state, CancellationToken deliveryToken)
+    {
+        if (state.Verdicts.TryGetValue(userId, out var known)) return known;
+        if (state.AccessUnavailable) return true;
+        bool allowed;
+        state.Scope ??= scopes.CreateAsyncScope();
+        var scope = state.Scope.Value;
+        using var timeout = new CancellationTokenSource(CheckTimeout, time);
+        using var checkBudget = CancellationTokenSource.CreateLinkedTokenSource(deliveryToken, timeout.Token);
+        Task<bool>? check = null;
+        try
+        {
+            check = IsAllowedAsync(scope.ServiceProvider.GetRequiredService<IBabyMonitorUseAccess>(), userId, profile, checkBudget.Token);
+            allowed = await check.WaitAsync(checkBudget.Token);
+        }
+        catch (Exception) when (deliveryToken.IsCancellationRequested) { Abandon(profile.Id); return null; }
+        catch (Exception ex)
+        {
+            state.AccessUnavailable = timeout.IsCancellationRequested;
+            logger.LogWarning(ex, "Baby monitor access check failed for recipient {UserId}; delivering the message.", userId);
+            allowed = true;
+        }
+        finally
+        {
+            if (check is { IsCompleted: false }) { _ = DisposeAfterAsync(check, scope); state.Scope = null; }
+        }
+        state.Verdicts[userId] = allowed;
+        return allowed;
+    }
+
+    private sealed class DeliveryState
+    {
+        public AsyncServiceScope? Scope { get; set; }
+        public Dictionary<Guid, bool> Verdicts { get; } = new();
+        public HashSet<Guid> RevokedSent { get; } = new();
+        public bool AccessUnavailable { get; set; }
     }
 
     private static async Task<bool> IsAllowedAsync(IBabyMonitorUseAccess access, Guid userId, BabyMonitorProfileSnapshot profile, CancellationToken token)

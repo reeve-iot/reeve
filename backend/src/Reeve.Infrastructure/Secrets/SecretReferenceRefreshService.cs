@@ -316,6 +316,16 @@ public sealed class ScopedSecretRefreshHost(IServiceScopeFactory scopes,
         var pluginTypes = workloadInstances.Select(row => pluginTypeByInstance.GetValueOrDefault(row.GroupInstanceId))
             .Where(type => type is not null).Distinct(StringComparer.Ordinal).ToArray();
         var installations = await db.PluginInstallations.AsNoTracking().ToArrayAsync(ct).ConfigureAwait(false);
+        var passwordNamesByType = ReadPasswordNamesByType(installations, pluginTypes);
+        foreach (var instance in workloadInstances)
+            CollectWorkloadInstanceReferences(instance, pluginTypeByInstance, passwordNamesByType, found);
+        if (includeStartupSettings) found.AddRange(CollectSettingReferences(configuration));
+        return found;
+    }
+
+    private Dictionary<string, IReadOnlySet<string>?> ReadPasswordNamesByType(
+        IReadOnlyList<Reeve.Domain.Entities.PluginInstallation> installations, IEnumerable<string?> pluginTypes)
+    {
         var passwordNamesByType = new Dictionary<string, IReadOnlySet<string>?>(StringComparer.Ordinal);
         foreach (var pluginType in pluginTypes)
         {
@@ -327,18 +337,22 @@ public sealed class ScopedSecretRefreshHost(IServiceScopeFactory scopes,
             else
                 passwordNamesByType[pluginType!] = names;
         }
-        foreach (var instance in workloadInstances)
-        {
-            IReadOnlySet<string>? passwordNames = null;
-            var manifestKnown = pluginTypeByInstance.TryGetValue(instance.GroupInstanceId, out var pluginType)
-                && passwordNamesByType.TryGetValue(pluginType, out passwordNames);
-            foreach (var (name, value) in instance.GetResolvedParameters())
-                if (ShouldRefreshWorkloadParameter(name, manifestKnown, passwordNames)
-                    && value is not null && SecretReferenceParser.IsReference(value))
-                    found.Add(new(value[4..], "workload", instance.Id.ToString(), name));
-        }
-        if (includeStartupSettings) found.AddRange(CollectSettingReferences(configuration));
-        return found;
+        return passwordNamesByType;
+    }
+
+    private static void CollectWorkloadInstanceReferences(
+        Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance instance,
+        Dictionary<Guid, string> pluginTypeByInstance,
+        Dictionary<string, IReadOnlySet<string>?> passwordNamesByType,
+        List<SecretReferenceOccurrence> found)
+    {
+        IReadOnlySet<string>? passwordNames = null;
+        var manifestKnown = pluginTypeByInstance.TryGetValue(instance.GroupInstanceId, out var pluginType)
+            && passwordNamesByType.TryGetValue(pluginType, out passwordNames);
+        foreach (var (name, value) in instance.GetResolvedParameters())
+            if (ShouldRefreshWorkloadParameter(name, manifestKnown, passwordNames)
+                && value is not null && SecretReferenceParser.IsReference(value))
+                found.Add(new(value[4..], "workload", instance.Id.ToString(), name));
     }
 
     internal static IReadOnlyList<SecretReferenceOccurrence> CollectSettingReferences(IConfiguration configuration) =>
@@ -356,29 +370,41 @@ public sealed class ScopedSecretRefreshHost(IServiceScopeFactory scopes,
         try
         {
             using var document = System.Text.Json.JsonDocument.Parse(manifestJson);
-            if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object
-                || !document.RootElement.TryGetProperty("deployment", out var deployment)
-                || deployment.ValueKind != System.Text.Json.JsonValueKind.Object
-                || !deployment.TryGetProperty("workloads", out var workloads)
-                || workloads.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
+            if (!TryGetWorkloadsArray(document.RootElement, out var workloads)) return null;
             var names = new HashSet<string>(StringComparer.Ordinal);
             foreach (var workload in workloads.EnumerateArray())
             {
-                if (workload.ValueKind != System.Text.Json.JsonValueKind.Object
-                    || !workload.TryGetProperty("parameters", out var parameters)) continue;
-                if (parameters.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
-                foreach (var parameter in parameters.EnumerateArray())
-                {
-                    if (parameter.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
-                    if (!parameter.TryGetProperty("type", out var type) || !parameter.TryGetProperty("name", out var name)) continue;
-                    if (type.ValueKind != System.Text.Json.JsonValueKind.String || name.ValueKind != System.Text.Json.JsonValueKind.String) return null;
-                    if (string.Equals(type.GetString(), "password", StringComparison.OrdinalIgnoreCase)
-                        && !string.IsNullOrWhiteSpace(name.GetString())) names.Add(name.GetString()!);
-                }
+                if (!TryAddPasswordParameterNames(workload, names)) return null;
             }
             return names;
         }
         catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    private static bool TryGetWorkloadsArray(System.Text.Json.JsonElement root, out System.Text.Json.JsonElement workloads)
+    {
+        workloads = default;
+        return root.ValueKind == System.Text.Json.JsonValueKind.Object
+            && root.TryGetProperty("deployment", out var deployment)
+            && deployment.ValueKind == System.Text.Json.JsonValueKind.Object
+            && deployment.TryGetProperty("workloads", out workloads)
+            && workloads.ValueKind == System.Text.Json.JsonValueKind.Array;
+    }
+
+    private static bool TryAddPasswordParameterNames(System.Text.Json.JsonElement workload, HashSet<string> names)
+    {
+        if (workload.ValueKind != System.Text.Json.JsonValueKind.Object
+            || !workload.TryGetProperty("parameters", out var parameters)) return true;
+        if (parameters.ValueKind != System.Text.Json.JsonValueKind.Array) return false;
+        foreach (var parameter in parameters.EnumerateArray())
+        {
+            if (parameter.ValueKind != System.Text.Json.JsonValueKind.Object) return false;
+            if (!parameter.TryGetProperty("type", out var type) || !parameter.TryGetProperty("name", out var name)) continue;
+            if (type.ValueKind != System.Text.Json.JsonValueKind.String || name.ValueKind != System.Text.Json.JsonValueKind.String) return false;
+            if (string.Equals(type.GetString(), "password", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(name.GetString())) names.Add(name.GetString()!);
+        }
+        return true;
     }
 
     internal static bool ShouldRefreshWorkloadParameter(string name, bool manifestKnown, IReadOnlySet<string>? passwordNames) =>

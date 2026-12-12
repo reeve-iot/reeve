@@ -25,6 +25,57 @@ interface ContainerNodeProps {
   removedTargets?: RemovedTargetsByWidget
 }
 
+function leafPaperSx(isMobile: boolean, isEditMode: boolean) {
+  return {
+    height: isMobile ? 'auto' : '100%',
+    minHeight: isMobile ? 180 : undefined,
+    display: 'flex',
+    flexDirection: 'column',
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: isEditMode ? 'action.hover' : 'background.paper',
+    border: isEditMode ? '1px dashed' : 'none',
+    borderColor: 'divider',
+    transition: 'background-color 0.2s'
+  } as const
+}
+
+function leafContentSx(isMobile: boolean, isEditMode: boolean) {
+  return {
+    flex: 1,
+    overflowY: isMobile ? 'visible' : 'auto',
+    p: 1,
+    pt: isEditMode ? `${CONTAINER_TOOLBAR_INSET_PX}px` : 1,
+  } as const
+}
+
+function gridFlowStackProps(flowsAsGrid: boolean) {
+  return {
+    spacing: flowsAsGrid ? 0 : 1,
+    'data-testid': flowsAsGrid ? 'container-grid-flow' : undefined,
+    sx: flowsAsGrid ? { display: 'block', columnWidth: `${GRID_FLOW_COLUMN_PX}px`, columnGap: 2 } : undefined,
+  }
+}
+
+function splitContainerSx(isMobile: boolean, isColumns: boolean) {
+  return {
+    display: 'flex',
+    flexDirection: isMobile ? 'column' : isColumns ? 'row' : 'column',
+    width: '100%',
+    height: isMobile ? 'auto' : '100%',
+    overflow: 'hidden'
+  } as const
+}
+
+function childSlotSx(isMobile: boolean, isColumns: boolean, size: number) {
+  return {
+    flex: isMobile ? '0 0 auto' : `0 0 ${size}%`,
+    width: isMobile ? '100%' : isColumns ? `${size}%` : '100%',
+    height: isMobile ? 'auto' : isColumns ? '100%' : `${size}%`,
+    overflow: 'hidden'
+  } as const
+}
+
 export const ContainerNode: React.FC<ContainerNodeProps> = ({
   container,
   isEditMode,
@@ -54,18 +105,7 @@ export const ContainerNode: React.FC<ContainerNodeProps> = ({
       <Paper
         ref={setNodeRef}
         elevation={0}
-        sx={{
-          height: isMobile ? 'auto' : '100%',
-          minHeight: isMobile ? 180 : undefined,
-          display: 'flex',
-          flexDirection: 'column',
-          position: 'relative',
-          overflow: 'hidden',
-          backgroundColor: isEditMode ? 'action.hover' : 'background.paper',
-          border: isEditMode ? '1px dashed' : 'none',
-          borderColor: 'divider',
-          transition: 'background-color 0.2s'
-        }}
+        sx={leafPaperSx(isMobile, isEditMode)}
       >
         {isEditMode && (
           <Box
@@ -117,21 +157,14 @@ export const ContainerNode: React.FC<ContainerNodeProps> = ({
 
         <Box
           data-testid="container-content"
-          sx={{
-            flex: 1,
-            overflowY: isMobile ? 'visible' : 'auto',
-            p: 1,
-            pt: isEditMode ? `${CONTAINER_TOOLBAR_INSET_PX}px` : 1,
-          }}
+          sx={leafContentSx(isMobile, isEditMode)}
         >
           <SortableContext
             items={container.widgets.map(w => w.id)}
             strategy={verticalListSortingStrategy}
           >
             <Stack
-              spacing={flowsAsGrid ? 0 : 1}
-              data-testid={flowsAsGrid ? 'container-grid-flow' : undefined}
-              sx={flowsAsGrid ? { display: 'block', columnWidth: `${GRID_FLOW_COLUMN_PX}px`, columnGap: 2 } : undefined}
+              {...gridFlowStackProps(flowsAsGrid)}
             >
               {container.widgets.map((widget) => {
                 const slot = (
@@ -190,23 +223,12 @@ export const ContainerNode: React.FC<ContainerNodeProps> = ({
 
   return (
     <Box
-      sx={{
-        display: 'flex',
-        flexDirection: isMobile ? 'column' : isColumns ? 'row' : 'column',
-        width: '100%',
-        height: isMobile ? 'auto' : '100%',
-        overflow: 'hidden'
-      }}
+      sx={splitContainerSx(isMobile, isColumns)}
     >
       {container.children.map((child, index) => (
         <React.Fragment key={child.id}>
           <Box
-            sx={{
-              flex: isMobile ? '0 0 auto' : `0 0 ${container.sizes[index]}%`,
-              width: isMobile ? '100%' : isColumns ? `${container.sizes[index]}%` : '100%',
-              height: isMobile ? 'auto' : isColumns ? '100%' : `${container.sizes[index]}%`,
-              overflow: 'hidden'
-            }}
+            sx={childSlotSx(isMobile, isColumns, container.sizes[index])}
           >
             <ContainerNode
               container={child}

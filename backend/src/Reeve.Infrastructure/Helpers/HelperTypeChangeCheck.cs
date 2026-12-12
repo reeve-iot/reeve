@@ -266,31 +266,36 @@ internal static class HelperTypeChangeCheck
             if (node is null)
                 continue;
             if (node.Config is { } config)
-            {
-                if (config.TryGetValue(HelperIdField, out var value)
-                    && value.ValueKind == JsonValueKind.String
-                    && Guid.TryParse(value.GetString(), out var named)
-                    && named == helperId)
-                {
-                    if (string.Equals(node.BlockTypeId, SetHelperValue, StringComparison.OrdinalIgnoreCase))
-                        found.Sets = true;
-                    else if (string.Equals(node.BlockTypeId, IncrementHelper, StringComparison.OrdinalIgnoreCase))
-                        found.Increments = true;
-                }
-
-                if (comparingTriggers.Count > 0
-                    && string.Equals(node.BlockTypeId, WaitForTrigger, StringComparison.OrdinalIgnoreCase)
-                    && config.TryGetValue(TriggerIdsField, out var ids)
-                    && ids.ValueKind == JsonValueKind.String
-                    && (ids.GetString() ?? string.Empty)
-                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .Any(id => Guid.TryParse(id, out var waited) && comparingTriggers.Contains(waited)))
-                    found.Waits = true;
-            }
+                ScanConfig(node.BlockTypeId, config, helperId, comparingTriggers, found);
 
             foreach (var sub in (node.SubCanvases ?? []).Values)
                 if (sub is not null)
                     Scan(sub, helperId, comparingTriggers, found);
         }
+    }
+
+    private static void ScanConfig(
+        string? blockTypeId, IReadOnlyDictionary<string, JsonElement> config, Guid helperId,
+        IReadOnlySet<Guid> comparingTriggers, NodeFacts found)
+    {
+        if (config.TryGetValue(HelperIdField, out var value)
+            && value.ValueKind == JsonValueKind.String
+            && Guid.TryParse(value.GetString(), out var named)
+            && named == helperId)
+        {
+            if (string.Equals(blockTypeId, SetHelperValue, StringComparison.OrdinalIgnoreCase))
+                found.Sets = true;
+            else if (string.Equals(blockTypeId, IncrementHelper, StringComparison.OrdinalIgnoreCase))
+                found.Increments = true;
+        }
+
+        if (comparingTriggers.Count > 0
+            && string.Equals(blockTypeId, WaitForTrigger, StringComparison.OrdinalIgnoreCase)
+            && config.TryGetValue(TriggerIdsField, out var ids)
+            && ids.ValueKind == JsonValueKind.String
+            && (ids.GetString() ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(id => Guid.TryParse(id, out var waited) && comparingTriggers.Contains(waited)))
+            found.Waits = true;
     }
 }

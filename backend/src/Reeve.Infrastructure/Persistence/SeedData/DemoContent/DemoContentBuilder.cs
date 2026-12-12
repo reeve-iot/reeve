@@ -314,6 +314,19 @@ public sealed partial class DemoContentBuilder(
         return ids;
     }
 
+    private void RebuildSceneActions(Scene existingScene, Action<SceneActions> build)
+    {
+        var previous = existingScene.DeviceActions.ToList();
+        var added = new List<SceneDeviceAction>();
+        var rebuilt = new SceneActions(existingScene, existingScene.Id, now, Resolve, added.Add);
+        build(rebuilt);
+        if (added.Count == 0) return;
+        foreach (var action in previous) existingScene.RemoveDeviceAction(action.Id);
+        for (var position = 0; position < added.Count; position++) added[position].Position = position;
+        dbContext.SceneDeviceActions.RemoveRange(previous);
+        dbContext.SceneDeviceActions.AddRange(added);
+    }
+
     private async Task<IReadOnlyDictionary<string, Guid>> CreateScenesAsync(CancellationToken cancellationToken)
     {
         var sceneNames = new[]
@@ -337,15 +350,7 @@ public sealed partial class DemoContentBuilder(
             {
                 sceneIds[name] = existingScene.Id;
                 if (!broken.Contains(existingScene.Id)) return;
-                var previous = existingScene.DeviceActions.ToList();
-                var added = new List<SceneDeviceAction>();
-                var rebuilt = new SceneActions(existingScene, existingScene.Id, now, Resolve, added.Add);
-                build(rebuilt);
-                if (added.Count == 0) return;
-                foreach (var action in previous) existingScene.RemoveDeviceAction(action.Id);
-                for (var position = 0; position < added.Count; position++) added[position].Position = position;
-                dbContext.SceneDeviceActions.RemoveRange(previous);
-                dbContext.SceneDeviceActions.AddRange(added);
+                RebuildSceneActions(existingScene, build);
                 return;
             }
 

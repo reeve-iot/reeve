@@ -84,6 +84,7 @@ public sealed class PoolCanonicalStatesTests
             new MediaPlayerDevice(Id, "s", "n", true, Updated, UnmappedProperties: Unmapped),
             new AlarmControlPanelDevice(Id, "s", "n", true, Updated, "disarmed", UnmappedProperties: Unmapped),
             new CameraDevice(Id, "s", "n", true, Updated, UnmappedProperties: Unmapped),
+            new ChimeDevice(Id, "s", "n", true, Updated, Sound: "ding", Enabled: true, UnmappedProperties: Unmapped),
             new SceneControllerDevice(Id, "s", "n", true, Updated, Unmapped, Buttons: [new ButtonChannel(1, "top")]),
         }.ToDictionary(device => device.Type);
     }

@@ -607,4 +607,23 @@ public class OciArtifactClientTests
         var act = () => Client(cancelling).ResolveManifestDigestAsync(Reference, "t", cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
+
+    [Fact]
+    public async Task A_bearer_token_response_that_is_not_json_leaves_the_challenge_unanswered()
+    {
+        var handler = new RouteHandler(req =>
+        {
+            if (req.RequestUri!.AbsolutePath.Contains("/token"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>not a token</html>") };
+            var resp = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            resp.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                "Bearer realm=\"https://auth.example/token\",service=\"reg\",scope=\"repository:acme/plugin:pull\"");
+            return resp;
+        });
+
+        var digest = await Client(handler).ResolveManifestDigestAsync(Reference, token: null);
+
+        digest.Should().BeNull();
+        handler.Requests.Count(r => r.RequestUri!.AbsolutePath.Contains("/manifests/")).Should().Be(1, "the request is not retried without a token");
+    }
 }

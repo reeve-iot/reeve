@@ -269,14 +269,9 @@ public sealed partial class AuthController(
         }
         try
         {
-            if (!Request.Cookies.TryGetValue(OidcStateKey, out var storedState) || storedState != query.State)
+            if (ValidateOidcCookies(query, out var signedPkce) is { } invalidCookies)
             {
-                return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Invalid OIDC state (CSRF detected or session expired)"));
-            }
-
-            if (!Request.Cookies.TryGetValue(OidcPkceKey, out var signedPkce) || string.IsNullOrWhiteSpace(signedPkce))
-            {
-                return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Missing PKCE cookie (session expired)"));
+                return invalidCookies;
             }
 
             var expiredOptions = OidcCookieOptions(expires: null);
@@ -287,32 +282,12 @@ public sealed partial class AuthController(
 
             if (callbackResponse.NativeClient)
             {
-                var nativeRedirectUri =
-                    NativeOidcDefaults.CallbackUri +
-                    $"?handoff={Uri.EscapeDataString(callbackResponse.NativeHandoffToken!)}";
-
-                if (WantsHtml())
-                {
-                    return Redirect(nativeRedirectUri);
-                }
-
-                return Ok(new OidcNativeRedirectResponse(nativeRedirectUri));
+                return NativeOidcCallbackResult(callbackResponse);
             }
 
             if (callbackResponse.TotpChallengeToken is not null)
             {
-                if (WantsHtml())
-                {
-                    var frontendUrl = await authService.GetCallbackBaseUrlAsync(cancellationToken);
-
-                    var availableMethods = callbackResponse.AvailableMethods ?? Array.Empty<string>();
-                    var methodQuery = string.Concat(availableMethods.Select(
-                        method => $"&method={Uri.EscapeDataString(method)}"));
-
-                    return Redirect($"{frontendUrl.TrimEnd('/')}/login?challengeToken={Uri.EscapeDataString(callbackResponse.TotpChallengeToken)}{methodQuery}");
-                }
-
-                return Ok(new LoginClientResponse(false, true, callbackResponse.TotpChallengeToken, null, callbackResponse.AvailableMethods));
+                return await OidcChallengeCallbackResultAsync(callbackResponse, cancellationToken);
             }
 
             var sessionId = await sessionStore.CreateSessionAsync(
@@ -348,6 +323,53 @@ public sealed partial class AuthController(
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "binding_verifier_required"));
         }
+    }
+
+    private BadRequestObjectResult? ValidateOidcCookies(OidcCallbackQuery query, out string signedPkce)
+    {
+        signedPkce = string.Empty;
+        if (!Request.Cookies.TryGetValue(OidcStateKey, out var storedState) || storedState != query.State)
+        {
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Invalid OIDC state (CSRF detected or session expired)"));
+        }
+
+        if (!Request.Cookies.TryGetValue(OidcPkceKey, out var pkce) || string.IsNullOrWhiteSpace(pkce))
+        {
+            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Missing PKCE cookie (session expired)"));
+        }
+
+        signedPkce = pkce;
+        return null;
+    }
+
+    private IActionResult NativeOidcCallbackResult(OidcCallbackResponse callbackResponse)
+    {
+        var nativeRedirectUri =
+            NativeOidcDefaults.CallbackUri +
+            $"?handoff={Uri.EscapeDataString(callbackResponse.NativeHandoffToken!)}";
+
+        if (WantsHtml())
+        {
+            return Redirect(nativeRedirectUri);
+        }
+
+        return Ok(new OidcNativeRedirectResponse(nativeRedirectUri));
+    }
+
+    private async Task<IActionResult> OidcChallengeCallbackResultAsync(OidcCallbackResponse callbackResponse, CancellationToken cancellationToken)
+    {
+        if (WantsHtml())
+        {
+            var frontendUrl = await authService.GetCallbackBaseUrlAsync(cancellationToken);
+
+            var availableMethods = callbackResponse.AvailableMethods ?? Array.Empty<string>();
+            var methodQuery = string.Concat(availableMethods.Select(
+                method => $"&method={Uri.EscapeDataString(method)}"));
+
+            return Redirect($"{frontendUrl.TrimEnd('/')}/login?challengeToken={Uri.EscapeDataString(callbackResponse.TotpChallengeToken!)}{methodQuery}");
+        }
+
+        return Ok(new LoginClientResponse(false, true, callbackResponse.TotpChallengeToken, null, callbackResponse.AvailableMethods));
     }
 
     /// <summary>Redeems a one-time native sign-in hand-off for a session cookie, or a pending 2FA

@@ -19,13 +19,11 @@ import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { apiClient } from '../../lib/api'
-import { ApiError } from '../../lib/http'
 import { queryKeys } from '../../lib/queryKeys'
 import {
   type CreatePluginInstanceRequest,
   type InstallPluginFromRepositoryRequest,
   type PluginUpdateAnomaly,
-  pluginUpdateAnomalySchema,
 } from '../../contracts/generated/plugins'
 import {
   manifestRequestedDeviceTypes,
@@ -34,6 +32,7 @@ import {
   type PluginManifest,
 } from '../../contracts/pluginRepositoryContracts'
 import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
+import { confirmationAnomaliesOf, isRequiresConfirmationError, reportInstallOutcome } from './pluginInstallOutcome'
 import { PluginPermissionConsent } from './PluginPermissionConsent'
 import { PluginUpdateConsentDiff } from './PluginUpdateConsentDiff'
 import { PluginConfigFields } from './PluginConfigFields'
@@ -87,6 +86,206 @@ const PARAMETER_DEPENDENT_STEPS: ReadonlySet<WorkloadWizardStepId> = new Set(['p
 
 const INSTANCE_WARNING_ANCHOR = { vertical: 'top', horizontal: 'center' } as const
 
+type CurrentWorkloads = { instances: Parameters<typeof computeUpdatePrefillProvider>[0] } | undefined
+
+function prefillParametersOf(
+  isUpdate: boolean,
+  data: CurrentWorkloads,
+  manifest: PluginManifest | null,
+): Record<string, string | null> | null {
+  if (!isUpdate || !data) return null
+  return computeUpdatePrefillParameters(manifest, data.instances)
+}
+
+function prefillProviderOf(isUpdate: boolean, data: CurrentWorkloads): WorkloadProviderName | null {
+  if (!isUpdate || !data) return null
+  return computeUpdatePrefillProvider(data.instances)
+}
+
+function installErrorMessageOf(error: unknown, pendingAnomalies: PluginUpdateAnomaly[] | null): string | null {
+  if (error instanceof Error && pendingAnomalies === null && !isRequiresConfirmationError(error)) {
+    return error.message
+  }
+  return null
+}
+
+function deployPhaseOf(
+  installed: boolean,
+  deployBusy: boolean,
+  installErrorMessage: string | null,
+): WorkloadDeployInstallState['phase'] {
+  if (installed) return 'installed'
+  if (deployBusy) return 'pending'
+  return installErrorMessage ? 'error' : 'idle'
+}
+
+function seedPhaseOf(open: boolean, seedKey: string | null, seededKey: string | null): 'seed' | 'reset' | null {
+  if (open && seedKey !== seededKey) return 'seed'
+  if (!open && seededKey !== null) return 'reset'
+  return null
+}
+
+function pendingPrefillOf(
+  open: boolean,
+  isUpdate: boolean,
+  prefillParameters: Record<string, string | null> | null,
+  paramPrefillKey: string | null,
+  seedKey: string | null,
+): Record<string, string | null> | null {
+  return open && isUpdate && paramPrefillKey !== seedKey ? prefillParameters : null
+}
+
+function networkChoiceTransition(
+  open: boolean,
+  acked: NetworkConsentChoice | null,
+  current: NetworkConsentChoice,
+): { acknowledge: boolean; withdrawConsent: boolean; clear: boolean } {
+  if (!open) return { acknowledge: false, withdrawConsent: false, clear: acked !== null }
+  if (acked === null) return { acknowledge: true, withdrawConsent: false, clear: false }
+  if (sameNetworkChoice(acked, current)) return { acknowledge: false, withdrawConsent: false, clear: false }
+  return { acknowledge: true, withdrawConsent: networkChoiceInvalidatesConsent(acked, current), clear: false }
+}
+
+function withUpdatePrefill(
+  current: WorkloadWizardState,
+  prefillParameters: Record<string, string | null>,
+  prefillProvider: WorkloadProviderName | null,
+): WorkloadWizardState {
+  const nextParameters = { ...current.parameters }
+  for (const [key, value] of Object.entries(prefillParameters)) {
+    const existing = nextParameters[key]
+    if (existing === undefined || existing === null || existing === '') {
+      nextParameters[key] = value
+    }
+  }
+  const nextProvider = current.provider ?? prefillProvider
+  return { ...current, provider: nextProvider, parameters: nextParameters }
+}
+
+function renderBlockingReason(stepValidity: WizardStepValidity, isLast: boolean) {
+  return (
+    <>
+    {!stepValidity.canAdvance && stepValidity.blockingReason && !isLast && (
+      <Typography
+        variant="caption"
+        color="textSecondary"
+        sx={{ display: 'block', mt: 2 }}
+        data-testid="wizard-blocking-reason"
+      >
+        {stepValidity.blockingReason}
+      </Typography>
+    )}
+    </>
+  )
+}
+
+interface WizardActionsProps {
+  installCommitted: boolean
+  deployBusy: boolean
+  activeStepIndex: number
+  isLast: boolean
+  canAdvance: boolean
+  onClose: () => void
+  onBack: () => void
+  onNext: () => void
+}
+
+function renderWizardActions(props: WizardActionsProps) {
+  const { installCommitted, deployBusy, activeStepIndex, isLast, canAdvance, onClose, onBack, onNext } = props
+  return (
+    <DialogActions>
+      <Button onClick={onClose} disabled={deployBusy}>
+        {installCommitted ? 'Close' : 'Cancel'}
+      </Button>
+      <Button
+        onClick={onBack}
+        disabled={activeStepIndex === 0 || deployBusy || installCommitted}
+        data-testid="wizard-back"
+      >
+        Back
+      </Button>
+      {!isLast && (
+        <Button
+          variant="contained"
+          onClick={onNext}
+          disabled={!canAdvance}
+          data-testid="wizard-next"
+        >
+          Next
+        </Button>
+      )}
+    </DialogActions>
+  )
+}
+
+interface ResultSnackbarsProps {
+  instanceFailureReason: string | null
+  hostUpgradeReason: string | null
+  artifactRejectedReason: string | null
+  onDismissInstanceFailure: () => void
+  onDismissHostUpgrade: () => void
+  onDismissArtifactRejected: () => void
+}
+
+function renderResultSnackbars(props: ResultSnackbarsProps) {
+  const { instanceFailureReason, hostUpgradeReason, artifactRejectedReason } = props
+  const { onDismissInstanceFailure, onDismissHostUpgrade, onDismissArtifactRejected } = props
+  return (
+    <>
+    <Snackbar
+      open={instanceFailureReason !== null}
+      onClose={(_event, reason) => {
+        if (reason !== 'clickaway') onDismissInstanceFailure()
+      }}
+      anchorOrigin={INSTANCE_WARNING_ANCHOR}
+    >
+      <Alert
+        severity="warning"
+        onClose={() => onDismissInstanceFailure()}
+        data-testid="wizard-install-instance-not-created-snackbar"
+      >
+        Installed, but the instance was not created — {instanceFailureReason} Add its instance in
+        Integrations to deploy its workloads.
+      </Alert>
+    </Snackbar>
+
+    <Snackbar
+      open={hostUpgradeReason !== null}
+      onClose={(_event, reason) => {
+        if (reason !== 'clickaway') onDismissHostUpgrade()
+      }}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+    >
+      <Alert
+        severity="error"
+        onClose={() => onDismissHostUpgrade()}
+        data-testid="install-host-upgrade-snackbar"
+      >
+        Installed, but this backend is too old to run it — {hostUpgradeReason} Upgrade the backend;
+        restarting the service will not help.
+      </Alert>
+    </Snackbar>
+
+    <Snackbar
+      open={artifactRejectedReason !== null}
+      onClose={(_event, reason) => {
+        if (reason !== 'clickaway') onDismissArtifactRejected()
+      }}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+    >
+      <Alert
+        severity="error"
+        onClose={() => onDismissArtifactRejected()}
+        data-testid="install-artifact-rejected-snackbar"
+      >
+        Installed, but this backend refused the artifact — {artifactRejectedReason}. Install a different
+        version, or remove the conflict it names.
+      </Alert>
+    </Snackbar>
+    </>
+  )
+}
+
 export function WorkloadInstallWizard({
   open,
   seedKey,
@@ -132,19 +331,15 @@ export function WorkloadInstallWizard({
     staleTime: 60_000,
   })
 
-  const prefillParameters = useMemo<Record<string, string | null> | null>(() => {
-    if (!isUpdate) return null
-    const data = currentWorkloadsQuery.data
-    if (!data) return null
-    return computeUpdatePrefillParameters(manifest, data.instances)
-  }, [isUpdate, currentWorkloadsQuery.data, manifest])
+  const prefillParameters = useMemo<Record<string, string | null> | null>(
+    () => prefillParametersOf(isUpdate, currentWorkloadsQuery.data, manifest),
+    [isUpdate, currentWorkloadsQuery.data, manifest],
+  )
 
-  const prefillProvider = useMemo<WorkloadProviderName | null>(() => {
-    if (!isUpdate) return null
-    const data = currentWorkloadsQuery.data
-    if (!data) return null
-    return computeUpdatePrefillProvider(data.instances)
-  }, [isUpdate, currentWorkloadsQuery.data])
+  const prefillProvider = useMemo<WorkloadProviderName | null>(
+    () => prefillProviderOf(isUpdate, currentWorkloadsQuery.data),
+    [isUpdate, currentWorkloadsQuery.data],
+  )
 
   const { steps, asks: updateAsks, cleanUpdate, consentPreview, diffPending } = useUpdateDiff({
     open,
@@ -200,7 +395,8 @@ export function WorkloadInstallWizard({
 
   const [seededKey, setSeededKey] = useState<string | null>(null)
   const [paramPrefillKey, setParamPrefillKey] = useState<string | null>(null)
-  if (open && seedKey !== seededKey) {
+  const seedPhase = seedPhaseOf(open, seedKey, seededKey)
+  if (seedPhase === 'seed') {
     setSeededKey(seedKey)
     setActiveIndex(0)
     setWizardState({
@@ -223,7 +419,7 @@ export function WorkloadInstallWizard({
     setPostureEditWithdrewConsent(false)
     setAdoptedResourceWorkloadIds([])
   }
-  if (!open && seededKey !== null) {
+  if (seedPhase === 'reset') {
     setSeededKey(null)
     setDisplayName('')
     setIsEnabled(true)
@@ -241,36 +437,22 @@ export function WorkloadInstallWizard({
   const patch = (partial: Partial<WorkloadWizardState>) =>
     setWizardState((current) => ({ ...current, ...partial }))
 
-  if (open) {
-    const currentNetworkChoice = readNetworkConsentChoice(wizardState.parameters)
-    if (ackedNetworkChoice === null) {
-      setAckedNetworkChoice(currentNetworkChoice)
-    } else if (!sameNetworkChoice(ackedNetworkChoice, currentNetworkChoice)) {
-      setAckedNetworkChoice(currentNetworkChoice)
-      if (networkChoiceInvalidatesConsent(ackedNetworkChoice, currentNetworkChoice)) {
-        setPostureEditWithdrewConsent(true)
-        setWizardState((current) => ({
-          ...current,
-          deploymentConsentAcknowledged: false,
-        }))
-      }
-    }
+  const networkChoice = readNetworkConsentChoice(wizardState.parameters)
+  const transition = networkChoiceTransition(open, ackedNetworkChoice, networkChoice)
+  if (transition.acknowledge) setAckedNetworkChoice(networkChoice)
+  if (transition.withdrawConsent) {
+    setPostureEditWithdrewConsent(true)
+    setWizardState((current) => ({
+      ...current,
+      deploymentConsentAcknowledged: false,
+    }))
   }
-  if (!open && ackedNetworkChoice !== null) setAckedNetworkChoice(null)
+  if (transition.clear) setAckedNetworkChoice(null)
 
-  if (open && isUpdate && prefillParameters !== null && paramPrefillKey !== seedKey) {
+  const prefillToApply = pendingPrefillOf(open, isUpdate, prefillParameters, paramPrefillKey, seedKey)
+  if (prefillToApply !== null) {
     setParamPrefillKey(seedKey)
-    setWizardState((current) => {
-      const nextParameters = { ...current.parameters }
-      for (const [key, value] of Object.entries(prefillParameters)) {
-        const existing = nextParameters[key]
-        if (existing === undefined || existing === null || existing === '') {
-          nextParameters[key] = value
-        }
-      }
-      const nextProvider = current.provider ?? prefillProvider
-      return { ...current, provider: nextProvider, parameters: nextParameters }
-    })
+    setWizardState((current) => withUpdatePrefill(current, prefillToApply, prefillProvider))
   }
 
   const consentInherited = cleanUpdate && !postureEditWithdrewConsent
@@ -336,9 +518,7 @@ export function WorkloadInstallWizard({
       void wizardQueryClient.invalidateQueries({ queryKey: queryKeys.pluginTypes })
       onInstalled?.(data)
       setInstallCommitted(true)
-      if (data.hostUpgradeReason) setHostUpgradeReason(data.hostUpgradeReason)
-      else if (data.artifactRejectedReason) setArtifactRejectedReason(data.artifactRejectedReason)
-      else if (data.requiresRestart) setRestartSnackbarOpen(true)
+      reportInstallOutcome(data, { setHostUpgradeReason, setArtifactRejectedReason, setRestartSnackbarOpen })
       if (isUpdate) {
         setInstalledInstanceId(updateForInstanceId!)
         return
@@ -358,21 +538,10 @@ export function WorkloadInstallWizard({
       })
     },
     onError: (error: unknown) => {
-      if (
-        error instanceof ApiError &&
-        error.status === 409 &&
-        error.data !== null &&
-        typeof error.data === 'object'
-      ) {
-        const body = error.data as Record<string, unknown>
-        if (body.reason === 'requires_confirmation' && Array.isArray(body.anomalies)) {
-          const parsed = body.anomalies
-            .map((item: unknown) => pluginUpdateAnomalySchema.safeParse(item))
-            .filter((r): r is { success: true; data: PluginUpdateAnomaly } => r.success)
-            .map((r) => r.data)
-          setPendingAnomalies(parsed)
-          return
-        }
+      const anomalies = confirmationAnomaliesOf(error)
+      if (anomalies !== null) {
+        setPendingAnomalies(anomalies)
+        return
       }
       if (invalidConfigFieldsOf(error).length > 0) {
         const parametersIndex = steps.indexOf('parameters')
@@ -420,28 +589,12 @@ export function WorkloadInstallWizard({
 
   const serverInvalidFields = serverRefusedFields(installMutation.error, installMutation.variables?.request.config, config)
 
-  const installErrorMessage =
-    installMutation.error instanceof Error && pendingAnomalies === null &&
-    !(
-      installMutation.error instanceof ApiError &&
-      installMutation.error.status === 409 &&
-      installMutation.error.data !== null &&
-      typeof installMutation.error.data === 'object' &&
-      (installMutation.error.data as Record<string, unknown>).reason === 'requires_confirmation'
-    )
-      ? installMutation.error.message
-      : null
+  const installErrorMessage = installErrorMessageOf(installMutation.error, pendingAnomalies)
 
   const deployWithoutInstance = installCommitted && !isUpdate && !createsFirstInstance
 
   const deployInstallState: WorkloadDeployInstallState = {
-    phase: installedInstanceId || deployWithoutInstance
-      ? 'installed'
-      : deployBusy
-        ? 'pending'
-        : installErrorMessage
-          ? 'error'
-          : 'idle',
+    phase: deployPhaseOf(Boolean(installedInstanceId) || deployWithoutInstance, deployBusy, installErrorMessage),
     moduleInstanceId: installedInstanceId,
     errorMessage: installErrorMessage,
   }
@@ -679,41 +832,20 @@ export function WorkloadInstallWizard({
                 ))}
               </Stepper>
               {renderStep()}
-              {!stepValidity.canAdvance && stepValidity.blockingReason && !isLast && (
-                <Typography
-                  variant="caption"
-                  color="textSecondary"
-                  sx={{ display: 'block', mt: 2 }}
-                  data-testid="wizard-blocking-reason"
-                >
-                  {stepValidity.blockingReason}
-                </Typography>
-              )}
+              {renderBlockingReason(stepValidity, isLast)}
             </>
           )}
         </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} disabled={deployBusy}>
-            {installCommitted ? 'Close' : 'Cancel'}
-          </Button>
-          <Button
-            onClick={() => setActiveIndex(Math.max(0, activeStepIndex - 1))}
-            disabled={activeStepIndex === 0 || deployBusy || installCommitted}
-            data-testid="wizard-back"
-          >
-            Back
-          </Button>
-          {!isLast && (
-            <Button
-              variant="contained"
-              onClick={handleNext}
-              disabled={!canAdvance}
-              data-testid="wizard-next"
-            >
-              Next
-            </Button>
-          )}
-        </DialogActions>
+        {renderWizardActions({
+          installCommitted,
+          deployBusy,
+          activeStepIndex,
+          isLast,
+          canAdvance,
+          onClose,
+          onBack: () => setActiveIndex(Math.max(0, activeStepIndex - 1)),
+          onNext: handleNext,
+        })}
       </Dialog>
 
       <PluginInstallAnomalyModal
@@ -743,56 +875,14 @@ export function WorkloadInstallWizard({
         </Alert>
       </Snackbar>
 
-      <Snackbar
-        open={instanceFailureReason !== null}
-        onClose={(_event, reason) => {
-          if (reason !== 'clickaway') setInstanceFailureReason(null)
-        }}
-        anchorOrigin={INSTANCE_WARNING_ANCHOR}
-      >
-        <Alert
-          severity="warning"
-          onClose={() => setInstanceFailureReason(null)}
-          data-testid="wizard-install-instance-not-created-snackbar"
-        >
-          Installed, but the instance was not created — {instanceFailureReason} Add its instance in
-          Integrations to deploy its workloads.
-        </Alert>
-      </Snackbar>
-
-      <Snackbar
-        open={hostUpgradeReason !== null}
-        onClose={(_event, reason) => {
-          if (reason !== 'clickaway') setHostUpgradeReason(null)
-        }}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
-        <Alert
-          severity="error"
-          onClose={() => setHostUpgradeReason(null)}
-          data-testid="install-host-upgrade-snackbar"
-        >
-          Installed, but this backend is too old to run it — {hostUpgradeReason} Upgrade the backend;
-          restarting the service will not help.
-        </Alert>
-      </Snackbar>
-
-      <Snackbar
-        open={artifactRejectedReason !== null}
-        onClose={(_event, reason) => {
-          if (reason !== 'clickaway') setArtifactRejectedReason(null)
-        }}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
-        <Alert
-          severity="error"
-          onClose={() => setArtifactRejectedReason(null)}
-          data-testid="install-artifact-rejected-snackbar"
-        >
-          Installed, but this backend refused the artifact — {artifactRejectedReason}. Install a different
-          version, or remove the conflict it names.
-        </Alert>
-      </Snackbar>
+      {renderResultSnackbars({
+        instanceFailureReason,
+        hostUpgradeReason,
+        artifactRejectedReason,
+        onDismissInstanceFailure: () => setInstanceFailureReason(null),
+        onDismissHostUpgrade: () => setHostUpgradeReason(null),
+        onDismissArtifactRejected: () => setArtifactRejectedReason(null),
+      })}
     </>
   )
 }

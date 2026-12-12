@@ -63,12 +63,22 @@ public static class PluginUpdateAnomalyDetector
             return result;
         }
 
+        var previousVerified = previous.SignatureStatus == SignatureStatus.Verified;
+        var previousSigned = previousVerified || previous.SignedUnderRetiredAlgorithm;
+
+        AddIdentityAnomalies(result, previous, candidate, previousVerified, previousSigned, candidateVerified, candidateIsWasm);
+        AddContentAnomalies(result, previous, candidate, previousVerified, previousSigned, candidateVerified, candidateIsWasm);
+
+        return result;
+    }
+
+    private static void AddIdentityAnomalies(
+        List<PluginUpdateAnomaly> result, PluginSnapshot previous, PluginSnapshot candidate,
+        bool previousVerified, bool previousSigned, bool candidateVerified, bool candidateIsWasm)
+    {
         if (previous.Loader != candidate.Loader)
             result.Add(new(PluginAnomalyCodes.LoaderChanged, PluginAnomalySeverity.Critical,
                 previous.Loader.ToString(), candidate.Loader.ToString()));
-
-        var previousVerified = previous.SignatureStatus == SignatureStatus.Verified;
-        var previousSigned = previousVerified || previous.SignedUnderRetiredAlgorithm;
 
         if (previousVerified && candidateVerified
             && !string.Equals(previous.VerifyingPublicKeyMlDsa65, candidate.VerifyingPublicKeyMlDsa65, StringComparison.Ordinal))
@@ -82,7 +92,12 @@ public static class PluginUpdateAnomalyDetector
         if (!string.Equals(previous.PluginTypeId, candidate.PluginTypeId, StringComparison.Ordinal))
             result.Add(new(PluginAnomalyCodes.PluginTypeIdChanged, PluginAnomalySeverity.Critical,
                 previous.PluginTypeId, candidate.PluginTypeId));
+    }
 
+    private static void AddContentAnomalies(
+        List<PluginUpdateAnomaly> result, PluginSnapshot previous, PluginSnapshot candidate,
+        bool previousVerified, bool previousSigned, bool candidateVerified, bool candidateIsWasm)
+    {
         if (previousVerified && candidateVerified
             && !string.Equals(previous.SignedBy, candidate.SignedBy, StringComparison.Ordinal))
             result.Add(new(PluginAnomalyCodes.SignedByChanged, PluginAnomalySeverity.Warning,
@@ -108,7 +123,5 @@ public static class PluginUpdateAnomalyDetector
             && !string.Equals(previous.Sha256, candidate.Sha256, StringComparison.Ordinal))
             result.Add(new(PluginAnomalyCodes.CodeChangedSameVersion, PluginAnomalySeverity.Critical,
                 previous.Sha256, candidate.Sha256));
-
-        return result;
     }
 }

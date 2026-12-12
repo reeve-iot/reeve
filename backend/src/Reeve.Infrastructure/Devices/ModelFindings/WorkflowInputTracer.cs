@@ -94,6 +94,19 @@ internal static class WorkflowInputTracer
         var inputNodes = nodes.Values.Where(n => n.BlockTypeId == WorkflowGraphHelpers.WorkflowInputBlockTypeId).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
         var branchPorts = new Dictionary<string, Dictionary<string, HashSet<string>>>(StringComparer.Ordinal);
 
+        TraceInputEdges(canvas, at, rootsOf, nodes, inputNodes, branchPorts, reaches, passedOn);
+        CollectUntracedWiredPorts(canvas, at, rootsOf, nodes, inputNodes, untracedWired);
+        WalkBranchCanvases(at, nodes, branchPorts, path, reaches, passedOn, untracedWired);
+
+        path.Remove(canvas);
+    }
+
+    private static void TraceInputEdges(
+        WorkflowDefinition canvas, CanvasPath at, Func<string, IReadOnlyCollection<string>> rootsOf,
+        Dictionary<string, WorkflowNodeDefinition> nodes, HashSet<string> inputNodes,
+        Dictionary<string, Dictionary<string, HashSet<string>>> branchPorts,
+        List<WorkflowInputReach> reaches, List<WorkflowInputPassOn> passedOn)
+    {
         foreach (var edge in canvas.Edges ?? [])
         {
             if (edge is null || edge.Mappings is not { } mappings || !inputNodes.Contains(edge.SourceNodeId)
@@ -110,16 +123,25 @@ internal static class WorkflowInputTracer
                     Reach(canvas, at, target, wire.TargetInput, root, reaches, passedOn);
 
                 if (target.SubCanvases is { Count: > 0 })
-                {
-                    if (!branchPorts.TryGetValue(target.Id, out var ports))
-                        branchPorts[target.Id] = ports = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-                    if (!ports.TryGetValue(wire.TargetInput, out var held))
-                        ports[wire.TargetInput] = held = new HashSet<string>(StringComparer.Ordinal);
-                    held.UnionWith(roots);
-                }
+                    HoldBranchPort(branchPorts, target.Id, wire.TargetInput, roots);
             }
         }
+    }
 
+    private static void HoldBranchPort(
+        Dictionary<string, Dictionary<string, HashSet<string>>> branchPorts, string targetId, string targetInput, IReadOnlyCollection<string> roots)
+    {
+        if (!branchPorts.TryGetValue(targetId, out var ports))
+            branchPorts[targetId] = ports = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        if (!ports.TryGetValue(targetInput, out var held))
+            ports[targetInput] = held = new HashSet<string>(StringComparer.Ordinal);
+        held.UnionWith(roots);
+    }
+
+    private static void CollectUntracedWiredPorts(
+        WorkflowDefinition canvas, CanvasPath at, Func<string, IReadOnlyCollection<string>> rootsOf,
+        Dictionary<string, WorkflowNodeDefinition> nodes, HashSet<string> inputNodes, HashSet<(WorkflowNodeRef, string)> untracedWired)
+    {
         var wiredPorts = new HashSet<(WorkflowNodeRef Node, string Port)>();
         var tracedPorts = new HashSet<(WorkflowNodeRef Node, string Port)>();
         foreach (var edge in canvas.Edges ?? [])
@@ -137,7 +159,13 @@ internal static class WorkflowInputTracer
         }
 
         untracedWired.UnionWith(wiredPorts.Except(tracedPorts));
+    }
 
+    private static void WalkBranchCanvases(
+        CanvasPath at, Dictionary<string, WorkflowNodeDefinition> nodes,
+        Dictionary<string, Dictionary<string, HashSet<string>>> branchPorts,
+        HashSet<WorkflowDefinition> path, List<WorkflowInputReach> reaches, List<WorkflowInputPassOn> passedOn, HashSet<(WorkflowNodeRef, string)> untracedWired)
+    {
         foreach (var (nodeId, ports) in branchPorts)
         {
             var container = nodes[nodeId];
@@ -152,8 +180,6 @@ internal static class WorkflowInputTracer
                     path, reaches, passedOn, untracedWired);
             }
         }
-
-        path.Remove(canvas);
     }
 
     private static void Reach(

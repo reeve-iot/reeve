@@ -24,47 +24,51 @@ public sealed class EfAlertRegistry(ReeveDbContext db, IAlertChangeNotifier chan
         var hash = request.Fingerprint.Hash;
         try
         {
-            await LockedAsync(hash, async () =>
-            {
-                var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Fingerprint == hash, cancellationToken);
-                var current = row?.ToRecord();
-                if (!AlertTransition.RaiseApplies(current, request.OnlyWhileOpen)) return false;
-                var suppressions = await LoadSuppressionsAsync(hash, cancellationToken);
-                var now = current is not null && current.LastSeenAtUtc > request.RaisedAtUtc ? current.LastSeenAtUtc : request.RaisedAtUtc;
-                var next = AlertTransition.Raise(kind, request.Fingerprint, current, Guid.NewGuid(), request.Severity, request.Payload,
-                    countDelta, now, suppressions.Select(x => x.ToRecord()).ToList());
-                row = Stage(row, next);
-                if (AlertRules.VisiblyChanged(current, next)) changes.Add(new AlertChange(next.Id, next.Kind));
-
-                var mark = row.DeliveredOccurrence.HasValue && row.DeliveredSeverity.HasValue
-                    ? new AlertDeliveryMark(row.DeliveredOccurrence.Value, row.DeliveredSeverity.Value)
-                    : null;
-                if (request.Continues is { Count: > 0 } continues)
-                {
-                    var continued = await LoadContinuedAsync(continues, cancellationToken);
-                    if (AlertDelivery.Continuing(next, mark, continued) is { } carried && carried != mark)
-                    {
-                        mark = carried;
-                        row.DeliveredOccurrence = carried.Occurrence;
-                        row.DeliveredSeverity = carried.Severity;
-                    }
-                }
-                var candidate = AlertDelivery.Candidate(current, next, mark, suppressions.Select(x => x.ToRecord()).ToList(), now);
-                if (candidate.HasValue)
-                {
-                    var settings = await AlertDeliverySettings.ReadAsync(db, cancellationToken);
-                    if (AlertDelivery.Admits(settings.MinSeverity, settings.SinkInstanceIds.Count, candidate.Value))
-                    {
-                        await AlertDeliveryOutboxWriter.EnqueueAsync(db, row, next, candidate.Value, request.PluginAuthored, settings.SinkInstanceIds, cancellationToken);
-                    }
-                }
-
-                return true;
-            }, cancellationToken);
+            await LockedAsync(hash, () => ApplyRaiseAsync(request, countDelta, kind, hash, cancellationToken), cancellationToken);
         }
         catch (DbUpdateException exception) when (request.Fingerprint.PluginInstanceId is not null &&
                                                   exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
         {
+        }
+    }
+
+    private async Task<bool> ApplyRaiseAsync(AlertRaiseRequest request, int countDelta, AlertKindDefinition kind, string hash, CancellationToken cancellationToken)
+    {
+        var row = await db.AlertRows.SingleOrDefaultAsync(x => x.Fingerprint == hash, cancellationToken);
+        var current = row?.ToRecord();
+        if (!AlertTransition.RaiseApplies(current, request.OnlyWhileOpen)) return false;
+        var suppressions = await LoadSuppressionsAsync(hash, cancellationToken);
+        var now = current is not null && current.LastSeenAtUtc > request.RaisedAtUtc ? current.LastSeenAtUtc : request.RaisedAtUtc;
+        var next = AlertTransition.Raise(kind, request.Fingerprint, current, Guid.NewGuid(), request.Severity, request.Payload,
+            countDelta, now, suppressions.Select(x => x.ToRecord()).ToList());
+        row = Stage(row, next);
+        if (AlertRules.VisiblyChanged(current, next)) changes.Add(new AlertChange(next.Id, next.Kind));
+
+        var mark = row.DeliveredOccurrence.HasValue && row.DeliveredSeverity.HasValue
+            ? new AlertDeliveryMark(row.DeliveredOccurrence.Value, row.DeliveredSeverity.Value)
+            : null;
+        if (request.Continues is { Count: > 0 } continues)
+        {
+            var continued = await LoadContinuedAsync(continues, cancellationToken);
+            if (AlertDelivery.Continuing(next, mark, continued) is { } carried && carried != mark)
+            {
+                mark = carried;
+                row.DeliveredOccurrence = carried.Occurrence;
+                row.DeliveredSeverity = carried.Severity;
+            }
+        }
+        var candidate = AlertDelivery.Candidate(current, next, mark, suppressions.Select(x => x.ToRecord()).ToList(), now);
+        if (candidate.HasValue) await EnqueueDeliveryAsync(request, row, next, candidate.Value, cancellationToken);
+
+        return true;
+    }
+
+    private async Task EnqueueDeliveryAsync(AlertRaiseRequest request, AlertRow row, AlertRecord next, IssueSeverity candidate, CancellationToken cancellationToken)
+    {
+        var settings = await AlertDeliverySettings.ReadAsync(db, cancellationToken);
+        if (AlertDelivery.Admits(settings.MinSeverity, settings.SinkInstanceIds.Count, candidate))
+        {
+            await AlertDeliveryOutboxWriter.EnqueueAsync(db, row, next, candidate, request.PluginAuthored, settings.SinkInstanceIds, cancellationToken);
         }
     }
 

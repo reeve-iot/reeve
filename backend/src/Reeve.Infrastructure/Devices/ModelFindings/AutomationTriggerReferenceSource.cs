@@ -37,22 +37,28 @@ public sealed class AutomationTriggerReferenceSource(ReeveDbContext db) : IDevic
         {
             var parsed = TriggerReferenceConfigReader.Read(trigger.ConfigurationJson);
             if (parsed.DeviceId is not { } deviceId || (expectedDevice.HasValue && expectedDevice != deviceId)) continue;
-            var before = references.Count;
-            var isStateChange = trigger.TriggerTypeId.Equals("StateChange", StringComparison.OrdinalIgnoreCase);
-            if (parsed.CapabilityKey is { Length: > 0 } key)
-                references.Add(new(AutomationObjectType, trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:{key}"), deviceId, key, null, null,
-                    DeviceReferenceKind.StateRead,
-                    StoredText: isStateChange ? parsed.ToValue : null, ComparisonOperator: isStateChange ? parsed.Operator : null));
-            if (isStateChange && parsed.CapabilityKey is { Length: > 0 } fromKey && parsed.FromValue is { Length: > 0 } from)
-                references.Add(new(AutomationObjectType, trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:{fromKey}:from"), deviceId, fromKey,
-                    null, null, DeviceReferenceKind.StateRead, StoredText: from));
-            if (trigger.TriggerTypeId.Equals("DeviceEvent", StringComparison.OrdinalIgnoreCase) && parsed.ButtonIndex is { } button)
-                references.Add(new(AutomationObjectType, trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:buttonIndex:{button}"), deviceId,
-                    null, null, button, DeviceReferenceKind.ButtonEvent));
-            if (references.Count == before)
-                references.Add(new(AutomationObjectType, trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:device"), deviceId, null, null, null,
-                    DeviceReferenceKind.Device));
+            AddTriggerReferences(references, trigger, parsed, deviceId);
         }
         return references;
+    }
+
+    private static void AddTriggerReferences(List<DeviceReference> references, Reeve.Domain.Entities.AutomationTrigger trigger,
+        TriggerReferenceConfig parsed, Guid deviceId)
+    {
+        var before = references.Count;
+        var isStateChange = trigger.TriggerTypeId.Equals("StateChange", StringComparison.OrdinalIgnoreCase);
+        if (parsed.CapabilityKey is { Length: > 0 } key)
+            references.Add(new(AutomationObjectType, trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:{key}"), deviceId, key, null, null,
+                DeviceReferenceKind.StateRead,
+                StoredText: isStateChange ? parsed.ToValue : null, ComparisonOperator: isStateChange ? parsed.Operator : null));
+        if (isStateChange && parsed.CapabilityKey is { Length: > 0 } fromKey && parsed.FromValue is { Length: > 0 } from)
+            references.Add(new(AutomationObjectType, trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:{fromKey}:from"), deviceId, fromKey,
+                null, null, DeviceReferenceKind.StateRead, StoredText: from));
+        if (trigger.TriggerTypeId.Equals("DeviceEvent", StringComparison.OrdinalIgnoreCase) && parsed.ButtonIndex is { } button)
+            references.Add(new(AutomationObjectType, trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:buttonIndex:{button}"), deviceId,
+                null, null, button, DeviceReferenceKind.ButtonEvent));
+        if (references.Count == before)
+            references.Add(new(AutomationObjectType, trigger.AutomationId, DeviceModelReference.Bound($"trigger:{trigger.Id}:device"), deviceId, null, null, null,
+                DeviceReferenceKind.Device));
     }
 }

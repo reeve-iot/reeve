@@ -107,45 +107,63 @@ public sealed class BuiltInAdministratorGuardInterceptor : ISaveChangesIntercept
                 continue;
             }
 
-            var flagged = stored?.IsBuiltInAdministrator ?? false;
-            var status = stored?.Status ?? UserStatus.Active;
-            if (survivor is not null)
-            {
-                if (survivor.State == EntityState.Added || survivor.Property(user => user.IsBuiltInAdministrator).IsModified)
-                {
-                    flagged = survivor.Property(user => user.IsBuiltInAdministrator).CurrentValue;
-                }
+            Verify(plan, id, stored, survivor);
+        }
+    }
 
-                if (survivor.State == EntityState.Added || survivor.Property(user => user.Status).IsModified)
-                {
-                    status = survivor.Property(user => user.Status).CurrentValue;
-                }
+    private static void Verify(SavePlan plan, Guid id, SavedUser? stored, EntityEntry<User>? survivor)
+    {
+        var (flagged, status) = ResolveFlagAndStatus(stored, survivor);
+        var hasAdministrator = ResolveHasAdministrator(plan, id, stored);
+
+        var flagCleared = stored?.IsBuiltInAdministrator == true && survivor is not null &&
+            (survivor.State == EntityState.Added || survivor.Property(user => user.IsBuiltInAdministrator).IsModified) && !flagged;
+        var enteredInvalidStatus = flagged && status != UserStatus.Active &&
+            (stored is null || !stored.IsBuiltInAdministrator || status != stored.Status);
+        var enteredInvalidRoleSet = flagged && !hasAdministrator &&
+            (stored is null || !stored.IsBuiltInAdministrator || stored.HasAdministrator);
+        if (flagCleared || enteredInvalidStatus || enteredInvalidRoleSet)
+        {
+            throw new BuiltInAdministratorProtectedException(id,
+                "The built-in administrator must remain Active and hold the Administrator role while it exists.");
+        }
+    }
+
+    private static (bool Flagged, UserStatus Status) ResolveFlagAndStatus(SavedUser? stored, EntityEntry<User>? survivor)
+    {
+        var flagged = stored?.IsBuiltInAdministrator ?? false;
+        var status = stored?.Status ?? UserStatus.Active;
+        if (survivor is not null)
+        {
+            if (survivor.State == EntityState.Added || survivor.Property(user => user.IsBuiltInAdministrator).IsModified)
+            {
+                flagged = survivor.Property(user => user.IsBuiltInAdministrator).CurrentValue;
             }
 
-            var hasAdministrator = stored?.HasAdministrator ?? false;
-            var adminLinks = plan.Links.Where(entry => entry.Entity.UserId == id &&
-                entry.Entity.RoleId == Role.AdministratorId).ToArray();
-            if (adminLinks.Any(entry => entry.State == EntityState.Added))
+            if (survivor.State == EntityState.Added || survivor.Property(user => user.Status).IsModified)
             {
-                hasAdministrator = true;
-            }
-            else if (adminLinks.Any(entry => entry.State == EntityState.Deleted))
-            {
-                hasAdministrator = false;
-            }
-
-            var flagCleared = stored?.IsBuiltInAdministrator == true && survivor is not null &&
-                (survivor.State == EntityState.Added || survivor.Property(user => user.IsBuiltInAdministrator).IsModified) && !flagged;
-            var enteredInvalidStatus = flagged && status != UserStatus.Active &&
-                (stored is null || !stored.IsBuiltInAdministrator || status != stored.Status);
-            var enteredInvalidRoleSet = flagged && !hasAdministrator &&
-                (stored is null || !stored.IsBuiltInAdministrator || stored.HasAdministrator);
-            if (flagCleared || enteredInvalidStatus || enteredInvalidRoleSet)
-            {
-                throw new BuiltInAdministratorProtectedException(id,
-                    "The built-in administrator must remain Active and hold the Administrator role while it exists.");
+                status = survivor.Property(user => user.Status).CurrentValue;
             }
         }
+
+        return (flagged, status);
+    }
+
+    private static bool ResolveHasAdministrator(SavePlan plan, Guid id, SavedUser? stored)
+    {
+        var hasAdministrator = stored?.HasAdministrator ?? false;
+        var adminLinks = plan.Links.Where(entry => entry.Entity.UserId == id &&
+            entry.Entity.RoleId == Role.AdministratorId).ToArray();
+        if (adminLinks.Any(entry => entry.State == EntityState.Added))
+        {
+            hasAdministrator = true;
+        }
+        else if (adminLinks.Any(entry => entry.State == EntityState.Deleted))
+        {
+            hasAdministrator = false;
+        }
+
+        return hasAdministrator;
     }
 
     private static Dictionary<Guid, SavedUser> ReadRows(ReeveDbContext context, IReadOnlyCollection<Guid> ids) =>

@@ -571,6 +571,35 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
     private void Reconcile()
     {
         var live = sessions.Snapshot.Where(view => view.Phase != MonitorPhase.Off).ToList();
+        RemoveGoneTiles(live);
+        UpsertTiles(live);
+
+        var states = live
+            .GroupBy(view => view.ProfileId)
+            .ToDictionary(group => group.Key, group => BabyMonitorRoomStates.Worst(group.Select(BabyMonitorRoomStates.Of)));
+
+        RebuildProfiles(states);
+        UpdateProfileRows(states);
+
+        WorstRoom = BabyMonitorRoomStates.Worst(states.Values.Concat(loadFailed ? [RoomState.FailedToLoad] : []));
+
+        OnPropertyChanged(nameof(HasManyProfiles));
+        OnPropertyChanged(nameof(ShowStart));
+        OnPropertyChanged(nameof(ShowNoRooms));
+
+        AnyRunning = live.Count > 0;
+        if (!AnyRunning && collapsedStripSeverity is not null)
+        {
+            collapsedStripSeverity = null;
+            RaiseOverlayChanged();
+        }
+
+        UpdateStrip(live);
+        UpdateAttention();
+    }
+
+    private void RemoveGoneTiles(List<MonitorSessionView> live)
+    {
         foreach (var gone in Tiles.Where(tile => live.All(view => view.ProfileId != tile.ProfileId)).ToList())
         {
             Tiles.Remove(gone);
@@ -580,7 +609,10 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
                 SetFullScreen(null);
             }
         }
+    }
 
+    private void UpsertTiles(List<MonitorSessionView> live)
+    {
         var active = PictureActive;
         foreach (var view in live)
         {
@@ -604,12 +636,10 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
                 _ = tile.EnsurePadAsync();
             }
         }
+    }
 
-        var states = live
-            .GroupBy(view => view.ProfileId)
-            .ToDictionary(group => group.Key, group => BabyMonitorRoomStates.Worst(group.Select(BabyMonitorRoomStates.Of)));
-        RoomState StateOf(Guid profileId) => states.GetValueOrDefault(profileId, RoomState.Idle);
-
+    private void RebuildProfiles(Dictionary<Guid, RoomState> states)
+    {
         if (Profiles.Count != mine.Count || mine.Where((profile, index) => Profiles[index].Profile != profile).Any())
         {
             Profiles.Clear();
@@ -618,7 +648,7 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
                 BabyMonitorProfileRow? created = null;
                 var row = new BabyMonitorProfileRow(profile, new AsyncRelayCommand(() => ToggleAsync(profile)), timeProvider, zone)
                 {
-                    State = StateOf(profile.Id),
+                    State = StateOf(states, profile.Id),
                     AutoPreview = autoPreview,
                     ShowPictureCommand = new AsyncRelayCommand(() => ShowPictureAsync(created!)),
                 };
@@ -627,11 +657,14 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
                 _ = row.LoadStillAsync(stills);
             }
         }
+    }
 
+    private void UpdateProfileRows(Dictionary<Guid, RoomState> states)
+    {
         foreach (var row in Profiles)
         {
             var wasRunning = row.IsRunning;
-            row.State = StateOf(row.Profile.Id);
+            row.State = StateOf(states, row.Profile.Id);
             row.IsOnlyRoom = Profiles.Count == 1;
 
             if (!wasRunning && row.IsRunning)
@@ -643,23 +676,9 @@ public sealed partial class BabyMonitorViewModel : ObservableObject
                 _ = row.LoadStillAsync(stills);
             }
         }
-
-        WorstRoom = BabyMonitorRoomStates.Worst(states.Values.Concat(loadFailed ? [RoomState.FailedToLoad] : []));
-
-        OnPropertyChanged(nameof(HasManyProfiles));
-        OnPropertyChanged(nameof(ShowStart));
-        OnPropertyChanged(nameof(ShowNoRooms));
-
-        AnyRunning = live.Count > 0;
-        if (!AnyRunning && collapsedStripSeverity is not null)
-        {
-            collapsedStripSeverity = null;
-            RaiseOverlayChanged();
-        }
-
-        UpdateStrip(live);
-        UpdateAttention();
     }
+
+    private static RoomState StateOf(Dictionary<Guid, RoomState> states, Guid profileId) => states.GetValueOrDefault(profileId, RoomState.Idle);
 
     private void UpdateAttention()
     {

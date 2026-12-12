@@ -58,6 +58,14 @@ public static partial class ManagedHome
     public static IReadOnlyList<string> Validate(ManagedHomeOptions options)
     {
         var problems = new List<string>();
+        AddIdentityProblems(options, problems);
+        AddLocationProblems(options, problems);
+        AddFormattingProblems(options, problems);
+        return problems;
+    }
+
+    private static void AddIdentityProblems(ManagedHomeOptions options, List<string> problems)
+    {
         var name = options.Name?.Trim();
         if (string.IsNullOrEmpty(name)) problems.Add("Name is required");
         else if (name.Length > MaxNameLength) problems.Add($"Name is longer than {MaxNameLength} characters");
@@ -66,7 +74,10 @@ public static partial class ManagedHome
         if (string.IsNullOrEmpty(timeZone)) problems.Add("TimeZoneId is required");
         else if (timeZone.Length > MaxTimeZoneLength || !IsKnownTimeZone(timeZone))
             problems.Add("TimeZoneId is not a recognized IANA or Windows time zone identifier");
+    }
 
+    private static void AddLocationProblems(ManagedHomeOptions options, List<string> problems)
+    {
         if ((options.Latitude is null) != (options.Longitude is null))
             problems.Add(options.Latitude is null ? "Latitude is required when Longitude is set" : "Longitude is required when Latitude is set");
         if (options.Latitude is { } latitude && !(double.IsFinite(latitude) && latitude is >= -90 and <= 90))
@@ -75,7 +86,10 @@ public static partial class ManagedHome
             problems.Add("Longitude must be between -180 and 180 degrees");
         if (options.RadiusMeters is { } radius && !(double.IsFinite(radius) && radius is >= MinRadiusMeters and <= MaxRadiusMeters))
             problems.Add($"RadiusMeters must be between {MinRadiusMeters:0} and {MaxRadiusMeters:0}");
+    }
 
+    private static void AddFormattingProblems(ManagedHomeOptions options, List<string> problems)
+    {
         var locale = options.Locale?.Trim();
         if (!string.IsNullOrEmpty(locale) && (locale.Length > MaxLocaleLength || !IsKnownLocale(locale)))
             problems.Add("Locale is not a recognized BCP-47 language tag");
@@ -83,8 +97,6 @@ public static partial class ManagedHome
         var currency = options.Currency?.Trim();
         if (!string.IsNullOrEmpty(currency) && !CurrencyCodes.IsValid(currency))
             problems.Add("Currency must be a 3-letter uppercase ISO 4217 currency code");
-
-        return problems;
     }
 
     public static HomeConfig Build(ManagedHomeOptions options) => new(

@@ -59,29 +59,13 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
 
     public async Task<DemoSeedResult> SeedAsync(DemoContentTarget target, CancellationToken cancellationToken)
     {
-        var instance = await FindVirtualDevicesInstanceAsync(cancellationToken);
-        if (instance is null)
+        var (resolvedInstance, instanceFailure) = await ResolveInstanceAsync(cancellationToken);
+        if (instanceFailure is not null)
         {
-            var install = await EnsureVirtualDevicesInstalledAsync(cancellationToken);
-            if (install.PreflightBlocker is { } blocker)
-            {
-                return DemoSeedResult.PreflightFailed(blocker);
-            }
-
-            if (!install.Success)
-            {
-                logger.LogWarning("Could not install the virtual-devices plugin from the official index: {Reason}", install.Reason);
-                return DemoSeedResult.PluginInstallFailed(install.Reason!);
-            }
-
-            instance = await FindVirtualDevicesInstanceAsync(cancellationToken);
-            if (instance is null)
-            {
-                logger.LogWarning("virtual-devices plugin reported installed but no instance is present.");
-                return DemoSeedResult.PluginInstallFailed("The plugin instance was not found after a reportedly successful install.");
-            }
+            return instanceFailure;
         }
 
+        var instance = resolvedInstance!;
         LogWaitingForSimulatorWorkload(logger, WorkloadHealthTimeout.TotalSeconds, instance.Id);
         if (await WaitForWorkloadHealthyAsync(instance.Id, cancellationToken) is { } unhealthy)
         {
@@ -94,22 +78,10 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
             return DemoSeedResult.SimulatorUnavailable(simulatorFailure);
         }
 
-        var plugin = pluginInstanceManager.GetInputPlugin(instance.Id);
-        if (plugin is null)
+        var (plugin, pluginFailure) = await AcquirePluginAsync(instance, cancellationToken);
+        if (pluginFailure is not null)
         {
-            if (replicaPhase.Current != Reeve.Cluster.ReplicaPhase.Serving)
-            {
-                LogVirtualDevicesReplicaNotServing(logger, instance.Id);
-                return DemoSeedResult.PluginNotRunning();
-            }
-
-            if (await EnsureStartedAsync(instance.Id, cancellationToken) is { } notStarted)
-            {
-                logger.LogWarning("Virtual-devices plugin instance {InstanceId} is not running; cannot seed demo devices: {Reason}", instance.Id, notStarted);
-                return DemoSeedResult.PluginNotRunning(notStarted);
-            }
-
-            plugin = pluginInstanceManager.GetInputPlugin(instance.Id);
+            return pluginFailure;
         }
 
         if (plugin is not null)
@@ -135,6 +107,58 @@ public sealed partial class VirtualDevicesDemoContentSeeder(
         await contentBuilder.BuildAsync(target, deviceIds, rooms, cancellationToken);
 
         return DemoSeedResult.Seeded(deviceIds.Count);
+    }
+
+    private async Task<(Domain.Entities.PluginInstance? Instance, DemoSeedResult? Failure)> ResolveInstanceAsync(CancellationToken cancellationToken)
+    {
+        var instance = await FindVirtualDevicesInstanceAsync(cancellationToken);
+        if (instance is null)
+        {
+            var install = await EnsureVirtualDevicesInstalledAsync(cancellationToken);
+            if (install.PreflightBlocker is { } blocker)
+            {
+                return (null, DemoSeedResult.PreflightFailed(blocker));
+            }
+
+            if (!install.Success)
+            {
+                logger.LogWarning("Could not install the virtual-devices plugin from the official index: {Reason}", install.Reason);
+                return (null, DemoSeedResult.PluginInstallFailed(install.Reason!));
+            }
+
+            instance = await FindVirtualDevicesInstanceAsync(cancellationToken);
+            if (instance is null)
+            {
+                logger.LogWarning("virtual-devices plugin reported installed but no instance is present.");
+                return (null, DemoSeedResult.PluginInstallFailed("The plugin instance was not found after a reportedly successful install."));
+            }
+        }
+
+        return (instance, null);
+    }
+
+    private async Task<(Reeve.PluginAbstractions.IInputPlugin? Plugin, DemoSeedResult? Failure)> AcquirePluginAsync(
+        Domain.Entities.PluginInstance instance, CancellationToken cancellationToken)
+    {
+        var plugin = pluginInstanceManager.GetInputPlugin(instance.Id);
+        if (plugin is null)
+        {
+            if (replicaPhase.Current != Reeve.Cluster.ReplicaPhase.Serving)
+            {
+                LogVirtualDevicesReplicaNotServing(logger, instance.Id);
+                return (null, DemoSeedResult.PluginNotRunning());
+            }
+
+            if (await EnsureStartedAsync(instance.Id, cancellationToken) is { } notStarted)
+            {
+                logger.LogWarning("Virtual-devices plugin instance {InstanceId} is not running; cannot seed demo devices: {Reason}", instance.Id, notStarted);
+                return (null, DemoSeedResult.PluginNotRunning(notStarted));
+            }
+
+            plugin = pluginInstanceManager.GetInputPlugin(instance.Id);
+        }
+
+        return (plugin, null);
     }
 
     private static bool IsNotCallerCancellation(Exception exception, CancellationToken cancellationToken) =>

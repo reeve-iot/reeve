@@ -85,6 +85,8 @@ internal static class TypedDeviceSnapshots
                 members.Add("occupancyDetected", sensor.OccupancyDetected);
                 members.Add("presenceDetected", sensor.PresenceDetected);
                 members.Add("leakDetected", sensor.LeakDetected);
+                members.Add("rainDetected", sensor.RainDetected);
+                members.Add("freezeDetected", sensor.FreezeDetected);
                 members.Add("vibrationDetected", sensor.VibrationDetected);
                 members.Add("tamperDetected", sensor.TamperDetected);
                 members.Add("gasDetected", sensor.GasDetected);
@@ -191,6 +193,10 @@ internal static class TypedDeviceSnapshots
             case SceneControllerDevice sceneControllerSnap:
                 members.Add(BatteryLevelKey, sceneControllerSnap.BatteryLevel);
                 members.Add(BatteryLowKey, sceneControllerSnap.BatteryLow);
+                break;
+            case ChimeDevice chimeSnap:
+                members.Add("sound", chimeSnap.Sound);
+                members.Add("enabled", chimeSnap.Enabled);
                 break;
             case CameraDevice cameraSnap:
                 members.Add("streamState", cameraSnap.StreamState);

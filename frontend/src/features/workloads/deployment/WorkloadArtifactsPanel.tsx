@@ -14,6 +14,7 @@ import { apiClient } from '../../../lib/api'
 import { ApiError } from '../../../lib/http'
 import { CapabilitySwitchedOffNotice, CAPABILITY_SWITCHED_OFF_TITLE } from '../../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../../auth/authStore'
+import type { RenderedWorkloadArtifact, WorkloadArtifactResponse } from '../../../contracts/generated/workloads'
 import { workloadQueryKeys } from '../queryKeys'
 import { CopyableSnippet } from '../wizard/CopyableSnippet'
 
@@ -28,6 +29,91 @@ const FORMAT_OPTIONS: readonly ArtifactFormatOption[] = [
   { value: 'helm-values', label: 'Helm values' },
   { value: 'env', label: 'Environment (.env)' },
 ]
+
+interface ArtifactView {
+  data: WorkloadArtifactResponse | undefined
+  busy: boolean
+  error: Error | null
+  done: boolean
+}
+
+function renderedWorkloadBody(workload: RenderedWorkloadArtifact) {
+  if (workload.error) {
+    return (
+      <Alert severity="error" sx={{ mt: 0.5 }}>
+        This workload could not be rendered: {workload.error}
+      </Alert>
+    )
+  }
+  return (
+    <>
+      <CopyableSnippet text={workload.primaryContent} label="Copy the artifact" />
+      {workload.secretOneLiner ? (
+        <Box sx={{ mt: 1 }}>
+          <Typography variant="caption" color="textSecondary">
+            Out-of-band secret (run this separately):
+          </Typography>
+          <CopyableSnippet text={workload.secretOneLiner} label="Copy the secret command" />
+        </Box>
+      ) : null}
+      {workload.notes.length > 0 ? (
+        <Typography variant="body2" component="ul" sx={{ pl: 2, mt: 0.5, mb: 0 }}>
+          {workload.notes.map((note, index) => (
+            <li key={index}>{note}</li>
+          ))}
+        </Typography>
+      ) : null}
+    </>
+  )
+}
+
+function renderedWorkloadEntry(workload: RenderedWorkloadArtifact) {
+  return (
+    <Box key={workload.workloadId} data-testid={`workload-artifact-${workload.workloadId}`}>
+      <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
+        {workload.workloadId}
+      </Typography>
+      {renderedWorkloadBody(workload)}
+    </Box>
+  )
+}
+
+function artifactResult(data: WorkloadArtifactResponse) {
+  return (
+    <Box sx={{ mt: 1 }} data-testid="workload-artifacts-result">
+      {data.externalGatewayUrlWarnings.length > 0 ? (
+        <Alert severity="info" sx={{ mb: 1 }}>
+          <Typography variant="body2" component="ul" sx={{ pl: 2, m: 0 }}>
+            {data.externalGatewayUrlWarnings.map((warning, index) => (
+              <li key={index}>{warning}</li>
+            ))}
+          </Typography>
+        </Alert>
+      ) : null}
+      <Stack spacing={2}>{data.workloads.map(renderedWorkloadEntry)}</Stack>
+    </Box>
+  )
+}
+
+function artifactOutcome(shown: ArtifactView) {
+  if (shown.busy) {
+    return (
+      <Box sx={{ mt: 1 }}>
+        <CircularProgress size={16} />
+      </Box>
+    )
+  }
+  if (shown.error) {
+    return (
+      <Alert severity="error" sx={{ mt: 1 }} data-testid="workload-artifacts-error">
+        {shown.error instanceof ApiError && shown.error.message
+          ? shown.error.message
+          : 'The artifact could not be rendered.'}
+      </Alert>
+    )
+  }
+  return shown.data ? artifactResult(shown.data) : null
+}
 
 export function WorkloadArtifactsPanel({
   id,
@@ -58,7 +144,6 @@ export function WorkloadArtifactsPanel({
   const shown = effectiveReveal
     ? { data: reveal.data, busy: reveal.isPending, error: reveal.error, done: reveal.data !== undefined }
     : { data: artifactQuery.data, busy: artifactQuery.isFetching, error: artifactQuery.error, done: rendered }
-  const data = shown.data
 
   return (
     <Box data-testid={`workload-artifacts-panel-${id}`}>
@@ -136,62 +221,7 @@ export function WorkloadArtifactsPanel({
         </Alert>
       ) : null}
 
-      {shown.busy ? (
-        <Box sx={{ mt: 1 }}>
-          <CircularProgress size={16} />
-        </Box>
-      ) : shown.error ? (
-        <Alert severity="error" sx={{ mt: 1 }} data-testid="workload-artifacts-error">
-          {shown.error instanceof ApiError && shown.error.message
-            ? shown.error.message
-            : 'The artifact could not be rendered.'}
-        </Alert>
-      ) : data ? (
-        <Box sx={{ mt: 1 }} data-testid="workload-artifacts-result">
-          {data.externalGatewayUrlWarnings.length > 0 ? (
-            <Alert severity="info" sx={{ mb: 1 }}>
-              <Typography variant="body2" component="ul" sx={{ pl: 2, m: 0 }}>
-                {data.externalGatewayUrlWarnings.map((warning, index) => (
-                  <li key={index}>{warning}</li>
-                ))}
-              </Typography>
-            </Alert>
-          ) : null}
-          <Stack spacing={2}>
-            {data.workloads.map((workload) => (
-              <Box key={workload.workloadId} data-testid={`workload-artifact-${workload.workloadId}`}>
-                <Typography variant="caption" color="textSecondary" sx={{ fontFamily: 'monospace' }}>
-                  {workload.workloadId}
-                </Typography>
-                {workload.error ? (
-                  <Alert severity="error" sx={{ mt: 0.5 }}>
-                    This workload could not be rendered: {workload.error}
-                  </Alert>
-                ) : (
-                  <>
-                    <CopyableSnippet text={workload.primaryContent} label="Copy the artifact" />
-                    {workload.secretOneLiner ? (
-                      <Box sx={{ mt: 1 }}>
-                        <Typography variant="caption" color="textSecondary">
-                          Out-of-band secret (run this separately):
-                        </Typography>
-                        <CopyableSnippet text={workload.secretOneLiner} label="Copy the secret command" />
-                      </Box>
-                    ) : null}
-                    {workload.notes.length > 0 ? (
-                      <Typography variant="body2" component="ul" sx={{ pl: 2, mt: 0.5, mb: 0 }}>
-                        {workload.notes.map((note, index) => (
-                          <li key={index}>{note}</li>
-                        ))}
-                      </Typography>
-                    ) : null}
-                  </>
-                )}
-              </Box>
-            ))}
-          </Stack>
-        </Box>
-      ) : null}
+      {artifactOutcome(shown)}
     </Box>
   )
 }

@@ -175,66 +175,86 @@ public sealed class HouseholdService(
 
         if (request.CapabilityFriendlyNames is not null)
         {
-            var capabilityMap = device.Capabilities.ToDictionary(c => c.CapabilityKey, StringComparer.OrdinalIgnoreCase);
-            foreach (var (key, name) in request.CapabilityFriendlyNames)
-            {
-                EnsureValidCapabilityFriendlyName(key, name);
-
-                if (TryClassifyGangKey(key, out var root, out var index))
-                {
-                    var existing = device.ChannelLabels.FirstOrDefault(
-                        l => string.Equals(l.CapabilityKey, root, StringComparison.Ordinal) && l.ChannelIndex == index);
-
-                    if (string.IsNullOrWhiteSpace(name))
-                    {
-                        if (existing is not null)
-                        {
-                            dbContext.DeviceChannelLabels.Remove(existing);
-                        }
-                    }
-                    else if (existing is not null)
-                    {
-                        existing.SetFriendlyName(name);
-                    }
-                    else
-                    {
-                        dbContext.DeviceChannelLabels.Add(new DeviceChannelLabel(Guid.NewGuid(), deviceId, root, index, name));
-                    }
-
-                    continue;
-                }
-
-                if (capabilityMap.TryGetValue(key, out var capability))
-                {
-                    capability.SetFriendlyName(name);
-                }
-            }
+            ApplyCapabilityFriendlyNames(device, deviceId, request.CapabilityFriendlyNames);
         }
 
-        var criticalKeysChanged = false;
-        if (request.CriticalCapabilities is not null)
-        {
-            var before = ParseCriticalKeys(device.CriticalCapabilityKeysJson);
-            var set = new HashSet<string>(before, StringComparer.Ordinal);
-            foreach (var (key, isCritical) in request.CriticalCapabilities)
-            {
-                EnsureValidCriticalCapabilityKey(key);
+        var criticalKeysChanged = request.CriticalCapabilities is not null && ApplyCriticalCapabilities(device, request.CriticalCapabilities);
 
-                if (isCritical)
+        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "devices.metadata.updated", "devices", $"Device '{device.Id}' metadata updated.", new { device.Id, device.FriendlyName }));
+        await SaveDeviceMetadataAsync(cancellationToken);
+
+        if (labelTransaction is not null) await labelTransaction.CommitAsync(cancellationToken);
+
+        if (criticalKeysChanged)
+        {
+            await NotifyCriticalCapabilityChangeAsync(device, cancellationToken);
+        }
+
+        return BuildDeviceMetadataResponse(device);
+    }
+
+    private void ApplyCapabilityFriendlyNames(LogicalDevice device, Guid deviceId, IReadOnlyDictionary<string, string?> capabilityFriendlyNames)
+    {
+        var capabilityMap = device.Capabilities.ToDictionary(c => c.CapabilityKey, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, name) in capabilityFriendlyNames)
+        {
+            EnsureValidCapabilityFriendlyName(key, name);
+
+            if (TryClassifyGangKey(key, out var root, out var index))
+            {
+                var existing = device.ChannelLabels.FirstOrDefault(
+                    l => string.Equals(l.CapabilityKey, root, StringComparison.Ordinal) && l.ChannelIndex == index);
+
+                if (string.IsNullOrWhiteSpace(name))
                 {
-                    set.Add(key.Trim());
+                    if (existing is not null)
+                    {
+                        dbContext.DeviceChannelLabels.Remove(existing);
+                    }
+                }
+                else if (existing is not null)
+                {
+                    existing.SetFriendlyName(name);
                 }
                 else
                 {
-                    set.Remove(key.Trim());
+                    dbContext.DeviceChannelLabels.Add(new DeviceChannelLabel(Guid.NewGuid(), deviceId, root, index, name));
                 }
+
+                continue;
             }
 
-            device.SetCriticalCapabilityKeys(set);
-            criticalKeysChanged = !before.SetEquals(ParseCriticalKeys(device.CriticalCapabilityKeysJson));
+            if (capabilityMap.TryGetValue(key, out var capability))
+            {
+                capability.SetFriendlyName(name);
+            }
+        }
+    }
+
+    private static bool ApplyCriticalCapabilities(LogicalDevice device, IReadOnlyDictionary<string, bool> criticalCapabilities)
+    {
+        var before = ParseCriticalKeys(device.CriticalCapabilityKeysJson);
+        var set = new HashSet<string>(before, StringComparer.Ordinal);
+        foreach (var (key, isCritical) in criticalCapabilities)
+        {
+            EnsureValidCriticalCapabilityKey(key);
+
+            if (isCritical)
+            {
+                set.Add(key.Trim());
+            }
+            else
+            {
+                set.Remove(key.Trim());
+            }
         }
 
-        dbContext.AuditEntries.Add(CreateAudit(actorUserId, "devices.metadata.updated", "devices", $"Device '{device.Id}' metadata updated.", new { device.Id, device.FriendlyName }));
+        device.SetCriticalCapabilityKeys(set);
+        return !before.SetEquals(ParseCriticalKeys(device.CriticalCapabilityKeysJson));
+    }
+
+    private async Task SaveDeviceMetadataAsync(CancellationToken cancellationToken)
+    {
         try
         {
             await SaveWithDuplicateTranslationAsync(cancellationToken);
@@ -250,14 +270,10 @@ public sealed class HouseholdService(
 
             await SaveWithDuplicateTranslationAsync(cancellationToken);
         }
+    }
 
-        if (labelTransaction is not null) await labelTransaction.CommitAsync(cancellationToken);
-
-        if (criticalKeysChanged)
-        {
-            await NotifyCriticalCapabilityChangeAsync(device, cancellationToken);
-        }
-
+    private static DeviceMetadataResponse BuildDeviceMetadataResponse(LogicalDevice device)
+    {
         var capabilityFriendlyNames = device.Capabilities
             .Where(c => c.FriendlyName is not null)
             .ToDictionary(c => c.CapabilityKey, c => c.FriendlyName);

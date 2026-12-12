@@ -44,10 +44,21 @@ public sealed record OciReference(string Registry, string Repository, string Ref
         var rest = raw[(firstSlash + 1)..];
         if (string.IsNullOrWhiteSpace(rest)) return false;
 
-        string repository;
-        string referencePart;
-        bool isDigest;
+        SplitReference(rest, out var repository, out var referencePart, out var isDigest);
 
+        if (string.IsNullOrWhiteSpace(repository) || string.IsNullOrWhiteSpace(referencePart))
+            return false;
+        if (isDigest && !referencePart.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        reference = new OciReference(registry, repository, referencePart, isDigest);
+        if (plainHttpRegistries is { Count: > 0 } && plainHttpRegistries.Contains(registry))
+            reference = reference with { Scheme = "http" };
+        return true;
+    }
+
+    private static void SplitReference(string rest, out string repository, out string referencePart, out bool isDigest)
+    {
         var atIndex = rest.IndexOf('@');
         if (atIndex >= 0)
         {
@@ -71,15 +82,5 @@ public sealed record OciReference(string Registry, string Repository, string Ref
             }
             isDigest = false;
         }
-
-        if (string.IsNullOrWhiteSpace(repository) || string.IsNullOrWhiteSpace(referencePart))
-            return false;
-        if (isDigest && !referencePart.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        reference = new OciReference(registry, repository, referencePart, isDigest);
-        if (plainHttpRegistries is { Count: > 0 } && plainHttpRegistries.Contains(registry))
-            reference = reference with { Scheme = "http" };
-        return true;
     }
 }

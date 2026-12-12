@@ -83,29 +83,40 @@ public static class ExposureAnnotator
         var oldChannels = new Dictionary<int, ChannelDeclaration>();
         var newChannels = new Dictionary<int, ChannelDeclaration>();
         if (key is not null && key == BridgeEndpointSet.FanOutKey(newDescriptor.DeviceType))
-        {
-            foreach (var channel in BridgeEndpointSet.Declared(oldDescriptor.Capabilities.FirstOrDefault(c => c.Key == key))) oldChannels[channel.Number] = channel;
-            foreach (var channel in BridgeEndpointSet.Declared(newDescriptor.Capabilities.FirstOrDefault(c => c.Key == key))) newChannels[channel.Number] = channel;
-            if (ChannelMatcher.Match(oldDescriptor, newDescriptor).Pairings.TryGetValue(key, out var pairings))
-                paired = pairings.Where(p => oldChannels.ContainsKey(p.Key) && newChannels.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
-        }
+            paired = PairFanOutChannels(oldDescriptor, newDescriptor, key, oldChannels, newChannels, paired);
         foreach (var (id, endpoint) in before)
         {
             if (oldChannels.ContainsKey(endpoint.Number))
-            {
-                if (!paired.TryGetValue(endpoint.Number, out var number))
-                {
-                    if (newChannels.Count == 0 && after.ContainsKey(id)) successors[id] = id;
-                    continue;
-                }
-                var nextId = after.First(a => a.Value.Number == number && a.Value.Kind == endpoint.Kind).Key;
-                successors[id] = nextId;
-                if (oldChannels[endpoint.Number].SourceId is { } oldIdentity && newChannels[number].SourceId is { } newIdentity && oldIdentity != newIdentity)
-                    identityChanged.Add(id);
-            }
+                ResolveFanOutSuccessor(id, endpoint, after, oldChannels, newChannels, paired, successors, identityChanged);
             else if (after.ContainsKey(id)) successors[id] = id;
         }
         return successors;
+    }
+
+    private static Dictionary<int, int> PairFanOutChannels(CapabilityAvailabilityDescriptor oldDescriptor,
+        CapabilityAvailabilityDescriptor newDescriptor, string key, Dictionary<int, ChannelDeclaration> oldChannels,
+        Dictionary<int, ChannelDeclaration> newChannels, Dictionary<int, int> paired)
+    {
+        foreach (var channel in BridgeEndpointSet.Declared(oldDescriptor.Capabilities.FirstOrDefault(c => c.Key == key))) oldChannels[channel.Number] = channel;
+        foreach (var channel in BridgeEndpointSet.Declared(newDescriptor.Capabilities.FirstOrDefault(c => c.Key == key))) newChannels[channel.Number] = channel;
+        if (ChannelMatcher.Match(oldDescriptor, newDescriptor).Pairings.TryGetValue(key, out var pairings))
+            paired = pairings.Where(p => oldChannels.ContainsKey(p.Key) && newChannels.ContainsKey(p.Value)).ToDictionary(p => p.Key, p => p.Value);
+        return paired;
+    }
+
+    private static void ResolveFanOutSuccessor(string id, BridgeEndpoint endpoint, IReadOnlyDictionary<string, BridgeEndpoint> after,
+        Dictionary<int, ChannelDeclaration> oldChannels, Dictionary<int, ChannelDeclaration> newChannels, Dictionary<int, int> paired,
+        Dictionary<string, string> successors, HashSet<string> identityChanged)
+    {
+        if (!paired.TryGetValue(endpoint.Number, out var number))
+        {
+            if (newChannels.Count == 0 && after.ContainsKey(id)) successors[id] = id;
+            return;
+        }
+        var nextId = after.First(a => a.Value.Number == number && a.Value.Kind == endpoint.Kind).Key;
+        successors[id] = nextId;
+        if (oldChannels[endpoint.Number].SourceId is { } oldIdentity && newChannels[number].SourceId is { } newIdentity && oldIdentity != newIdentity)
+            identityChanged.Add(id);
     }
 
     private static ExposureAnnotationEntry Entry(BridgeEndpoint endpoint, int? newNumber, ExposureChange change)

@@ -890,6 +890,33 @@ public sealed class AutomationServiceTests
         result.TriggerTypeId.Should().Be("StateChange");
     }
 
+    [Theory]
+    [InlineData("chime.command", false)]
+    [InlineData("chime.enabled", true)]
+    public async Task AddTriggerAsync_StateChange_refuses_a_write_only_command_and_accepts_a_stateful_key(string key, bool accepted)
+    {
+        var (service, db, _) = CreateService(nameof(AddTriggerAsync_StateChange_refuses_a_write_only_command_and_accepts_a_stateful_key) + key, [StateChangeFactory()]);
+        var userId = Guid.NewGuid();
+        var (_, automation) = await SeedAutomationAsync(db, userId);
+        var chime = new Reeve.Contracts.Devices.Canonical.ChimeDevice(
+            Guid.NewGuid(), "0x00124b0022aa55ee", "Test Chime", Online: true, LastUpdateUtc: DateTimeOffset.UnixEpoch, Enabled: true);
+        var deviceId = SeedCanonicalDevice(db, DeviceTypes.Chime, chime);
+
+        var config = $$"""{"toValue":"true","deviceId":"{{deviceId}}","canonicalCapabilityKey":"{{key}}"}""";
+        var action = async () => await service.AddTriggerAsync(userId, automation.Id,
+            new CreateAutomationTriggerRequest("StateChange", config));
+
+        if (accepted)
+        {
+            (await action()).TriggerTypeId.Should().Be("StateChange");
+        }
+        else
+        {
+            (await action.Should().ThrowAsync<ArgumentException>()).And.Message.Should().Contain(key);
+            db.AutomationTriggers.Should().BeEmpty();
+        }
+    }
+
     [Fact]
     public async Task AddTriggerAsync_StateChange_on_scene_controller_button_throws()
     {

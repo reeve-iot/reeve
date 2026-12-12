@@ -498,40 +498,47 @@ public sealed partial class SceneService(
                 or DeviceAccessDeniedException
                 or DeviceCommandTimeoutException)
         {
-            if (ex is DeviceNotFoundException)
-            {
-                if (logger is not null)
-                {
-                    LogRemovedDeviceSkipped(logger, sceneId, deviceId);
-                }
-            }
-            else
-            {
-                logger?.LogWarning(
-                    ex,
-                    "Scene {SceneId} activation: canonical command to device {DeviceId} failed ({Reason}); continuing with remaining devices.",
-                    sceneId, deviceId, ex.Message);
-            }
-
-            var reason = ex switch
-            {
-                DeviceOfflineCommandException => SkippedSceneActionReason.DeviceOffline,
-                InvalidDeviceCommandException => SkippedSceneActionReason.ValidationRejected,
-                TypedCommandsNotSupportedException => SkippedSceneActionReason.TypedCommandsNotSupported,
-                DeviceNotFoundException => SkippedSceneActionReason.DeviceNotFound,
-                DeviceAccessDeniedException => SkippedSceneActionReason.DeviceAccessDenied,
-                DeviceCommandTimeoutException => SkippedSceneActionReason.DeviceTimeout,
-                _ => SkippedSceneActionReason.ValidationRejected,
-            };
-
-            var batchCode = (ex as InvalidDeviceCommandException)?.Code;
-            foreach (var (action, _) in actionsWithValues)
-            {
-                skipped.Add(new SkippedSceneAction(deviceId, action.CapabilityKey, reason, ex.Message, batchCode));
-            }
+            RecordDispatchFailure(ex, sceneId, deviceId, actionsWithValues, skipped);
         }
 
         return new DeviceBranchOutcome(dispatched, skipped);
+    }
+
+    private void RecordDispatchFailure(
+        Exception ex, Guid sceneId, Guid deviceId,
+        List<(SceneDeviceAction Action, DeviceCommandValue Value)> actionsWithValues, List<SkippedSceneAction> skipped)
+    {
+        if (ex is DeviceNotFoundException)
+        {
+            if (logger is not null)
+            {
+                LogRemovedDeviceSkipped(logger, sceneId, deviceId);
+            }
+        }
+        else
+        {
+            logger?.LogWarning(
+                ex,
+                "Scene {SceneId} activation: canonical command to device {DeviceId} failed ({Reason}); continuing with remaining devices.",
+                sceneId, deviceId, ex.Message);
+        }
+
+        var reason = ex switch
+        {
+            DeviceOfflineCommandException => SkippedSceneActionReason.DeviceOffline,
+            InvalidDeviceCommandException => SkippedSceneActionReason.ValidationRejected,
+            TypedCommandsNotSupportedException => SkippedSceneActionReason.TypedCommandsNotSupported,
+            DeviceNotFoundException => SkippedSceneActionReason.DeviceNotFound,
+            DeviceAccessDeniedException => SkippedSceneActionReason.DeviceAccessDenied,
+            DeviceCommandTimeoutException => SkippedSceneActionReason.DeviceTimeout,
+            _ => SkippedSceneActionReason.ValidationRejected,
+        };
+
+        var batchCode = (ex as InvalidDeviceCommandException)?.Code;
+        foreach (var (action, _) in actionsWithValues)
+        {
+            skipped.Add(new SkippedSceneAction(deviceId, action.CapabilityKey, reason, ex.Message, batchCode));
+        }
     }
 
     private static bool IsFailed(DeviceCommandResponse response) =>

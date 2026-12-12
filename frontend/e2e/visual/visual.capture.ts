@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { NOW } from './stack/household.ts'
 import { USERS, type StackWorld } from './stack/world.ts'
 import { SCREENS, VIEWPORTS, screenKey, type Screen, type ViewMode, type ViewportId } from './screens.ts'
@@ -104,14 +104,48 @@ async function pageProblem(page: Page): Promise<string | null> {
   return /\b(page|device|helper|scene|user|resource|source|repository|plan) not found\b/i.test(text) ? `the page reports a missing resource: ${text.slice(0, 80)}` : null
 }
 
+function viewportSizeOf(screen: Screen, viewportId: ViewportId): { width: number; height: number } {
+  const preset = viewportId === 'own' ? { width: screen.mockup?.width ?? 1440, height: 900 } : VIEWPORTS[viewportId]
+  const height = screen.heights?.[viewportId]
+  return typeof height === 'number' ? { ...preset, height } : preset
+}
+
+function listenForProblems(page: Page, screen: Screen, problems: string[]): void {
+  page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
+  page.on('response', (response) => {
+    const status = response.status()
+    if (response.url().includes('/api/') && status >= 400 && !(screen.anonymous && status === 401)) problems.push(`${status} ${response.url()}`)
+  })
+  page.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('ErrorBoundary caught')) problems.push(message.text())
+  })
+}
+
+async function openScreen(page: Page, context: BrowserContext, screen: Screen, mode: ViewMode, problems: string[]): Promise<void> {
+  if (screen.mockup) {
+    await installMockupFonts(page)
+    await page.goto(pathToFileURL(path.join(mockups, `${screen.mockup.file}.html`)).href)
+    return
+  }
+  if (screen.anonymous !== true) {
+    const user = USERS[mode]
+    const login = await context.request.post('/api/auth/login', { data: user })
+    if (!login.ok()) problems.push(`sign-in as ${user.userName} failed: ${login.status()}`)
+  }
+  if (screen.cleanup) await screen.cleanup(context.request)
+  await page.goto(screen.route(stackWorld, mode))
+  await page.waitForLoadState('networkidle')
+  if (screen.waitForText) await page.getByText(screen.waitForText).first().waitFor()
+  if (screen.open) await screen.open(page, stackWorld, mode)
+  await page.waitForLoadState('networkidle')
+}
+
 function register({ screen, mode }: (typeof planned)[number]): void {
   const key = screenKey(screen, mode)
   const viewports: ViewportId[] = (screen.viewports ?? ['desktop', 'wide', 'phone']).filter((id) => onlyViewports.length === 0 || id === 'own' || onlyViewports.includes(id))
   for (const viewportId of viewports) {
     test(`${key}@${viewportId}`, async ({ browser }) => {
-      const preset = viewportId === 'own' ? { width: screen.mockup?.width ?? 1440, height: 900 } : VIEWPORTS[viewportId]
-      const height = screen.heights?.[viewportId]
-      const size = typeof height === 'number' ? { ...preset, height } : preset
+      const size = viewportSizeOf(screen, viewportId)
       const context = await browser.newContext({
         viewport: size,
         locale: 'pl-PL',
@@ -129,31 +163,8 @@ function register({ screen, mode }: (typeof planned)[number]): void {
           { scheme: theme },
         )
         const page = await context.newPage()
-        page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
-        page.on('response', (response) => {
-          const status = response.status()
-          if (response.url().includes('/api/') && status >= 400 && !(screen.anonymous && status === 401)) problems.push(`${status} ${response.url()}`)
-        })
-        page.on('console', (message) => {
-          if (message.type() === 'error' && message.text().includes('ErrorBoundary caught')) problems.push(message.text())
-        })
-
-        if (screen.mockup) {
-          await installMockupFonts(page)
-          await page.goto(pathToFileURL(path.join(mockups, `${screen.mockup.file}.html`)).href)
-        } else {
-          if (screen.anonymous !== true) {
-            const user = USERS[mode]
-            const login = await context.request.post('/api/auth/login', { data: user })
-            if (!login.ok()) problems.push(`sign-in as ${user.userName} failed: ${login.status()}`)
-          }
-          if (screen.cleanup) await screen.cleanup(context.request)
-          await page.goto(screen.route(stackWorld, mode))
-          await page.waitForLoadState('networkidle')
-          if (screen.waitForText) await page.getByText(screen.waitForText).first().waitFor()
-          if (screen.open) await screen.open(page, stackWorld, mode)
-          await page.waitForLoadState('networkidle')
-        }
+        listenForProblems(page, screen, problems)
+        await openScreen(page, context, screen, mode, problems)
         if (screen.fitContent) await growToContent(page, screen.fitContent)
         if (screen.heights?.[viewportId] === 'content') {
           await page.setViewportSize({ width: size.width, height: await page.evaluate(() => document.documentElement.scrollHeight) })

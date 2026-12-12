@@ -18,6 +18,8 @@ import EnergySavingsLeafOutlined from '@mui/icons-material/EnergySavingsLeafOutl
 import BoltOutlined from '@mui/icons-material/BoltOutlined'
 import PowerOutlined from '@mui/icons-material/PowerOutlined'
 import WaterDamageOutlined from '@mui/icons-material/WaterDamageOutlined'
+import UmbrellaOutlined from '@mui/icons-material/UmbrellaOutlined'
+import AcUnitOutlined from '@mui/icons-material/AcUnitOutlined'
 import PersonOutlined from '@mui/icons-material/PersonOutlined'
 import SensorsOutlined from '@mui/icons-material/SensorsOutlined'
 import DirectionsRunOutlined from '@mui/icons-material/DirectionsRunOutlined'
@@ -397,6 +399,24 @@ export const SENSOR_TREATMENTS: Record<string, SensorTreatment> = {
     icon: WaterDamageOutlined,
     format: securityBinaryFormat({ onLabel: 'Wet', offLabel: 'Dry' }),
     tone: securityBooleanTone(BAD, OK),
+  },
+  'sensor.rainDetected': {
+    group: 'environment',
+    label: 'Rain',
+    icon: UmbrellaOutlined,
+    format: securityBinaryFormat({ onLabel: 'Raining', offLabel: 'Dry' }),
+    tone: (entry) => {
+      const v = toggleValue(entry)
+      if (v == null) return DISABLED
+      return v ? SATURATED : NEUTRAL
+    },
+  },
+  'sensor.freezeDetected': {
+    group: 'security',
+    label: 'Freeze',
+    icon: AcUnitOutlined,
+    format: securityBinaryFormat({ onLabel: 'Freezing', offLabel: 'Clear' }),
+    tone: securityBooleanTone(MODERATE, OK),
   },
   'sensor.occupancyDetected': {
     group: 'security',

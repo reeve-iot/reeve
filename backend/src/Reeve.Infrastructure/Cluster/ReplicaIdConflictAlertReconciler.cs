@@ -54,62 +54,72 @@ public sealed class ReplicaIdConflictAlertReconciler(
 
         var database = redis.GetDatabase();
         foreach (var alert in open)
-        {
-            if (!alert.Parameters.TryGetValue("replicaId", out var replicaId) || string.IsNullOrWhiteSpace(replicaId))
-                continue;
-
-            IReadOnlyCollection<ReplicaIdClaim> claims;
-            try
-            {
-                var entries = await database.HashGetAllAsync(ReplicaIdConflictReporter.Key(replicaId))
-                    .WaitAsync(cancellationToken).ConfigureAwait(false);
-                if (entries.Length == 0)
-                {
-                    await ClearAsync(alert, cancellationToken).ConfigureAwait(false);
-                    progressByReplicaId.Remove(replicaId);
-                    continue;
-                }
-
-                claims = Parse(entries);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                progressByReplicaId.Remove(replicaId);
-                logger.LogWarning(exception, "Replica id conflict reconciliation skipped for {ReplicaId}: claims could not be read.", replicaId);
-                continue;
-            }
-
-            var tracker = progressByReplicaId.GetValueOrDefault(replicaId);
-            if (tracker is null)
-            {
-                tracker = new IdProgress(timeProvider, options.Value.PeerGrace);
-                progressByReplicaId[replicaId] = tracker;
-            }
-
-            var snapshot = tracker.Tracker.Observe(claims);
-            if (snapshot.ProgressingNonces.Count > 1)
-            {
-                tracker.AtMostOneSince = null;
-                continue;
-            }
-
-            var now = timeProvider.GetTimestamp();
-            tracker.AtMostOneSince ??= now;
-            if (timeProvider.GetElapsedTime(tracker.AtMostOneSince.Value, now) >= options.Value.PeerGrace)
-            {
-                await ClearAsync(alert, cancellationToken).ConfigureAwait(false);
-                progressByReplicaId.Remove(replicaId);
-            }
-        }
+            await ReconcileAlertAsync(alert, database, cancellationToken).ConfigureAwait(false);
 
         var openIds = open.Select(item => item.Parameters.GetValueOrDefault("replicaId"))
             .Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.Ordinal);
         foreach (var retired in progressByReplicaId.Keys.Where(id => !openIds.Contains(id)).ToArray())
             progressByReplicaId.Remove(retired);
+    }
+
+    private async Task ReconcileAlertAsync(OpenAlertRef alert, IDatabase database, CancellationToken cancellationToken)
+    {
+        if (!alert.Parameters.TryGetValue("replicaId", out var replicaId) || string.IsNullOrWhiteSpace(replicaId))
+            return;
+
+        var claims = await ReadClaimsAsync(alert, replicaId, database, cancellationToken).ConfigureAwait(false);
+        if (claims is null)
+            return;
+
+        var tracker = progressByReplicaId.GetValueOrDefault(replicaId);
+        if (tracker is null)
+        {
+            tracker = new IdProgress(timeProvider, options.Value.PeerGrace);
+            progressByReplicaId[replicaId] = tracker;
+        }
+
+        var snapshot = tracker.Tracker.Observe(claims);
+        if (snapshot.ProgressingNonces.Count > 1)
+        {
+            tracker.AtMostOneSince = null;
+            return;
+        }
+
+        var now = timeProvider.GetTimestamp();
+        tracker.AtMostOneSince ??= now;
+        if (timeProvider.GetElapsedTime(tracker.AtMostOneSince.Value, now) >= options.Value.PeerGrace)
+        {
+            await ClearAsync(alert, cancellationToken).ConfigureAwait(false);
+            progressByReplicaId.Remove(replicaId);
+        }
+    }
+
+    private async Task<IReadOnlyCollection<ReplicaIdClaim>?> ReadClaimsAsync(
+        OpenAlertRef alert, string replicaId, IDatabase database, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var entries = await database.HashGetAllAsync(ReplicaIdConflictReporter.Key(replicaId))
+                .WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (entries.Length == 0)
+            {
+                await ClearAsync(alert, cancellationToken).ConfigureAwait(false);
+                progressByReplicaId.Remove(replicaId);
+                return null;
+            }
+
+            return Parse(entries);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            progressByReplicaId.Remove(replicaId);
+            logger.LogWarning(exception, "Replica id conflict reconciliation skipped for {ReplicaId}: claims could not be read.", replicaId);
+            return null;
+        }
     }
 
     private async Task ClearAsync(OpenAlertRef alert, CancellationToken cancellationToken)

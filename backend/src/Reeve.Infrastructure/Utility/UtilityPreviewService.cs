@@ -68,24 +68,7 @@ internal sealed class UtilityPreviewService(
             throw new TariffPlanNotFoundException(request.TariffPlanId);
         }
 
-        var query = dbContext.UtilityMeters.AsQueryable();
-
-        if (request.MeterId.HasValue)
-        {
-            query = query.Where(m => m.Id == request.MeterId.Value);
-        }
-        else
-        {
-            query = query.Where(m => m.IncludeInCalculations && m.UtilityType == plan.UtilityType);
-            if (request.DeviceId.HasValue)
-            {
-                query = query.Where(m => m.SourceDeviceId == request.DeviceId.Value);
-            }
-            else if (request.LocationId.HasValue)
-            {
-                query = query.Where(m => m.LocationId == request.LocationId.Value);
-            }
-        }
+        var query = MetersMatching(request, plan);
 
         var loadedMeters = await query.ToListAsync(ct);
 
@@ -153,5 +136,29 @@ internal sealed class UtilityPreviewService(
             new HistoricalPreviewDataQuality(
                 warnings.Distinct().ToList(),
                 coverage));
+    }
+
+    private IQueryable<UtilityMeter> MetersMatching(HistoricalSensorPreviewRequest request, TariffPlan plan)
+    {
+        var query = dbContext.UtilityMeters.AsQueryable();
+
+        if (request.MeterId.HasValue)
+        {
+            query = query.Where(m => m.Id == request.MeterId.Value);
+        }
+        else
+        {
+            query = query.Where(m => m.IncludeInCalculations && m.UtilityType == plan.UtilityType);
+            if (request.DeviceId.HasValue)
+            {
+                query = query.Where(m => m.SourceDeviceId == request.DeviceId.Value);
+            }
+            else if (request.LocationId.HasValue)
+            {
+                query = query.Where(m => m.LocationId == request.LocationId.Value);
+            }
+        }
+
+        return query;
     }
 }

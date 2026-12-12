@@ -96,6 +96,77 @@ def rule_failure(repo: str, tag: str, old_core, old_commit: str, cand_core, cand
     return None
 
 
+def candidate_identity(tag_run: str, props_core: tuple[int, int, int], env: dict[str, str]) -> tuple[tuple[int, int, int], str]:
+    if tag_run:
+        if not tag_run.startswith("v"):
+            raise BadInput(f"tag '{tag_run}' is not v<SemVer>")
+        cand_stamp = tag_run[1:]
+        return core_of(cand_stamp), cand_stamp
+    return props_core, f"{dotted(props_core)}+roll.{env.get('ROLL_RUN_ID') or 'local'}"
+
+
+def apply_roll_from_override(roll_from_override: str, tag_run: str, override: str, roll_from: str) -> str:
+    if roll_from_override:
+        if tag_run:
+            raise Refusal("ROLL_FROM_OVERRIDE on a tag run would replace the roll-from the release stamps; unset it")
+        if not override:
+            raise Refusal("ROLL_FROM_OVERRIDE needs ROLL_OLD_REF: it exists to prove a named old release")
+        if not PLAIN_CORE.match(roll_from_override):
+            raise BadInput(f"ROLL_FROM_OVERRIDE '{roll_from_override}' is not a plain X.Y.Z")
+        return ""
+    return roll_from
+
+
+def full_stop_pair(roll_from: str, override: str, known: dict, cand_commit: str, cand_core, cand_stamp: str) -> dict[str, str] | None:
+    if roll_from and not override:
+        named = f"v{roll_from}"
+        if named not in known or known[named][1] == cand_commit:
+            if core_of(roll_from) == cand_core:
+                window = f"[{roll_from}, {roll_from}]"
+                return {"mode": "none", "reason": f"full-stop window: no released build in {window} to roll from",
+                        "candidate_stamp": cand_stamp, "candidate_core": dotted(cand_core), "candidate_commit": cand_commit}
+    return None
+
+
+def refuse_release_commit(known: dict, cand_commit: str, cand_core, cand_name: str) -> None:
+    for tag, (core, commit) in known.items():
+        if commit == cand_commit and core == cand_core:
+            raise Refusal(f"{cand_name} is the commit of release {tag}: a release rolls beside nothing newer than itself")
+
+
+def named_old_release(repo: str, wanted: str, known: dict, roll_from: str, roll_from_override: str, cand_core, cand_commit: str, cand_name: str) -> tuple[str, tuple[int, int, int], str]:
+    if wanted not in known:
+        raise Refusal(f"old release {wanted} is not a release tag (v<X.Y.Z>) in this checkout")
+    old_tag = wanted
+    old_core, old_commit = known[old_tag]
+    failure = rule_failure(repo, old_tag, old_core, old_commit, cand_core, cand_commit, cand_name)
+    if failure:
+        raise Refusal(failure)
+    if roll_from and old_core < core_of(roll_from):
+        raise Refusal(f"{old_tag} is below ReeveRollFrom {roll_from}: the candidate refuses to start beside it")
+    if roll_from_override and (core_of(roll_from_override) > old_core or core_of(roll_from_override) > cand_core):
+        raise Refusal(f"ROLL_FROM_OVERRIDE {roll_from_override} must be at most the core of {old_tag} ({dotted(old_core)}) "
+                      f"and of the candidate ({dotted(cand_core)}), or the candidate refuses {old_tag}")
+    return old_tag, old_core, old_commit
+
+
+def newest_valid_old_release(repo: str, known: dict, tag_run: str, cand_core, cand_commit: str, cand_name: str) -> tuple[str, tuple[int, int, int], str]:
+    ordered = sorted(known, key=lambda tag: known[tag][0], reverse=True)
+    old_tag = ""
+    for tag in ordered:
+        core, commit = known[tag]
+        if tag_run and core >= cand_core:
+            continue
+        if rule_failure(repo, tag, core, commit, cand_core, cand_commit, cand_name) is None:
+            old_tag = tag
+            break
+    if not old_tag:
+        raise Refusal(f"no release is a valid old side for {cand_name}; rule: core(old) < core(candidate), "
+                      "or equal cores with the old commit a strict ancestor of the candidate's")
+    old_core, old_commit = known[old_tag]
+    return old_tag, old_core, old_commit
+
+
 def select(repo: str, candidate_ref: str, env: dict[str, str]) -> dict[str, str]:
     tag_run = env.get("ROLL_TAG", "")
     override = env.get("ROLL_OLD_REF", "")
@@ -104,70 +175,27 @@ def select(repo: str, candidate_ref: str, env: dict[str, str]) -> dict[str, str]
 
     cand_commit = git(repo, "rev-parse", f"{candidate_ref}^{{commit}}").stdout.strip()
     props_core, roll_from = read_props(repo, cand_commit)
-    if tag_run:
-        if not tag_run.startswith("v"):
-            raise BadInput(f"tag '{tag_run}' is not v<SemVer>")
-        cand_stamp = tag_run[1:]
-        cand_core = core_of(cand_stamp)
-    else:
-        cand_core = props_core
-        cand_stamp = f"{dotted(cand_core)}+roll.{env.get('ROLL_RUN_ID') or 'local'}"
+    cand_core, cand_stamp = candidate_identity(tag_run, props_core, env)
     cand_name = f"candidate {cand_stamp}"
 
     known = releases(repo)
     roll_from_override = env.get("ROLL_FROM_OVERRIDE", "")
-    if roll_from_override:
-        if tag_run:
-            raise Refusal("ROLL_FROM_OVERRIDE on a tag run would replace the roll-from the release stamps; unset it")
-        if not override:
-            raise Refusal("ROLL_FROM_OVERRIDE needs ROLL_OLD_REF: it exists to prove a named old release")
-        if not PLAIN_CORE.match(roll_from_override):
-            raise BadInput(f"ROLL_FROM_OVERRIDE '{roll_from_override}' is not a plain X.Y.Z")
-        roll_from = ""
+    roll_from = apply_roll_from_override(roll_from_override, tag_run, override, roll_from)
     if roll_from and core_of(roll_from) > cand_core:
         raise Refusal(f"ReeveRollFrom {roll_from} is above the candidate's core {dotted(cand_core)}")
 
-    if roll_from and not override:
-        named = f"v{roll_from}"
-        if named not in known or known[named][1] == cand_commit:
-            if core_of(roll_from) == cand_core:
-                window = f"[{roll_from}, {roll_from}]"
-                return {"mode": "none", "reason": f"full-stop window: no released build in {window} to roll from",
-                        "candidate_stamp": cand_stamp, "candidate_core": dotted(cand_core), "candidate_commit": cand_commit}
+    full_stop = full_stop_pair(roll_from, override, known, cand_commit, cand_core, cand_stamp)
+    if full_stop is not None:
+        return full_stop
 
     if not tag_run:
-        for tag, (core, commit) in known.items():
-            if commit == cand_commit and core == cand_core:
-                raise Refusal(f"{cand_name} is the commit of release {tag}: a release rolls beside nothing newer than itself")
+        refuse_release_commit(known, cand_commit, cand_core, cand_name)
 
     wanted = override or (f"v{roll_from}" if roll_from else "")
     if wanted:
-        if wanted not in known:
-            raise Refusal(f"old release {wanted} is not a release tag (v<X.Y.Z>) in this checkout")
-        old_tag = wanted
-        old_core, old_commit = known[old_tag]
-        failure = rule_failure(repo, old_tag, old_core, old_commit, cand_core, cand_commit, cand_name)
-        if failure:
-            raise Refusal(failure)
-        if roll_from and old_core < core_of(roll_from):
-            raise Refusal(f"{old_tag} is below ReeveRollFrom {roll_from}: the candidate refuses to start beside it")
-        if roll_from_override and (core_of(roll_from_override) > old_core or core_of(roll_from_override) > cand_core):
-            raise Refusal(f"ROLL_FROM_OVERRIDE {roll_from_override} must be at most the core of {old_tag} ({dotted(old_core)}) "
-                          f"and of the candidate ({dotted(cand_core)}), or the candidate refuses {old_tag}")
+        old_tag, old_core, old_commit = named_old_release(repo, wanted, known, roll_from, roll_from_override, cand_core, cand_commit, cand_name)
     else:
-        ordered = sorted(known, key=lambda tag: known[tag][0], reverse=True)
-        old_tag = ""
-        for tag in ordered:
-            core, commit = known[tag]
-            if tag_run and core >= cand_core:
-                continue
-            if rule_failure(repo, tag, core, commit, cand_core, cand_commit, cand_name) is None:
-                old_tag = tag
-                break
-        if not old_tag:
-            raise Refusal(f"no release is a valid old side for {cand_name}; rule: core(old) < core(candidate), "
-                          "or equal cores with the old commit a strict ancestor of the candidate's")
-        old_core, old_commit = known[old_tag]
+        old_tag, old_core, old_commit = newest_valid_old_release(repo, known, tag_run, cand_core, cand_commit, cand_name)
 
     old_stamp = old_tag[1:]
     if old_stamp == cand_stamp:
@@ -228,39 +256,105 @@ PROPS_TEMPLATE = (
 )
 
 
+def self_test_repo_helpers(repo: str):
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+    def sh(*args: str) -> str:
+        result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=env)
+        if result.returncode != 0:
+            raise RuntimeError(f"git {args}: {result.stderr}")
+        return result.stdout.strip()
+
+    def commit(version: str, roll_from: str = "", note: str = "") -> str:
+        with open(os.path.join(repo, PROPS), "w") as handle:
+            handle.write(PROPS_TEMPLATE.format(version=version, roll_from=roll_from) + (f"<!-- {note} -->\n" if note else ""))
+        sh("add", "-A")
+        sh("commit", "-q", "-m", f"{version} {roll_from} {note}")
+        return sh("rev-parse", "HEAD")
+
+    return sh, commit
+
+
+def build_self_test_repo(repo: str):
+    os.makedirs(os.path.join(repo, "backend"))
+    sh, commit = self_test_repo_helpers(repo)
+    sh("init", "-q", "-b", "main")
+    a0 = commit("1.0.0")
+    sh("tag", TAG_1_0_0)
+    commit("1.1.0")
+    sh("tag", TAG_1_1_0)
+    sh("tag", TAG_1_2_0_RC_1)
+    sh("tag", "not-a-release")
+    sh("tag", "v1.1.0-rc.1")
+    sh("checkout", "-q", "-b", "side", a0)
+    commit("1.1.1")
+    sh("tag", TAG_1_1_1)
+    sh("checkout", "-q", "main")
+    b = commit("1.1.0", note="b")
+    return sh, b
+
+
+def select_for_self_test(repo: str, env_vars: dict[str, str]) -> tuple[dict[str, str], int]:
+    try:
+        return select(repo, "HEAD", env_vars), 0
+    except Refusal:
+        return {}, 1
+    except BadInput:
+        return {}, 64
+
+
+def check_self_test_case(name: str, got: dict[str, str], code: int, want_code: int, want: dict[str, str] | None, failures: list[str]) -> None:
+    if code != want_code:
+        failures.append(f"{name}: exit {code}, wanted {want_code}")
+    for key, value in (want or {}).items():
+        if got.get(key) != value:
+            failures.append(f"{name}: {key}={got.get(key)!r}, wanted {value!r}")
+    if code == 0 and got["mode"] != "none":
+        want_image = f"r/b:{got['old_tag'][1:]}"
+        if image_reference("r/b", got) != want_image:
+            failures.append(f"{name}: image reference is {image_reference('r/b', got)!r}, wanted {want_image!r}")
+
+
+def run_self_test_cases(expect) -> None:
+    expect("HEAD after v1.1.0 gives v1.1.0 forward-only", {"ROLL_RUN_ID": "7"}, "main", 0,
+           {"old_tag": TAG_1_1_0, "mode": "forward-only", "roll_from_arg": "1.1.0", "candidate_stamp": "1.1.0+roll.7"})
+    expect("HEAD equal to v1.1.0 is refused", {}, TAG_1_1_0, 1)
+    expect("tag v1.1.0 gives v1.0.0", {"ROLL_TAG": TAG_1_1_0}, TAG_1_1_0, 0,
+           {"old_tag": TAG_1_0_0, "mode": "forward-only", "candidate_stamp": "1.1.0", "roll_from_arg": "1.0.0"})
+    expect("tag v1.2.0-rc.1 gives the newest release below its core", {"ROLL_TAG": TAG_1_2_0_RC_1}, TAG_1_2_0_RC_1, 0,
+           {"old_tag": TAG_1_1_1, "candidate_stamp": "1.2.0-rc.1"})
+    expect("a side-branch tag is never chosen at an equal core", {}, "main", 0, {"old_tag": TAG_1_1_0}, props=("1.1.1", ""))
+    expect("RollFrom 1.0.0 gives v1.0.0 round-trip", {}, "main", 0,
+           {"old_tag": TAG_1_0_0, "mode": "round-trip", "roll_from_arg": "1.0.0"}, props=("1.1.0", "1.0.0"))
+    expect("RollFrom naming a missing tag is refused", {}, "main", 1, props=("1.1.0", "0.9.0"))
+    expect("RollFrom above the candidate core is refused", {}, "main", 1, props=("1.1.0", "1.2.0"))
+    expect("override on a tag run is refused", {"ROLL_TAG": TAG_1_2_0_RC_1, "ROLL_OLD_REF": TAG_1_0_0}, TAG_1_2_0_RC_1, 1)
+    expect("override on a non-tag run picks the named release", {"ROLL_OLD_REF": TAG_1_0_0}, "main", 0, {"old_tag": TAG_1_0_0})
+    expect("override naming the side-branch tag is refused", {"ROLL_OLD_REF": TAG_1_1_1}, "main", 1)
+    expect("an old core above the candidate is refused", {"ROLL_OLD_REF": TAG_1_1_1}, "main", 1, props=("1.0.5", ""))
+    expect("override below the roll-from is refused", {"ROLL_OLD_REF": TAG_1_0_0}, "main", 1, props=("1.1.0", "1.1.0"))
+    expect("bad props version exits 64", {}, "main", 64, props=("eight", ""))
+    expect("bad props roll-from exits 64", {}, "main", 64, props=("1.1.0", "01.0.0"))
+    expect("a full-stop window admits nothing to roll from and is not an error", {"ROLL_RUN_ID": "9"}, "main", 0,
+           {"mode": "none", "reason": "full-stop window: no released build in [1.2.0, 1.2.0] to roll from"}, props=("1.2.0", "1.2.0"))
+    expect("the release tag of the full-stop window itself is the same state", {"ROLL_TAG": TAG_1_2_0}, "main", 0,
+           {"mode": "none"}, props=("1.2.0", "1.2.0"), tags=((TAG_1_2_0, "HEAD"),))
+    expect("RollFrom naming a released build gives round-trip from it", {}, "main", 0,
+           {"old_tag": TAG_1_2_0, "mode": "round-trip", "roll_from_arg": "1.2.0"}, props=("1.3.0", "1.2.0"), tags=((TAG_1_2_0, "b"),))
+    expect("a proof run names the old release and its own roll-from", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1.0"}, "main", 0,
+           {"old_tag": TAG_1_1_0, "mode": "forward-only", "roll_from_arg": "1.1.0"}, props=("1.2.0", "1.2.0"))
+    expect("a proof roll-from above the old release is refused", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.2.0"}, "main", 1, props=("1.2.0", "1.2.0"))
+    expect("a proof roll-from without an old ref is refused", {"ROLL_FROM_OVERRIDE": "1.1.0"}, "main", 1, props=("1.2.0", "1.2.0"))
+    expect("a proof roll-from on a tag run is refused", {"ROLL_TAG": TAG_1_2_0_RC_1, "ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1.0"}, TAG_1_2_0_RC_1, 1)
+    expect("a malformed proof roll-from exits 64", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1"}, "main", 64)
+    expect("no release below is refused", {"ROLL_TAG": TAG_1_0_0}, TAG_1_0_0, 1)
+
+
 def self_test() -> int:
     failures: list[str] = []
     with tempfile.TemporaryDirectory() as scratch:
         repo = os.path.join(scratch, "repo")
-        os.makedirs(os.path.join(repo, "backend"))
-        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
-
-        def sh(*args: str) -> str:
-            result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=env)
-            if result.returncode != 0:
-                raise RuntimeError(f"git {args}: {result.stderr}")
-            return result.stdout.strip()
-
-        def commit(version: str, roll_from: str = "", note: str = "") -> str:
-            with open(os.path.join(repo, PROPS), "w") as handle:
-                handle.write(PROPS_TEMPLATE.format(version=version, roll_from=roll_from) + (f"<!-- {note} -->\n" if note else ""))
-            sh("add", "-A")
-            sh("commit", "-q", "-m", f"{version} {roll_from} {note}")
-            return sh("rev-parse", "HEAD")
-
-        sh("init", "-q", "-b", "main")
-        a0 = commit("1.0.0")
-        sh("tag", TAG_1_0_0)
-        commit("1.1.0")
-        sh("tag", TAG_1_1_0)
-        sh("tag", TAG_1_2_0_RC_1)
-        sh("tag", "not-a-release")
-        sh("tag", "v1.1.0-rc.1")
-        sh("checkout", "-q", "-b", "side", a0)
-        commit("1.1.1")
-        sh("tag", TAG_1_1_1)
-        sh("checkout", "-q", "main")
-        b = commit("1.1.0", note="b")
+        sh, b = build_self_test_repo(repo)
 
         def expect(name: str, env_vars: dict[str, str], ref: str, want_code: int, want: dict[str, str] | None = None, props: tuple[str, str] | None = None, tags: tuple[tuple[str, str], ...] = ()) -> None:
             sh("checkout", "-q", "-f", ref)
@@ -271,59 +365,14 @@ def self_test() -> int:
                 sh("commit", "-q", "-m", "props variant")
             for tag_name, target in tags:
                 sh("tag", tag_name, "HEAD" if target == "HEAD" else b)
-            try:
-                got = select(repo, "HEAD", env_vars)
-                code = 0
-            except Refusal:
-                got, code = {}, 1
-            except BadInput:
-                got, code = {}, 64
-            if code != want_code:
-                failures.append(f"{name}: exit {code}, wanted {want_code}")
-            for key, value in (want or {}).items():
-                if got.get(key) != value:
-                    failures.append(f"{name}: {key}={got.get(key)!r}, wanted {value!r}")
-            if code == 0 and got["mode"] != "none":
-                want_image = f"r/b:{got['old_tag'][1:]}"
-                if image_reference("r/b", got) != want_image:
-                    failures.append(f"{name}: image reference is {image_reference('r/b', got)!r}, wanted {want_image!r}")
+            got, code = select_for_self_test(repo, env_vars)
+            check_self_test_case(name, got, code, want_code, want, failures)
             for tag_name, _ in tags:
                 sh("tag", "-d", tag_name)
             sh("checkout", "-q", "-f", "main")
             sh("reset", "-q", "--hard", b)
 
-        expect("HEAD after v1.1.0 gives v1.1.0 forward-only", {"ROLL_RUN_ID": "7"}, "main", 0,
-               {"old_tag": TAG_1_1_0, "mode": "forward-only", "roll_from_arg": "1.1.0", "candidate_stamp": "1.1.0+roll.7"})
-        expect("HEAD equal to v1.1.0 is refused", {}, TAG_1_1_0, 1)
-        expect("tag v1.1.0 gives v1.0.0", {"ROLL_TAG": TAG_1_1_0}, TAG_1_1_0, 0,
-               {"old_tag": TAG_1_0_0, "mode": "forward-only", "candidate_stamp": "1.1.0", "roll_from_arg": "1.0.0"})
-        expect("tag v1.2.0-rc.1 gives the newest release below its core", {"ROLL_TAG": TAG_1_2_0_RC_1}, TAG_1_2_0_RC_1, 0,
-               {"old_tag": TAG_1_1_1, "candidate_stamp": "1.2.0-rc.1"})
-        expect("a side-branch tag is never chosen at an equal core", {}, "main", 0, {"old_tag": TAG_1_1_0}, props=("1.1.1", ""))
-        expect("RollFrom 1.0.0 gives v1.0.0 round-trip", {}, "main", 0,
-               {"old_tag": TAG_1_0_0, "mode": "round-trip", "roll_from_arg": "1.0.0"}, props=("1.1.0", "1.0.0"))
-        expect("RollFrom naming a missing tag is refused", {}, "main", 1, props=("1.1.0", "0.9.0"))
-        expect("RollFrom above the candidate core is refused", {}, "main", 1, props=("1.1.0", "1.2.0"))
-        expect("override on a tag run is refused", {"ROLL_TAG": TAG_1_2_0_RC_1, "ROLL_OLD_REF": TAG_1_0_0}, TAG_1_2_0_RC_1, 1)
-        expect("override on a non-tag run picks the named release", {"ROLL_OLD_REF": TAG_1_0_0}, "main", 0, {"old_tag": TAG_1_0_0})
-        expect("override naming the side-branch tag is refused", {"ROLL_OLD_REF": TAG_1_1_1}, "main", 1)
-        expect("an old core above the candidate is refused", {"ROLL_OLD_REF": TAG_1_1_1}, "main", 1, props=("1.0.5", ""))
-        expect("override below the roll-from is refused", {"ROLL_OLD_REF": TAG_1_0_0}, "main", 1, props=("1.1.0", "1.1.0"))
-        expect("bad props version exits 64", {}, "main", 64, props=("eight", ""))
-        expect("bad props roll-from exits 64", {}, "main", 64, props=("1.1.0", "01.0.0"))
-        expect("a full-stop window admits nothing to roll from and is not an error", {"ROLL_RUN_ID": "9"}, "main", 0,
-               {"mode": "none", "reason": "full-stop window: no released build in [1.2.0, 1.2.0] to roll from"}, props=("1.2.0", "1.2.0"))
-        expect("the release tag of the full-stop window itself is the same state", {"ROLL_TAG": TAG_1_2_0}, "main", 0,
-               {"mode": "none"}, props=("1.2.0", "1.2.0"), tags=((TAG_1_2_0, "HEAD"),))
-        expect("RollFrom naming a released build gives round-trip from it", {}, "main", 0,
-               {"old_tag": TAG_1_2_0, "mode": "round-trip", "roll_from_arg": "1.2.0"}, props=("1.3.0", "1.2.0"), tags=((TAG_1_2_0, "b"),))
-        expect("a proof run names the old release and its own roll-from", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1.0"}, "main", 0,
-               {"old_tag": TAG_1_1_0, "mode": "forward-only", "roll_from_arg": "1.1.0"}, props=("1.2.0", "1.2.0"))
-        expect("a proof roll-from above the old release is refused", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.2.0"}, "main", 1, props=("1.2.0", "1.2.0"))
-        expect("a proof roll-from without an old ref is refused", {"ROLL_FROM_OVERRIDE": "1.1.0"}, "main", 1, props=("1.2.0", "1.2.0"))
-        expect("a proof roll-from on a tag run is refused", {"ROLL_TAG": TAG_1_2_0_RC_1, "ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1.0"}, TAG_1_2_0_RC_1, 1)
-        expect("a malformed proof roll-from exits 64", {"ROLL_OLD_REF": TAG_1_1_0, "ROLL_FROM_OVERRIDE": "1.1"}, "main", 64)
-        expect("no release below is refused", {"ROLL_TAG": TAG_1_0_0}, TAG_1_0_0, 1)
+        run_self_test_cases(expect)
 
     for failure in failures:
         print(f"roll-pair self-test FAIL: {failure}", file=sys.stderr)

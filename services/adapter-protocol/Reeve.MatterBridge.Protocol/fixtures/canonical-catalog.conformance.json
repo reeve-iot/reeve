@@ -21,7 +21,8 @@
     "MediaPlayer",
     "AlarmControlPanel",
     "Unknown",
-    "Camera"
+    "Camera",
+    "Chime"
   ],
   "capabilityKinds": [
     "Toggle",
@@ -290,6 +291,14 @@
       {
         "key": "sensor.radon",
         "kind": "Number"
+      },
+      {
+        "key": "sensor.rainDetected",
+        "kind": "Toggle"
+      },
+      {
+        "key": "sensor.freezeDetected",
+        "kind": "Toggle"
       }
     ],
     "Climate": [
@@ -1119,9 +1128,26 @@
         "key": "camera.chimeSound",
         "kind": "OpenEnum"
       }
+    ],
+    "Chime": [
+      {
+        "key": "chime.command",
+        "kind": "Enum",
+        "allowedTokens": [
+          "play"
+        ]
+      },
+      {
+        "key": "chime.sound",
+        "kind": "OpenEnum"
+      },
+      {
+        "key": "chime.enabled",
+        "kind": "Toggle"
+      }
     ]
   },
-  "distinctKeyCount": 204,
+  "distinctKeyCount": 209,
   "optionSemantics": {
     "vacuum.fanSpeed": [
       "vacuum",

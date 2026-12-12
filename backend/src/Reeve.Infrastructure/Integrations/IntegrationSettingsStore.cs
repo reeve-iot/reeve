@@ -185,46 +185,56 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
         var result = StoredSecretMatchOutcome.NotStoredValue;
         await writeCoordinator.ExecuteAsync(instanceId, async (_, ct) =>
         {
-            var row = await dbContext.IntegrationSettings.AsNoTracking().SingleOrDefaultAsync(
-                setting => setting.IntegrationKey == key && setting.SettingKey == SettingsKey, ct).ConfigureAwait(false);
-            if (row is null) return;
-
-            var storedValues = JsonSerializer.Deserialize<Dictionary<string, string>>(row.ValueJson, SerializerOptions);
-            var values = storedValues is null
-                ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, string>(storedValues, StringComparer.OrdinalIgnoreCase);
-            if (!values.TryGetValue(fieldName, out var storedRaw)) return;
-            var normalized = NormalizeOptional(storedRaw);
-            var storedValue = normalized is not null && normalized.StartsWith(ProtectedPrefix, StringComparison.Ordinal)
-                ? TryUnprotect(normalized[ProtectedPrefix.Length..])
-                : normalized;
-            if (storedValue is not null)
-                knownSecrets.Register($"integration:{instanceId:D}:{fieldName}", storedValue);
-            result = StoredSecretMatchGuard.Evaluate(storedValue, resolvedValue);
-            if (result != StoredSecretMatchOutcome.Match) return;
-
-            values[fieldName] = ProtectOptional(reference) ?? reference;
-            var json = JsonSerializer.Serialize(values, SerializerOptions);
-            // An instance's settings row is read when the instance starts, not by a reconciler.
-            var updated = await dbContext.IntegrationSettings
-                .Where(setting => setting.Id == row.Id && setting.ValueJson == row.ValueJson)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(setting => setting.ValueJson, json)
-                    .SetProperty(setting => setting.UpdatedAtUtc, updatedAtUtc), ct).ConfigureAwait(false);
-            if (updated != 1)
-            {
-                result = StoredSecretMatchOutcome.ConcurrentChange;
-                return;
-            }
-            foreach (var stale in dbContext.ChangeTracker.Entries<IntegrationSetting>().Where(entry => entry.Entity.Id == row.Id).ToList())
-                stale.State = EntityState.Detached;
-
-            dbContext.AuditEntries.Add(new Reeve.Domain.Entities.AuditEntry(
-                Guid.NewGuid(), actorUserId, "secrets.bind", "PluginInstance",
-                $"secrets.bind on PluginInstance ({instanceId})",
-                JsonSerializer.Serialize(new { field = fieldName, reference }), updatedAtUtc));
-            await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+            result = await ReplaceStoredSecretCoreAsync(instanceId, key, fieldName, reference, resolvedValue, actorUserId, updatedAtUtc, ct).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    private async Task<StoredSecretMatchOutcome> ReplaceStoredSecretCoreAsync(
+        Guid instanceId, string key, string fieldName, string reference, string resolvedValue, Guid actorUserId,
+        DateTimeOffset updatedAtUtc, CancellationToken ct)
+    {
+        var result = StoredSecretMatchOutcome.NotStoredValue;
+        var row = await dbContext.IntegrationSettings.AsNoTracking().SingleOrDefaultAsync(
+            setting => setting.IntegrationKey == key && setting.SettingKey == SettingsKey, ct).ConfigureAwait(false);
+        if (row is null) return result;
+
+        var storedValues = JsonSerializer.Deserialize<Dictionary<string, string>>(row.ValueJson, SerializerOptions);
+        var values = storedValues is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(storedValues, StringComparer.OrdinalIgnoreCase);
+        if (!values.TryGetValue(fieldName, out var storedRaw)) return result;
+        var normalized = NormalizeOptional(storedRaw);
+        var storedValue = normalized is not null && normalized.StartsWith(ProtectedPrefix, StringComparison.Ordinal)
+            ? TryUnprotect(normalized[ProtectedPrefix.Length..])
+            : normalized;
+        if (storedValue is not null)
+            knownSecrets.Register($"integration:{instanceId:D}:{fieldName}", storedValue);
+        result = StoredSecretMatchGuard.Evaluate(storedValue, resolvedValue);
+        if (result != StoredSecretMatchOutcome.Match) return result;
+
+        values[fieldName] = ProtectOptional(reference) ?? reference;
+        var json = JsonSerializer.Serialize(values, SerializerOptions);
+        // An instance's settings row is read when the instance starts, not by a reconciler.
+        var updated = await dbContext.IntegrationSettings
+            .Where(setting => setting.Id == row.Id && setting.ValueJson == row.ValueJson)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(setting => setting.ValueJson, json)
+                .SetProperty(setting => setting.UpdatedAtUtc, updatedAtUtc), ct).ConfigureAwait(false);
+        if (updated != 1)
+        {
+            result = StoredSecretMatchOutcome.ConcurrentChange;
+            return result;
+        }
+        foreach (var stale in dbContext.ChangeTracker.Entries<IntegrationSetting>().Where(entry => entry.Entity.Id == row.Id).ToList())
+            stale.State = EntityState.Detached;
+
+        dbContext.AuditEntries.Add(new Reeve.Domain.Entities.AuditEntry(
+            Guid.NewGuid(), actorUserId, "secrets.bind", "PluginInstance",
+            $"secrets.bind on PluginInstance ({instanceId})",
+            JsonSerializer.Serialize(new { field = fieldName, reference }), updatedAtUtc));
+        await dbContext.SaveChangesAsync(ct).ConfigureAwait(false);
+
         return result;
     }
 
@@ -299,60 +309,80 @@ public sealed class IntegrationSettingsStore : IIntegrationSettingsStore, IInsta
         var sensitiveKeys = sensitiveFieldNames is null
             ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(sensitiveFieldNames, StringComparer.OrdinalIgnoreCase);
-        await writeCoordinator.ExecuteAsync(instanceId, async (persistedSensitiveNames, ct) =>
-        {
-            sensitiveKeys.UnionWith(persistedSensitiveNames);
-
-            var existing = await dbContext.IntegrationSettings.AsNoTracking().SingleOrDefaultAsync(
-                setting => setting.IntegrationKey == instanceId.ToString("N") && setting.SettingKey == SettingsKey,
-                ct);
-            var prior = existing is null
-                ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                : JsonSerializer.Deserialize<Dictionary<string, string>>(existing.ValueJson, SerializerOptions)
-                    ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (key, priorValue) in prior)
-            {
-                if (priorValue?.StartsWith(ProtectedPrefix, StringComparison.Ordinal) is true)
-                {
-                    sensitiveKeys.Add(key);
-                }
-            }
-            var readablePrior = sensitiveKeys.Count == 0
-                ? null
-                : await ReadInstanceConfigAsync(instanceId, ct).ConfigureAwait(false);
-            var toStore = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var pair in config)
-            {
-                if (!sensitiveKeys.Contains(pair.Key))
-                {
-                    toStore[pair.Key] = pair.Value ?? string.Empty;
-                    continue;
-                }
-
-                prior.TryGetValue(pair.Key, out var storedRaw);
-                string? currentReadable = null;
-                if (readablePrior is not null)
-                    readablePrior.Config.TryGetValue(pair.Key, out currentReadable);
-                var merged = Reeve.Application.Secrets.SecretReferenceMerge.Merge(storedRaw, pair.Value, currentReadable);
-                if (merged.PreserveStoredForm)
-                {
-                    if (merged.StoredValue is not null)
-                        toStore[pair.Key] = merged.StoredValue;
-                    continue;
-                }
-
-                var value = merged.StoredValue;
-                if (value != UnreadableSecretSentinel && !IsSecretReference(value))
-                    knownSecrets.Register($"integration:{instanceId:D}:{pair.Key}", value ?? string.Empty);
-                toStore[pair.Key] = ProtectOptional(value) ?? string.Empty;
-            }
-
-            await SaveInstanceConfigValueAsync(existing, instanceId.ToString("N"), toStore, updatedAtUtc, ct);
-        }, cancellationToken).ConfigureAwait(false);
+        await writeCoordinator.ExecuteAsync(instanceId, (persistedSensitiveNames, ct) =>
+            SaveInstanceConfigCoreAsync(instanceId, config, sensitiveKeys, persistedSensitiveNames, updatedAtUtc, ct), cancellationToken).ConfigureAwait(false);
         foreach (var warned in WarnedUnreadableFields.Keys.Where(key => key.InstanceId == instanceId))
         {
             WarnedUnreadableFields.TryRemove(warned, out _);
         }
+    }
+
+    private async Task SaveInstanceConfigCoreAsync(
+        Guid instanceId,
+        IReadOnlyDictionary<string, string> config,
+        HashSet<string> sensitiveKeys,
+        IReadOnlyCollection<string> persistedSensitiveNames,
+        DateTimeOffset updatedAtUtc,
+        CancellationToken ct)
+    {
+        sensitiveKeys.UnionWith(persistedSensitiveNames);
+
+        var existing = await dbContext.IntegrationSettings.AsNoTracking().SingleOrDefaultAsync(
+            setting => setting.IntegrationKey == instanceId.ToString("N") && setting.SettingKey == SettingsKey,
+            ct);
+        var prior = existing is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : JsonSerializer.Deserialize<Dictionary<string, string>>(existing.ValueJson, SerializerOptions)
+                ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, priorValue) in prior)
+        {
+            if (priorValue?.StartsWith(ProtectedPrefix, StringComparison.Ordinal) is true)
+            {
+                sensitiveKeys.Add(key);
+            }
+        }
+        var readablePrior = sensitiveKeys.Count == 0
+            ? null
+            : await ReadInstanceConfigAsync(instanceId, ct).ConfigureAwait(false);
+        var toStore = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in config)
+        {
+            MergeInstanceConfigField(instanceId, pair, sensitiveKeys, prior, readablePrior, toStore);
+        }
+
+        await SaveInstanceConfigValueAsync(existing, instanceId.ToString("N"), toStore, updatedAtUtc, ct);
+    }
+
+    private void MergeInstanceConfigField(
+        Guid instanceId,
+        KeyValuePair<string, string> pair,
+        HashSet<string> sensitiveKeys,
+        Dictionary<string, string> prior,
+        InstanceConfigReadResult? readablePrior,
+        Dictionary<string, string> toStore)
+    {
+        if (!sensitiveKeys.Contains(pair.Key))
+        {
+            toStore[pair.Key] = pair.Value ?? string.Empty;
+            return;
+        }
+
+        prior.TryGetValue(pair.Key, out var storedRaw);
+        string? currentReadable = null;
+        if (readablePrior is not null)
+            readablePrior.Config.TryGetValue(pair.Key, out currentReadable);
+        var merged = Reeve.Application.Secrets.SecretReferenceMerge.Merge(storedRaw, pair.Value, currentReadable);
+        if (merged.PreserveStoredForm)
+        {
+            if (merged.StoredValue is not null)
+                toStore[pair.Key] = merged.StoredValue;
+            return;
+        }
+
+        var value = merged.StoredValue;
+        if (value != UnreadableSecretSentinel && !IsSecretReference(value))
+            knownSecrets.Register($"integration:{instanceId:D}:{pair.Key}", value ?? string.Empty);
+        toStore[pair.Key] = ProtectOptional(value) ?? string.Empty;
     }
 
     public Task SaveRawInstanceConfigAsync(Guid instanceId, IReadOnlyDictionary<string, string> config,

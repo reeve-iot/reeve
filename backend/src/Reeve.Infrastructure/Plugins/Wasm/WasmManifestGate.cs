@@ -18,28 +18,8 @@ internal static partial class WasmManifestGate
         CancellationToken ct,
         IReadOnlyList<SigningKeyCandidate>? signingCandidates = null)
     {
-        if (manifest.LoaderKind != PluginLoaderKind.Wasm)
-            return WasmGateResult.Decline("not_a_wasm_manifest", judgesArtifact: true);
-
-        if (PluginReleaseManifest.IsReservedPluginTypeId(manifest.PluginTypeId))
-        {
-            logger.LogError(
-                "WASM registration REFUSED for the install in '{Directory}': pluginTypeId '{PluginTypeId}' is a "
-                + "reserved (an api/plugins route segment or the platform's own plugin type id). Nothing from that "
-                + "directory is registered; rename the plugin type and re-install it.",
-                manifest.DirectoryPath, manifest.PluginTypeId);
-            return WasmGateResult.Decline("reserved_plugin_type_id", repeatsOnBoot: true);
-        }
-
-        if (Reeve.PluginPackaging.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
-        {
-            logger.LogError(
-                "WASM registration REFUSED for the install in '{Directory}': pluginTypeId '{PluginTypeId}' contains ':' "
-                + "or is a dot segment, so as an object-storage namespace it would reach a core or foreign namespace. "
-                + "Nothing from that directory is registered; rename the plugin type and re-install it.",
-                manifest.DirectoryPath, manifest.PluginTypeId);
-            return WasmGateResult.Decline("reserved_storage_namespace", repeatsOnBoot: true);
-        }
+        if (IdentityDecline(manifest, logger) is { } identityDecline)
+            return identityDecline;
 
         var floorJudgement = Reeve.Application.Versioning.PluginEntryResolver.JudgeWasm(manifest.RawManifestJson, hostRuntime);
         if (floorJudgement.Refusal is { } floorRefusal)
@@ -50,96 +30,15 @@ internal static partial class WasmManifestGate
             return WasmGateResult.Decline(floorRefusal.Reason, judgesArtifact: true) with { UpgradeHostCures = floorRefusal.UpgradeHostCures };
         }
 
-        if (string.IsNullOrWhiteSpace(manifest.ModuleAssetName))
-        {
-            logger.LogWarning(
-                "Manifest in '{Directory}' declares loader=wasm but has no moduleAssetName; skipping.",
-                manifest.DirectoryPath);
-            return WasmGateResult.Decline("missing_module_asset_name", repeatsOnBoot: true);
-        }
+        if (PreLoadDecline(manifest, logger, out var wasmPath) is { } preLoadDecline)
+            return preLoadDecline;
 
-        if (!Reeve.PluginPackaging.PluginWasmAbi.IsSupportedAbiVersion(manifest.AbiVersion))
-        {
-            logger.LogWarning(
-                "Skipping WASM plugin '{PluginTypeId}' in '{Directory}': abiVersion '{Abi}' is not supported (host ABI {Host}).",
-                manifest.PluginTypeId, manifest.DirectoryPath, manifest.AbiVersion, Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion);
-            return WasmGateResult.Decline("unsupported_abi_version", judgesArtifact: true);
-        }
+        if (requireSignature && SignatureDecline(manifest, wasmPath, logger, signingCandidates) is { } signatureDecline)
+            return signatureDecline;
 
-        var wasmPath = Path.Combine(manifest.DirectoryPath, manifest.ModuleAssetName);
-
-        var fullModule = Path.GetFullPath(wasmPath);
-        var fullDir = Path.GetFullPath(manifest.DirectoryPath);
-        if (!fullModule.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            && !fullModule.StartsWith(fullDir + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
-        {
-            logger.LogWarning(
-                "Skipping WASM plugin '{PluginTypeId}': resolved module path '{Module}' escapes its install directory.",
-                manifest.PluginTypeId, wasmPath);
-            return WasmGateResult.Decline("module_path_escapes_install_dir", repeatsOnBoot: true);
-        }
-
-        if (!File.Exists(wasmPath))
-        {
-            logger.LogWarning(
-                "Manifest in '{Directory}' declares moduleAssetName '{Module}' but the file is missing; skipping.",
-                manifest.DirectoryPath, manifest.ModuleAssetName);
-            return WasmGateResult.Decline("module_file_missing");
-        }
-
-        if (requireSignature)
-        {
-            // The keys come from the operator's trust (the repository pin and the trusted, non-revoked keys), never
-            // from the manifest on disk: a key the artefact names for itself would let a revoked signer keep loading.
-            var sigResult = PluginSignatureVerifier.Verify(
-                wasmPath,
-                manifest.RawManifestJson ?? "",
-                manifest.ManifestSignature,
-                manifest.ManifestSignedBy,
-                signingCandidates ?? []);
-
-            if (sigResult.Status != SignatureStatus.Verified)
-            {
-                var reason = sigResult.Reason ?? "signature_invalid";
-                logger.LogWarning(
-                    "Skipping WASM module '{Module}' — signature verification failed ({Reason}). RequireSignatureWasm=true.",
-                    wasmPath, reason);
-                return WasmGateResult.Decline(
-                    $"signature_{reason}",
-                    judgesArtifact: PluginSignatureVerifier.JudgesArtifact(reason),
-                    repeatsOnBoot: SignatureDeclineRepeatsOnBoot(reason));
-            }
-
-            LogWasmModuleSignatureVerified(logger, wasmPath);
-        }
-
-        IWasmModule module;
-        IWasmModule? loaded = null;
-        WasmPluginDescriptor descriptor;
-        try
-        {
-            module = runtime.LoadModule(wasmPath, new WasmModuleOptions());
-            loaded = module;
-            descriptor = await runtime.DescribeAsync(module, ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            Release(runtime, loaded);
-            throw;
-        }
-        catch (Exception ex) when (Reeve.PluginPackaging.Loading.PluginReadFailure.Is(ex))
-        {
-            logger.LogWarning(ex, "Could not read WASM plugin module '{Module}'.", wasmPath);
-            Release(runtime, loaded);
-            return WasmGateResult.Decline("module_unreadable");
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to describe WASM plugin module '{Module}'.", wasmPath);
-            Release(runtime, loaded);
-            return WasmGateResult.Decline(
-                "describe_failed", judgesArtifact: true, repeatsOnBoot: DescribeFailureRepeatsOnBoot(ex));
-        }
+        var (module, descriptor, loadDecline) = await LoadAsync(runtime, wasmPath, logger, ct);
+        if (loadDecline is not null)
+            return loadDecline;
 
         if (!EchoMatchesManifest(manifest, descriptor, logger))
         {
@@ -164,6 +63,143 @@ internal static partial class WasmManifestGate
         }
 
         return WasmGateResult.Pass(descriptor, wasmPath, module) with { UnmetFloor = floorJudgement.UnmetFloor };
+    }
+
+    private static WasmGateResult? IdentityDecline(InstalledPluginManifest manifest, ILogger logger)
+    {
+        if (manifest.LoaderKind != PluginLoaderKind.Wasm)
+            return WasmGateResult.Decline("not_a_wasm_manifest", judgesArtifact: true);
+
+        if (PluginReleaseManifest.IsReservedPluginTypeId(manifest.PluginTypeId))
+        {
+            logger.LogError(
+                "WASM registration REFUSED for the install in '{Directory}': pluginTypeId '{PluginTypeId}' is a "
+                + "reserved (an api/plugins route segment or the platform's own plugin type id). Nothing from that "
+                + "directory is registered; rename the plugin type and re-install it.",
+                manifest.DirectoryPath, manifest.PluginTypeId);
+            return WasmGateResult.Decline("reserved_plugin_type_id", repeatsOnBoot: true);
+        }
+
+        if (Reeve.PluginPackaging.PluginTypeIdRule.ClaimsReservedStorageNamespace(manifest.PluginTypeId))
+        {
+            logger.LogError(
+                "WASM registration REFUSED for the install in '{Directory}': pluginTypeId '{PluginTypeId}' contains ':' "
+                + "or is a dot segment, so as an object-storage namespace it would reach a core or foreign namespace. "
+                + "Nothing from that directory is registered; rename the plugin type and re-install it.",
+                manifest.DirectoryPath, manifest.PluginTypeId);
+            return WasmGateResult.Decline("reserved_storage_namespace", repeatsOnBoot: true);
+        }
+
+        return null;
+    }
+
+    private static WasmGateResult? PreLoadDecline(InstalledPluginManifest manifest, ILogger logger, out string wasmPath)
+    {
+        wasmPath = "";
+        if (string.IsNullOrWhiteSpace(manifest.ModuleAssetName))
+        {
+            logger.LogWarning(
+                "Manifest in '{Directory}' declares loader=wasm but has no moduleAssetName; skipping.",
+                manifest.DirectoryPath);
+            return WasmGateResult.Decline("missing_module_asset_name", repeatsOnBoot: true);
+        }
+
+        if (!Reeve.PluginPackaging.PluginWasmAbi.IsSupportedAbiVersion(manifest.AbiVersion))
+        {
+            logger.LogWarning(
+                "Skipping WASM plugin '{PluginTypeId}' in '{Directory}': abiVersion '{Abi}' is not supported (host ABI {Host}).",
+                manifest.PluginTypeId, manifest.DirectoryPath, manifest.AbiVersion, Reeve.PluginPackaging.PluginWasmAbi.CurrentAbiVersion);
+            return WasmGateResult.Decline("unsupported_abi_version", judgesArtifact: true);
+        }
+
+        wasmPath = Path.Combine(manifest.DirectoryPath, manifest.ModuleAssetName);
+
+        var fullModule = Path.GetFullPath(wasmPath);
+        var fullDir = Path.GetFullPath(manifest.DirectoryPath);
+        if (!fullModule.StartsWith(fullDir + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && !fullModule.StartsWith(fullDir + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            logger.LogWarning(
+                "Skipping WASM plugin '{PluginTypeId}': resolved module path '{Module}' escapes its install directory.",
+                manifest.PluginTypeId, wasmPath);
+            return WasmGateResult.Decline("module_path_escapes_install_dir", repeatsOnBoot: true);
+        }
+
+        if (!File.Exists(wasmPath))
+        {
+            logger.LogWarning(
+                "Manifest in '{Directory}' declares moduleAssetName '{Module}' but the file is missing; skipping.",
+                manifest.DirectoryPath, manifest.ModuleAssetName);
+            return WasmGateResult.Decline("module_file_missing");
+        }
+
+        return null;
+    }
+
+    private static WasmGateResult? SignatureDecline(
+        InstalledPluginManifest manifest,
+        string wasmPath,
+        ILogger logger,
+        IReadOnlyList<SigningKeyCandidate>? signingCandidates)
+    {
+        // The keys come from the operator's trust (the repository pin and the trusted, non-revoked keys), never
+        // from the manifest on disk: a key the artefact names for itself would let a revoked signer keep loading.
+        var sigResult = PluginSignatureVerifier.Verify(
+            wasmPath,
+            manifest.RawManifestJson ?? "",
+            manifest.ManifestSignature,
+            manifest.ManifestSignedBy,
+            signingCandidates ?? []);
+
+        if (sigResult.Status != SignatureStatus.Verified)
+        {
+            var reason = sigResult.Reason ?? "signature_invalid";
+            logger.LogWarning(
+                "Skipping WASM module '{Module}' — signature verification failed ({Reason}). RequireSignatureWasm=true.",
+                wasmPath, reason);
+            return WasmGateResult.Decline(
+                $"signature_{reason}",
+                judgesArtifact: PluginSignatureVerifier.JudgesArtifact(reason),
+                repeatsOnBoot: SignatureDeclineRepeatsOnBoot(reason));
+        }
+
+        LogWasmModuleSignatureVerified(logger, wasmPath);
+
+        return null;
+    }
+
+    private static async Task<(IWasmModule Module, WasmPluginDescriptor Descriptor, WasmGateResult? Decline)> LoadAsync(
+        IWasmRuntime runtime, string wasmPath, ILogger logger, CancellationToken ct)
+    {
+        IWasmModule module;
+        IWasmModule? loaded = null;
+        WasmPluginDescriptor descriptor;
+        try
+        {
+            module = runtime.LoadModule(wasmPath, new WasmModuleOptions());
+            loaded = module;
+            descriptor = await runtime.DescribeAsync(module, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Release(runtime, loaded);
+            throw;
+        }
+        catch (Exception ex) when (Reeve.PluginPackaging.Loading.PluginReadFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "Could not read WASM plugin module '{Module}'.", wasmPath);
+            Release(runtime, loaded);
+            return (null!, null!, WasmGateResult.Decline("module_unreadable"));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to describe WASM plugin module '{Module}'.", wasmPath);
+            Release(runtime, loaded);
+            return (null!, null!, WasmGateResult.Decline(
+                "describe_failed", judgesArtifact: true, repeatsOnBoot: DescribeFailureRepeatsOnBoot(ex)));
+        }
+
+        return (module, descriptor, null);
     }
 
     internal static IReadOnlyList<PluginConfigHostFault> ConfigHostFaults(IEnumerable<string> hosts, WasmPluginDescriptor descriptor) =>

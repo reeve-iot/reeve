@@ -28,47 +28,14 @@ public sealed class FailedWorkloadAlerts(
 
     public async Task ReconcileAsync(CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<WorkloadInstance> rows;
-        Dictionary<string, OpenAlertRef> open;
-        List<(Guid InstanceId, string Code, string OutageFingerprint)> details;
-        try
-        {
-            rows = await workloads.ListAllAsync(cancellationToken).ConfigureAwait(false);
-            var diagnosticAlerts = await openAlerts.ListOpenAsync([Kind], cancellationToken).ConfigureAwait(false);
-            open = diagnosticAlerts
-                .Where(alert => alert.Parameters.TryGetValue("code", out var code) && PluginIssueAlerts.WorkloadOfUnavailableCode(code) is not null)
-                .ToDictionary(alert => alert.Fingerprint, StringComparer.Ordinal);
-            details = [.. diagnosticAlerts.Select(OutageDetail).OfType<(Guid, string, string)>()];
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "Workload outage alerts could not read the workloads or the open alerts; the next pass retries.");
+        if (await ReadStateAsync(cancellationToken).ConfigureAwait(false) is not var (rows, open, details))
             return;
-        }
 
         var now = clock.UtcNow;
         var outages = new HashSet<string>(StringComparer.Ordinal);
         var served = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in rows)
-        {
-            var code = PluginIssueAlerts.WorkloadUnavailableCode(row.WorkloadId);
-            var fingerprint = PluginIssueAlerts.FingerprintOf(row.GroupInstanceId, code).Hash;
-            var isOpen = open.Remove(fingerprint, out var current);
-            var inStateFor = now - row.LastTransitionAtUtc;
-            var opens = !isOpen && row.State == WorkloadInstanceState.Failed && inStateFor >= RaiseAfter;
-            var serves = isOpen && IsServing(row.State) && inStateFor >= ServingHold;
-            var closes = isOpen && (IsStopped(row.State) || serves);
-            var newReason = isOpen && row.State == WorkloadInstanceState.Failed && !string.IsNullOrWhiteSpace(row.StateMessage)
-                && !string.Equals(row.StateMessage, ReasonOf(current!.MetadataJson), StringComparison.Ordinal);
-            var done = await GuardAsync(row.Id, async () =>
-            {
-                var sink = diagnostics.Create(row.GroupInstanceId);
-                if (opens || newReason) await sink.RaiseAsync(Diagnostic(row, code), cancellationToken).ConfigureAwait(false);
-                else if (closes) await sink.ClearAsync(code, cancellationToken).ConfigureAwait(false);
-            }, cancellationToken).ConfigureAwait(false);
-            if (isOpen ? !(closes && done) : opens && done) outages.Add(fingerprint);
-            if (serves && done) served.Add(fingerprint);
-        }
+            await ReconcileRowAsync(row, open, now, outages, served, cancellationToken).ConfigureAwait(false);
 
         foreach (var orphan in open.Values)
         {
@@ -87,6 +54,52 @@ public sealed class FailedWorkloadAlerts(
             await GuardAsync(instanceId, () => ResetSeverityAsync(instanceId, code, IssueSeverity.Warning, now, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
     }
+
+    private async Task<(IReadOnlyList<WorkloadInstance> Rows, Dictionary<string, OpenAlertRef> Open,
+        List<(Guid InstanceId, string Code, string OutageFingerprint)> Details)?> ReadStateAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var rows = await workloads.ListAllAsync(cancellationToken).ConfigureAwait(false);
+            var diagnosticAlerts = await openAlerts.ListOpenAsync([Kind], cancellationToken).ConfigureAwait(false);
+            var open = diagnosticAlerts
+                .Where(alert => alert.Parameters.TryGetValue("code", out var code) && PluginIssueAlerts.WorkloadOfUnavailableCode(code) is not null)
+                .ToDictionary(alert => alert.Fingerprint, StringComparer.Ordinal);
+            var details = new List<(Guid InstanceId, string Code, string OutageFingerprint)>(
+                diagnosticAlerts.Select(OutageDetail).OfType<(Guid, string, string)>());
+            return (rows, open, details);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Workload outage alerts could not read the workloads or the open alerts; the next pass retries.");
+            return null;
+        }
+    }
+
+    private async Task ReconcileRowAsync(WorkloadInstance row, Dictionary<string, OpenAlertRef> open, DateTimeOffset now,
+        HashSet<string> outages, HashSet<string> served, CancellationToken cancellationToken)
+    {
+        var code = PluginIssueAlerts.WorkloadUnavailableCode(row.WorkloadId);
+        var fingerprint = PluginIssueAlerts.FingerprintOf(row.GroupInstanceId, code).Hash;
+        var isOpen = open.Remove(fingerprint, out var current);
+        var inStateFor = now - row.LastTransitionAtUtc;
+        var opens = !isOpen && row.State == WorkloadInstanceState.Failed && inStateFor >= RaiseAfter;
+        var serves = isOpen && IsServing(row.State) && inStateFor >= ServingHold;
+        var closes = isOpen && (IsStopped(row.State) || serves);
+        var newReason = HasNewFailureReason(row, isOpen, current);
+        var done = await GuardAsync(row.Id, async () =>
+        {
+            var sink = diagnostics.Create(row.GroupInstanceId);
+            if (opens || newReason) await sink.RaiseAsync(Diagnostic(row, code), cancellationToken).ConfigureAwait(false);
+            else if (closes) await sink.ClearAsync(code, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
+        if (isOpen ? !(closes && done) : opens && done) outages.Add(fingerprint);
+        if (serves && done) served.Add(fingerprint);
+    }
+
+    private static bool HasNewFailureReason(WorkloadInstance row, bool isOpen, OpenAlertRef? current) =>
+        isOpen && row.State == WorkloadInstanceState.Failed && !string.IsNullOrWhiteSpace(row.StateMessage)
+        && !string.Equals(row.StateMessage, ReasonOf(current!.MetadataJson), StringComparison.Ordinal);
 
     private async Task ResetSeverityAsync(Guid instanceId, string code, IssueSeverity severity, DateTimeOffset now, CancellationToken cancellationToken)
     {

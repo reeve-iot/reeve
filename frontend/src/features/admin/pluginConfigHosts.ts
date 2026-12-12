@@ -138,6 +138,47 @@ function hasControlCharacter(text: string): boolean {
   return false
 }
 
+interface HostParts {
+  name: string
+  portText: string | null
+}
+
+function splitBracketedHost(text: string): HostParts | null {
+  const close = text.indexOf(']')
+  if (close < 0) return null
+  const name = text.slice(1, close)
+  const rest = text.slice(close + 1)
+  if (rest.length === 0) return { name, portText: null }
+  if (!rest.startsWith(':')) return null
+  return { name, portText: rest.slice(1) }
+}
+
+function withoutUserInfo(authority: string): string | null {
+  const at = authority.lastIndexOf('@')
+  if (at < 0) return authority
+  const userInfo = authority.slice(0, at)
+  if (userInfo.includes('@') || hasControlCharacter(userInfo)) return null
+  return authority.slice(at + 1)
+}
+
+function urlHostParts(authority: string): HostParts | null {
+  if (authority.startsWith('[')) {
+    const bracketed = splitBracketedHost(authority)
+    if (bracketed === null || !bracketed.name.includes(':') || !isIPv6(bracketed.name)) return null
+    return bracketed
+  }
+  let name = authority
+  let portText: string | null = null
+  const colon = authority.indexOf(':')
+  if (colon >= 0) {
+    name = authority.slice(0, colon)
+    portText = authority.slice(colon + 1)
+    if (portText.includes(':')) return null
+  }
+  if (name.endsWith('.')) name = name.slice(0, -1)
+  return isHostName(name) ? { name, portText } : null
+}
+
 function isUrlValue(value: string): boolean {
   if (/[\s\\]/.test(value)) return false
   const match = /^([A-Za-z][A-Za-z0-9+.-]+):\/\/([^/?#]*)/.exec(value)
@@ -145,40 +186,12 @@ function isUrlValue(value: string): boolean {
   const scheme = match[1].toLowerCase()
   if (URL_REFUSED_SCHEMES.has(scheme)) return false
 
-  let authority = match[2]
-  const at = authority.lastIndexOf('@')
-  if (at >= 0) {
-    const userInfo = authority.slice(0, at)
-    if (userInfo.includes('@') || hasControlCharacter(userInfo)) return false
-    authority = authority.slice(at + 1)
-  }
+  const authority = withoutUserInfo(match[2])
+  if (authority === null) return false
+  const parts = urlHostParts(authority)
+  if (parts === null) return false
 
-  let name: string
-  let portText: string | null = null
-  if (authority.startsWith('[')) {
-    const close = authority.indexOf(']')
-    if (close < 0) return false
-    name = authority.slice(1, close)
-    const rest = authority.slice(close + 1)
-    if (rest.length > 0) {
-      if (!rest.startsWith(':')) return false
-      portText = rest.slice(1)
-    }
-    if (!name.includes(':') || !isIPv6(name)) return false
-  } else {
-    const colon = authority.indexOf(':')
-    if (colon >= 0) {
-      name = authority.slice(0, colon)
-      portText = authority.slice(colon + 1)
-      if (portText.includes(':')) return false
-    } else {
-      name = authority
-    }
-    if (name.endsWith('.')) name = name.slice(0, -1)
-    if (!isHostName(name)) return false
-  }
-
-  if (portText !== null) return parsePort(portText) !== null
+  if (parts.portText !== null) return parsePort(parts.portText) !== null
   return URL_DEFAULT_PORT_SCHEMES.has(scheme)
 }
 
@@ -188,35 +201,30 @@ function withoutTrailingDots(name: string): string {
   return name.slice(0, end)
 }
 
+function hostValueParts(value: string): HostParts | null {
+  if (value.startsWith('[')) {
+    const bracketed = splitBracketedHost(value)
+    return bracketed !== null && bracketed.name.includes(':') ? bracketed : null
+  }
+  let name = value
+  let portText: string | null = null
+  const colons = value.split(':').length - 1
+  if (colons === 1) {
+    const split = value.indexOf(':')
+    name = value.slice(0, split)
+    portText = value.slice(split + 1)
+  }
+  if (!name.includes(':')) name = withoutTrailingDots(name)
+  return { name, portText }
+}
+
 function isHostValue(value: string): boolean {
   if (/[\s/@?#\\]/.test(value)) return false
 
-  let name: string
-  let portText: string | null = null
-  if (value.startsWith('[')) {
-    const close = value.indexOf(']')
-    if (close < 0) return false
-    name = value.slice(1, close)
-    const rest = value.slice(close + 1)
-    if (rest.length > 0) {
-      if (!rest.startsWith(':')) return false
-      portText = rest.slice(1)
-    }
-    if (!name.includes(':')) return false
-  } else {
-    const colons = value.split(':').length - 1
-    if (colons === 1) {
-      const split = value.indexOf(':')
-      name = value.slice(0, split)
-      portText = value.slice(split + 1)
-    } else {
-      name = value
-    }
-    if (!name.includes(':')) name = withoutTrailingDots(name)
-  }
-
-  if (portText !== null && parsePort(portText) === null) return false
-  return isHostName(name)
+  const parts = hostValueParts(value)
+  if (parts === null) return false
+  if (parts.portText !== null && parsePort(parts.portText) === null) return false
+  return isHostName(parts.name)
 }
 
 export function isValidConfigHostValue(mode: ConfigHostMode, value: string): boolean {

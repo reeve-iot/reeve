@@ -18,44 +18,14 @@ internal static class AppliedSnapshotAgreement
         var declared = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var replica in running.Order(StringComparer.Ordinal))
         {
-            if (!reports.TryGetValue(replica, out var report))
+            var (blocker, sha) = Declaration(replica, feature, reports);
+            if (blocker is not null)
             {
-                blockers.Add($"Replica {replica} has no status report yet");
+                blockers.Add(blocker);
                 continue;
             }
 
-            if (report.DeclaredSnapshots is not { } snapshots)
-            {
-                blockers.Add($"Replica {replica} has not reported its declarations");
-                continue;
-            }
-
-            if (snapshots.FirstOrDefault(item => string.Equals(item.Feature, feature, StringComparison.Ordinal)) is not { } status)
-            {
-                blockers.Add($"Replica {replica} does not declare {feature}");
-                continue;
-            }
-
-            if (status.Error is not null)
-            {
-                blockers.Add($"Replica {replica} cannot use its declaration: {status.Error}");
-                continue;
-            }
-
-            if (status.UnresolvedReferences.Count > 0)
-            {
-                var references = status.UnresolvedReferences.Select(item => $"{item.Field} ({item.Reference})").ToArray();
-                blockers.Add($"Replica {replica} cannot resolve {ManagedSections.Summarise(references)}");
-                continue;
-            }
-
-            if (status.Sha is null)
-            {
-                blockers.Add($"Replica {replica} has no declaration");
-                continue;
-            }
-
-            declared[replica] = status.Sha;
+            declared[replica] = sha!;
         }
 
         if (blockers.Count > 0) return new AppliedSnapshotAgreementResult(null, ManagedSections.Summarise(blockers));
@@ -66,5 +36,32 @@ internal static class AppliedSnapshotAgreement
         var groups = declared.GroupBy(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal)
             .Select(group => $"{string.Join(", ", group)} on {group.Key[..Math.Min(ShaPrefix, group.Key.Length)]}");
         return new AppliedSnapshotAgreementResult(null, $"The replicas declare different configurations: {string.Join("; ", groups)}");
+    }
+
+    private static (string? Blocker, string? Sha) Declaration(
+        string replica, string feature, IReadOnlyDictionary<string, ReplicaStatusReport> reports)
+    {
+        if (!reports.TryGetValue(replica, out var report))
+            return ($"Replica {replica} has no status report yet", null);
+
+        if (report.DeclaredSnapshots is not { } snapshots)
+            return ($"Replica {replica} has not reported its declarations", null);
+
+        if (snapshots.FirstOrDefault(item => string.Equals(item.Feature, feature, StringComparison.Ordinal)) is not { } status)
+            return ($"Replica {replica} does not declare {feature}", null);
+
+        if (status.Error is not null)
+            return ($"Replica {replica} cannot use its declaration: {status.Error}", null);
+
+        if (status.UnresolvedReferences.Count > 0)
+        {
+            var references = status.UnresolvedReferences.Select(item => $"{item.Field} ({item.Reference})").ToArray();
+            return ($"Replica {replica} cannot resolve {ManagedSections.Summarise(references)}", null);
+        }
+
+        if (status.Sha is null)
+            return ($"Replica {replica} has no declaration", null);
+
+        return (null, status.Sha);
     }
 }

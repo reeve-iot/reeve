@@ -170,6 +170,7 @@ describe('sensorCapabilityTreatments — MUI icon registry', () => {
   it.each([
     ['PM1, PM2.5 and PM10', ['sensor.pm1', 'sensor.pm25', 'sensor.pm10']],
     ['humidity and leak', ['sensor.humidity', 'sensor.leakDetected']],
+    ['leak, rain and freeze', ['sensor.leakDetected', 'sensor.rainDetected', 'sensor.freezeDetected']],
     ['illuminance and uvIndex', ['sensor.illuminance', 'sensor.uvIndex']],
     ['power, energy, voltage and current', ['sensor.power', 'sensor.energy', 'sensor.voltage', 'sensor.current']],
     ['occupancy and presence', ['sensor.occupancyDetected', 'sensor.presenceDetected']],

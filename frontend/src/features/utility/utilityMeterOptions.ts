@@ -203,6 +203,30 @@ function articleFor(word: string): string {
   return /^[aeiou]/i.test(word) ? 'An' : 'A'
 }
 
+function powerKindWarning(unit: string, normalized: string, expectsVolume: boolean, utilityType: UtilityType): string | null {
+  if (expectsVolume) {
+    return `Current power draw is integrated into kWh, which cannot measure ${utilityType.toLowerCase()}. Use a total counter or usage-per-report meter reading in ${VOLUME_UNITS.join(' or ')}.`
+  }
+
+  return NORMALIZABLE_POWER_UNITS.has(normalized)
+    ? null
+    : `Current power draw is only integrated from watts. With "${unit}" this meter will report 0.`
+}
+
+function unexpectedUnitWarning(unit: string, normalized: string, expectsVolume: boolean, utilityType: UtilityType): string {
+  if (NORMALIZABLE_UNITS.has(normalized)) {
+    const suggestion = (expectsVolume ? VOLUME_UNITS : ENERGY_UNITS).join(' or ')
+    return `"${unit}" measures ${expectsVolume ? 'energy' : 'volume'}, not ${expectsVolume ? 'volume' : 'energy'}. ${articleFor(utilityType)} ${utilityType} meter should read in ${suggestion}.`
+  }
+
+  const folded = canonicalizeUnit(unit)
+  const hint =
+    folded !== unit.trim() && NORMALIZABLE_UNITS.has(folded.toLowerCase())
+      ? ` Write it as "${folded}" instead.`
+      : ''
+  return `Reeve cannot convert "${unit}", so usage is reported as raw sensor values and cannot be combined with other meters.${hint}`
+}
+
 export function unitWarningFor(
   unit: string,
   measurementKind: MeasurementKind,
@@ -215,29 +239,13 @@ export function unitWarningFor(
   const expectsVolume = VOLUME_UTILITY_TYPES.has(utilityType)
 
   if (measurementKind === 'InstantaneousPower') {
-    if (expectsVolume) {
-      return `Current power draw is integrated into kWh, which cannot measure ${utilityType.toLowerCase()}. Use a total counter or usage-per-report meter reading in ${VOLUME_UNITS.join(' or ')}.`
-    }
-
-    return NORMALIZABLE_POWER_UNITS.has(normalized)
-      ? null
-      : `Current power draw is only integrated from watts. With "${unit}" this meter will report 0.`
+    return powerKindWarning(unit, normalized, expectsVolume, utilityType)
   }
 
   const expected = expectsVolume ? NORMALIZABLE_VOLUME_UNITS : NORMALIZABLE_ENERGY_UNITS
 
   if (!expected.has(normalized)) {
-    if (NORMALIZABLE_UNITS.has(normalized)) {
-      const suggestion = (expectsVolume ? VOLUME_UNITS : ENERGY_UNITS).join(' or ')
-      return `"${unit}" measures ${expectsVolume ? 'energy' : 'volume'}, not ${expectsVolume ? 'volume' : 'energy'}. ${articleFor(utilityType)} ${utilityType} meter should read in ${suggestion}.`
-    }
-
-    const folded = canonicalizeUnit(unit)
-    const hint =
-      folded !== unit.trim() && NORMALIZABLE_UNITS.has(folded.toLowerCase())
-        ? ` Write it as "${folded}" instead.`
-        : ''
-    return `Reeve cannot convert "${unit}", so usage is reported as raw sensor values and cannot be combined with other meters.${hint}`
+    return unexpectedUnitWarning(unit, normalized, expectsVolume, utilityType)
   }
 
   return sensorUnit ? scaleMismatchWarning(unit, sensorUnit) : null

@@ -279,5 +279,11 @@ public sealed class PooledObservationTests
 
         var failure = await Assert.ThrowsAnyAsync<Exception>(() => call).GuardedAsync("the call to end with the caller's token");
         failure.Should().BeAssignableTo<OperationCanceledException>().And.NotBeOfType<TimeoutException>();
+
+        await File.WriteAllTextAsync(GatePath(probe), "released");
+        if (member == Restore)
+        {
+            await probe.WaitForLineAsync($"checkpoint-restored:{Workload.WorkloadId}").GuardedAsync("the abandoned restore to finish");
+        }
     }
 }

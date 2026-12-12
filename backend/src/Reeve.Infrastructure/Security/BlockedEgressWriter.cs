@@ -105,33 +105,7 @@ public sealed partial class BlockedEgressWriter : BackgroundService
     internal async Task<int> FlushOnceAsync(CancellationToken cancellationToken)
     {
         var coalesced = new Dictionary<CoalesceKey, Pending>();
-        var perHost = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        var drained = 0;
-        while (drained < _options.FlushBatchSize && _recorder.Reader.TryRead(out var signal))
-        {
-            drained++;
-            var now = _clock.UtcNow;
-            var host = string.IsNullOrWhiteSpace(signal.Host) ? NoHost : signal.Host.ToLowerInvariant();
-            if (host.Length > MaxHostLength) host = host[..MaxHostLength];
-            var key = new CoalesceKey(EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason);
-
-            if (coalesced.TryGetValue(key, out var pending))
-            {
-                pending.OccurrenceCount++;
-                pending.LastSeenUtc = now;
-                continue;
-            }
-
-            var hostCount = perHost.TryGetValue(host, out var c) ? c : 0;
-            if (hostCount >= _options.PerHostPerWindowCap)
-            {
-                Interlocked.Increment(ref _sheddedCount);
-                continue;
-            }
-            perHost[host] = hostCount + 1;
-            coalesced[key] = new Pending(signal, host, now);
-        }
+        var drained = Drain(coalesced);
 
         if (coalesced.Count == 0)
         {
@@ -170,6 +144,39 @@ public sealed partial class BlockedEgressWriter : BackgroundService
                 _logger.LogWarning(ex, "The egress denial of {Host} was recorded but its alert could not be raised.", pending.Host);
             }
         }
+        return drained;
+    }
+
+    private int Drain(Dictionary<CoalesceKey, Pending> coalesced)
+    {
+        var perHost = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        var drained = 0;
+        while (drained < _options.FlushBatchSize && _recorder.Reader.TryRead(out var signal))
+        {
+            drained++;
+            var now = _clock.UtcNow;
+            var host = string.IsNullOrWhiteSpace(signal.Host) ? NoHost : signal.Host.ToLowerInvariant();
+            if (host.Length > MaxHostLength) host = host[..MaxHostLength];
+            var key = new CoalesceKey(EgressAlertSubject.Of(signal), signal.PluginInstanceId, host, signal.Port, signal.Reason);
+
+            if (coalesced.TryGetValue(key, out var pending))
+            {
+                pending.OccurrenceCount++;
+                pending.LastSeenUtc = now;
+                continue;
+            }
+
+            var hostCount = perHost.TryGetValue(host, out var c) ? c : 0;
+            if (hostCount >= _options.PerHostPerWindowCap)
+            {
+                Interlocked.Increment(ref _sheddedCount);
+                continue;
+            }
+            perHost[host] = hostCount + 1;
+            coalesced[key] = new Pending(signal, host, now);
+        }
+
         return drained;
     }
 

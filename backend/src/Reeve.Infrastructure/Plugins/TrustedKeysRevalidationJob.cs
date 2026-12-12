@@ -34,7 +34,7 @@ public sealed partial class TrustedKeysRevalidationJob(
                     var config = await source.ReadAsync(stop).ConfigureAwait(false);
                     read = true;
                     var digest = ManagedTrustedKeys.Digest(config);
-                    if (failedDigest is not null && !string.Equals(digest, failedDigest, StringComparison.Ordinal))
+                    if (DigestChangedSinceFailure(failedDigest, digest))
                     {
                         failures = 0;
                         failedDigest = null;
@@ -75,6 +75,9 @@ public sealed partial class TrustedKeysRevalidationJob(
         {
         }
     }
+
+    private static bool DigestChangedSinceFailure(string? failedDigest, string digest) =>
+        failedDigest is not null && !string.Equals(digest, failedDigest, StringComparison.Ordinal);
 
     internal static TimeSpan DelayAfter(int failures) =>
         failures <= 0

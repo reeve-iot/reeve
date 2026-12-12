@@ -308,6 +308,7 @@ public sealed class PluginWireTests
             new DiscoveredCoordinatorDevice("s", "n", "t", new DiscoveredTextFeature("fw", "Firmware", false), UnmappedProperties: unmapped),
             new DiscoveredVacuumDevice("s", "n", "t", options, UnmappedProperties: unmapped) { SelectedAreas = new DiscoveredTokenSetFeature("areas", "Areas", true, ["kitchen"]) },
             new DiscoveredCameraDevice("s", "n", "t", options, toggle),
+            new DiscoveredChimeDevice("s", "n", "t", options, options, toggle, unmapped),
             new DiscoveredUnknownDevice("s", "n", "t", unmapped),
         }.ToDictionary(device => device.GetType().Name);
     }

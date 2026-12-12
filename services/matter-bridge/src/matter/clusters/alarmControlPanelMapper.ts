@@ -64,6 +64,47 @@ class ReeveAlarmModeSelectServer extends ModeSelectServer {
   }
 }
 
+function projectState(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_STATE)) {
+    const state = readText(canonicalState, KEY_STATE);
+    if (state !== undefined) {
+      const targets = armTargets(descriptor);
+      const triggered = state === TRIGGERED_TOKEN;
+      b.cluster("booleanState", "stateValue", triggered);
+
+      if (TRANSITIONAL_TOKENS.has(state)) {
+        const idx = nearestArmIndex(targets, state);
+        if (idx >= 0) {
+          b.cluster("modeSelect", "currentMode", idx);
+        }
+        b.rawEntry("transition", state);
+      } else if (!triggered) {
+        const idx = targets.indexOf(state);
+        if (idx >= 0) {
+          b.cluster("modeSelect", "currentMode", idx);
+        }
+      }
+    }
+  }
+}
+
+function projectBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "alarmcontrolpanel.batteryLow")) {
+    const low = readToggle(canonicalState, "alarmcontrolpanel.batteryLow");
+    if (low !== undefined) {
+      b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
+    }
+  }
+}
+
 export class AlarmControlPanelMapper implements DeviceMapper {
   readonly deviceType = "AlarmControlPanel" as const;
 
@@ -105,34 +146,8 @@ export class AlarmControlPanelMapper implements DeviceMapper {
   ): StateProjection {
     const b = new StateBuilder();
 
-    if (hasCapability(descriptor, KEY_STATE)) {
-      const state = readText(canonicalState, KEY_STATE);
-      if (state !== undefined) {
-        const targets = armTargets(descriptor);
-        const triggered = state === TRIGGERED_TOKEN;
-        b.cluster("booleanState", "stateValue", triggered);
-
-        if (TRANSITIONAL_TOKENS.has(state)) {
-          const idx = nearestArmIndex(targets, state);
-          if (idx >= 0) {
-            b.cluster("modeSelect", "currentMode", idx);
-          }
-          b.rawEntry("transition", state);
-        } else if (!triggered) {
-          const idx = targets.indexOf(state);
-          if (idx >= 0) {
-            b.cluster("modeSelect", "currentMode", idx);
-          }
-        }
-      }
-    }
-
-    if (hasCapability(descriptor, "alarmcontrolpanel.batteryLow")) {
-      const low = readToggle(canonicalState, "alarmcontrolpanel.batteryLow");
-      if (low !== undefined) {
-        b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
-      }
-    }
+    projectState(b, canonicalState, descriptor);
+    projectBattery(b, canonicalState, descriptor);
 
     return b.build();
   }

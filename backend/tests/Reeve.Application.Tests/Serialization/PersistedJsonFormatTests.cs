@@ -36,6 +36,7 @@ public sealed class PersistedJsonFormatTests
     [InlineData("AlarmControlPanel", typeof(CanonicalContracts.AlarmControlPanelDevice))]
     [InlineData("Camera", typeof(CanonicalContracts.CameraDevice))]
     [InlineData("SceneController", typeof(CanonicalContracts.SceneControllerDevice))]
+    [InlineData("Chime", typeof(CanonicalContracts.ChimeDevice))]
     public void A_stored_typed_state_reads_as_the_device_its_type_names(string type, Type expected)
     {
         using var document = JsonDocument.Parse($$"""{"type":"{{type}}",{{Common}}}""");

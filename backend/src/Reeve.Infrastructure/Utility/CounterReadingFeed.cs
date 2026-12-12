@@ -74,22 +74,7 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
         }
 
         var readings = new List<CounterReading>();
-        var carried = new HashSet<(Guid, string)>();
-        foreach (var carry in await EdgePointsAsync(counters, fromUtc, Edge.LastAtOrBefore, ct))
-        {
-            carried.Add((carry.LogicalDeviceId, carry.MetricName));
-            readings.Add(carry);
-        }
-
-        var uncarried = counters.Where(s => !carried.Contains(s)).ToArray();
-        if (uncarried.Length > 0)
-        {
-            foreach (var before in await hourlyQueries.GetLastAtOrBeforeAsync(uncarried, fromUtc - OneHour, ct))
-            {
-                if (before.Max is { } value)
-                    readings.Add(HourEnd(before, value));
-            }
-        }
+        await AddOpeningReadingsAsync(counters, fromUtc, readings, ct);
 
         readings.AddRange(await RawReadingsAsync(
             s => s.RecordedAtUtc > fromUtc && s.RecordedAtUtc < firstHour,
@@ -116,6 +101,30 @@ internal sealed class CounterReadingFeed(ReeveDbContext db)
             ct));
 
         return [.. readings.OrderBy(r => r.LogicalDeviceId).ThenBy(r => r.MetricName).ThenBy(r => r.Bucket)];
+    }
+
+    private async Task AddOpeningReadingsAsync(
+        (Guid LogicalDeviceId, string MetricName)[] counters,
+        DateTimeOffset fromUtc,
+        List<CounterReading> readings,
+        CancellationToken ct)
+    {
+        var carried = new HashSet<(Guid, string)>();
+        foreach (var carry in await EdgePointsAsync(counters, fromUtc, Edge.LastAtOrBefore, ct))
+        {
+            carried.Add((carry.LogicalDeviceId, carry.MetricName));
+            readings.Add(carry);
+        }
+
+        var uncarried = counters.Where(s => !carried.Contains(s)).ToArray();
+        if (uncarried.Length > 0)
+        {
+            foreach (var before in await hourlyQueries.GetLastAtOrBeforeAsync(uncarried, fromUtc - OneHour, ct))
+            {
+                if (before.Max is { } value)
+                    readings.Add(HourEnd(before, value));
+            }
+        }
     }
 
     private Task<List<CounterReading>> RawReadingsAsync(

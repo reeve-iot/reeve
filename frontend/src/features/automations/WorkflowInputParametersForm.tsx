@@ -14,7 +14,8 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import CircularProgress from '@mui/material/CircularProgress'
 import { apiClient } from '../../lib/api'
 import { queryKeys } from '../../lib/queryKeys'
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import type { TypedDeviceSummary } from '../../contracts/typedDeviceContracts'
 import type { WorkflowParameter } from './workflow-editor/types/workflow'
 import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
 import { PropertyTargetPicker } from './PropertyTargetPicker'
@@ -31,6 +32,161 @@ interface WorkflowInputParametersFormProps {
   onLoadingChange?: (isLoading: boolean) => void
   disabled?: boolean
   removedDeviceIds?: ReadonlySet<string>
+}
+
+interface ParameterContext {
+  values: Record<string, unknown>
+  setValues: Dispatch<SetStateAction<Record<string, unknown>>>
+  pendingDevices: Record<string, string>
+  setPendingDevices: Dispatch<SetStateAction<Record<string, string>>>
+  devices: TypedDeviceSummary[]
+  devicesQuery: { isPending: boolean; isSuccess: boolean; isLoading: boolean }
+  disabled: boolean | undefined
+  removedDeviceIds: ReadonlySet<string> | undefined
+  handleValueChange: (name: string, value: unknown) => void
+  clearValue: (name: string) => void
+}
+
+function renderPropertyParameter(
+  ctx: ParameterContext,
+  param: WorkflowParameter,
+  propertyArgument: NonNullable<ReturnType<typeof propertyArgumentOfTerm>>,
+) {
+  const { values, setValues, pendingDevices, setPendingDevices, devices, devicesQuery, disabled, removedDeviceIds, handleValueChange } = ctx
+  const stored = values[param.name]
+  const binding = readPropertyRef(stored)
+  const pending = pendingDevices[param.name]
+  const without = <V,>(record: Record<string, V>) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== param.name))
+  const forget = () => setPendingDevices(without)
+  return (
+    <Stack key={param.name} spacing={1}>
+      {stored !== undefined && binding === null && (
+        <Alert severity="warning" data-testid="property-parameter-unreadable">
+          The stored binding is not a device and property pair. Pick a property to replace it.
+        </Alert>
+      )}
+      <PropertyTargetPicker
+        devices={devices}
+        devicesLoading={devicesQuery.isPending}
+        deviceId={pending ?? binding?.deviceId ?? ''}
+        propertyKey={pending === undefined ? (binding?.key ?? '') : ''}
+        argument={propertyArgument}
+        channel={channelAtomOfTerm(param.type)}
+        label={param.displayName}
+        disabled={disabled}
+        required={param.isRequired}
+        testIdPrefix="property-parameter"
+        deviceRemoved={binding !== null && removedDeviceIds?.has(binding.deviceId) === true && pending === undefined}
+        onDeviceChange={(deviceId) => setPendingDevices((prev) => ({ ...prev, [param.name]: deviceId }))}
+        onPropertyChange={(choice) => {
+          handleValueChange(param.name, { deviceId: pending ?? binding?.deviceId ?? '', key: choice.key })
+          forget()
+        }}
+        onClear={param.isRequired ? undefined : () => {
+          forget()
+          setValues(without)
+        }}
+      />
+    </Stack>
+  )
+}
+
+function renderDeviceParameter(ctx: ParameterContext, param: WorkflowParameter, value: unknown) {
+  const { devices, devicesQuery, disabled, removedDeviceIds, handleValueChange } = ctx
+  const subtype = deviceTypeOfSubtypeTerm(param.type)
+  const foreign = subtype === null || typeof value !== 'string' ? undefined : devices.find((d) => d.id === value && d.deviceType !== subtype)
+  const nullable = isNullableTerm(param.type)
+  const unlisted = devicesQuery.isSuccess && isUnlistedDeviceId(devices, value)
+  return (
+    <FormControl key={param.name} fullWidth size="small" disabled={disabled || devicesQuery.isLoading} required={param.isRequired} error={foreign !== undefined}>
+      <InputLabel id={`device-parameter-${param.name}`}>{param.displayName}</InputLabel>
+      <Select
+        labelId={`device-parameter-${param.name}`}
+        value={value}
+        label={param.displayName}
+        onChange={(e) => handleValueChange(param.name, e.target.value === '' && nullable ? null : e.target.value)}
+      >
+        {nullable && <MenuItem value=""><em>None</em></MenuItem>}
+        {devicesOfTerm(devices, param.type).map((d) => (
+          <MenuItem key={d.id} value={d.id}>
+            {d.friendlyName}
+          </MenuItem>
+        ))}
+        {foreign !== undefined && <MenuItem key={foreign.id} value={foreign.id}>{foreign.friendlyName}</MenuItem>}
+        {unlisted && (
+          <MenuItem key={value as string} value={value as string}>
+            {removedDeviceIds?.has(value as string) ? 'Removed device' : unknownDeviceLabel(value as string)}
+          </MenuItem>
+        )}
+      </Select>
+      {foreign !== undefined && (
+        <FormHelperText data-testid="device-parameter-foreign">
+          {`${foreign.friendlyName} has type ${foreign.deviceType}, but this parameter takes a ${param.type.replace(/\?$/, '')}. Pick another.`}
+        </FormHelperText>
+      )}
+    </FormControl>
+  )
+}
+
+function renderBooleanParameter(ctx: ParameterContext, param: WorkflowParameter, value: unknown, label: ReactNode) {
+  const { values, disabled, handleValueChange, clearValue } = ctx
+  if (!param.isRequired) {
+    return (
+      <FormControl key={param.name} fullWidth size="small" disabled={disabled}>
+        <InputLabel id={`boolean-parameter-${param.name}`} shrink>{param.displayName}</InputLabel>
+        <Select
+          displayEmpty
+          notched
+          labelId={`boolean-parameter-${param.name}`}
+          value={typeof values[param.name] === 'boolean' ? String(values[param.name]) : ''}
+          label={param.displayName}
+          onChange={(e) => (e.target.value === '' ? clearValue(param.name) : handleValueChange(param.name, e.target.value === 'true'))}
+        >
+          <MenuItem value=""><em>Not set</em></MenuItem>
+          <MenuItem value="true">On</MenuItem>
+          <MenuItem value="false">Off</MenuItem>
+        </Select>
+      </FormControl>
+    )
+  }
+  return (
+    <FormControlLabel
+      key={param.name}
+      control={
+        <Switch
+          checked={!!value}
+          onChange={(e) => handleValueChange(param.name, e.target.checked)}
+          disabled={disabled}
+        />
+      }
+      label={label}
+    />
+  )
+}
+
+function renderJsonParameter(ctx: ParameterContext, param: WorkflowParameter, value: unknown, label: ReactNode) {
+  const { disabled, handleValueChange, clearValue } = ctx
+  return (
+    <TextField
+      key={param.name}
+      fullWidth
+      size="small"
+      label={label}
+      value={typeof value === 'object' ? JSON.stringify(value) : value}
+      onChange={(e) => {
+        if (e.target.value === '') return clearValue(param.name)
+        try {
+          const parsed = JSON.parse(e.target.value)
+          handleValueChange(param.name, parsed)
+        } catch {
+          handleValueChange(param.name, e.target.value)
+        }
+      }}
+      disabled={disabled}
+      required={param.isRequired}
+      placeholder="JSON value"
+    />
+  )
 }
 
 export function WorkflowInputParametersForm({
@@ -117,6 +273,19 @@ export function WorkflowInputParametersForm({
     setValues((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== name)))
   }
 
+  const parameterContext: ParameterContext = {
+    values,
+    setValues,
+    pendingDevices,
+    setPendingDevices,
+    devices,
+    devicesQuery,
+    disabled,
+    removedDeviceIds,
+    handleValueChange,
+    clearValue,
+  }
+
   const renderParameter = (param: WorkflowParameter) => {
     const value = values[param.name] ?? ''
     const label = (
@@ -131,80 +300,9 @@ export function WorkflowInputParametersForm({
     )
 
     const propertyArgument = propertyArgumentOfTerm(param.type)
-    if (propertyArgument !== null) {
-      const stored = values[param.name]
-      const binding = readPropertyRef(stored)
-      const pending = pendingDevices[param.name]
-      const without = <V,>(record: Record<string, V>) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== param.name))
-      const forget = () => setPendingDevices(without)
-      return (
-        <Stack key={param.name} spacing={1}>
-          {stored !== undefined && binding === null && (
-            <Alert severity="warning" data-testid="property-parameter-unreadable">
-              The stored binding is not a device and property pair. Pick a property to replace it.
-            </Alert>
-          )}
-          <PropertyTargetPicker
-            devices={devices}
-            devicesLoading={devicesQuery.isPending}
-            deviceId={pending ?? binding?.deviceId ?? ''}
-            propertyKey={pending === undefined ? (binding?.key ?? '') : ''}
-            argument={propertyArgument}
-            channel={channelAtomOfTerm(param.type)}
-            label={param.displayName}
-            disabled={disabled}
-            required={param.isRequired}
-            testIdPrefix="property-parameter"
-            deviceRemoved={binding !== null && removedDeviceIds?.has(binding.deviceId) === true && pending === undefined}
-            onDeviceChange={(deviceId) => setPendingDevices((prev) => ({ ...prev, [param.name]: deviceId }))}
-            onPropertyChange={(choice) => {
-              handleValueChange(param.name, { deviceId: pending ?? binding?.deviceId ?? '', key: choice.key })
-              forget()
-            }}
-            onClear={param.isRequired ? undefined : () => {
-              forget()
-              setValues(without)
-            }}
-          />
-        </Stack>
-      )
-    }
+    if (propertyArgument !== null) return renderPropertyParameter(parameterContext, param, propertyArgument)
 
-    if (isDeviceTerm(param.type)) {
-      const subtype = deviceTypeOfSubtypeTerm(param.type)
-      const foreign = subtype === null || typeof value !== 'string' ? undefined : devices.find((d) => d.id === value && d.deviceType !== subtype)
-      const nullable = isNullableTerm(param.type)
-      const unlisted = devicesQuery.isSuccess && isUnlistedDeviceId(devices, value)
-      return (
-        <FormControl key={param.name} fullWidth size="small" disabled={disabled || devicesQuery.isLoading} required={param.isRequired} error={foreign !== undefined}>
-          <InputLabel id={`device-parameter-${param.name}`}>{param.displayName}</InputLabel>
-          <Select
-            labelId={`device-parameter-${param.name}`}
-            value={value}
-            label={param.displayName}
-            onChange={(e) => handleValueChange(param.name, e.target.value === '' && nullable ? null : e.target.value)}
-          >
-            {nullable && <MenuItem value=""><em>None</em></MenuItem>}
-            {devicesOfTerm(devices, param.type).map((d) => (
-              <MenuItem key={d.id} value={d.id}>
-                {d.friendlyName}
-              </MenuItem>
-            ))}
-            {foreign !== undefined && <MenuItem key={foreign.id} value={foreign.id}>{foreign.friendlyName}</MenuItem>}
-            {unlisted && (
-              <MenuItem key={value as string} value={value as string}>
-                {removedDeviceIds?.has(value as string) ? 'Removed device' : unknownDeviceLabel(value as string)}
-              </MenuItem>
-            )}
-          </Select>
-          {foreign !== undefined && (
-            <FormHelperText data-testid="device-parameter-foreign">
-              {`${foreign.friendlyName} has type ${foreign.deviceType}, but this parameter takes a ${param.type.replace(/\?$/, '')}. Pick another.`}
-            </FormHelperText>
-          )}
-        </FormControl>
-      )
-    }
+    if (isDeviceTerm(param.type)) return renderDeviceParameter(parameterContext, param, value)
 
     switch (param.type.toLowerCase()) {
       case 'string':
@@ -248,38 +346,7 @@ export function WorkflowInputParametersForm({
           />
         )
       case 'boolean':
-        if (!param.isRequired) {
-          return (
-            <FormControl key={param.name} fullWidth size="small" disabled={disabled}>
-              <InputLabel id={`boolean-parameter-${param.name}`} shrink>{param.displayName}</InputLabel>
-              <Select
-                displayEmpty
-                notched
-                labelId={`boolean-parameter-${param.name}`}
-                value={typeof values[param.name] === 'boolean' ? String(values[param.name]) : ''}
-                label={param.displayName}
-                onChange={(e) => (e.target.value === '' ? clearValue(param.name) : handleValueChange(param.name, e.target.value === 'true'))}
-              >
-                <MenuItem value=""><em>Not set</em></MenuItem>
-                <MenuItem value="true">On</MenuItem>
-                <MenuItem value="false">Off</MenuItem>
-              </Select>
-            </FormControl>
-          )
-        }
-        return (
-          <FormControlLabel
-            key={param.name}
-            control={
-              <Switch
-                checked={!!value}
-                onChange={(e) => handleValueChange(param.name, e.target.checked)}
-                disabled={disabled}
-              />
-            }
-            label={label}
-          />
-        )
+        return renderBooleanParameter(parameterContext, param, value, label)
       case 'datetime':
         return (
           <TextField
@@ -313,27 +380,7 @@ export function WorkflowInputParametersForm({
           </FormControl>
         )
       default:
-        return (
-          <TextField
-            key={param.name}
-            fullWidth
-            size="small"
-            label={label}
-            value={typeof value === 'object' ? JSON.stringify(value) : value}
-            onChange={(e) => {
-              if (e.target.value === '') return clearValue(param.name)
-              try {
-                const parsed = JSON.parse(e.target.value)
-                handleValueChange(param.name, parsed)
-              } catch {
-                handleValueChange(param.name, e.target.value)
-              }
-            }}
-            disabled={disabled}
-            required={param.isRequired}
-            placeholder="JSON value"
-          />
-        )
+        return renderJsonParameter(parameterContext, param, value, label)
     }
   }
 

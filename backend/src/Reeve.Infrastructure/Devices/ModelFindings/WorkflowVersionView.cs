@@ -39,19 +39,24 @@ internal sealed record WorkflowVersionView(Guid WorkflowId, WorkflowDefinition D
         {
             if (node is null)
                 continue;
-            if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var target) && target.IsTarget)
-            {
-                if (PropertyLiterals.TryReadTarget(node, canvas, target.DevicePort, out var literal))
-                    devices.Add(literal.DeviceId);
-            }
-            else if ((ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var scanned) ? scanned.DevicePort
-                : ScannedWorkflowBlocks.TryGetDeviceOnly(node.BlockTypeId, out var cameraPort) ? cameraPort : null) is { } port
-                && node.Config is { } config && config.TryGetValue(port, out var value)
-                && value.ValueKind == JsonValueKind.String && Guid.TryParse(StoredJsonString.Read(value), out var id))
-                devices.Add(id);
+            CollectNodeDevice(node, canvas, devices);
             foreach (var sub in (node.SubCanvases ?? []).Values)
                 if (sub is not null)
                     Collect(sub, devices);
         }
+    }
+
+    private static void CollectNodeDevice(WorkflowNodeDefinition node, WorkflowDefinition canvas, HashSet<Guid> devices)
+    {
+        if (ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var target) && target.IsTarget)
+        {
+            if (PropertyLiterals.TryReadTarget(node, canvas, target.DevicePort, out var literal))
+                devices.Add(literal.DeviceId);
+        }
+        else if ((ScannedWorkflowBlocks.TryGet(node.BlockTypeId, out var scanned) ? scanned.DevicePort
+            : ScannedWorkflowBlocks.TryGetDeviceOnly(node.BlockTypeId, out var cameraPort) ? cameraPort : null) is { } port
+            && node.Config is { } config && config.TryGetValue(port, out var value)
+            && value.ValueKind == JsonValueKind.String && Guid.TryParse(StoredJsonString.Read(value), out var id))
+            devices.Add(id);
     }
 }

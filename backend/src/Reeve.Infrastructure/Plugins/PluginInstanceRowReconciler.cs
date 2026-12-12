@@ -111,36 +111,7 @@ internal sealed partial class PluginInstanceRowReconciler(
             {
                 try
                 {
-                    if (!stillCurrent(id))
-                        continue;
-
-                    var row = state.KeyState(id);
-                    if (ReferenceEquals(row, PluginInstanceRowState.Gone))
-                    {
-                        if (instances.TryRequestStopIfStale(id, readSeq, out var stop))
-                        {
-                            acted++;
-                            _ = ObserveStopAsync(id, stop);
-                        }
-                        instances.RequestForget(id);
-                        continue;
-                    }
-
-                    if (!row.IsEnabled)
-                    {
-                        if (instances.TryRequestStopIfStale(id, readSeq, out var stop))
-                        {
-                            acted++;
-                            _ = ObserveStopAsync(id, stop);
-                        }
-                        continue;
-                    }
-
-                    if (instances.TryRequestRestartIfBehind(id, row.ConfigRevision, readSeq, out var restart))
-                    {
-                        acted++;
-                        _ = ObserveRestartAsync(id, row.ConfigRevision, restart);
-                    }
+                    ReconcileCandidate(id, state, readSeq, stillCurrent, ref acted);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -158,6 +129,40 @@ internal sealed partial class PluginInstanceRowReconciler(
         finally
         {
             passLock.Release();
+        }
+    }
+
+    private void ReconcileCandidate(Guid id, PluginInstanceState state, long readSeq, Func<Guid, bool> stillCurrent, ref int acted)
+    {
+        if (!stillCurrent(id))
+            return;
+
+        var row = state.KeyState(id);
+        if (ReferenceEquals(row, PluginInstanceRowState.Gone))
+        {
+            if (instances.TryRequestStopIfStale(id, readSeq, out var stop))
+            {
+                acted++;
+                _ = ObserveStopAsync(id, stop);
+            }
+            instances.RequestForget(id);
+            return;
+        }
+
+        if (!row.IsEnabled)
+        {
+            if (instances.TryRequestStopIfStale(id, readSeq, out var stop))
+            {
+                acted++;
+                _ = ObserveStopAsync(id, stop);
+            }
+            return;
+        }
+
+        if (instances.TryRequestRestartIfBehind(id, row.ConfigRevision, readSeq, out var restart))
+        {
+            acted++;
+            _ = ObserveRestartAsync(id, row.ConfigRevision, restart);
         }
     }
 

@@ -262,14 +262,10 @@ public sealed partial class AuthorizationService(
         {
             if (hasBaseViewPermission)
             {
-                return d =>
-                    !dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id && o.Mode == DeviceAccessOverrideMode.Hidden) &&
-                    (seesMembersPresence ||
-                     !dbContext.UserPresenceDevices.Any(p => p.LogicalDeviceId == d.Id && p.UserId != userId) ||
-                     dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id));
+                return BaseViewFilter(userId, seesMembersPresence);
             }
 
-            return d => dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id && o.Mode == DeviceAccessOverrideMode.ViewOnly);
+            return ViewOnlyOverrideFilter(userId);
         }
 
         var userHasWindows = await dbContext.DeviceAccessTimeWindows
@@ -279,22 +275,40 @@ public sealed partial class AuthorizationService(
 
         if (hasBaseViewPermission)
         {
-            return d =>
-                !dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id && o.Mode == DeviceAccessOverrideMode.Hidden) &&
-                (seesMembersPresence ||
-                 !dbContext.UserPresenceDevices.Any(p => p.LogicalDeviceId == d.Id && p.UserId != userId) ||
-                 dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id)) &&
-                (!dbContext.DeviceAccessTimeWindows.Any(w => w.UserId == userId && w.LogicalDeviceId == d.Id) ||
-                 dbContext.DeviceAccessTimeWindows.Where(openWindows).Any(w => w.UserId == userId && w.LogicalDeviceId == d.Id));
+            return TimeWindowedBaseViewFilter(userId, seesMembersPresence, openWindows);
         }
         else
         {
-            return d =>
-                dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id && o.Mode == DeviceAccessOverrideMode.ViewOnly) &&
-                (!dbContext.DeviceAccessTimeWindows.Any(w => w.UserId == userId && w.LogicalDeviceId == d.Id) ||
-                 dbContext.DeviceAccessTimeWindows.Where(openWindows).Any(w => w.UserId == userId && w.LogicalDeviceId == d.Id));
+            return TimeWindowedViewOnlyFilter(userId, openWindows);
         }
     }
+
+    private Expression<Func<LogicalDevice, bool>> BaseViewFilter(Guid userId, bool seesMembersPresence) =>
+        d =>
+            !dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id && o.Mode == DeviceAccessOverrideMode.Hidden) &&
+            (seesMembersPresence ||
+             !dbContext.UserPresenceDevices.Any(p => p.LogicalDeviceId == d.Id && p.UserId != userId) ||
+             dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id));
+
+    private Expression<Func<LogicalDevice, bool>> ViewOnlyOverrideFilter(Guid userId) =>
+        d => dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id && o.Mode == DeviceAccessOverrideMode.ViewOnly);
+
+    private Expression<Func<LogicalDevice, bool>> TimeWindowedBaseViewFilter(
+        Guid userId, bool seesMembersPresence, Expression<Func<DeviceAccessTimeWindow, bool>> openWindows) =>
+        d =>
+            !dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id && o.Mode == DeviceAccessOverrideMode.Hidden) &&
+            (seesMembersPresence ||
+             !dbContext.UserPresenceDevices.Any(p => p.LogicalDeviceId == d.Id && p.UserId != userId) ||
+             dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id)) &&
+            (!dbContext.DeviceAccessTimeWindows.Any(w => w.UserId == userId && w.LogicalDeviceId == d.Id) ||
+             dbContext.DeviceAccessTimeWindows.Where(openWindows).Any(w => w.UserId == userId && w.LogicalDeviceId == d.Id));
+
+    private Expression<Func<LogicalDevice, bool>> TimeWindowedViewOnlyFilter(
+        Guid userId, Expression<Func<DeviceAccessTimeWindow, bool>> openWindows) =>
+        d =>
+            dbContext.DeviceAccessOverrides.Any(o => o.UserId == userId && o.LogicalDeviceId == d.Id && o.Mode == DeviceAccessOverrideMode.ViewOnly) &&
+            (!dbContext.DeviceAccessTimeWindows.Any(w => w.UserId == userId && w.LogicalDeviceId == d.Id) ||
+             dbContext.DeviceAccessTimeWindows.Where(openWindows).Any(w => w.UserId == userId && w.LogicalDeviceId == d.Id));
 
     public async Task<Expression<Func<Scene, bool>>> GetAccessibleScenesFilterAsync(Guid userId, CancellationToken cancellationToken = default)
     {

@@ -211,10 +211,10 @@ export interface ReservedParameterMergeResult {
   reserved: ParsedParameter[]
 }
 
-export function mergeReservedParameters(
-  declared: readonly ParsedParameter[],
-  descriptors: readonly WorkloadReservedParameterDescriptor[],
-): ReservedParameterMergeResult {
+function indexDescriptors(descriptors: readonly WorkloadReservedParameterDescriptor[]): {
+  byName: Map<string, WorkloadReservedParameterDescriptor>
+  providerInapplicableNames: Set<string>
+} {
   const byName = new Map<string, WorkloadReservedParameterDescriptor>()
   const providerInapplicableNames = new Set<string>()
   for (const d of descriptors) {
@@ -223,6 +223,14 @@ export function mergeReservedParameters(
     if (d.renderable !== true) continue
     if (!byName.has(d.name)) byName.set(d.name, d)
   }
+  return { byName, providerInapplicableNames }
+}
+
+export function mergeReservedParameters(
+  declared: readonly ParsedParameter[],
+  descriptors: readonly WorkloadReservedParameterDescriptor[],
+): ReservedParameterMergeResult {
+  const { byName, providerInapplicableNames } = indexDescriptors(descriptors)
 
   const declaredNames = new Set(declared.map((p) => p.name))
   const rendered: ParsedParameter[] = []
@@ -363,6 +371,51 @@ export interface ParameterRenderSection extends ParameterSection {
   revealedAfter: ReadonlyMap<string, ParameterSection[]>
 }
 
+function currentParameterValue(
+  p: ParsedParameter,
+  values: Readonly<Record<string, string | null | undefined>>,
+): string | null {
+  const raw = Object.hasOwn(values, p.name) ? values[p.name] : undefined
+  return typeof raw === 'string' ? raw : p.default
+}
+
+function claimRevealedSections(
+  p: ParsedParameter,
+  current: string,
+  sections: readonly ParameterSection[],
+  assigned: Set<string>,
+): Map<string, ParameterSection> {
+  const byTitle = new Map<string, ParameterSection>()
+  for (const name of p.reveals.get(current) ?? []) {
+    if (assigned.has(name)) continue
+    const target = sections.find((candidate) => candidate.title === name)
+    if (target) {
+      byTitle.set(name, target)
+      assigned.add(name)
+    }
+  }
+  return byTitle
+}
+
+function addGatedNames(gated: Set<string>, p: ParsedParameter): void {
+  for (const names of p.reveals.values()) for (const name of names) gated.add(name)
+}
+
+function attachRevealed(
+  section: ParameterSection,
+  revealed: ReadonlyMap<string, ReadonlyMap<string, ParameterSection>>,
+): ParameterRenderSection {
+  return {
+    ...section,
+    revealedAfter: new Map(
+      section.parameters.flatMap((p) => {
+        const nested = revealed.get(p.name)
+        return nested ? [[p.name, [...nested.values()]] as const] : []
+      }),
+    ),
+  }
+}
+
 export function parameterRenderLayout(
   sections: readonly ParameterSection[],
   values: Readonly<Record<string, string | null | undefined>>,
@@ -373,34 +426,16 @@ export function parameterRenderLayout(
   for (const section of sections) {
     for (const p of section.parameters) {
       if (p.reveals.size === 0) continue
-      for (const names of p.reveals.values()) for (const name of names) gated.add(name)
-      const raw = Object.hasOwn(values, p.name) ? values[p.name] : undefined
-      const current = typeof raw === 'string' ? raw : p.default
+      addGatedNames(gated, p)
+      const current = currentParameterValue(p, values)
       if (current === null || current.trim().length === 0 || !p.enumValues.includes(current)) continue
-      const byTitle = new Map<string, ParameterSection>()
-      for (const name of p.reveals.get(current) ?? []) {
-        if (assigned.has(name)) continue
-        const target = sections.find((candidate) => candidate.title === name)
-        if (target) {
-          byTitle.set(name, target)
-          assigned.add(name)
-        }
-      }
+      const byTitle = claimRevealedSections(p, current, sections, assigned)
       if (byTitle.size > 0) revealed.set(p.name, byTitle)
     }
   }
-  const attach = (section: ParameterSection): ParameterRenderSection => ({
-    ...section,
-    revealedAfter: new Map(
-      section.parameters.flatMap((p) => {
-        const nested = revealed.get(p.name)
-        return nested ? [[p.name, [...nested.values()]] as const] : []
-      }),
-    ),
-  })
   return sections
     .filter((section) => section.title === null || !gated.has(section.title))
-    .map(attach)
+    .map((section) => attachRevealed(section, revealed))
 }
 
 export function sectionSlug(title: string): string {

@@ -35,6 +35,18 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
         var errors = new List<PatScopeValidationError>();
         var warnings = new List<string>();
 
+        ValidatePermissions(candidate, userPermissions, errors, warnings);
+        await ValidateDevicesAsync(candidate, errors, cancellationToken);
+
+        return new PatScopeValidationResult(errors, warnings);
+    }
+
+    private static void ValidatePermissions(
+        PatScope candidate,
+        IReadOnlyCollection<string> userPermissions,
+        List<PatScopeValidationError> errors,
+        List<string> warnings)
+    {
         if (!candidate.Permissions.IsWildcard)
         {
             var userSet = new HashSet<string>(userPermissions, StringComparer.OrdinalIgnoreCase);
@@ -77,7 +89,13 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
                 }
             }
         }
+    }
 
+    private async Task ValidateDevicesAsync(
+        PatScope candidate,
+        List<PatScopeValidationError> errors,
+        CancellationToken cancellationToken)
+    {
         switch (candidate.Devices.Mode)
         {
             case PatDeviceFilterMode.All:
@@ -123,8 +141,6 @@ public sealed class PatScopeValidator(IPatScopeDeviceLookup deviceLookup) : IPat
                     $"Unsupported device filter mode '{candidate.Devices.Mode}'."));
                 break;
         }
-
-        return new PatScopeValidationResult(errors, warnings);
     }
 }
 

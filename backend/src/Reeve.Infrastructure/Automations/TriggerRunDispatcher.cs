@@ -259,31 +259,36 @@ public sealed partial class TriggerRunDispatcher : IHostedService, IDisposable
         {
             if (dispatch)
             {
-                var runItem = item with { Claim = null, Notify = null };
-                MarkPending();
-                var queued = !_closed && _runs.Writer.TryWrite(runItem);
-                for (var elapsed = 0; !queued && item.Claim is not null && !_closed && elapsed < 250; elapsed += 25)
-                {
-                    try { await Task.Delay(TimeSpan.FromMilliseconds(25), _time, _stopping.Token); }
-                    catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { break; }
-                    queued = !_closed && _runs.Writer.TryWrite(runItem);
-                }
-                if (!queued)
-                {
-                    MarkDone();
-                    if (item.Claim is not null && !_closed)
-                    {
-                        var total = Interlocked.Increment(ref _claimedFireDropped);
-                        if (total % 100 == 1)
-                        {
-                            _logger.LogWarning("Trigger {TriggerId} of automation {AutomationId} claimed a fire but the run lane rejected it; dropping it ({Total} so far).", item.TriggerId, item.AutomationId, total);
-                        }
-                    }
-                    RecordDrop(item, _closed ? DomainMetrics.TriggerRunDropReason.ShuttingDown : DomainMetrics.TriggerRunDropReason.QueueFull);
-                    ReleaseTicket(item);
-                }
+                await EnqueueRunAsync(item);
             }
             MarkDone();
+        }
+    }
+
+    private async Task EnqueueRunAsync(WorkItem item)
+    {
+        var runItem = item with { Claim = null, Notify = null };
+        MarkPending();
+        var queued = !_closed && _runs.Writer.TryWrite(runItem);
+        for (var elapsed = 0; !queued && item.Claim is not null && !_closed && elapsed < 250; elapsed += 25)
+        {
+            try { await Task.Delay(TimeSpan.FromMilliseconds(25), _time, _stopping.Token); }
+            catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { break; }
+            queued = !_closed && _runs.Writer.TryWrite(runItem);
+        }
+        if (!queued)
+        {
+            MarkDone();
+            if (item.Claim is not null && !_closed)
+            {
+                var total = Interlocked.Increment(ref _claimedFireDropped);
+                if (total % 100 == 1)
+                {
+                    _logger.LogWarning("Trigger {TriggerId} of automation {AutomationId} claimed a fire but the run lane rejected it; dropping it ({Total} so far).", item.TriggerId, item.AutomationId, total);
+                }
+            }
+            RecordDrop(item, _closed ? DomainMetrics.TriggerRunDropReason.ShuttingDown : DomainMetrics.TriggerRunDropReason.QueueFull);
+            ReleaseTicket(item);
         }
     }
 

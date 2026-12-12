@@ -132,13 +132,15 @@ const EMPTY_SUBJECT = {
   operator: 'eq',
 } as const satisfies Omit<StateChangeTriggerConfig, 'source'>
 
+const WRITE_ONLY_CAPABILITY_KEYS: ReadonlySet<string> = new Set(['chime.command'])
+
 function canonicalComparableCapabilities(
   device: TypedDeviceSummary | undefined,
 ): CapabilityAvailability[] | null {
   const descriptor = device?.availabilityDescriptor
   if (descriptor == null) return null
-  return expandChannelCapabilities(descriptor.capabilities).filter((c) =>
-    isComparableKind(c.kind),
+  return expandChannelCapabilities(descriptor.capabilities).filter(
+    (c) => isComparableKind(c.kind) && !WRITE_ONLY_CAPABILITY_KEYS.has(c.key),
   )
 }
 

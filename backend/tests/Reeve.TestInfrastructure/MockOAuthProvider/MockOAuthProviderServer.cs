@@ -71,81 +71,93 @@ public sealed class MockOAuthProviderServer : IAsyncDisposable
             resp.Redirect(url, permanent: false);
         });
 
-        app.MapPost("/token", async (HttpRequest req, HttpResponse resp) =>
+        app.MapPost("/token", (HttpRequest req, HttpResponse resp) => HandleTokenAsync(req, resp));
+    }
+
+    private async Task HandleTokenAsync(HttpRequest req, HttpResponse resp)
+    {
+        if (NextTokenResponseOverride is { } ov)
         {
-            if (NextTokenResponseOverride is { } ov)
-            {
-                NextTokenResponseOverride = null;
-                resp.StatusCode = (int)ov.Status;
-                resp.ContentType = "application/json";
-                await resp.WriteAsync(ov.Body);
-                return;
-            }
+            NextTokenResponseOverride = null;
+            resp.StatusCode = (int)ov.Status;
+            resp.ContentType = "application/json";
+            await resp.WriteAsync(ov.Body);
+            return;
+        }
 
-            var form = await req.ReadFormAsync();
-            var grant = form["grant_type"].ToString();
-            var clientId = form["client_id"].ToString();
-            var clientSecret = form["client_secret"].ToString();
-            if (clientId != ExpectedClientId || clientSecret != ExpectedClientSecret)
-            {
-                resp.StatusCode = 401;
-                await resp.WriteAsync("invalid_client");
-                return;
-            }
+        var form = await req.ReadFormAsync();
+        var grant = form["grant_type"].ToString();
+        var clientId = form["client_id"].ToString();
+        var clientSecret = form["client_secret"].ToString();
+        if (clientId != ExpectedClientId || clientSecret != ExpectedClientSecret)
+        {
+            resp.StatusCode = 401;
+            await resp.WriteAsync("invalid_client");
+            return;
+        }
 
-            if (grant == "authorization_code")
-            {
-                var code = form["code"].ToString();
-                var verifier = form["code_verifier"].ToString();
-                if (!authCodes.TryRemove(code, out var entry))
-                {
-                    resp.StatusCode = 400;
-                    await resp.WriteAsync("{\"error\":\"invalid_grant\"}");
-                    return;
-                }
-                if (!string.IsNullOrEmpty(entry.CodeChallenge))
-                {
-                    if (string.IsNullOrEmpty(verifier))
-                    {
-                        resp.StatusCode = 400;
-                        await resp.WriteAsync("{\"error\":\"invalid_request\",\"error_description\":\"code_verifier required\"}");
-                        return;
-                    }
-                    var expectedChallenge = UrlSafeSha256(verifier);
-                    if (!string.Equals(expectedChallenge, entry.CodeChallenge, StringComparison.Ordinal))
-                    {
-                        resp.StatusCode = 400;
-                        await resp.WriteAsync("{\"error\":\"invalid_grant\",\"error_description\":\"code_verifier does not match challenge\"}");
-                        return;
-                    }
-                }
-                var accessToken = GenerateOpaqueToken();
-                var refreshToken = GenerateOpaqueToken();
-                refreshTokens[refreshToken] = new RefreshEntry(clientId);
-                resp.ContentType = "application/json";
-                await resp.WriteAsync($"{{\"access_token\":\"{accessToken}\",\"refresh_token\":\"{refreshToken}\",\"expires_in\":3600,\"token_type\":\"Bearer\",\"scope\":\"user-read-playback-state user-modify-playback-state user-read-currently-playing\"}}");
-                return;
-            }
+        if (grant == "authorization_code")
+        {
+            await HandleAuthorizationCodeGrantAsync(form, clientId, resp);
+            return;
+        }
 
-            if (grant == "refresh_token")
-            {
-                RefreshCalled = true;
-                var refreshToken = form["refresh_token"].ToString();
-                if (!refreshTokens.ContainsKey(refreshToken))
-                {
-                    resp.StatusCode = 400;
-                    await resp.WriteAsync("{\"error\":\"invalid_grant\"}");
-                    return;
-                }
-                var newAccess = GenerateOpaqueToken();
-                resp.ContentType = "application/json";
-                await resp.WriteAsync($"{{\"access_token\":\"{newAccess}\",\"expires_in\":3600,\"token_type\":\"Bearer\"}}");
-                return;
-            }
+        if (grant == "refresh_token")
+        {
+            await HandleRefreshGrantAsync(form, resp);
+            return;
+        }
 
+        resp.StatusCode = 400;
+        await resp.WriteAsync("{\"error\":\"unsupported_grant_type\"}");
+    }
+
+    private async Task HandleAuthorizationCodeGrantAsync(IFormCollection form, string clientId, HttpResponse resp)
+    {
+        var code = form["code"].ToString();
+        var verifier = form["code_verifier"].ToString();
+        if (!authCodes.TryRemove(code, out var entry))
+        {
             resp.StatusCode = 400;
-            await resp.WriteAsync("{\"error\":\"unsupported_grant_type\"}");
-        });
+            await resp.WriteAsync("{\"error\":\"invalid_grant\"}");
+            return;
+        }
+        if (!string.IsNullOrEmpty(entry.CodeChallenge))
+        {
+            if (string.IsNullOrEmpty(verifier))
+            {
+                resp.StatusCode = 400;
+                await resp.WriteAsync("{\"error\":\"invalid_request\",\"error_description\":\"code_verifier required\"}");
+                return;
+            }
+            var expectedChallenge = UrlSafeSha256(verifier);
+            if (!string.Equals(expectedChallenge, entry.CodeChallenge, StringComparison.Ordinal))
+            {
+                resp.StatusCode = 400;
+                await resp.WriteAsync("{\"error\":\"invalid_grant\",\"error_description\":\"code_verifier does not match challenge\"}");
+                return;
+            }
+        }
+        var accessToken = GenerateOpaqueToken();
+        var refreshToken = GenerateOpaqueToken();
+        refreshTokens[refreshToken] = new RefreshEntry(clientId);
+        resp.ContentType = "application/json";
+        await resp.WriteAsync($"{{\"access_token\":\"{accessToken}\",\"refresh_token\":\"{refreshToken}\",\"expires_in\":3600,\"token_type\":\"Bearer\",\"scope\":\"user-read-playback-state user-modify-playback-state user-read-currently-playing\"}}");
+    }
+
+    private async Task HandleRefreshGrantAsync(IFormCollection form, HttpResponse resp)
+    {
+        RefreshCalled = true;
+        var refreshToken = form["refresh_token"].ToString();
+        if (!refreshTokens.ContainsKey(refreshToken))
+        {
+            resp.StatusCode = 400;
+            await resp.WriteAsync("{\"error\":\"invalid_grant\"}");
+            return;
+        }
+        var newAccess = GenerateOpaqueToken();
+        resp.ContentType = "application/json";
+        await resp.WriteAsync($"{{\"access_token\":\"{newAccess}\",\"expires_in\":3600,\"token_type\":\"Bearer\"}}");
     }
 
     private static string GenerateOpaqueToken()

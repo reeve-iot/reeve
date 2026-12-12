@@ -85,24 +85,11 @@ public sealed class AuthService(
         var safeModeBypass = settings.DisableLocalLogin;
         if (safeModeBypass)
         {
-            user = await FindUserByUserNameAsync(request.UserName, cancellationToken);
-            if (!await HoldsAdministratorRoleAsync(user, cancellationToken))
-            {
-                dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user?.Id, "auth.login.safe_mode_refused", "auth", "Local login refused in safe mode: only an administrator may sign in with a password.", null, now));
-                await dbContext.SaveChangesAsync(cancellationToken);
-                domainMetrics.RecordAuthLogin(LoginFailureOutcome);
-                throw new LocalLoginDisabledException();
-            }
+            user = await RequireSafeModeAdministratorAsync(request, now, cancellationToken);
         }
 
         var attempt = await loginAttemptGate.BeginAsync(clientAddress, cancellationToken);
-        if (attempt.Blocked)
-        {
-            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), null, "auth.login.blocked", "auth", $"Sign-in refused: too many failed attempts from {attempt.Subject}.", null, now));
-            await dbContext.SaveChangesAsync(cancellationToken);
-            domainMetrics.RecordAuthLogin("locked");
-            throw new LoginAddressBlockedException(attempt.RetryAfter);
-        }
+        await RefuseBlockedAttemptAsync(attempt, now, cancellationToken);
 
         try
         {
@@ -115,22 +102,7 @@ public sealed class AuthService(
             var passwordHash = credential?.PasswordHash ?? DummyPasswordHash;
             var passwordValid = passwordHasher.VerifyPassword(request.Password, passwordHash);
 
-            if (user == null || user.Status != UserStatus.Active)
-            {
-                var auditUserId = user?.Id;
-                var description = user == null ? "Failed login attempt (user not found)." : "Login attempt on inactive account.";
-                var metadata = user == null ? JsonSerializer.Serialize(new { userName = request.UserName }) : null;
-                dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), auditUserId, "auth.login.failed", "auth", $"{description} Source {attempt.Subject}.", metadata, now));
-                await dbContext.SaveChangesAsync(cancellationToken);
-                throw new InvalidCredentialsException();
-            }
-
-            if (!passwordValid)
-            {
-                dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.failed", "auth", $"Failed login attempt. Source {attempt.Subject}.", null, now));
-                await dbContext.SaveChangesAsync(cancellationToken);
-                throw new InvalidCredentialsException();
-            }
+            user = await RequireActiveUserWithValidPasswordAsync(user, passwordValid, request, attempt, now, cancellationToken);
 
             await loginAttemptGate.ReturnAsync(attempt, CancellationToken.None);
 
@@ -144,24 +116,10 @@ public sealed class AuthService(
             var permissions = AuthorizationPolicyEvaluator.ResolvePermissions(roles);
             var orderedRoles = roles.Select(entity => entity.Name).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
-            var totpConfirmed = await totpService.HasConfirmedEnrollmentAsync(user.Id, cancellationToken);
-            var webAuthnActive = await webAuthnService.HasActiveCredentialsAsync(user.Id, cancellationToken);
-            if (totpConfirmed || webAuthnActive)
+            var twoFactorChallenge = await IssueTwoFactorChallengeIfEnrolledAsync(user, request, now, cancellationToken);
+            if (twoFactorChallenge is not null)
             {
-                if (string.IsNullOrWhiteSpace(request.BindingVerifier))
-                {
-                    throw new TwoFactorBindingRequiredException();
-                }
-
-                var challengeToken = await totpService.CreateChallengeAsync(
-                    user.Id, "password", ChallengeBinding.Compute(request.BindingVerifier), cancellationToken: cancellationToken);
-                var remainingBackupCodes = await backupCodeService.GetRemainingCountAsync(user.Id, cancellationToken);
-                var availableMethods = BuildAvailableMethods(totpConfirmed, webAuthnActive, remainingBackupCodes > 0);
-                dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.2fa_required", "auth", "2FA challenge issued.", null, now));
-                await dbContext.SaveChangesAsync(cancellationToken);
-                domainMetrics.RecordAuthLogin("2fa_required");
-
-                return new LoginResponse(false, null, null, challengeToken, availableMethods);
+                return twoFactorChallenge;
             }
 
             // The rotation comes after the second factor: an account that enrolled one (say through an identity
@@ -194,6 +152,79 @@ public sealed class AuthService(
             domainMetrics.RecordAuthLogin(LoginFailureOutcome);
             throw new InvalidCredentialsException();
         }
+    }
+
+    private async Task<User?> RequireSafeModeAdministratorAsync(LoginRequest request, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var user = await FindUserByUserNameAsync(request.UserName, cancellationToken);
+        if (!await HoldsAdministratorRoleAsync(user, cancellationToken))
+        {
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user?.Id, "auth.login.safe_mode_refused", "auth", "Local login refused in safe mode: only an administrator may sign in with a password.", null, now));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            domainMetrics.RecordAuthLogin(LoginFailureOutcome);
+            throw new LocalLoginDisabledException();
+        }
+
+        return user;
+    }
+
+    private async Task RefuseBlockedAttemptAsync(LoginAttempt attempt, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (attempt.Blocked)
+        {
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), null, "auth.login.blocked", "auth", $"Sign-in refused: too many failed attempts from {attempt.Subject}.", null, now));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            domainMetrics.RecordAuthLogin("locked");
+            throw new LoginAddressBlockedException(attempt.RetryAfter);
+        }
+    }
+
+    private async Task<User> RequireActiveUserWithValidPasswordAsync(
+        User? user, bool passwordValid, LoginRequest request, LoginAttempt attempt, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (user == null || user.Status != UserStatus.Active)
+        {
+            var auditUserId = user?.Id;
+            var description = user == null ? "Failed login attempt (user not found)." : "Login attempt on inactive account.";
+            var metadata = user == null ? JsonSerializer.Serialize(new { userName = request.UserName }) : null;
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), auditUserId, "auth.login.failed", "auth", $"{description} Source {attempt.Subject}.", metadata, now));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            throw new InvalidCredentialsException();
+        }
+
+        if (!passwordValid)
+        {
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.failed", "auth", $"Failed login attempt. Source {attempt.Subject}.", null, now));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            throw new InvalidCredentialsException();
+        }
+
+        return user;
+    }
+
+    private async Task<LoginResponse?> IssueTwoFactorChallengeIfEnrolledAsync(User user, LoginRequest request, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var totpConfirmed = await totpService.HasConfirmedEnrollmentAsync(user.Id, cancellationToken);
+        var webAuthnActive = await webAuthnService.HasActiveCredentialsAsync(user.Id, cancellationToken);
+        if (totpConfirmed || webAuthnActive)
+        {
+            if (string.IsNullOrWhiteSpace(request.BindingVerifier))
+            {
+                throw new TwoFactorBindingRequiredException();
+            }
+
+            var challengeToken = await totpService.CreateChallengeAsync(
+                user.Id, "password", ChallengeBinding.Compute(request.BindingVerifier), cancellationToken: cancellationToken);
+            var remainingBackupCodes = await backupCodeService.GetRemainingCountAsync(user.Id, cancellationToken);
+            var availableMethods = BuildAvailableMethods(totpConfirmed, webAuthnActive, remainingBackupCodes > 0);
+            dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.login.2fa_required", "auth", "2FA challenge issued.", null, now));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            domainMetrics.RecordAuthLogin("2fa_required");
+
+            return new LoginResponse(false, null, null, challengeToken, availableMethods);
+        }
+
+        return null;
     }
 
     public async Task<LoginOptionsResponse> GetLoginOptionsAsync(CancellationToken cancellationToken = default)
@@ -672,21 +703,7 @@ public sealed class AuthService(
             throw new InvalidOidcStateException();
         }
 
-        var settings = await oidcSettings.ReadAsync(cancellationToken);
-        var provider = settings.Enabled
-            ? settings.Providers.SingleOrDefault(entity => entity.Id == state.ProviderId)
-            : null;
-        if (provider is null)
-        {
-            throw new OidcProviderNotFoundException();
-        }
-
-        if (!string.IsNullOrWhiteSpace(query.Error))
-        {
-            throw new InvalidOidcCallbackException(string.IsNullOrWhiteSpace(query.ErrorDescription)
-                ? $"The OIDC provider returned '{query.Error}'."
-                : query.ErrorDescription);
-        }
+        var provider = await ResolveCallbackProviderAsync(state, query, cancellationToken);
 
         var callbackUri = BuildCallbackUri(provider.CallbackPath);
         var exchangeResult = await oidcBackchannelClient.ExchangeCodeForUserAsync(
@@ -752,6 +769,54 @@ public sealed class AuthService(
         dbContext.AuditEntries.Add(new AuditEntry(Guid.NewGuid(), user.Id, "auth.oidc.login", "auth", "OIDC login completed.", JsonSerializer.Serialize(new { provider = provider.Name, provider.Issuer, oidcUser.Subject }), now));
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        var (totpChallengeToken, availableMethods) = await ChallengeOidcSecondFactorAsync(user, provider, state, pkce, exchangeResult, cancellationToken);
+
+        var nativeHandoffToken = await IssueNativeHandoffAsync(user, provider, state, exchangeResult, totpChallengeToken, availableMethods, cancellationToken);
+
+        return new OidcCallbackResponse(
+            MapCurrentUser(user, permissions, orderedRoles),
+            linked,
+            created,
+            provider.Id,
+            exchangeResult.IdpRefreshToken,
+            exchangeResult.IdpAccessTokenExpiresAt,
+            totpChallengeToken,
+            availableMethods)
+        {
+            NativeClient = state.Native,
+            NativeHandoffToken = nativeHandoffToken
+        };
+    }
+
+    private async Task<OidcProviderConfig> ResolveCallbackProviderAsync(OidcStatePayload state, OidcCallbackQuery query, CancellationToken cancellationToken)
+    {
+        var settings = await oidcSettings.ReadAsync(cancellationToken);
+        var provider = settings.Enabled
+            ? settings.Providers.SingleOrDefault(entity => entity.Id == state.ProviderId)
+            : null;
+        if (provider is null)
+        {
+            throw new OidcProviderNotFoundException();
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Error))
+        {
+            throw new InvalidOidcCallbackException(string.IsNullOrWhiteSpace(query.ErrorDescription)
+                ? $"The OIDC provider returned '{query.Error}'."
+                : query.ErrorDescription);
+        }
+
+        return provider;
+    }
+
+    private async Task<(string? ChallengeToken, IReadOnlyList<string>? AvailableMethods)> ChallengeOidcSecondFactorAsync(
+        User user,
+        OidcProviderConfig provider,
+        OidcStatePayload state,
+        OidcPkcePayload pkce,
+        OidcExchangeResult exchangeResult,
+        CancellationToken cancellationToken)
+    {
         string? totpChallengeToken = null;
         IReadOnlyList<string>? availableMethods = null;
         var oidcTotpConfirmed = await totpService.HasConfirmedEnrollmentAsync(user.Id, cancellationToken);
@@ -776,6 +841,18 @@ public sealed class AuthService(
             availableMethods = BuildAvailableMethods(oidcTotpConfirmed, oidcWebAuthnActive, oidcBackupCodesAvailable);
         }
 
+        return (totpChallengeToken, availableMethods);
+    }
+
+    private async Task<string?> IssueNativeHandoffAsync(
+        User user,
+        OidcProviderConfig provider,
+        OidcStatePayload state,
+        OidcExchangeResult exchangeResult,
+        string? totpChallengeToken,
+        IReadOnlyList<string>? availableMethods,
+        CancellationToken cancellationToken)
+    {
         string? nativeHandoffToken = null;
         if (state.Native)
         {
@@ -796,19 +873,7 @@ public sealed class AuthService(
                 cancellationToken);
         }
 
-        return new OidcCallbackResponse(
-            MapCurrentUser(user, permissions, orderedRoles),
-            linked,
-            created,
-            provider.Id,
-            exchangeResult.IdpRefreshToken,
-            exchangeResult.IdpAccessTokenExpiresAt,
-            totpChallengeToken,
-            availableMethods)
-        {
-            NativeClient = state.Native,
-            NativeHandoffToken = nativeHandoffToken
-        };
+        return nativeHandoffToken;
     }
 
     private static List<string> BuildAvailableMethods(bool totpConfirmed, bool webAuthnActive, bool backupCodesAvailable)
@@ -864,56 +929,13 @@ public sealed class AuthService(
 
         if (mayMatchByEmail)
         {
-            if (accountIdsWithSameEmail.Count > 1)
-            {
-                await RecordOidcLinkRefusedAsync(
-                    accountIdsWithSameEmail[0],
-                    provider,
-                    oidcUser,
-                    "duplicate_email_accounts",
-                    cancellationToken);
-
-                throw new InvalidOidcCallbackException(
-                    "More than one household account uses this email address, so the identity cannot be attached automatically. Ask an administrator to resolve the duplicate accounts.");
-            }
-
-            var matchedUserId = accountIdsWithSameEmail[0];
-            user = await LoadOidcCandidateAsync(entity => entity.Id == matchedUserId, cancellationToken);
-
-            if (user?.LocalCredential != null && !provider.TrustEmailForLinking)
-            {
-                await RecordOidcLinkRefusedAsync(user.Id, provider, oidcUser, "local_credential_email_not_trusted", cancellationToken);
-                throw new InvalidOidcCallbackException(
-                    "The account with that email address signs in with a password. Ask an administrator to attach this identity to it from the user's detail page.");
-            }
+            user = await MatchOidcUserByEmailAsync(accountIdsWithSameEmail, provider, oidcUser, cancellationToken);
         }
 
         var userCreated = false;
         if (user is null)
         {
-            if (!provider.AutoProvisionUsers)
-            {
-                throw new InvalidOidcCallbackException("No linked household user exists for this OIDC identity.");
-            }
-
-            if (accountIdsWithSameEmail.Count > 0)
-            {
-                await RecordOidcLinkRefusedAsync(
-                    accountIdsWithSameEmail[0],
-                    provider,
-                    oidcUser,
-                    "would_duplicate_existing_email",
-                    cancellationToken);
-
-                throw new InvalidOidcCallbackException(
-                    "A household account already uses this email address, so no second account was created. Ask an administrator to attach this identity to that account from the user's detail page.");
-            }
-
-            var userName = await CreateUniqueOidcUserNameAsync(oidcUser, cancellationToken);
-            var provisionedEmail = emailClaimIsAuthoritative ? oidcUser.Email : null;
-            user = new User(Guid.NewGuid(), userName, oidcUser.DisplayName ?? userName, provisionedEmail, UserStatus.Active, false);
-            dbContext.Users.Add(user);
-            user.AssignRole(SeedIds.HouseholdMemberRoleId, systemClock.UtcNow);
+            user = await ProvisionOidcUserAsync(accountIdsWithSameEmail, emailClaimIsAuthoritative, provider, oidcUser, cancellationToken);
             userCreated = true;
         }
 
@@ -941,6 +963,65 @@ public sealed class AuthService(
             .SingleAsync(entity => entity.Id == user.Id, cancellationToken);
 
         return new OidcUserResolution(resolvedUser, userCreated);
+    }
+
+    private async Task<User?> MatchOidcUserByEmailAsync(
+        List<Guid> accountIdsWithSameEmail, OidcProviderConfig provider, OidcAuthenticatedUser oidcUser, CancellationToken cancellationToken)
+    {
+        if (accountIdsWithSameEmail.Count > 1)
+        {
+            await RecordOidcLinkRefusedAsync(
+                accountIdsWithSameEmail[0],
+                provider,
+                oidcUser,
+                "duplicate_email_accounts",
+                cancellationToken);
+
+            throw new InvalidOidcCallbackException(
+                "More than one household account uses this email address, so the identity cannot be attached automatically. Ask an administrator to resolve the duplicate accounts.");
+        }
+
+        var matchedUserId = accountIdsWithSameEmail[0];
+        var user = await LoadOidcCandidateAsync(entity => entity.Id == matchedUserId, cancellationToken);
+
+        if (user?.LocalCredential != null && !provider.TrustEmailForLinking)
+        {
+            await RecordOidcLinkRefusedAsync(user.Id, provider, oidcUser, "local_credential_email_not_trusted", cancellationToken);
+            throw new InvalidOidcCallbackException(
+                "The account with that email address signs in with a password. Ask an administrator to attach this identity to it from the user's detail page.");
+        }
+
+        return user;
+    }
+
+    private async Task<User> ProvisionOidcUserAsync(
+        List<Guid> accountIdsWithSameEmail, bool emailClaimIsAuthoritative, OidcProviderConfig provider, OidcAuthenticatedUser oidcUser, CancellationToken cancellationToken)
+    {
+        if (!provider.AutoProvisionUsers)
+        {
+            throw new InvalidOidcCallbackException("No linked household user exists for this OIDC identity.");
+        }
+
+        if (accountIdsWithSameEmail.Count > 0)
+        {
+            await RecordOidcLinkRefusedAsync(
+                accountIdsWithSameEmail[0],
+                provider,
+                oidcUser,
+                "would_duplicate_existing_email",
+                cancellationToken);
+
+            throw new InvalidOidcCallbackException(
+                "A household account already uses this email address, so no second account was created. Ask an administrator to attach this identity to that account from the user's detail page.");
+        }
+
+        var userName = await CreateUniqueOidcUserNameAsync(oidcUser, cancellationToken);
+        var provisionedEmail = emailClaimIsAuthoritative ? oidcUser.Email : null;
+        var user = new User(Guid.NewGuid(), userName, oidcUser.DisplayName ?? userName, provisionedEmail, UserStatus.Active, false);
+        dbContext.Users.Add(user);
+        user.AssignRole(SeedIds.HouseholdMemberRoleId, systemClock.UtcNow);
+
+        return user;
     }
 
     private Task<User?> LoadOidcCandidateAsync(

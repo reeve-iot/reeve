@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type Dispatch, type SetStateAction } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Alert from '@mui/material/Alert'
 import AlertTitle from '@mui/material/AlertTitle'
@@ -40,6 +40,7 @@ import { useAuthStore, useIsCapabilityOn } from './authStore'
 import { STEP_UP_ACTION_FAILED_MESSAGE, describeGatedFailure } from './stepUpRetry'
 import { useReturnedStepUpProof } from './useReturnedStepUpProof'
 import { matchesStepUpActionContext } from './stepUpActionContext'
+import type { TotpStatusResponse, WebAuthnCredentialResponse } from '../../contracts/generated/identity'
 import { Timestamp } from '../../lib/Timestamp'
 import { PageHeader } from '../../components/PageHeader'
 
@@ -85,6 +86,392 @@ const STEP_UP_PURPOSE_LABELS: Record<StepUpPurpose, string> = {
 
 function isWebAuthnNotConfigured(error: Error | null): boolean {
   return error instanceof ApiError && error.status === 503 && error.message === 'webauthn_not_configured'
+}
+
+function renderReturnedStepUpAlerts(
+  returnedStepUp: ReturnType<typeof useReturnedStepUpProof>,
+  returnedProofUsed: boolean,
+  stepUpContextMismatch: boolean,
+) {
+  return (
+    <>
+      {returnedStepUp.kind === 'proof' && !returnedProofUsed && (
+        <Alert severity="success" sx={{ mb: 2 }}>
+          Confirmation for {STEP_UP_PURPOSE_LABELS[returnedStepUp.proof.purpose]} is ready. Choose the action again to continue; it will use this one-time proof.
+        </Alert>
+      )}
+      {stepUpContextMismatch && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          That confirmation was for a different action and cannot be reused here. Confirm this action separately.
+        </Alert>
+      )}
+      {returnedStepUp.kind === 'expired' && (
+        <Alert severity="warning" sx={{ mb: 2 }}>That confirmation expired. Start the action again.</Alert>
+      )}
+      {returnedStepUp.kind === 'mismatch' && (
+        <Alert severity="error" sx={{ mb: 2 }}>That confirmation did not match this action and was discarded.</Alert>
+      )}
+    </>
+  )
+}
+
+function protectionSeverity(twoFactorEnabled: boolean, remainingBackupCodes: number): 'info' | 'warning' | 'success' {
+  if (!twoFactorEnabled) return 'info'
+  return remainingBackupCodes === 0 ? 'warning' : 'success'
+}
+
+function protectionMessage(twoFactorEnabled: boolean, remainingBackupCodes: number): string {
+  if (!twoFactorEnabled) return 'Set up an authenticator app or a security key below.'
+  if (remainingBackupCodes === 0) {
+    return 'Every backup code has been used. Lose the device you sign in with and there is no way '
+      + 'back into this account. Generate a new set now.'
+  }
+  return `${remainingBackupCodes} backup `
+    + `${remainingBackupCodes === 1 ? 'code' : 'codes'} left.`
+}
+
+function describeProtection(status: TotpStatusResponse, twoFactorEnabled: boolean): string {
+  const hasPasskeys = (status.activePasskeys ?? 0) > 0
+  if (!twoFactorEnabled) return 'Two-factor sign-in is off. Your password alone signs you in.'
+  if (hasPasskeys && status.confirmed) {
+    return 'Two-factor sign-in is on, protected by a security key and an authenticator app.'
+  }
+  if (hasPasskeys) return 'Two-factor sign-in is on, protected by a security key.'
+  return 'Two-factor sign-in is on, protected by an authenticator app.'
+}
+
+interface ProtectionAlertProps {
+  status: TotpStatusResponse
+  twoFactorEnabled: boolean
+  selfServiceOn: boolean
+  onRegenerate: () => void
+}
+
+function renderProtectionAlert({ status, twoFactorEnabled, selfServiceOn, onRegenerate }: ProtectionAlertProps) {
+  return (
+    <Alert
+      severity={protectionSeverity(twoFactorEnabled, status.remainingBackupCodes)}
+      sx={{ mb: 3 }}
+      action={twoFactorEnabled ? (
+        <Button
+          size="small"
+          variant={status.remainingBackupCodes === 0 ? 'contained' : 'outlined'}
+          disabled={!selfServiceOn}
+          title={selfServiceOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+          onClick={onRegenerate}
+        >
+          Generate new codes
+        </Button>
+      ) : undefined}
+    >
+      <AlertTitle>{describeProtection(status, twoFactorEnabled)}</AlertTitle>
+      {protectionMessage(twoFactorEnabled, status.remainingBackupCodes)}
+    </Alert>
+  )
+}
+
+type PasswordForm = { currentPassword: string; newPassword: string; confirmNewPassword: string }
+
+interface PasswordTabProps {
+  passwordMode: 'change' | 'create'
+  pwForm: PasswordForm
+  pwError: string | null
+  pwSuccess: boolean
+  selfServiceOn: boolean
+  createPending: boolean
+  changePending: boolean
+  setPwForm: Dispatch<SetStateAction<PasswordForm>>
+  setPwSuccess: (value: boolean) => void
+  onSubmit: (event: React.SubmitEvent<HTMLFormElement>) => void
+}
+
+function renderPasswordTab(props: PasswordTabProps) {
+  const { passwordMode, pwForm, pwError, pwSuccess, selfServiceOn, createPending, changePending, setPwForm, setPwSuccess, onSubmit } = props
+  return (
+      <Box component="form" onSubmit={onSubmit}>
+        <Typography variant="h6" gutterBottom>
+          {passwordMode === 'create' ? 'Create password' : 'Change password'}
+        </Typography>
+        <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+          {passwordMode === 'create'
+            ? 'This account signs in through an identity provider and has no password yet. '
+              + "You will be asked to confirm it's you before the password is set, and every "
+              + 'session will be signed out afterwards. '
+            : 'Enter your current password to confirm your identity, then choose a new password. '}
+          Password must be at least 8 characters and contain characters from at least 3 of:
+          lowercase letters, uppercase letters, digits, symbols.
+        </Typography>
+        <Stack spacing={2} sx={{ maxWidth: 400 }}>
+          {pwError && <Alert severity="error">{pwError}</Alert>}
+          {pwSuccess && (
+            <Alert severity="success">
+              {passwordMode === 'create'
+                ? 'Password set. Sign in again with it to continue.'
+                : 'Password changed successfully.'}
+            </Alert>
+          )}
+          {passwordMode === 'change' && (
+            <TextField
+              label="Current password"
+              type="password"
+              value={pwForm.currentPassword}
+              onChange={(e) => setPwForm((f) => ({ ...f, currentPassword: e.target.value }))}
+              autoComplete="current-password"
+              fullWidth
+              size="small"
+            />
+          )}
+          <TextField
+            label={passwordMode === 'create' ? 'Create password' : 'New password'}
+            type="password"
+            value={pwForm.newPassword}
+            onChange={(e) => { setPwForm((f) => ({ ...f, newPassword: e.target.value })); setPwSuccess(false) }}
+            autoComplete="new-password"
+            fullWidth
+            size="small"
+          />
+          <TextField
+            label={passwordMode === 'create' ? 'Confirm password' : 'Confirm new password'}
+            type="password"
+            value={pwForm.confirmNewPassword}
+            onChange={(e) => setPwForm((f) => ({ ...f, confirmNewPassword: e.target.value }))}
+            autoComplete="new-password"
+            fullWidth
+            size="small"
+          />
+          <Button
+            type="submit"
+            variant="contained"
+            title={selfServiceOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+            disabled={
+              !selfServiceOn
+              || changePending
+              || createPending
+              || (passwordMode === 'change' && !pwForm.currentPassword)
+              || !pwForm.newPassword
+            }
+            sx={{ alignSelf: 'flex-start' }}
+          >
+            {passwordMode === 'create'
+              ? (createPending ? 'Saving…' : 'Create password')
+              : (changePending ? 'Saving…' : 'Change password')}
+          </Button>
+        </Stack>
+      </Box>
+  )
+}
+
+interface AuthenticatorTabProps {
+  statusQuery: { isPending: boolean; isError: boolean; data: TotpStatusResponse | undefined }
+  twoFactorEnabled: boolean
+  selfServiceOn: boolean
+  onDisable: () => void
+  onEnroll: () => void
+}
+
+function renderAuthenticatorTab({ statusQuery, twoFactorEnabled, selfServiceOn, onDisable, onEnroll }: AuthenticatorTabProps) {
+  return (
+      <Box>
+        <Typography variant="h6" gutterBottom>
+          Two-factor authentication (TOTP)
+        </Typography>
+
+        {statusQuery.isPending && <CircularProgress size={24} />}
+        {statusQuery.isError && (
+          <Alert severity="error">Failed to load 2FA status.</Alert>
+        )}
+
+        {statusQuery.data && (
+          <Stack spacing={2}>
+            {statusQuery.data.confirmed ? (
+              <>
+                <Alert severity="success">
+                  An authenticator app is set up. Last used:{' '}
+                  <Timestamp value={statusQuery.data.lastUsedAt} fallback="never" />
+                  .
+                </Alert>
+                <Button
+                  variant="outlined"
+                  color="error"
+                  disabled={!selfServiceOn}
+                  title={selfServiceOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+                  onClick={onDisable}
+                  sx={{ alignSelf: 'flex-start' }}
+                >
+                  Disable 2FA
+                </Button>
+              </>
+            ) : (
+              <>
+                <Alert severity="info">
+                  No authenticator app is set up on this account.
+                  {twoFactorEnabled
+                    ? ' You can add one as a second way to sign in.'
+                    : ' Set one up to protect your account with a 6-digit code.'}
+                </Alert>
+                <Button
+                  variant={twoFactorEnabled ? 'outlined' : 'contained'}
+                  disabled={!selfServiceOn}
+                  title={selfServiceOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+                  onClick={onEnroll}
+                  sx={{ alignSelf: 'flex-start' }}
+                >
+                  {twoFactorEnabled ? 'Add an authenticator app' : 'Enroll 2FA'}
+                </Button>
+              </>
+            )}
+          </Stack>
+        )}
+      </Box>
+  )
+}
+
+interface WebAuthnTabProps {
+  webAuthnQuery: { isPending: boolean; isError: boolean; data: WebAuthnCredentialResponse[] | undefined }
+  webAuthnNotConfigured: boolean
+  selfServiceOn: boolean
+  canManageInstance: boolean
+  onAdd: () => void
+  onRename: (credential: WebAuthnCredentialResponse) => void
+  onRevoke: (credential: WebAuthnCredentialResponse) => void
+}
+
+function renderWebAuthnTab(props: WebAuthnTabProps) {
+  const { webAuthnQuery, webAuthnNotConfigured, selfServiceOn, canManageInstance, onAdd, onRename, onRevoke } = props
+  return (
+      <Box>
+        <Stack direction="row" sx={{ mb: 2, justifyContent: 'space-between', alignItems: 'center' }}>
+          <Typography variant="h6">Security keys (WebAuthn)</Typography>
+          <Tooltip title={!selfServiceOn ? CAPABILITY_SWITCHED_OFF_TITLE : webAuthnNotConfigured ? 'This server has not enabled security keys.' : ''}>
+            <span>
+              <Button
+                variant="contained"
+                disabled={webAuthnNotConfigured || !selfServiceOn}
+                onClick={onAdd}
+              >
+                Add security key
+              </Button>
+            </span>
+          </Tooltip>
+        </Stack>
+        <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+          Add hardware security keys or platform authenticators (Windows Hello, Touch ID, Face ID)
+          as a phishing-resistant second factor. You can enrol multiple keys; any one of them logs
+          you in.
+        </Typography>
+        {webAuthnQuery.isPending && <CircularProgress size={24} />}
+        {webAuthnNotConfigured && (
+          <Alert severity="info">
+            <AlertTitle>Security keys are not enabled on this server</AlertTitle>
+            Passkeys and hardware security keys let you sign in with your phone, laptop or a USB
+            key instead of a code. Nothing is wrong with your account or your device — this Reeve
+            server has not been configured to accept them.
+            {canManageInstance ? (
+              <>
+                <Typography variant="body2" sx={{ mt: 1.5 }}>
+                  You can turn them on. The backend needs one setting: the domain this deployment
+                  is served on.
+                </Typography>
+                <Box
+                  component="pre"
+                  sx={{
+                    mt: 1,
+                    mb: 1,
+                    p: 1,
+                    overflowX: 'auto',
+                    fontSize: '0.8rem',
+                    bgcolor: 'action.hover',
+                    borderRadius: 1,
+                  }}
+                >
+                  {`Authentication__WebAuthn__RpId=${window.location.hostname}\nAuthentication__WebAuthn__RpName=Reeve`}
+                </Box>
+                <Typography variant="caption" color="textSecondary" component="div">
+                  Restart the API afterwards. Full instructions, including the extra origins an
+                  Android app needs, are in <code>docs/architecture/security/authentication.md</code>.
+                </Typography>
+              </>
+            ) : (
+              <Typography variant="body2" sx={{ mt: 1.5 }}>
+                Ask whoever operates this Reeve server to enable them.
+              </Typography>
+            )}
+          </Alert>
+        )}
+        {webAuthnQuery.isError && !webAuthnNotConfigured && (
+          <Alert severity="error">Failed to load registered security keys.</Alert>
+        )}
+        {webAuthnQuery.data?.length === 0 && !webAuthnNotConfigured && (
+          <Alert severity="info">No security keys registered yet.</Alert>
+        )}
+        {webAuthnQuery.data && webAuthnQuery.data.length > 0 && (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell sx={{ fontWeight: 600 }}>Name</TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>Transports</TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>Added</TableCell>
+                <TableCell sx={{ fontWeight: 600 }}>Last used</TableCell>
+                <TableCell />
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {webAuthnQuery.data.map((cred) => (
+                <TableRow key={cred.id}>
+                  <TableCell>{cred.friendlyName}</TableCell>
+                  <TableCell>
+                    <Stack direction="row" spacing={0.5}>
+                      {cred.transports.length === 0 && (
+                        <Typography variant="caption" color="textSecondary">—</Typography>
+                      )}
+                      {cred.transports.map((t) => (
+                        <Chip key={t} size="small" label={t} />
+                      ))}
+                    </Stack>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="caption" color="textSecondary">
+                      <Timestamp value={cred.createdAt} />
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="caption" color="textSecondary">
+                      <Timestamp value={cred.lastUsedAt} fallback="—" />
+                    </Typography>
+                  </TableCell>
+                  <TableCell sx={{ pr: 0, textAlign: 'right' }}>
+                    <Tooltip title={selfServiceOn ? "Rename" : CAPABILITY_SWITCHED_OFF_TITLE}>
+                      <span>
+                      <IconButton
+                        size="small"
+                        aria-label={`Rename ${cred.friendlyName}`}
+                        disabled={!selfServiceOn}
+                        onClick={() => onRename(cred)}
+                      >
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                      </span>
+                    </Tooltip>
+                    <Tooltip title={selfServiceOn ? "Revoke" : CAPABILITY_SWITCHED_OFF_TITLE}>
+                      <span>
+                      <IconButton
+                        size="small"
+                        aria-label={`Revoke ${cred.friendlyName}`}
+                        disabled={!selfServiceOn}
+                        onClick={() => onRevoke(cred)}
+                      >
+                        <DeleteIcon fontSize="small" />
+                      </IconButton>
+                      </span>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Box>
+  )
 }
 
 export function SecuritySettingsPage() {
@@ -135,7 +522,7 @@ export function SecuritySettingsPage() {
   const selfServiceOn = useIsCapabilityOn('accountSelfService')
   const canManageInstance = useAuthStore((state) => state.user?.permissions.includes('home.manage') ?? false)
 
-  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmNewPassword: '' })
+  const [pwForm, setPwForm] = useState<PasswordForm>({ currentPassword: '', newPassword: '', confirmNewPassword: '' })
   const [pwError, setPwError] = useState<string | null>(null)
   const [pwSuccess, setPwSuccess] = useState(false)
 
@@ -192,16 +579,6 @@ export function SecuritySettingsPage() {
   const hasPassword = statusQuery.data?.hasPassword ?? true
 
   const passwordMode: 'change' | 'create' = passwordModeCorrection ?? (hasPassword ? 'change' : 'create')
-
-  const describeProtection = (status: NonNullable<typeof statusQuery.data>): string => {
-    const hasPasskeys = (status.activePasskeys ?? 0) > 0
-    if (!twoFactorEnabled) return 'Two-factor sign-in is off. Your password alone signs you in.'
-    if (hasPasskeys && status.confirmed) {
-      return 'Two-factor sign-in is on, protected by a security key and an authenticator app.'
-    }
-    if (hasPasskeys) return 'Two-factor sign-in is on, protected by a security key.'
-    return 'Two-factor sign-in is on, protected by an authenticator app.'
-  }
 
   const tab: SecurityTab = chosenTab
     ?? (twoFactorEnabled && !statusQuery.data?.confirmed ? 'webauthn' : 'authenticator')
@@ -536,63 +913,22 @@ export function SecuritySettingsPage() {
 
   return (
     <Box sx={{ maxWidth: 720, mx: 'auto', py: 4, px: 2 }}>
-      {returnedStepUp.kind === 'proof' && !returnedProofUsed && (
-        <Alert severity="success" sx={{ mb: 2 }}>
-          Confirmation for {STEP_UP_PURPOSE_LABELS[returnedStepUp.proof.purpose]} is ready. Choose the action again to continue; it will use this one-time proof.
-        </Alert>
-      )}
-      {stepUpContextMismatch && (
-        <Alert severity="warning" sx={{ mb: 2 }}>
-          That confirmation was for a different action and cannot be reused here. Confirm this action separately.
-        </Alert>
-      )}
-      {returnedStepUp.kind === 'expired' && (
-        <Alert severity="warning" sx={{ mb: 2 }}>That confirmation expired. Start the action again.</Alert>
-      )}
-      {returnedStepUp.kind === 'mismatch' && (
-        <Alert severity="error" sx={{ mb: 2 }}>That confirmation did not match this action and was discarded.</Alert>
-      )}
+      {renderReturnedStepUpAlerts(returnedStepUp, returnedProofUsed, stepUpContextMismatch)}
       <Box sx={{ mb: 3 }}>
         <PageHeader title="Security" subtitle="Sign-in methods and recovery for your account." />
       </Box>
       {selfServiceOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 3 }} />}
 
-      {statusQuery.data && (
-        <Alert
-          severity={
-            !twoFactorEnabled
-              ? 'info'
-              : statusQuery.data.remainingBackupCodes === 0
-                ? 'warning'
-                : 'success'
-          }
-          sx={{ mb: 3 }}
-          action={twoFactorEnabled ? (
-            <Button
-              size="small"
-              variant={statusQuery.data.remainingBackupCodes === 0 ? 'contained' : 'outlined'}
-              disabled={!selfServiceOn}
-              title={selfServiceOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-              onClick={() => {
-                setRegeneratePassword('')
-                setRegenerateError(null)
-                setRegenerateOpen(true)
-              }}
-            >
-              Generate new codes
-            </Button>
-          ) : undefined}
-        >
-          <AlertTitle>{describeProtection(statusQuery.data)}</AlertTitle>
-          {twoFactorEnabled
-            ? statusQuery.data.remainingBackupCodes === 0
-              ? 'Every backup code has been used. Lose the device you sign in with and there is no way '
-                + 'back into this account. Generate a new set now.'
-              : `${statusQuery.data.remainingBackupCodes} backup `
-                + `${statusQuery.data.remainingBackupCodes === 1 ? 'code' : 'codes'} left.`
-            : 'Set up an authenticator app or a security key below.'}
-        </Alert>
-      )}
+      {statusQuery.data && renderProtectionAlert({
+        status: statusQuery.data,
+        twoFactorEnabled,
+        selfServiceOn,
+        onRegenerate: () => {
+          setRegeneratePassword('')
+          setRegenerateError(null)
+          setRegenerateOpen(true)
+        },
+      })}
 
       <Paper elevation={2} sx={{ p: 0 }}>
         <Tabs
@@ -605,278 +941,45 @@ export function SecuritySettingsPage() {
           <Tab label="Security keys" value="webauthn" />
         </Tabs>
         <Box sx={{ p: 3 }}>
-          {tab === 'password' && (
-            <Box component="form" onSubmit={handlePasswordChange}>
-              <Typography variant="h6" gutterBottom>
-                {passwordMode === 'create' ? 'Create password' : 'Change password'}
-              </Typography>
-              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-                {passwordMode === 'create'
-                  ? 'This account signs in through an identity provider and has no password yet. '
-                    + "You will be asked to confirm it's you before the password is set, and every "
-                    + 'session will be signed out afterwards. '
-                  : 'Enter your current password to confirm your identity, then choose a new password. '}
-                Password must be at least 8 characters and contain characters from at least 3 of:
-                lowercase letters, uppercase letters, digits, symbols.
-              </Typography>
-              <Stack spacing={2} sx={{ maxWidth: 400 }}>
-                {pwError && <Alert severity="error">{pwError}</Alert>}
-                {pwSuccess && (
-                  <Alert severity="success">
-                    {passwordMode === 'create'
-                      ? 'Password set. Sign in again with it to continue.'
-                      : 'Password changed successfully.'}
-                  </Alert>
-                )}
-                {passwordMode === 'change' && (
-                  <TextField
-                    label="Current password"
-                    type="password"
-                    value={pwForm.currentPassword}
-                    onChange={(e) => setPwForm((f) => ({ ...f, currentPassword: e.target.value }))}
-                    autoComplete="current-password"
-                    fullWidth
-                    size="small"
-                  />
-                )}
-                <TextField
-                  label={passwordMode === 'create' ? 'Create password' : 'New password'}
-                  type="password"
-                  value={pwForm.newPassword}
-                  onChange={(e) => { setPwForm((f) => ({ ...f, newPassword: e.target.value })); setPwSuccess(false) }}
-                  autoComplete="new-password"
-                  fullWidth
-                  size="small"
-                />
-                <TextField
-                  label={passwordMode === 'create' ? 'Confirm password' : 'Confirm new password'}
-                  type="password"
-                  value={pwForm.confirmNewPassword}
-                  onChange={(e) => setPwForm((f) => ({ ...f, confirmNewPassword: e.target.value }))}
-                  autoComplete="new-password"
-                  fullWidth
-                  size="small"
-                />
-                <Button
-                  type="submit"
-                  variant="contained"
-                  title={selfServiceOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                  disabled={
-                    !selfServiceOn
-                    || changePasswordMutation.isPending
-                    || createPasswordMutation.isPending
-                    || (passwordMode === 'change' && !pwForm.currentPassword)
-                    || !pwForm.newPassword
-                  }
-                  sx={{ alignSelf: 'flex-start' }}
-                >
-                  {passwordMode === 'create'
-                    ? (createPasswordMutation.isPending ? 'Saving…' : 'Create password')
-                    : (changePasswordMutation.isPending ? 'Saving…' : 'Change password')}
-                </Button>
-              </Stack>
-            </Box>
-          )}
-          {tab === 'authenticator' && (
-            <Box>
-              <Typography variant="h6" gutterBottom>
-                Two-factor authentication (TOTP)
-              </Typography>
-
-              {statusQuery.isPending && <CircularProgress size={24} />}
-              {statusQuery.isError && (
-                <Alert severity="error">Failed to load 2FA status.</Alert>
-              )}
-
-              {statusQuery.data && (
-                <Stack spacing={2}>
-                  {statusQuery.data.confirmed ? (
-                    <>
-                      <Alert severity="success">
-                        An authenticator app is set up. Last used:{' '}
-                        <Timestamp value={statusQuery.data.lastUsedAt} fallback="never" />
-                        .
-                      </Alert>
-                      <Button
-                        variant="outlined"
-                        color="error"
-                        disabled={!selfServiceOn}
-                        title={selfServiceOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                        onClick={() => setDisableOpen(true)}
-                        sx={{ alignSelf: 'flex-start' }}
-                      >
-                        Disable 2FA
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Alert severity="info">
-                        No authenticator app is set up on this account.
-                        {twoFactorEnabled
-                          ? ' You can add one as a second way to sign in.'
-                          : ' Set one up to protect your account with a 6-digit code.'}
-                      </Alert>
-                      <Button
-                        variant={twoFactorEnabled ? 'outlined' : 'contained'}
-                        disabled={!selfServiceOn}
-                        title={selfServiceOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
-                        onClick={handleOpenEnroll}
-                        sx={{ alignSelf: 'flex-start' }}
-                      >
-                        {twoFactorEnabled ? 'Add an authenticator app' : 'Enroll 2FA'}
-                      </Button>
-                    </>
-                  )}
-                </Stack>
-              )}
-            </Box>
-          )}
-
-          {tab === 'webauthn' && (
-            <Box>
-              <Stack direction="row" sx={{ mb: 2, justifyContent: 'space-between', alignItems: 'center' }}>
-                <Typography variant="h6">Security keys (WebAuthn)</Typography>
-                <Tooltip title={!selfServiceOn ? CAPABILITY_SWITCHED_OFF_TITLE : webAuthnNotConfigured ? 'This server has not enabled security keys.' : ''}>
-                  <span>
-                    <Button
-                      variant="contained"
-                      disabled={webAuthnNotConfigured || !selfServiceOn}
-                      onClick={() => {
-                        setWaFriendlyName('')
-                        setWaAddError(null)
-                        runGatedAction({ purpose: 'add_factor', step: 'webauthn-name' })
-                      }}
-                    >
-                      Add security key
-                    </Button>
-                  </span>
-                </Tooltip>
-              </Stack>
-              <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
-                Add hardware security keys or platform authenticators (Windows Hello, Touch ID, Face ID)
-                as a phishing-resistant second factor. You can enrol multiple keys; any one of them logs
-                you in.
-              </Typography>
-              {webAuthnQuery.isPending && <CircularProgress size={24} />}
-              {webAuthnNotConfigured && (
-                <Alert severity="info">
-                  <AlertTitle>Security keys are not enabled on this server</AlertTitle>
-                  Passkeys and hardware security keys let you sign in with your phone, laptop or a USB
-                  key instead of a code. Nothing is wrong with your account or your device — this Reeve
-                  server has not been configured to accept them.
-                  {canManageInstance ? (
-                    <>
-                      <Typography variant="body2" sx={{ mt: 1.5 }}>
-                        You can turn them on. The backend needs one setting: the domain this deployment
-                        is served on.
-                      </Typography>
-                      <Box
-                        component="pre"
-                        sx={{
-                          mt: 1,
-                          mb: 1,
-                          p: 1,
-                          overflowX: 'auto',
-                          fontSize: '0.8rem',
-                          bgcolor: 'action.hover',
-                          borderRadius: 1,
-                        }}
-                      >
-                        {`Authentication__WebAuthn__RpId=${window.location.hostname}\nAuthentication__WebAuthn__RpName=Reeve`}
-                      </Box>
-                      <Typography variant="caption" color="textSecondary" component="div">
-                        Restart the API afterwards. Full instructions, including the extra origins an
-                        Android app needs, are in <code>docs/architecture/security/authentication.md</code>.
-                      </Typography>
-                    </>
-                  ) : (
-                    <Typography variant="body2" sx={{ mt: 1.5 }}>
-                      Ask whoever operates this Reeve server to enable them.
-                    </Typography>
-                  )}
-                </Alert>
-              )}
-              {webAuthnQuery.isError && !webAuthnNotConfigured && (
-                <Alert severity="error">Failed to load registered security keys.</Alert>
-              )}
-              {webAuthnQuery.data?.length === 0 && !webAuthnNotConfigured && (
-                <Alert severity="info">No security keys registered yet.</Alert>
-              )}
-              {webAuthnQuery.data && webAuthnQuery.data.length > 0 && (
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ fontWeight: 600 }}>Name</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>Transports</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>Added</TableCell>
-                      <TableCell sx={{ fontWeight: 600 }}>Last used</TableCell>
-                      <TableCell />
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {webAuthnQuery.data.map((cred) => (
-                      <TableRow key={cred.id}>
-                        <TableCell>{cred.friendlyName}</TableCell>
-                        <TableCell>
-                          <Stack direction="row" spacing={0.5}>
-                            {cred.transports.length === 0 && (
-                              <Typography variant="caption" color="textSecondary">—</Typography>
-                            )}
-                            {cred.transports.map((t) => (
-                              <Chip key={t} size="small" label={t} />
-                            ))}
-                          </Stack>
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="caption" color="textSecondary">
-                            <Timestamp value={cred.createdAt} />
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="caption" color="textSecondary">
-                            <Timestamp value={cred.lastUsedAt} fallback="—" />
-                          </Typography>
-                        </TableCell>
-                        <TableCell sx={{ pr: 0, textAlign: 'right' }}>
-                          <Tooltip title={selfServiceOn ? "Rename" : CAPABILITY_SWITCHED_OFF_TITLE}>
-                            <span>
-                            <IconButton
-                              size="small"
-                              aria-label={`Rename ${cred.friendlyName}`}
-                              disabled={!selfServiceOn}
-                              onClick={() => {
-                                setWaRenameOpen({ id: cred.id, name: cred.friendlyName })
-                                setWaRenameValue(cred.friendlyName)
-                              }}
-                            >
-                              <EditIcon fontSize="small" />
-                            </IconButton>
-                            </span>
-                          </Tooltip>
-                          <Tooltip title={selfServiceOn ? "Revoke" : CAPABILITY_SWITCHED_OFF_TITLE}>
-                            <span>
-                            <IconButton
-                              size="small"
-                              aria-label={`Revoke ${cred.friendlyName}`}
-                              disabled={!selfServiceOn}
-                              onClick={() => {
-                                setWaRevokeOpen({ id: cred.id, name: cred.friendlyName })
-                                setWaRevokePassword('')
-                                setWaRevokeError(null)
-                              }}
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                            </span>
-                          </Tooltip>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </Box>
-          )}
+          {tab === 'password' && renderPasswordTab({
+            passwordMode,
+            pwForm,
+            pwError,
+            pwSuccess,
+            selfServiceOn,
+            createPending: createPasswordMutation.isPending,
+            changePending: changePasswordMutation.isPending,
+            setPwForm,
+            setPwSuccess,
+            onSubmit: handlePasswordChange,
+          })}
+          {tab === 'authenticator' && renderAuthenticatorTab({
+            statusQuery,
+            twoFactorEnabled,
+            selfServiceOn,
+            onDisable: () => setDisableOpen(true),
+            onEnroll: handleOpenEnroll,
+          })}
+          {tab === 'webauthn' && renderWebAuthnTab({
+            webAuthnQuery,
+            webAuthnNotConfigured,
+            selfServiceOn,
+            canManageInstance,
+            onAdd: () => {
+              setWaFriendlyName('')
+              setWaAddError(null)
+              runGatedAction({ purpose: 'add_factor', step: 'webauthn-name' })
+            },
+            onRename: (cred) => {
+              setWaRenameOpen({ id: cred.id, name: cred.friendlyName })
+              setWaRenameValue(cred.friendlyName)
+            },
+            onRevoke: (cred) => {
+              setWaRevokeOpen({ id: cred.id, name: cred.friendlyName })
+              setWaRevokePassword('')
+              setWaRevokeError(null)
+            },
+          })}
         </Box>
       </Paper>
 

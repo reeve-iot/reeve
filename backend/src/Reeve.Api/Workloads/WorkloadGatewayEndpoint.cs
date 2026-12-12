@@ -124,17 +124,7 @@ public static partial class WorkloadGatewayEndpoint
         var verdict = WorkloadHandshakeVerifier.VerifyHello(routeInstanceId, tokenInfo.InstanceId, hello);
         if (!verdict.IsAccepted || hello is null)
         {
-            logger.LogWarning(
-                "Workload HELLO rejected for instance {InstanceId}: {Rejection}.",
-                routeInstanceId, verdict.Rejection);
-            var attemptState = verdict.Rejection == WorkloadHandshakeRejection.InstanceBindingMismatch
-                ? WorkloadSessionAttemptState.InstanceIdMismatch409
-                : WorkloadSessionAttemptState.HelloRejected;
-            await RecordAttemptBestEffortAsync(context, routeInstanceId, attemptState, verdict.Rejection.ToString(), tokenVerified: true);
-            var status = verdict.Rejection == WorkloadHandshakeRejection.MalformedHello
-                ? WebSocketCloseStatus.ProtocolError
-                : WebSocketCloseStatus.PolicyViolation;
-            await CloseRawAsync(socket, status, verdict.Rejection.ToString());
+            await RejectHelloAsync(context, socket, routeInstanceId, verdict, logger);
             return;
         }
 
@@ -235,14 +225,7 @@ public static partial class WorkloadGatewayEndpoint
 
             await registry.FlushPendingCommandsAsync(routeInstanceId, context.RequestAborted);
 
-            try
-            {
-                await rateLimiter.ReleaseAsync(source, context.RequestAborted);
-            }
-            catch (Exception ex)
-            {
-                logger.LogDebug(ex, "Failed to refund the workload handshake permit for a successful session (non-fatal).");
-            }
+            await RefundSuccessfulHandshakePermitAsync(rateLimiter, source, logger, context.RequestAborted);
 
             observation.Set(await CreateObservationAsync(observationFactory, observationRegistration, connection, registry, logger, context.RequestAborted));
             observationRun = observation.RunAsync(sessionCts.Token);
@@ -269,13 +252,46 @@ public static partial class WorkloadGatewayEndpoint
             var heartbeatCause = await SwallowCause(heartbeat);
             var receiveCause = await SwallowReceiveCause(receive);
             await CloseObservationAsync(observation, observationRun, observationOptions, time, connection.SessionId, logger);
-            var disconnectCause = heartbeatCause != WorkloadSessionDisconnectCause.None
-                ? heartbeatCause
-                : connection.ServerCloseCause ?? receiveCause ?? WorkloadSessionDisconnectCause.ClientClosed;
+            var disconnectCause = DisconnectCauseOf(heartbeatCause, connection, receiveCause);
             await RecordDisconnectBestEffortAsync(context, routeInstanceId, disconnectCause, null, tokenVerified: true);
             LogWorkloadSessionClosed(logger, connection.SessionId, routeInstanceId);
         }
     }
+
+    private static async Task RejectHelloAsync(HttpContext context, WebSocket socket, Guid routeInstanceId,
+        WorkloadHandshakeResult verdict, ILogger logger)
+    {
+        logger.LogWarning(
+            "Workload HELLO rejected for instance {InstanceId}: {Rejection}.",
+            routeInstanceId, verdict.Rejection);
+        var attemptState = verdict.Rejection == WorkloadHandshakeRejection.InstanceBindingMismatch
+            ? WorkloadSessionAttemptState.InstanceIdMismatch409
+            : WorkloadSessionAttemptState.HelloRejected;
+        await RecordAttemptBestEffortAsync(context, routeInstanceId, attemptState, verdict.Rejection.ToString(), tokenVerified: true);
+        var status = verdict.Rejection == WorkloadHandshakeRejection.MalformedHello
+            ? WebSocketCloseStatus.ProtocolError
+            : WebSocketCloseStatus.PolicyViolation;
+        await CloseRawAsync(socket, status, verdict.Rejection.ToString());
+    }
+
+    private static async Task RefundSuccessfulHandshakePermitAsync(IWorkloadHandshakeRateLimiter rateLimiter, string? source, ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await rateLimiter.ReleaseAsync(source, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Failed to refund the workload handshake permit for a successful session (non-fatal).");
+        }
+    }
+
+    private static WorkloadSessionDisconnectCause DisconnectCauseOf(WorkloadSessionDisconnectCause heartbeatCause,
+        WorkloadGatewayConnection connection, WorkloadSessionDisconnectCause? receiveCause) =>
+        heartbeatCause != WorkloadSessionDisconnectCause.None
+            ? heartbeatCause
+            : connection.ServerCloseCause ?? receiveCause ?? WorkloadSessionDisconnectCause.ClientClosed;
 
     private static async Task<bool> IsTokenStillActiveAsync(HttpContext context, string rawToken, WorkloadTokenInfo handshakeToken)
     {

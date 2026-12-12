@@ -317,33 +317,43 @@ public sealed class PluginDiagnosticsService(
         switch (node)
         {
             case JsonObject obj:
-                foreach (var key in obj.Select(kvp => kvp.Key).ToList())
-                {
-                    if (sensitiveFieldNames.Contains(key))
-                    {
-                        obj[key] = JsonValue.Create(RedactionPlaceholder);
-                        continue;
-                    }
-
-                    var child = obj[key];
-                    if (child is JsonObject || child is JsonArray)
-                    {
-                        RedactInPlace(child, sensitiveFieldNames);
-                    }
-                }
+                RedactObject(obj, sensitiveFieldNames);
                 break;
             case JsonArray arr:
-                for (var i = 0; i < arr.Count; i++)
-                {
-                    var element = arr[i];
-                    if (element is JsonObject || element is JsonArray)
-                    {
-                        RedactInPlace(element, sensitiveFieldNames);
-                    }
-                }
+                RedactArray(arr, sensitiveFieldNames);
                 break;
             default:
                 break;
+        }
+    }
+
+    private static void RedactObject(JsonObject obj, HashSet<string> sensitiveFieldNames)
+    {
+        foreach (var key in obj.Select(kvp => kvp.Key).ToList())
+        {
+            if (sensitiveFieldNames.Contains(key))
+            {
+                obj[key] = JsonValue.Create(RedactionPlaceholder);
+                continue;
+            }
+
+            var child = obj[key];
+            if (child is JsonObject || child is JsonArray)
+            {
+                RedactInPlace(child, sensitiveFieldNames);
+            }
+        }
+    }
+
+    private static void RedactArray(JsonArray arr, HashSet<string> sensitiveFieldNames)
+    {
+        for (var i = 0; i < arr.Count; i++)
+        {
+            var element = arr[i];
+            if (element is JsonObject || element is JsonArray)
+            {
+                RedactInPlace(element, sensitiveFieldNames);
+            }
         }
     }
 
@@ -383,17 +393,19 @@ public sealed class PluginDiagnosticsService(
         {
             if (System.Net.IPAddress.IsLoopback(ip)) return true;
 
-            var bytes = ip.GetAddressBytes();
-            if (bytes.Length == 4)
-            {
-                if (bytes[0] == 10) return true;
-                if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
-                if (bytes[0] == 192 && bytes[1] == 168) return true;
-                if (bytes[0] == 169 && bytes[1] == 254) return true;
-            }
+            return IsPrivateIPv4(ip.GetAddressBytes());
         }
 
         return false;
+    }
+
+    private static bool IsPrivateIPv4(byte[] bytes)
+    {
+        if (bytes.Length != 4) return false;
+        if (bytes[0] == 10) return true;
+        if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
+        if (bytes[0] == 192 && bytes[1] == 168) return true;
+        return bytes[0] == 169 && bytes[1] == 254;
     }
 
     private static JsonNode? TryParseJson(string raw)

@@ -30,6 +30,27 @@ public static class PropertyBindingCheck
 
         var bindings = ReadBindings(automationInputParametersJson, out var unreadable);
         var refusals = new List<(string, DeviceTargetRefusal)>();
+        var sites = ReadPropertySites(declared, bindings, unreadable, refusals);
+        var subtypeSites = ReadSubtypeSites(subtypes, bindings, unreadable);
+
+        if (sites.Count == 0 && subtypeSites.Count == 0)
+            return refusals;
+
+        var types = await devices.ReadLiveAsync(
+                [.. sites.Select(site => site.Target.DeviceId).Concat(subtypeSites.Select(site => site.DeviceId)).Distinct()],
+                cancellationToken)
+            .ConfigureAwait(false);
+        refusals.AddRange(PropertyTargetCheck.Judge(sites, WorkflowValidationPhase.Save, types));
+        refusals.AddRange(DeviceSubtypeCheck.Judge(subtypeSites, WorkflowValidationPhase.Save, types));
+        return refusals;
+    }
+
+    private static List<PropertyTargetSite<string>> ReadPropertySites(
+        List<(string Name, PortTerm Argument, ChannelAtom? Channel)> declared,
+        Dictionary<string, JsonElement> bindings,
+        string? unreadable,
+        List<(string, DeviceTargetRefusal)> refusals)
+    {
         var sites = new List<PropertyTargetSite<string>>();
         foreach (var (name, argument, channel) in declared)
         {
@@ -48,6 +69,14 @@ public static class PropertyBindingCheck
                 refusals.Add((name, PropertyTargetCheck.Malformed(refusal)));
         }
 
+        return sites;
+    }
+
+    private static List<DeviceSubtypeSite<string>> ReadSubtypeSites(
+        List<(string Name, DeviceType Required)> subtypes,
+        Dictionary<string, JsonElement> bindings,
+        string? unreadable)
+    {
         var subtypeSites = new List<DeviceSubtypeSite<string>>();
         foreach (var (name, required) in subtypes)
         {
@@ -55,16 +84,7 @@ public static class PropertyBindingCheck
                 subtypeSites.AddRange(ids.Select(id => new DeviceSubtypeSite<string>(name, id, required)));
         }
 
-        if (sites.Count == 0 && subtypeSites.Count == 0)
-            return refusals;
-
-        var types = await devices.ReadLiveAsync(
-                [.. sites.Select(site => site.Target.DeviceId).Concat(subtypeSites.Select(site => site.DeviceId)).Distinct()],
-                cancellationToken)
-            .ConfigureAwait(false);
-        refusals.AddRange(PropertyTargetCheck.Judge(sites, WorkflowValidationPhase.Save, types));
-        refusals.AddRange(DeviceSubtypeCheck.Judge(subtypeSites, WorkflowValidationPhase.Save, types));
-        return refusals;
+        return subtypeSites;
     }
 
     private static Dictionary<string, JsonElement> ReadBindings(string? json, out string? unreadable)

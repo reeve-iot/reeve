@@ -68,32 +68,45 @@ public sealed class AdminConnectionRegistry
             var decided = true;
             try
             {
-                using var timeout = new CancellationTokenSource(checkTimeout, timeProvider);
-                using var checkCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-                held = await heldCodes(pair.Value.UserId, checkCancellation.Token)
-                    .WaitAsync(checkCancellation.Token);
-                var tokenId = pair.Value.Scope.TokenId;
-                if (tokenId is not null && tokenIsLive is not null && !await tokenIsLive(tokenId.Value, checkCancellation.Token).WaitAsync(checkCancellation.Token))
-                    held = new HashSet<string>();
-                held = pair.Value.Scope.Clamp(held);
+                held = await ReadHeldAsync(pair.Value, heldCodes, tokenIsLive, checkTimeout, timeProvider, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception exception) { decided = false; onCheckFailure?.Invoke(exception); }
-            if (!entries.TryGetValue(pair.Key, out var current) || current != pair.Value) continue;
-            if (decided && held.Count == 0)
-            {
-                current.Denied = true;
-                await RemoveDeniedAsync(pair.Key, current);
-                continue;
-            }
-            if (decided)
-            {
-                current.Held = held;
-                current.LastSuccessfulCheck = utcNow();
-            }
-            var target = decided || utcNow() - current.LastSuccessfulCheck < grace ? current.Held : new HashSet<string>();
-            await SyncGroupsAsync(current, GroupsFor(current.UserId, target, current.Scope), cancellationToken);
+            await ApplyCheckAsync(pair.Key, pair.Value, decided, held, utcNow, grace, cancellationToken);
         }
+    }
+
+    private async Task ApplyCheckAsync(string connectionId, Entry checkedEntry, bool decided, IReadOnlySet<string> held,
+        Func<DateTimeOffset> utcNow, TimeSpan grace, CancellationToken cancellationToken)
+    {
+        if (!entries.TryGetValue(connectionId, out var current) || current != checkedEntry) return;
+        if (decided && held.Count == 0)
+        {
+            current.Denied = true;
+            await RemoveDeniedAsync(connectionId, current);
+            return;
+        }
+        if (decided)
+        {
+            current.Held = held;
+            current.LastSuccessfulCheck = utcNow();
+        }
+        var target = decided || utcNow() - current.LastSuccessfulCheck < grace ? current.Held : new HashSet<string>();
+        await SyncGroupsAsync(current, GroupsFor(current.UserId, target, current.Scope), cancellationToken);
+    }
+
+    private static async Task<IReadOnlySet<string>> ReadHeldAsync(Entry entry,
+        Func<Guid, CancellationToken, Task<IReadOnlySet<string>>> heldCodes, Func<Guid, CancellationToken, Task<bool>>? tokenIsLive,
+        TimeSpan checkTimeout, TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        using var timeout = new CancellationTokenSource(checkTimeout, timeProvider);
+        using var checkCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var held = await heldCodes(entry.UserId, checkCancellation.Token)
+            .WaitAsync(checkCancellation.Token);
+        var tokenId = entry.Scope.TokenId;
+        if (tokenId is not null && tokenIsLive is not null && !await tokenIsLive(tokenId.Value, checkCancellation.Token).WaitAsync(checkCancellation.Token))
+            held = new HashSet<string>();
+        return entry.Scope.Clamp(held);
     }
 
     private static async Task SyncGroupsAsync(Entry entry, IReadOnlyList<string> target, CancellationToken cancellationToken)

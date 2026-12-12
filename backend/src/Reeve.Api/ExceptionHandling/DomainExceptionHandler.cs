@@ -78,6 +78,29 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
 
         var isRedisOutage = IsRedisOutage(exception);
 
+        LogHandled(httpContext, exception, statusCode, isRedisOutage, isBclUnauthorized);
+
+        var problem = new ProblemDetails
+        {
+            Status = statusCode,
+            Title = title,
+            Detail = ProblemDetail(exception, statusCode, isBclUnauthorized, isPermissionDenied, isRawPostgresException, isClientDataDbUpdate, isConcurrencyConflict),
+            Instance = httpContext.Request.Path
+        };
+        problem.Extensions["traceId"] = httpContext.TraceIdentifier;
+        AddErrorExtensions(problem, exception);
+
+        AddCompilationMembers(problem, httpContext, exception);
+
+        httpContext.Response.StatusCode = statusCode;
+
+        await httpContext.Response.WriteAsJsonAsync(problem, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private void LogHandled(HttpContext httpContext, Exception exception, int statusCode, bool isRedisOutage, bool isBclUnauthorized)
+    {
         if (isRedisOutage)
         {
             if (exception is RedisTimeoutException)
@@ -109,22 +132,22 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
                 LogExceptionMapped(logger, exceptionType, statusCode, method, path, exception.Message, constraint);
             }
         }
+    }
 
-        var problem = new ProblemDetails
-        {
-            Status = statusCode,
-            Title = title,
-            Detail = CompilationDetail(exception) is { } compilationDetail ? compilationDetail
-                : statusCode >= 500 || isBclUnauthorized
-                ? null
-                : isPermissionDenied ? GenericForbiddenDetail
-                : isRawPostgresException || isClientDataDbUpdate ? "The request contained a value that could not be processed."
-                : isConcurrencyConflict ? "The resource was modified by another request. Reload and try again."
-                : exception is ArgumentException ? StripArgumentExceptionSuffix(exception.Message)
-                : exception.Message,
-            Instance = httpContext.Request.Path
-        };
-        problem.Extensions["traceId"] = httpContext.TraceIdentifier;
+    private static string? ProblemDetail(Exception exception, int statusCode, bool isBclUnauthorized, bool isPermissionDenied,
+        bool isRawPostgresException, bool isClientDataDbUpdate, bool isConcurrencyConflict)
+    {
+        if (CompilationDetail(exception) is { } compilationDetail) return compilationDetail;
+        if (statusCode >= 500 || isBclUnauthorized) return null;
+        if (isPermissionDenied) return GenericForbiddenDetail;
+        if (isRawPostgresException || isClientDataDbUpdate) return "The request contained a value that could not be processed.";
+        if (isConcurrencyConflict) return "The resource was modified by another request. Reload and try again.";
+        if (exception is ArgumentException) return StripArgumentExceptionSuffix(exception.Message);
+        return exception.Message;
+    }
+
+    private static void AddErrorExtensions(ProblemDetails problem, Exception exception)
+    {
         if (exception is BuiltInAdministratorProtectedException)
         {
             problem.Extensions[ErrorCodeKey] = "built_in_administrator";
@@ -146,6 +169,11 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions["capability"] = switchedOff.Capability;
             problem.Extensions["setting"] = switchedOff.Setting;
         }
+        AddManagedErrorExtensions(problem, exception);
+    }
+
+    private static void AddManagedErrorExtensions(ProblemDetails problem, Exception exception)
+    {
         if (exception is FeatureManagedException managed)
         {
             problem.Extensions[ErrorCodeKey] = FeatureManagedException.ErrorCode;
@@ -172,14 +200,6 @@ internal sealed partial class DomainExceptionHandler(ILogger<DomainExceptionHand
             problem.Extensions["pendingCode"] = switchPending.Pending.Code;
             problem.Extensions["reason"] = switchPending.Pending.Reason;
         }
-
-        AddCompilationMembers(problem, httpContext, exception);
-
-        httpContext.Response.StatusCode = statusCode;
-
-        await httpContext.Response.WriteAsJsonAsync(problem, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
-
-        return true;
     }
 
     private static string? CompilationDetail(Exception exception) => exception switch

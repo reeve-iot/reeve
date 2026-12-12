@@ -22,7 +22,7 @@
   "dependencies": {
     "@matter/main": "0.18.1",
     "@matter/nodejs": "0.18.1",
-    "@reeve-iot/workload-client": "1.5.4",
+    "@reeve-iot/workload-client": "1.6.0",
     "node-datachannel": "0.33.7",
     "ws": "^8.18.0"
   },

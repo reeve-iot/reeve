@@ -245,6 +245,21 @@ internal sealed partial class ObservationReaderService : BackgroundService, IObs
         var batch = await _store.ReadCursorsAsync(instances, ct).ConfigureAwait(false);
         var polledAt = _time.GetTimestamp();
         var start = _rotation++;
+        var serving = await PrepareServingAsync(instances, batch, polledAt, start, ct).ConfigureAwait(false);
+
+        if (serving.Count == 0) return default;
+        List<ObservationReadRequest>? reads = null;
+        foreach (var item in serving)
+            if (!item.Request.SkipRead) (reads ??= []).Add(item.Request);
+        var read = reads is null
+            ? EmptyReads
+            : await _store.ReadEntriesAsync(reads, ct).ConfigureAwait(false);
+        return await ApplyServingAsync(serving, read, ct).ConfigureAwait(false);
+    }
+
+    private async Task<List<(ObservationInstanceReader Reader, ObservationReadRequest Request)>> PrepareServingAsync(
+        IReadOnlyList<Guid> instances, ObservationCursorBatch batch, long polledAt, uint start, CancellationToken ct)
+    {
         long projected = 0;
         var serving = new List<(ObservationInstanceReader Reader, ObservationReadRequest Request)>(instances.Count);
         for (var i = 0; i < instances.Count; i++)
@@ -275,13 +290,14 @@ internal sealed partial class ObservationReaderService : BackgroundService, IObs
             }
         }
 
-        if (serving.Count == 0) return default;
-        List<ObservationReadRequest>? reads = null;
-        foreach (var item in serving)
-            if (!item.Request.SkipRead) (reads ??= []).Add(item.Request);
-        var read = reads is null
-            ? EmptyReads
-            : await _store.ReadEntriesAsync(reads, ct).ConfigureAwait(false);
+        return serving;
+    }
+
+    private async Task<ObservationRoundResult> ApplyServingAsync(
+        List<(ObservationInstanceReader Reader, ObservationReadRequest Request)> serving,
+        IReadOnlyDictionary<Guid, ObservationRoundRead> read,
+        CancellationToken ct)
+    {
         var again = false;
         var delivered = false;
         foreach (var (reader, request) in serving)

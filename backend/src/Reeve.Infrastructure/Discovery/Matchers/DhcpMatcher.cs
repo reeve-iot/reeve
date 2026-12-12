@@ -25,47 +25,56 @@ public static class DhcpMatcher
             return false;
         }
 
-        if (criteria.TryGetValue(CriteriaHostnamePattern, out var hostnamePattern))
+        if (criteria.TryGetValue(CriteriaHostnamePattern, out var hostnamePattern)
+            && !HostnameMatches(candidate, hostnamePattern, patterns, pluginTypeId))
         {
-            if (!candidate.Metadata.TryGetValue("hostname", out var hostname) || hostname == null)
-            {
-                return false;
-            }
-
-            if (!(patterns ?? DiscoveryPatternMatcher.Default).IsMatch(pluginTypeId, CriteriaHostnamePattern, hostname.ToString()!, hostnamePattern))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (criteria.TryGetValue(CriteriaParameterRequestListContains, out var prlCodeStr) &&
-            int.TryParse(prlCodeStr, out var prlCode))
+            int.TryParse(prlCodeStr, out var prlCode)
+            && !ParameterRequestListContains(candidate, prlCode, prlCodeStr))
         {
-            if (!candidate.Metadata.TryGetValue("parameterRequestList", out var prlObj) || prlObj == null)
-            {
-                return false;
-            }
-
-            bool codeFound = false;
-            if (prlObj is System.Text.Json.JsonElement je && je.ValueKind == System.Text.Json.JsonValueKind.Array)
-            {
-                foreach (var item in je.EnumerateArray())
-                {
-                    if (item.TryGetInt32(out var code) && code == prlCode)
-                    {
-                        codeFound = true;
-                        break;
-                    }
-                }
-            }
-            else if (prlObj is IEnumerable<object?> prlList)
-            {
-                codeFound = prlList.Any(c => c?.ToString() == prlCodeStr);
-            }
-
-            if (!codeFound) return false;
+            return false;
         }
 
         return true;
+    }
+
+    private static bool HostnameMatches(DiscoveredCandidate candidate, string hostnamePattern, DiscoveryPatternMatcher? patterns, string? pluginTypeId)
+    {
+        if (!candidate.Metadata.TryGetValue("hostname", out var hostname) || hostname == null)
+        {
+            return false;
+        }
+
+        return (patterns ?? DiscoveryPatternMatcher.Default).IsMatch(pluginTypeId, CriteriaHostnamePattern, hostname.ToString()!, hostnamePattern);
+    }
+
+    private static bool ParameterRequestListContains(DiscoveredCandidate candidate, int prlCode, string prlCodeStr)
+    {
+        if (!candidate.Metadata.TryGetValue("parameterRequestList", out var prlObj) || prlObj == null)
+        {
+            return false;
+        }
+
+        bool codeFound = false;
+        if (prlObj is System.Text.Json.JsonElement je && je.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            foreach (var item in je.EnumerateArray())
+            {
+                if (item.TryGetInt32(out var code) && code == prlCode)
+                {
+                    codeFound = true;
+                    break;
+                }
+            }
+        }
+        else if (prlObj is IEnumerable<object?> prlList)
+        {
+            codeFound = prlList.Any(c => c?.ToString() == prlCodeStr);
+        }
+
+        return codeFound;
     }
 }

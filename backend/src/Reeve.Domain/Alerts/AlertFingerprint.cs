@@ -24,6 +24,17 @@ public sealed class AlertFingerprint : IEquatable<AlertFingerprint>
 
     public static AlertFingerprint Create(AlertKindDefinition kind, IReadOnlyDictionary<string, string?> parameters)
     {
+        ValidateParameters(kind, parameters);
+        var normalised = Normalise(kind, parameters);
+
+        var canonical = string.Join('|', new[] { kind.Code }.Concat(normalised.Select(pair => $"{Encode(pair.Key)}={Encode(pair.Value)}")));
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+        var present = normalised.Where(pair => pair.Value.Length > 0).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        return new AlertFingerprint(kind.Code, canonical, hash, present);
+    }
+
+    private static void ValidateParameters(AlertKindDefinition kind, IReadOnlyDictionary<string, string?> parameters)
+    {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(parameters);
         if (!AlertKindCatalog.All.TryGetValue(kind.Code, out var registered) || !ReferenceEquals(registered, kind))
@@ -33,7 +44,10 @@ public sealed class AlertFingerprint : IEquatable<AlertFingerprint>
             if (!kind.FingerprintParameters.Contains(key, StringComparer.Ordinal))
                 throw new ArgumentException($"Parameter '{key}' is not part of alert kind '{kind.Code}'.", nameof(parameters));
         }
+    }
 
+    private static Dictionary<string, string> Normalise(AlertKindDefinition kind, IReadOnlyDictionary<string, string?> parameters)
+    {
         var normalised = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var key in kind.FingerprintParameters.Order(StringComparer.Ordinal))
         {
@@ -52,10 +66,7 @@ public sealed class AlertFingerprint : IEquatable<AlertFingerprint>
             normalised[key] = value;
         }
 
-        var canonical = string.Join('|', new[] { kind.Code }.Concat(normalised.Select(pair => $"{Encode(pair.Key)}={Encode(pair.Value)}")));
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
-        var present = normalised.Where(pair => pair.Value.Length > 0).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        return new AlertFingerprint(kind.Code, canonical, hash, present);
+        return normalised;
     }
 
     public bool Equals(AlertFingerprint? other) => other is not null && string.Equals(Hash, other.Hash, StringComparison.Ordinal);

@@ -30,6 +30,7 @@ namespace Reeve.Application.Serialization;
 [JsonSerializable(typeof(CanonicalContracts.AlarmControlPanelDevice))]
 [JsonSerializable(typeof(CanonicalContracts.CameraDevice))]
 [JsonSerializable(typeof(CanonicalContracts.SceneControllerDevice))]
+[JsonSerializable(typeof(CanonicalContracts.ChimeDevice))]
 internal sealed partial class CanonicalWireJsonContext : JsonSerializerContext;
 
 internal readonly record struct CanonicalDeviceDiscriminator(CanonicalContracts.DeviceType Type);

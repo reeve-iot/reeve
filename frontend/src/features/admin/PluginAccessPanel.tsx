@@ -34,6 +34,262 @@ function requiredRevokeMessage(error: unknown): string | null {
   return `This plugin cannot run without ${labels}, so that change was not saved.`
 }
 
+function differsAsSet(a: readonly string[], b: readonly string[]): boolean {
+  return JSON.stringify([...a].sort()) !== JSON.stringify([...b].sort())
+}
+
+function grantedChip(granted: boolean) {
+  return (
+    <Chip
+      label={granted ? 'Granted' : 'Denied'}
+      size="small"
+      color={granted ? 'success' : 'default'}
+      variant={granted ? 'filled' : 'outlined'}
+    />
+  )
+}
+
+type PermissionRow = PluginPermissionsResponse['permissions'][number]
+
+function renderPermissionRow(
+  { code, granted, required }: PermissionRow,
+  canManage: boolean,
+  draftCodes: string[],
+  onToggle: (code: string, checked: boolean) => void,
+) {
+  const risk = permissionRisk(code)
+  const lockedRequired = required && granted
+  return (
+    <Box
+      key={code}
+      data-testid={`access-row-${code}`}
+      sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'wrap' }}
+    >
+      {canManage ? (
+        <FormControlLabel
+          data-testid={`manage-toggle-${code}`}
+          sx={{ alignItems: 'flex-start', m: 0 }}
+          control={
+            <Checkbox
+              size="small"
+              checked={draftCodes.includes(code)}
+              disabled={lockedRequired}
+              onChange={(_, c) => onToggle(code, c)}
+              sx={{ pt: 0.25, pl: 0 }}
+              slotProps={{ input: { 'aria-label': `grant ${code}` } }}
+            />
+          }
+          label={
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <span>{permissionLabel(code)}</span>
+              {grantedChip(granted)}
+              {required && (
+                <Chip
+                  label="required"
+                  size="small"
+                  variant="outlined"
+                  title="The plugin cannot run without this — it cannot be revoked."
+                />
+              )}
+              <Chip label={risk === 'high' ? 'high' : 'medium'} size="small" variant="outlined" />
+            </Box>
+          }
+        />
+      ) : (
+        <>
+          <Typography variant="body2">{permissionLabel(code)}</Typography>
+          {grantedChip(granted)}
+          <Chip label={risk === 'high' ? 'high' : 'medium'} size="small" variant="outlined" />
+        </>
+      )}
+    </Box>
+  )
+}
+
+function renderPermissionRows(props: {
+  rows: PermissionRow[]
+  hasAnyRequested: boolean
+  canManage: boolean
+  draftCodes: string[]
+  onToggle: (code: string, checked: boolean) => void
+}) {
+  const { rows, hasAnyRequested, canManage, draftCodes, onToggle } = props
+  if (!hasAnyRequested) {
+    return (
+      <Typography variant="body2" color="textSecondary" data-testid="access-baseline">
+        Baseline access only (logging, its own devices, its own private storage). No special permissions requested.
+      </Typography>
+    )
+  }
+  return (
+    <Stack spacing={0.5}>
+      {rows.map((row) => renderPermissionRow(row, canManage, draftCodes, onToggle))}
+    </Stack>
+  )
+}
+
+function renderDeviceTypes(props: {
+  requested: string[]
+  granted: string[]
+  canManage: boolean
+  draftTypes: string[]
+  restrictingTypes: boolean
+  onToggle: (type: string, checked: boolean) => void
+  onRestrictingChange: (restricting: boolean) => void
+  onClearRestriction: () => void
+}) {
+  const { requested, granted, canManage, draftTypes, restrictingTypes, onToggle, onRestrictingChange, onClearRestriction } = props
+  if (requested.length > 0) {
+    return (
+    <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
+      {requested.map((type) =>
+        canManage ? (
+          <FormControlLabel
+            key={type}
+            data-testid={`manage-devtype-${type}`}
+            control={
+              <Checkbox
+                size="small"
+                checked={draftTypes.includes(type)}
+                onChange={(_, c) => onToggle(type, c)}
+                slotProps={{ input: { 'aria-label': `grant device type ${type}` } }}
+              />
+            }
+            label={type}
+          />
+        ) : (
+          <Chip key={type} label={`${type}: ${granted.includes(type) ? 'Granted' : 'Denied'}`} size="small" />
+        ),
+      )}
+    </Stack>
+    )
+  }
+  if (!canManage) {
+    return (
+      <Typography variant="body2" color="textSecondary" data-testid="access-devtypes-all">All device types.</Typography>
+    )
+  }
+  if (restrictingTypes) {
+    return (
+    <Box>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
+        <Typography variant="body2" color="textSecondary">Limit to specific device types:</Typography>
+        <Button
+          size="small"
+          data-testid="access-devtype-restrict-clear"
+          onClick={onClearRestriction}
+        >
+          All types
+        </Button>
+      </Box>
+      <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
+        {USER_FACING_DEVICE_TYPES.map((type) => (
+          <FormControlLabel
+            key={type}
+            data-testid={`access-devtype-restrict-row-${type}`}
+            control={
+              <Checkbox
+                size="small"
+                checked={draftTypes.includes(type)}
+                onChange={(_, c) => onToggle(type, c)}
+                slotProps={{ input: { 'aria-label': `restrict to device type ${type}` } }}
+              />
+            }
+            label={type}
+          />
+        ))}
+      </Stack>
+    </Box>
+    )
+  }
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+      <Typography variant="body2" color="textSecondary" data-testid="access-devtypes-all">All device types.</Typography>
+      <Button size="small" data-testid="access-devtype-restrict-toggle" onClick={() => onRestrictingChange(true)}>
+        Restrict…
+      </Button>
+    </Box>
+  )
+}
+
+function renderHosts(props: {
+  hosts: string[]
+  effectiveGrantedHosts: string[]
+  canManage: boolean
+  draftHosts: string[]
+  configFields: readonly PluginConfigFieldResponse[] | undefined
+  onToggle: (host: string, checked: boolean) => void
+}) {
+  const { hosts, effectiveGrantedHosts, canManage, draftHosts, configFields, onToggle } = props
+  return (
+    <>
+      <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>Network hosts</Typography>
+      <Stack spacing={0.5}>
+        {hosts.map((host) =>
+          canManage ? (
+            <FormControlLabel
+              key={host}
+              data-testid={`manage-host-${host}`}
+              sx={{ alignItems: 'flex-start', m: 0 }}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={draftHosts.includes(host)}
+                  onChange={(_, c) => onToggle(host, c)}
+                  sx={{ pt: 0.25, pl: 0 }}
+                  slotProps={{ input: { 'aria-label': `grant network host ${hostAccessibleName(host, configFields)}` } }}
+                />
+              }
+              label={
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                  <span>{hostLabel(host, configFields)}</span>
+                  {host === '*' && <Chip label="any host" size="small" color="error" variant="outlined" />}
+                  {grantedChip(effectiveGrantedHosts.includes(host))}
+                </Box>
+              }
+            />
+          ) : (
+            <Chip key={host} label={`${hostLabel(host, configFields)}: ${effectiveGrantedHosts.includes(host) ? 'Granted' : 'Denied'}`} size="small" />
+          ),
+        )}
+      </Stack>
+    </>
+  )
+}
+
+function renderMissingRequiredAlert(codes: string[]) {
+  if (codes.length === 0) return null
+  return (
+      <Alert severity="warning" data-testid="access-required-missing" sx={{ mb: 1 }}>
+        This plugin declares it cannot work without{' '}
+        {codes.map((c) => permissionLabel(c)).join(', ')}. It is running without{' '}
+        {codes.length > 1 ? 'them' : 'it'} — grant{' '}
+        {codes.length > 1 ? 'them' : 'it'} below, or uninstall the plugin.
+      </Alert>
+  )
+}
+
+function renderSaveButton({ visible, disabled, pending, onSave }: {
+  visible: boolean
+  disabled: boolean
+  pending: boolean
+  onSave: () => void
+}) {
+  if (!visible) return null
+  return (
+    <Button
+      size="small"
+      variant="contained"
+      data-testid="access-save"
+      sx={{ mt: 1 }}
+      disabled={disabled}
+      onClick={onSave}
+    >
+      {pending ? 'Saving...' : 'Save permissions'}
+    </Button>
+  )
+}
+
 export interface PluginAccessPanelProps {
   pluginTypeId: string
   canManage: boolean
@@ -89,9 +345,9 @@ export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission
   const hasAnyRequested = requestedRows.length > 0 || data.deviceTypesRequested.length > 0 || requestedHosts.length > 0
   const effectiveGrantedHosts = data.allHostsGranted ? ['*'] : (data.hostsGranted ?? [])
   const dirty =
-    JSON.stringify([...draftCodes].sort()) !== JSON.stringify([...grantedCodes].sort()) ||
-    JSON.stringify([...draftTypes].sort()) !== JSON.stringify([...data.deviceTypesGranted].sort()) ||
-    JSON.stringify([...draftHosts].sort()) !== JSON.stringify([...effectiveGrantedHosts].sort())
+    differsAsSet(draftCodes, grantedCodes) ||
+    differsAsSet(draftTypes, data.deviceTypesGranted) ||
+    differsAsSet(draftHosts, effectiveGrantedHosts)
 
   function toggleCode(code: string, checked: boolean) {
     setDraftCodes((prev) => (checked ? Array.from(new Set([...(prev ?? []), code])) : (prev ?? []).filter((c) => c !== code)))
@@ -108,188 +364,39 @@ export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission
       <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.5 }}>What this plugin can access</Typography>
       {hasManagePermission && !pluginInstallOn ? <CapabilitySwitchedOffNotice sx={{ mb: 1 }} /> : null}
 
-      {data.missingRequiredCodes.length > 0 && (
-        <Alert severity="warning" data-testid="access-required-missing" sx={{ mb: 1 }}>
-          This plugin declares it cannot work without{' '}
-          {data.missingRequiredCodes.map((c) => permissionLabel(c)).join(', ')}. It is running without{' '}
-          {data.missingRequiredCodes.length > 1 ? 'them' : 'it'} — grant{' '}
-          {data.missingRequiredCodes.length > 1 ? 'them' : 'it'} below, or uninstall the plugin.
-        </Alert>
-      )}
+      {renderMissingRequiredAlert(data.missingRequiredCodes)}
 
-      {!hasAnyRequested ? (
-        <Typography variant="body2" color="textSecondary" data-testid="access-baseline">
-          Baseline access only (logging, its own devices, its own private storage). No special permissions requested.
-        </Typography>
-      ) : (
-        <Stack spacing={0.5}>
-          {requestedRows.map(({ code, granted, required }) => {
-            const risk = permissionRisk(code)
-            const lockedRequired = required && granted
-            return (
-              <Box
-                key={code}
-                data-testid={`access-row-${code}`}
-                sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, flexWrap: 'wrap' }}
-              >
-                {canManage ? (
-                  <FormControlLabel
-                    data-testid={`manage-toggle-${code}`}
-                    sx={{ alignItems: 'flex-start', m: 0 }}
-                    control={
-                      <Checkbox
-                        size="small"
-                        checked={draftCodes.includes(code)}
-                        disabled={lockedRequired}
-                        onChange={(_, c) => toggleCode(code, c)}
-                        sx={{ pt: 0.25, pl: 0 }}
-                        slotProps={{ input: { 'aria-label': `grant ${code}` } }}
-                      />
-                    }
-                    label={
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                        <span>{permissionLabel(code)}</span>
-                        <Chip
-                          label={granted ? 'Granted' : 'Denied'}
-                          size="small"
-                          color={granted ? 'success' : 'default'}
-                          variant={granted ? 'filled' : 'outlined'}
-                        />
-                        {required && (
-                          <Chip
-                            label="required"
-                            size="small"
-                            variant="outlined"
-                            title="The plugin cannot run without this — it cannot be revoked."
-                          />
-                        )}
-                        <Chip label={risk === 'high' ? 'high' : 'medium'} size="small" variant="outlined" />
-                      </Box>
-                    }
-                  />
-                ) : (
-                  <>
-                    <Typography variant="body2">{permissionLabel(code)}</Typography>
-                    <Chip
-                      label={granted ? 'Granted' : 'Denied'}
-                      size="small"
-                      color={granted ? 'success' : 'default'}
-                      variant={granted ? 'filled' : 'outlined'}
-                    />
-                    <Chip label={risk === 'high' ? 'high' : 'medium'} size="small" variant="outlined" />
-                  </>
-                )}
-              </Box>
-            )
-          })}
-        </Stack>
-      )}
+      {renderPermissionRows({
+        rows: requestedRows,
+        hasAnyRequested,
+        canManage,
+        draftCodes,
+        onToggle: toggleCode,
+      })}
 
       <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>Device types</Typography>
-      {data.deviceTypesRequested.length > 0 ? (
-        <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-          {data.deviceTypesRequested.map((type) =>
-            canManage ? (
-              <FormControlLabel
-                key={type}
-                data-testid={`manage-devtype-${type}`}
-                control={
-                  <Checkbox
-                    size="small"
-                    checked={draftTypes.includes(type)}
-                    onChange={(_, c) => toggleType(type, c)}
-                    slotProps={{ input: { 'aria-label': `grant device type ${type}` } }}
-                  />
-                }
-                label={type}
-              />
-            ) : (
-              <Chip key={type} label={`${type}: ${data.deviceTypesGranted.includes(type) ? 'Granted' : 'Denied'}`} size="small" />
-            ),
-          )}
-        </Stack>
-      ) : canManage ? (
-        restrictingTypes ? (
-          <Box>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-              <Typography variant="body2" color="textSecondary">Limit to specific device types:</Typography>
-              <Button
-                size="small"
-                data-testid="access-devtype-restrict-clear"
-                onClick={() => { setRestrictingTypes(false); setDraftTypes([]) }}
-              >
-                All types
-              </Button>
-            </Box>
-            <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-              {USER_FACING_DEVICE_TYPES.map((type) => (
-                <FormControlLabel
-                  key={type}
-                  data-testid={`access-devtype-restrict-row-${type}`}
-                  control={
-                    <Checkbox
-                      size="small"
-                      checked={draftTypes.includes(type)}
-                      onChange={(_, c) => toggleType(type, c)}
-                      slotProps={{ input: { 'aria-label': `restrict to device type ${type}` } }}
-                    />
-                  }
-                  label={type}
-                />
-              ))}
-            </Stack>
-          </Box>
-        ) : (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Typography variant="body2" color="textSecondary" data-testid="access-devtypes-all">All device types.</Typography>
-            <Button size="small" data-testid="access-devtype-restrict-toggle" onClick={() => setRestrictingTypes(true)}>
-              Restrict…
-            </Button>
-          </Box>
-        )
-      ) : (
-        <Typography variant="body2" color="textSecondary" data-testid="access-devtypes-all">All device types.</Typography>
-      )}
+      {renderDeviceTypes({
+        requested: data.deviceTypesRequested,
+        granted: data.deviceTypesGranted,
+        canManage,
+        draftTypes,
+        restrictingTypes,
+        onToggle: toggleType,
+        onRestrictingChange: setRestrictingTypes,
+        onClearRestriction: () => {
+          setRestrictingTypes(false)
+          setDraftTypes([])
+        },
+      })}
 
-      {requestedHosts.length > 0 && (
-        <>
-          <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>Network hosts</Typography>
-          <Stack spacing={0.5}>
-            {requestedHosts.map((host) =>
-              canManage ? (
-                <FormControlLabel
-                  key={host}
-                  data-testid={`manage-host-${host}`}
-                  sx={{ alignItems: 'flex-start', m: 0 }}
-                  control={
-                    <Checkbox
-                      size="small"
-                      checked={draftHosts.includes(host)}
-                      onChange={(_, c) => toggleHost(host, c)}
-                      sx={{ pt: 0.25, pl: 0 }}
-                      slotProps={{ input: { 'aria-label': `grant network host ${hostAccessibleName(host, configFields)}` } }}
-                    />
-                  }
-                  label={
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                      <span>{hostLabel(host, configFields)}</span>
-                      {host === '*' && <Chip label="any host" size="small" color="error" variant="outlined" />}
-                      <Chip
-                        label={effectiveGrantedHosts.includes(host) ? 'Granted' : 'Denied'}
-                        size="small"
-                        color={effectiveGrantedHosts.includes(host) ? 'success' : 'default'}
-                        variant={effectiveGrantedHosts.includes(host) ? 'filled' : 'outlined'}
-                      />
-                    </Box>
-                  }
-                />
-              ) : (
-                <Chip key={host} label={`${hostLabel(host, configFields)}: ${effectiveGrantedHosts.includes(host) ? 'Granted' : 'Denied'}`} size="small" />
-              ),
-            )}
-          </Stack>
-        </>
-      )}
+      {requestedHosts.length > 0 && renderHosts({
+        hosts: requestedHosts,
+        effectiveGrantedHosts,
+        canManage,
+        draftHosts,
+        configFields,
+        onToggle: toggleHost,
+      })}
 
       {showNudge && (
         <Alert severity="info" data-testid="access-reload-nudge" sx={{ mt: 1 }}>
@@ -302,18 +409,12 @@ export function PluginAccessPanel({ pluginTypeId, canManage: hasManagePermission
         </Alert>
       )}
 
-      {canManage && (hasAnyRequested || restrictingTypes || dirty) && (
-        <Button
-          size="small"
-          variant="contained"
-          data-testid="access-save"
-          sx={{ mt: 1 }}
-          disabled={!dirty || saveMutation.isPending}
-          onClick={() => saveMutation.mutate({ grantedCodes: draftCodes, grantedDeviceTypes: draftTypes, grantedHosts: draftHosts })}
-        >
-          {saveMutation.isPending ? 'Saving...' : 'Save permissions'}
-        </Button>
-      )}
+      {renderSaveButton({
+        visible: canManage && (hasAnyRequested || restrictingTypes || dirty),
+        disabled: !dirty || saveMutation.isPending,
+        pending: saveMutation.isPending,
+        onSave: () => saveMutation.mutate({ grantedCodes: draftCodes, grantedDeviceTypes: draftTypes, grantedHosts: draftHosts }),
+      })}
     </Box>
   )
 }

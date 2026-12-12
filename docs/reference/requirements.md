@@ -31,14 +31,18 @@ For the full device model, the device API and the rules for drivers, see [device
 Device types, capabilities, value kinds, enum tokens and units are a closed set owned by Reeve. Every integration maps
 its vendor vocabulary onto that set in both directions, so no vendor field name reaches the core.
 
-There are 21 device types: `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`,
+There are 22 device types: `Switch`, `Light`, `Outlet`, `Sensor`, `Climate`, `Cover`, `Lock`, `Fan`,
 `SmokeCoDetector`, `GasDetector`, `Valve`, `Coordinator`, `Siren`, `Humidifier`, `WaterHeater`, `Vacuum`,
-`SceneController`, `MediaPlayer`, `AlarmControlPanel`, `Unknown` and `Camera`.
+`SceneController`, `MediaPlayer`, `AlarmControlPanel`, `Unknown`, `Camera` and `Chime`.
 
 Smoke and carbon monoxide detection share one type, and gas detection has its own. Each carries end-of-life, fault,
 muted, sensitivity and a unified alarm state. A `Sensor` carries home-relevant measurements and one named toggle per
-binary meaning: contact, leak, occupancy, presence, motion, vibration, tamper and low battery. Occupancy, presence and
-motion stay separate.
+binary meaning: contact, leak, rain, freeze, occupancy, presence, motion, vibration, tamper and low battery. Occupancy,
+presence and motion stay separate. A freeze reading raises a room's safety alarm; rain is weather and does not.
+
+A `Chime` plays a sound once on command and keeps no on/off state, which is why it is not a `Siren`. It carries a
+write-only `chime.command` (the token `play`), a selectable `chime.sound` and a `chime.enabled` switch. A scene never
+captures the command.
 
 ### Logical devices and sources
 
@@ -836,7 +840,7 @@ Several backend replicas can run behind a load balancer with no session affinity
 
 Reeve publishes its devices as a local Matter bridge node: a root node, an aggregator and one bridged endpoint
 per exposed device. Any Matter controller can commission it over the LAN, such as Apple Home, Google Home, Alexa
-or Home Assistant. Nineteen of the twenty-one canonical device types are covered. Commissioning uses IP and mDNS
+or Home Assistant. Twenty of the twenty-two canonical device types are covered. Commissioning uses IP and mDNS
 only. The full description is in [Matter bridge](matter-bridge.md).
 
 ### What is exposed

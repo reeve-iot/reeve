@@ -116,15 +116,9 @@ internal sealed partial class CameraWebRtcRelay(
                 return;
             }
 
-            if (CameraSignalCodec.ParseOutcome(message) is { } outcome)
+            if (HandleViewerOutcome(message, session, viewerIceServers, hostEnded) is { } endsLoop)
             {
-                if (viewerIceServers?.IsConfigured == true
-                    && session is IMediaPlaneViewerSession mediaPlane)
-                {
-                    mediaPlane.ReceiveViewerOutcome(outcome);
-                }
-
-                if (hostEnded.IsCompleted)
+                if (endsLoop)
                 {
                     return;
                 }
@@ -150,6 +144,22 @@ internal sealed partial class CameraWebRtcRelay(
                 return;
             }
         }
+    }
+
+    private static bool? HandleViewerOutcome(string message, ICameraWebRtcSession session, ViewerIceServers? viewerIceServers, Task hostEnded)
+    {
+        if (CameraSignalCodec.ParseOutcome(message) is not { } outcome)
+        {
+            return null;
+        }
+
+        if (viewerIceServers?.IsConfigured == true
+            && session is IMediaPlaneViewerSession mediaPlane)
+        {
+            mediaPlane.ReceiveViewerOutcome(outcome);
+        }
+
+        return hostEnded.IsCompleted;
     }
 
     private async Task ToViewerAsync(

@@ -47,6 +47,33 @@ function axisMoved(axis: ResourceAxis, from: string | null, to: string | null): 
   return a !== b
 }
 
+function adoptableAxes(
+  w: WorkloadUpdateWorkloadDiff,
+  overrides: NonNullable<WorkloadUpdateWorkloadDiff['operatorResourceOverrides']>,
+): AdoptableAxis[] {
+  const axes: AdoptableAxis[] = []
+  for (const axis of RESOURCE_AXES) {
+    const override = overrides[axis] ?? null
+    if (override === null) continue
+
+    const from = w.fromResources?.[axis] ?? null
+    const to = w.toResources?.[axis] ?? null
+    if (!axisMoved(axis, from, to)) continue
+
+    const overrideValue = parseAxis(axis, override)
+    const toValue = parseAxis(axis, to)
+    axes.push({
+      axis,
+      from,
+      to,
+      override,
+      overrideBelowNewDeclaration:
+        overrideValue !== null && toValue !== null && overrideValue < toValue,
+    })
+  }
+  return axes
+}
+
 export function adoptableWorkloads(
   workloads: readonly WorkloadUpdateWorkloadDiff[],
 ): AdoptableWorkload[] {
@@ -57,27 +84,7 @@ export function adoptableWorkloads(
     const overrides = w.operatorResourceOverrides
     if (!overrides) continue
 
-    const axes: AdoptableAxis[] = []
-    for (const axis of RESOURCE_AXES) {
-      const override = overrides[axis] ?? null
-      if (override === null) continue
-
-      const from = w.fromResources?.[axis] ?? null
-      const to = w.toResources?.[axis] ?? null
-      if (!axisMoved(axis, from, to)) continue
-
-      const overrideValue = parseAxis(axis, override)
-      const toValue = parseAxis(axis, to)
-      axes.push({
-        axis,
-        from,
-        to,
-        override,
-        overrideBelowNewDeclaration:
-          overrideValue !== null && toValue !== null && overrideValue < toValue,
-      })
-    }
-
+    const axes = adoptableAxes(w, overrides)
     if (axes.length > 0) result.push({ workloadId: w.workloadId, axes })
   }
 

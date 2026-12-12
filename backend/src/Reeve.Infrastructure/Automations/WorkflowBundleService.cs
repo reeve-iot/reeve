@@ -192,38 +192,7 @@ public sealed partial class WorkflowBundleService(
 
         foreach (var workflowItem in manifest.Workflows)
         {
-            var workflowEntry = zipArchive.GetEntry($"workflows/{workflowItem.Slug}.json");
-            if (workflowEntry == null)
-            {
-                throw new InvalidOperationException($"Workflow file not found: workflows/{workflowItem.Slug}.json");
-            }
-
-            var json = await ReadEntryAsync(workflowEntry, cancellationToken);
-
-            using var workflowDocument = ParseEntry(json, $"workflows/{workflowItem.Slug}.json", text => JsonDocument.Parse(text));
-            var workflowRoot = workflowDocument.RootElement;
-            if (!TryGetPropertyIgnoreCase(workflowRoot, "definitionJson", out var definitionElement))
-            {
-                throw new InvalidOperationException(
-                    $"Workflow file is missing the definitionJson property: workflows/{workflowItem.Slug}.json");
-            }
-
-            WorkflowImportValidationResult validation;
-            try
-            {
-                validation = await workflowService.ValidateWorkflowImportAsync(
-                    definitionElement.GetString(), StringProperty(workflowRoot, "inputParametersJson"),
-                    StringProperty(workflowRoot, "outputParametersJson"), cancellationToken);
-            }
-            catch (Exception refusal) when (IsImportRefusal(refusal))
-            {
-                throw new BundleWorkflowRefusedException(workflowItem.Slug, refusal);
-            }
-
-            validation = validation with
-            {
-                MissingWorkflowIds = validation.MissingWorkflowIds.Where(id => !bundleSourceIds.Contains(id)).ToArray()
-            };
+            var validation = await ValidateWorkflowEntryAsync(zipArchive, workflowItem, bundleSourceIds, cancellationToken);
             workflowValidations[workflowItem.Slug] = validation;
 
             foreach (var blockTypeId in validation.MissingBlockTypeIds)
@@ -251,6 +220,43 @@ public sealed partial class WorkflowBundleService(
             WorkflowValidations: workflowValidations,
             DeviceReferenceIds: allDeviceRefs.ToArray(),
             RoomReferenceIds: allRoomRefs.ToArray());
+    }
+
+    private async Task<WorkflowImportValidationResult> ValidateWorkflowEntryAsync(
+        ZipArchive zipArchive, BundleManifestItem workflowItem, HashSet<string> bundleSourceIds, CancellationToken cancellationToken)
+    {
+        var workflowEntry = zipArchive.GetEntry($"workflows/{workflowItem.Slug}.json");
+        if (workflowEntry == null)
+        {
+            throw new InvalidOperationException($"Workflow file not found: workflows/{workflowItem.Slug}.json");
+        }
+
+        var json = await ReadEntryAsync(workflowEntry, cancellationToken);
+
+        using var workflowDocument = ParseEntry(json, $"workflows/{workflowItem.Slug}.json", text => JsonDocument.Parse(text));
+        var workflowRoot = workflowDocument.RootElement;
+        if (!TryGetPropertyIgnoreCase(workflowRoot, "definitionJson", out var definitionElement))
+        {
+            throw new InvalidOperationException(
+                $"Workflow file is missing the definitionJson property: workflows/{workflowItem.Slug}.json");
+        }
+
+        WorkflowImportValidationResult validation;
+        try
+        {
+            validation = await workflowService.ValidateWorkflowImportAsync(
+                definitionElement.GetString(), StringProperty(workflowRoot, "inputParametersJson"),
+                StringProperty(workflowRoot, "outputParametersJson"), cancellationToken);
+        }
+        catch (Exception refusal) when (IsImportRefusal(refusal))
+        {
+            throw new BundleWorkflowRefusedException(workflowItem.Slug, refusal);
+        }
+
+        return validation with
+        {
+            MissingWorkflowIds = validation.MissingWorkflowIds.Where(id => !bundleSourceIds.Contains(id)).ToArray()
+        };
     }
 
     public async Task<BundleBulkImportResult> ImportBundleAsync(
@@ -297,9 +303,7 @@ public sealed partial class WorkflowBundleService(
                 foreach (var slug in CalleesFirst(importRequest.Manifest, importRequest.Workflows, sourceIdsBySlug))
                 {
                     var workflowExport = importRequest.Workflows[slug];
-                    var name = importRequest.WorkflowNameOverrides?.TryGetValue(slug, out var overriddenName) == true
-                        ? overriddenName
-                        : workflowExport.Name;
+                    var name = OverriddenName(importRequest.WorkflowNameOverrides, slug, workflowExport.Name);
 
                     workflowExport = workflowExport with { DefinitionJson = workflowExport.DefinitionJson is { } written ? SubWorkflowReferences.Rewrite(written, copiesBySourceId) : null };
                     var workflowImportRequest = new WorkflowImportRequest(
@@ -328,34 +332,7 @@ public sealed partial class WorkflowBundleService(
 
                 foreach (var (slug, sceneExport) in importRequest.Scenes)
                 {
-                    var name = importRequest.SceneNameOverrides?.TryGetValue(slug, out var overriddenName) == true
-                        ? overriddenName
-                        : sceneExport.Name;
-
-                    var scene = new Scene(
-                        Guid.NewGuid(),
-                        name,
-                        sceneExport.Description,
-                        sceneExport.Icon,
-                        sceneExport.Color,
-                        sceneExport.IsEnabled,
-                        userId,
-                        clock.UtcNow);
-
-                    foreach (var action in sceneExport.Actions)
-                    {
-                        var mappedDeviceId = MappedDeviceId(importRequest, action.DeviceId);
-
-                        var sceneAction = new SceneDeviceAction(
-                            Guid.NewGuid(),
-                            scene.Id,
-                            mappedDeviceId,
-                            action.CapabilityKey,
-                            action.TargetValueJson,
-                            clock.UtcNow);
-
-                        scene.AddDeviceAction(sceneAction);
-                    }
+                    var scene = BuildImportedScene(userId, importRequest, slug, sceneExport);
 
                     db.Scenes.Add(scene);
                     importedSceneIds.Add(scene.Id);
@@ -367,6 +344,65 @@ public sealed partial class WorkflowBundleService(
             await tx.CommitAsync(cancellationToken);
         }
 
+        var notPointed = await RepointStillCallingSourcesAsync(userId, stillCallingSources, copiesBySourceId);
+
+        var published = (await draftPublisher.PublishAsync(userId, [.. importedWorkflowIds.Where(id => !notPointed.ContainsKey(id))]))
+            .ToDictionary(publication => publication.WorkflowId);
+        var publications = importedWorkflowIds
+            .Select(id => notPointed.GetValueOrDefault(id) ?? published[id])
+            .Select(publication => publication with
+            {
+                WorkflowName = importedById[publication.WorkflowId].Workflow.Name,
+                DroppedSecrets = importedById[publication.WorkflowId].DroppedSecrets,
+            })
+            .ToList();
+        foreach (var sceneId in importedSceneIds)
+            await modelRevalidator.RevalidateObjectAsync("scene", sceneId, [], cancellationToken);
+        return new BundleBulkImportResult(importedWorkflowIds, importedSceneIds, publications);
+    }
+
+    private static string OverriddenName(IReadOnlyDictionary<string, string>? overrides, string slug, string fallback) =>
+        overrides?.TryGetValue(slug, out var overriddenName) == true
+            ? overriddenName
+            : fallback;
+
+    private Scene BuildImportedScene(Guid userId, BundleImportRequest importRequest, string slug, SceneExportDto sceneExport)
+    {
+        var name = importRequest.SceneNameOverrides?.TryGetValue(slug, out var overriddenName) == true
+            ? overriddenName
+            : sceneExport.Name;
+
+        var scene = new Scene(
+            Guid.NewGuid(),
+            name,
+            sceneExport.Description,
+            sceneExport.Icon,
+            sceneExport.Color,
+            sceneExport.IsEnabled,
+            userId,
+            clock.UtcNow);
+
+        foreach (var action in sceneExport.Actions)
+        {
+            var mappedDeviceId = MappedDeviceId(importRequest, action.DeviceId);
+
+            var sceneAction = new SceneDeviceAction(
+                Guid.NewGuid(),
+                scene.Id,
+                mappedDeviceId,
+                action.CapabilityKey,
+                action.TargetValueJson,
+                clock.UtcNow);
+
+            scene.AddDeviceAction(sceneAction);
+        }
+
+        return scene;
+    }
+
+    private async Task<Dictionary<Guid, ImportedWorkflowPublication>> RepointStillCallingSourcesAsync(
+        Guid userId, List<WorkflowResponse> stillCallingSources, Dictionary<Guid, Guid> copiesBySourceId)
+    {
         var notPointed = new Dictionary<Guid, ImportedWorkflowPublication>();
         foreach (var imported in stillCallingSources)
         {
@@ -391,19 +427,7 @@ public sealed partial class WorkflowBundleService(
             }
         }
 
-        var published = (await draftPublisher.PublishAsync(userId, [.. importedWorkflowIds.Where(id => !notPointed.ContainsKey(id))]))
-            .ToDictionary(publication => publication.WorkflowId);
-        var publications = importedWorkflowIds
-            .Select(id => notPointed.GetValueOrDefault(id) ?? published[id])
-            .Select(publication => publication with
-            {
-                WorkflowName = importedById[publication.WorkflowId].Workflow.Name,
-                DroppedSecrets = importedById[publication.WorkflowId].DroppedSecrets,
-            })
-            .ToList();
-        foreach (var sceneId in importedSceneIds)
-            await modelRevalidator.RevalidateObjectAsync("scene", sceneId, [], cancellationToken);
-        return new BundleBulkImportResult(importedWorkflowIds, importedSceneIds, publications);
+        return notPointed;
     }
 
     private static Guid MappedDeviceId(BundleImportRequest importRequest, Guid deviceId) =>

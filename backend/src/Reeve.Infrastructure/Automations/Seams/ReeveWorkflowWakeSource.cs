@@ -57,10 +57,8 @@ public sealed partial class ReeveWorkflowWakeSource(
 
         var published = new List<Guid>();
         var cursor = WorkflowSuspensionScanCursor.Start;
-        IReadOnlyDictionary<string, object?>? payload = null;
-        var payloadBuilt = false;
-        var wakeAllowed = false;
-        var wakeChecked = false;
+        bool? wakeAllowed = null;
+        var payload = new LazyPayload(payloadFactory);
 
         do
         {
@@ -75,26 +73,15 @@ public sealed partial class ReeveWorkflowWakeSource(
                 if (wait.Kind != WorkflowSuspensionKind.WaitForTrigger || !wait.DependencyKeys.Contains(key))
                     continue;
 
-                if (!wakeChecked)
-                {
-                    wakeAllowed = await shouldWake(cancellationToken).ConfigureAwait(false);
-                    wakeChecked = true;
-                }
-                if (!wakeAllowed)
+                if (!(wakeAllowed ??= await shouldWake(cancellationToken).ConfigureAwait(false)))
                     return published;
-
-                if (!payloadBuilt)
-                {
-                    payload = payloadFactory();
-                    payloadBuilt = true;
-                }
 
                 Publish(new WorkflowSuspensionWake
                 {
                     SuspensionId = wait.SuspensionId,
                     ExecutionLogId = wait.ExecutionLogId,
                     Reason = WorkflowSuspensionWakeReasons.Trigger,
-                    Data = payload
+                    Data = payload.Get()
                 }, cancellationToken);
                 published.Add(wait.ExecutionLogId);
             }
@@ -233,6 +220,23 @@ public sealed partial class ReeveWorkflowWakeSource(
 
     private void Failed(Exception ex, Guid suspensionId) =>
         logger.LogWarning(ex, "A wake for suspension {SuspensionId} was not delivered.", suspensionId);
+
+    private struct LazyPayload(Func<IReadOnlyDictionary<string, object?>?> payloadFactory)
+    {
+        private IReadOnlyDictionary<string, object?>? payload;
+        private bool payloadBuilt;
+
+        public IReadOnlyDictionary<string, object?>? Get()
+        {
+            if (!payloadBuilt)
+            {
+                payload = payloadFactory();
+                payloadBuilt = true;
+            }
+
+            return payload;
+        }
+    }
 
     private sealed class Subscription(ReeveWorkflowWakeSource source, Guid id) : IDisposable
     {

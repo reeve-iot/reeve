@@ -208,6 +208,44 @@ function areaEventValue(newValue: string | null, capability: CapabilityAvailabil
   return areaTextFor(capability.key, token, areas.pool, areas.labels)
 }
 
+function resolveToggleEventValue(trimmed: string): string | undefined {
+  const lowered = trimmed.toLowerCase()
+  if (TRUTHY_TOKENS.has(lowered) || TRUTHY_DIGITS.has(trimmed)) return ON_LABEL
+  if (FALSY_TOKENS.has(lowered) || FALSY_DIGITS.has(trimmed)) return OFF_LABEL
+  return undefined
+}
+
+function resolveNumberEventValue(trimmed: string, capability: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.Number }>): string | null {
+  const parsed = Number(trimmed)
+  if (!Number.isFinite(parsed)) return null
+  return formatCanonicalNumber(parsed, capability.unit) || null
+}
+
+function resolveEnumEventValue(trimmed: string, capability: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.Enum }>): string | null | undefined {
+  if (!hasDeclaredTokens(capability.allowedTokens)) return undefined
+  return capability.allowedTokens.includes(trimmed) ? formatCanonicalToken(trimmed) || null : null
+}
+
+function resolveOpenEnumEventValue(trimmed: string, capability: Extract<CapabilityAvailability, { kind: typeof CapabilityKind.OpenEnum }>): string | null | undefined {
+  if (!hasDeclaredTokens(capability.allowedTokens)) return undefined
+  return capability.allowedTokens.includes(trimmed) ? trimmed : null
+}
+
+function resolveKindEventValue(trimmed: string, capability: CapabilityAvailability): string | null | undefined {
+  switch (capability.kind) {
+    case CapabilityKind.Toggle:
+      return resolveToggleEventValue(trimmed)
+    case CapabilityKind.Number:
+      return resolveNumberEventValue(trimmed, capability)
+    case CapabilityKind.Enum:
+      return resolveEnumEventValue(trimmed, capability)
+    case CapabilityKind.OpenEnum:
+      return resolveOpenEnumEventValue(trimmed, capability)
+    default:
+      return undefined
+  }
+}
+
 function resolveEventValue(
   newValue: string | null,
   capability: CapabilityAvailability,
@@ -218,33 +256,8 @@ function resolveEventValue(
 
   if (isReserved(trimmed)) return null
 
-  switch (capability.kind) {
-    case CapabilityKind.Toggle: {
-      const lowered = trimmed.toLowerCase()
-      if (TRUTHY_TOKENS.has(lowered) || TRUTHY_DIGITS.has(trimmed)) return ON_LABEL
-      if (FALSY_TOKENS.has(lowered) || FALSY_DIGITS.has(trimmed)) return OFF_LABEL
-      break
-    }
-    case CapabilityKind.Number: {
-      const parsed = Number(trimmed)
-      if (!Number.isFinite(parsed)) return null
-      return formatCanonicalNumber(parsed, capability.unit) || null
-    }
-    case CapabilityKind.Enum: {
-      if (hasDeclaredTokens(capability.allowedTokens)) {
-        return capability.allowedTokens.includes(trimmed) ? formatCanonicalToken(trimmed) || null : null
-      }
-      break
-    }
-    case CapabilityKind.OpenEnum: {
-      if (hasDeclaredTokens(capability.allowedTokens)) {
-        return capability.allowedTokens.includes(trimmed) ? trimmed : null
-      }
-      break
-    }
-    default:
-      break
-  }
+  const byKind = resolveKindEventValue(trimmed, capability)
+  if (byKind !== undefined) return byKind
 
   return formatByShape(trimmed)
 }

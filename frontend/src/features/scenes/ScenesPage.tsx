@@ -27,6 +27,30 @@ import { typedDevicesQueryOptions } from '../devices/typedDevicesQuery'
 import { useHasAnyPermission } from '../auth/authStore'
 import { describeSceneActivation, type SceneActivationNotice } from './sceneActivationNotice'
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function renderEmptyScenes(canManage: boolean, onCreate: () => void) {
+  return (
+  <Paper variant="outlined" sx={{ p: 8, textAlign: 'center', bgcolor: 'background.default' }}>
+    <Typography variant="h6" color="textSecondary" gutterBottom>
+      No scenes yet
+    </Typography>
+    <Typography variant="body2" color="textSecondary" sx={{ mb: canManage ? 3 : 0 }}>
+      {canManage
+        ? 'Create your first scene to control multiple devices at once.'
+        : 'Scenes set up for your home will appear here.'}
+    </Typography>
+    {canManage && (
+      <Button variant="outlined" startIcon={<AddIcon />} onClick={onCreate}>
+        Create your first scene
+      </Button>
+    )}
+  </Paper>
+  )
+}
+
 export function ScenesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const canManage = useHasAnyPermission('scenes.manage')
@@ -70,7 +94,7 @@ export function ScenesPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
     },
     onError: (error: unknown, sceneId) => {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorText(error)
       setActivationOutcome({ sceneId, notice: { message: `Failed to activate scene: ${message}`, severity: 'error' } })
     }
   })
@@ -91,7 +115,7 @@ export function ScenesPage() {
       closeForm()
     },
     onError: (error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorText(error)
       setSnackbar({ open: true, message: `Failed to create scene: ${message}`, severity: 'error' })
     }
   })
@@ -106,7 +130,7 @@ export function ScenesPage() {
       closeForm()
     },
     onError: (error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorText(error)
       setSnackbar({ open: true, message: `Failed to update scene: ${message}`, severity: 'error' })
     }
   })
@@ -118,7 +142,7 @@ export function ScenesPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.scenes })
     },
     onError: (error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorText(error)
       setSnackbar({ open: true, message: `Failed to delete scene: ${message}`, severity: 'error' })
     }
   })
@@ -170,21 +194,7 @@ export function ScenesPage() {
       ) : scenesQuery.isError ? (
         <Alert severity="error">Failed to load scenes: {scenesQuery.error.message}</Alert>
       ) : scenesQuery.data?.length === 0 ? (
-        <Paper variant="outlined" sx={{ p: 8, textAlign: 'center', bgcolor: 'background.default' }}>
-          <Typography variant="h6" color="textSecondary" gutterBottom>
-            No scenes yet
-          </Typography>
-          <Typography variant="body2" color="textSecondary" sx={{ mb: canManage ? 3 : 0 }}>
-            {canManage
-              ? 'Create your first scene to control multiple devices at once.'
-              : 'Scenes set up for your home will appear here.'}
-          </Typography>
-          {canManage && (
-            <Button variant="outlined" startIcon={<AddIcon />} onClick={handleCreateClick}>
-              Create your first scene
-            </Button>
-          )}
-        </Paper>
+        renderEmptyScenes(canManage, handleCreateClick)
       ) : (
         <Grid container spacing={3}>
           {scenesQuery.data?.map((scene) => (

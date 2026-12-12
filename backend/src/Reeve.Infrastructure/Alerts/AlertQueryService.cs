@@ -251,6 +251,11 @@ public sealed class AlertQueryService(
             alerts = attention ? alerts.Where(NeedsAttention(now)) : alerts.Where(NeedsAttention(now).Not());
         if (query.Suppressed is { } suppressed)
             alerts = suppressed ? alerts.Where(Suppressed(now)) : alerts.Where(Suppressed(now).Not());
+        return FilterBySubject(alerts, query);
+    }
+
+    private static IQueryable<AlertRow> FilterBySubject(IQueryable<AlertRow> alerts, AlertListQuery query)
+    {
         return query.SubjectType switch
         {
             AlertSubjectType.Device when query.SubjectId is { } id => Subject(alerts, id, device: true),

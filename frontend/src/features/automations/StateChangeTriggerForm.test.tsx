@@ -295,7 +295,35 @@ const VACUUM_DEVICE = makeDevice({
   },
 })
 
+const CHIME_DEVICE = makeDevice({
+  id: '66666666-6666-4666-8666-666666666666',
+  friendlyName: 'Hall chime',
+  deviceType: 'Chime',
+  availabilityDescriptor: {
+    deviceType: CanonicalDeviceType.Chime,
+    capabilities: [
+      { key: 'chime.command', kind: CapabilityKind.Enum, controllable: true, label: 'Command', allowedTokens: ['play'] },
+      { key: 'chime.enabled', kind: CapabilityKind.Toggle, controllable: true, label: 'Enabled' },
+    ],
+  },
+})
+
 describe('StateChangeTriggerForm — canonical (descriptor-driven)', () => {
+  it('offers a chime its enabled switch but not its write-only play command', async () => {
+    vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([CHIME_DEVICE])
+    const user = setupUser()
+
+    render(<StateChangeTriggerForm configurationJson="{}" onChange={vi.fn()} />)
+
+    await selectOption(user, DEVICE, 'Hall chime')
+
+    await user.click(await findEnabled(() => combo(CAPABILITY)))
+    const listbox = await screen.findByRole('listbox')
+    expect(within(listbox).getByRole('option', { name: 'Enabled' })).toBeInTheDocument()
+    expect(within(listbox).queryByRole('option', { name: 'Command' })).not.toBeInTheDocument()
+  })
+
+
   it('offers the canonical lock.lockState capability (friendly "Lock state") for a Lock device', async () => {
     vi.spyOn(apiClient.devices, 'getTypedDevices').mockResolvedValue([LOCK_DEVICE])
     const onChange = vi.fn()

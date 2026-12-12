@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { CanonicalDeviceType } from '../../contracts/capabilityAvailability'
 import { DEVICE_SUBTYPES, DEVICE_SUBTYPE_COLLECTIONS, devicesOfTerm, devicesOffered, deviceTypeOfSubtypeTerm, isDeviceTerm, isNullableTerm, isUnlistedDeviceId, unknownDeviceLabel } from './deviceSubtypes'
 
-const SPEC_SUBTYPES = [
-  'SwitchDevice', 'LightDevice', 'OutletDevice', 'SensorDevice', 'ClimateDevice', 'CoverDevice', 'LockDevice', 'FanDevice',
-  'SmokeCoDetectorDevice', 'GasDetectorDevice', 'ValveDevice', 'CoordinatorDevice', 'SirenDevice', 'HumidifierDevice',
-  'WaterHeaterDevice', 'VacuumDevice', 'SceneControllerDevice', 'MediaPlayerDevice', 'AlarmControlPanelDevice', 'CameraDevice',
-]
+const SPEC_SUBTYPES = Object.values(CanonicalDeviceType)
+  .filter((type) => type !== 'Unknown')
+  .map((type) => `${type}Device`)
 
 const lamp = { id: 'lamp', deviceType: 'Light' }
 const wall = { id: 'wall', deviceType: 'Switch' }

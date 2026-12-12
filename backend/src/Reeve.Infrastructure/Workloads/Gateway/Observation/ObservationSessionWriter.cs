@@ -264,33 +264,7 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
             }
 
             var forced = force || _time.GetElapsedTime(_registeredAt) >= _options.HandoverGrace;
-            ObservationOpenResult? opened;
-            await _io.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                _pendingRecorded = true;
-                var reply = await _store.OpenAsync(_instanceId, _sessionId, _generation, _optIn.Opt, forced, nonce, ct)
-                    .ConfigureAwait(false);
-                if (reply.Status == ObservationOpenStatus.Opened)
-                {
-                    Queue.ForgetAppendedIds();
-                    (_nonce, _nextNonce, _rearmDue) = (reply.Nonce, null, false);
-                }
-
-                _pendingRecorded = reply.Status == ObservationOpenStatus.Wait;
-                opened = reply;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                LogStoreFailure(ex, "open");
-                _openFailed.TrySetResult();
-                opened = null;
-            }
-            finally
-            {
-                _io.Release();
-            }
-
+            var opened = await TryOpenOnceAsync(forced, nonce, ct).ConfigureAwait(false);
             if (opened is not { } result)
             {
                 await Task.Delay(backoff, _time, ct).ConfigureAwait(false);
@@ -299,22 +273,71 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
             }
 
             _generation = result.Generation;
-            switch (result.Status)
+            switch (HandleOpenResult(result, forced))
             {
-                case ObservationOpenStatus.Opened:
-                    if (!_opened.TrySetResult(new ObservationOpen(result.OpenId, result.PriorClosed))) _reopened.TrySetResult();
-                    _reportedPaused = false;
-                    LogSessionOpened(_logger, _sessionId, _instanceId, result.OpenId, forced);
-                    SetState(_paused ? ObservationWriterState.Paused : ObservationWriterState.Open);
+                case OpenLoopStep.Opened:
                     return true;
-                case ObservationOpenStatus.Wait:
+                case OpenLoopStep.Waited:
                     backoff = TimeSpan.FromMilliseconds(_options.OpenRetryMilliseconds);
                     await Task.Delay(backoff, _time, ct).ConfigureAwait(false);
                     continue;
                 default:
-                    StopSuperseded(RegistrationPath);
                     return false;
             }
+        }
+    }
+
+    private enum OpenLoopStep
+    {
+        Opened,
+        Waited,
+        Superseded,
+    }
+
+    private async Task<ObservationOpenResult?> TryOpenOnceAsync(bool forced, string nonce, CancellationToken ct)
+    {
+        await _io.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            _pendingRecorded = true;
+            var reply = await _store.OpenAsync(_instanceId, _sessionId, _generation, _optIn.Opt, forced, nonce, ct)
+                .ConfigureAwait(false);
+            if (reply.Status == ObservationOpenStatus.Opened)
+            {
+                Queue.ForgetAppendedIds();
+                (_nonce, _nextNonce, _rearmDue) = (reply.Nonce, null, false);
+            }
+
+            _pendingRecorded = reply.Status == ObservationOpenStatus.Wait;
+            return reply;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogStoreFailure(ex, "open");
+            _openFailed.TrySetResult();
+            return null;
+        }
+        finally
+        {
+            _io.Release();
+        }
+    }
+
+    private OpenLoopStep HandleOpenResult(ObservationOpenResult result, bool forced)
+    {
+        switch (result.Status)
+        {
+            case ObservationOpenStatus.Opened:
+                if (!_opened.TrySetResult(new ObservationOpen(result.OpenId, result.PriorClosed))) _reopened.TrySetResult();
+                _reportedPaused = false;
+                LogSessionOpened(_logger, _sessionId, _instanceId, result.OpenId, forced);
+                SetState(_paused ? ObservationWriterState.Paused : ObservationWriterState.Open);
+                return OpenLoopStep.Opened;
+            case ObservationOpenStatus.Wait:
+                return OpenLoopStep.Waited;
+            default:
+                StopSuperseded(RegistrationPath);
+                return OpenLoopStep.Superseded;
         }
     }
 
@@ -381,6 +404,27 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
         if (taken.Count == 0 && !_paused) return true;
 
         var startedAt = _time.GetTimestamp();
+        if (await TryAppendLockedAsync(taken, share, ct).ConfigureAwait(false) is not { } result) return true;
+
+        _writeBackoff = TimeSpan.Zero;
+        switch (result.Status)
+        {
+            case ObservationWriteStatus.Ok:
+                RecordAppended(taken, result.MeasuredBytes, share);
+                if (taken.Count > 0) _hints.Appended(_instanceId, _workloadId);
+                if (_paused) Resume();
+                if (_reportedPaused == _paused) _lastLiveness = startedAt;
+                return !result.Pending || BeginSupersede(ct);
+            case ObservationWriteStatus.NotCurrent:
+                return await ReopenAsync(ct).ConfigureAwait(false);
+            default:
+                return StopClosed();
+        }
+    }
+
+    private async Task<ObservationAppendResult?> TryAppendLockedAsync(
+        IReadOnlyList<ObservationEntry> taken, long share, CancellationToken ct)
+    {
         ObservationAppendResult result;
         await _io.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -413,34 +457,21 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
                                    "(batch of {Count} lost: {Lost})", _sessionId, _instanceId, taken.Count, ex.Committed);
             DelayWrites();
             await RepairLockedAsync(ct).ConfigureAwait(false);
-            return true;
+            return null;
         }
         catch (Exception ex)
         {
             if (IsAmbiguousWrite(ex)) MarkAmbiguous();
             if (await ClassifyLockedAsync(ex, ct).ConfigureAwait(false) == ObservationWriteError.OutOfMemory) EnterPause(ex);
             else BackOff(ex, "append");
-            return true;
+            return null;
         }
         finally
         {
             _io.Release();
         }
 
-        _writeBackoff = TimeSpan.Zero;
-        switch (result.Status)
-        {
-            case ObservationWriteStatus.Ok:
-                RecordAppended(taken, result.MeasuredBytes, share);
-                if (taken.Count > 0) _hints.Appended(_instanceId, _workloadId);
-                if (_paused) Resume();
-                if (_reportedPaused == _paused) _lastLiveness = startedAt;
-                return !result.Pending || BeginSupersede(ct);
-            case ObservationWriteStatus.NotCurrent:
-                return await ReopenAsync(ct).ConfigureAwait(false);
-            default:
-                return StopClosed();
-        }
+        return result;
     }
 
     private async Task<bool> HeartbeatAsync(CancellationToken ct)
@@ -562,34 +593,12 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
         if (_options.CloseFlushMilliseconds <= 0 || Queue.Count == 0) return;
         using var budget = new CancellationTokenSource(TimeSpan.FromMilliseconds(_options.CloseFlushMilliseconds), _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, budget.Token);
-        var repaired = false;
+        var run = new FlushRun();
         try
         {
             while (Queue.Count > 0)
             {
-                var share = await _shares.GetShareAsync(linked.Token).ConfigureAwait(false);
-                var taken = Queue.Peek(_options.MaxBatchEntries, ObservationBudget.BatchLimit(_options, share));
-                var limited = WithinEntryLimit(taken, share);
-                ObservationAppendResult result;
-                try
-                {
-                    if (await PermitWriteLockedAsync(linked.Token).ConfigureAwait(false) is not null) return;
-                    result = await _store.AppendAsync(_instanceId, _sessionId, limited, Queue.AssignedQ,
-                        share, _nonce!, linked.Token).ConfigureAwait(false);
-                }
-                catch (ObservationStoreCorruptionException ex) when (!repaired)
-                {
-                    repaired = true;
-                    if (ex.Committed) Queue.Acknowledge(taken, []);
-                    LogStoreFailure(ex, "close flush");
-                    await _store.RepairAsync(_instanceId, linked.Token).ConfigureAwait(false);
-                    continue;
-                }
-
-                if (result.Status != ObservationWriteStatus.Ok) return;
-                RecordPublishDelay(limited);
-                Queue.Acknowledge(taken, result.Ids);
-                if (taken.Count > 0) _hints.Appended(_instanceId, _workloadId);
+                if (!await FlushBatchAsync(run, linked.Token).ConfigureAwait(false)) return;
             }
         }
         catch (Exception ex)
@@ -598,6 +607,39 @@ internal sealed partial class ObservationSessionWriter : IAsyncDisposable
             if (ct.IsCancellationRequested) throw;
             LogFlushStopped(_logger, ex, _sessionId, _instanceId, Queue.Count);
         }
+    }
+
+    private sealed class FlushRun
+    {
+        public bool Repaired { get; set; }
+    }
+
+    private async Task<bool> FlushBatchAsync(FlushRun run, CancellationToken token)
+    {
+        var share = await _shares.GetShareAsync(token).ConfigureAwait(false);
+        var taken = Queue.Peek(_options.MaxBatchEntries, ObservationBudget.BatchLimit(_options, share));
+        var limited = WithinEntryLimit(taken, share);
+        ObservationAppendResult result;
+        try
+        {
+            if (await PermitWriteLockedAsync(token).ConfigureAwait(false) is not null) return false;
+            result = await _store.AppendAsync(_instanceId, _sessionId, limited, Queue.AssignedQ,
+                share, _nonce!, token).ConfigureAwait(false);
+        }
+        catch (ObservationStoreCorruptionException ex) when (!run.Repaired)
+        {
+            run.Repaired = true;
+            if (ex.Committed) Queue.Acknowledge(taken, []);
+            LogStoreFailure(ex, "close flush");
+            await _store.RepairAsync(_instanceId, token).ConfigureAwait(false);
+            return true;
+        }
+
+        if (result.Status != ObservationWriteStatus.Ok) return false;
+        RecordPublishDelay(limited);
+        Queue.Acknowledge(taken, result.Ids);
+        if (taken.Count > 0) _hints.Appended(_instanceId, _workloadId);
+        return true;
     }
 
     internal static bool IsAmbiguousWrite(Exception ex) => ex is not (ObservationStoreCorruptionException or RedisServerException);

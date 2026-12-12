@@ -198,18 +198,32 @@ public static class CanonicalValueFormatter
             return Missing;
         }
 
-        if (areas is not null && AreaNaming.IsAreaKey(key))
+        if (areas is not null && AreaNaming.IsAreaKey(key) && TryAreaValue(value, areas, out var areaText))
         {
-            switch (value)
-            {
-                case { Kind: CapabilityKind.TokenSet, Tokens: { } tokens }:
-                    return tokens.Count == 0 ? "All" : string.Join(", ", tokens.Select(areas.NameOf));
-                case { Kind: CapabilityKind.OpenEnum, Text: { } area } when !string.IsNullOrWhiteSpace(area):
-                    return areas.NameOf(area);
-            }
+            return areaText;
         }
 
-        return value.Kind switch
+        return FormatKind(value, unit);
+    }
+
+    private static bool TryAreaValue(CanonicalCapabilityStateValue value, AreaNaming areas, out string text)
+    {
+        switch (value)
+        {
+            case { Kind: CapabilityKind.TokenSet, Tokens: { } tokens }:
+                text = tokens.Count == 0 ? "All" : string.Join(", ", tokens.Select(areas.NameOf));
+                return true;
+            case { Kind: CapabilityKind.OpenEnum, Text: { } area } when !string.IsNullOrWhiteSpace(area):
+                text = areas.NameOf(area);
+                return true;
+        }
+
+        text = string.Empty;
+        return false;
+    }
+
+    private static string FormatKind(CanonicalCapabilityStateValue value, string? unit) =>
+        value.Kind switch
         {
             CapabilityKind.Toggle => value.Toggle == true ? ToggleOn : ToggleOff,
             CapabilityKind.Number => value.Number is double n ? Number(n, unit) : Missing,
@@ -219,7 +233,6 @@ public static class CanonicalValueFormatter
             CapabilityKind.TokenSet => value.Tokens is null ? Missing : TokenSet(value.Tokens),
             _ => value.Text ?? Missing,
         };
-    }
 
     public static string TokenSet(IReadOnlyList<string> tokens) =>
         tokens.Count == 0 ? "All" : string.Join(", ", tokens.Select(t => Token(t, t)));

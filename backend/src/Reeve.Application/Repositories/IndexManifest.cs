@@ -65,63 +65,82 @@ public static class IndexManifestParser
             if (!root.TryGetProperty("schemaVersion", out var sv) || sv.ValueKind != JsonValueKind.Number || sv.GetInt32() != 1)
                 throw new IndexManifestException("Index schemaVersion must be 1.");
 
-            DateTimeOffset? generated = null;
-            if (root.TryGetProperty("generatedAtUtc", out var g) && g.ValueKind == JsonValueKind.String
-                && DateTimeOffset.TryParse(g.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed))
-                generated = parsed;
+            var generated = ReadGeneratedAt(root);
 
             if (!root.TryGetProperty("entries", out var entriesEl) || entriesEl.ValueKind != JsonValueKind.Array)
                 throw new IndexManifestException("Index must contain an 'entries' array.");
 
-            var entries = new List<IndexEntry>();
             var entryWarnings = new List<string>();
-            var seen = new HashSet<(string Type, string Id)>();
-            foreach (var el in entriesEl.EnumerateArray())
-            {
-                if (el.ValueKind != JsonValueKind.Object) continue;
-
-                var type = ReadString(el, "type");
-                var id = ReadString(el, "id")?.Trim();
-                if (string.IsNullOrWhiteSpace(type) || !KnownTypes.Contains(type))
-                    continue;
-                if (string.IsNullOrWhiteSpace(id))
-                    throw new IndexManifestException("Index entry is missing 'id'.");
-
-                var yanked = el.TryGetProperty("yanked", out var y) && y.ValueKind == JsonValueKind.True;
-                var version = ReadString(el, "version");
-                var source = ReadString(el, "source");
-
-                if (!yanked && (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(version)))
-                    throw new IndexManifestException($"Index entry '{id}' must declare 'source' and 'version' unless yanked.");
-
-                var entry = new IndexEntry(
-                    type.ToLowerInvariant(),
-                    id,
-                    source,
-                    ReadString(el, "repo"),
-                    ReadString(el, "ref"),
-                    version,
-                    ReadString(el, "digest"),
-                    yanked,
-                    ReadString(el, "reason"));
-
-                if (OverLongField(entry) is { } field)
-                {
-                    entryWarnings.Add($"index entry '{Truncate(id)}' ({entry.Type}): '{field}' is longer than the host stores; skipping it.");
-                    continue;
-                }
-                if (!seen.Add((entry.Type, entry.Id)))
-                {
-                    entryWarnings.Add($"index entry '{id}' ({entry.Type}) appears more than once; keeping the first and skipping the duplicate.");
-                    continue;
-                }
-                entries.Add(entry);
-            }
+            var entries = ReadEntries(entriesEl, entryWarnings);
 
             var publisher = ReadPublisher(root, out var publisherWarning);
 
             return new IndexManifest(1, generated, entries, publisher, publisherWarning, entryWarnings);
         }
+    }
+
+    private static DateTimeOffset? ReadGeneratedAt(JsonElement root)
+    {
+        DateTimeOffset? generated = null;
+        if (root.TryGetProperty("generatedAtUtc", out var g) && g.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(g.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed))
+            generated = parsed;
+        return generated;
+    }
+
+    private static List<IndexEntry> ReadEntries(JsonElement entriesEl, List<string> entryWarnings)
+    {
+        var entries = new List<IndexEntry>();
+        var seen = new HashSet<(string Type, string Id)>();
+        foreach (var el in entriesEl.EnumerateArray())
+        {
+            if (ReadEntry(el, seen, entryWarnings) is { } entry)
+                entries.Add(entry);
+        }
+
+        return entries;
+    }
+
+    private static IndexEntry? ReadEntry(JsonElement el, HashSet<(string Type, string Id)> seen, List<string> entryWarnings)
+    {
+        if (el.ValueKind != JsonValueKind.Object) return null;
+
+        var type = ReadString(el, "type");
+        var id = ReadString(el, "id")?.Trim();
+        if (string.IsNullOrWhiteSpace(type) || !KnownTypes.Contains(type))
+            return null;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new IndexManifestException("Index entry is missing 'id'.");
+
+        var yanked = el.TryGetProperty("yanked", out var y) && y.ValueKind == JsonValueKind.True;
+        var version = ReadString(el, "version");
+        var source = ReadString(el, "source");
+
+        if (!yanked && (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(version)))
+            throw new IndexManifestException($"Index entry '{id}' must declare 'source' and 'version' unless yanked.");
+
+        var entry = new IndexEntry(
+            type.ToLowerInvariant(),
+            id,
+            source,
+            ReadString(el, "repo"),
+            ReadString(el, "ref"),
+            version,
+            ReadString(el, "digest"),
+            yanked,
+            ReadString(el, "reason"));
+
+        if (OverLongField(entry) is { } field)
+        {
+            entryWarnings.Add($"index entry '{Truncate(id)}' ({entry.Type}): '{field}' is longer than the host stores; skipping it.");
+            return null;
+        }
+        if (!seen.Add((entry.Type, entry.Id)))
+        {
+            entryWarnings.Add($"index entry '{id}' ({entry.Type}) appears more than once; keeping the first and skipping the duplicate.");
+            return null;
+        }
+        return entry;
     }
 
     private static IndexPublisher? ReadPublisher(JsonElement root, out string? warning)
@@ -179,15 +198,17 @@ public static class IndexManifestParser
             _ => null,
         };
 
-    private static string? OverLongField(IndexEntry entry) =>
-        entry.Id.Length > IndexManifestLimits.Id ? "id"
-        : entry.Source?.Length > IndexManifestLimits.Source ? "source"
-        : entry.Repo?.Length > IndexManifestLimits.Repo ? "repo"
-        : entry.Ref?.Length > IndexManifestLimits.Ref ? "ref"
-        : entry.Version?.Length > IndexManifestLimits.Version ? "version"
-        : entry.Digest?.Length > IndexManifestLimits.Digest ? "digest"
-        : entry.Reason?.Length > IndexManifestLimits.Reason ? "reason"
-        : OverLongMaterializedField(entry);
+    private static string? OverLongField(IndexEntry entry)
+    {
+        if (entry.Id.Length > IndexManifestLimits.Id) return "id";
+        if (entry.Source?.Length > IndexManifestLimits.Source) return "source";
+        if (entry.Repo?.Length > IndexManifestLimits.Repo) return "repo";
+        if (entry.Ref?.Length > IndexManifestLimits.Ref) return "ref";
+        if (entry.Version?.Length > IndexManifestLimits.Version) return "version";
+        if (entry.Digest?.Length > IndexManifestLimits.Digest) return "digest";
+        if (entry.Reason?.Length > IndexManifestLimits.Reason) return "reason";
+        return OverLongMaterializedField(entry);
+    }
 
     private static string? OverLongMaterializedField(IndexEntry entry) => entry.Type switch
     {

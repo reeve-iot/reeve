@@ -19,82 +19,113 @@ public static class BleMatcher
             return false;
         }
 
-        if (criteria.TryGetValue(CriteriaManufacturerDataPrefix, out var mfgPrefix))
+        if (criteria.TryGetValue(CriteriaManufacturerDataPrefix, out var mfgPrefix)
+            && !ManufacturerPrefixMatches(candidate, mfgPrefix))
         {
-            if (!candidate.Metadata.TryGetValue("manufacturerData", out var mfgDataObj) || mfgDataObj == null)
-            {
-                return false;
-            }
-
-            bool prefixMatched = false;
-            if (mfgDataObj is System.Text.Json.JsonElement je && je.ValueKind == System.Text.Json.JsonValueKind.Object)
-            {
-                foreach (var prop in je.EnumerateObject())
-                {
-                    if (prop.Value.GetString() is { } hexVal &&
-                        hexVal.StartsWith(mfgPrefix, StringComparison.OrdinalIgnoreCase))
-                    {
-                        prefixMatched = true;
-                        break;
-                    }
-                }
-            }
-            else if (mfgDataObj is IDictionary<string, object?> mfgDict)
-            {
-                foreach (var v in mfgDict.Values)
-                {
-                    if (v?.ToString()?.StartsWith(mfgPrefix, StringComparison.OrdinalIgnoreCase) == true)
-                    {
-                        prefixMatched = true;
-                        break;
-                    }
-                }
-            }
-
-            if (!prefixMatched) return false;
+            return false;
         }
 
-        if (criteria.TryGetValue(CriteriaServiceUuid, out var serviceUuid))
+        if (criteria.TryGetValue(CriteriaServiceUuid, out var serviceUuid)
+            && !ServiceUuidMatches(candidate, serviceUuid))
         {
-            if (!candidate.Metadata.TryGetValue("serviceUUIDs", out var uuidsObj) || uuidsObj == null)
-            {
-                return false;
-            }
-
-            bool uuidMatched = false;
-            if (uuidsObj is System.Text.Json.JsonElement je && je.ValueKind == System.Text.Json.JsonValueKind.Array)
-            {
-                foreach (var item in je.EnumerateArray())
-                {
-                    if (string.Equals(item.GetString(), serviceUuid, StringComparison.OrdinalIgnoreCase))
-                    {
-                        uuidMatched = true;
-                        break;
-                    }
-                }
-            }
-            else if (uuidsObj is IEnumerable<object?> uuidList)
-            {
-                uuidMatched = uuidList.Any(u =>
-                    string.Equals(u?.ToString(), serviceUuid, StringComparison.OrdinalIgnoreCase));
-            }
-
-            if (!uuidMatched) return false;
+            return false;
         }
 
-        if (criteria.TryGetValue(CriteriaNamePattern, out var namePattern))
+        if (criteria.TryGetValue(CriteriaNamePattern, out var namePattern)
+            && !NamePatternMatches(candidate, namePattern, patterns, pluginTypeId))
         {
-            if (!candidate.Metadata.TryGetValue("name", out var nameObj) || nameObj == null)
-            {
-                return false;
-            }
+            return false;
+        }
 
-            if (!(patterns ?? DiscoveryPatternMatcher.Default).IsMatch(pluginTypeId, CriteriaNamePattern, nameObj.ToString()!, namePattern))
+        return true;
+    }
+
+    private static bool ManufacturerPrefixMatches(DiscoveredCandidate candidate, string mfgPrefix)
+    {
+        if (!candidate.Metadata.TryGetValue("manufacturerData", out var mfgDataObj) || mfgDataObj == null)
+        {
+            return false;
+        }
+
+        if (mfgDataObj is System.Text.Json.JsonElement je && je.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            return AnyHexValueStartsWith(je, mfgPrefix);
+        }
+
+        if (mfgDataObj is IDictionary<string, object?> mfgDict)
+        {
+            return AnyDictionaryValueStartsWith(mfgDict, mfgPrefix);
+        }
+
+        return false;
+    }
+
+    private static bool AnyHexValueStartsWith(System.Text.Json.JsonElement je, string mfgPrefix)
+    {
+        foreach (var prop in je.EnumerateObject())
+        {
+            if (prop.Value.GetString() is { } hexVal &&
+                hexVal.StartsWith(mfgPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                return false;
+                return true;
             }
         }
 
+        return false;
+    }
+
+    private static bool AnyDictionaryValueStartsWith(IDictionary<string, object?> mfgDict, string mfgPrefix)
+    {
+        foreach (var v in mfgDict.Values)
+        {
+            if (v?.ToString()?.StartsWith(mfgPrefix, StringComparison.OrdinalIgnoreCase) == true)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ServiceUuidMatches(DiscoveredCandidate candidate, string serviceUuid)
+    {
+        if (!candidate.Metadata.TryGetValue("serviceUUIDs", out var uuidsObj) || uuidsObj == null)
+        {
+            return false;
+        }
+
+        bool uuidMatched = false;
+        if (uuidsObj is System.Text.Json.JsonElement je && je.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            foreach (var item in je.EnumerateArray())
+            {
+                if (string.Equals(item.GetString(), serviceUuid, StringComparison.OrdinalIgnoreCase))
+                {
+                    uuidMatched = true;
+                    break;
+                }
+            }
+        }
+        else if (uuidsObj is IEnumerable<object?> uuidList)
+        {
+            uuidMatched = uuidList.Any(u =>
+                string.Equals(u?.ToString(), serviceUuid, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return uuidMatched;
+    }
+
+    private static bool NamePatternMatches(DiscoveredCandidate candidate, string namePattern, DiscoveryPatternMatcher? patterns, string? pluginTypeId)
+    {
+        if (!candidate.Metadata.TryGetValue("name", out var nameObj) || nameObj == null)
+        {
+            return false;
+        }
+
+        if (!(patterns ?? DiscoveryPatternMatcher.Default).IsMatch(pluginTypeId, CriteriaNamePattern, nameObj.ToString()!, namePattern))
+        {
+            return false;
+        }
         return true;
     }
 }

@@ -180,6 +180,8 @@ public sealed class DeviceKindDescriptorTests
             ("sensor.occupancyDetected", CapabilityKind.Toggle, false),
             ("sensor.presenceDetected", CapabilityKind.Toggle, false),
             ("sensor.leakDetected", CapabilityKind.Toggle, false),
+            ("sensor.rainDetected", CapabilityKind.Toggle, false),
+            ("sensor.freezeDetected", CapabilityKind.Toggle, false),
             ("sensor.vibrationDetected", CapabilityKind.Toggle, false),
             ("sensor.tamperDetected", CapabilityKind.Toggle, false),
             ("sensor.gasDetected", CapabilityKind.Toggle, false),
@@ -263,6 +265,12 @@ public sealed class DeviceKindDescriptorTests
             ("vacuum.selectedAreas", CapabilityKind.TokenSet, false),
             ("vacuum.currentArea", CapabilityKind.OpenEnum, true),
         ],
+        ["chime"] =
+        [
+            ("chime.command", CapabilityKind.Enum, false),
+            ("chime.sound", CapabilityKind.OpenEnum, false),
+            ("chime.enabled", CapabilityKind.Toggle, false),
+        ],
         ["mediaplayer"] =
         [
             ("mediaplayer.state", CapabilityKind.Enum, false),
@@ -303,6 +311,7 @@ public sealed class DeviceKindDescriptorTests
         ["fan"] = (DeviceType.Fan, ["fan.isOn"]),
         ["smoke"] = (DeviceType.SmokeCoDetector, []),
         ["vacuum"] = (DeviceType.Vacuum, []),
+        ["chime"] = (DeviceType.Chime, ["chime.command"]),
         ["mediaplayer"] = (DeviceType.MediaPlayer, []),
         ["scenecontroller"] = (DeviceType.SceneController, []),
     };
@@ -341,6 +350,7 @@ public sealed class DeviceKindDescriptorTests
         ["fan.isOn"] = new DiscoveredFanDevice("fan", "Fan", null, State: null!),
         ["valve.isOpen"] = new DiscoveredValveDevice("valve", "Valve", null, null!),
         ["siren.isOn"] = new DiscoveredSirenDevice("siren", "Siren", null, null!),
+        ["chime.command"] = new DiscoveredChimeDevice("chime", "Chime", null, null!),
         ["humidifier.isOn"] = new DiscoveredHumidifierDevice("humidifier", "Humidifier", null, null!),
         ["waterheater.isOn"] = new DiscoveredWaterHeaterDevice("waterheater", "Water heater", null, null!),
         ["alarmcontrolpanel.state"] = new DiscoveredAlarmControlPanelDevice("alarmpanel", "Alarm", null, null!),
@@ -463,6 +473,8 @@ public sealed class DeviceKindDescriptorTests
             NitrogenDioxide = Numeric(c),
             Ozone = Numeric(c),
             Radon = Numeric(c),
+            RainDetected = Toggle(c),
+            FreezeDetected = Toggle(c),
         },
         "climate" => new DiscoveredClimateDevice("climate", "Climate", null,
             CurrentTemperature: Numeric(c),
@@ -528,6 +540,8 @@ public sealed class DeviceKindDescriptorTests
             SelectedAreas = TokenSet(c),
             CurrentArea = Enum(c),
         },
+        "chime" => new DiscoveredChimeDevice("chime", "Chime", null, Enum(c),
+            Sound: Enum(c), Enabled: Toggle(c)),
         "mediaplayer" => new DiscoveredMediaPlayerDevice("mediaplayer", "MediaPlayer", null,
             State: Enum(c),
             Volume: Numeric(c),
@@ -566,6 +580,7 @@ public sealed class DeviceKindDescriptorTests
         "fan" => new DiscoveredFanDevice("fan", "Fan", null, State: Toggle(c)),
         "smoke" => new DiscoveredSmokeCoDetectorDevice("smoke", "SmokeCoDetector", null),
         "vacuum" => new DiscoveredVacuumDevice("vacuum", "Vacuum", null),
+        "chime" => new DiscoveredChimeDevice("chime", "Chime", null, Enum(c)),
         "mediaplayer" => new DiscoveredMediaPlayerDevice("mediaplayer", "MediaPlayer", null),
         "scenecontroller" => new DiscoveredSceneControllerDevice("scenecontroller", "SceneController", null, AvailableEventTypes: []),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),

@@ -58,6 +58,38 @@ internal static class TelemetryAppendPlanner
         var latest = new Dictionary<TelemetrySeriesKey, TelemetryLastValue>(stored);
         var accepted = new List<(TelemetryReading Reading, TelemetryRecordedTime Time, string Value, TelemetryCopyKey? Copy)>(readings.Count);
         var touched = new Dictionary<TelemetrySeriesKey, TelemetryAdvance>();
+        AcceptReadings(readings, store, predecessors, deltaUsageSeries, options, stored, latest, accepted, touched);
+
+        var copies = accepted.Where(a => a.Copy is not null).Select(a => a.Copy!.Value).ToHashSet();
+        var granted = copies.Count == 0
+            ? new HashSet<TelemetryCopyKey>()
+            : new HashSet<TelemetryCopyKey>(await store.ClaimAsync(copies, options.CopyClaimCommitWindow, cancellationToken));
+        var claims = granted.ToArray();
+
+        var rows = new List<PlannedTelemetryRow>(accepted.Count);
+        var advances = new Dictionary<TelemetrySeriesKey, TelemetryAdvance>();
+        PlanRows(accepted, granted, stored, rows, advances);
+
+        foreach (var (series, touch) in touched)
+        {
+            advances.TryAdd(series, touch);
+        }
+
+        var claimedAt = accepted.Where(a => a.Copy is not null).Select(a => a.Reading.CapturedAtUtc).DefaultIfEmpty().Max();
+        return new TelemetryAppendPlan(rows, advances.Values, claims, claimedAt);
+    }
+
+    private static void AcceptReadings(
+        IReadOnlyList<TelemetryReading> readings,
+        ITelemetryLastValueStore store,
+        TelemetryStreamPredecessors predecessors,
+        IReadOnlySet<(Guid LogicalDeviceId, string MetricName)> deltaUsageSeries,
+        TelemetryIngestOptions options,
+        IReadOnlyDictionary<TelemetrySeriesKey, TelemetryLastValue> stored,
+        Dictionary<TelemetrySeriesKey, TelemetryLastValue> latest,
+        List<(TelemetryReading Reading, TelemetryRecordedTime Time, string Value, TelemetryCopyKey? Copy)> accepted,
+        Dictionary<TelemetrySeriesKey, TelemetryAdvance> touched)
+    {
         foreach (var reading in readings)
         {
             var known = latest.TryGetValue(reading.Series, out var last);
@@ -66,12 +98,7 @@ internal static class TelemetryAppendPlanner
             var value = Fingerprint(reading);
             var summed = reading.ReportedByMessage && deltaUsageSeries.Contains((reading.LogicalDeviceId, reading.Series.MetricName));
 
-            TelemetryCopyKey? copy = store.ClaimsCopies && !time.FromSource
-                ? new TelemetryCopyKey(
-                    reading.Series,
-                    predecessors.Advance(reading.Series, value, stored.TryGetValue(reading.Series, out var clusterLast) ? clusterLast.Value : null),
-                    value)
-                : null;
+            var copy = CopyKeyFor(reading, time, value, store, predecessors, stored);
 
             if (!summed && known && last.Value == value && time.At >= last.RecordedAtUtc)
             {
@@ -90,15 +117,34 @@ internal static class TelemetryAppendPlanner
 
             accepted.Add((reading, time, value, copy));
         }
+    }
 
-        var copies = accepted.Where(a => a.Copy is not null).Select(a => a.Copy!.Value).ToHashSet();
-        var granted = copies.Count == 0
-            ? new HashSet<TelemetryCopyKey>()
-            : new HashSet<TelemetryCopyKey>(await store.ClaimAsync(copies, options.CopyClaimCommitWindow, cancellationToken));
-        var claims = granted.ToArray();
+    private static TelemetryCopyKey? CopyKeyFor(
+        TelemetryReading reading,
+        TelemetryRecordedTime time,
+        string value,
+        ITelemetryLastValueStore store,
+        TelemetryStreamPredecessors predecessors,
+        IReadOnlyDictionary<TelemetrySeriesKey, TelemetryLastValue> stored)
+    {
+        if (!store.ClaimsCopies || time.FromSource)
+        {
+            return null;
+        }
 
-        var rows = new List<PlannedTelemetryRow>(accepted.Count);
-        var advances = new Dictionary<TelemetrySeriesKey, TelemetryAdvance>();
+        return new TelemetryCopyKey(
+            reading.Series,
+            predecessors.Advance(reading.Series, value, stored.TryGetValue(reading.Series, out var clusterLast) ? clusterLast.Value : null),
+            value);
+    }
+
+    private static void PlanRows(
+        List<(TelemetryReading Reading, TelemetryRecordedTime Time, string Value, TelemetryCopyKey? Copy)> accepted,
+        HashSet<TelemetryCopyKey> granted,
+        IReadOnlyDictionary<TelemetrySeriesKey, TelemetryLastValue> stored,
+        List<PlannedTelemetryRow> rows,
+        Dictionary<TelemetrySeriesKey, TelemetryAdvance> advances)
+    {
         foreach (var (reading, time, value, copy) in accepted)
         {
             if (copy is { } key && !granted.Contains(key))
@@ -117,14 +163,6 @@ internal static class TelemetryAppendPlanner
                 advances[reading.Series] = new TelemetryAdvance(reading.Series, new TelemetryLastValue(value, time.At), expected);
             }
         }
-
-        foreach (var (series, touch) in touched)
-        {
-            advances.TryAdd(series, touch);
-        }
-
-        var claimedAt = accepted.Where(a => a.Copy is not null).Select(a => a.Reading.CapturedAtUtc).DefaultIfEmpty().Max();
-        return new TelemetryAppendPlan(rows, advances.Values, claims, claimedAt);
     }
 
     public static async Task CommitAsync(

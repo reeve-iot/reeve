@@ -155,4 +155,84 @@ public sealed class WasmBootRegistrationActivatorReconcileTests
 
         Directory.Delete(root, recursive: true);
     }
+
+    private static WasmBootRegistrationActivator BuildPinned(IWasmRegistrar registrar, string root, string pluginTypeId, string pinnedVersion) =>
+        new(
+            registrar,
+            EmptyPluginRegistry(),
+            Options.Create(new PluginsOptions { PluginsDirectory = root }),
+            NullLogger<WasmBootRegistrationActivator>.Instance,
+            Reeve.Infrastructure.Tests.Plugins.EmptyInstallRecords.Scopes(pluginTypeId, pinnedVersion, Guid.NewGuid()),
+            runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create());
+
+    [Fact]
+    public async Task Boot_waits_for_a_pinned_version_that_is_not_on_disk_and_registers_nothing_from_a_guess()
+    {
+        var root = CreateWasmInstallRoot(MissingTypeId);
+        var registrar = Substitute.For<IWasmRegistrar>();
+        var activator = BuildPinned(registrar, root, MissingTypeId, "9.9.9");
+
+        var scan = await activator.ActivateAsync(CancellationToken.None);
+
+        scan.UnmetPins.Should().ContainKey(MissingTypeId).WhoseValue.Should().Be("9.9.9");
+        await registrar.DidNotReceiveWithAnyArgs().RegisterOrReplaceAsync(default!, default, default);
+
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public async Task Reconcile_does_not_register_a_type_whose_pinned_version_is_not_on_disk()
+    {
+        var root = CreateWasmInstallRoot(MissingTypeId);
+        var registrar = Substitute.For<IWasmRegistrar>();
+        var activator = BuildPinned(registrar, root, MissingTypeId, "9.9.9");
+
+        var healed = await activator.ReconcileMissingAsync(CancellationToken.None);
+
+        healed.Should().Be(0);
+        await registrar.DidNotReceiveWithAnyArgs().RegisterOrReplaceAsync(default!, default, default);
+
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public async Task A_pinned_version_that_is_on_disk_is_registered_with_its_pin()
+    {
+        var root = CreateWasmInstallRoot(MissingTypeId);
+        var registrar = Substitute.For<IWasmRegistrar>();
+        registrar.RegisterOrReplaceAsync(Arg.Any<InstalledPluginManifest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ci => Task.FromResult(new WasmRegisterOutcome(true, WasmPluginKind.Block, ci.Arg<InstalledPluginManifest>().PluginTypeId, null)));
+        var activator = BuildPinned(registrar, root, MissingTypeId, "1.0.0");
+
+        var healed = await activator.ReconcileMissingAsync(CancellationToken.None);
+
+        healed.Should().Be(1);
+        await registrar.Received(1).RegisterOrReplaceAsync(
+            Arg.Is<InstalledPluginManifest>(m => m.PluginTypeId == MissingTypeId), "1.0.0", Arg.Any<CancellationToken>());
+
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public async Task A_registrar_that_throws_for_one_type_does_not_stop_the_others_from_registering()
+    {
+        const string Broken = "acme.a-broken";
+        var root = CreateWasmInstallRoot(Broken, MissingTypeId);
+        var registrar = Substitute.For<IWasmRegistrar>();
+        registrar.RegisterOrReplaceAsync(Arg.Any<InstalledPluginManifest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ci => ci.Arg<InstalledPluginManifest>().PluginTypeId == Broken
+                ? Task.FromException<WasmRegisterOutcome>(new InvalidOperationException("boom"))
+                : Task.FromResult(new WasmRegisterOutcome(true, WasmPluginKind.Block, MissingTypeId, null)));
+        var activator = Build(registrar, EmptyPluginRegistry(), EmptyBlockRegistry(), EmptyTriggerRegistry(), root);
+
+        var healed = await activator.ReconcileMissingAsync(CancellationToken.None);
+
+        healed.Should().Be(1);
+        await registrar.Received(1).RegisterOrReplaceAsync(
+            Arg.Is<InstalledPluginManifest>(m => m.PluginTypeId == Broken), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await registrar.Received(1).RegisterOrReplaceAsync(
+            Arg.Is<InstalledPluginManifest>(m => m.PluginTypeId == MissingTypeId), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+
+        Directory.Delete(root, recursive: true);
+    }
 }

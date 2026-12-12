@@ -427,6 +427,39 @@ public sealed partial class DeviceTileStateTests
         tile.IconKey.Should().Be("IconCamera");
     }
 
+    [Theory]
+    [InlineData("sensor.rainDetected", true, "Raining")]
+    [InlineData("sensor.rainDetected", false, "Dry")]
+    [InlineData("sensor.freezeDetected", true, "Freezing")]
+    [InlineData("sensor.freezeDetected", false, "Clear")]
+    [InlineData("sensor.leakDetected", true, "Leak")]
+    public void A_detection_sensor_names_what_it_found_in_words(string key, bool detected, string expected)
+    {
+        var device = Device(
+            "sensor", DeviceType.Sensor,
+            [new CapabilityAvailability(key, CapabilityKind.Toggle, false, "Detection")],
+            [(key, Toggle(detected))]);
+
+        Tile(device).StatusLine.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(true, "Ready")]
+    [InlineData(false, "Disabled")]
+    public void A_chime_is_ready_or_disabled_and_never_reads_as_off(bool enabled, string expected)
+    {
+        var device = Device(
+            "chime", DeviceType.Chime,
+            [EnumCap("chime.command", "Command"), new CapabilityAvailability("chime.enabled", CapabilityKind.Toggle, true, "Enabled")],
+            [("chime.enabled", Toggle(enabled))]);
+
+        var tile = Tile(device);
+
+        tile.StatusLine.Should().Be(expected);
+        tile.IconKey.Should().Be("IconChime");
+        tile.CanToggle.Should().BeFalse("a chime has no on and off state to switch");
+    }
+
     [Fact]
     public void A_reachable_camera_asks_for_its_still_and_an_offline_one_or_a_light_does_not()
     {

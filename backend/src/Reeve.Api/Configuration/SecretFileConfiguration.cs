@@ -51,6 +51,40 @@ internal static class SecretFileConfiguration
         var managedLayers = providers.Select((provider, index) => (provider, index))
             .Where(item => item.provider is ISecretFormConfigurationProvider).Select(item => item.index).ToHashSet();
         WarnForUnknownSecretForms(environment, logWarning);
+        SelectSecretForms(configuration, providers, environment, environmentLayer, managedLayers, selected, liveFromDirectory);
+
+        var timeout = int.TryParse(Environment.GetEnvironmentVariable("REEVE_SECRET_FILE_TIMEOUT_SECONDS"), out var parsed)
+            ? TimeSpan.FromSeconds(Math.Clamp(parsed, 1, 3600)) : TimeSpan.FromMinutes(2);
+        var until = time.GetUtcNow() + timeout;
+        var data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        data["DataProtection:SecretSettingsResolved"] = "true";
+        var references = selected
+            .Where(pair => pair.Value.Form.EndsWith("_REF", StringComparison.OrdinalIgnoreCase) && !IsDataProtectionKek(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, (form, value)) in selected)
+            ApplySelectedSecret(configuration, bindings, data, liveFromDirectory, key, form, value, time, until, timeout);
+
+        var resolvedReferences = resolveReferences(configuration, references);
+        foreach (var (key, value) in resolvedReferences)
+        {
+            if (SecretSettingNames.FindListPattern(key) is { } referencePattern)
+                Record(configuration, bindings, referencePattern, key, ManagedSecretForm.Reference, references.GetValueOrDefault(key, string.Empty), value);
+            else data[key] = value;
+        }
+
+        ApplyPasswords(configuration, data, selected);
+
+        if (selected.Count > 0) configuration.Sources.Add(new ReloadingFileSource(selected
+            .Where(pair => pair.Value.Form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) && !IsListKey(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Value, StringComparer.OrdinalIgnoreCase), data, time));
+        else if (data.Count > 0) configuration.AddInMemoryCollection(data);
+        return bindings;
+    }
+
+    private static void SelectSecretForms(ConfigurationManager configuration, IConfigurationProvider[] providers,
+        (string, string)[] environment, int environmentLayer, HashSet<int> managedLayers,
+        Dictionary<string, (string Form, string Value)> selected, HashSet<string> liveFromDirectory)
+    {
         foreach (var key in SecretSettingNames.All.Concat(ListSecretKeys(configuration)))
         {
             var envKey = key.Replace(":", "__", StringComparison.Ordinal);
@@ -62,67 +96,63 @@ internal static class SecretFileConfiguration
             selected[key] = choice;
             if (IsPlain(choice.Form) && managedLayers.Contains(found.MaxBy(item => item.Layer).Layer)) liveFromDirectory.Add(key);
         }
+    }
 
-        var timeout = int.TryParse(Environment.GetEnvironmentVariable("REEVE_SECRET_FILE_TIMEOUT_SECONDS"), out var parsed)
-            ? TimeSpan.FromSeconds(Math.Clamp(parsed, 1, 3600)) : TimeSpan.FromMinutes(2);
-        var until = time.GetUtcNow() + timeout;
-        var data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        data["DataProtection:SecretSettingsResolved"] = "true";
-        var references = selected
-            .Where(pair => pair.Value.Form.EndsWith("_REF", StringComparison.OrdinalIgnoreCase) && !IsDataProtectionKek(pair.Key))
-            .ToDictionary(pair => pair.Key, pair => pair.Value.Value, StringComparer.OrdinalIgnoreCase);
-        foreach (var (key, (form, value)) in selected)
+    private static void ApplySelectedSecret(ConfigurationManager configuration, ManagedSecretBindings bindings,
+        Dictionary<string, string?> data, HashSet<string> liveFromDirectory, string key, string form, string value,
+        TimeProvider time, DateTimeOffset until, TimeSpan timeout)
+    {
+        if (form.EndsWith("_REF", StringComparison.OrdinalIgnoreCase))
         {
-            if (form.EndsWith("_REF", StringComparison.OrdinalIgnoreCase))
+            if (IsDataProtectionKek(key))
             {
-                if (IsDataProtectionKek(key))
-                {
-                    data[key] = value;
-                    data[key + "Source"] = "reference";
-                }
-                continue;
+                data[key] = value;
+                data[key + "Source"] = "reference";
             }
-            if (!form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase))
-            {
-                if (string.IsNullOrWhiteSpace(value)) throw new InvalidOperationException($"Secret setting '{key}' is empty.");
-                if (IsDataProtectionKek(key)) data[key + "Source"] = "value";
-                if (!liveFromDirectory.Contains(key) && !IsListKey(key)) data[key] = value;
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(value)) throw new InvalidOperationException($"Secret file path for '{key}' is empty.");
-            string? contents = null;
-            while (time.GetUtcNow() < until)
-            {
-                if (File.Exists(value))
-                {
-                    try { contents = Read(value); }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
-                    if (!string.IsNullOrWhiteSpace(contents)) break;
-                }
-                Task.Delay(SecretFilePoll, time).GetAwaiter().GetResult();
-            }
-            if (string.IsNullOrWhiteSpace(contents))
-                throw new InvalidOperationException($"Secret file for '{key}' was empty or did not become readable within {timeout.TotalSeconds:0} seconds.");
-            if (SecretSettingNames.FindListPattern(key) is { } filePattern)
-            {
-                Record(configuration, bindings, filePattern, key, ManagedSecretForm.File, value, contents);
-                continue;
-            }
-
-            data[key] = contents;
-            if (IsDataProtectionKek(key)) data[key + "Source"] = "file";
+            return;
+        }
+        if (!form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(value)) throw new InvalidOperationException($"Secret setting '{key}' is empty.");
+            if (IsDataProtectionKek(key)) data[key + "Source"] = "value";
+            if (!liveFromDirectory.Contains(key) && !IsListKey(key)) data[key] = value;
+            return;
         }
 
-        var resolvedReferences = resolveReferences(configuration, references);
-        foreach (var (key, value) in resolvedReferences)
+        if (string.IsNullOrWhiteSpace(value)) throw new InvalidOperationException($"Secret file path for '{key}' is empty.");
+        var contents = WaitForSecretFile(value, time, until);
+        if (string.IsNullOrWhiteSpace(contents))
+            throw new InvalidOperationException($"Secret file for '{key}' was empty or did not become readable within {timeout.TotalSeconds:0} seconds.");
+        if (SecretSettingNames.FindListPattern(key) is { } filePattern)
         {
-            if (SecretSettingNames.FindListPattern(key) is { } referencePattern)
-                Record(configuration, bindings, referencePattern, key, ManagedSecretForm.Reference, references.GetValueOrDefault(key, string.Empty), value);
-            else data[key] = value;
+            Record(configuration, bindings, filePattern, key, ManagedSecretForm.File, value, contents);
+            return;
         }
 
+        data[key] = contents;
+        if (IsDataProtectionKek(key)) data[key + "Source"] = "file";
+    }
+
+    private static string? WaitForSecretFile(string value, TimeProvider time, DateTimeOffset until)
+    {
+        string? contents = null;
+        while (time.GetUtcNow() < until)
+        {
+            if (File.Exists(value))
+            {
+                try { contents = Read(value); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                if (!string.IsNullOrWhiteSpace(contents)) break;
+            }
+            Task.Delay(SecretFilePoll, time).GetAwaiter().GetResult();
+        }
+        return contents;
+    }
+
+    private static void ApplyPasswords(ConfigurationManager configuration, Dictionary<string, string?> data,
+        Dictionary<string, (string Form, string Value)> selected)
+    {
         string? Password(string key) => data.TryGetValue(key, out var resolved) ? resolved
             : selected.TryGetValue(key, out var choice) && IsPlain(choice.Form) ? choice.Value : null;
 
@@ -140,12 +170,6 @@ internal static class SecretFileConfiguration
             options.Password = redisPassword;
             data["Redis:ConnectionString"] = options.ToString();
         }
-
-        if (selected.Count > 0) configuration.Sources.Add(new ReloadingFileSource(selected
-            .Where(pair => pair.Value.Form.EndsWith(FileSuffix, StringComparison.OrdinalIgnoreCase) && !IsListKey(pair.Key))
-            .ToDictionary(pair => pair.Key, pair => pair.Value.Value, StringComparer.OrdinalIgnoreCase), data, time));
-        else if (data.Count > 0) configuration.AddInMemoryCollection(data);
-        return bindings;
     }
 
     private static bool IsListKey(string key) => SecretSettingNames.MatchesListPattern(key);
@@ -215,20 +239,30 @@ internal static class SecretFileConfiguration
         {
             var provider = providers[index];
             var providerName = provider.GetType().Name;
-            var source = configuration.Sources.ElementAtOrDefault(index);
-            var path = source?.GetType().GetProperty("Path")?.GetValue(source) as string;
-            var userSecrets = source?.GetType().Name == "JsonConfigurationSource" &&
-                path?.Contains("secrets.json", StringComparison.OrdinalIgnoreCase) == true;
+            var userSecrets = IsUserSecretsSource(configuration.Sources.ElementAtOrDefault(index));
             var jsonReference = providerName.Contains("Json", StringComparison.Ordinal);
             var managedDirectory = provider is ISecretFormConfigurationProvider;
             if (!providerName.Contains("CommandLine", StringComparison.Ordinal) &&
                 !providerName.Contains("KeyPerFile", StringComparison.Ordinal) && !userSecrets && !jsonReference && !managedDirectory) continue;
-            foreach (var suffix in Suffixes)
-            {
-                if (providerName.Contains("Json", StringComparison.Ordinal) && !userSecrets && suffix != "_REF") continue;
-                if (provider.TryGet(key + suffix, out var value) && IsSet(key + suffix, value)) found.Add((key + suffix, value!, index));
-                else if (provider.TryGet(envKey + suffix, out value) && IsSet(key + suffix, value)) found.Add((key + suffix, value!, index));
-            }
+            AddFormsFromProvider(provider, providerName, userSecrets, index, found, key, envKey);
+        }
+    }
+
+    private static bool IsUserSecretsSource(IConfigurationSource? source)
+    {
+        var path = source?.GetType().GetProperty("Path")?.GetValue(source) as string;
+        return source?.GetType().Name == "JsonConfigurationSource" &&
+            path?.Contains("secrets.json", StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    private static void AddFormsFromProvider(IConfigurationProvider provider, string providerName, bool userSecrets, int index,
+        List<(string Form, string Value, int Layer)> found, string key, string envKey)
+    {
+        foreach (var suffix in Suffixes)
+        {
+            if (providerName.Contains("Json", StringComparison.Ordinal) && !userSecrets && suffix != "_REF") continue;
+            if (provider.TryGet(key + suffix, out var value) && IsSet(key + suffix, value)) found.Add((key + suffix, value!, index));
+            else if (provider.TryGet(envKey + suffix, out value) && IsSet(key + suffix, value)) found.Add((key + suffix, value!, index));
         }
     }
 

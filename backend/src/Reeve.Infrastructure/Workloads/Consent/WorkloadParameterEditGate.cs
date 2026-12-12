@@ -91,10 +91,112 @@ public sealed partial class WorkloadParameterEditGate(
         ArgumentNullException.ThrowIfNull(newValues);
         ArgumentNullException.ThrowIfNull(approveAuthorized);
 
+        var loadStep = await LoadAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
+        if (loadStep.Refusal is { } loadRefusal)
+        {
+            return loadRefusal;
+        }
+
+        var (instance, judged, inputs) = loadStep.Value!;
+
+        var secretStep = await ValidateSecretsAsync(instance, inputs, newValues, actorUserId, cancellationToken).ConfigureAwait(false);
+        if (secretStep.Refusal is { } secretRefusal)
+        {
+            return secretRefusal;
+        }
+
+        var bindingChanges = secretStep.Value!;
+
+        if (await activeIntents.GetActiveIntentIdAsync(instance.GroupInstanceId, cancellationToken).ConfigureAwait(false) is { } intentId)
+        {
+            return new(WorkloadParameterEditGateOutcome.Conflict, intentId);
+        }
+
+        var requirementsStep = await ReadRequirementsAsync(instance, newValues, cancellationToken).ConfigureAwait(false);
+        if (requirementsStep.Refusal is { } requirementsRefusal)
+        {
+            return requirementsRefusal;
+        }
+
+        var (facts, after) = requirementsStep.Value!;
+
+        var approvalStep = await DecideApprovalAsync(
+            instance, inputs, newValues, facts, after, caller, approveAuthorized, cancellationToken).ConfigureAwait(false);
+        if (approvalStep.Refusal is { } approvalRefusal)
+        {
+            return approvalRefusal;
+        }
+
+        var (posture, reaccept, needsApproval, grant, consentedNames) = approvalStep.Value!;
+
+        var preparedStep = await PrepareWriteAsync(
+            instance, inputs.WorkloadManifest, after, posture, reaccept, consentedNames, facts, cancellationToken).ConfigureAwait(false);
+        if (preparedStep.Refusal is { } preparedRefusal)
+        {
+            return preparedRefusal;
+        }
+
+        var precondition = preparedStep.Value!;
+
+        var writeStep = await WriteWithRetryAsync(instance, judged, newValues, actorUserId, precondition, cancellationToken).ConfigureAwait(false);
+        if (writeStep.Refusal is { } writeRefusal)
+        {
+            return writeRefusal;
+        }
+
+        var (written, writtenInstance) = writeStep.Value!;
+        instance = writtenInstance;
+
+        if (written.Outcome != WorkloadParameterEditOutcome.Success)
+        {
+            return new(Map(written.Outcome), written.ActiveIntentId, written.Error);
+        }
+
+        await AuditSecretBindingChangesAsync(actorUserId, instance.GroupInstanceId, instance.WorkloadId,
+            bindingChanges, cancellationToken).ConfigureAwait(false);
+
+        if (reaccept && precondition.AttachmentPins.Count == 0 && instance.ReadAttachmentPin().Value is not null)
+        {
+            await ClearPinAsync(instance, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (needsApproval && grant?.ConsentedProfile is not null)
+        {
+            await RecordProfileAsync(
+                    instance, grant, after, ConsentedAttachmentNames.Of(after, posture.NewResolved), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return new(WorkloadParameterEditGateOutcome.Success);
+    }
+
+    private readonly record struct Step<T>(T? Value, WorkloadParameterEditGateResult? Refusal)
+        where T : class
+    {
+        public static Step<T> Proceed(T value) => new(value, null);
+
+        public static Step<T> Refuse(WorkloadParameterEditGateResult refusal) => new(null, refusal);
+    }
+
+    private sealed record LoadedEdit(WorkloadInstance Instance, JudgedRow Judged, WorkloadReconcileInputs Inputs);
+
+    private sealed record RequirementsFound(WorkloadRequirementsRead Facts, WorkloadPrivilegeRequirements After);
+
+    private sealed record ApprovedEdit(
+        NetworkPostureChange Posture,
+        bool Reaccept,
+        bool NeedsApproval,
+        Reeve.Domain.Entities.PluginGrant? Grant,
+        IReadOnlyList<string>? ConsentedNames);
+
+    private sealed record WrittenEdit(WorkloadParameterEditResult Written, WorkloadInstance Instance);
+
+    private async Task<Step<LoadedEdit>> LoadAsync(Guid workloadInstanceId, CancellationToken cancellationToken)
+    {
         var instance = await workloadInstances.GetByIdAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
         if (instance is null)
         {
-            return new(WorkloadParameterEditGateOutcome.NotFound);
+            return Step<LoadedEdit>.Refuse(new(WorkloadParameterEditGateOutcome.NotFound));
         }
 
         var judged = JudgedRow.Of(instance);
@@ -102,14 +204,24 @@ public sealed partial class WorkloadParameterEditGate(
         var inputsRead = await inputsProvider.GetInputsAsync(instance, cancellationToken).ConfigureAwait(false);
         if (inputsRead.Refusal is { } hostRefusal)
         {
-            return new(WorkloadParameterEditGateOutcome.HostRefused, Error: hostRefusal);
+            return Step<LoadedEdit>.Refuse(new(WorkloadParameterEditGateOutcome.HostRefused, Error: hostRefusal));
         }
 
         if (inputsRead.Inputs is not { } inputs)
         {
-            return new(WorkloadParameterEditGateOutcome.NotFound);
+            return Step<LoadedEdit>.Refuse(new(WorkloadParameterEditGateOutcome.NotFound));
         }
 
+        return Step<LoadedEdit>.Proceed(new LoadedEdit(instance, judged, inputs));
+    }
+
+    private async Task<Step<IReadOnlyList<SecretReferenceBindingChange>>> ValidateSecretsAsync(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        IReadOnlyDictionary<string, string?> newValues,
+        Guid? actorUserId,
+        CancellationToken cancellationToken)
+    {
         IReadOnlyDictionary<string, string?> priorParameters;
         IReadOnlyDictionary<string, string?> mergedParameters;
         IReadOnlyList<SecretReferenceBindingChange> bindingChanges;
@@ -123,8 +235,8 @@ public sealed partial class WorkloadParameterEditGate(
             if (bindingChanges.Count > 0)
             {
                 if (actorUserId is not { } userId)
-                    return new(WorkloadParameterEditGateOutcome.PermissionDenied,
-                        Error: "A user is required to bind or unbind a workload secret reference.");
+                    return Step<IReadOnlyList<SecretReferenceBindingChange>>.Refuse(new(WorkloadParameterEditGateOutcome.PermissionDenied,
+                        Error: "A user is required to bind or unbind a workload secret reference."));
                 await authorizationService.EnsurePermissionAsync(userId, Reeve.Domain.Permissions.PermissionCodes.SecretsBind, cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -136,31 +248,47 @@ public sealed partial class WorkloadParameterEditGate(
         }
         catch (Exception ex) when (ex is ArgumentException or SecretProviderException)
         {
-            return new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: ex.Message);
+            return Step<IReadOnlyList<SecretReferenceBindingChange>>.Refuse(new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: ex.Message));
         }
 
-        if (await activeIntents.GetActiveIntentIdAsync(instance.GroupInstanceId, cancellationToken).ConfigureAwait(false) is { } intentId)
-        {
-            return new(WorkloadParameterEditGateOutcome.Conflict, intentId);
-        }
+        return Step<IReadOnlyList<SecretReferenceBindingChange>>.Proceed(bindingChanges);
+    }
 
+    private async Task<Step<RequirementsFound>> ReadRequirementsAsync(
+        WorkloadInstance instance,
+        IReadOnlyDictionary<string, string?> newValues,
+        CancellationToken cancellationToken)
+    {
         var read = await requirements.ForParameterEditAsync(instance.Id, newValues, cancellationToken).ConfigureAwait(false);
         if (read.Status == WorkloadRequirementsStatus.NotFound)
         {
-            return new(WorkloadParameterEditGateOutcome.NotFound);
+            return Step<RequirementsFound>.Refuse(new(WorkloadParameterEditGateOutcome.NotFound));
         }
 
         if (read.Status == WorkloadRequirementsStatus.HostRefused)
         {
-            return new(WorkloadParameterEditGateOutcome.HostRefused, Error: read.Message);
+            return Step<RequirementsFound>.Refuse(new(WorkloadParameterEditGateOutcome.HostRefused, Error: read.Message));
         }
 
         if (read is not { Status: WorkloadRequirementsStatus.Found, Read: { } facts }
             || !facts.After.TryGetValue(instance.WorkloadId, out var after))
         {
-            return new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: read.Message ?? "The parameter edit cannot be resolved.");
+            return Step<RequirementsFound>.Refuse(new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: read.Message ?? "The parameter edit cannot be resolved."));
         }
 
+        return Step<RequirementsFound>.Proceed(new RequirementsFound(facts, after));
+    }
+
+    private async Task<Step<ApprovedEdit>> DecideApprovalAsync(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        IReadOnlyDictionary<string, string?> newValues,
+        WorkloadRequirementsRead facts,
+        WorkloadPrivilegeRequirements after,
+        CapabilityCaller caller,
+        Func<Task<bool>> approveAuthorized,
+        CancellationToken cancellationToken)
+    {
         var manifest = inputs.WorkloadManifest;
         var before = facts.Before?.GetValueOrDefault(instance.WorkloadId);
         var posture = NetworkPostureChange.Between(manifest, instance.GetResolvedParameters(), newValues, inputs.EffectiveProvider);
@@ -169,14 +297,10 @@ public sealed partial class WorkloadParameterEditGate(
         grant?.ConsentedProfile?.Workloads.TryGetValue(instance.WorkloadId, out consented);
 
         var consentedNames = grant?.ConsentedProfile?.AttachmentNames.GetValueOrDefault(instance.WorkloadId);
-        var drift = !posture.IsChange && posture.NewMode == WorkloadNetworkMode.OperatorNetwork
-            ? await driftReader
-                .ReadAsync(instance, NamesOnlyPin(consentedNames), inputs.EffectiveProvider.Id, cancellationToken)
-                .ConfigureAwait(false)
-            : null;
-        if (drift is not null)
+        var driftRefusal = await RefuseOnNetworkDriftAsync(instance, inputs, posture, consentedNames, cancellationToken).ConfigureAwait(false);
+        if (driftRefusal is not null)
         {
-            return new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: drift.Explanation);
+            return Step<ApprovedEdit>.Refuse(driftRefusal);
         }
 
         var reaccept = posture.IsChange;
@@ -192,9 +316,39 @@ public sealed partial class WorkloadParameterEditGate(
         if (needsApproval && !await approveAuthorized().ConfigureAwait(false))
         {
             LogParameterEditRejected(logger, instance.Id, pathsChanged, posture.IsChange, uncovered);
-            return new(WorkloadParameterEditGateOutcome.ApprovalRequired);
+            return Step<ApprovedEdit>.Refuse(new(WorkloadParameterEditGateOutcome.ApprovalRequired));
         }
 
+        return Step<ApprovedEdit>.Proceed(new ApprovedEdit(posture, reaccept, needsApproval, grant, consentedNames));
+    }
+
+    private async Task<WorkloadParameterEditGateResult?> RefuseOnNetworkDriftAsync(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        NetworkPostureChange posture,
+        IReadOnlyList<string>? consentedNames,
+        CancellationToken cancellationToken)
+    {
+        var drift = !posture.IsChange && posture.NewMode == WorkloadNetworkMode.OperatorNetwork
+            ? await driftReader
+                .ReadAsync(instance, NamesOnlyPin(consentedNames), inputs.EffectiveProvider.Id, cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+        return drift is not null
+            ? new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: drift.Explanation)
+            : null;
+    }
+
+    private async Task<Step<WorkloadWritePrecondition>> PrepareWriteAsync(
+        WorkloadInstance instance,
+        WorkloadManifest manifest,
+        WorkloadPrivilegeRequirements after,
+        NetworkPostureChange posture,
+        bool reaccept,
+        IReadOnlyList<string>? consentedNames,
+        WorkloadRequirementsRead facts,
+        CancellationToken cancellationToken)
+    {
         var network = await NetworkGateAsync(manifest, after, posture, reaccept, cancellationToken)
             .ConfigureAwait(false);
         if (network.Refusal is { } refusal)
@@ -202,7 +356,7 @@ public sealed partial class WorkloadParameterEditGate(
             logger.LogWarning(
                 "workloads.parameter_edit: instance={InstanceId} REFUSED by the day-2 network gate (checkId={CheckId}); nothing persisted.",
                 instance.Id, network.CheckId);
-            return new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: refusal);
+            return Step<WorkloadWritePrecondition>.Refuse(new(WorkloadParameterEditGateOutcome.ValidationFailed, Error: refusal));
         }
 
         var pinnedNames = reaccept ? posture.NewAttachments : consentedNames;
@@ -213,6 +367,17 @@ public sealed partial class WorkloadParameterEditGate(
             : new Dictionary<string, WorkloadAttachmentPin>(StringComparer.Ordinal);
 
         var precondition = new WorkloadWritePrecondition { RequirementsFingerprint = facts.Fingerprint, AttachmentPins = pins };
+        return Step<WorkloadWritePrecondition>.Proceed(precondition);
+    }
+
+    private async Task<Step<WrittenEdit>> WriteWithRetryAsync(
+        WorkloadInstance instance,
+        JudgedRow judged,
+        IReadOnlyDictionary<string, string?> newValues,
+        Guid? actorUserId,
+        WorkloadWritePrecondition precondition,
+        CancellationToken cancellationToken)
+    {
         WorkloadParameterEditResult written;
         for (var attempt = 1; ; attempt++)
         {
@@ -230,47 +395,27 @@ public sealed partial class WorkloadParameterEditGate(
                         conflict,
                         "workloads.parameter_edit: instance={InstanceId} lost the write race {Attempts} times; nothing written.",
                         instance.Id, attempt);
-                    return new(WorkloadParameterEditGateOutcome.ConcurrentWrite);
+                    return Step<WrittenEdit>.Refuse(new(WorkloadParameterEditGateOutcome.ConcurrentWrite));
                 }
 
                 if (await workloadInstances.ReloadAsync(instance.Id, cancellationToken).ConfigureAwait(false) is not { } fresh)
                 {
-                    return new(WorkloadParameterEditGateOutcome.NotFound);
+                    return Step<WrittenEdit>.Refuse(new(WorkloadParameterEditGateOutcome.NotFound));
                 }
 
                 if (!judged.Matches(fresh))
                 {
                     LogParameterEditRaced(logger, instance.Id);
-                    return new(
+                    return Step<WrittenEdit>.Refuse(new(
                         WorkloadParameterEditGateOutcome.PreconditionFailed,
-                        Error: "The workload was changed by someone else while the edit was applied; nothing was written. Reload and try again.");
+                        Error: "The workload was changed by someone else while the edit was applied; nothing was written. Reload and try again."));
                 }
 
                 instance = fresh;
             }
         }
 
-        if (written.Outcome != WorkloadParameterEditOutcome.Success)
-        {
-            return new(Map(written.Outcome), written.ActiveIntentId, written.Error);
-        }
-
-        await AuditSecretBindingChangesAsync(actorUserId, instance.GroupInstanceId, instance.WorkloadId,
-            bindingChanges, cancellationToken).ConfigureAwait(false);
-
-        if (reaccept && pins.Count == 0 && instance.ReadAttachmentPin().Value is not null)
-        {
-            await ClearPinAsync(instance, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (needsApproval && grant?.ConsentedProfile is not null)
-        {
-            await RecordProfileAsync(
-                    instance, grant, after, ConsentedAttachmentNames.Of(after, posture.NewResolved), cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        return new(WorkloadParameterEditGateOutcome.Success);
+        return Step<WrittenEdit>.Proceed(new WrittenEdit(written, instance));
     }
 
     private async Task AuditSecretBindingChangesAsync(Guid? actorUserId, Guid instanceId, string workloadId,
