@@ -62,13 +62,13 @@ export class MatterRequestorSignaller implements RequestorSignaller {
         await this.#invokeOnce(target, command, fields);
         return;
       } catch (error) {
-        if (await this.#shouldRetry(target, command, error, attempt, firstPush, ended)) continue;
+        if (await this.#awaitRetryOrThrow(target, command, error, attempt, firstPush, ended)) continue;
         return;
       }
     }
   }
 
-  async #shouldRetry(
+  async #awaitRetryOrThrow(
     target: RequestorTarget,
     command: string,
     error: unknown,

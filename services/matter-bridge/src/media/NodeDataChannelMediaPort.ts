@@ -22,11 +22,12 @@ import {
 const DEFAULT_PAYLOAD_TYPE = 96;
 const OWN_OFFER_MID = "video";
 
-const enum SendOutcome {
-  Sent,
-  SessionClosed,
-  TrackClosed,
-}
+const SendOutcome = {
+  Sent: 0,
+  SessionClosed: 1,
+  TrackClosed: 2,
+} as const;
+type SendOutcome = (typeof SendOutcome)[keyof typeof SendOutcome];
 export const WEBRTC_SESSION_TIMEOUT_MS = 30_000;
 
 
