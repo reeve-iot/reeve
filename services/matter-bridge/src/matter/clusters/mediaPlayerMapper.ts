@@ -216,6 +216,100 @@ function inputList(tokens: readonly string[]): Array<{ index: number; inputType:
   return tokens.map((token, index) => ({ index, inputType: 0, name: token, description: token }));
 }
 
+function projectVolumeAndMute(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_VOLUME)) {
+    const vol = readNumber(canonicalState, KEY_VOLUME);
+    if (vol !== undefined) {
+      b.cluster("levelControl", "currentLevel", brightnessToLevel(vol));
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_IS_MUTED)) {
+    const muted = readToggle(canonicalState, KEY_IS_MUTED);
+    if (muted !== undefined) {
+      b.cluster("onOff", "onOff", !muted);
+    }
+  }
+}
+
+function projectPlayback(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "mediaplayer.state")) {
+    const state = stateToPlayback(readText(canonicalState, "mediaplayer.state"));
+    if (state !== undefined) {
+      b.cluster("mediaPlayback", "currentState", state);
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_POSITION)) {
+    const pos = readNumber(canonicalState, KEY_POSITION);
+    if (pos !== undefined) {
+      b.cluster("mediaPlayback", "sampledPosition", { updatedAt: 0, position: Math.round(pos * 1000) });
+    }
+  }
+  if (hasCapability(descriptor, "mediaplayer.duration")) {
+    const dur = readNumber(canonicalState, "mediaplayer.duration");
+    if (dur !== undefined && dur > 0) {
+      b.cluster("mediaPlayback", "duration", Math.round(dur * 1000));
+    }
+  }
+}
+
+function projectSourceAndSoundMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_SOURCE)) {
+    const source = readText(canonicalState, KEY_SOURCE);
+    if (source !== undefined) {
+      const tokens = descriptor.capabilities.find((c) => c.key === KEY_SOURCE)?.allowedTokens ?? [];
+      const idx = tokens.indexOf(source);
+      if (idx >= 0) {
+        b.cluster("mediaInput", "currentInput", idx);
+      }
+      b.rawEntry("source", source);
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_SOUND_MODE)) {
+    const soundMode = readText(canonicalState, KEY_SOUND_MODE);
+    if (soundMode !== undefined) {
+      const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_SOUND_MODE), soundMode);
+      if (idx !== undefined) {
+        b.cluster("modeSelect", "currentMode", idx);
+      }
+      b.rawEntry("soundMode", soundMode);
+    }
+  }
+}
+
+function projectMediaInfo(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "mediaplayer.mediaTitle")) {
+    const title = readText(canonicalState, "mediaplayer.mediaTitle");
+    if (title !== undefined) {
+      b.rawEntry("mediaTitle", title);
+    }
+  }
+  if (hasCapability(descriptor, "mediaplayer.mediaArtist")) {
+    const artist = readText(canonicalState, "mediaplayer.mediaArtist");
+    if (artist !== undefined) {
+      b.rawEntry("mediaArtist", artist);
+    }
+  }
+}
+
 export class MediaPlayerMapper implements DeviceMapper {
   readonly deviceType = "MediaPlayer" as const;
 
@@ -285,79 +379,15 @@ export class MediaPlayerMapper implements DeviceMapper {
     const b = new StateBuilder();
     const isFallback = member.kind === "channel";
 
-    if (hasCapability(descriptor, KEY_VOLUME)) {
-      const vol = readNumber(canonicalState, KEY_VOLUME);
-      if (vol !== undefined) {
-        b.cluster("levelControl", "currentLevel", brightnessToLevel(vol));
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_IS_MUTED)) {
-      const muted = readToggle(canonicalState, KEY_IS_MUTED);
-      if (muted !== undefined) {
-        b.cluster("onOff", "onOff", !muted);
-      }
-    }
+    projectVolumeAndMute(b, canonicalState, descriptor);
 
     if (isFallback) {
       return b.build();
     }
 
-    if (hasCapability(descriptor, "mediaplayer.state")) {
-      const state = stateToPlayback(readText(canonicalState, "mediaplayer.state"));
-      if (state !== undefined) {
-        b.cluster("mediaPlayback", "currentState", state);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_POSITION)) {
-      const pos = readNumber(canonicalState, KEY_POSITION);
-      if (pos !== undefined) {
-        b.cluster("mediaPlayback", "sampledPosition", { updatedAt: 0, position: Math.round(pos * 1000) });
-      }
-    }
-    if (hasCapability(descriptor, "mediaplayer.duration")) {
-      const dur = readNumber(canonicalState, "mediaplayer.duration");
-      if (dur !== undefined && dur > 0) {
-        b.cluster("mediaPlayback", "duration", Math.round(dur * 1000));
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_SOURCE)) {
-      const source = readText(canonicalState, KEY_SOURCE);
-      if (source !== undefined) {
-        const tokens = descriptor.capabilities.find((c) => c.key === KEY_SOURCE)?.allowedTokens ?? [];
-        const idx = tokens.indexOf(source);
-        if (idx >= 0) {
-          b.cluster("mediaInput", "currentInput", idx);
-        }
-        b.rawEntry("source", source);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_SOUND_MODE)) {
-      const soundMode = readText(canonicalState, KEY_SOUND_MODE);
-      if (soundMode !== undefined) {
-        const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_SOUND_MODE), soundMode);
-        if (idx !== undefined) {
-          b.cluster("modeSelect", "currentMode", idx);
-        }
-        b.rawEntry("soundMode", soundMode);
-      }
-    }
-
-    if (hasCapability(descriptor, "mediaplayer.mediaTitle")) {
-      const title = readText(canonicalState, "mediaplayer.mediaTitle");
-      if (title !== undefined) {
-        b.rawEntry("mediaTitle", title);
-      }
-    }
-    if (hasCapability(descriptor, "mediaplayer.mediaArtist")) {
-      const artist = readText(canonicalState, "mediaplayer.mediaArtist");
-      if (artist !== undefined) {
-        b.rawEntry("mediaArtist", artist);
-      }
-    }
+    projectPlayback(b, canonicalState, descriptor);
+    projectSourceAndSoundMode(b, canonicalState, descriptor);
+    projectMediaInfo(b, canonicalState, descriptor);
 
     return b.build();
   }
