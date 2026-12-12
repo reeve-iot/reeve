@@ -257,65 +257,71 @@ public sealed partial class PluginManagementService(
         var entries = new List<PluginNavEntryResponse>();
         foreach (var instance in enabledInstances)
         {
-            var plugin = pluginInstanceManager.GetLoadedPlugin(instance.Id);
-            if (PluginCapabilities.Of<Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider>(plugin) is not { } navProvider)
-            {
-                continue;
-            }
-
-            List<Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor> declared;
-            try
-            {
-                declared = navProvider.NavigationEntries?.ToList() ?? new();
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Plugin instance {InstanceId} NavigationEntries getter threw {ExceptionType}; skipping its navigation.",
-                    instance.Id, ex.GetType().Name);
-                continue;
-            }
-
-            IReadOnlyCollection<string>? declaredViewIds = null;
-            if (PluginCapabilities.Of<Reeve.PluginAbstractions.Views.IPluginViewProvider>(plugin) is { } viewProvider)
-            {
-                try
-                {
-                    declaredViewIds = viewProvider.Views?.Select(v => v.ViewId).ToHashSet(StringComparer.Ordinal)
-                        ?? (IReadOnlyCollection<string>)Array.Empty<string>();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Plugin instance {InstanceId} Views getter threw {ExceptionType} while validating navigation targets; skipping its navigation.",
-                        instance.Id, ex.GetType().Name);
-                    continue;
-                }
-            }
-
-            foreach (var entry in declared)
-            {
-                if (declaredViewIds is null)
-                {
-                    logger.LogWarning("Plugin instance {InstanceId} navigation entry targets view {ViewId} but the plugin exposes no views; dropping the entry.",
-                        instance.Id, entry.ViewId);
-                    continue;
-                }
-                if (!declaredViewIds.Contains(entry.ViewId))
-                {
-                    logger.LogWarning("Plugin instance {InstanceId} navigation entry targets undeclared view {ViewId}; dropping the entry.",
-                        instance.Id, entry.ViewId);
-                    continue;
-                }
-
-                entries.Add(new PluginNavEntryResponse(
-                    InstanceId: instance.Id,
-                    PluginTypeId: instance.PluginTypeId,
-                    Label: entry.Label,
-                    ViewId: entry.ViewId,
-                    Icon: entry.Icon));
-            }
+            AddNavigationEntries(instance, entries);
         }
 
         return entries;
+    }
+
+    private void AddNavigationEntries(PluginInstance instance, List<PluginNavEntryResponse> entries)
+    {
+        var plugin = pluginInstanceManager.GetLoadedPlugin(instance.Id);
+        if (PluginCapabilities.Of<Reeve.PluginAbstractions.Navigation.IPluginNavigationProvider>(plugin) is not { } navProvider)
+        {
+            return;
+        }
+
+        List<Reeve.PluginAbstractions.Navigation.PluginNavEntryDescriptor> declared;
+        try
+        {
+            declared = navProvider.NavigationEntries?.ToList() ?? new();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Plugin instance {InstanceId} NavigationEntries getter threw {ExceptionType}; skipping its navigation.",
+                instance.Id, ex.GetType().Name);
+            return;
+        }
+
+        IReadOnlyCollection<string>? declaredViewIds = null;
+        if (PluginCapabilities.Of<Reeve.PluginAbstractions.Views.IPluginViewProvider>(plugin) is { } viewProvider)
+        {
+            try
+            {
+                declaredViewIds = viewProvider.Views?.Select(v => v.ViewId).ToHashSet(StringComparer.Ordinal)
+                    ?? (IReadOnlyCollection<string>)Array.Empty<string>();
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Plugin instance {InstanceId} Views getter threw {ExceptionType} while validating navigation targets; skipping its navigation.",
+                    instance.Id, ex.GetType().Name);
+                return;
+            }
+        }
+
+        foreach (var entry in declared)
+        {
+            if (declaredViewIds is null)
+            {
+                logger.LogWarning("Plugin instance {InstanceId} navigation entry targets view {ViewId} but the plugin exposes no views; dropping the entry.",
+                    instance.Id, entry.ViewId);
+                return;
+            }
+            if (!declaredViewIds.Contains(entry.ViewId))
+            {
+                logger.LogWarning("Plugin instance {InstanceId} navigation entry targets undeclared view {ViewId}; dropping the entry.",
+                    instance.Id, entry.ViewId);
+                return;
+            }
+
+            entries.Add(new PluginNavEntryResponse(
+                InstanceId: instance.Id,
+                PluginTypeId: instance.PluginTypeId,
+                Label: entry.Label,
+                ViewId: entry.ViewId,
+                Icon: entry.Icon));
+        }
+    
     }
 
     public async Task<PluginInstanceResponse> GetInstanceAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
@@ -441,49 +447,16 @@ public sealed partial class PluginManagementService(
             ? await typeResolver.ResolveAsync(request.PluginTypeId, ct)
             : pluginRegistry.Find(request.PluginTypeId) ?? throw new PluginTypeNotFoundException(request.PluginTypeId);
 
-        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? createDeployment = null;
+        var (createDeployment, deploymentResolved) = await ResolveCreateDeploymentAsync(factory.PluginTypeId, ct);
         IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters> createCandidates =
             new Dictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters>(StringComparer.Ordinal);
-        var deploymentResolved = workloadDeploymentContextSource is not null;
-        if (workloadDeploymentContextSource is not null)
-        {
-            try
-            {
-                var context = await workloadDeploymentContextSource.GetForGroupAsync(factory.PluginTypeId, ct).ConfigureAwait(false);
-                createDeployment = context?.Deployment;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                deploymentResolved = false;
-                logger.LogWarning(
-                    "Resolving the deployment manifest for plugin type {PluginTypeId} threw {ExceptionType}; treating it as unavailable for secret parameter validation.",
-                    factory.PluginTypeId, ex.GetType().Name);
-            }
-        }
         if (createDeployment is not null)
             await providerSwitchGate.EnsureNoneAsync(ct);
         if (!deploymentResolved && request.DeploymentParameters is { Count: > 0 })
             throw new InvalidOperationException("The workload deployment candidate is unavailable; parameter writes are refused.");
         if (createDeployment is not null)
         {
-            var submittedParameters = request.DeploymentParameters ?? new Dictionary<string, string?>();
-            createCandidates = WorkloadSecretBindingPolicy.BuildCandidates(createDeployment.Workloads,
-                new Dictionary<string, IReadOnlyDictionary<string, string?>>(), submittedParameters,
-                workloadParameterSecretCodec);
-            var changes = WorkloadSecretBindingPolicy.Changes(createDeployment.Workloads, createCandidates);
-            if (changes.Count > 0)
-                await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.SecretsBind, ct);
-            foreach (var workload in createDeployment.Workloads)
-                WorkloadSecretBindingPolicy.ValidateReferences([workload], createCandidates[workload.Id].Candidate,
-                    secretProviderRegistry, workloadParameterSecretCodec);
-            if (RequiresReferences && secretProviderRegistry.Providers.Count > 0)
-                foreach (var workload in createDeployment.Workloads)
-                    RequireSecretReferencesPolicy.ValidateWorkloadParameters([workload], createCandidates[workload.Id].Candidate,
-                        createCandidates[workload.Id].Prior, true, secretProviderRegistry);
+            createCandidates = await BuildCreateCandidatesAsync(actorUserId, request, createDeployment, ct);
         }
 
         await using var updateStart = await AcquireInstanceCreateLockAsync(factory.PluginTypeId, ct).ConfigureAwait(false);
@@ -500,24 +473,7 @@ public sealed partial class PluginManagementService(
         EnforceTextFieldValueConstraints(factory.ConfigurationSchema, config);
         PluginConfigHosts.RefuseInvalidOwnerValues(requested.Hosts, config);
 
-        PluginGrant? grantToAdd = null;
-        if (request.Grant is { } selection)
-        {
-            var typeAlreadyGranted = Reeve.Domain.Entities.DeploymentGrantPrecedence.ForSource(
-                await dbContext.PluginGrants.AsNoTracking()
-                    .Where(g => g.RepositoryId == grantRepositoryId).ToListAsync(ct),
-                grantRepositoryId, request.PluginTypeId) is not null;
-            if (!typeAlreadyGranted)
-            {
-                var validated = PluginGrantValidation.Validate(
-                    requested, selection.GrantedCodes, selection.GrantedDeviceTypes,
-                    selection.GrantedHosts);
-                grantToAdd = new PluginGrant(
-                    grantRepositoryId, request.PluginTypeId,
-                    validated.Codes, validated.DeviceTypes, validated.Hosts,
-                    systemClock.UtcNow);
-            }
-        }
+        var grantToAdd = await BuildGrantToAddAsync(request, grantRepositoryId, requested, ct);
 
         var now = systemClock.UtcNow;
         var instance = new PluginInstance(Guid.NewGuid(), factory.PluginTypeId, request.DisplayName, request.IsEnabled, now);
@@ -575,6 +531,82 @@ public sealed partial class PluginManagementService(
         return MapInstanceResponse(
             instance, maskedConfig, health, integrationStatus,
             installation: await FindInstallationAsync(instance.PluginTypeId, ct));
+    }
+
+    private async Task<(Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? Deployment, bool Resolved)> ResolveCreateDeploymentAsync(
+        string pluginTypeId, CancellationToken ct)
+    {
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest? createDeployment = null;
+        var deploymentResolved = workloadDeploymentContextSource is not null;
+        if (workloadDeploymentContextSource is not null)
+        {
+            try
+            {
+                var context = await workloadDeploymentContextSource.GetForGroupAsync(pluginTypeId, ct).ConfigureAwait(false);
+                createDeployment = context?.Deployment;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                deploymentResolved = false;
+                logger.LogWarning(
+                    "Resolving the deployment manifest for plugin type {PluginTypeId} threw {ExceptionType}; treating it as unavailable for secret parameter validation.",
+                    pluginTypeId, ex.GetType().Name);
+            }
+        }
+
+        return (createDeployment, deploymentResolved);
+    }
+
+    private async Task<IReadOnlyDictionary<string, WorkloadSecretBindingPolicy.EffectiveParameters>> BuildCreateCandidatesAsync(
+        Guid actorUserId,
+        CreatePluginInstanceRequest request,
+        Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentManifest createDeployment,
+        CancellationToken ct)
+    {
+        var submittedParameters = request.DeploymentParameters ?? new Dictionary<string, string?>();
+        var createCandidates = WorkloadSecretBindingPolicy.BuildCandidates(createDeployment.Workloads,
+            new Dictionary<string, IReadOnlyDictionary<string, string?>>(), submittedParameters,
+            workloadParameterSecretCodec);
+        var changes = WorkloadSecretBindingPolicy.Changes(createDeployment.Workloads, createCandidates);
+        if (changes.Count > 0)
+            await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.SecretsBind, ct);
+        foreach (var workload in createDeployment.Workloads)
+            WorkloadSecretBindingPolicy.ValidateReferences([workload], createCandidates[workload.Id].Candidate,
+                secretProviderRegistry, workloadParameterSecretCodec);
+        if (RequiresReferences && secretProviderRegistry.Providers.Count > 0)
+            foreach (var workload in createDeployment.Workloads)
+                RequireSecretReferencesPolicy.ValidateWorkloadParameters([workload], createCandidates[workload.Id].Candidate,
+                    createCandidates[workload.Id].Prior, true, secretProviderRegistry);
+        return createCandidates;
+    }
+
+    private async Task<PluginGrant?> BuildGrantToAddAsync(
+        CreatePluginInstanceRequest request, Guid grantRepositoryId, PluginManifestPermissions requested, CancellationToken ct)
+    {
+        PluginGrant? grantToAdd = null;
+        if (request.Grant is { } selection)
+        {
+            var typeAlreadyGranted = Reeve.Domain.Entities.DeploymentGrantPrecedence.ForSource(
+                await dbContext.PluginGrants.AsNoTracking()
+                    .Where(g => g.RepositoryId == grantRepositoryId).ToListAsync(ct),
+                grantRepositoryId, request.PluginTypeId) is not null;
+            if (!typeAlreadyGranted)
+            {
+                var validated = PluginGrantValidation.Validate(
+                    requested, selection.GrantedCodes, selection.GrantedDeviceTypes,
+                    selection.GrantedHosts);
+                grantToAdd = new PluginGrant(
+                    grantRepositoryId, request.PluginTypeId,
+                    validated.Codes, validated.DeviceTypes, validated.Hosts,
+                    systemClock.UtcNow);
+            }
+        }
+
+        return grantToAdd;
     }
 
     private async Task AuditWorkloadBindingChangesAsync(Guid actorUserId, Guid instanceId,
@@ -802,101 +834,15 @@ public sealed partial class PluginManagementService(
 
         var afterTeardown = CancellationToken.None;
 
-        var removedAnyDevice = false;
-        var removedDeviceIds = new List<Guid>();
-        var modelRemovalRecorded = false;
+        var progress = new InstanceDeleteProgress();
         try
         {
             for (var attempt = 0; ; attempt++)
             {
-                var locked = false;
-                IReadOnlyList<Guid> releasedExposure = [];
-                await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, changeLog, async () =>
-                {
-                    var lockedSourceIds = await InstanceSourceIdsAsync(instanceId, afterTeardown);
-                    await modelGate.LockForModelChangeAsync(lockedSourceIds, [], afterTeardown);
-                    var deviceIds = await dbContext.DeviceSources.AsNoTracking()
-                        .Where(source => source.PluginInstanceId == instanceId)
-                        .Select(source => EF.Property<Guid>(source, "LogicalDeviceId")).Distinct().ToListAsync(afterTeardown);
-                    foreach (var deviceId in deviceIds.Order())
-                        await dbContext.Database.ExecuteSqlAsync(
-                            $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR UPDATE", afterTeardown);
-                    if (!(await InstanceSourceIdsAsync(instanceId, afterTeardown)).All(lockedSourceIds.Contains)) return [];
-                    locked = true;
-                    await RefuseWhenMetersReadFromDevicesOfAsync(instance, afterTeardown);
-
-                    var logicalDevices = await dbContext.LogicalDevices
-                        .Include(d => d.Sources)
-                        .Where(d => d.Sources.Any(s => s.PluginInstanceId == instanceId))
-                        .ToListAsync(afterTeardown);
-
-                    foreach (var logicalDevice in logicalDevices.OrderBy(device => device.Id))
-                    {
-                        var sourcesToRemove = logicalDevice.Sources.Where(s => s.PluginInstanceId == instanceId).ToList();
-                        var now = systemClock.UtcNow > logicalDevice.UpdatedAtUtc ? systemClock.UtcNow : logicalDevice.UpdatedAtUtc;
-
-                        if (logicalDevice.Sources.Count == sourcesToRemove.Count)
-                        {
-                            var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
-                            dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(afterTeardown));
-                            dbContext.DeviceCapabilities.RemoveRange(await dbContext.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-                            await dbContext.DeviceCommandLogs.Where(c => c.LogicalDeviceId == logicalDevice.Id).ExecuteDeleteAsync(afterTeardown);
-                            dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-                            dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-                            dbContext.DeviceAccessTimeWindows.RemoveRange(await dbContext.DeviceAccessTimeWindows.Where(w => w.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
-                            await LogicalDeviceRemoval.DeleteMergeSuggestionsAsync(dbContext, logicalDevice.Id, afterTeardown);
-
-                            await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, afterTeardown);
-                            removedAnyDevice = true;
-                            removedDeviceIds.Add(logicalDevice.Id);
-                        }
-                        else
-                        {
-                            foreach (var source in sourcesToRemove.OrderBy(source => source.Id))
-                            {
-                                await modelGate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, afterTeardown);
-                                modelRemovalRecorded = true;
-                                dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, now));
-                            }
-                        }
-                    }
-
-                    var integrationStatus = await dbContext.IntegrationStatuses
-                        .FirstOrDefaultAsync(s => s.PluginInstanceId == instanceId, afterTeardown);
-                    if (integrationStatus is not null)
-                    {
-                        dbContext.IntegrationStatuses.Remove(integrationStatus);
-                    }
-
-                    releasedExposure = await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, removedDeviceIds, systemClock.UtcNow, afterTeardown);
-
-                    await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
-                    dbContext.PluginInstances.Remove(instance);
-
-                    var otherInstancesOfType = await dbContext.PluginInstances
-                        .AnyAsync(pi => pi.PluginTypeId == instance.PluginTypeId && pi.Id != instanceId, afterTeardown);
-                    var typeStaysInstalled = await dbContext.PluginInstallations
-                        .AnyAsync(i => i.PluginTypeId == instance.PluginTypeId, afterTeardown);
-                    if (!otherInstancesOfType && !typeStaysInstalled)
-                    {
-                        var allGrants = await dbContext.PluginGrants.ToListAsync(afterTeardown);
-                        var grants = DeploymentGrantPrecedence.Order(allGrants, instance.PluginTypeId);
-                        if (grants.Count > 0)
-                            dbContext.PluginGrants.RemoveRange(grants);
-
-                        await consentStore.RemoveAsync(instance.PluginTypeId, afterTeardown);
-
-                        var poolAssignments = await dbContext.PluginPoolAssignments
-                            .Where(a => a.PluginTypeId == instance.PluginTypeId)
-                            .ToListAsync(afterTeardown);
-                        if (poolAssignments.Count > 0)
-                            dbContext.PluginPoolAssignments.RemoveRange(poolAssignments);
-                    }
-
-                    await dbContext.SaveChangesAsync(afterTeardown);
-                    return [.. releasedExposure.Select(id => new Reeve.Cluster.ChangeEntry("matter_bridge", id.ToString()))];
-                }, afterTeardown);
-                if (locked) break;
+                progress.Locked = false;
+                await LogicalDeviceRemoval.RunAtomicallyAsync(dbContext, changeLog,
+                    () => RemoveInstanceRowsAsync(instance, progress, afterTeardown), afterTeardown);
+                if (progress.Locked) break;
                 if (attempt >= 4) throw new InvalidOperationException($"Plugin instance {instanceId} kept gaining device sources while its deletion was locking.");
             }
         }
@@ -919,22 +865,127 @@ public sealed partial class PluginManagementService(
             throw;
         }
 
-        if (modelRemovalRecorded) modelJobSignal.Pulse();
+        if (progress.ModelRemovalRecorded) modelJobSignal.Pulse();
 
         await pluginInstanceManager.ForgetInstanceAsync(instanceId, CancellationToken.None);
 
-        if (removedAnyDevice)
+        if (progress.RemovedAnyDevice)
         {
             await AutomationModelBlock.ReleaseUnblockedAsync(dbContext, afterTeardown);
             historySweep.Request();
         }
 
-        await deviceAlerts.SyncDevicesAsync(removedDeviceIds, afterTeardown);
+        await deviceAlerts.SyncDevicesAsync(progress.RemovedDeviceIds, afterTeardown);
         await settingsStore.DeleteInstanceConfigAsync(instanceId, afterTeardown);
         if (cacheJanitor is not null)
             await cacheJanitor.ForgetInstanceAsync(instanceId, afterTeardown);
         await auditWriter.WriteAsync(
             new ApplicationAuditEntry(actorUserId, "plugin.uninstalled", PluginInstanceEntityType, instanceId), afterTeardown);
+    }
+
+    private sealed class InstanceDeleteProgress
+    {
+        internal bool Locked { get; set; }
+
+        internal bool RemovedAnyDevice { get; set; }
+
+        internal List<Guid> RemovedDeviceIds { get; } = new();
+
+        internal bool ModelRemovalRecorded { get; set; }
+    }
+
+    private async Task<IReadOnlyCollection<Reeve.Cluster.ChangeEntry>> RemoveInstanceRowsAsync(
+        PluginInstance instance, InstanceDeleteProgress progress, CancellationToken afterTeardown)
+    {
+        var instanceId = instance.Id;
+        var lockedSourceIds = await InstanceSourceIdsAsync(instanceId, afterTeardown);
+        await modelGate.LockForModelChangeAsync(lockedSourceIds, [], afterTeardown);
+        var deviceIds = await dbContext.DeviceSources.AsNoTracking()
+            .Where(source => source.PluginInstanceId == instanceId)
+            .Select(source => EF.Property<Guid>(source, "LogicalDeviceId")).Distinct().ToListAsync(afterTeardown);
+        foreach (var deviceId in deviceIds.Order())
+            await dbContext.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM core.logical_devices WHERE \"Id\" = {deviceId} FOR UPDATE", afterTeardown);
+        if (!(await InstanceSourceIdsAsync(instanceId, afterTeardown)).All(lockedSourceIds.Contains)) return [];
+        progress.Locked = true;
+        await RefuseWhenMetersReadFromDevicesOfAsync(instance, afterTeardown);
+
+        var logicalDevices = await dbContext.LogicalDevices
+            .Include(d => d.Sources)
+            .Where(d => d.Sources.Any(s => s.PluginInstanceId == instanceId))
+            .ToListAsync(afterTeardown);
+
+        foreach (var logicalDevice in logicalDevices.OrderBy(device => device.Id))
+        {
+            await RemoveInstanceSourcesFromDeviceAsync(logicalDevice, instanceId, progress, afterTeardown);
+        }
+
+        var integrationStatus = await dbContext.IntegrationStatuses
+            .FirstOrDefaultAsync(s => s.PluginInstanceId == instanceId, afterTeardown);
+        if (integrationStatus is not null)
+        {
+            dbContext.IntegrationStatuses.Remove(integrationStatus);
+        }
+
+        var releasedExposure = await SqlDeviceExposureMetadataStore.ReleasePluginInstanceAsync(dbContext, instanceId, progress.RemovedDeviceIds, systemClock.UtcNow, afterTeardown);
+
+        await AlertDeliverySinks.ForgetAsync(dbContext, instanceId, systemClock.UtcNow, afterTeardown);
+        dbContext.PluginInstances.Remove(instance);
+
+        var otherInstancesOfType = await dbContext.PluginInstances
+            .AnyAsync(pi => pi.PluginTypeId == instance.PluginTypeId && pi.Id != instanceId, afterTeardown);
+        var typeStaysInstalled = await dbContext.PluginInstallations
+            .AnyAsync(i => i.PluginTypeId == instance.PluginTypeId, afterTeardown);
+        if (!otherInstancesOfType && !typeStaysInstalled)
+        {
+            var allGrants = await dbContext.PluginGrants.ToListAsync(afterTeardown);
+            var grants = DeploymentGrantPrecedence.Order(allGrants, instance.PluginTypeId);
+            if (grants.Count > 0)
+                dbContext.PluginGrants.RemoveRange(grants);
+
+            await consentStore.RemoveAsync(instance.PluginTypeId, afterTeardown);
+
+            var poolAssignments = await dbContext.PluginPoolAssignments
+                .Where(a => a.PluginTypeId == instance.PluginTypeId)
+                .ToListAsync(afterTeardown);
+            if (poolAssignments.Count > 0)
+                dbContext.PluginPoolAssignments.RemoveRange(poolAssignments);
+        }
+
+        await dbContext.SaveChangesAsync(afterTeardown);
+        return [.. releasedExposure.Select(id => new Reeve.Cluster.ChangeEntry("matter_bridge", id.ToString()))];
+    }
+
+    private async Task RemoveInstanceSourcesFromDeviceAsync(
+        LogicalDevice logicalDevice, Guid instanceId, InstanceDeleteProgress progress, CancellationToken afterTeardown)
+    {
+        var sourcesToRemove = logicalDevice.Sources.Where(s => s.PluginInstanceId == instanceId).ToList();
+        var now = systemClock.UtcNow > logicalDevice.UpdatedAtUtc ? systemClock.UtcNow : logicalDevice.UpdatedAtUtc;
+
+        if (logicalDevice.Sources.Count == sourcesToRemove.Count)
+        {
+            var sourceIds = logicalDevice.Sources.Select(s => s.Id).ToList();
+            dbContext.DeviceCurrentStates.RemoveRange(await dbContext.DeviceCurrentStates.Where(s => sourceIds.Contains(s.DeviceSourceId)).ToListAsync(afterTeardown));
+            dbContext.DeviceCapabilities.RemoveRange(await dbContext.DeviceCapabilities.Where(c => c.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
+            await dbContext.DeviceCommandLogs.Where(c => c.LogicalDeviceId == logicalDevice.Id).ExecuteDeleteAsync(afterTeardown);
+            dbContext.DeviceCloudExposures.RemoveRange(await dbContext.DeviceCloudExposures.Where(m => m.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
+            dbContext.DeviceAccessOverrides.RemoveRange(await dbContext.DeviceAccessOverrides.Where(o => o.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
+            dbContext.DeviceAccessTimeWindows.RemoveRange(await dbContext.DeviceAccessTimeWindows.Where(w => w.LogicalDeviceId == logicalDevice.Id).ToListAsync(afterTeardown));
+            await LogicalDeviceRemoval.DeleteMergeSuggestionsAsync(dbContext, logicalDevice.Id, afterTeardown);
+
+            await LogicalDeviceRemoval.RemoveAsync(dbContext, logicalDevice, afterTeardown);
+            progress.RemovedAnyDevice = true;
+            progress.RemovedDeviceIds.Add(logicalDevice.Id);
+        }
+        else
+        {
+            foreach (var source in sourcesToRemove.OrderBy(source => source.Id))
+            {
+                await modelGate.RecordSourceRemovedInTransactionAsync(logicalDevice.Id, source.Id, afterTeardown);
+                progress.ModelRemovalRecorded = true;
+                dbContext.DeviceSources.Remove(logicalDevice.DetachSource(source.Id, now));
+            }
+        }
     }
 
     private async Task<IReadOnlyList<string>> MeterNamesOfRefusalAsync(Guid instanceId, Exception exception)
