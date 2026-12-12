@@ -2,7 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Text;
 
-namespace Reeve.Infrastructure.Tests.Plugins.Pools;
+namespace Reeve.Tests.Shared;
 
 internal sealed class ConnectedPoolProcess : IAsyncDisposable
 {
