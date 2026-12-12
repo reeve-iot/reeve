@@ -522,25 +522,38 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite" ||
             Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory")
         {
-            var converter = new ValueConverter<JsonDocument?, string>(
-                v => v == null ? "{}" : v.RootElement.GetRawText(),
-                v => string.IsNullOrWhiteSpace(v) ? JsonDocument.Parse("{}") : JsonDocument.Parse(v, default));
+            var converter = CreateJsonDocumentConverter();
+            var comparer = CreateJsonDocumentComparer();
 
-            var comparer = new ValueComparer<JsonDocument?>(
-                (l, r) => JsonDocumentEqualityComparer.Instance.Equals(l, r),
-                v => JsonDocumentEqualityComparer.Instance.GetHashCode(v),
-                v => v == null ? null : JsonDocument.Parse(v.RootElement.GetRawText(), default));
+            ApplyJsonDocumentColumns(modelBuilder, converter, comparer);
+        }
+    }
 
-            foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+    private static ValueConverter<JsonDocument?, string> CreateJsonDocumentConverter() =>
+        new(
+            v => v == null ? "{}" : v.RootElement.GetRawText(),
+            v => string.IsNullOrWhiteSpace(v) ? JsonDocument.Parse("{}") : JsonDocument.Parse(v, default));
+
+    private static ValueComparer<JsonDocument?> CreateJsonDocumentComparer() =>
+        new(
+            (l, r) => JsonDocumentEqualityComparer.Instance.Equals(l, r),
+            v => JsonDocumentEqualityComparer.Instance.GetHashCode(v),
+            v => v == null ? null : JsonDocument.Parse(v.RootElement.GetRawText(), default));
+
+    private static void ApplyJsonDocumentColumns(
+        ModelBuilder modelBuilder,
+        ValueConverter<JsonDocument?, string> converter,
+        ValueComparer<JsonDocument?> comparer)
+    {
+        foreach (var entityType in modelBuilder.Model.GetEntityTypes())
+        {
+            foreach (var property in entityType.GetProperties())
             {
-                foreach (var property in entityType.GetProperties())
+                if (property.ClrType == typeof(JsonDocument))
                 {
-                    if (property.ClrType == typeof(JsonDocument))
-                    {
-                        property.SetValueConverter(converter);
-                        property.SetValueComparer(comparer);
-                        property.SetColumnType("TEXT");
-                    }
+                    property.SetValueConverter(converter);
+                    property.SetValueComparer(comparer);
+                    property.SetColumnType("TEXT");
                 }
             }
         }

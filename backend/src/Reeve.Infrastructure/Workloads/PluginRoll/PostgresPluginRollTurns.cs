@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using NpgsqlTypes;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Workloads.Gateway;
 
@@ -178,24 +180,38 @@ public sealed class PostgresPluginRollTurns(
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
         return await db.PluginRollTurns
             .Where(t => t.PluginTypeId == pluginTypeId && t.IntentId == intentId && t.TurnId == turnId && t.ReleasedAtUtc == null)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(t => t.ReleasedAtUtc, t => DateTimeOffset.UtcNow)
-                .SetProperty(t => t.Outcome, wire)
-                .SetProperty(t => t.OutcomeReason, reason)
-                .SetProperty(t => t.InterruptedTurns, t => t.InterruptedTurns + interruptions)
-                .SetProperty(t => t.HaltId, t =>
-                    failed || t.ExpiresAtUtc <= DateTimeOffset.UtcNow || (interrupted && t.InterruptedTurns >= 1) ? newHaltId : t.HaltId)
-                .SetProperty(t => t.HaltedAtUtc, t => t.HaltedAtUtc ?? (
-                    failed || t.ExpiresAtUtc <= DateTimeOffset.UtcNow || (interrupted && t.InterruptedTurns >= 1)
-                        ? DateTimeOffset.UtcNow : null))
-                .SetProperty(t => t.HaltedReason, t => t.HaltedReason ?? (
-                    failed ? reason
-                    : t.ExpiresAtUtc <= DateTimeOffset.UtcNow ? lateReason
-                    : interrupted && t.InterruptedTurns >= 1 ? "two turns ended with their replica stopping" : null))
-                .SetProperty(t => t.HaltedReplicaId, t => t.HaltedReplicaId ?? (
-                    failed || t.ExpiresAtUtc <= DateTimeOffset.UtcNow || (interrupted && t.InterruptedTurns >= 1)
-                        ? replicaId : null)), ct) == 1;
+            .ExecuteUpdateAsync(set =>
+            {
+                ApplyReleaseOutcome(set, wire, reason, interruptions);
+                ApplyReleaseHalt(set, failed, interrupted, newHaltId);
+                ApplyReleaseHaltDetails(set, failed, interrupted, reason, lateReason, replicaId);
+            }, ct) == 1;
     }
+
+    private static void ApplyReleaseOutcome(
+        UpdateSettersBuilder<PluginRollTurn> set, string wire, string reason, int interruptions) => set
+            .SetProperty(t => t.ReleasedAtUtc, t => DateTimeOffset.UtcNow)
+            .SetProperty(t => t.Outcome, wire)
+            .SetProperty(t => t.OutcomeReason, reason)
+            .SetProperty(t => t.InterruptedTurns, t => t.InterruptedTurns + interruptions);
+
+    private static void ApplyReleaseHalt(
+        UpdateSettersBuilder<PluginRollTurn> set, bool failed, bool interrupted, Guid newHaltId) => set
+            .SetProperty(t => t.HaltId, t =>
+                failed || t.ExpiresAtUtc <= DateTimeOffset.UtcNow || (interrupted && t.InterruptedTurns >= 1) ? newHaltId : t.HaltId)
+            .SetProperty(t => t.HaltedAtUtc, t => t.HaltedAtUtc ?? (
+                failed || t.ExpiresAtUtc <= DateTimeOffset.UtcNow || (interrupted && t.InterruptedTurns >= 1)
+                    ? DateTimeOffset.UtcNow : null));
+
+    private static void ApplyReleaseHaltDetails(
+        UpdateSettersBuilder<PluginRollTurn> set, bool failed, bool interrupted, string reason, string lateReason, string replicaId) => set
+            .SetProperty(t => t.HaltedReason, t => t.HaltedReason ?? (
+                failed ? reason
+                : t.ExpiresAtUtc <= DateTimeOffset.UtcNow ? lateReason
+                : interrupted && t.InterruptedTurns >= 1 ? "two turns ended with their replica stopping" : null))
+            .SetProperty(t => t.HaltedReplicaId, t => t.HaltedReplicaId ?? (
+                failed || t.ExpiresAtUtc <= DateTimeOffset.UtcNow || (interrupted && t.InterruptedTurns >= 1)
+                    ? replicaId : null));
 
     public async Task<Guid?> RecordFaultsAsync(
         string pluginTypeId, Guid intentId, Guid? readHaltId, IReadOnlyDictionary<string, RollFaultEntry> faults,

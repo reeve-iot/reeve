@@ -152,6 +152,22 @@ public static class ConsentPrivilegeCatalog
 
         var items = new List<ConsentPrivilegeItem>();
 
+        AppendPlatformItems(items, profile);
+
+        AppendHardwareItems(items, profile);
+
+        AppendNetworkItems(items, profile, resolvedParameters);
+
+        if (profile.Mdns)
+            items.Add(Mdns.Render());
+        if (profile.Ipv6Required)
+            items.Add(Ipv6Required.Render());
+
+        return items;
+    }
+
+    private static void AppendPlatformItems(List<ConsentPrivilegeItem> items, WorkloadPrivilegeRequirements profile)
+    {
         if (profile.Privileged)
             items.Add(Privileged.Render());
         if (profile.RunAsRoot)
@@ -167,7 +183,10 @@ public static class ConsentPrivilegeCatalog
             items.Add(TunDevice.Render());
         if (profile.CallsBackendRest)
             items.Add(CallsBackendRest.Render());
+    }
 
+    private static void AppendHardwareItems(List<ConsentPrivilegeItem> items, WorkloadPrivilegeRequirements profile)
+    {
         foreach (var cap in profile.Capabilities.OrderBy(c => c, StringComparer.Ordinal))
             items.Add(RenderCapability(cap));
 
@@ -188,15 +207,6 @@ public static class ConsentPrivilegeCatalog
 
         if (profile.NodeLocalState is { } nls)
             items.Add(NodeLocalState.RenderWith(CriticalityToken(nls.Criticality)));
-
-        AppendNetworkItems(items, profile, resolvedParameters);
-
-        if (profile.Mdns)
-            items.Add(Mdns.Render());
-        if (profile.Ipv6Required)
-            items.Add(Ipv6Required.Render());
-
-        return items;
     }
 
     public static IReadOnlyList<string> DangerLabels(IReadOnlyList<ConsentPrivilegeItem> items)
