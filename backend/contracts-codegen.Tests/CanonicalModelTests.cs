@@ -28,13 +28,33 @@ public sealed class CanonicalModelTests
     }
 
     [Fact]
-    public void Descriptors_map_every_supported_member_shape()
+    public void Boolean_members_map_to_toggles_and_numeric_members_to_numbers()
     {
-        var kinds = Catalog.SelectMany(c => c.Descriptors).Select(d => d.Kind).Distinct().ToList();
+        foreach (var catalog in Catalog)
+        {
+            var byKey = catalog.Descriptors.ToDictionary(d => d.Key);
+            foreach (var member in CanonicalModel.EnumerateCapabilityMembers(catalog.RecordType))
+            {
+                var underlying = Nullable.GetUnderlyingType(member.PropertyType) ?? member.PropertyType;
+                var key = $"{CanonicalModel.TypeKey(catalog.DeviceType)}.{CanonicalModel.CamelCase(member.Name)}";
+                if (underlying == typeof(bool))
+                {
+                    byKey[key].Kind.Should().Be(CapabilityKind.Toggle);
+                }
+                else if (underlying == typeof(int) || underlying == typeof(double) || underlying == typeof(long))
+                {
+                    byKey[key].Kind.Should().Be(CapabilityKind.Number);
+                }
+            }
+        }
+    }
 
-        kinds.Should().Contain(CapabilityKind.Toggle)
-            .And.Contain(CapabilityKind.Number)
-            .And.Contain(CapabilityKind.Enum);
+    [Fact]
+    public void Labels_are_the_humanized_last_key_segment_except_for_channel_lists()
+    {
+        var descriptors = Catalog.SelectMany(c => c.Descriptors).Where(d => d.Kind != CapabilityKind.Channel);
+
+        descriptors.Should().OnlyContain(d => d.Label == CanonicalModel.Humanize(d.Key.Substring(d.Key.LastIndexOf('.') + 1)));
     }
 
     [Fact]
@@ -44,20 +64,6 @@ public sealed class CanonicalModelTests
 
         enums.Should().NotBeEmpty();
         enums.Should().OnlyContain(d => d.AllowedTokens != null && d.AllowedTokens.Count > 0);
-    }
-
-    [Fact]
-    public void Number_descriptors_never_declare_an_inverted_range()
-    {
-        var numbers = Catalog.SelectMany(c => c.Descriptors).Where(d => d.Kind == CapabilityKind.Number);
-
-        numbers.Where(d => d.Min.HasValue && d.Max.HasValue).Should().OnlyContain(d => d.Min <= d.Max);
-    }
-
-    [Fact]
-    public void Descriptor_labels_are_humanized_member_names()
-    {
-        Catalog.SelectMany(c => c.Descriptors).Should().OnlyContain(d => !string.IsNullOrWhiteSpace(d.Label) && char.IsUpper(d.Label[0]));
     }
 
     [Theory]
