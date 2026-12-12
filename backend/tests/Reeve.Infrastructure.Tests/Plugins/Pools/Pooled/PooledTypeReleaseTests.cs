@@ -83,7 +83,7 @@ public sealed class PooledTypeReleaseTests : IDisposable
     [Fact]
     public async Task The_release_of_an_uninstalled_type_reaches_the_pool_the_type_runs_in()
     {
-        await using var pool = await ScopeRig.StartAsync();
+        await using var pool = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var release = rig.Release(pool.Scopes, rig.Registrar(), log);
 
         release.Release(ScopeRig.TypeId);
@@ -148,7 +148,7 @@ public sealed class PooledTypeReleaseTests : IDisposable
     [Fact]
     public async Task The_release_of_an_uninstalled_type_reaches_every_published_pool()
     {
-        await using var pool = await ScopeRig.StartAsync();
+        await using var pool = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var second = pool.AddPool("second");
         await second.PublishAsync();
         pool.Assignments.Assign(ScopeRig.TypeId, "second");
@@ -162,7 +162,7 @@ public sealed class PooledTypeReleaseTests : IDisposable
     [Fact]
     public async Task The_release_of_an_uninstalled_type_reaches_only_the_published_pool_when_the_other_has_no_replica()
     {
-        await using var pool = await ScopeRig.StartAsync();
+        await using var pool = await ScopeRig.StartAsync(ScopeSource.Connecting);
         var second = pool.AddPool("second");
         await second.PublishAsync();
         await second.LoseAsync();

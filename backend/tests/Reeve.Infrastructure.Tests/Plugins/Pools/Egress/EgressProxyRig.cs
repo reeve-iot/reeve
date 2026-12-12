@@ -87,7 +87,7 @@ internal sealed class EgressProxyRig : IAsyncDisposable
     {
         var target = new LoopbackTarget(targetHandler);
         var section = network
-            ? new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = AdvertisedHost }
+            ? PooledEgressParts.AdvertisedSection()
             : null;
         var rig = new EgressProxyRig(target, allowLoopback, connectTimeout ?? ConnectTimeout, section);
         try

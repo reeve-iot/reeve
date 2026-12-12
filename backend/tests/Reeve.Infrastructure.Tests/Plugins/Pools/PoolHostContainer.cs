@@ -516,7 +516,8 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         {
             var steps = Options.Steps ?? new ClockSteps(TimeSpan.FromSeconds(heartbeatSeconds), EveryPublishedSessionAnswersAsync);
             var remaining = ExternalSessions.Grace - (observed.GetUtcNow() - lost.At!.Value);
-            await steps.PassAsync(observed, remaining);
+            await GracePass.PassAsync(PoolDirectory, observed, steps, remaining, lost.Replica);
+            return;
         }
         else if (graceClock is not null)
         {
@@ -533,16 +534,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
     private async Task AdvanceAsync(ObservedTimeProvider clock, TimeSpan by) =>
         await Within(Task.Run(() => clock.Advance(by)), $"the clock to advance by {by}");
 
-    public async Task EveryPublishedSessionAnswersAsync()
-    {
-        foreach (var replica in PoolDirectory.Published)
-        {
-            await Within(
-                replica.Caller.CallAsync(
-                    PoolTargets.Ping, new PoolEmpty(), PoolProtocolJson.Default.PoolEmpty, PoolProtocolJson.Default.PoolPingResponse, default, CancellationToken.None),
-                $"pool '{replica.PoolId}' to answer a call between two steps of the clock");
-        }
-    }
+    public Task EveryPublishedSessionAnswersAsync() => GracePass.EveryPublishedSessionAnswersAsync(PoolDirectory);
 
     private static Task WhenCancelled(CancellationToken token)
     {

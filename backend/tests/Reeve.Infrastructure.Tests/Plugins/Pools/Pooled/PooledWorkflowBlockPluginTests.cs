@@ -712,7 +712,7 @@ public sealed partial class PooledWorkflowBlockPluginTests
     [Fact]
     public async Task A_fault_s_data_reaches_the_caller_of_a_scope_call()
     {
-        await using var rig = await ScopeRig.StartAsync();
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Launched);
         rig.OnExecute = (_, _, _) => throw Fault("fixture_fault", "The fixture refused.", ("alpha", "one"), ("beta", "two"));
         var scope = await rig.OpenAsync();
 
