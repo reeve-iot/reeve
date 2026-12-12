@@ -119,7 +119,7 @@ public sealed class OidcSessionRefreshOutcomeTests
         await cancelled.CancelAsync();
         rig.LeaseStore.TryTakeAsync(default!, default!, default, default).ThrowsAsyncForAnyArgs(new OperationCanceledException(cancelled.Token));
 
-        var act = () => rig.RunAsync(cancelled.Token);
+        var act = () => rig.RunAsync(cancellationToken: cancelled.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         await rig.LeaseStore.Received(1).ReleaseAsync(SessionId, Arg.Any<string>(), Arg.Any<CancellationToken>());
@@ -312,7 +312,7 @@ public sealed class OidcSessionRefreshOutcomeTests
                     new OidcAuthenticatedUser("sub", "u@example.com", true, "U", "u", "p"), "rotated", Observed.CreatedAt.AddHours(1)));
         }
 
-        public Task<OidcSessionRefreshOutcome> RunAsync(CancellationToken cancellationToken = default, StoredSession? session = null) =>
+        public Task<OidcSessionRefreshOutcome> RunAsync(StoredSession? session = null, CancellationToken cancellationToken = default) =>
             refresh.RunAsync(
                 SessionId, session ?? Observed, request,
                 (_, _, _) => RolesFail ? throw new InvalidOperationException("role sync failed") : Task.FromResult(user),
