@@ -38,6 +38,8 @@ public sealed class ReeveStatusSectionTests
     private readonly ReplicaProcessIdentity process;
     private readonly IPoolPresence poolPresence = Substitute.For<IPoolPresence>();
     private readonly IPoolReplicas replicas = Substitute.For<IPoolReplicas>();
+    private readonly IPoolPlacements placements = Substitute.For<IPoolPlacements>();
+    private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
     private readonly FixedPoolAssignments assignments = new();
     private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider time = new(DateTimeOffset.Parse("2026-11-05T21:33:00Z"));
     private readonly HostStartMoment hostStart;
@@ -59,7 +61,8 @@ public sealed class ReeveStatusSectionTests
     {
         var launches = TestPoolLaunches.Of(launch);
         return new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
-            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart, launches));
+            new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart, launches),
+            new LocalHostedPools(poolPresence, launches, placements, manager));
     }
 
     [Fact]
@@ -378,6 +381,89 @@ public sealed class ReeveStatusSectionTests
 
         report.PoolsNotConnected.Should().Equal(new PoolNotConnectedStatus("garage", null, 1));
         report.FaultedPlugins.Should().BeEmpty();
+    }
+
+    private void Live(string poolId, DateTimeOffset since, Guid replicaId, params (Guid Instance, long Incarnation)[] instances)
+    {
+        var live = poolPresence.Live().Concat([new PoolPresence(
+            new PoolReplica(poolId, new PoolReplicaId(replicaId), 4242, Substitute.For<IPoolCaller>(), CancellationToken.None), since, true)]).ToArray();
+        poolPresence.Live().Returns(live);
+        var running = placements.RunningPools().ToDictionary(pair => pair.Key, pair => pair.Value);
+        foreach (var (instance, incarnation) in instances)
+        {
+            running[instance] = poolId;
+            manager.GetPluginIncarnation(instance).Returns(new PluginIncarnation(Substitute.For<IReevePlugin>(), incarnation));
+        }
+
+        placements.RunningPools().Returns(running);
+    }
+
+    [Fact]
+    public void A_backend_that_hosts_no_pool_writes_an_empty_list_and_not_a_missing_member()
+    {
+        var values = Section().Collect();
+
+        values.HostedPools.Should().NotBeNull().And.BeEmpty();
+        values.ToSectionValues()["hostedPools"].Should().BeOfType<JsonElement>().Which.GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public void A_pool_with_a_live_session_is_listed_with_its_process_since_build_and_running_instances()
+    {
+        var replicaId = Guid.NewGuid();
+        var (first, second, other) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Live("garage", Start, replicaId, (first, 3), (second, 7));
+        placements.RunningPools().Returns(new Dictionary<Guid, string> { [first] = "garage", [second] = "garage", [other] = "cellar" });
+        manager.GetPluginIncarnation(other).Returns(new PluginIncarnation(Substitute.For<IReevePlugin>(), 9));
+
+        var hosted = Section().Collect().HostedPools!;
+
+        var pool = hosted.Should().ContainSingle().Subject;
+        pool.PoolId.Should().Be("garage");
+        pool.PoolReplicaId.Should().Be(replicaId);
+        pool.SinceUtc.Should().Be(Start);
+        pool.Build.Should().Be(Reeve.PluginHost.Protocol.PoolBuild.Current);
+        pool.Instances.Should().BeEquivalentTo([new HostedInstanceStatus(first, 3), new HostedInstanceStatus(second, 7)]);
+    }
+
+    [Fact]
+    public void Two_hosted_pools_are_listed_in_the_order_of_their_ids_and_an_instance_that_stopped_is_left_out()
+    {
+        var stopped = Guid.NewGuid();
+        Live("garage", Start, Guid.NewGuid());
+        Live("cellar", Start.AddMinutes(1), Guid.NewGuid(), (Guid.NewGuid(), 1));
+        placements.RunningPools().Returns(placements.RunningPools().Append(new KeyValuePair<Guid, string>(stopped, "garage")).ToDictionary());
+        manager.GetPluginIncarnation(stopped).Returns((PluginIncarnation?)null);
+
+        var hosted = Section().Collect().HostedPools!;
+
+        hosted.Select(pool => pool.PoolId).Should().Equal("cellar", "garage");
+        hosted.Single(pool => pool.PoolId == "garage").Instances.Should().BeEmpty();
+        hosted.Single(pool => pool.PoolId == "cellar").Instances.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void The_default_pool_the_backend_launches_is_not_listed_as_hosted()
+    {
+        Live(PoolIds.Default, Start, Guid.NewGuid());
+
+        Section().Collect().HostedPools.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_hosted_pools_survive_the_wire_and_a_report_without_the_member_parses()
+    {
+        Live("garage", Start, Guid.NewGuid(), (Guid.NewGuid(), 5));
+        var section = Section();
+        var collected = await section.CollectAsync(CancellationToken.None);
+
+        var wire = JsonSerializer.SerializeToElement(collected.Values);
+        var report = ReeveStatusValues.Parse(wire)!.ToReport("reeve-0", "1.4.0", Start);
+        var older = JsonSerializer.SerializeToElement(collected.Values.Where(pair => pair.Key != "hostedPools").ToDictionary(pair => pair.Key, pair => pair.Value));
+        var olderReport = ReeveStatusValues.Parse(older)!.ToReport("reeve-0", "1.4.0", Start);
+
+        report.HostedPools.Should().BeEquivalentTo(section.Collect().HostedPools);
+        olderReport.HostedPools.Should().BeNull();
     }
 
     [Fact]

@@ -497,7 +497,7 @@ On a single replica under Kubernetes the Service then has no endpoint. The exits
 ## Replica status and alerting
 
 Each replica's status report is its `reeve` section of the library's status registry. It is written to PostgreSQL every
-`Cluster:StatusReportInterval` (refused above 22.5 s) and includes the unit kinds the replica holds and its process id. A
+`Cluster:StatusReportInterval` (refused above 22.5 s) and includes the unit kinds the replica holds, its process id and the pools it hosts (`HostedPools`, described under [a pool that is not connected](plugins.md#a-pool-that-is-not-connected-raises-one-alert)). A
 replica the status page expects is Silent while its section is absent, unreadable or older than 45 s. A replica fenced for
 longer than `LeaseTtl` reads Silent, and so does one that exited while fenced, until the same id joins again.
 

@@ -5,4 +5,6 @@ public sealed record PoolPresence(PoolReplica? Replica, DateTimeOffset Since, bo
 public interface IPoolPresence
 {
     PoolPresence Of(string poolId);
+
+    IReadOnlyList<PoolPresence> Live();
 }
