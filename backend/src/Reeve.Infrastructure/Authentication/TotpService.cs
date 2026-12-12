@@ -199,90 +199,102 @@ public sealed class TotpService(
 
         if (!string.IsNullOrWhiteSpace(totp))
         {
-            var attempt = await attemptGate.BeginTotpAsync(resolution.UserId, cancellationToken);
-            if (attempt.Blocked)
-            {
-                await auditWriter.WriteAsync(
-                    new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
-                        new { reason = "account_locked", method = "totp" }),
-                    cancellationToken);
-                throw new TotpLockedException(attempt.RetryAfter);
-            }
-
-            var secretBytes = secretEncryptor.Decrypt(enrollment!.SecretCiphertext);
-            bool verified;
-            long usedStep;
-            try
-            {
-                (verified, usedStep) = VerifyTotp(secretBytes, totp, enrollment.LastUsedStepCounter, systemClock.UtcNow);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(secretBytes);
-            }
-
-            if (!verified)
-            {
-                await auditWriter.WriteAsync(
-                    new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
-                        new { reason = "wrong_code", method = "totp" }),
-                    cancellationToken);
-                throw new TotpWrongCodeException();
-            }
-
-            var now = systemClock.UtcNow;
-            enrollment.RecordUsedStep(usedStep, now);
-            if (!await TrySaveStepAsync(cancellationToken))
-            {
-                await auditWriter.WriteAsync(
-                    new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
-                        new { reason = "wrong_code", method = "totp" }),
-                    cancellationToken);
-                throw new TotpWrongCodeException();
-            }
-
-            await attemptGate.ReturnAsync(attempt, cancellationToken);
-
-            await ConsumeChallengeOrThrowAsync(challengeToken, resolution.UserId, cancellationToken);
-
-            await auditWriter.WriteAsync(
-                new AppAuditEntry(resolution.UserId, "auth.2fa.verify.success", "User", resolution.UserId,
-                    new { method = "totp" }),
-                cancellationToken);
-
-            return new TotpVerifyResponse(resolution.UserId.ToString(), resolution.PrimaryMethod) { Federation = resolution.Federation };
+            return await VerifyTotpForLoginAsync(challengeToken, resolution, enrollment, totp, cancellationToken);
         }
         else if (!string.IsNullOrWhiteSpace(backupCode))
         {
-            var consumed = await backupCodeService.TryConsumeAsync(resolution.UserId, backupCode, cancellationToken);
-
-            if (!consumed)
-            {
-                await auditWriter.WriteAsync(
-                    new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
-                        new { reason = "unknown_or_used_backup_code", method = "backup_code" }),
-                    cancellationToken);
-                throw new TotpBackupCodeInvalidException();
-            }
-
-            await ConsumeChallengeOrThrowAsync(challengeToken, resolution.UserId, cancellationToken);
-
-            var remaining = await backupCodeService.GetRemainingCountAsync(resolution.UserId, cancellationToken);
-            await auditWriter.WriteAsync(
-                new AppAuditEntry(resolution.UserId, "auth.2fa.backup_code_used", "User", resolution.UserId,
-                    new { remaining_codes = remaining }),
-                cancellationToken);
-            await auditWriter.WriteAsync(
-                new AppAuditEntry(resolution.UserId, "auth.2fa.verify.success", "User", resolution.UserId,
-                    new { method = "backup_code" }),
-                cancellationToken);
-
-            return new TotpVerifyResponse(resolution.UserId.ToString(), resolution.PrimaryMethod) { Federation = resolution.Federation };
+            return await VerifyBackupCodeForLoginAsync(challengeToken, resolution, backupCode, cancellationToken);
         }
         else
         {
             throw new ArgumentException("Either totp or backupCode must be provided.");
         }
+    }
+
+    private async Task<TotpVerifyResponse> VerifyTotpForLoginAsync(
+        string challengeToken, TotpChallengeResolution resolution, UserTotpEnrollment? enrollment, string totp, CancellationToken cancellationToken)
+    {
+        var attempt = await attemptGate.BeginTotpAsync(resolution.UserId, cancellationToken);
+        if (attempt.Blocked)
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
+                    new { reason = "account_locked", method = "totp" }),
+                cancellationToken);
+            throw new TotpLockedException(attempt.RetryAfter);
+        }
+
+        var secretBytes = secretEncryptor.Decrypt(enrollment!.SecretCiphertext);
+        bool verified;
+        long usedStep;
+        try
+        {
+            (verified, usedStep) = VerifyTotp(secretBytes, totp, enrollment.LastUsedStepCounter, systemClock.UtcNow);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secretBytes);
+        }
+
+        if (!verified)
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
+                    new { reason = "wrong_code", method = "totp" }),
+                cancellationToken);
+            throw new TotpWrongCodeException();
+        }
+
+        var now = systemClock.UtcNow;
+        enrollment.RecordUsedStep(usedStep, now);
+        if (!await TrySaveStepAsync(cancellationToken))
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
+                    new { reason = "wrong_code", method = "totp" }),
+                cancellationToken);
+            throw new TotpWrongCodeException();
+        }
+
+        await attemptGate.ReturnAsync(attempt, cancellationToken);
+
+        await ConsumeChallengeOrThrowAsync(challengeToken, resolution.UserId, cancellationToken);
+
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(resolution.UserId, "auth.2fa.verify.success", "User", resolution.UserId,
+                new { method = "totp" }),
+            cancellationToken);
+
+        return new TotpVerifyResponse(resolution.UserId.ToString(), resolution.PrimaryMethod) { Federation = resolution.Federation };
+    }
+
+    private async Task<TotpVerifyResponse> VerifyBackupCodeForLoginAsync(
+        string challengeToken, TotpChallengeResolution resolution, string backupCode, CancellationToken cancellationToken)
+    {
+        var consumed = await backupCodeService.TryConsumeAsync(resolution.UserId, backupCode, cancellationToken);
+
+        if (!consumed)
+        {
+            await auditWriter.WriteAsync(
+                new AppAuditEntry(resolution.UserId, VerifyFailureAuditAction, "User", resolution.UserId,
+                    new { reason = "unknown_or_used_backup_code", method = "backup_code" }),
+                cancellationToken);
+            throw new TotpBackupCodeInvalidException();
+        }
+
+        await ConsumeChallengeOrThrowAsync(challengeToken, resolution.UserId, cancellationToken);
+
+        var remaining = await backupCodeService.GetRemainingCountAsync(resolution.UserId, cancellationToken);
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(resolution.UserId, "auth.2fa.backup_code_used", "User", resolution.UserId,
+                new { remaining_codes = remaining }),
+            cancellationToken);
+        await auditWriter.WriteAsync(
+            new AppAuditEntry(resolution.UserId, "auth.2fa.verify.success", "User", resolution.UserId,
+                new { method = "backup_code" }),
+            cancellationToken);
+
+        return new TotpVerifyResponse(resolution.UserId.ToString(), resolution.PrimaryMethod) { Federation = resolution.Federation };
     }
 
     public async Task DisableAsync(Guid userId, string? currentPassword, Func<bool>? commitGate = null, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)

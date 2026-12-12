@@ -131,6 +131,54 @@ public sealed partial class OnboardingService(
             .AsNoTracking()
             .AnyAsync(u => u.Id != userId && u.OnboardingCompletedAtUtc != null, cancellationToken);
 
+        var (home, homeChanged) = await ResolveHomeAsync(userId, request, isFirstOnboarding, now, cancellationToken);
+
+        async Task SaveAsync()
+        {
+            if (!homeChanged)
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return;
+            }
+
+            await changeWriter.WriteAsync([new ChangeEntry(HomeReconciler.Type)], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
+            homeChanged = false;
+        }
+
+        await EnsureFirstRoomAsync(request, home, now, SaveAsync, cancellationToken);
+
+        var demoStatus = "skipped";
+        DemoContentSeedStatusResponse? demoSeed = null;
+        if (request.ChoseDemo)
+        {
+            await SaveAsync();
+
+            var target = new Reeve.Infrastructure.Persistence.SeedData.DemoContent.DemoContentTarget(
+                HomeId: home.Id,
+                OwnerUserId: userId,
+                WorkflowOwnerUserId: userId,
+                ManageFavorites: true);
+            demoSeed = await demoContentRuns.StartAsync(OnboardingRunId(userId), target, cancellationToken);
+            demoStatus = "queued";
+        }
+
+        user.MarkOnboardingCompleted(now);
+
+        await SaveAsync();
+
+        await auditWriter.WriteAsync(new AppAuditEntry(
+            ActorUserId: userId,
+            Action: OnboardingCompletedEvent,
+            EntityType: "User",
+            EntityId: userId,
+            Metadata: new { choseDemo = request.ChoseDemo, demoStatus, demoRunId = demoSeed?.RunId }), cancellationToken);
+
+        return new CompleteOnboardingResponse(request.ChoseDemo, demoStatus, demoSeed);
+    }
+
+    private async Task<(Home Home, bool HomeChanged)> ResolveHomeAsync(
+        Guid userId, CompleteOnboardingRequest request, bool isFirstOnboarding, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var homeChanged = false;
         var managedHome = homeConfig.IsManaged ? homeConfig.TryGet() : null;
         var home = await dbContext.Homes.OrderBy(entity => entity.CreatedAtUtc).ThenBy(entity => entity.Id).FirstOrDefaultAsync(cancellationToken);
@@ -170,18 +218,12 @@ public sealed partial class OnboardingService(
             LogHomeAlreadyConfigured(logger, userId);
         }
 
-        async Task SaveAsync()
-        {
-            if (!homeChanged)
-            {
-                await dbContext.SaveChangesAsync(cancellationToken);
-                return;
-            }
+        return (home, homeChanged);
+    }
 
-            await changeWriter.WriteAsync([new ChangeEntry(HomeReconciler.Type)], () => dbContext.SaveChangesAsync(cancellationToken), cancellationToken);
-            homeChanged = false;
-        }
-
+    private async Task EnsureFirstRoomAsync(
+        CompleteOnboardingRequest request, Home home, DateTimeOffset now, Func<Task> saveAsync, CancellationToken cancellationToken)
+    {
         if (!string.IsNullOrWhiteSpace(request.FirstRoomName))
         {
             var normalizedRoomName = request.FirstRoomName.Trim();
@@ -193,7 +235,7 @@ public sealed partial class OnboardingService(
                 dbContext.Rooms.Add(room);
                 try
                 {
-                    await SaveAsync();
+                    await saveAsync();
                 }
                 catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_rooms_HomeId_Name" })
                 {
@@ -201,34 +243,6 @@ public sealed partial class OnboardingService(
                 }
             }
         }
-
-        var demoStatus = "skipped";
-        DemoContentSeedStatusResponse? demoSeed = null;
-        if (request.ChoseDemo)
-        {
-            await SaveAsync();
-
-            var target = new Reeve.Infrastructure.Persistence.SeedData.DemoContent.DemoContentTarget(
-                HomeId: home.Id,
-                OwnerUserId: userId,
-                WorkflowOwnerUserId: userId,
-                ManageFavorites: true);
-            demoSeed = await demoContentRuns.StartAsync(OnboardingRunId(userId), target, cancellationToken);
-            demoStatus = "queued";
-        }
-
-        user.MarkOnboardingCompleted(now);
-
-        await SaveAsync();
-
-        await auditWriter.WriteAsync(new AppAuditEntry(
-            ActorUserId: userId,
-            Action: OnboardingCompletedEvent,
-            EntityType: "User",
-            EntityId: userId,
-            Metadata: new { choseDemo = request.ChoseDemo, demoStatus, demoRunId = demoSeed?.RunId }), cancellationToken);
-
-        return new CompleteOnboardingResponse(request.ChoseDemo, demoStatus, demoSeed);
     }
 
     public async Task SkipAsync(Guid userId, CancellationToken cancellationToken = default)
