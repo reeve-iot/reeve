@@ -1,4 +1,3 @@
-using System.Diagnostics.Metrics;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -23,8 +22,18 @@ using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
 namespace Reeve.Infrastructure.Tests.Devices;
 
-public sealed class DeviceServiceCommandValueValidationTests
+public sealed class DeviceServiceCommandValueValidationTests : IDisposable
 {
+    private readonly List<ReeveDbContext> contexts = [];
+
+    public void Dispose()
+    {
+        foreach (var context in contexts)
+        {
+            context.Dispose();
+        }
+    }
+
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-09-03T21:00:00Z");
 
     private static readonly CapabilityAvailability[] LightCapabilities =
@@ -118,7 +127,7 @@ public sealed class DeviceServiceCommandValueValidationTests
         service.SendCanonicalCommandBypassingAccessAsync(
             Guid.NewGuid(), deviceId, new CanonicalDeviceCommandRequest(type, new[] { value }), CancellationToken.None);
 
-    private static (DeviceService Service, RecordingPlugin Plugin, Guid DeviceId) DeviceUnderTest(
+    private (DeviceService Service, RecordingPlugin Plugin, Guid DeviceId) DeviceUnderTest(
         DeviceType type, string logicalType, CapabilityAvailability[] capabilities)
     {
         var db = new ReeveDbContext(
@@ -135,6 +144,7 @@ public sealed class DeviceServiceCommandValueValidationTests
             source.Id, rawPayloadJson: null, Now, Now,
             capabilityDescriptorJson: JsonSerializer.SerializeToDocument(
                 new CapabilityAvailabilityDescriptor(type, capabilities), CapabilityDescriptorSerialization.Options)));
+        contexts.Add(db);
         db.SaveChanges();
 
         var plugin = new RecordingPlugin();
@@ -152,7 +162,7 @@ public sealed class DeviceServiceCommandValueValidationTests
             clock,
             manager,
             Substitute.For<IDeviceRealtimeNotifier>(),
-            new DomainMetrics(new NoOpMeterFactory()),
+            Reeve.Infrastructure.Tests.Automations.TestDomainMetrics.Create(),
             Substitute.For<IAuditWriter>(),
             authorizationService: deviceAuthz,
             currentUserAccessor: deviceAccessor,
@@ -161,26 +171,6 @@ public sealed class DeviceServiceCommandValueValidationTests
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance, sessionLoss: TestSessionLoss.None());
 
         return (service, plugin, deviceId);
-    }
-
-    private sealed class NoOpMeterFactory : IMeterFactory
-    {
-        private readonly List<Meter> meters = [];
-
-        public Meter Create(MeterOptions options)
-        {
-            var meter = new Meter(options.Name, options.Version);
-            meters.Add(meter);
-            return meter;
-        }
-
-        public void Dispose()
-        {
-            foreach (var meter in meters)
-            {
-                meter.Dispose();
-            }
-        }
     }
 
     private sealed class RecordingPlugin : IInputPlugin

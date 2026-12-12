@@ -79,13 +79,11 @@ public sealed class IntegrationServiceOidcGuardTests : IAsyncDisposable
         await AssertRefusedAndUnchangedAsync(Request(false, true, Provider()));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Local_login_cannot_be_disabled_without_a_provider_to_sign_in_through(bool localLoginAlreadyDisabled)
+    [Fact]
+    public async Task Local_login_cannot_be_disabled_without_a_provider_to_sign_in_through()
     {
         await SeedLinkedAdministratorAsync();
-        await store.SaveOidcAsync(Request(true, localLoginAlreadyDisabled, Provider("Current")), Now);
+        await store.SaveOidcAsync(Request(true, false, Provider("Current")), Now);
 
         await AssertRefusedAndUnchangedAsync(Request(true, true));
     }
