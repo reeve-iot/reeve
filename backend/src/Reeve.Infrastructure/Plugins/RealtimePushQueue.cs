@@ -41,7 +41,7 @@ internal sealed class RealtimePushQueue : IAsyncDisposable
         this.dropped = dropped;
         this.logger = logger;
         this.instanceId = instanceId;
-        drain = UnflowedStart.Run(() => Task.Run(() => DrainAsync(stopping.Token), CancellationToken.None));
+        drain = UnflowedStart.Run(() => DrainAsync(stopping.Token));
     }
 
     internal int Pending => Volatile.Read(ref pending);

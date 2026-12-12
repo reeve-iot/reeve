@@ -18,7 +18,7 @@ public sealed class ViewerNegotiationRecorder(
             ViewerNegotiationLabels.Pair(record.Pair) ?? "none",
             ViewerNegotiationLabels.Network(record.ViewerNetwork),
             record.PlaneSrflx);
-        _ = UnflowedStart.Run(() => Task.Run(() => InsertAsync(record)));
+        _ = UnflowedStart.Run(() => InsertAsync(record));
     }
 
     private async Task InsertAsync(ViewerNegotiationRecord record)

@@ -324,6 +324,9 @@ Upgrading:
 
 ### Fixed
 
+- A user whose device access is revoked stops receiving realtime pushes for workload-fed devices without the adapter
+  reconnecting, and a workload gateway frame sees configuration that changed after its socket opened. A frame that
+  arrives while the replica does not serve ends the session, and the adapter reconnects.
 - A plugin instance that starts after its adapter's session was evicted for missed heartbeats, while the socket stayed
   open, asks that socket to reconnect. It no longer waits up to a minute for the orphan check to close it before the
   plugin reports healthy.

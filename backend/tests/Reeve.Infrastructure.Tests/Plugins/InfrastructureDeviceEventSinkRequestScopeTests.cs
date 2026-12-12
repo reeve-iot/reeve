@@ -9,6 +9,7 @@ using Reeve.Application.Generations;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Authorization.Reconciling;
+using Reeve.Infrastructure.Cluster.Generations;
 using Reeve.Infrastructure.Devices;
 using Reeve.Infrastructure.Devices.Reconciling;
 using Reeve.Infrastructure.Plugins;
@@ -41,7 +42,7 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
     public async Task A_realtime_push_after_access_is_revoked_does_not_reach_the_user_while_the_sink_built_in_a_request_stays_connected()
     {
         var deliveries = Channel.CreateUnbounded<IReadOnlyCollection<Guid>>();
-        var provider = new DeviceViewerSnapshotProvider(new PinningAccessView(scopes, generations));
+        var provider = new DeviceViewerSnapshotProvider(new ConfigView<AccessState>(scopes, generations, AccessType));
         await using var sink = BuildSinkInsideRequestScope();
 
         sink.EnqueueRealtimePushForTest(_ => Deliver(provider, deliveries), 1);
@@ -101,11 +102,5 @@ public sealed class InfrastructureDeviceEventSinkRequestScopeTests
             new InfrastructureDeviceEventFeed(Substitute.For<ILogger<InfrastructureDeviceEventFeed>>()),
             clock,
             Substitute.For<ILogger<InfrastructureDeviceEventSink>>());
-    }
-
-    private sealed class PinningAccessView(AmbientClusterScopes scopes, PinningGenerations generations) : IConfigView<AccessState>
-    {
-        public AccessState? TryGet() =>
-            (AccessState?)(scopes.Current is null ? generations.Current : generations.TryPin())?.Get(AccessType);
     }
 }

@@ -189,10 +189,9 @@ public sealed class CameraMotionRepeatersTests
         using (h.Scopes.BeginUnitOfWork())
         {
             await h.StartAsync();
+            h.Time.Advance(CameraMotionReporting.RepeatEvery);
+            await h.WaitForGateCallsAsync(2);
         }
-
-        h.Time.Advance(CameraMotionReporting.RepeatEvery);
-        await h.WaitForGateCallsAsync(2);
 
         h.GateCalledInsideScope.Should().Equal(true, false);
     }

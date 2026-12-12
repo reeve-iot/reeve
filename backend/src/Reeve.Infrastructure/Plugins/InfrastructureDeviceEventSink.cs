@@ -146,11 +146,11 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
         _telemetry = new DeviceStateTelemetry(instanceId, logger);
         _ingestQueue = new DeviceIngestQueue(instanceId, this.pluginTypeId, deviceIngest, queueBudget, metrics, logger, _timeProvider);
 
-        _feedMirrorTask = UnflowedStart.Run(() => Task.Run(() => _ingestQueue.DrainFeedMirrorLoopAsync(_cts.Token), CancellationToken.None));
+        _feedMirrorTask = UnflowedStart.Run(() => _ingestQueue.DrainFeedMirrorLoopAsync(_cts.Token));
         _realtimePushes = new RealtimePushQueue(
             RealtimePushCapacity, deviceIngest.SinkQueueByteBudget, _realtimeBudget, deviceIngest.RealtimeProcessQueueByteBudget,
             reason => _ingestQueue.RecordQueueDrop("realtime", reason), logger, instanceId);
-        _processingTask = UnflowedStart.Run(() => Task.Run(() => _ingestQueue.ProcessUpdatesLoopAsync(ProcessBatchAsync, _cts.Token), CancellationToken.None));
+        _processingTask = UnflowedStart.Run(() => _ingestQueue.ProcessUpdatesLoopAsync(ProcessBatchAsync, _cts.Token));
     }
 
     internal void EnqueueFeedPublishForTest(string sourceId, Func<CancellationToken, Task> action, long bytes) =>

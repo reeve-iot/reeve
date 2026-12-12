@@ -405,7 +405,10 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
 
         if (!await actions.TryRunAsync(pinned => DispatchFrameAsync(envelope, pinned), token))
         {
-            NoteSinkDrop(envelope, new InvalidOperationException("This replica does not serve configuration, so the frame was dropped."));
+            logger.LogWarning(
+                "Workload session {SessionId} of instance {InstanceId} closes: a {Type} frame arrived while this replica does not serve configuration. The adapter reconnects and resyncs.",
+                SessionId, InstanceId, envelope.Type);
+            await CloseAsync("replica not serving", WorkloadSessionDisconnectCause.ReplicaNotServing, CancellationToken.None);
         }
     }
 

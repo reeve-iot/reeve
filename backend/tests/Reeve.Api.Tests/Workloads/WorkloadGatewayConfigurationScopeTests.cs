@@ -81,21 +81,19 @@ public sealed class WorkloadGatewayConfigurationScopeTests
     }
 
     [Fact]
-    public async Task A_frame_the_replica_does_not_serve_is_acknowledged_and_dropped_and_the_session_stays_open()
+    public async Task A_frame_the_replica_does_not_serve_ends_the_session_with_the_replica_not_serving_cause()
     {
         var runner = new FakeConfigActionRunner { Serves = false };
         var sink = new ProbeSink(ObservedState);
         await using var session = await OpenSessionAsync(sink, runner);
-        var (frame, messageId) = StateFrame();
 
-        session.Socket.Send(frame);
-        session.Socket.Send(CommandResponseFrame());
-        await sink.CommandResponse.Task.WaitAsync(Bound);
+        session.Socket.Send(StateFrame().Frame);
 
+        var recorded = await session.Disconnect.Task.WaitAsync(Bound);
+        await session.Completion.WaitAsync(Bound);
+        recorded.Should().Be(WorkloadSessionDisconnectCause.ReplicaNotServing);
         sink.State.Task.IsCompleted.Should().BeFalse();
         runner.Skipped.Should().Be(1);
-        session.Socket.AckedMessageIds.Should().Contain(messageId);
-        session.Completion.IsCompleted.Should().BeFalse();
     }
 
     private string ObservedState() =>
@@ -115,7 +113,8 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         var socket = new GatewaySocket(SessionProtocol.Serialize(SessionProtocol.CreateHello(
             new HelloFrame(Instance.ToString(), "1.0.0", "spec-hash", new ProtocolRange("1", "1")))));
         var tokenInfo = new WorkloadTokenInfo(Guid.NewGuid(), Instance, "rwt_pre", Now, null, null, IsActive: true);
-        var context = new DefaultHttpContext { RequestServices = Services(sink, runner, tokenInfo) };
+        var disconnect = new DisconnectRecorder();
+        var context = new DefaultHttpContext { RequestServices = Services(sink, runner, tokenInfo, disconnect) };
 
         Task completion;
         using (scopes.BeginUnitOfWork())
@@ -126,10 +125,11 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         }
 
         await socket.HelloAcknowledged.Task.WaitAsync(Bound);
-        return new OpenSession(socket, completion);
+        return new OpenSession(socket, completion, disconnect.Cause);
     }
 
-    private static ServiceProvider Services(IWorkloadSessionSink sink, IConfigActionRunner runner, WorkloadTokenInfo tokenInfo)
+    private static ServiceProvider Services(
+        IWorkloadSessionSink sink, IConfigActionRunner runner, WorkloadTokenInfo tokenInfo, IWorkloadSessionDiagnosticsRecorder recorder)
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
@@ -140,6 +140,7 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         services.AddSingleton(Substitute.For<IWorkloadSessionRegistry>());
         services.AddSingleton(sink);
         services.AddSingleton(runner);
+        services.AddSingleton(recorder);
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadObservationReplicationOptions()));
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadGatewayOptions { ServerPingSeconds = 3600 }));
         services.AddSingleton(TimeProvider.System);
@@ -160,8 +161,10 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         return services.BuildServiceProvider();
     }
 
-    private sealed class OpenSession(GatewaySocket socket, Task completion) : IAsyncDisposable
+    private sealed class OpenSession(GatewaySocket socket, Task completion, TaskCompletionSource<WorkloadSessionDisconnectCause> disconnect) : IAsyncDisposable
     {
+        public TaskCompletionSource<WorkloadSessionDisconnectCause> Disconnect => disconnect;
+
         public GatewaySocket Socket => socket;
 
         public Task Completion => completion;
@@ -170,6 +173,20 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         {
             socket.Close();
             await completion.WaitAsync(Bound);
+        }
+    }
+
+    private sealed class DisconnectRecorder : IWorkloadSessionDiagnosticsRecorder
+    {
+        public TaskCompletionSource<WorkloadSessionDisconnectCause> Cause { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task RecordAttemptAsync(Guid instanceId, WorkloadSessionAttemptState state, string? detail, CancellationToken cancellationToken, bool tokenVerified = false) =>
+            Task.CompletedTask;
+
+        public Task RecordDisconnectAsync(Guid instanceId, WorkloadSessionDisconnectCause cause, string? detail, CancellationToken cancellationToken, bool tokenVerified = false)
+        {
+            Cause.TrySetResult(cause);
+            return Task.CompletedTask;
         }
     }
 
