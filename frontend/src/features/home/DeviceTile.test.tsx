@@ -2273,6 +2273,33 @@ describe('real backend declare order', () => {
     expectNoLinkQualityAnywhere(container)
   })
 
+  it.each([
+    ['sensor.rainDetected', 'Rain', 'Raining'],
+    ['sensor.freezeDetected', 'Freeze', 'Freezing'],
+  ])('renders %s as its own state word, never its battery', (key, label, word) => {
+    const { container } = renderTile(
+      sensorTile(
+        [
+          toggleCap('sensor.batteryLow', 'Battery low', false),
+          readingCap('sensor.batteryLevel', 'Battery level', 'percent'),
+          toggleCap(key, label, false),
+          readingCap('sensor.linkQuality', 'Link quality', 'lqi'),
+        ],
+        {
+          'sensor.batteryLow': toggleState(false),
+          'sensor.batteryLevel': numberState(84),
+          [key]: toggleState(true),
+          'sensor.linkQuality': numberState(RAW_LQI),
+        },
+      ),
+    )
+
+    const state = screen.getByTestId('basic-device-state')
+    expect(state).toHaveTextContent(word)
+    expect(state).not.toHaveTextContent('84')
+    expectNoLinkQualityAnywhere(container)
+  })
+
   it('leads an air-quality sensor with its temperature, not the battery declared before the CO₂', () => {
     const { container } = renderTile(
       sensorTile(

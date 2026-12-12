@@ -540,6 +540,8 @@ const STATE_TOGGLE_NAMES = new Set([
   'coDetected',
   'gasDetected',
   'leakDetected',
+  'rainDetected',
+  'freezeDetected',
   'motionDetected',
   'motion',
   'occupancyDetected',

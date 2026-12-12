@@ -14,7 +14,7 @@ const GROUPS: { key: string; label: string; categories: string[] }[] = [
   { key: 'plugs', label: 'Switches & plugs', categories: ['Switch', 'Outlet'] },
   { key: 'safety', label: 'Safety', categories: ['SmokeCoDetector', 'GasDetector', 'Siren', 'AlarmControlPanel', 'Camera'] },
   { key: 'sensors', label: 'Sensors', categories: ['Sensor'] },
-  { key: 'other', label: 'Other', categories: ['Lock', 'MediaPlayer', 'Vacuum', 'SceneController', 'Coordinator', 'Unknown'] },
+  { key: 'other', label: 'Other', categories: ['Lock', 'MediaPlayer', 'Vacuum', 'SceneController', 'Coordinator', 'Chime', 'Unknown'] },
 ]
 
 function groupKeyFor(device: TypedDeviceSummary): string {

@@ -292,6 +292,7 @@ const CONFIGURATION_ENUM_KEYS = new Set<string>([
   'humidifier.deviceClass',
   'vacuum.command',
   'mediaplayer.command',
+  'chime.command',
   'camera.nightVision',
   'camera.nightVisionIllumination',
   'camera.twoWayTalk',

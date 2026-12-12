@@ -16,7 +16,7 @@ export interface RoomStatus {
 
 const HUMIDITY_SUFFIXES = ['.humidity', '.currentHumidity']
 const PRESENCE_SUFFIXES = ['.occupancyDetected', '.presenceDetected', '.motionDetected']
-const SAFETY_SUFFIXES = ['.leakDetected', '.gasDetected', '.smokeDetected', '.coDetected', '.tamperDetected']
+const SAFETY_SUFFIXES = ['.leakDetected', '.freezeDetected', '.gasDetected', '.smokeDetected', '.coDetected', '.tamperDetected']
 const BATTERY_LOW_SUFFIX = '.batteryLow'
 
 const endsWithAny = (key: string, suffixes: string[]) => suffixes.some((s) => key.endsWith(s))

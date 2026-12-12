@@ -4,7 +4,7 @@ import { DEVICE_SUBTYPES, DEVICE_SUBTYPE_COLLECTIONS, devicesOfTerm, devicesOffe
 const SPEC_SUBTYPES = [
   'SwitchDevice', 'LightDevice', 'OutletDevice', 'SensorDevice', 'ClimateDevice', 'CoverDevice', 'LockDevice', 'FanDevice',
   'SmokeCoDetectorDevice', 'GasDetectorDevice', 'ValveDevice', 'CoordinatorDevice', 'SirenDevice', 'HumidifierDevice',
-  'WaterHeaterDevice', 'VacuumDevice', 'SceneControllerDevice', 'MediaPlayerDevice', 'AlarmControlPanelDevice', 'CameraDevice',
+  'WaterHeaterDevice', 'VacuumDevice', 'SceneControllerDevice', 'MediaPlayerDevice', 'AlarmControlPanelDevice', 'CameraDevice', 'ChimeDevice',
 ]
 
 const lamp = { id: 'lamp', deviceType: 'Light' }
