@@ -25,39 +25,58 @@ internal sealed class AppliedSnapshotPendingAlerts(IAlertRegistry alerts, IOpenA
 
         foreach (var head in heads)
         {
-            var reasons = new List<string>();
-            var pendingOld = head is { PendingSha: not null, PendingSince: { } pendingSince } && now - pendingSince >= After;
-            if (pendingOld) reasons.Add(head.PendingReason ?? "no reason recorded");
-            var effectsOld = head is { EffectsError: not null, EffectsFailingSince: { } failingSince } && now - failingSince >= After;
-            if (effectsOld) reasons.Add(head.EffectsError!);
+            var (reasons, pendingOld, effectsOld) = ReasonsOf(head, now);
             if (reasons.Count == 0) continue;
 
-            var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["feature"] = head.Feature });
-            wanted[head.Feature] = fingerprint.Hash;
-            var text = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
-            {
-                ["feature"] = head.Feature,
-                ["reason"] = string.Join("; ", reasons.Select(reason => reason.TrimEnd().TrimEnd('.'))),
-            });
-            var metadata = JsonSerializer.Serialize(new
-            {
-                feature = head.Feature,
-                code = pendingOld ? head.PendingCode : null,
-                pendingSinceUtc = pendingOld ? head.PendingSince : null,
-                effectsFailingSinceUtc = effectsOld ? head.EffectsFailingSince : null
-            });
-            try
-            {
-                await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, kind.Severity!.Value,
-                    new AlertPayload(text.Length > MessageLength ? text[..MessageLength] : text, null, null, kind.DocumentationPath, metadata), now),
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning("The {Kind} alert of {Feature} was not raised ({ExceptionType}); the next pass retries.", KindCode, head.Feature, exception.GetType().Name);
-            }
+            await RaiseAsync(head, kind, reasons, pendingOld, effectsOld, wanted, now, cancellationToken).ConfigureAwait(false);
         }
 
+        await ClearStaleAsync(openAlerts, wanted, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static (List<string> Reasons, bool PendingOld, bool EffectsOld) ReasonsOf(AppliedSnapshotHead head, DateTimeOffset now)
+    {
+        var reasons = new List<string>();
+        var pendingOld = head is { PendingSha: not null, PendingSince: { } pendingSince } && now - pendingSince >= After;
+        if (pendingOld) reasons.Add(head.PendingReason ?? "no reason recorded");
+        var effectsOld = head is { EffectsError: not null, EffectsFailingSince: { } failingSince } && now - failingSince >= After;
+        if (effectsOld) reasons.Add(head.EffectsError!);
+        return (reasons, pendingOld, effectsOld);
+    }
+
+    private async Task RaiseAsync(
+        AppliedSnapshotHead head, AlertKindDefinition kind, List<string> reasons, bool pendingOld, bool effectsOld,
+        Dictionary<string, string> wanted, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var fingerprint = AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["feature"] = head.Feature });
+        wanted[head.Feature] = fingerprint.Hash;
+        var text = AlertMessages.Fill(kind.MessageTemplate, new Dictionary<string, string>
+        {
+            ["feature"] = head.Feature,
+            ["reason"] = string.Join("; ", reasons.Select(reason => reason.TrimEnd().TrimEnd('.'))),
+        });
+        var metadata = JsonSerializer.Serialize(new
+        {
+            feature = head.Feature,
+            code = pendingOld ? head.PendingCode : null,
+            pendingSinceUtc = pendingOld ? head.PendingSince : null,
+            effectsFailingSinceUtc = effectsOld ? head.EffectsFailingSince : null
+        });
+        try
+        {
+            await alerts.RaiseAsync(new AlertRaiseRequest(fingerprint, kind.Severity!.Value,
+                new AlertPayload(text.Length > MessageLength ? text[..MessageLength] : text, null, null, kind.DocumentationPath, metadata), now),
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("The {Kind} alert of {Feature} was not raised ({ExceptionType}); the next pass retries.", KindCode, head.Feature, exception.GetType().Name);
+        }
+    }
+
+    private async Task ClearStaleAsync(
+        List<OpenAlertRef> openAlerts, Dictionary<string, string> wanted, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         foreach (var stale in openAlerts.Where(item => !item.Parameters.TryGetValue("feature", out var feature)
                      || !wanted.TryGetValue(feature, out var current) || !string.Equals(current, item.Fingerprint, StringComparison.Ordinal)))
         {

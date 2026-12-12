@@ -118,26 +118,36 @@ public static class ManagedDirectoryConfiguration
             switch (element.ValueKind)
             {
                 case JsonValueKind.Object:
-                    var any = false;
-                    foreach (var property in element.EnumerateObject())
-                    {
-                        any = true;
-                        Flatten(property.Value, path.Length == 0 ? property.Name : $"{path}:{property.Name}", data);
-                    }
-
-                    if (!any && path.Length > 0) data[path] = null;
+                    FlattenObject(element, path, data);
                     break;
                 case JsonValueKind.Array:
-                    var index = 0;
-                    foreach (var item in element.EnumerateArray())
-                        Flatten(item, $"{path}:{index++}", data);
-                    if (index == 0 && path.Length > 0) data[path] = null;
+                    FlattenArray(element, path, data);
                     break;
                 default:
                     if (!data.TryAdd(path, element.ToString()))
                         throw new JsonException("A key is given twice.");
                     break;
             }
+        }
+
+        private static void FlattenObject(JsonElement element, string path, Dictionary<string, string?> data)
+        {
+            var any = false;
+            foreach (var property in element.EnumerateObject())
+            {
+                any = true;
+                Flatten(property.Value, path.Length == 0 ? property.Name : $"{path}:{property.Name}", data);
+            }
+
+            if (!any && path.Length > 0) data[path] = null;
+        }
+
+        private static void FlattenArray(JsonElement element, string path, Dictionary<string, string?> data)
+        {
+            var index = 0;
+            foreach (var item in element.EnumerateArray())
+                Flatten(item, $"{path}:{index++}", data);
+            if (index == 0 && path.Length > 0) data[path] = null;
         }
 
         private void Refresh()
