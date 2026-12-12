@@ -275,129 +275,177 @@ public sealed partial class MatterBridgeLiveStateForwarder : IHostedService, IAs
             LogButtonPressNoSubscriber(logger, press.LogicalDeviceId);
     }
 
+    private sealed class DrainSchedule(long start)
+    {
+        public long NextHolderRefresh = start;
+        public long NextHolderAsk = start;
+        public long NextExposureRefresh = long.MaxValue;
+        public Task? SignalWait;
+    }
+
+    [Flags]
+    private enum OutboxPass
+    {
+        None = 0,
+        Worked = 1,
+        PublishFailed = 2,
+        Cancelled = 4,
+    }
+
     private async Task DrainAsync(CancellationToken ct)
     {
-        var nextHolderRefresh = timeProvider.GetTimestamp();
-        var nextHolderAsk = nextHolderRefresh;
-        var nextExposureRefresh = long.MaxValue;
-        Task? signalWait = null;
+        var schedule = new DrainSchedule(timeProvider.GetTimestamp());
         while (!ct.IsCancellationRequested)
         {
             var requestsSeen = Volatile.Read(ref passRequests);
             var now = timeProvider.GetTimestamp();
             if (Interlocked.Exchange(ref earlyHolderAskRequested, 0) != 0 && !HeldHere)
             {
-                nextHolderRefresh = now;
-                nextHolderAsk = now;
+                schedule.NextHolderRefresh = now;
+                schedule.NextHolderAsk = now;
             }
-            if (now >= nextHolderRefresh)
+            if (now >= schedule.NextHolderRefresh)
             {
-                try
-                {
-                    var previous = holder;
-                    if (HeldHere)
-                    {
-                        holder = LinkHolder.Here;
-                        nextHolderAsk = now;
-                    }
-                    else if (previous == LinkHolder.Here || now >= nextHolderAsk)
-                    {
-                        var answer = await linkClient.FindHolderAsync(ct).ConfigureAwait(false);
-                        holder = answer.Kind switch
-                        {
-                            MatterBridgeHolderKind.None => LinkHolder.None,
-                            MatterBridgeHolderKind.Here => LinkHolder.Here,
-                            _ => LinkHolder.Elsewhere,
-                        };
-                        nextHolderAsk = DeadlineAfter(
-                            answer.Kind == MatterBridgeHolderKind.Undetermined ? HolderRefreshInterval : ExposureSafetyRefreshInterval);
-                    }
-
-                    if (holder != LinkHolder.Elsewhere)
-                    {
-                        exposed = new HashSet<Guid>();
-                        exposedSceneControllers = new HashSet<Guid>();
-                        outbox.Clear();
-                        Interlocked.Exchange(ref exposureRefreshRequested, 0);
-                        nextExposureRefresh = long.MaxValue;
-                    }
-                    else if (previous != LinkHolder.Elsewhere)
-                    {
-                        Interlocked.Exchange(ref exposureRefreshRequested, 1);
-                    }
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-                catch (Exception ex) { logger.LogWarning(ex, "Matter live-state forwarder refresh failed; cached values remain active."); }
-                nextHolderRefresh = DeadlineAfter(HolderRefreshInterval);
+                if (!await RefreshHolderAsync(schedule, now, ct).ConfigureAwait(false)) break;
+                schedule.NextHolderRefresh = DeadlineAfter(HolderRefreshInterval);
             }
 
             if (HolderMayBeElsewhere
-                && (Interlocked.Exchange(ref exposureRefreshRequested, 0) != 0 || timeProvider.GetTimestamp() >= nextExposureRefresh))
+                && (Interlocked.Exchange(ref exposureRefreshRequested, 0) != 0 || timeProvider.GetTimestamp() >= schedule.NextExposureRefresh))
             {
-                try
-                {
-                    var refreshed = await RefreshExposureAsync(ct).ConfigureAwait(false);
-                    nextExposureRefresh = DeadlineAfter(refreshed ? ExposureSafetyRefreshInterval : HolderRefreshInterval);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-                catch (Exception ex)
-                {
-                    nextExposureRefresh = DeadlineAfter(HolderRefreshInterval);
-                    logger.LogWarning(ex, "Matter live-state exposure refresh failed; cached values remain active.");
-                }
+                if (!await RefreshScheduledExposureAsync(schedule, ct).ConfigureAwait(false)) break;
             }
 
-            var worked = false;
-            var publishFailed = false;
-            foreach (var (id, state) in outbox)
+            var pass = await PublishOutboxAsync(ct).ConfigureAwait(false);
+            if ((pass & OutboxPass.Cancelled) != 0) return;
+            if ((pass & OutboxPass.PublishFailed) != 0) await Task.Delay(TimeSpan.FromSeconds(1), timeProvider, ct).ConfigureAwait(false);
+            if ((pass & OutboxPass.Worked) != 0) continue;
+            if (!await WaitForWorkAsync(schedule, requestsSeen, ct).ConfigureAwait(false)) break;
+        }
+    }
+
+    private async Task<bool> RefreshHolderAsync(DrainSchedule schedule, long now, CancellationToken ct)
+    {
+        try
+        {
+            var previous = holder;
+            await UpdateHolderAsync(schedule, previous, now, ct).ConfigureAwait(false);
+            ApplyHolderChange(schedule, previous);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
+        catch (Exception ex) { logger.LogWarning(ex, "Matter live-state forwarder refresh failed; cached values remain active."); }
+        return true;
+    }
+
+    private async Task UpdateHolderAsync(DrainSchedule schedule, LinkHolder previous, long now, CancellationToken ct)
+    {
+        if (HeldHere)
+        {
+            holder = LinkHolder.Here;
+            schedule.NextHolderAsk = now;
+        }
+        else if (previous == LinkHolder.Here || now >= schedule.NextHolderAsk)
+        {
+            var answer = await linkClient.FindHolderAsync(ct).ConfigureAwait(false);
+            holder = answer.Kind switch
             {
-                worked = true;
-                if (!HolderMayBeElsewhere || !exposed.Contains(id))
-                {
-                    if (outbox.TryGetValue(id, out var current) && ReferenceEquals(current, state)) outbox.TryRemove(id, out _);
-                    continue;
-                }
-                try
-                {
-                    await relay.TryPublishAsync(state, ct).ConfigureAwait(false);
-                    if (outbox.TryGetValue(id, out var current) && ReferenceEquals(current, state)) outbox.TryRemove(id, out _);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                catch (Exception ex)
-                {
-                    publishFailed = true;
-                    if (outbox.TryGetValue(id, out var current) && ReferenceEquals(current, state)) outbox.TryRemove(id, out _);
-                    logger.LogWarning(ex, "Matter live-state publish failed for device {DeviceId}; the owner heal will retry from the database.", id);
-                }
-            }
-            if (publishFailed) await Task.Delay(TimeSpan.FromSeconds(1), timeProvider, ct).ConfigureAwait(false);
-            if (worked) continue;
-            var waitUntil = nextHolderRefresh;
-            if (HolderMayBeElsewhere && nextExposureRefresh < waitUntil) waitUntil = nextExposureRefresh;
-            var waitFrom = timeProvider.GetTimestamp();
-            var delay = waitUntil > waitFrom ? timeProvider.GetElapsedTime(waitFrom, waitUntil) : TimeSpan.Zero;
-            delay = TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(delay.TotalMilliseconds)));
-            if (signalWait is null)
+                MatterBridgeHolderKind.None => LinkHolder.None,
+                MatterBridgeHolderKind.Here => LinkHolder.Here,
+                _ => LinkHolder.Elsewhere,
+            };
+            schedule.NextHolderAsk = DeadlineAfter(
+                answer.Kind == MatterBridgeHolderKind.Undetermined ? HolderRefreshInterval : ExposureSafetyRefreshInterval);
+        }
+    }
+
+    private void ApplyHolderChange(DrainSchedule schedule, LinkHolder previous)
+    {
+        if (holder != LinkHolder.Elsewhere)
+        {
+            exposed = new HashSet<Guid>();
+            exposedSceneControllers = new HashSet<Guid>();
+            outbox.Clear();
+            Interlocked.Exchange(ref exposureRefreshRequested, 0);
+            schedule.NextExposureRefresh = long.MaxValue;
+        }
+        else if (previous != LinkHolder.Elsewhere)
+        {
+            Interlocked.Exchange(ref exposureRefreshRequested, 1);
+        }
+    }
+
+    private async Task<bool> RefreshScheduledExposureAsync(DrainSchedule schedule, CancellationToken ct)
+    {
+        try
+        {
+            var refreshed = await RefreshExposureAsync(ct).ConfigureAwait(false);
+            schedule.NextExposureRefresh = DeadlineAfter(refreshed ? ExposureSafetyRefreshInterval : HolderRefreshInterval);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
+        catch (Exception ex)
+        {
+            schedule.NextExposureRefresh = DeadlineAfter(HolderRefreshInterval);
+            logger.LogWarning(ex, "Matter live-state exposure refresh failed; cached values remain active.");
+        }
+        return true;
+    }
+
+    private async ValueTask<OutboxPass> PublishOutboxAsync(CancellationToken ct)
+    {
+        var result = OutboxPass.None;
+        foreach (var (id, state) in outbox)
+        {
+            result |= OutboxPass.Worked;
+            if (!HolderMayBeElsewhere || !exposed.Contains(id))
             {
-                Interlocked.Increment(ref signalWaitCreations);
-                signalWait = signal.WaitAsync(ct);
+                if (outbox.TryGetValue(id, out var current) && ReferenceEquals(current, state)) outbox.TryRemove(id, out _);
+                continue;
             }
-            using var delayCancellation = new CancellationTokenSource();
-            Interlocked.Increment(ref delayWaitCreations);
-            var delayTask = Task.Delay(delay, timeProvider, delayCancellation.Token);
-            Volatile.Write(ref parked, new ParkedPass(requestsSeen, signalWait, delayTask));
             try
             {
-                await Task.WhenAny(signalWait, delayTask).ConfigureAwait(false);
-                if (signalWait.IsCompleted)
-                {
-                    await signalWait.ConfigureAwait(false);
-                    signalWait = null;
-                }
+                await relay.TryPublishAsync(state, ct).ConfigureAwait(false);
+                if (outbox.TryGetValue(id, out var current) && ReferenceEquals(current, state)) outbox.TryRemove(id, out _);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-            finally { await delayCancellation.CancelAsync().ConfigureAwait(false); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return OutboxPass.Cancelled; }
+            catch (Exception ex)
+            {
+                result |= OutboxPass.PublishFailed;
+                if (outbox.TryGetValue(id, out var current) && ReferenceEquals(current, state)) outbox.TryRemove(id, out _);
+                logger.LogWarning(ex, "Matter live-state publish failed for device {DeviceId}; the owner heal will retry from the database.", id);
+            }
         }
+        return result;
+    }
+
+    private async Task<bool> WaitForWorkAsync(DrainSchedule schedule, int requestsSeen, CancellationToken ct)
+    {
+        var waitUntil = schedule.NextHolderRefresh;
+        if (HolderMayBeElsewhere && schedule.NextExposureRefresh < waitUntil) waitUntil = schedule.NextExposureRefresh;
+        var waitFrom = timeProvider.GetTimestamp();
+        var delay = waitUntil > waitFrom ? timeProvider.GetElapsedTime(waitFrom, waitUntil) : TimeSpan.Zero;
+        delay = TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(delay.TotalMilliseconds)));
+        if (schedule.SignalWait is null)
+        {
+            Interlocked.Increment(ref signalWaitCreations);
+            schedule.SignalWait = signal.WaitAsync(ct);
+        }
+        var signalWait = schedule.SignalWait;
+        using var delayCancellation = new CancellationTokenSource();
+        Interlocked.Increment(ref delayWaitCreations);
+        var delayTask = Task.Delay(delay, timeProvider, delayCancellation.Token);
+        Volatile.Write(ref parked, new ParkedPass(requestsSeen, signalWait, delayTask));
+        try
+        {
+            await Task.WhenAny(signalWait, delayTask).ConfigureAwait(false);
+            if (signalWait.IsCompleted)
+            {
+                await signalWait.ConfigureAwait(false);
+                schedule.SignalWait = null;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
+        finally { await delayCancellation.CancelAsync().ConfigureAwait(false); }
+        return true;
     }
 
     private long DeadlineAfter(TimeSpan interval) =>
