@@ -125,45 +125,53 @@ internal sealed partial class WasmHotInstaller(
 
         if (manifest.LoaderKind == PluginLoaderKind.Native)
         {
-            NativeRegisterOutcome? prepared = null;
-            try
-            {
-                var registration = await nativeTypeRegistrar.RegisterFromDirectoryAsync(dir, target, commit, cancellationToken).ConfigureAwait(false);
-                calls.Add(registration.Call);
-                prepared = registration;
-                if (registration.UpgradeHostCures)
-                {
-                    using var auditScope = scopeFactory.CreateScope();
-                    await auditScope.ServiceProvider.GetRequiredService<Reeve.Application.Auditing.IAuditWriter>()
-                        .WriteAsync(new Reeve.Application.Auditing.AuditEntry(null, "plugin.load.rejected", "PluginType",
-                            null, new { pluginTypeId = manifest.PluginTypeId, reason = registration.DeclineReason }), cancellationToken);
-                }
-                if (registration.Result is CallResult.Cancelled or CallResult.Failed)
-                    return ActivationOutcome.Ran(target, calls, null, IsStopping);
-                if (registration.Registered)
-                    await MigrateSensitiveConfigurationBestEffortAsync(manifest.PluginTypeId, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (IsCallerCancellation(ex, cancellationToken))
-            {
-                return ActivationOutcome.Ran(target, calls, "cancelled during the type registration", IsStopping);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex,
-                    "Native hot-install broadcast: hot-registering type '{PluginTypeId}' on this replica threw; continuing to the instance reload.",
-                    manifest.PluginTypeId);
-                calls.Add(new ActivationCall(
-                    CallKind.Registration, new FaultSubject.Registration(manifest.PluginTypeId), new CallResult.Failed(ex.Message, null)));
-            }
-
-            hostFailure = await ActivateNativeInstancesAsync(manifest.PluginTypeId, target, calls, cancellationToken).ConfigureAwait(false);
-            if (prepared is { SwapsParts: true })
-                calls[0] = (await prepared.AfterInstanceCallsAsync(calls, commit, hostFailure, cancellationToken).ConfigureAwait(false)).Call;
-            return ActivationOutcome.Ran(target, calls, hostFailure, IsStopping);
+            return await ActivateNativeTypeAsync(manifest, dir, target, commit, calls, cancellationToken).ConfigureAwait(false);
         }
 
         (_, hostFailure) = await ActivateAsync(manifest, target, calls, commit, cancellationToken).ConfigureAwait(false);
         return ActivationOutcome.Ran(target, calls, hostFailure, IsStopping);
+    }
+
+    private async Task<ActivationOutcome> ActivateNativeTypeAsync(
+        InstalledPluginManifest manifest, string dir, string target, RegistryCommit commit, List<ActivationCall> calls, CancellationToken cancellationToken)
+    {
+        string? hostFailure;
+        NativeRegisterOutcome? prepared = null;
+        try
+        {
+            var registration = await nativeTypeRegistrar.RegisterFromDirectoryAsync(dir, target, commit, cancellationToken).ConfigureAwait(false);
+            calls.Add(registration.Call);
+            prepared = registration;
+            if (registration.UpgradeHostCures)
+            {
+                using var auditScope = scopeFactory.CreateScope();
+                await auditScope.ServiceProvider.GetRequiredService<Reeve.Application.Auditing.IAuditWriter>()
+                    .WriteAsync(new Reeve.Application.Auditing.AuditEntry(null, "plugin.load.rejected", "PluginType",
+                        null, new { pluginTypeId = manifest.PluginTypeId, reason = registration.DeclineReason }), cancellationToken);
+            }
+            if (registration.Result is CallResult.Cancelled or CallResult.Failed)
+                return ActivationOutcome.Ran(target, calls, null, IsStopping);
+            if (registration.Registered)
+                await MigrateSensitiveConfigurationBestEffortAsync(manifest.PluginTypeId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsCallerCancellation(ex, cancellationToken))
+        {
+            return ActivationOutcome.Ran(target, calls, "cancelled during the type registration", IsStopping);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex,
+                "Native hot-install broadcast: hot-registering type '{PluginTypeId}' on this replica threw; continuing to the instance reload.",
+                manifest.PluginTypeId);
+            calls.Add(new ActivationCall(
+                CallKind.Registration, new FaultSubject.Registration(manifest.PluginTypeId), new CallResult.Failed(ex.Message, null)));
+        }
+
+        hostFailure = await ActivateNativeInstancesAsync(manifest.PluginTypeId, target, calls, cancellationToken).ConfigureAwait(false);
+        if (prepared is { SwapsParts: true })
+            calls[0] = (await prepared.AfterInstanceCallsAsync(calls, commit, hostFailure, cancellationToken).ConfigureAwait(false)).Call;
+        return ActivationOutcome.Ran(target, calls, hostFailure, IsStopping);
+    
     }
 
     private static bool JudgesArtifact(string reason) =>
