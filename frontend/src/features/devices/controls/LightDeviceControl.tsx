@@ -591,7 +591,7 @@ function renderEffectSpeed(c: LightRenderContext) {
 
 function renderMusicMode(c: LightRenderContext) {
   const { canMusicMode, musicMode, musicModeEntry, handleMusicModeToggle } = c
-  if (!(musicModeEntry !== undefined)) return null
+  if (musicModeEntry === undefined) return null
   return (
     <Box sx={{ px: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
       <Typography variant="caption" sx={{ fontWeight: 600 }}>{musicModeEntry.label ?? 'Music mode'}</Typography>

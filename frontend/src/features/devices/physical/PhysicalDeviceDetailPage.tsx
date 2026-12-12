@@ -412,7 +412,7 @@ function renderRawCommand(c: PhysicalPageFull) {
           size="small"
         />
 
-    {renderCapabilityOptions(c)}
+        {renderCapabilityOptions(c)}
 
         <Button
           type="submit"
