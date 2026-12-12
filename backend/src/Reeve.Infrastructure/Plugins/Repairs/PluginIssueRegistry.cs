@@ -173,8 +173,8 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
         return storedMetadata;
     }
 
-    private static bool IsHaltedRoll(AlertKind kind, IReadOnlyDictionary<string, object?>? metadata) =>
-        string.Equals(kind.Code, "plugin.roll_incomplete", StringComparison.Ordinal)
+    private static bool IsHaltedRoll(string kindCode, IReadOnlyDictionary<string, object?>? metadata) =>
+        string.Equals(kindCode, "plugin.roll_incomplete", StringComparison.Ordinal)
             && metadata is not null
             && ((metadata.TryGetValue("halted", out var halted) && halted is true)
                 || (metadata.TryGetValue("haltId", out var haltId) && haltId is not null));
@@ -207,7 +207,7 @@ internal sealed class PluginIssueRegistry : PluginAbstractionsRegistry
         var storedMetadata = RollAwareMetadata(trimmedCode, metadata);
         var fingerprint = PluginIssueAlerts.FingerprintOf(pluginInstanceId, trimmedCode, normalizedSubject);
         var kind = AlertKindCatalog.All[fingerprint.Kind];
-        var haltedRoll = IsHaltedRoll(kind, metadata);
+        var haltedRoll = IsHaltedRoll(kind.Code, metadata);
         var domainSeverity = haltedRoll ? IssueSeverity.Error : kind.Severity ?? ToDomainSeverity(severity);
         var payload = new AlertPayload(
             NormaliseMessage(message),
