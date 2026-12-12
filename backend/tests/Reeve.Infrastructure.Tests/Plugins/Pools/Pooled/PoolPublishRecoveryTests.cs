@@ -374,7 +374,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
             restartRequested.TrySetResult();
             return restart;
         });
-        var loss = new PoolLossRecovery(lossSees, rig.Bindings, restarting, Substitute.For<IExternalPoolSessions>(), new RecordingLog<PoolLossRecovery>());
+        var loss = new PoolLossRecovery(lossSees, rig.Bindings, restarting, Substitute.For<IExternalPoolSessions>(), Substitute.For<IPoolLossOutage>(), new RecordingLog<PoolLossRecovery>());
         services.Add(new Stopping(loss));
         await loss.StartAsync(CancellationToken.None);
         await RecoveryAsync(observed);

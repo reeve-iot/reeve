@@ -19,6 +19,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
     private static readonly Guid Esphome = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
 
     private readonly FakeReports reports = new();
+    private readonly FakePoolFacts poolFacts = new();
     private readonly FakeAlertStore alerts = new();
     private readonly Dictionary<Guid, string> names = new() { [Matter] = "Matter", [Esphome] = "ESPHome" };
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
@@ -33,7 +34,7 @@ public sealed class ReplicaStatusAlertReconcilerTests
                 .Where(names.ContainsKey).ToDictionary(id => id, id => names[id])));
         var roster = Substitute.For<IReplicaRosterReader>();
         roster.ReadAsync(default).ReturnsForAnyArgs(_ => Task.FromResult(reports.Roster(alerts.Now)));
-        reconciler = new ReplicaStatusAlertReconciler(roster, instanceNames, alerts, alerts,
+        reconciler = new ReplicaStatusAlertReconciler(roster, instanceNames, alerts, alerts, poolFacts,
             clock, NullLogger<ReplicaStatusAlertReconciler>.Instance);
     }
 
@@ -42,11 +43,12 @@ public sealed class ReplicaStatusAlertReconcilerTests
         int? unresolved = 0, bool pluginsKnown = true, bool providersKnown = true, DateTimeOffset? scannedAt = null,
         ManagedConfigurationError[]? configuration = null, bool configurationKnown = true,
         ManagedConfigurationError[]? awaitingRestart = null, bool awaitingRestartKnown = true,
-        PoolNotConnectedStatus[]? pools = null, bool poolsKnown = true) =>
+        PoolNotConnectedStatus[]? pools = null, bool poolsKnown = true, string[]? hosted = null) =>
         new(replica, "1.0.0", T0, safeMode, safeReason, pluginsKnown, faulted ?? [], waiting ?? [], providersKnown, providers ?? [],
             unresolved, scannedAt ?? T0, T0, [], null, null, configurationKnown ? configuration ?? [] : null,
             ManagedConfigurationAwaitingRestart: awaitingRestartKnown ? awaitingRestart ?? [] : null,
-            PoolsNotConnected: poolsKnown ? pools ?? [] : null);
+            PoolsNotConnected: poolsKnown ? pools ?? [] : null,
+            HostedPools: [.. (hosted ?? []).Select(pool => new HostedPoolStatus(pool, Guid.NewGuid(), T0, "1.0.0", []))]);
 
     private static FaultedPluginStatus Fault(Guid id, string message = "boom") => new(id, "matter", message);
 
@@ -227,6 +229,158 @@ public sealed class ReplicaStatusAlertReconcilerTests
         garage.Payload.MetadataJson.Should().Be("""{"replicas":["reeve-0"],"poolId":"garage"}""");
         PoolAlert("attic")!.Payload.Message.Should().Be("The pool 'attic' is not available on reeve-1: it has not been available since the backend started. Plugin instances waiting for it: 1.");
         alerts.OpenCount("plugin.pool_not_connected").Should().Be(2);
+    }
+
+    private static ConnectingPoolFact ConnectingPool(string id, int required = 1, int waiting = 0, DateTimeOffset? created = null) =>
+        new(id, created, required, waiting);
+
+    private async Task PassAfterTheFirstDialWindow()
+    {
+        alerts.Now = T0 + FakePoolFacts.FirstDialWindow + TimeSpan.FromSeconds(1);
+        await Pass();
+    }
+
+    [Fact]
+    public async Task A_pool_that_connects_and_that_no_replica_hosts_raises_one_alert_naming_any_replica()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", waiting: 3));
+        reports.Set(Report(Own));
+        reports.Set(Report("reeve-1"));
+
+        await PassAfterTheFirstDialWindow();
+
+        var garage = PoolAlert("garage")!;
+        garage.State.Should().Be(AlertState.Open);
+        garage.Severity.Should().Be(IssueSeverity.Error);
+        garage.Payload.Message.Should().Be("The pool 'garage' is not available on any replica: no replica hosts it now. Plugin instances waiting for it: 3.");
+        garage.Payload.MetadataJson.Should().Be("""{"replicas":[],"poolId":"garage"}""");
+        alerts.OpenCount("plugin.pool_not_connected").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_cluster_alert_is_raised_whether_or_not_an_instance_waits()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", waiting: 0));
+        reports.Set(Report(Own));
+
+        await PassAfterTheFirstDialWindow();
+
+        PoolAlert("garage")!.Payload.Message.Should().EndWith("Plugin instances waiting for it: 0.");
+    }
+
+    [Fact]
+    public async Task A_pool_that_requires_no_process_raises_no_alert()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage", required: 0, waiting: 2));
+        reports.Set(Report(Own));
+
+        await PassAfterTheFirstDialWindow();
+
+        PoolAlert("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pool_within_the_first_dial_window_raises_no_alert()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own));
+
+        alerts.Now = T0 + FakePoolFacts.FirstDialWindow - TimeSpan.FromSeconds(1);
+        await Pass();
+
+        PoolAlert("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pool_the_reading_replica_hosts_raises_no_alert()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own));
+
+        await PassAfterTheFirstDialWindow();
+
+        PoolAlert("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_cluster_alert_clears_at_the_first_pass_whose_counted_report_lists_the_pool()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own));
+        reports.Set(Report("reeve-1"));
+        await PassAfterTheFirstDialWindow();
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
+
+        reports.Set(Report("reeve-1", hosted: ["garage"]));
+        reports.Counted.Add("reeve-1");
+        await Pass();
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Resolved);
+    }
+
+    [Fact]
+    public async Task A_report_of_a_replica_that_is_not_counted_does_not_clear_the_cluster_alert()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own));
+        reports.Set(Report("reeve-1", hosted: ["garage"]));
+
+        await PassAfterTheFirstDialWindow();
+
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
+    }
+
+    [Fact]
+    public async Task A_replicas_own_not_connected_entry_for_a_pool_that_connects_raises_nothing_on_a_cluster()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0, 2)]));
+
+        await PassAfterTheFirstDialWindow();
+
+        PoolAlert("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_replicas_not_connected_entry_for_a_pool_the_backend_launches_still_names_that_replica_on_a_cluster()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        poolFacts.HostedHere.Add("garage");
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("default", T0.AddMinutes(-5), 1)]));
+
+        await PassAfterTheFirstDialWindow();
+
+        PoolAlert("default")!.Payload.Message.Should().StartWith("The pool 'default' is not available on reeve-0: ");
+    }
+
+    [Fact]
+    public async Task An_unclustered_backend_reads_no_pool_facts_and_keeps_its_own_entries()
+    {
+        reports.Clustered = false;
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own, pools: [new PoolNotConnectedStatus("garage", T0.AddMinutes(-5), 3)]));
+
+        await Pass();
+
+        poolFacts.Reads.Should().Be(0);
+        PoolAlert("garage")!.Payload.Message.Should().StartWith("The pool 'garage' is not available on reeve-0: ");
+    }
+
+    [Fact]
+    public async Task A_pass_whose_pool_facts_cannot_be_read_is_skipped_and_clears_nothing()
+    {
+        poolFacts.Pools.Add(ConnectingPool("garage"));
+        reports.Set(Report(Own));
+        await PassAfterTheFirstDialWindow();
+        poolFacts.Unreadable = true;
+        poolFacts.Pools.Clear();
+
+        var result = await Pass();
+
+        result.Skipped.Should().BeTrue();
+        PoolAlert("garage")!.State.Should().Be(AlertState.Open);
     }
 
     [Fact]
@@ -1019,6 +1173,8 @@ public sealed class ReplicaStatusAlertReconcilerTests
         private readonly Dictionary<string, DateTimeOffset> served = new(StringComparer.Ordinal);
 
         public bool Unreachable { get; set; }
+        public bool Clustered { get; set; } = true;
+        public HashSet<string> Counted { get; } = new(StringComparer.Ordinal);
         public HashSet<string> HistoryIds { get; } = new(StringComparer.Ordinal);
 
         public void Set(ReplicaStatusReport report)
@@ -1058,8 +1214,26 @@ public sealed class ReplicaStatusAlertReconcilerTests
                     failures.TryGetValue(id, out var failure) ? failure.At : null, failures.TryGetValue(id, out failure) ? failure.Reason : null,
                     lastLive.TryGetValue(id, out var seen) ? seen : null))
                 .Concat(HistoryIds.Select(id => new ReplicaBootStateRow(id, 0, T0.AddDays(-99), null, null))).ToArray();
-            return ReplicaRoster.Compose(Own, true, bootRows, members.Select(id => new ReplicaMember(id, "1.0.0", now)).ToArray(),
-                live, now, TimeSpan.FromHours(24));
+            return ReplicaRoster.Compose(Own, Clustered, bootRows, members.Select(id => new ReplicaMember(id, "1.0.0", now)).ToArray(),
+                live, now, TimeSpan.FromHours(24), hostCounted: Counted);
+        }
+    }
+
+    private sealed class FakePoolFacts : IPoolAlertFacts
+    {
+        public static readonly TimeSpan FirstDialWindow = TimeSpan.FromMinutes(2);
+
+        public List<ConnectingPoolFact> Pools { get; } = [];
+        public HashSet<string> HostedHere { get; } = new(StringComparer.Ordinal);
+        public bool Unreadable { get; set; }
+        public int Reads { get; private set; }
+
+        public Task<PoolAlertFacts> ReadAsync(CancellationToken cancellationToken)
+        {
+            Reads++;
+            return Unreadable
+                ? throw new InvalidOperationException("the pool facts are unreadable")
+                : Task.FromResult(new PoolAlertFacts([.. Pools], HostedHere, T0, FirstDialWindow));
         }
     }
 

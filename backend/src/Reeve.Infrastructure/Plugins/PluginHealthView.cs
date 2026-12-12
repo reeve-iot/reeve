@@ -44,6 +44,7 @@ public sealed partial class PluginHealthView(
     TimeProvider time,
     PoolAbsenceRule poolAbsence,
     PoolFailures poolFailures,
+    IPoolAlertFacts poolFacts,
     ILogger<PluginHealthView> logger) : IPluginHealthView
 {
     public const string DisabledMessage = "The instance is disabled.";
@@ -60,9 +61,12 @@ public sealed partial class PluginHealthView(
         if (enabled.Length == 0)
             return result;
 
-        var publishedReports = await ReadPublishedReportsAsync(cancellationToken).ConfigureAwait(false);
-        var live = publishedReports is null;
-        var published = publishedReports ?? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false);
+        var read = await ReadRosterAsync(cancellationToken).ConfigureAwait(false);
+        var live = read is null;
+        var published = read is null
+            ? await ReadLiveReportAsync(enabled, cancellationToken).ConfigureAwait(false)
+            : PublishedHealthOf(read);
+        var awayPools = read is null ? null : await ReadAwayPoolsAsync(read, cancellationToken).ConfigureAwait(false);
         var rowsByInstance = await ReadRowsAsync(enabled, cancellationToken).ConfigureAwait(false);
         var standingFaults = live ? plugins.StandingFaults().ToDictionary(fault => fault.InstanceId) : null;
         foreach (var instance in enabled)
@@ -79,17 +83,37 @@ public sealed partial class PluginHealthView(
                 rows.Select(row => new WorkloadHealthFact(row.WorkloadId, row.State, row.StateMessage)).ToArray(),
                 new SessionFact(session.Reading, session.SessionRows.Select(row => row.State).ToArray()),
                 awaitingFirstReport: picked.ReplicaId is null && time.GetUtcNow() - instance.UpdatedAtUtc < FirstReportGrace,
-                poolNotRunningText: PoolNotRunningText(instance, standingFaults));
+                poolNotRunningText: PoolNotRunningText(instance, standingFaults, awayPools));
         }
 
         return result;
     }
 
-    private string? PoolNotRunningText(PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults) =>
-        standingFaults is not null
-        && poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)) is { } absence
-            ? poolFailures.PoolNotRunningHealth(absence.PoolId, absence.Presence)
+    private string? PoolNotRunningText(
+        PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults, IReadOnlySet<string>? awayPools)
+    {
+        if (standingFaults is not null)
+            return poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)) is { } absence
+                ? poolFailures.PoolNotRunningHealth(absence.PoolId, absence.Presence)
+                : null;
+        return awayPools is not null && poolAbsence.PooledPoolOf(instance.PluginTypeId) is { } poolId && awayPools.Contains(poolId)
+            ? poolFailures.NoReplicaHostsHealth(poolId)
             : null;
+    }
+
+    private async Task<IReadOnlySet<string>?> ReadAwayPoolsAsync(ReplicaRoster read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var facts = await poolFacts.ReadAsync(cancellationToken).ConfigureAwait(false);
+            return ClusterPoolAbsence.Of(facts, read, time.GetUtcNow()).Select(away => away.PoolId).ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The pools that connect could not be read; no instance reads a pool as its cause.");
+            return null;
+        }
+    }
 
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>> ReadLiveReportAsync(
         IReadOnlyList<PluginInstance> enabled, CancellationToken cancellationToken)
@@ -111,15 +135,17 @@ public sealed partial class PluginHealthView(
         return reports;
     }
 
-    private async Task<IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>>?> ReadPublishedReportsAsync(CancellationToken cancellationToken)
+    private static IReadOnlyDictionary<string, IReadOnlyList<PluginInstanceHealthStatus>> PublishedHealthOf(ReplicaRoster read) =>
+        read.Reports.Values.Where(report => report.PluginHealth is not null)
+            .ToDictionary(report => report.ReplicaId, report => report.PluginHealth!, StringComparer.Ordinal);
+
+    private async Task<ReplicaRoster?> ReadRosterAsync(CancellationToken cancellationToken)
     {
         if (!coordination.IsClustered)
             return null;
         try
         {
-            var read = await roster.ReadAsync(cancellationToken).ConfigureAwait(false);
-            return read.Reports.Values.Where(report => report.PluginHealth is not null)
-                .ToDictionary(report => report.ReplicaId, report => report.PluginHealth!, StringComparer.Ordinal);
+            return await roster.ReadAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {

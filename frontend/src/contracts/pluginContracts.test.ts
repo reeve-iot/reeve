@@ -74,6 +74,22 @@ describe('pool fields of the plugin contracts', () => {
     expect(parsed.requiredProcesses).toBe(1)
   })
 
+  it('parses a pool that carries no host as hosted by no replica', () => {
+    const parsed = pluginPoolResponseSchema.parse({
+      id: 'garage', name: 'Garage', connectsFromOutside: true, connected: false,
+      since: null, replicaId: null, build: null,
+    })
+    expect(parsed.hostReplicaId).toBeNull()
+  })
+
+  it('parses the replica that hosts a pool', () => {
+    const parsed = pluginPoolResponseSchema.parse({
+      id: 'garage', name: 'Garage', connectsFromOutside: true, connected: true,
+      since: null, replicaId: null, build: null, hostReplicaId: 'reeve-1',
+    })
+    expect(parsed.hostReplicaId).toBe('reeve-1')
+  })
+
   it('parses a pool whose absence raises no alert', () => {
     const parsed = pluginPoolResponseSchema.parse({
       id: 'garage', name: 'Garage', connectsFromOutside: true, connected: false,

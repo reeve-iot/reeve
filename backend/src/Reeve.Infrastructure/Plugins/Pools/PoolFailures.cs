@@ -39,6 +39,9 @@ public sealed class PoolFailures(PoolLaunches launches)
             : $"{PooledCallFailures.NotConnected(poolId)} It has not connected since the backend started.";
     }
 
+    public string NoReplicaHostsHealth(string poolId) =>
+        $"{PooledCallFailures.NotConnected(poolId)} No replica hosts it now.";
+
     public string PoolNotRunningText(string poolId) =>
         launches.Connects(poolId) ? PooledCallFailures.NotConnected(poolId) : PooledPlugin.PoolNotRunningMessage;
 

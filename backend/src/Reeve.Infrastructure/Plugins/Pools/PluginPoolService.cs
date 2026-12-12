@@ -6,6 +6,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Generations;
 using Reeve.Application.Plugins;
+using Reeve.Application.ReplicaStatus;
 using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Persistence;
@@ -34,7 +35,9 @@ public sealed class PluginPoolService(
     IPoolPlacements placements,
     IFeatureConfig<PoolsConfig> poolsConfig,
     PoolLaunches launches,
-    PoolFailures failures) : IPluginPoolService
+    PoolFailures failures,
+    IReplicaIdentity replicaIdentity,
+    Func<IPoolHostTable> hostTable) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -93,7 +96,7 @@ public sealed class PluginPoolService(
             throw PoolRequestRefusals.PoolExists(poolId);
         }
 
-        return new PluginPoolCreated(ViewOf(row.Id, row.Name, [], row.RequiredProcesses), token.Raw);
+        return new PluginPoolCreated(ViewOf(row.Id, row.Name, [], row.RequiredProcesses, null), token.Raw);
     }
 
     public async Task UpdateAsync(Guid actorUserId, string poolId, int? requiredProcesses, CancellationToken cancellationToken = default)
@@ -185,9 +188,10 @@ public sealed class PluginPoolService(
         var assignments = await db.PluginPoolAssignments.AsNoTracking()
             .Select(assignment => new { assignment.PluginTypeId, assignment.PoolId })
             .ToListAsync(cancellationToken);
-        var types = await TypesByPoolAsync(assignments.ToDictionary(a => a.PluginTypeId, a => a.PoolId, StringComparer.Ordinal), cancellationToken);
-        var views = new List<PluginPoolView> { ViewOf(PoolIds.Default, "Default", TypesOf(types, PoolIds.Default), launches.DefaultRequiredProcesses) };
-        views.AddRange(rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => ViewOf(row.Id, row.Name, TypesOf(types, row.Id), row.RequiredProcesses)));
+        var hosts = coordinationMode.IsClustered ? await hostTable().ReadAsync(cancellationToken) : null;
+        var types = await TypesByPoolAsync(assignments.ToDictionary(a => a.PluginTypeId, a => a.PoolId, StringComparer.Ordinal), hosts, cancellationToken);
+        var views = new List<PluginPoolView> { ViewOf(PoolIds.Default, "Default", TypesOf(types, PoolIds.Default), launches.DefaultRequiredProcesses, hosts) };
+        views.AddRange(rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => ViewOf(row.Id, row.Name, TypesOf(types, row.Id), row.RequiredProcesses, hosts)));
         return views;
     }
 
@@ -195,7 +199,7 @@ public sealed class PluginPoolService(
         types.TryGetValue(poolId, out var held) ? held : [];
 
     private async Task<Dictionary<string, List<PluginPoolTypeView>>> TypesByPoolAsync(
-        Dictionary<string, string> assignments, CancellationToken cancellationToken)
+        Dictionary<string, string> assignments, PoolHosts? hosts, CancellationToken cancellationToken)
     {
         var state = pluginTypeStateView.TryGet();
         var pooled = PluginTypeState.OfferedFactories(pluginRegistry, state)
@@ -208,7 +212,7 @@ public sealed class PluginPoolService(
                 .Select(instance => new { instance.Id, instance.PluginTypeId, instance.DisplayName, instance.IsEnabled })
                 .ToListAsync(cancellationToken))
             .ToLookup(instance => PluginTypeState.Fold(instance.PluginTypeId), StringComparer.Ordinal);
-        var running = placements.RunningPools();
+        var running = RunningPoolsOf(hosts);
 
         var byPool = new Dictionary<string, List<PluginPoolTypeView>>(StringComparer.Ordinal);
         void Add(string poolId, PluginPoolTypeView type)
@@ -274,14 +278,42 @@ public sealed class PluginPoolService(
             : null)
         ?? throw PoolRequestRefusals.PoolUnknown(poolId);
 
-    private PluginPoolView ViewOf(string poolId, string name, IReadOnlyList<PluginPoolTypeView> types, int requiredProcesses)
+    private Dictionary<Guid, string> RunningPoolsOf(PoolHosts? hosts)
     {
+        var running = new Dictionary<Guid, string>(placements.RunningPools());
+        if (hosts is { Known: true })
+        {
+            foreach (var host in hosts.All.Where(host => !IsThisReplica(host)))
+            {
+                foreach (var instance in host.Instances)
+                {
+                    running.TryAdd(instance.InstanceId, host.PoolId);
+                }
+            }
+        }
+
+        return running;
+    }
+
+    private bool IsThisReplica(PoolHost host) =>
+        string.Equals(host.HostReplicaId, replicaIdentity.ReplicaId, StringComparison.Ordinal);
+
+    private PluginPoolView ViewOf(string poolId, string name, IReadOnlyList<PluginPoolTypeView> types, int requiredProcesses, PoolHosts? hosts)
+    {
+        var connects = launches.Connects(poolId);
         var state = presence.Of(poolId);
+        if (state.Replica is null && connects && hosts is { Known: true } && hosts.HostOf(poolId) is { } host && !IsThisReplica(host))
+        {
+            return new PluginPoolView(
+                poolId, name, connects, true, host.SinceUtc, host.PoolReplicaId, host.Build, types, requiredProcesses, host.HostReplicaId);
+        }
+
         var connected = state.Replica is not null;
         return new PluginPoolView(
-            poolId, name, launches.Connects(poolId), connected,
+            poolId, name, connects, connected,
             state.EverPublished ? state.Since : null, state.Replica?.ReplicaId.Value,
-            connected ? PoolBuild.Current : null, types, requiredProcesses);
+            connected ? PoolBuild.Current : null, types, requiredProcesses,
+            coordinationMode.IsClustered && connects && connected ? replicaIdentity.ReplicaId : null);
     }
 
     private Domain.Entities.AuditEntry AuditEntryOf(Guid actorUserId, string eventType, object metadata) =>

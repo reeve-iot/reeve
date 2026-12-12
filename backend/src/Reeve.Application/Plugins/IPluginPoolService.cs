@@ -23,7 +23,7 @@ public interface IPluginPoolService
 
 public sealed record PluginPoolView(
     string Id, string Name, bool ConnectsFromOutside, bool Connected, DateTimeOffset? Since, Guid? ReplicaId,
-    string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1);
+    string? Build, IReadOnlyList<PluginPoolTypeView> Types, int RequiredProcesses = 1, string? HostReplicaId = null);
 
 public sealed record PluginPoolTypeView(string PluginTypeId, string? DisplayName, IReadOnlyList<PluginPoolInstanceView> Instances);
 

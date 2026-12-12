@@ -75,6 +75,9 @@ function PoolState({ pool }: { pool: PluginPoolResponse }) {
           Its token comes from the backend&apos;s configuration (Plugins:Pools:Default:Token).
         </Typography>
       )}
+      {pool.hostReplicaId && (
+        <Typography variant="body2" color="textSecondary">Hosted by replica {pool.hostReplicaId}</Typography>
+      )}
       {pool.connected ? (
         <Typography variant="body2" color="textSecondary">
           {presentLabel(pool)} since <Timestamp value={pool.since} />

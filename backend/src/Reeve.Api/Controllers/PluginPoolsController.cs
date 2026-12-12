@@ -149,7 +149,7 @@ public sealed partial class PluginPoolsController(
                 type.PluginTypeId, type.DisplayName,
                 [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
                     instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]))],
-            view.RequiredProcesses);
+            view.RequiredProcesses, view.HostReplicaId);
 
     private ObjectResult Refused(PluginPoolRefusedException exception)
     {

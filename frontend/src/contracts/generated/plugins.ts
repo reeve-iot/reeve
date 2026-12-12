@@ -710,6 +710,7 @@ export const pluginPoolResponseSchema = z.object({
   build: z.string().nullable(),
   types: z.array(pluginPoolTypeResponseSchema).nullable().default([]),
   requiredProcesses: z.number().int().default(1),
+  hostReplicaId: z.string().nullable().default(null),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
 

@@ -74,7 +74,8 @@ public sealed class PluginPoolCreateRaceTests(ClusterCaptureWorld world) : IClas
                 db, Substitute.For<IAuthorizationService>(), new MeetingClock(bothChecked), EmptyRegistry(),
                 directory, Substitute.For<IConfigView<PluginTypeState>>(), DeploymentCapabilities.All, directory,
                 Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
-                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures());
+                Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
+            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>());
             try
             {
                 await service.CreateAsync(actor, poolId, "Race");

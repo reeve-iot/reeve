@@ -10,6 +10,8 @@ public interface IReplicaRosterReader
 
 public sealed record ReplicaMember(string ReplicaId, string Version, DateTimeOffset? SeenAtUtc);
 
+public sealed record CountedHost(string ReplicaId, ReplicaStatusReport Report, IReadOnlyList<HostedPoolStatus> Pools);
+
 public sealed class ReplicaRoster
 {
     private ReplicaRoster(string self, bool clustered, IReadOnlyList<ReplicaBootStateRow> bootRows,
@@ -63,6 +65,17 @@ public sealed class ReplicaRoster
     public IReadOnlyDictionary<string, ReplicaStatusReport> Reports { get; }
 
     public IReadOnlyDictionary<string, ReplicaRefusal> Refusals { get; }
+
+    public IEnumerable<CountedHost> CountedHosts()
+    {
+        foreach (var replicaId in HostCounted.Where(id => !string.Equals(id, Self, StringComparison.Ordinal)))
+        {
+            if (Reports.GetValueOrDefault(replicaId) is { HostedPools: { } hosted } report)
+            {
+                yield return new CountedHost(replicaId, report, hosted);
+            }
+        }
+    }
 
     public ReplicaRefusal? RefusalOf(string replicaId) => Refusals.GetValueOrDefault(replicaId);
 

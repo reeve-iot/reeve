@@ -178,6 +178,13 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPluginInstanceNames, Reeve.Infrastructure.Plugins.EfPluginInstanceNames>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IReplicaRosterReader, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaRosterReader>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.LocalHostedPools>();
+        services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolAlertFacts>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolAlertFactsReader(
+            sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>,
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolLaunches>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.LocalHostedPools>,
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.HostStartMoment>()));
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolHostTable, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaPoolHostTable>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaLivenessStamper>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.ReplicaBootStatePruner>();
@@ -990,6 +997,8 @@ public static class ServiceCollectionExtensions
         services.AddPluginPoolHostedServices();
         services.AddHostedService<Reeve.Infrastructure.Plugins.PluginInstanceRecoveryHostedService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.IPoolLossOutage>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.IPluginInstanceOutageDrain>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>());
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceOutageRecorder>());
@@ -2111,6 +2120,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<PluginMarketplaceService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPermissionsService, Reeve.Infrastructure.Plugins.PluginPermissionsService>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements, Reeve.Infrastructure.Plugins.Pools.PoolPlacements>();
+        services.AddSingleton<Func<Reeve.Application.ReplicaStatus.IPoolHostTable>>(
+            sp => sp.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>);
         services.AddScoped<Reeve.Application.Plugins.IPluginPoolService, Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
         services.AddScoped<Reeve.Infrastructure.Plugins.Pools.ManagedPoolsApplier>();
         services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);

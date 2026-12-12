@@ -12,6 +12,7 @@ internal sealed partial class PoolLossRecovery(
     PooledBindings bindings,
     IPluginInstanceManager manager,
     IExternalPoolSessions sessions,
+    IPoolLossOutage outage,
     ILogger<PoolLossRecovery> logger) : BackgroundService
 {
     public const int RestartParallelism = 4;
@@ -96,6 +97,11 @@ internal sealed partial class PoolLossRecovery(
             }
             else if (result is CallResult.Failed { AwayPoolId: not null } or CallResult.NotStarted { Reason: NotStartedReason.NotPoolHost })
             {
+                if (result is CallResult.NotStarted)
+                {
+                    outage.NotePoolLost(instanceId);
+                }
+
                 if (logger.IsEnabled(LogLevel.Debug))
                 {
                     var described = Describe(result);

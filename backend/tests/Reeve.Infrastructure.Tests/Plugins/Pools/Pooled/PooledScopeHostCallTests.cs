@@ -146,7 +146,7 @@ public sealed class PooledScopeHostCallTests
         rig.Handles.Open(binding, counted, closeWhenIdle: false);
         rig.Handles.Count<object>(binding).Should().Be(2);
         var observed = new ObservedReplicas(rig.Directory);
-        using var recovery = new PoolLossRecovery(observed, rig.Bindings, Substitute.For<IPluginInstanceManager>(), rig.Sessions, NullLogger<PoolLossRecovery>.Instance);
+        using var recovery = new PoolLossRecovery(observed, rig.Bindings, Substitute.For<IPluginInstanceManager>(), rig.Sessions, Substitute.For<IPoolLossOutage>(), NullLogger<PoolLossRecovery>.Instance);
         await recovery.StartAsync(CancellationToken.None);
         await observed.FirstServedAsync(HangGuard);
 

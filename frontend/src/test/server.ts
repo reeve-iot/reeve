@@ -1006,6 +1006,7 @@ export function createDefaultHandlers() {
           build: '1.0.0',
           types: [],
           requiredProcesses: 1,
+          hostReplicaId: null,
         },
       ]),
     ),

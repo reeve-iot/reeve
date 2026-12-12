@@ -39,16 +39,11 @@ public sealed partial class ReplicaPoolHostTable(
         }
 
         var hosts = new Dictionary<string, PoolHost>(StringComparer.Ordinal);
-        foreach (var replicaId in read.HostCounted.Where(id => !string.Equals(id, read.Self, StringComparison.Ordinal)))
+        foreach (var counted in read.CountedHosts())
         {
-            if (read.Reports.GetValueOrDefault(replicaId) is not { HostedPools: { } hosted } report)
+            foreach (var pool in counted.Pools)
             {
-                continue;
-            }
-
-            foreach (var pool in hosted)
-            {
-                var host = new PoolHost(pool.PoolId, replicaId, report.ProcessId, pool.PoolReplicaId, pool.SinceUtc, pool.Build, pool.Instances);
+                var host = new PoolHost(pool.PoolId, counted.ReplicaId, counted.Report.ProcessId, pool.PoolReplicaId, pool.SinceUtc, pool.Build, pool.Instances);
                 if (!hosts.TryGetValue(pool.PoolId, out var held) || Later(host, held))
                 {
                     hosts[pool.PoolId] = host;

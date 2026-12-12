@@ -240,6 +240,7 @@ public sealed class PooledShutdownOrderTests : PooledManagerTestBase, IAsyncLife
         services.AddSingleton(instances);
         services.AddSingleton(manager);
         services.AddSingleton(Substitute.For<IWaitingInstanceStarts>());
+        services.AddSingleton(Substitute.For<IPoolLossOutage>());
         services.AddSingleton(Substitute.For<IPoolAssignments>());
         services.AddSingleton(_records);
         services.AddSingleton(Registry);

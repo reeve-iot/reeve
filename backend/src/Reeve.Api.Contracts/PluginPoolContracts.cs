@@ -9,7 +9,10 @@ namespace Reeve.Contracts;
 /// launched pool, started running), or the time its last session ended, and is absent only for a pool that has not
 /// connected since the backend started. <c>Types</c> lists the plugin types assigned to the pool (every pooled type
 /// without an assignment for <c>default</c>), each with its instances. <c>RequiredProcesses</c> is 1 when the pool
-/// counts as away while no process of it is connected, and 0 when its absence raises no alert.</summary>
+/// counts as away while no process of it is connected, and 0 when its absence raises no alert. On a clustered backend
+/// a pool that connects is hosted by one replica: <c>HostReplicaId</c> is that replica's id and is absent when no
+/// replica hosts the pool, and for a pool the backend launches; <c>Connected</c>, <c>Since</c>, <c>ReplicaId</c> and
+/// <c>Build</c> describe the host's session, and each instance's <c>RunningPoolId</c> is what the host reports.</summary>
 public sealed record PluginPoolResponse(
     string Id,
     string Name,
@@ -19,7 +22,8 @@ public sealed record PluginPoolResponse(
     Guid? ReplicaId,
     string? Build,
     IReadOnlyList<PluginPoolTypeResponse>? Types = null,
-    int RequiredProcesses = 1);
+    int RequiredProcesses = 1,
+    string? HostReplicaId = null);
 
 /// <summary>A plugin type a pool holds. <c>DisplayName</c> and <c>Instances</c> are empty for an assignment of a type
 /// this host does not offer as a pooled type.</summary>
