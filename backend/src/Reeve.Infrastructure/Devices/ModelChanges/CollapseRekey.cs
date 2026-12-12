@@ -90,13 +90,7 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
                 throw new InvalidOperationException($"Device {old.Id} changed its sources while the collapse was locking.");
             if (devicePlan.RetireDevice && plan.Carries(old.Id))
                 await RewriteReferencesAsync(plan, old, now, state, cancellationToken).ConfigureAwait(false);
-            foreach (var removedSource in devicePlan.RemovedSources)
-            {
-                await RecordSourceRemovedAsync(old.Id, removedSource.SourceId, oldJson.GetValueOrDefault(removedSource.SourceId), now, cancellationToken)
-                    .ConfigureAwait(false);
-                db.DeviceSources.Remove(old.ReleaseReplacedSource(removedSource.SourceId, newDeviceId, now));
-                removed.Add(new CollapseRemovedSource(removedSource.ExternalId, removedSource.SourceId));
-            }
+            await ReleaseRemovedSourcesAsync(devicePlan, old, newDeviceId, oldJson, now, removed, cancellationToken).ConfigureAwait(false);
             if (old.IsRetired) retired.Add(old.Id);
         }
         await state.Access.StageAsync(db, cancellationToken).ConfigureAwait(false);
@@ -111,6 +105,19 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         await jobs.EnqueueRevalidateInTransactionAsync(newDeviceId, eventId, null, cancellationToken).ConfigureAwait(false);
         return new DeviceModelCollapseResult(newDeviceId, eventId, plan.Devices.Select(device => device.OldDeviceId).ToList(), retired,
             removed, plan.Ignored.Concat(state.Ignored).ToList()) { Mapped = plan.Devices, ExposureMovedFrom = state.ExposureMovedFrom };
+    }
+
+    private async Task ReleaseRemovedSourcesAsync(CollapseDevicePlan devicePlan, LogicalDevice old, Guid newDeviceId,
+        IReadOnlyDictionary<Guid, JsonDocument?> oldJson, DateTimeOffset now, List<CollapseRemovedSource> removed,
+        CancellationToken cancellationToken)
+    {
+        foreach (var removedSource in devicePlan.RemovedSources)
+        {
+            await RecordSourceRemovedAsync(old.Id, removedSource.SourceId, oldJson.GetValueOrDefault(removedSource.SourceId), now, cancellationToken)
+                .ConfigureAwait(false);
+            db.DeviceSources.Remove(old.ReleaseReplacedSource(removedSource.SourceId, newDeviceId, now));
+            removed.Add(new CollapseRemovedSource(removedSource.ExternalId, removedSource.SourceId));
+        }
     }
 
     private async Task RecordSourceRemovedAsync(Guid deviceId, Guid sourceId, JsonDocument? descriptorJson, DateTimeOffset now,
@@ -167,10 +174,39 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
         var oldId = old.Id;
         var newId = plan.NewDeviceId;
 
+        await MoveSceneActionsAsync(plan, oldId, newId, state, cancellationToken).ConfigureAwait(false);
+        await RewriteTriggersAsync(plan, oldId, cancellationToken).ConfigureAwait(false);
+
+        await DeviceReferenceMoves.RewriteDashboardsAsync(db, oldId, json => CollapseDashboardRewrite.Rewrite(json, oldId, plan), now, cancellationToken)
+            .ConfigureAwait(false);
+
+        await MoveLabelsAsync(plan, oldId, newId, cancellationToken).ConfigureAwait(false);
+
+        var stayHelpers = await DeviceReferenceMoves.MoveHelpersAsync(db, oldId, newId, now, appends, cancellationToken).ConfigureAwait(false);
+        foreach (var helper in stayHelpers) state.Ignored.Add($"helper '{helper.Name}' ({helper.Id}) stays on retired device {oldId}: the new device already has a helper of that name.");
+
+        await MoveExposureAsync(oldId, newId, now, state, cancellationToken).ConfigureAwait(false);
+
+        if (old.RoomId is { } roomId
+            && await db.LogicalDevices.Where(device => device.Id == newId && device.RoomId == null).AppendedToChangeLog()
+                .ExecuteUpdateAsync(update => update.SetProperty(device => device.RoomId, roomId), cancellationToken).ConfigureAwait(false) > 0)
+            appends.Device(newId);
+
+        if (old.CriticalCapabilityKeysJson is { } criticalJson)
+            await CarryCriticalKeysAsync(plan, oldId, newId, criticalJson, cancellationToken).ConfigureAwait(false);
+
+        await state.Access.CarryAsync(db, oldId, now, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task MoveSceneActionsAsync(CollapsePlan plan, Guid oldId, Guid newId, RewriteState state, CancellationToken cancellationToken)
+    {
         foreach (var dropped in await DeviceReferenceMoves.MoveSceneActionsAsync(db, oldId, newId, key => plan.MapKey(oldId, key), cancellationToken)
                      .ConfigureAwait(false))
             state.Ignored.Add($"scene {dropped.SceneId}: action {dropped.ActionId} of retired device {oldId} was dropped: the new device already has an action for '{dropped.CapabilityKey}' in that scene.");
+    }
 
+    private async Task RewriteTriggersAsync(CollapsePlan plan, Guid oldId, CancellationToken cancellationToken)
+    {
         var probe = JsonSerializer.Serialize(new { deviceId = oldId });
         var triggers = await db.AutomationTriggers.AsNoTracking()
             .Where(trigger => EF.Functions.JsonContains(trigger.ConfigurationJson, probe))
@@ -181,10 +217,10 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
                 && await db.AutomationTriggers.Where(item => item.Id == trigger.Id).AppendedToChangeLog()
                     .ExecuteUpdateAsync(update => update.SetProperty(item => item.ConfigurationJson, rewritten), cancellationToken).ConfigureAwait(false) > 0)
                 appends.Automation(trigger.AutomationId);
+    }
 
-        await DeviceReferenceMoves.RewriteDashboardsAsync(db, oldId, json => CollapseDashboardRewrite.Rewrite(json, oldId, plan), now, cancellationToken)
-            .ConfigureAwait(false);
-
+    private async Task MoveLabelsAsync(CollapsePlan plan, Guid oldId, Guid newId, CancellationToken cancellationToken)
+    {
         var labels = await db.DeviceChannelLabels.AsNoTracking().Where(label => label.LogicalDeviceId == oldId)
             .OrderBy(label => label.ChannelIndex).ThenBy(label => label.Id).Select(label => new { label.Id, label.CapabilityKey, label.ChannelIndex }).ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var label in labels)
@@ -198,51 +234,40 @@ internal sealed class CollapseRekey(ReeveDbContext db, IDeviceModelJobStore jobs
                     .SetProperty(item => item.CapabilityKey, labelKey).SetProperty(item => item.ChannelIndex, labelIndex), cancellationToken)
                 .ConfigureAwait(false);
         }
+    }
 
-        var stayHelpers = await DeviceReferenceMoves.MoveHelpersAsync(db, oldId, newId, now, appends, cancellationToken).ConfigureAwait(false);
-        foreach (var helper in stayHelpers) state.Ignored.Add($"helper '{helper.Name}' ({helper.Id}) stays on retired device {oldId}: the new device already has a helper of that name.");
-
+    private async Task MoveExposureAsync(Guid oldId, Guid newId, DateTimeOffset now, RewriteState state, CancellationToken cancellationToken)
+    {
         var exposure = await db.DeviceCloudExposures.AsNoTracking().SingleOrDefaultAsync(row => row.LogicalDeviceId == oldId, cancellationToken).ConfigureAwait(false);
-        if (exposure is not null)
+        if (exposure is null) return;
+        if (state.NewExposure is null || (!MatterBridgeIntegrationService.ReadExposed(state.NewExposure.MetadataJson)
+                && MatterBridgeIntegrationService.ReadExposed(exposure.MetadataJson)))
         {
-            if (state.NewExposure is null || (!MatterBridgeIntegrationService.ReadExposed(state.NewExposure.MetadataJson)
-                    && MatterBridgeIntegrationService.ReadExposed(exposure.MetadataJson)))
+            var metadata = exposure.MetadataJson is null ? null : JsonDocument.Parse(exposure.MetadataJson.RootElement.GetRawText());
+            if (state.NewExposure is null)
             {
-                var metadata = exposure.MetadataJson is null ? null : JsonDocument.Parse(exposure.MetadataJson.RootElement.GetRawText());
-                if (state.NewExposure is null)
-                {
-                    state.NewExposure = new DeviceCloudExposure(newId, exposure.PluginInstanceId, metadata, now);
-                    db.DeviceCloudExposures.Add(state.NewExposure);
-                }
-                else state.NewExposure.Update(exposure.PluginInstanceId, metadata, now);
-                appends.Exposure(newId);
+                state.NewExposure = new DeviceCloudExposure(newId, exposure.PluginInstanceId, metadata, now);
+                db.DeviceCloudExposures.Add(state.NewExposure);
             }
-            await db.DeviceCloudExposures.Where(row => row.LogicalDeviceId == oldId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-            appends.Exposure(oldId);
-            state.ExposureMovedFrom.Add(oldId);
+            else state.NewExposure.Update(exposure.PluginInstanceId, metadata, now);
+            appends.Exposure(newId);
         }
+        await db.DeviceCloudExposures.Where(row => row.LogicalDeviceId == oldId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        appends.Exposure(oldId);
+        state.ExposureMovedFrom.Add(oldId);
+    }
 
-        if (old.RoomId is { } roomId
-            && await db.LogicalDevices.Where(device => device.Id == newId && device.RoomId == null).AppendedToChangeLog()
-                .ExecuteUpdateAsync(update => update.SetProperty(device => device.RoomId, roomId), cancellationToken).ConfigureAwait(false) > 0)
-            appends.Device(newId);
-
-        if (old.CriticalCapabilityKeysJson is { } criticalJson)
-        {
-            var carried = CarriedCriticalKeys(criticalJson, plan, oldId);
-            if (carried.Count > 0)
-            {
-                var current = await db.LogicalDevices.AsNoTracking().Where(device => device.Id == newId)
-                    .Select(device => device.CriticalCapabilityKeysJson).SingleAsync(cancellationToken).ConfigureAwait(false);
-                var merged = JsonSerializer.Serialize((current is null ? [] : JsonSerializer.Deserialize<string[]>(current) ?? [])
-                    .Concat(carried).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
-                await db.LogicalDevices.Where(device => device.Id == newId).AppendedToChangeLog()
-                    .ExecuteUpdateAsync(update => update.SetProperty(device => device.CriticalCapabilityKeysJson, merged), cancellationToken).ConfigureAwait(false);
-                appends.Device(newId);
-            }
-        }
-
-        await state.Access.CarryAsync(db, oldId, now, cancellationToken).ConfigureAwait(false);
+    private async Task CarryCriticalKeysAsync(CollapsePlan plan, Guid oldId, Guid newId, string criticalJson, CancellationToken cancellationToken)
+    {
+        var carried = CarriedCriticalKeys(criticalJson, plan, oldId);
+        if (carried.Count == 0) return;
+        var current = await db.LogicalDevices.AsNoTracking().Where(device => device.Id == newId)
+            .Select(device => device.CriticalCapabilityKeysJson).SingleAsync(cancellationToken).ConfigureAwait(false);
+        var merged = JsonSerializer.Serialize((current is null ? [] : JsonSerializer.Deserialize<string[]>(current) ?? [])
+            .Concat(carried).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
+        await db.LogicalDevices.Where(device => device.Id == newId).AppendedToChangeLog()
+            .ExecuteUpdateAsync(update => update.SetProperty(device => device.CriticalCapabilityKeysJson, merged), cancellationToken).ConfigureAwait(false);
+        appends.Device(newId);
     }
 
     internal static IReadOnlyList<string> CarriedCriticalKeys(string criticalJson, CollapsePlan plan, Guid oldDeviceId)
