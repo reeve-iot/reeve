@@ -7,6 +7,43 @@ import { apiClient } from '../../../lib/api'
 import { workloadQueryKeys } from '../queryKeys'
 import { CopyableSnippet } from '../wizard/CopyableSnippet'
 import { Timestamp } from '../../../lib/Timestamp'
+import type { WorkloadSessionDiagnosticsResponse } from '../../../contracts/generated/workloads'
+
+function lastAttemptLine(data: WorkloadSessionDiagnosticsResponse | undefined) {
+  if (!data?.lastAttemptState) return null
+  return (
+    <Typography variant="body2" data-testid="workload-session-last-attempt">
+      Last connect attempt: <strong>{data.lastAttemptState}</strong>
+      {data.lastAttemptAtUtc ? <> (<Timestamp value={data.lastAttemptAtUtc} />)</> : ''}
+      {data.lastAttemptDetail ? ` — ${data.lastAttemptDetail}` : ''}
+    </Typography>
+  )
+}
+
+function lastDisconnectLine(data: WorkloadSessionDiagnosticsResponse | undefined) {
+  if (!data?.lastDisconnectCause) return null
+  return (
+    <Typography variant="body2" data-testid="workload-session-last-disconnect">
+      Last disconnect: <strong>{data.lastDisconnectCause}</strong>
+      {data.lastDisconnectAtUtc
+        ? <> (<Timestamp value={data.lastDisconnectAtUtc} />)</>
+        : ''}
+      {data.lastDisconnectDetail ? ` — ${data.lastDisconnectDetail}` : ''}
+    </Typography>
+  )
+}
+
+function curlProbeBlock(data: WorkloadSessionDiagnosticsResponse | undefined) {
+  if (!data?.curlProbe) return null
+  return (
+    <Box>
+      <Typography variant="caption" color="textSecondary">
+        Reproduce the handshake (replace the token placeholder with a rotated token):
+      </Typography>
+      <CopyableSnippet text={data.curlProbe} label="Copy the probe command" />
+    </Box>
+  )
+}
 
 export function WorkloadSessionDiagnosticsPanel({ id }: { id: string }) {
   const diagnosticsQuery = useQuery({
@@ -30,22 +67,8 @@ export function WorkloadSessionDiagnosticsPanel({ id }: { id: string }) {
         <Stack spacing={1}>
           {hasActivity ? (
             <Stack spacing={0.5}>
-              {data?.lastAttemptState ? (
-                <Typography variant="body2" data-testid="workload-session-last-attempt">
-                  Last connect attempt: <strong>{data.lastAttemptState}</strong>
-                  {data.lastAttemptAtUtc ? <> (<Timestamp value={data.lastAttemptAtUtc} />)</> : ''}
-                  {data.lastAttemptDetail ? ` — ${data.lastAttemptDetail}` : ''}
-                </Typography>
-              ) : null}
-              {data?.lastDisconnectCause ? (
-                <Typography variant="body2" data-testid="workload-session-last-disconnect">
-                  Last disconnect: <strong>{data.lastDisconnectCause}</strong>
-                  {data.lastDisconnectAtUtc
-                    ? <> (<Timestamp value={data.lastDisconnectAtUtc} />)</>
-                    : ''}
-                  {data.lastDisconnectDetail ? ` — ${data.lastDisconnectDetail}` : ''}
-                </Typography>
-              ) : null}
+              {lastAttemptLine(data)}
+              {lastDisconnectLine(data)}
             </Stack>
           ) : (
             <Typography variant="body2" color="textSecondary">
@@ -53,14 +76,7 @@ export function WorkloadSessionDiagnosticsPanel({ id }: { id: string }) {
             </Typography>
           )}
 
-          {data?.curlProbe ? (
-            <Box>
-              <Typography variant="caption" color="textSecondary">
-                Reproduce the handshake (replace the token placeholder with a rotated token):
-              </Typography>
-              <CopyableSnippet text={data.curlProbe} label="Copy the probe command" />
-            </Box>
-          ) : null}
+          {curlProbeBlock(data)}
         </Stack>
       )}
     </Box>

@@ -243,20 +243,57 @@ interface MarketplaceCardProps {
   onUpdate: () => void
 }
 
+type MarketplaceItem = MarketplaceCardProps['item']
+
+function marketplaceActionLabel(item: MarketplaceItem, updateAvailable: boolean, busy: boolean): string {
+  if (updateAvailable) return busy ? 'Opening…' : `Update to v${item.latestVersion}`
+  if (item.isInstalled) return 'Installed'
+  return item.installedFromRepositoryId ? 'Switch source' : 'Install'
+}
+
+function renderSignatureChip(item: MarketplaceItem) {
+  const href = pluginSignatureChipHref(item.signatureStatus, item.repositoryId)
+  const chip = pluginSignatureChip(item.signatureStatus)
+  return (
+    <Chip
+      label={chip.label}
+      size="small"
+      color={chip.color}
+      variant="outlined"
+      title={chip.title}
+      {...(href
+        ? {
+            component: RouterLink,
+            to: href,
+            clickable: true,
+            onClick: (e: React.MouseEvent) => e.stopPropagation(),
+          }
+        : {})}
+    />
+  )
+}
+
+function renderVersionIndicator(item: MarketplaceItem, updateAvailable: boolean) {
+  if (updateAvailable) {
+    return (
+      <Chip
+        size="small"
+        color="warning"
+        variant="outlined"
+        label={`v${item.installedVersion} → v${item.latestVersion}`}
+        data-testid={`marketplace-update-${item.slug}`}
+      />
+    )
+  }
+  return <Typography variant="caption" color="textSecondary">v{item.latestVersion}</Typography>
+}
+
 export function MarketplaceCard({ item, canManage, onOpen, onInstall, onUpdate }: MarketplaceCardProps) {
   const [busy, setBusy] = useState(false)
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const canChange = canManage && pluginInstallOn
   const updateAvailable = item.isInstalled && isPluginUpdateAvailable(item.installedVersion, item.latestVersion)
-  const actionLabel = updateAvailable
-    ? busy
-      ? 'Opening…'
-      : `Update to v${item.latestVersion}`
-    : item.isInstalled
-      ? 'Installed'
-      : item.installedFromRepositoryId
-        ? 'Switch source'
-        : 'Install'
+  const actionLabel = marketplaceActionLabel(item, updateAvailable, busy)
   const actionColor = updateAvailable ? 'warning' : undefined
   const actionDisabled = updateAvailable ? !canChange || busy : !canChange || item.isInstalled
   const handleAction = updateAvailable ? () => { setBusy(true); onUpdate() } : onInstall
@@ -276,26 +313,7 @@ export function MarketplaceCard({ item, canManage, onOpen, onInstall, onUpdate }
       <CardContent sx={{ pb: 0 }}>
         <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{item.displayName}</Typography>
-          {(() => {
-            const href = pluginSignatureChipHref(item.signatureStatus, item.repositoryId)
-            return (
-              <Chip
-                label={pluginSignatureChip(item.signatureStatus).label}
-                size="small"
-                color={pluginSignatureChip(item.signatureStatus).color}
-                variant="outlined"
-                title={pluginSignatureChip(item.signatureStatus).title}
-                {...(href
-                  ? {
-                      component: RouterLink,
-                      to: href,
-                      clickable: true,
-                      onClick: (e: React.MouseEvent) => e.stopPropagation(),
-                    }
-                  : {})}
-              />
-            )
-          })()}
+          {renderSignatureChip(item)}
         </Stack>
         {item.author && (
           <Typography variant="caption" color="textSecondary">by {item.author}</Typography>
@@ -315,17 +333,7 @@ export function MarketplaceCard({ item, canManage, onOpen, onInstall, onUpdate }
         </Stack>
         <Stack direction="row" sx={{ mt: 1, alignItems: 'center', justifyContent: 'space-between' }}>
           <Typography variant="caption" color="textSecondary">{pluralize(item.installCount, 'install')}</Typography>
-          {updateAvailable ? (
-            <Chip
-              size="small"
-              color="warning"
-              variant="outlined"
-              label={`v${item.installedVersion} → v${item.latestVersion}`}
-              data-testid={`marketplace-update-${item.slug}`}
-            />
-          ) : (
-            <Typography variant="caption" color="textSecondary">v{item.latestVersion}</Typography>
-          )}
+          {renderVersionIndicator(item, updateAvailable)}
         </Stack>
       </CardContent>
       <CardActions>

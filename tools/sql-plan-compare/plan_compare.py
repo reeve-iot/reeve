@@ -65,31 +65,30 @@ SEQ_SCAN = "Seq Scan"
 NEW_SEQ_SCAN = "new Seq Scan"
 
 
-def parse_ef_parameter(line: str) -> tuple[str, str | None, str | None] | None:
-    """Parse `-- @name='value' (Size = 64) (DbType = Guid)` into (name, value or None for NULL, DbType)."""
-    m = EF_PARAM.match(line)
-    if not m:
-        return None
-    rest = line[m.end():].strip()
-    if rest.startswith("'"):
-        i, chars = 1, []
-        while i < len(rest):
-            if rest[i] == "'":
-                if rest[i + 1:i + 2] == "'":
-                    chars.append("'")
-                    i += 2
-                    continue
-                break
-            chars.append(rest[i])
-            i += 1
-        else:
-            raise ToolError(f"unterminated parameter value: {line}")
-        value, rest = "".join(chars), rest[i + 1:]
+def _read_quoted_parameter_value(rest: str, line: str) -> tuple[str, str]:
+    i, chars = 1, []
+    while i < len(rest):
+        if rest[i] == "'":
+            if rest[i + 1:i + 2] == "'":
+                chars.append("'")
+                i += 2
+                continue
+            break
+        chars.append(rest[i])
+        i += 1
     else:
-        m2 = re.match(r"(\S+)", rest)
-        if not m2:
-            raise ToolError(f"cannot read the parameter line: {line}")
-        value, rest = (None if m2.group(1) == "NULL" else m2.group(1)), rest[m2.end():]
+        raise ToolError(f"unterminated parameter value: {line}")
+    return "".join(chars), rest[i + 1:]
+
+
+def _read_bare_parameter_value(rest: str, line: str) -> tuple[str | None, str]:
+    m2 = re.match(r"(\S+)", rest)
+    if not m2:
+        raise ToolError(f"cannot read the parameter line: {line}")
+    return (None if m2.group(1) == "NULL" else m2.group(1)), rest[m2.end():]
+
+
+def _read_parameter_db_type(rest: str, line: str) -> str | None:
     db_type = None
     while rest.strip():
         sm = EF_SUFFIX.match(rest)
@@ -98,6 +97,20 @@ def parse_ef_parameter(line: str) -> tuple[str, str | None, str | None] | None:
         if sm.group(1) == "DbType":
             db_type = sm.group(2).strip()
         rest = rest[sm.end():]
+    return db_type
+
+
+def parse_ef_parameter(line: str) -> tuple[str, str | None, str | None] | None:
+    """Parse `-- @name='value' (Size = 64) (DbType = Guid)` into (name, value or None for NULL, DbType)."""
+    m = EF_PARAM.match(line)
+    if not m:
+        return None
+    rest = line[m.end():].strip()
+    if rest.startswith("'"):
+        value, rest = _read_quoted_parameter_value(rest, line)
+    else:
+        value, rest = _read_bare_parameter_value(rest, line)
+    db_type = _read_parameter_db_type(rest, line)
     if db_type == "Object" or (value is not None and value.startswith("{") and value.endswith("}")):
         raise ToolError(f"array or object parameter {m.group(1)} cannot be read from ToQueryString; pass JSON params and types")
     return m.group(1), value, db_type

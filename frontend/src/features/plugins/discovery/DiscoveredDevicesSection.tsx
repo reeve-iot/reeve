@@ -25,6 +25,40 @@ interface DiscoveredDevicesSectionProps {
   hideIntro?: boolean
 }
 
+function emptyCandidatesNotice(totalCount: number, matchFilter: 'matched' | 'all', showAll: () => void) {
+  if (totalCount > 0 && matchFilter === 'matched') {
+    return (
+      <Box sx={{ py: 3, textAlign: 'center' }}>
+        <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>
+          No devices match a known plugin yet
+        </Typography>
+        <Typography variant="body2" color="textSecondary">
+          {totalCount} device{totalCount === 1 ? '' : 's'} found, but none are
+          claimed by an installed plugin. Switch to All to see them.
+        </Typography>
+        <Button
+          variant="outlined"
+          size="small"
+          sx={{ mt: 1.5 }}
+          onClick={showAll}
+        >
+          Show all
+        </Button>
+      </Box>
+    )
+  }
+  return (
+    <Box sx={{ py: 3, textAlign: 'center' }}>
+      <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>
+        No discovered devices
+      </Typography>
+      <Typography variant="body2" color="textSecondary">
+        Trigger a scan to search for devices on your local network.
+      </Typography>
+    </Box>
+  )
+}
+
 export function DiscoveredDevicesSection({ onConfigureWithPlugin, hideIntro = false }: DiscoveredDevicesSectionProps) {
   const [showDismissed, setShowDismissed] = useState(false)
   const [matchFilter, setMatchFilter] = useState<'matched' | 'all'>('matched')
@@ -150,34 +184,7 @@ export function DiscoveredDevicesSection({ onConfigureWithPlugin, hideIntro = fa
           <CircularProgress size={24} />
         </Box>
       ) : candidates.length === 0 ? (
-        allCandidates.length > 0 && matchFilter === 'matched' ? (
-          <Box sx={{ py: 3, textAlign: 'center' }}>
-            <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>
-              No devices match a known plugin yet
-            </Typography>
-            <Typography variant="body2" color="textSecondary">
-              {allCandidates.length} device{allCandidates.length === 1 ? '' : 's'} found, but none are
-              claimed by an installed plugin. Switch to All to see them.
-            </Typography>
-            <Button
-              variant="outlined"
-              size="small"
-              sx={{ mt: 1.5 }}
-              onClick={() => setMatchFilter('all')}
-            >
-              Show all
-            </Button>
-          </Box>
-        ) : (
-          <Box sx={{ py: 3, textAlign: 'center' }}>
-            <Typography variant="body2" color="textSecondary" sx={{ fontWeight: 600 }}>
-              No discovered devices
-            </Typography>
-            <Typography variant="body2" color="textSecondary">
-              Trigger a scan to search for devices on your local network.
-            </Typography>
-          </Box>
-        )
+        emptyCandidatesNotice(allCandidates.length, matchFilter, () => setMatchFilter('all'))
       ) : (
         <Stack spacing={2} divider={<Divider />}>
           {candidates.map((candidate) => (

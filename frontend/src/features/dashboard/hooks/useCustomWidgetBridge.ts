@@ -17,6 +17,8 @@ type WidgetMessage =
   | { type: 'widget:log'; requestId?: string; payload: { level: string; message: string } }
   | { type: 'widget:resize'; requestId?: string; payload: { width: number; height: number } };
 
+type MessageOf<T extends WidgetMessage['type']> = Extract<WidgetMessage, { type: T }>;
+
 export function buildCanonicalCommandValues(action: string, params?: unknown): Record<string, unknown> {
   if (params !== null && typeof params === 'object' && !Array.isArray(params)) {
     const map = params as Record<string, unknown>;
@@ -123,6 +125,95 @@ export function useCustomWidgetBridge(
       }
     };
 
+    const handleSubscribe = async (data: MessageOf<'widget:subscribe'>) => {
+      const { deviceId, capability } = data.payload;
+
+      if (isDesignMode) {
+        postMessage('widget:data-update', {
+          deviceId,
+          capability,
+          state: generateMockState(capability)
+        });
+        return;
+      }
+
+      if (!boundDeviceIds.has(deviceId)) {
+        console.warn(`[Widget:${widgetId}] Subscription denied: Device ${deviceId} is not bound to this widget.`);
+        return;
+      }
+      subscriptions.current.add(`${deviceId}:${capability}`);
+      try {
+        await queryClient.query({
+          queryKey: queryKeys.typedDevice(deviceId),
+          queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
+          staleTime: 30_000,
+        });
+        const device = queryClient.getQueryData<TypedDeviceDetail>(queryKeys.typedDevice(deviceId));
+        if (!device) return;
+        postMessage('widget:data-update', {
+          deviceId,
+          capability,
+          state: resolveCapabilityState(device, capability),
+        });
+      } catch (error) {
+        if (isRemovedTarget(error)) setRemovedDeviceIds((ids) => (ids.includes(deviceId) ? ids : [...ids, deviceId]));
+      }
+    };
+
+    const handleCallAction = async (data: MessageOf<'widget:call-action'>) => {
+      const { deviceId, action, params } = data.payload;
+
+      if (isDesignMode) {
+        postMessage('widget:call-action', { success: true }, data.requestId);
+        return;
+      }
+
+      if (!boundDeviceIds.has(deviceId)) {
+        postMessage('widget:call-action', null, data.requestId, 'Access denied: Device not bound to widget');
+        return;
+      }
+
+      try {
+        const values = buildCanonicalCommandValues(action, params);
+        await confirmCriticalCommand(criticalItemsOfValues(deviceId, await readCriticalScope(deviceId), values));
+        const result = await apiClient.devices.sendCanonicalCommandByValue(deviceId, { values });
+        postMessage('widget:call-action', result, data.requestId);
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'Action failed';
+        postMessage('widget:call-action', null, data.requestId, message);
+      }
+    };
+
+    const handleQueryHistory = async (data: MessageOf<'widget:query-history'>) => {
+      const { deviceId, capability, range } = data.payload;
+
+      if (isDesignMode) {
+        postMessage('widget:query-history', generateMockHistory(capability), data.requestId);
+        return;
+      }
+
+      if (!boundDeviceIds.has(deviceId)) {
+        postMessage('widget:query-history', null, data.requestId, 'Access denied: Device not bound to widget');
+        return;
+      }
+      try {
+        const history = await apiClient.devices.getHistory(deviceId, capability, normalizeHistoryRange(range));
+        postMessage('widget:query-history', history, data.requestId);
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'History query failed';
+        postMessage('widget:query-history', null, data.requestId, message);
+      }
+    };
+
+    const handleResize = (data: MessageOf<'widget:resize'>) => {
+      if (iframeRef.current) {
+        const { height } = data.payload;
+        if (typeof height === 'number') {
+          iframeRef.current.style.height = `${height}px`;
+        }
+      }
+    };
+
     handleMessageRef.current = async (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
 
@@ -133,88 +224,17 @@ export function useCustomWidgetBridge(
           postMessage('widget:config', resolvedConfig);
           break;
 
-        case 'widget:subscribe': {
-          const { deviceId, capability } = data.payload;
-
-          if (isDesignMode) {
-            postMessage('widget:data-update', {
-              deviceId,
-              capability,
-              state: generateMockState(capability)
-            });
-            return;
-          }
-
-          if (!boundDeviceIds.has(deviceId)) {
-            console.warn(`[Widget:${widgetId}] Subscription denied: Device ${deviceId} is not bound to this widget.`);
-            return;
-          }
-          subscriptions.current.add(`${deviceId}:${capability}`);
-          try {
-            await queryClient.query({
-              queryKey: queryKeys.typedDevice(deviceId),
-              queryFn: ({ signal }) => apiClient.devices.getTypedDevice(deviceId, signal),
-              staleTime: 30_000,
-            });
-            const device = queryClient.getQueryData<TypedDeviceDetail>(queryKeys.typedDevice(deviceId));
-            if (!device) return;
-            postMessage('widget:data-update', {
-              deviceId,
-              capability,
-              state: resolveCapabilityState(device, capability),
-            });
-          } catch (error) {
-            if (isRemovedTarget(error)) setRemovedDeviceIds((ids) => (ids.includes(deviceId) ? ids : [...ids, deviceId]));
-          }
+        case 'widget:subscribe':
+          await handleSubscribe(data);
           break;
-        }
 
-        case 'widget:call-action': {
-          const { deviceId, action, params } = data.payload;
-
-          if (isDesignMode) {
-            postMessage('widget:call-action', { success: true }, data.requestId);
-            return;
-          }
-
-          if (!boundDeviceIds.has(deviceId)) {
-            postMessage('widget:call-action', null, data.requestId, 'Access denied: Device not bound to widget');
-            return;
-          }
-
-          try {
-            const values = buildCanonicalCommandValues(action, params);
-            await confirmCriticalCommand(criticalItemsOfValues(deviceId, await readCriticalScope(deviceId), values));
-            const result = await apiClient.devices.sendCanonicalCommandByValue(deviceId, { values });
-            postMessage('widget:call-action', result, data.requestId);
-          } catch (e: unknown) {
-            const message = e instanceof Error ? e.message : 'Action failed';
-            postMessage('widget:call-action', null, data.requestId, message);
-          }
+        case 'widget:call-action':
+          await handleCallAction(data);
           break;
-        }
 
-        case 'widget:query-history': {
-          const { deviceId, capability, range } = data.payload;
-
-          if (isDesignMode) {
-            postMessage('widget:query-history', generateMockHistory(capability), data.requestId);
-            return;
-          }
-
-          if (!boundDeviceIds.has(deviceId)) {
-            postMessage('widget:query-history', null, data.requestId, 'Access denied: Device not bound to widget');
-            return;
-          }
-          try {
-            const history = await apiClient.devices.getHistory(deviceId, capability, normalizeHistoryRange(range));
-            postMessage('widget:query-history', history, data.requestId);
-          } catch (e: unknown) {
-            const message = e instanceof Error ? e.message : 'History query failed';
-            postMessage('widget:query-history', null, data.requestId, message);
-          }
+        case 'widget:query-history':
+          await handleQueryHistory(data);
           break;
-        }
 
         case 'widget:log':
           // The widget's values are arguments, never part of the format string a %s in them would steer.
@@ -222,12 +242,7 @@ export function useCustomWidgetBridge(
           break;
 
         case 'widget:resize':
-          if (iframeRef.current) {
-            const { height } = data.payload;
-            if (typeof height === 'number') {
-              iframeRef.current.style.height = `${height}px`;
-            }
-          }
+          handleResize(data);
           break;
       }
     };

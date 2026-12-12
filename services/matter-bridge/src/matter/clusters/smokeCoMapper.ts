@@ -139,89 +139,148 @@ export class SmokeCoMapper implements DeviceMapper {
     const b = new StateBuilder();
     const alarmState = readText(canonicalState, "smokecodetector.alarmState");
 
-    let smokeActive = false;
-    let coActive = false;
-
-    if (hasCapability(descriptor, "smokecodetector.smokeDetected")) {
-      const detected = readToggle(canonicalState, "smokecodetector.smokeDetected");
-      if (detected !== undefined) {
-        smokeActive = detected;
-        b.cluster("smokeCoAlarm", "smokeState", detectToAlarmState(detected, alarmState));
-      }
-    }
-    if (hasCapability(descriptor, "smokecodetector.coDetected")) {
-      const detected = readToggle(canonicalState, "smokecodetector.coDetected");
-      if (detected !== undefined) {
-        coActive = detected;
-        b.cluster("smokeCoAlarm", "coState", detectToAlarmState(detected, alarmState));
-      }
-    }
+    const smokeActive = projectSmokeDetected(b, canonicalState, descriptor, alarmState);
+    const coActive = projectCoDetected(b, canonicalState, descriptor, alarmState);
 
     if (hasCapability(descriptor, "smokecodetector.alarmState") && alarmState !== undefined) {
       b.cluster("smokeCoAlarm", "expressedState", alarmStateToExpressed(alarmState, smokeActive, coActive));
     }
 
-    if (hasCapability(descriptor, "smokecodetector.coPpm")) {
-      const ppm = readNumber(canonicalState, "smokecodetector.coPpm");
-      if (ppm !== undefined) {
-        b.cluster("carbonMonoxideConcentrationMeasurement", "measuredValue", ppm);
-      }
-    }
-
-    if (hasCapability(descriptor, "smokecodetector.testMode")) {
-      const test = readToggle(canonicalState, "smokecodetector.testMode");
-      if (test !== undefined) {
-        const safeToTest = !smokeActive && !coActive && (alarmState === undefined || alarmState === "normal");
-        b.cluster("smokeCoAlarm", "testInProgress", test && safeToTest);
-        if (test && safeToTest) {
-          b.cluster("smokeCoAlarm", "expressedState", SmokeCoAlarm.ExpressedState.Testing);
-        }
-      }
-    }
-
-    if (hasCapability(descriptor, "smokecodetector.batteryLevel")) {
-      const pct = readNumber(canonicalState, "smokecodetector.batteryLevel");
-      if (pct !== undefined) {
-        b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
-      }
-    }
-    if (hasCapability(descriptor, "smokecodetector.batteryLow")) {
-      const low = readToggle(canonicalState, "smokecodetector.batteryLow");
-      if (low !== undefined) {
-        b.cluster("smokeCoAlarm", "batteryAlert", low ? SmokeCoAlarm.AlarmState.Warning : SmokeCoAlarm.AlarmState.Normal);
-      }
-    }
-
-    if (hasCapability(descriptor, "smokecodetector.endOfLife")) {
-      const eol = readToggle(canonicalState, "smokecodetector.endOfLife");
-      if (eol !== undefined) {
-        b.cluster("smokeCoAlarm", "endOfServiceAlert", eol ? SmokeCoAlarm.EndOfService.Expired : SmokeCoAlarm.EndOfService.Normal);
-      }
-    }
-    if (hasCapability(descriptor, "smokecodetector.faultDetected")) {
-      const fault = readToggle(canonicalState, "smokecodetector.faultDetected");
-      if (fault !== undefined) {
-        b.cluster("smokeCoAlarm", "hardwareFaultAlert", fault);
-      }
-    }
-    if (hasCapability(descriptor, "smokecodetector.muted")) {
-      const muted = readToggle(canonicalState, "smokecodetector.muted");
-      if (muted !== undefined) {
-        b.cluster("smokeCoAlarm", "deviceMuted", muted ? SmokeCoAlarm.MuteState.Muted : SmokeCoAlarm.MuteState.NotMuted);
-      }
-    }
-    if (hasCapability(descriptor, "smokecodetector.sensitivity")) {
-      const sensitivity = readText(canonicalState, "smokecodetector.sensitivity");
-      if (sensitivity !== undefined) {
-        const matter = sensitivityToMatter(sensitivity);
-        if (matter !== undefined && hasSmokeAlarm(descriptor)) {
-          b.cluster("smokeCoAlarm", "smokeSensitivityLevel", matter);
-        }
-        b.rawEntry("sensitivity", sensitivity);
-      }
-    }
+    projectCoPpm(b, canonicalState, descriptor);
+    projectTestMode(b, canonicalState, descriptor, alarmState, smokeActive, coActive);
+    projectBattery(b, canonicalState, descriptor);
+    projectAlerts(b, canonicalState, descriptor);
+    projectSensitivity(b, canonicalState, descriptor);
 
     return b.build();
+  }
+}
+
+function projectSmokeDetected(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  alarmState: string | undefined,
+): boolean {
+  let smokeActive = false;
+  if (hasCapability(descriptor, "smokecodetector.smokeDetected")) {
+    const detected = readToggle(canonicalState, "smokecodetector.smokeDetected");
+    if (detected !== undefined) {
+      smokeActive = detected;
+      b.cluster("smokeCoAlarm", "smokeState", detectToAlarmState(detected, alarmState));
+    }
+  }
+  return smokeActive;
+}
+
+function projectCoDetected(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  alarmState: string | undefined,
+): boolean {
+  let coActive = false;
+  if (hasCapability(descriptor, "smokecodetector.coDetected")) {
+    const detected = readToggle(canonicalState, "smokecodetector.coDetected");
+    if (detected !== undefined) {
+      coActive = detected;
+      b.cluster("smokeCoAlarm", "coState", detectToAlarmState(detected, alarmState));
+    }
+  }
+  return coActive;
+}
+
+function projectCoPpm(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "smokecodetector.coPpm")) {
+    const ppm = readNumber(canonicalState, "smokecodetector.coPpm");
+    if (ppm !== undefined) {
+      b.cluster("carbonMonoxideConcentrationMeasurement", "measuredValue", ppm);
+    }
+  }
+}
+
+function projectTestMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  alarmState: string | undefined,
+  smokeActive: boolean,
+  coActive: boolean,
+): void {
+  if (hasCapability(descriptor, "smokecodetector.testMode")) {
+    const test = readToggle(canonicalState, "smokecodetector.testMode");
+    if (test !== undefined) {
+      const safeToTest = !smokeActive && !coActive && (alarmState === undefined || alarmState === "normal");
+      b.cluster("smokeCoAlarm", "testInProgress", test && safeToTest);
+      if (test && safeToTest) {
+        b.cluster("smokeCoAlarm", "expressedState", SmokeCoAlarm.ExpressedState.Testing);
+      }
+    }
+  }
+}
+
+function projectBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "smokecodetector.batteryLevel")) {
+    const pct = readNumber(canonicalState, "smokecodetector.batteryLevel");
+    if (pct !== undefined) {
+      b.cluster("powerSource", "batPercentRemaining", batteryPercentToHalfPercent(pct));
+    }
+  }
+  if (hasCapability(descriptor, "smokecodetector.batteryLow")) {
+    const low = readToggle(canonicalState, "smokecodetector.batteryLow");
+    if (low !== undefined) {
+      b.cluster("smokeCoAlarm", "batteryAlert", low ? SmokeCoAlarm.AlarmState.Warning : SmokeCoAlarm.AlarmState.Normal);
+    }
+  }
+}
+
+function projectAlerts(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "smokecodetector.endOfLife")) {
+    const eol = readToggle(canonicalState, "smokecodetector.endOfLife");
+    if (eol !== undefined) {
+      b.cluster("smokeCoAlarm", "endOfServiceAlert", eol ? SmokeCoAlarm.EndOfService.Expired : SmokeCoAlarm.EndOfService.Normal);
+    }
+  }
+  if (hasCapability(descriptor, "smokecodetector.faultDetected")) {
+    const fault = readToggle(canonicalState, "smokecodetector.faultDetected");
+    if (fault !== undefined) {
+      b.cluster("smokeCoAlarm", "hardwareFaultAlert", fault);
+    }
+  }
+  if (hasCapability(descriptor, "smokecodetector.muted")) {
+    const muted = readToggle(canonicalState, "smokecodetector.muted");
+    if (muted !== undefined) {
+      b.cluster("smokeCoAlarm", "deviceMuted", muted ? SmokeCoAlarm.MuteState.Muted : SmokeCoAlarm.MuteState.NotMuted);
+    }
+  }
+}
+
+function projectSensitivity(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "smokecodetector.sensitivity")) {
+    const sensitivity = readText(canonicalState, "smokecodetector.sensitivity");
+    if (sensitivity !== undefined) {
+      const matter = sensitivityToMatter(sensitivity);
+      if (matter !== undefined && hasSmokeAlarm(descriptor)) {
+        b.cluster("smokeCoAlarm", "smokeSensitivityLevel", matter);
+      }
+      b.rawEntry("sensitivity", sensitivity);
+    }
   }
 }
 

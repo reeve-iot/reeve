@@ -99,6 +99,42 @@ function defaultFormState(): FormState {
   }
 }
 
+function applyExistingBoolean(base: FormState, initial: Helper) {
+  base.initialBool = initial.valueJson.trim() === 'true'
+}
+
+function applyExistingNumber(base: FormState, initial: Helper, config: unknown) {
+  base.initialNumber = Number(initial.valueJson.trim())
+  const cfg = config as NumberHelperConfig
+  base.numberMin = typeof cfg.min === 'number' ? cfg.min : null
+  base.numberMax = typeof cfg.max === 'number' ? cfg.max : null
+  base.numberStep = typeof cfg.step === 'number' ? cfg.step : null
+  base.numberUnit = cfg.unit ?? ''
+}
+
+function applyExistingCounter(base: FormState, initial: Helper, config: unknown) {
+  base.initialCounter = initial.valueJson.trim()
+  const cfg = config as CounterHelperConfig
+  base.counterMin = typeof cfg.min === 'number' ? canonicalDecimalText(cfg.min) : ''
+  base.counterMax = typeof cfg.max === 'number' ? canonicalDecimalText(cfg.max) : ''
+  base.counterWrap = Boolean(cfg.wrapAround)
+  base.counterDefaultIncrement = cfg.defaultIncrement !== undefined && cfg.defaultIncrement !== null
+    ? String(cfg.defaultIncrement)
+    : '1'
+}
+
+function applyExistingDateTime(base: FormState, initial: Helper, config: unknown) {
+  const cfg = config as DateTimeHelperConfig
+  base.instantPrecision = cfg.precision ?? 'minute'
+  base.initialInstant = epochSecondsToLocalInputValue(initial.valueJson, base.instantPrecision)
+}
+
+function applyExistingExpression(base: FormState, initial: Helper) {
+  base.expressionBody = initial.expressionBody ?? ''
+  base.evaluationDebounceMs = String(initial.evaluationDebounceMs ?? 100)
+  base.resultType = initial.resultType ?? ''
+}
+
 function fromExisting(initial: Helper): FormState {
   const config = parseHelperConfig(initial.configJson)
   const base = defaultFormState()
@@ -106,55 +142,48 @@ function fromExisting(initial: Helper): FormState {
   base.name = initial.name
   base.displayName = initial.displayName
 
-  if (initial.type === 'Boolean') {
-    base.initialBool = initial.valueJson.trim() === 'true'
-  } else if (initial.type === 'Number') {
-    base.initialNumber = Number(initial.valueJson.trim())
-    const cfg = config as NumberHelperConfig
-    base.numberMin = typeof cfg.min === 'number' ? cfg.min : null
-    base.numberMax = typeof cfg.max === 'number' ? cfg.max : null
-    base.numberStep = typeof cfg.step === 'number' ? cfg.step : null
-    base.numberUnit = cfg.unit ?? ''
-  } else if (initial.type === 'Counter') {
-    base.initialCounter = initial.valueJson.trim()
-    const cfg = config as CounterHelperConfig
-    base.counterMin = typeof cfg.min === 'number' ? canonicalDecimalText(cfg.min) : ''
-    base.counterMax = typeof cfg.max === 'number' ? canonicalDecimalText(cfg.max) : ''
-    base.counterWrap = Boolean(cfg.wrapAround)
-    base.counterDefaultIncrement = cfg.defaultIncrement !== undefined && cfg.defaultIncrement !== null
-      ? String(cfg.defaultIncrement)
-      : '1'
-  } else if (initial.type === 'DateTime') {
-    const cfg = config as DateTimeHelperConfig
-    base.instantPrecision = cfg.precision ?? 'minute'
-    base.initialInstant = epochSecondsToLocalInputValue(initial.valueJson, base.instantPrecision)
-  } else if (initial.type === 'ExpressionDerived') {
-    base.expressionBody = initial.expressionBody ?? ''
-    base.evaluationDebounceMs = String(initial.evaluationDebounceMs ?? 100)
-    base.resultType = initial.resultType ?? ''
+  switch (initial.type) {
+    case 'Boolean':
+      applyExistingBoolean(base, initial)
+      break
+    case 'Number':
+      applyExistingNumber(base, initial, config)
+      break
+    case 'Counter':
+      applyExistingCounter(base, initial, config)
+      break
+    case 'DateTime':
+      applyExistingDateTime(base, initial, config)
+      break
+    case 'ExpressionDerived':
+      applyExistingExpression(base, initial)
+      break
   }
   return base
 }
 
+function buildNumberConfigJson(state: FormState): string {
+  const out: NumberHelperConfig = {}
+  if (state.numberMin !== null) out.min = state.numberMin
+  if (state.numberMax !== null) out.max = state.numberMax
+  if (state.numberStep !== null) out.step = state.numberStep
+  if (state.numberUnit.trim() !== '') out.unit = state.numberUnit.trim()
+  return JSON.stringify(out)
+}
+
+function buildCounterConfigJson(state: FormState): string {
+  const out: CounterHelperConfig = { wrapAround: state.counterWrap }
+  if (state.counterMin.trim() !== '') out.min = Number(state.counterMin)
+  if (state.counterMax.trim() !== '') out.max = Number(state.counterMax)
+  if (state.counterDefaultIncrement.trim() !== '') {
+    out.defaultIncrement = Number(state.counterDefaultIncrement)
+  }
+  return JSON.stringify(out)
+}
+
 function buildConfigJson(state: FormState): string {
-  if (state.type === 'Boolean') return '{}'
-  if (state.type === 'Number') {
-    const out: NumberHelperConfig = {}
-    if (state.numberMin !== null) out.min = state.numberMin
-    if (state.numberMax !== null) out.max = state.numberMax
-    if (state.numberStep !== null) out.step = state.numberStep
-    if (state.numberUnit.trim() !== '') out.unit = state.numberUnit.trim()
-    return JSON.stringify(out)
-  }
-  if (state.type === 'Counter') {
-    const out: CounterHelperConfig = { wrapAround: state.counterWrap }
-    if (state.counterMin.trim() !== '') out.min = Number(state.counterMin)
-    if (state.counterMax.trim() !== '') out.max = Number(state.counterMax)
-    if (state.counterDefaultIncrement.trim() !== '') {
-      out.defaultIncrement = Number(state.counterDefaultIncrement)
-    }
-    return JSON.stringify(out)
-  }
+  if (state.type === 'Number') return buildNumberConfigJson(state)
+  if (state.type === 'Counter') return buildCounterConfigJson(state)
   if (state.type === 'DateTime') {
     const out: DateTimeHelperConfig = { precision: state.instantPrecision }
     return JSON.stringify(out)
@@ -171,6 +200,70 @@ function buildInitialValue(state: FormState): string {
     return seconds === null ? '' : String(seconds)
   }
   return ''
+}
+
+function formStateFor(open: boolean, initial: Helper | null | undefined): FormState {
+  return open && initial ? fromExisting(initial) : defaultFormState()
+}
+
+function isValueValid(state: FormState, mode: 'create' | 'edit'): boolean {
+  if (state.type === 'Boolean') return true
+  if (state.type === 'Counter') {
+    const value = Number(state.initialCounter)
+    return Number.isInteger(value)
+  }
+  if (state.type === 'DateTime') {
+    return mode === 'edit' || localInputValueToEpochSeconds(state.initialInstant) !== null
+  }
+  if (state.type === 'ExpressionDerived') {
+    return state.expressionBody.trim().length > 0 && (mode === 'edit' || state.resultType !== '')
+  }
+  return true
+}
+
+function isSubmittable(inputs: {
+  mode: 'create' | 'edit'
+  nameValid: boolean
+  displayNameValid: boolean
+  numericValueValid: boolean
+  guardBlocked: boolean
+  isPending: boolean
+}): boolean {
+  return (
+    (inputs.mode === 'edit' || (inputs.nameValid && inputs.displayNameValid)) &&
+    inputs.displayNameValid &&
+    inputs.numericValueValid &&
+    !inputs.guardBlocked &&
+    !inputs.isPending
+  )
+}
+
+function buildCreatePayload(state: FormState, scopedDeviceId: string | null): CreateHelperRequest {
+  return {
+    type: state.type,
+    name: state.name.trim(),
+    displayName: state.displayName.trim(),
+    valueJson: buildInitialValue(state),
+    configJson: buildConfigJson(state),
+    attachedToLogicalDeviceId: scopedDeviceId ?? null,
+    ...(state.type === 'ExpressionDerived' && {
+      expressionBody: state.expressionBody.trim(),
+      evaluationDebounceMs: Number(state.evaluationDebounceMs) || 100,
+      resultType: state.resultType,
+    }),
+  }
+}
+
+function buildUpdatePayload(state: FormState, declaresResultType: boolean): UpdateHelperRequest {
+  return {
+    displayName: state.displayName.trim(),
+    configJson: buildConfigJson(state),
+    ...(state.type === 'ExpressionDerived' && {
+      expressionBody: state.expressionBody.trim(),
+      evaluationDebounceMs: Number(state.evaluationDebounceMs) || 100,
+      ...(declaresResultType && state.resultType !== '' && { resultType: state.resultType }),
+    }),
+  }
 }
 
 export function HelperFormDialog({
@@ -190,7 +283,7 @@ export function HelperFormDialog({
   const [lastSentinel, setLastSentinel] = useState<string>('__closed__')
   if (sentinelKey !== lastSentinel) {
     setLastSentinel(sentinelKey)
-    setState(open ? (initial ? fromExisting(initial) : defaultFormState()) : defaultFormState())
+    setState(formStateFor(open, initial))
   }
 
   const nameValid = HELPER_NAME_REGEX.test(state.name)
@@ -227,61 +320,25 @@ export function HelperFormDialog({
   const evaluationWarning = initial ? describeHelperEvaluationStatus(initial) : null
 
   const decimalGuard = useDecimalGuard()
-  const numericValueValid = useMemo(() => {
-    if (state.type === 'Boolean') return true
-    if (state.type === 'Counter') {
-      const value = Number(state.initialCounter)
-      return Number.isInteger(value)
-    }
-    if (state.type === 'DateTime') {
-      return mode === 'edit' || localInputValueToEpochSeconds(state.initialInstant) !== null
-    }
-    if (state.type === 'ExpressionDerived') {
-      return state.expressionBody.trim().length > 0 && (mode === 'edit' || state.resultType !== '')
-    }
-    return true
-  }, [state, mode])
+  const numericValueValid = useMemo(() => isValueValid(state, mode), [state, mode])
 
   const instantValid = localInputValueToEpochSeconds(state.initialInstant) !== null
 
   const declaresResultType = mode === 'edit' && !initial?.resultType
 
-  const canSubmit =
-    (mode === 'edit' || (nameValid && displayNameValid)) &&
-    displayNameValid &&
-    numericValueValid &&
-    !decimalGuard.blocked &&
-    !isPending
+  const canSubmit = isSubmittable({
+    mode,
+    nameValid,
+    displayNameValid,
+    numericValueValid,
+    guardBlocked: decimalGuard.blocked,
+    isPending,
+  })
 
   const handleSubmit = () => {
     if (!canSubmit) return
-    if (mode === 'create') {
-      const payload: CreateHelperRequest = {
-        type: state.type,
-        name: state.name.trim(),
-        displayName: state.displayName.trim(),
-        valueJson: buildInitialValue(state),
-        configJson: buildConfigJson(state),
-        attachedToLogicalDeviceId: scopedDeviceId ?? null,
-        ...(state.type === 'ExpressionDerived' && {
-          expressionBody: state.expressionBody.trim(),
-          evaluationDebounceMs: Number(state.evaluationDebounceMs) || 100,
-          resultType: state.resultType,
-        }),
-      }
-      onSubmitCreate(payload)
-    } else {
-      const payload: UpdateHelperRequest = {
-        displayName: state.displayName.trim(),
-        configJson: buildConfigJson(state),
-        ...(state.type === 'ExpressionDerived' && {
-          expressionBody: state.expressionBody.trim(),
-          evaluationDebounceMs: Number(state.evaluationDebounceMs) || 100,
-          ...(declaresResultType && state.resultType !== '' && { resultType: state.resultType }),
-        }),
-      }
-      onSubmitUpdate(payload)
-    }
+    if (mode === 'create') onSubmitCreate(buildCreatePayload(state, scopedDeviceId))
+    else onSubmitUpdate(buildUpdatePayload(state, declaresResultType))
   }
 
   const handleTypeChange = (newType: HelperType) => {

@@ -29,6 +29,59 @@ export async function newVirtualDevicesContext(baseRequest?: { newContext: (opti
   })
 }
 
+type LoginCandidateOutcome = { done: true; value: unknown } | { done: false }
+
+async function tryLoginCandidate(
+  api: APIRequestContext,
+  userName: string,
+  password: string | undefined,
+  candidate: string,
+  depth: number,
+): Promise<LoginCandidateOutcome> {
+  console.log(`trying candidate password: ${candidate.substring(0, 3)}...`)
+  const response = await api.post('/api/auth/login', { data: { userName, password: candidate } })
+  console.log(`login response status: ${response.status()}`)
+  if (response.status() === 401) {
+    return { done: false }
+  }
+
+  if (response.status() === 423 && isBootstrapAdmin(userName)) {
+    await resetDatabase(api, { reauthenticate: false })
+    return { done: true, value: await login(api, userName, password, depth + 1) }
+  }
+
+  await expect(response, `login as ${userName}`).toBeOK()
+  const body = (await response.json()) as { requiresPasswordChange: boolean; user?: unknown }
+
+  if (body.requiresPasswordChange) {
+    if (!isBootstrapAdmin(userName)) {
+      throw new Error(`User ${userName} requires a password change but no interactive bootstrap flow is available in E2E helper.`)
+    }
+
+    const nextPassword = resolveNextBootstrapPassword(candidate)
+    const changeResponse = await api.post('/api/auth/change-bootstrap-password', {
+      data: { currentPassword: candidate, newPassword: nextPassword },
+    })
+    await expect(changeResponse, 'change bootstrap password').toBeOK()
+    rememberAdminPassword(nextPassword)
+
+    if (await hasAuthenticatedSession(api)) {
+      return { done: true, value: await changeResponse.json() }
+    }
+
+    return { done: false }
+  }
+
+  if (isBootstrapAdmin(userName)) {
+    rememberAdminPassword(candidate)
+  }
+
+  if (await hasAuthenticatedSession(api)) {
+    return { done: true, value: body.user }
+  }
+  return { done: false }
+}
+
 export async function login(api: APIRequestContext, userName: string, password?: string, depth = 0) {
   if (depth > 3) {
     throw new Error(`Login recursion limit reached for ${userName}`)
@@ -41,47 +94,8 @@ export async function login(api: APIRequestContext, userName: string, password?:
   for (let attempt = 0; attempt < 4; attempt += 1) {
     console.log(`login attempt ${attempt + 1} for ${userName}`)
     for (const candidate of passwordCandidates) {
-      console.log(`trying candidate password: ${candidate.substring(0, 3)}...`)
-      const response = await api.post('/api/auth/login', { data: { userName, password: candidate } })
-      console.log(`login response status: ${response.status()}`)
-      if (response.status() === 401) {
-        continue
-      }
-
-      if (response.status() === 423 && isBootstrapAdmin(userName)) {
-        await resetDatabase(api, { reauthenticate: false })
-        return login(api, userName, password, depth + 1)
-      }
-
-      await expect(response, `login as ${userName}`).toBeOK()
-      const body = (await response.json()) as { requiresPasswordChange: boolean; user?: unknown }
-
-      if (body.requiresPasswordChange) {
-        if (!isBootstrapAdmin(userName)) {
-          throw new Error(`User ${userName} requires a password change but no interactive bootstrap flow is available in E2E helper.`)
-        }
-
-        const nextPassword = resolveNextBootstrapPassword(candidate)
-        const changeResponse = await api.post('/api/auth/change-bootstrap-password', {
-          data: { currentPassword: candidate, newPassword: nextPassword },
-        })
-        await expect(changeResponse, 'change bootstrap password').toBeOK()
-        rememberAdminPassword(nextPassword)
-
-        if (await hasAuthenticatedSession(api)) {
-          return changeResponse.json()
-        }
-
-        continue
-      }
-
-      if (isBootstrapAdmin(userName)) {
-        rememberAdminPassword(candidate)
-      }
-
-      if (await hasAuthenticatedSession(api)) {
-        return body.user
-      }
+      const outcome = await tryLoginCandidate(api, userName, password, candidate, depth)
+      if (outcome.done) return outcome.value
     }
 
     await new Promise((resolve) => setTimeout(resolve, 300))

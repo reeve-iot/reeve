@@ -182,45 +182,22 @@ function readTrackFragmentHeader(tfhd: Uint8Array): TrackFragmentHeader | undefi
   }
   const flags = readU24(tfhd, 1);
   const trackId = readU32(tfhd, 4);
-  let at = 8;
-
-  let baseDataOffset: number | undefined;
-  if ((flags & 0x000001) !== 0) {
-    if (at + 8 > tfhd.length) {
-      return undefined;
-    }
-    baseDataOffset = readU64(tfhd, at);
-    at += 8;
+  const hasBaseDataOffset = (flags & 0x000001) !== 0;
+  const hasSampleDescriptionIndex = (flags & 0x000002) !== 0;
+  const hasDefaultDuration = (flags & 0x000008) !== 0;
+  const hasDefaultSize = (flags & 0x000010) !== 0;
+  const hasDefaultFlags = (flags & 0x000020) !== 0;
+  const durationAt = 8 + (hasBaseDataOffset ? 8 : 0) + (hasSampleDescriptionIndex ? 4 : 0);
+  const sizeAt = durationAt + (hasDefaultDuration ? 4 : 0);
+  const flagsAt = sizeAt + (hasDefaultSize ? 4 : 0);
+  const end = flagsAt + (hasDefaultFlags ? 4 : 0);
+  if (end > tfhd.length) {
+    return undefined;
   }
-  if ((flags & 0x000002) !== 0) {
-    if (at + 4 > tfhd.length) {
-      return undefined;
-    }
-    at += 4;
-  }
-  let defaultSampleDuration: number | undefined;
-  if ((flags & 0x000008) !== 0) {
-    if (at + 4 > tfhd.length) {
-      return undefined;
-    }
-    defaultSampleDuration = readU32(tfhd, at);
-    at += 4;
-  }
-  let defaultSampleSize: number | undefined;
-  if ((flags & 0x000010) !== 0) {
-    if (at + 4 > tfhd.length) {
-      return undefined;
-    }
-    defaultSampleSize = readU32(tfhd, at);
-    at += 4;
-  }
-  let defaultSampleFlags: number | undefined;
-  if ((flags & 0x000020) !== 0) {
-    if (at + 4 > tfhd.length) {
-      return undefined;
-    }
-    defaultSampleFlags = readU32(tfhd, at);
-  }
+  const baseDataOffset = hasBaseDataOffset ? readU64(tfhd, 8) : undefined;
+  const defaultSampleDuration = hasDefaultDuration ? readU32(tfhd, durationAt) : undefined;
+  const defaultSampleSize = hasDefaultSize ? readU32(tfhd, sizeAt) : undefined;
+  const defaultSampleFlags = hasDefaultFlags ? readU32(tfhd, flagsAt) : undefined;
   return { trackId, baseDataOffset, defaultSampleDuration, defaultSampleSize, defaultSampleFlags };
 }
 
@@ -254,64 +231,77 @@ function readTrackRun(trun: Uint8Array): TrackRun | undefined {
   const version = trun[0]!;
   const flags = readU24(trun, 1);
   const sampleCount = readU32(trun, 4);
-  let at = 8;
-
-  let dataOffset: number | undefined;
-  if ((flags & 0x000001) !== 0) {
-    if (at + 4 > trun.length) {
-      return undefined;
-    }
-    dataOffset = readI32(trun, at);
-    at += 4;
+  const hasDataOffset = (flags & 0x000001) !== 0;
+  const hasFirstSampleFlags = (flags & 0x000004) !== 0;
+  const firstSampleFlagsAt = 8 + (hasDataOffset ? 4 : 0);
+  const samplesAt = firstSampleFlagsAt + (hasFirstSampleFlags ? 4 : 0);
+  if (samplesAt > trun.length) {
+    return undefined;
   }
-  let firstSampleFlags: number | undefined;
-  if ((flags & 0x000004) !== 0) {
-    if (at + 4 > trun.length) {
-      return undefined;
-    }
-    firstSampleFlags = readU32(trun, at);
-    at += 4;
-  }
+  const dataOffset = hasDataOffset ? readI32(trun, 8) : undefined;
+  const firstSampleFlags = hasFirstSampleFlags ? readU32(trun, firstSampleFlagsAt) : undefined;
 
-  const hasDuration = (flags & 0x000100) !== 0;
-  const hasSize = (flags & 0x000200) !== 0;
-  const hasFlags = (flags & 0x000400) !== 0;
-  const hasCompositionOffset = (flags & 0x000800) !== 0;
   const perSampleBytes =
-    (hasDuration ? 4 : 0) + (hasSize ? 4 : 0) + (hasFlags ? 4 : 0) + (hasCompositionOffset ? 4 : 0);
+    ((flags & 0x000100) !== 0 ? 4 : 0) +
+    ((flags & 0x000200) !== 0 ? 4 : 0) +
+    ((flags & 0x000400) !== 0 ? 4 : 0) +
+    ((flags & 0x000800) !== 0 ? 4 : 0);
 
   if (sampleCount > MAX_SAMPLES_PER_RUN) {
     return undefined;
   }
-  if (perSampleBytes > 0 && at + sampleCount * perSampleBytes > trun.length) {
+  if (perSampleBytes > 0 && samplesAt + sampleCount * perSampleBytes > trun.length) {
     return undefined;
   }
 
   const samples: RunSample[] = [];
+  let at = samplesAt;
   for (let i = 0; i < sampleCount; i += 1) {
-    let durationTicks: number | undefined;
-    let sizeBytes: number | undefined;
-    let sampleFlags: number | undefined;
-    let compositionOffsetTicks: number | undefined;
-    if (hasDuration) {
-      durationTicks = readU32(trun, at);
-      at += 4;
-    }
-    if (hasSize) {
-      sizeBytes = readU32(trun, at);
-      at += 4;
-    }
-    if (hasFlags) {
-      sampleFlags = readU32(trun, at);
-      at += 4;
-    }
-    if (hasCompositionOffset) {
-      compositionOffsetTicks = version === 0 ? readU32(trun, at) : readI32(trun, at);
-      at += 4;
-    }
-    samples.push({ durationTicks, sizeBytes, flags: sampleFlags, compositionOffsetTicks });
+    samples.push(readRunSample(trun, at, flags, version));
+    at += perSampleBytes;
   }
   return { dataOffset, firstSampleFlags, samples };
+}
+
+function readRunSample(trun: Uint8Array, at: number, flags: number, version: number): RunSample {
+  const hasDuration = (flags & 0x000100) !== 0;
+  const hasSize = (flags & 0x000200) !== 0;
+  const hasFlags = (flags & 0x000400) !== 0;
+  const hasCompositionOffset = (flags & 0x000800) !== 0;
+  const sizeAt = at + (hasDuration ? 4 : 0);
+  const flagsAt = sizeAt + (hasSize ? 4 : 0);
+  const compositionOffsetAt = flagsAt + (hasFlags ? 4 : 0);
+  const durationTicks = hasDuration ? readU32(trun, at) : undefined;
+  const sizeBytes = hasSize ? readU32(trun, sizeAt) : undefined;
+  const sampleFlags = hasFlags ? readU32(trun, flagsAt) : undefined;
+  let compositionOffsetTicks: number | undefined;
+  if (hasCompositionOffset) {
+    compositionOffsetTicks = version === 0 ? readU32(trun, compositionOffsetAt) : readI32(trun, compositionOffsetAt);
+  }
+  return { durationTicks, sizeBytes, flags: sampleFlags, compositionOffsetTicks };
+}
+
+function planSample(
+  run: TrackRun,
+  index: number,
+  tfhd: TrackFragmentHeader,
+  trex: TrackExtendsDefaults | undefined,
+  offset: number,
+  decodeTime: number,
+): PlannedSample {
+  const sample = run.samples[index]!;
+  const durationTicks = sample.durationTicks ?? tfhd.defaultSampleDuration ?? trex?.durationTicks ?? 0;
+  const sizeBytes = sample.sizeBytes ?? tfhd.defaultSampleSize ?? trex?.sizeBytes ?? 0;
+  const flags =
+    sample.flags ?? (index === 0 ? run.firstSampleFlags : undefined) ?? tfhd.defaultSampleFlags ?? trex?.flags;
+  return {
+    offset,
+    sizeBytes,
+    durationTicks,
+    timestampTicks: decodeTime,
+    compositionOffsetTicks: sample.compositionOffsetTicks ?? 0,
+    syncByFlags: flags === undefined ? undefined : syncFromSampleFlags(flags),
+  };
 }
 
 function syncFromSampleFlags(flags: number): boolean | undefined {
@@ -489,39 +479,50 @@ export class Fmp4Demuxer {
   }
 
   #readMovie(moov: Uint8Array): void {
-    const mvex = findBox(moov, "mvex");
-    if (mvex !== undefined) {
-      for (const trex of eachBoxOfType(mvex, "trex")) {
-        if (trex.length >= 24) {
-          this.#trackExtends.set(readU32(trex, 4), {
-            durationTicks: readU32(trex, 12),
-            sizeBytes: readU32(trex, 16),
-            flags: readU32(trex, 20),
-          });
-        }
-      }
-    }
+    this.#readTrackExtends(moov);
 
     for (const trak of eachBoxOfType(moov, "trak")) {
-      const mdia = findBox(trak, "mdia");
-      if (mdia === undefined) {
-        continue;
+      if (this.#readVideoTrack(trak)) {
+        return;
       }
-      const minf = findBox(mdia, "minf");
-      const stbl = minf === undefined ? undefined : findBox(minf, "stbl");
-      const stsd = stbl === undefined ? undefined : findBox(stbl, "stsd");
-      const parameters = stsd === undefined ? undefined : readSampleDescriptionAvc(stsd);
-      if (parameters === undefined) {
-        continue;
-      }
+    }
+  }
 
-      this.#parameters = parameters;
-      const mdhd = findBox(mdia, "mdhd");
-      this.#timescale = mdhd === undefined ? undefined : readMediaTimescale(mdhd);
-      const tkhd = findBox(trak, "tkhd");
-      this.#videoTrackId = tkhd === undefined ? undefined : readTrackId(tkhd);
+  #readTrackExtends(moov: Uint8Array): void {
+    const mvex = findBox(moov, "mvex");
+    if (mvex === undefined) {
       return;
     }
+    for (const trex of eachBoxOfType(mvex, "trex")) {
+      if (trex.length >= 24) {
+        this.#trackExtends.set(readU32(trex, 4), {
+          durationTicks: readU32(trex, 12),
+          sizeBytes: readU32(trex, 16),
+          flags: readU32(trex, 20),
+        });
+      }
+    }
+  }
+
+  #readVideoTrack(trak: Uint8Array): boolean {
+    const mdia = findBox(trak, "mdia");
+    if (mdia === undefined) {
+      return false;
+    }
+    const minf = findBox(mdia, "minf");
+    const stbl = minf === undefined ? undefined : findBox(minf, "stbl");
+    const stsd = stbl === undefined ? undefined : findBox(stbl, "stsd");
+    const parameters = stsd === undefined ? undefined : readSampleDescriptionAvc(stsd);
+    if (parameters === undefined) {
+      return false;
+    }
+
+    this.#parameters = parameters;
+    const mdhd = findBox(mdia, "mdhd");
+    this.#timescale = mdhd === undefined ? undefined : readMediaTimescale(mdhd);
+    const tkhd = findBox(trak, "tkhd");
+    this.#videoTrackId = tkhd === undefined ? undefined : readTrackId(tkhd);
+    return true;
   }
 
   #readFragmentHeader(moof: Uint8Array, moofOffset: number): void {
@@ -534,59 +535,48 @@ export class Fmp4Demuxer {
 
     const planned: PlannedSample[] = [];
     for (const traf of eachBoxOfType(moof, "traf")) {
-      const tfhdBody = findBox(traf, "tfhd");
-      const tfhd = tfhdBody === undefined ? undefined : readTrackFragmentHeader(tfhdBody);
-      if (tfhd === undefined) {
-        continue;
-      }
-      if (this.#videoTrackId !== undefined && tfhd.trackId !== this.#videoTrackId) {
-        continue;
-      }
-
-      const trex = this.#trackExtends.get(tfhd.trackId);
-      const tfdt = findBox(traf, "tfdt");
-      const declaredDecodeTime = tfdt === undefined ? undefined : readBaseMediaDecodeTime(tfdt);
-      let decodeTime = declaredDecodeTime ?? this.#nextDecodeTime;
-
-      const base = tfhd.baseDataOffset ?? moofOffset;
-      let cursor = base;
-
-      for (const trunBody of eachBoxOfType(traf, "trun")) {
-        const run = readTrackRun(trunBody);
-        if (run === undefined) {
-          continue;
-        }
-        let offset = run.dataOffset === undefined ? cursor : base + run.dataOffset;
-
-        for (let i = 0; i < run.samples.length; i += 1) {
-          const sample = run.samples[i]!;
-          const durationTicks = sample.durationTicks ?? tfhd.defaultSampleDuration ?? trex?.durationTicks ?? 0;
-          const sizeBytes = sample.sizeBytes ?? tfhd.defaultSampleSize ?? trex?.sizeBytes ?? 0;
-          const flags =
-            sample.flags ??
-            (i === 0 ? run.firstSampleFlags : undefined) ??
-            tfhd.defaultSampleFlags ??
-            trex?.flags;
-
-          planned.push({
-            offset,
-            sizeBytes,
-            durationTicks,
-            timestampTicks: decodeTime,
-            compositionOffsetTicks: sample.compositionOffsetTicks ?? 0,
-            syncByFlags: flags === undefined ? undefined : syncFromSampleFlags(flags),
-          });
-          offset += sizeBytes;
-          decodeTime += durationTicks;
-        }
-        cursor = offset;
-      }
-      this.#nextDecodeTime = decodeTime;
+      this.#planTrackFragment(traf, moofOffset, planned);
     }
 
     if (planned.length > 0) {
       this.#pending = planned;
     }
+  }
+
+  #planTrackFragment(traf: Uint8Array, moofOffset: number, planned: PlannedSample[]): void {
+    const tfhdBody = findBox(traf, "tfhd");
+    const tfhd = tfhdBody === undefined ? undefined : readTrackFragmentHeader(tfhdBody);
+    if (tfhd === undefined) {
+      return;
+    }
+    if (this.#videoTrackId !== undefined && tfhd.trackId !== this.#videoTrackId) {
+      return;
+    }
+
+    const trex = this.#trackExtends.get(tfhd.trackId);
+    const tfdt = findBox(traf, "tfdt");
+    const declaredDecodeTime = tfdt === undefined ? undefined : readBaseMediaDecodeTime(tfdt);
+    let decodeTime = declaredDecodeTime ?? this.#nextDecodeTime;
+
+    const base = tfhd.baseDataOffset ?? moofOffset;
+    let cursor = base;
+
+    for (const trunBody of eachBoxOfType(traf, "trun")) {
+      const run = readTrackRun(trunBody);
+      if (run === undefined) {
+        continue;
+      }
+      let offset = run.dataOffset === undefined ? cursor : base + run.dataOffset;
+
+      for (let i = 0; i < run.samples.length; i += 1) {
+        const sample = planSample(run, i, tfhd, trex, offset, decodeTime);
+        planned.push(sample);
+        offset += sample.sizeBytes;
+        decodeTime += sample.durationTicks;
+      }
+      cursor = offset;
+    }
+    this.#nextDecodeTime = decodeTime;
   }
 
   #emitFrom(payload: Uint8Array, payloadOffset: number, emitted: H264Sample[]): void {

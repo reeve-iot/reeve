@@ -160,6 +160,23 @@ function totalCost(data: UtilityAggregationResponse): number {
   return data.estimatedTotalCost ?? data.rows.reduce((sum, row) => sum + row.estimatedTotalCost, 0)
 }
 
+function isAnyPeriodLoading(
+  periodKnown: boolean,
+  currentLoading: boolean,
+  comparisonLoading: boolean,
+  restLoading: boolean,
+): boolean {
+  return !periodKnown || currentLoading || comparisonLoading || restLoading
+}
+
+function deltaPercentOf(currentCost: number, prevCost: number): number | null {
+  return prevCost > 0 ? ((currentCost - prevCost) / prevCost) * 100 : null
+}
+
+function restFixedCostOf(restOfPeriodData: UtilityAggregationResponse | undefined): number {
+  return restOfPeriodData ? restOfPeriodData.rows.reduce((sum, row) => sum + row.estimatedFixedCost, 0) : 0
+}
+
 export function UtilityWidget({ widget }: UtilityWidgetProps) {
   const [view, setView] = useState<'table' | 'chart' | 'dashboard'>('dashboard')
   const [metric, setMetric] = useState<'usage' | 'cost'>('cost')
@@ -251,7 +268,7 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
     enabled: periodKnown && widget.showComparison,
   })
 
-  const isLoading = !periodKnown || currentLoading || (widget.showComparison && prevLoading) || (needsRestFixedCost && restLoading)
+  const isLoading = isAnyPeriodLoading(periodKnown, currentLoading, widget.showComparison && prevLoading, needsRestFixedCost && restLoading)
   const inherited = useInheritedUtilityCurrency(widget.tariffPlanId)
   const currency = utilityCurrencyOverride(widget.currency, inherited.code, inherited.loading) ?? inherited.code
 
@@ -260,13 +277,13 @@ export function UtilityWidget({ widget }: UtilityWidgetProps) {
 
   const currentCost = totalCost(currentPeriodData)
   const prevCost = prevPeriodData ? totalCost(prevPeriodData) : 0
-  const deltaPercent = prevCost > 0 ? ((currentCost - prevCost) / prevCost) * 100 : null
+  const deltaPercent = deltaPercentOf(currentCost, prevCost)
 
   const { projectedCost, projectionLine } = widget.showProjection
     ? projectEndOfPeriod(
       currentPeriodData.timeSeries,
       currentCost,
-      restOfPeriodData ? restOfPeriodData.rows.reduce((sum, row) => sum + row.estimatedFixedCost, 0) : 0,
+      restFixedCostOf(restOfPeriodData),
       periodEnd,
       now,
       widget.granularity,

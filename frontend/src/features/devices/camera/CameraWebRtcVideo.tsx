@@ -53,6 +53,24 @@ function socketAddress(path: string): string {
   return url.toString()
 }
 
+function parseSignalMessage(data: unknown): Record<string, unknown> | undefined {
+  if (typeof data !== 'string') return undefined
+  try {
+    return JSON.parse(data) as Record<string, unknown>
+  } catch {
+    return undefined
+  }
+}
+
+function candidateInitFrom(message: Record<string, unknown>): RTCIceCandidateInit | null {
+  if (typeof message.candidate !== 'string') return null
+  return {
+    candidate: message.candidate,
+    sdpMid: typeof message.sdpMid === 'string' ? message.sdpMid : undefined,
+    sdpMLineIndex: typeof message.sdpMLineIndex === 'number' ? message.sdpMLineIndex : undefined,
+  }
+}
+
 export function CameraWebRtcVideo({
   signalUrl,
   onFailed,
@@ -255,14 +273,8 @@ export function CameraWebRtcVideo({
     }
 
     socket.onmessage = (event) => {
-      if (typeof event.data !== 'string') return
-
-      let message: Record<string, unknown>
-      try {
-        message = JSON.parse(event.data) as Record<string, unknown>
-      } catch {
-        return
-      }
+      const message = parseSignalMessage(event.data)
+      if (message === undefined) return
 
       const sdp = typeof message.sdp === 'string' ? message.sdp : null
       switch (message.type) {
@@ -276,16 +288,11 @@ export function CameraWebRtcVideo({
           void peer?.setRemoteDescription({ type: 'answer', sdp }).catch(() => fail('stated'))
           describe(sdp, typeof message.via === 'string' ? message.via : null)
           return
-        case 'candidate':
-          if (typeof message.candidate === 'string') {
-            void peer?.addIceCandidate({
-              candidate: message.candidate,
-              sdpMid: typeof message.sdpMid === 'string' ? message.sdpMid : undefined,
-              sdpMLineIndex:
-                typeof message.sdpMLineIndex === 'number' ? message.sdpMLineIndex : undefined,
-            }).catch(() => undefined)
-          }
+        case 'candidate': {
+          const candidate = candidateInitFrom(message)
+          if (candidate) void peer?.addIceCandidate(candidate).catch(() => undefined)
           return
+        }
         case 'end':
           fail('stated')
       }

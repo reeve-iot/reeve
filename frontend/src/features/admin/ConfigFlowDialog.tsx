@@ -14,7 +14,7 @@ import Stepper from '@mui/material/Stepper'
 import Typography from '@mui/material/Typography'
 import { useMutation } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
-import type { ConfigFlowStep } from '../../contracts/generated/configFlow'
+import type { ConfigFlowStep, ConfigFlowSubmitResponse } from '../../contracts/generated/configFlow'
 import type { PluginConfigFieldResponse, RequestedPermission } from '../../contracts/generated/plugins'
 import { USER_FACING_DEVICE_TYPES } from '../../contracts/deviceTypes'
 import { ApiError } from '../../lib/http'
@@ -75,6 +75,236 @@ function backTargetIndex(history: ConfigFlowStep[]): number {
     if (!step.allowBack) return -1
   }
   return -1
+}
+
+type StepFlowState = Extract<FlowState, { phase: 'step' }>
+
+function flowStateAfterSubmit(response: ConfigFlowSubmitResponse, flowState: StepFlowState): FlowState | null {
+  const { flowId, currentStep, stepHistory } = flowState
+  if (response.error) {
+    return { phase: 'error', message: response.message ?? 'An error occurred.' }
+  }
+  if (response.done && response.pluginInstanceId) {
+    return {
+      phase: 'done',
+      pluginInstanceId: response.pluginInstanceId,
+      actionResult: response.actionResult ?? null,
+    }
+  }
+  if (response.retry) return { ...flowState }
+  if (response.poll) {
+    return {
+      phase: 'step',
+      flowId,
+      currentStep,
+      stepHistory,
+      pollIntervalMs: response.pollIntervalMs,
+    }
+  }
+  if (response.step) {
+    return {
+      phase: 'step',
+      flowId,
+      currentStep: response.step,
+      stepHistory: historyFor(response.step, currentStep, stepHistory),
+      pollIntervalMs: null,
+    }
+  }
+  return null
+}
+
+function flowStateAfterSubmitError(error: Error, flowId: string): FlowState {
+  if (error instanceof ApiError && error.errorCode === CONFIG_FLOW_EXPIRED_ERROR_CODE) {
+    return { phase: 'expired' }
+  }
+  return { phase: 'error', message: error.message, flowId }
+}
+
+interface FlowStepHandlers {
+  isSubmitting: boolean
+  onSubmit: (answers: Record<string, unknown>) => void
+  onBack: (() => void) | undefined
+  onCancel: () => void
+  editingExisting: boolean
+  hostTokens: readonly string[] | undefined
+}
+
+function FlowStepView({
+  step,
+  flowId,
+  pollIntervalMs,
+  isSubmitting,
+  onSubmit,
+  onBack,
+  onCancel,
+  editingExisting,
+  hostTokens,
+}: FlowStepHandlers & {
+  step: ConfigFlowStep
+  flowId: string
+  pollIntervalMs: number | null | undefined
+}) {
+  switch (step.mode) {
+    case 'Form':
+      return (
+        <FormStepRenderer
+          key={step.id}
+          step={step}
+          isPending={isSubmitting}
+          onSubmit={onSubmit}
+          onBack={onBack}
+          onCancel={onCancel}
+          editingExisting={editingExisting}
+          hostTokens={hostTokens}
+        />
+      )
+    case 'InfoMessage':
+      return (
+        <InfoStepRenderer
+          key={step.id}
+          step={step}
+          isPending={isSubmitting}
+          onSubmit={onSubmit}
+          onBack={onBack}
+          onCancel={onCancel}
+        />
+      )
+    case 'OAuth2':
+      return (
+        <OAuthStepRenderer
+          key={step.id}
+          flowId={flowId}
+          step={step}
+          isPending={isSubmitting}
+          onSubmit={onSubmit}
+          onBack={onBack}
+          onCancel={onCancel}
+        />
+      )
+    case 'Polling':
+      return (
+        <PollingStepRenderer
+          key={`${step.id}-${flowId}`}
+          step={step}
+          serverIntervalMs={pollIntervalMs}
+          isPending={isSubmitting}
+          onPoll={onSubmit}
+          onBack={onBack}
+          onCancel={onCancel}
+        />
+      )
+    case 'Validate':
+      return (
+        <ValidateStepRenderer
+          key={step.id}
+          step={step}
+          isPending={isSubmitting}
+          onSubmit={onSubmit}
+          onBack={onBack}
+          onCancel={onCancel}
+        />
+      )
+    case 'ClientValue':
+      return (
+        <Stack spacing={2}>
+          <Alert severity="info">This step needs the Reeve app. Start this action from the app.</Alert>
+          <Button variant="outlined" onClick={onCancel}>Cancel</Button>
+        </Stack>
+      )
+    default:
+      return (
+        <Stack spacing={2}>
+          <Alert severity="error">Unknown step mode: {step.mode}</Alert>
+          <Button variant="outlined" onClick={onCancel}>Cancel</Button>
+        </Stack>
+      )
+  }
+}
+
+type DonePhaseState = Extract<FlowState, { phase: 'done' }>
+
+interface DonePhaseContext {
+  hasConsent: boolean
+  consent: ConfigFlowDialogProps['consent']
+  grantMutation: { isSuccess: boolean; isPending: boolean; error: unknown; mutate: () => void }
+  grantedCodes: string[]
+  grantedDeviceTypes: string[]
+  grantedHosts: string[]
+  onChangeCodes: (codes: string[]) => void
+  onChangeDeviceTypes: (types: string[]) => void
+  onChangeHosts: (hosts: string[]) => void
+  onClose: () => void
+}
+
+function DonePhase({ flowState, ...context }: DonePhaseContext & { flowState: DonePhaseState }) {
+  const { hasConsent, consent, grantMutation, grantedCodes, grantedDeviceTypes, grantedHosts, onClose } = context
+  const { onChangeCodes, onChangeDeviceTypes, onChangeHosts } = context
+  return (
+      hasConsent && !grantMutation.isSuccess ? (
+        <Stack spacing={2}>
+          <Alert severity="success">Plugin instance created. Review what it can access:</Alert>
+          <PluginPermissionConsent
+            requestedPermissions={consent!.requestedPermissions}
+            requestedDeviceTypes={consent!.requestedDeviceTypes}
+            requestedHosts={consent!.requestedHosts}
+            checkedCodes={grantedCodes}
+            checkedDeviceTypes={grantedDeviceTypes}
+            checkedHosts={grantedHosts}
+            onChangeCodes={onChangeCodes}
+            onChangeDeviceTypes={onChangeDeviceTypes}
+            onChangeHosts={onChangeHosts}
+            lockRequired
+            allowDeviceTypeRestriction
+            restrictableDeviceTypes={[...USER_FACING_DEVICE_TYPES]}
+            disabled={grantMutation.isPending}
+            configFields={consent!.configFields}
+          />
+          {grantMutation.error ? <Alert severity="error">{(grantMutation.error as Error).message}</Alert> : null}
+          <Button
+            variant="contained"
+            disabled={grantMutation.isPending}
+            onClick={() => grantMutation.mutate()}
+          >
+            {grantMutation.isPending ? 'Saving…' : 'Grant & finish'}
+          </Button>
+        </Stack>
+      ) : flowState.actionResult && Object.keys(flowState.actionResult).length > 0 ? (
+        <ActionResultPanel result={flowState.actionResult} onClose={onClose} />
+      ) : (
+        <Stack spacing={2}>
+          <Alert severity="success">Plugin instance created successfully.</Alert>
+          <Button variant="contained" onClick={onClose}>Close</Button>
+        </Stack>
+      )
+  )
+}
+
+function ErrorPhase({ message, canRestart, onRestart, onClose }: { message: string; canRestart: boolean; onRestart: () => void; onClose: () => void }) {
+  return (
+      <Stack spacing={2}>
+        <Alert severity="error">{message}</Alert>
+        <Stack direction="row" spacing={1}>
+          {canRestart ? <Button variant="contained" onClick={onRestart}>Try again</Button> : null}
+          <Button variant="outlined" onClick={onClose}>Cancel</Button>
+        </Stack>
+      </Stack>
+  )
+}
+
+function ExpiredPhase({ canRestart, onRestart, onClose }: { canRestart: boolean; onRestart: () => void; onClose: () => void }) {
+  return (
+      <Stack spacing={2}>
+        <Alert severity="warning">
+          {canRestart
+            ? 'Your setup session has expired. Please start over.'
+            : 'Your setup session has expired. Close this dialog and begin again.'}
+        </Alert>
+        <Stack direction="row" spacing={1}>
+          {canRestart ? <Button variant="contained" onClick={onRestart}>Start over</Button> : null}
+          <Button variant="outlined" onClick={onClose}>Cancel</Button>
+        </Stack>
+      </Stack>
+  )
 }
 
 export function ConfigFlowDialog({
@@ -167,46 +397,18 @@ export function ConfigFlowDialog({
 
   function handleSubmit(answers: Record<string, unknown>) {
     if (flowState.phase !== 'step') return
-    const { flowId, currentStep, stepHistory } = flowState
+    const { flowId, currentStep } = flowState
     submitMutation.mutate(
       { flowId, payload: { stepId: currentStep.id, answers } },
       {
         onSuccess: (response) => {
-          if (response.error) {
-            setFlowState({ phase: 'error', message: response.message ?? 'An error occurred.' })
-          } else if (response.done && response.pluginInstanceId) {
-            setFlowState({
-              phase: 'done',
-              pluginInstanceId: response.pluginInstanceId,
-              actionResult: response.actionResult ?? null,
-            })
-            onComplete(response.pluginInstanceId)
-          } else if (response.retry) {
-            setFlowState({ ...flowState })
-          } else if (response.poll) {
-            setFlowState({
-              phase: 'step',
-              flowId,
-              currentStep,
-              stepHistory,
-              pollIntervalMs: response.pollIntervalMs,
-            })
-          } else if (response.step) {
-            setFlowState({
-              phase: 'step',
-              flowId,
-              currentStep: response.step,
-              stepHistory: historyFor(response.step, currentStep, stepHistory),
-              pollIntervalMs: null,
-            })
-          }
+          const next = flowStateAfterSubmit(response, flowState)
+          if (next === null) return
+          setFlowState(next)
+          if (next.phase === 'done') onComplete(next.pluginInstanceId)
         },
         onError: (error) => {
-          if (error instanceof ApiError && error.errorCode === CONFIG_FLOW_EXPIRED_ERROR_CODE) {
-            setFlowState({ phase: 'expired' })
-          } else {
-            setFlowState({ phase: 'error', message: error.message, flowId })
-          }
+          setFlowState(flowStateAfterSubmitError(error, flowId))
         },
       },
     )
@@ -240,83 +442,19 @@ export function ConfigFlowDialog({
 
   function renderStep(step: ConfigFlowStep, flowId: string, stepHistory: ConfigFlowStep[], pollIntervalMs?: number | null) {
     const canBack = step.allowBack && backTargetIndex(stepHistory) >= 0
-    const backHandler = canBack ? handleBack : undefined
-
-    switch (step.mode) {
-      case 'Form':
-        return (
-          <FormStepRenderer
-            key={step.id}
-            step={step}
-            isPending={isSubmitting}
-            onSubmit={handleSubmit}
-            onBack={backHandler}
-            onCancel={handleClose}
-            editingExisting={editingExisting}
-            hostTokens={hostTokens}
-          />
-        )
-      case 'InfoMessage':
-        return (
-          <InfoStepRenderer
-            key={step.id}
-            step={step}
-            isPending={isSubmitting}
-            onSubmit={handleSubmit}
-            onBack={backHandler}
-            onCancel={handleClose}
-          />
-        )
-      case 'OAuth2':
-        return (
-          <OAuthStepRenderer
-            key={step.id}
-            flowId={flowId}
-            step={step}
-            isPending={isSubmitting}
-            onSubmit={handleSubmit}
-            onBack={backHandler}
-            onCancel={handleClose}
-          />
-        )
-      case 'Polling':
-        return (
-          <PollingStepRenderer
-            key={`${step.id}-${flowId}`}
-            step={step}
-            serverIntervalMs={pollIntervalMs}
-            isPending={isSubmitting}
-            onPoll={handleSubmit}
-            onBack={backHandler}
-            onCancel={handleClose}
-          />
-        )
-      case 'Validate':
-        return (
-          <ValidateStepRenderer
-            key={step.id}
-            step={step}
-            isPending={isSubmitting}
-            onSubmit={handleSubmit}
-            onBack={backHandler}
-            onCancel={handleClose}
-          />
-        )
-      case 'ClientValue':
-        return (
-          <Stack spacing={2}>
-            <Alert severity="info">This step needs the Reeve app. Start this action from the app.</Alert>
-            <Button variant="outlined" onClick={handleClose}>Cancel</Button>
-          </Stack>
-        )
-      default:
-        return (
-          <Stack spacing={2}>
-            <Alert severity="error">Unknown step mode: {step.mode}</Alert>
-            <Button variant="outlined" onClick={handleClose}>Cancel</Button>
-          </Stack>
-        )
-    }
+    return (
+      <FlowStepView
+        step={step}
+        flowId={flowId}
+        pollIntervalMs={pollIntervalMs}
+        isSubmitting={isSubmitting}
+        onSubmit={handleSubmit}
+        onBack={canBack ? handleBack : undefined}
+        onCancel={handleClose}
+        editingExisting={editingExisting}
+        hostTokens={hostTokens}
+      />
+    )
   }
 
   const stepHistoryForStepper =
@@ -376,66 +514,27 @@ export function ConfigFlowDialog({
           ) : null}
 
           {flowState.phase === 'done' ? (
-            hasConsent && !grantMutation.isSuccess ? (
-              <Stack spacing={2}>
-                <Alert severity="success">Plugin instance created. Review what it can access:</Alert>
-                <PluginPermissionConsent
-                  requestedPermissions={consent!.requestedPermissions}
-                  requestedDeviceTypes={consent!.requestedDeviceTypes}
-                  requestedHosts={consent!.requestedHosts}
-                  checkedCodes={grantedCodes}
-                  checkedDeviceTypes={grantedDeviceTypes}
-                  checkedHosts={grantedHosts}
-                  onChangeCodes={setGrantedCodes}
-                  onChangeDeviceTypes={setGrantedDeviceTypes}
-                  onChangeHosts={setGrantedHosts}
-                  lockRequired
-                  allowDeviceTypeRestriction
-                  restrictableDeviceTypes={[...USER_FACING_DEVICE_TYPES]}
-                  disabled={grantMutation.isPending}
-                  configFields={consent!.configFields}
-                />
-                {grantMutation.error ? <Alert severity="error">{(grantMutation.error as Error).message}</Alert> : null}
-                <Button
-                  variant="contained"
-                  disabled={grantMutation.isPending}
-                  onClick={() => grantMutation.mutate()}
-                >
-                  {grantMutation.isPending ? 'Saving…' : 'Grant & finish'}
-                </Button>
-              </Stack>
-            ) : flowState.actionResult && Object.keys(flowState.actionResult).length > 0 ? (
-              <ActionResultPanel result={flowState.actionResult} onClose={handleClose} />
-            ) : (
-              <Stack spacing={2}>
-                <Alert severity="success">Plugin instance created successfully.</Alert>
-                <Button variant="contained" onClick={handleClose}>Close</Button>
-              </Stack>
-            )
+            <DonePhase
+              flowState={flowState}
+              hasConsent={hasConsent}
+              consent={consent}
+              grantMutation={grantMutation}
+              grantedCodes={grantedCodes}
+              grantedDeviceTypes={grantedDeviceTypes}
+              grantedHosts={grantedHosts}
+              onChangeCodes={setGrantedCodes}
+              onChangeDeviceTypes={setGrantedDeviceTypes}
+              onChangeHosts={setGrantedHosts}
+              onClose={handleClose}
+            />
           ) : null}
 
           {flowState.phase === 'error' ? (
-            <Stack spacing={2}>
-              <Alert severity="error">{flowState.message}</Alert>
-              <Stack direction="row" spacing={1}>
-                {canRestart ? <Button variant="contained" onClick={handleRestart}>Try again</Button> : null}
-                <Button variant="outlined" onClick={handleClose}>Cancel</Button>
-              </Stack>
-            </Stack>
+            <ErrorPhase message={flowState.message} canRestart={canRestart} onRestart={handleRestart} onClose={handleClose} />
           ) : null}
 
           {flowState.phase === 'expired' ? (
-            <Stack spacing={2}>
-              <Alert severity="warning">
-                {canRestart
-                  ? 'Your setup session has expired. Please start over.'
-                  : 'Your setup session has expired. Close this dialog and begin again.'}
-              </Alert>
-              <Stack direction="row" spacing={1}>
-                {canRestart ? <Button variant="contained" onClick={handleRestart}>Start over</Button> : null}
-                <Button variant="outlined" onClick={handleClose}>Cancel</Button>
-              </Stack>
-            </Stack>
+            <ExpiredPhase canRestart={canRestart} onRestart={handleRestart} onClose={handleClose} />
           ) : null}
         </Stack>
       </DialogContent>

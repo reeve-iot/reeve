@@ -32,6 +32,29 @@ async function gotoLoginAndAwaitForm(page: Page): Promise<void> {
   throw new Error(`Login form never became ready after 3 attempts. Last error: ${String(lastError)}`)
 }
 
+async function changeBootstrapPasswordThroughUi(page: Page, userName: string, candidate: string): Promise<void> {
+  if (!isBootstrapAdmin(userName)) {
+    throw new Error(`User ${userName} requires password change and cannot continue through bootstrap flow.`)
+  }
+
+  const nextPassword = resolveNextBootstrapPassword(candidate)
+  await page.getByLabel(/current password/i).fill(candidate)
+  await page.getByLabel(/^new password$/i).fill(nextPassword)
+  await page.getByLabel(/^confirm new password$/i).fill(nextPassword)
+  await page.getByRole('button', { name: /change password and continue/i }).click()
+  await expect(page).toHaveURL(POST_LOGIN_LANDING_URL)
+  rememberAdminPassword(nextPassword)
+}
+
+async function settleAfterLogin(page: Page, dismissOnboarding: boolean, view: 'advanced' | 'basic'): Promise<void> {
+  if (dismissOnboarding) {
+    await dismissOnboardingIfPresent(page)
+  }
+  if (view === 'advanced' && dismissOnboarding) {
+    await switchToAdvancedViewIfOffered(page)
+  }
+}
+
 export async function loginThroughUi(
   page: Page,
   userName = ADMIN_USERNAME,
@@ -66,23 +89,8 @@ export async function loginThroughUi(
     }
 
     if (loginResult === 'change-password') {
-      if (!isBootstrapAdmin(userName)) {
-        throw new Error(`User ${userName} requires password change and cannot continue through bootstrap flow.`)
-      }
-
-      const nextPassword = resolveNextBootstrapPassword(candidate)
-      await page.getByLabel(/current password/i).fill(candidate)
-      await page.getByLabel(/^new password$/i).fill(nextPassword)
-      await page.getByLabel(/^confirm new password$/i).fill(nextPassword)
-      await page.getByRole('button', { name: /change password and continue/i }).click()
-      await expect(page).toHaveURL(POST_LOGIN_LANDING_URL)
-      rememberAdminPassword(nextPassword)
-      if (dismissOnboarding) {
-        await dismissOnboardingIfPresent(page)
-      }
-      if (view === 'advanced' && dismissOnboarding) {
-        await switchToAdvancedViewIfOffered(page)
-      }
+      await changeBootstrapPasswordThroughUi(page, userName, candidate)
+      await settleAfterLogin(page, dismissOnboarding, view)
       return
     }
 
@@ -90,12 +98,7 @@ export async function loginThroughUi(
     if (isBootstrapAdmin(userName)) {
       rememberAdminPassword(candidate)
     }
-    if (dismissOnboarding) {
-      await dismissOnboardingIfPresent(page)
-    }
-    if (view === 'advanced' && dismissOnboarding) {
-      await switchToAdvancedViewIfOffered(page)
-    }
+    await settleAfterLogin(page, dismissOnboarding, view)
     return
   }
 

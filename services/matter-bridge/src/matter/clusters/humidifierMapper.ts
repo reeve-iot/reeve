@@ -55,6 +55,63 @@ class ReeveHumidifierOnOffServer extends OnOffServer.with(OnOff.Feature.Lighting
 
 const HumidifierModeServer = makeModeSelectServer(KEY_MODE, "OpenEnum");
 
+function projectHumidity(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "humidifier.currentHumidity")) {
+    const humidity = readNumber(canonicalState, "humidifier.currentHumidity");
+    if (humidity !== undefined) {
+      b.cluster("relativeHumidityMeasurement", "measuredValue", percentToCentipercent(humidity));
+    }
+  }
+
+  if (hasCapability(descriptor, "humidifier.targetHumidity")) {
+    const target = readNumber(canonicalState, "humidifier.targetHumidity");
+    if (target !== undefined) {
+      b.rawEntry("targetHumidity", String(target));
+    }
+  }
+}
+
+function projectMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_MODE)) {
+    const mode = readText(canonicalState, KEY_MODE);
+    if (mode !== undefined) {
+      const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_MODE), mode);
+      if (idx !== undefined) {
+        b.cluster("modeSelect", "currentMode", idx);
+      }
+      b.rawEntry("mode", mode);
+    }
+  }
+}
+
+function projectDeviceClassAndBattery(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, "humidifier.deviceClass")) {
+    const cls = readText(canonicalState, "humidifier.deviceClass");
+    if (cls !== undefined) {
+      b.rawEntry("deviceClass", cls);
+    }
+  }
+
+  if (hasCapability(descriptor, "humidifier.batteryLow")) {
+    const low = readToggle(canonicalState, "humidifier.batteryLow");
+    if (low !== undefined) {
+      b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
+    }
+  }
+}
+
 export class HumidifierMapper implements DeviceMapper {
   readonly deviceType = "Humidifier" as const;
 
@@ -103,44 +160,9 @@ export class HumidifierMapper implements DeviceMapper {
       b.cluster("onOff", "onOff", isOn);
     }
 
-    if (hasCapability(descriptor, "humidifier.currentHumidity")) {
-      const humidity = readNumber(canonicalState, "humidifier.currentHumidity");
-      if (humidity !== undefined) {
-        b.cluster("relativeHumidityMeasurement", "measuredValue", percentToCentipercent(humidity));
-      }
-    }
-
-    if (hasCapability(descriptor, "humidifier.targetHumidity")) {
-      const target = readNumber(canonicalState, "humidifier.targetHumidity");
-      if (target !== undefined) {
-        b.rawEntry("targetHumidity", String(target));
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_MODE)) {
-      const mode = readText(canonicalState, KEY_MODE);
-      if (mode !== undefined) {
-        const idx = tokenToModeIndex(allowedTokensFor(descriptor, KEY_MODE), mode);
-        if (idx !== undefined) {
-          b.cluster("modeSelect", "currentMode", idx);
-        }
-        b.rawEntry("mode", mode);
-      }
-    }
-
-    if (hasCapability(descriptor, "humidifier.deviceClass")) {
-      const cls = readText(canonicalState, "humidifier.deviceClass");
-      if (cls !== undefined) {
-        b.rawEntry("deviceClass", cls);
-      }
-    }
-
-    if (hasCapability(descriptor, "humidifier.batteryLow")) {
-      const low = readToggle(canonicalState, "humidifier.batteryLow");
-      if (low !== undefined) {
-        b.cluster("powerSource", "batChargeLevel", low ? PowerSource.BatChargeLevel.Warning : PowerSource.BatChargeLevel.Ok);
-      }
-    }
+    projectHumidity(b, canonicalState, descriptor);
+    projectMode(b, canonicalState, descriptor);
+    projectDeviceClassAndBattery(b, canonicalState, descriptor);
 
     return b.build();
   }

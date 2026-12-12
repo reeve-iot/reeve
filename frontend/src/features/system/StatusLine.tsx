@@ -14,6 +14,20 @@ interface StatusLineProps {
   onRetry: () => void
 }
 
+type ParsedStatusLine = ReturnType<typeof parseStatusLine>
+type Tone = 'clear' | (typeof SEVERITY_TONE)[keyof typeof SEVERITY_TONE] | 'warning'
+
+function toneOf(line: ParsedStatusLine): Tone {
+  if (line.clear) return 'clear'
+  return line.worst ? SEVERITY_TONE[line.worst] : 'warning'
+}
+
+function renderToneIcon(tone: Tone) {
+  const sx = { color: tone === 'clear' ? 'text.secondary' : `${tone}.main`, flexShrink: 0 }
+  if (tone === 'clear') return <CheckCircleOutlineIcon sx={sx} />
+  return tone === 'error' ? <ErrorOutlineIcon sx={sx} /> : <WarningAmberIcon sx={sx} />
+}
+
 export function StatusLine({ status, isLoading, error, onRetry }: StatusLineProps) {
   if (error) {
     return (
@@ -32,10 +46,9 @@ export function StatusLine({ status, isLoading, error, onRetry }: StatusLineProp
   }
 
   const line = parseStatusLine(status.statusLine)
-  const tone = line.clear ? 'clear' : line.worst ? SEVERITY_TONE[line.worst] : 'warning'
+  const tone = toneOf(line)
   const where = status.boxes.filter((box) => box.state === 'Attention').sort((a, b) => boxOrder(a.id) - boxOrder(b.id))
     .map((box) => boxTitleOrId(box.id))
-  const Icon = tone === 'clear' ? CheckCircleOutlineIcon : tone === 'error' ? ErrorOutlineIcon : WarningAmberIcon
   const accent = tone === 'clear' ? 'divider' : `${tone}.main`
   return (
     <Paper
@@ -51,7 +64,7 @@ export function StatusLine({ status, isLoading, error, onRetry }: StatusLineProp
       }}
     >
       <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-        <Icon sx={{ color: tone === 'clear' ? 'text.secondary' : `${tone}.main`, flexShrink: 0 }} />
+        {renderToneIcon(tone)}
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="h5" component="p" sx={{ color: tone === 'clear' ? 'text.secondary' : `${tone}.main`, fontWeight: 700 }}>
             {line.headline}

@@ -199,6 +199,178 @@ function DemoContentSection() {
   )
 }
 
+function homeFormValidity(
+  timeZoneId: string,
+  latitude: number | null,
+  longitude: number | null,
+  radiusMeters: number | null,
+) {
+  const noLocation = latitude === null && longitude === null
+  const latNum = latitude ?? Number.NaN
+  const lonNum = longitude ?? Number.NaN
+  const radiusNum = radiusMeters ?? Number.NaN
+  const latValid = Number.isFinite(latNum) && latNum >= -90 && latNum <= 90
+  const lonValid = Number.isFinite(lonNum) && lonNum >= -180 && lonNum <= 180
+  const radiusValid = Number.isFinite(radiusNum) && radiusNum > 0
+  const halfLocation = (latitude === null) !== (longitude === null)
+  const formValid = timeZoneId.trim().length > 0 && (noLocation || (latValid && lonValid)) && radiusValid
+  return { noLocation, latNum, lonNum, radiusNum, latValid, lonValid, radiusValid, halfLocation, formValid }
+}
+
+function renderManagedIdentityFields(home: HomeResponse) {
+  return (
+  <>
+    <ManagedTextField label="Name" value={home.name} size="small" data-testid="home-name-input" />
+    <Box sx={{ display: 'flex', gap: 1 }}>
+      <ManagedTextField
+        label="Locale"
+        value={home.locale ?? ''}
+        placeholder="Not declared"
+        size="small"
+        sx={{ flex: 1 }}
+        slotProps={{ inputLabel: { shrink: true } }}
+        data-testid="home-locale-input"
+      />
+      <ManagedTextField
+        label="Currency"
+        value={home.currency ?? ''}
+        placeholder="Not declared"
+        size="small"
+        sx={{ flex: 1 }}
+        slotProps={{ inputLabel: { shrink: true } }}
+        data-testid="home-currency-input"
+      />
+    </Box>
+  </>
+  )
+}
+
+interface CoordinatesProps {
+  latitude: number | null
+  longitude: number | null
+  halfLocation: boolean
+  readOnly: boolean
+  geoLocating: boolean
+  onLatitude: (value: number | null) => void
+  onLongitude: (value: number | null) => void
+  onUseMyLocation: () => void
+}
+
+function renderCoordinates(props: CoordinatesProps) {
+  const { latitude, longitude, halfLocation, readOnly, geoLocating, onLatitude, onLongitude, onUseMyLocation } = props
+  return (
+  <Box>
+    <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
+      Home coordinates (needed for sun triggers and for phones to tell whether someone is home)
+    </Typography>
+    <Box sx={{ display: 'flex', flexDirection: 'row', gap: 1, alignItems: 'flex-start' }}>
+      <DecimalField
+        label="Latitude"
+        value={latitude}
+        onChange={onLatitude}
+        size="small"
+        min={-90}
+        max={90}
+        error={halfLocation && latitude === null}
+        helperText={halfLocation && latitude === null ? 'Enter both, or clear both.' : 'e.g. 52.2297'}
+        sx={{ flex: 1 }}
+        data-testid="home-latitude-input"
+      />
+      <DecimalField
+        label="Longitude"
+        value={longitude}
+        onChange={onLongitude}
+        size="small"
+        min={-180}
+        max={180}
+        error={halfLocation && longitude === null}
+        helperText={halfLocation && longitude === null ? 'Enter both, or clear both.' : 'e.g. 21.0122'}
+        sx={{ flex: 1 }}
+        data-testid="home-longitude-input"
+      />
+      <Tooltip title="Use my current location">
+        <span>
+          <IconButton
+            onClick={onUseMyLocation}
+            disabled={readOnly || geoLocating || !('geolocation' in navigator)}
+            size="small"
+            sx={{ mt: 0.5 }}
+            aria-label="Use my location"
+          >
+            {geoLocating ? <CircularProgress size={18} /> : <MyLocationIcon fontSize="small" />}
+          </IconButton>
+        </span>
+      </Tooltip>
+    </Box>
+  </Box>
+  )
+}
+
+interface LocationPickerProps {
+  latValid: boolean
+  lonValid: boolean
+  latNum: number
+  lonNum: number
+  radiusValid: boolean
+  radiusNum: number
+  readOnly: boolean
+  onPick: (picked: { latitude: number; longitude: number }) => void
+}
+
+function renderLocationPicker(props: LocationPickerProps) {
+  const { latValid, lonValid, latNum, lonNum, radiusValid, radiusNum, readOnly, onPick } = props
+  return (
+  <Suspense
+    fallback={
+      <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
+        <CircularProgress size={24} />
+      </Box>
+    }
+  >
+    <LazyLocationPicker
+      value={{
+        latitude: latValid ? latNum : null,
+        longitude: lonValid ? lonNum : null,
+      }}
+      onChange={(picked) => {
+        if (readOnly) return
+        onPick(picked)
+      }}
+      showRadius
+      radiusMeters={radiusValid ? radiusNum : null}
+      height={360}
+      readOnly={readOnly}
+    />
+  </Suspense>
+  )
+}
+
+function renderSettingsFeedback(
+  showMissingLocation: boolean,
+  geoError: string | null,
+  saveMutation: { isError: boolean; isSuccess: boolean; error: unknown },
+) {
+  return (
+    <>
+    {showMissingLocation ? (
+      <Alert severity="info" data-testid="home-location-missing">
+        The home has no location. Sun triggers never fire, and phones cannot tell whether someone is home, until
+        you set one.
+      </Alert>
+    ) : null}
+    {geoError ? <Alert severity="warning">{geoError}</Alert> : null}
+    {saveMutation.isError ? (
+      <Alert severity="error">
+        {saveMutation.error instanceof Error
+          ? saveMutation.error.message
+          : String(saveMutation.error)}
+      </Alert>
+    ) : null}
+    {saveMutation.isSuccess ? <Alert severity="success">Home settings saved.</Alert> : null}
+    </>
+  )
+}
+
 function HomeSettingsForm({ home, readOnly }: { home: HomeResponse; readOnly: boolean }) {
   const queryClient = useQueryClient()
 
@@ -242,46 +414,15 @@ function HomeSettingsForm({ home, readOnly }: { home: HomeResponse; readOnly: bo
   }
 
   const decimalGuard = useDecimalGuard()
-  const noLocation = latitude === null && longitude === null
-  const latNum = latitude ?? Number.NaN
-  const lonNum = longitude ?? Number.NaN
-  const radiusNum = radiusMeters ?? Number.NaN
-  const latValid = Number.isFinite(latNum) && latNum >= -90 && latNum <= 90
-  const lonValid = Number.isFinite(lonNum) && lonNum >= -180 && lonNum <= 180
-  const radiusValid = Number.isFinite(radiusNum) && radiusNum > 0
-  const halfLocation = (latitude === null) !== (longitude === null)
-  const formValid = timeZoneId.trim().length > 0 && (noLocation || (latValid && lonValid)) && radiusValid
+  const { noLocation, latNum, lonNum, radiusNum, latValid, lonValid, radiusValid, halfLocation, formValid } =
+    homeFormValidity(timeZoneId, latitude, longitude, radiusMeters)
   const locationNotDeclared = readOnly && (home.latitude === null || home.longitude === null)
 
   return (
     <DecimalGuardContext value={decimalGuard.registry}>
       <ManagedSection managed={readOnly}>
       <Stack spacing={2}>
-        {readOnly ? (
-          <>
-            <ManagedTextField label="Name" value={home.name} size="small" data-testid="home-name-input" />
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <ManagedTextField
-                label="Locale"
-                value={home.locale ?? ''}
-                placeholder="Not declared"
-                size="small"
-                sx={{ flex: 1 }}
-                slotProps={{ inputLabel: { shrink: true } }}
-                data-testid="home-locale-input"
-              />
-              <ManagedTextField
-                label="Currency"
-                value={home.currency ?? ''}
-                placeholder="Not declared"
-                size="small"
-                sx={{ flex: 1 }}
-                slotProps={{ inputLabel: { shrink: true } }}
-                data-testid="home-currency-input"
-              />
-            </Box>
-          </>
-        ) : null}
+        {readOnly ? renderManagedIdentityFields(home) : null}
         <Autocomplete
           freeSolo
           readOnly={readOnly}
@@ -307,50 +448,16 @@ function HomeSettingsForm({ home, readOnly }: { home: HomeResponse; readOnly: bo
             home, until the deployment configuration declares the home&apos;s latitude and longitude.
           </Alert>
         ) : (
-          <Box>
-            <Typography variant="body2" color="textSecondary" sx={{ mb: 1 }}>
-              Home coordinates (needed for sun triggers and for phones to tell whether someone is home)
-            </Typography>
-            <Box sx={{ display: 'flex', flexDirection: 'row', gap: 1, alignItems: 'flex-start' }}>
-              <DecimalField
-                label="Latitude"
-                value={latitude}
-                onChange={setLatitude}
-                size="small"
-                min={-90}
-                max={90}
-                error={halfLocation && latitude === null}
-                helperText={halfLocation && latitude === null ? 'Enter both, or clear both.' : 'e.g. 52.2297'}
-                sx={{ flex: 1 }}
-                data-testid="home-latitude-input"
-              />
-              <DecimalField
-                label="Longitude"
-                value={longitude}
-                onChange={setLongitude}
-                size="small"
-                min={-180}
-                max={180}
-                error={halfLocation && longitude === null}
-                helperText={halfLocation && longitude === null ? 'Enter both, or clear both.' : 'e.g. 21.0122'}
-                sx={{ flex: 1 }}
-                data-testid="home-longitude-input"
-              />
-              <Tooltip title="Use my current location">
-                <span>
-                  <IconButton
-                    onClick={handleUseMyLocation}
-                    disabled={readOnly || geoLocating || !('geolocation' in navigator)}
-                    size="small"
-                    sx={{ mt: 0.5 }}
-                    aria-label="Use my location"
-                  >
-                    {geoLocating ? <CircularProgress size={18} /> : <MyLocationIcon fontSize="small" />}
-                  </IconButton>
-                </span>
-              </Tooltip>
-            </Box>
-          </Box>
+          renderCoordinates({
+            latitude,
+            longitude,
+            halfLocation,
+            readOnly,
+            geoLocating,
+            onLatitude: setLatitude,
+            onLongitude: setLongitude,
+            onUseMyLocation: handleUseMyLocation,
+          })
         )}
 
         <DecimalField
@@ -363,47 +470,23 @@ function HomeSettingsForm({ home, readOnly }: { home: HomeResponse; readOnly: bo
           data-testid="home-radius-input"
         />
 
-        {locationNotDeclared ? null : (
-          <Suspense
-            fallback={
-              <Box sx={{ display: 'flex', justifyContent: 'center', py: 3 }}>
-                <CircularProgress size={24} />
-              </Box>
-            }
-          >
-            <LazyLocationPicker
-              value={{
-                latitude: latValid ? latNum : null,
-                longitude: lonValid ? lonNum : null,
-              }}
-              onChange={({ latitude, longitude }) => {
-                if (readOnly) return
-                setLatitude(Number(latitude.toFixed(6)))
-                setLongitude(Number(longitude.toFixed(6)))
-              }}
-              showRadius
-              radiusMeters={radiusValid ? radiusNum : null}
-              height={360}
-              readOnly={readOnly}
-            />
-          </Suspense>
-        )}
+        {locationNotDeclared
+          ? null
+          : renderLocationPicker({
+              latValid,
+              lonValid,
+              latNum,
+              lonNum,
+              radiusValid,
+              radiusNum,
+              readOnly,
+              onPick: (picked) => {
+                setLatitude(Number(picked.latitude.toFixed(6)))
+                setLongitude(Number(picked.longitude.toFixed(6)))
+              },
+            })}
 
-        {!readOnly && noLocation ? (
-          <Alert severity="info" data-testid="home-location-missing">
-            The home has no location. Sun triggers never fire, and phones cannot tell whether someone is home, until
-            you set one.
-          </Alert>
-        ) : null}
-        {geoError ? <Alert severity="warning">{geoError}</Alert> : null}
-        {saveMutation.isError ? (
-          <Alert severity="error">
-            {saveMutation.error instanceof Error
-              ? saveMutation.error.message
-              : String(saveMutation.error)}
-          </Alert>
-        ) : null}
-        {saveMutation.isSuccess ? <Alert severity="success">Home settings saved.</Alert> : null}
+        {renderSettingsFeedback(!readOnly && noLocation, geoError, saveMutation)}
 
         {readOnly ? null : (
           <Box>

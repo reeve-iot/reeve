@@ -42,6 +42,109 @@ function removedDeviceIdsOf(targets: readonly RemovedTarget[] | undefined): Read
   return targets ? new Set(targets.filter((target) => target.kind === 'device').map((target) => target.targetId)) : undefined
 }
 
+interface DefinitionInputs {
+  activeTab: ReturnType<typeof useTabConfig>['data'] extends (infer T)[] | undefined ? T | undefined : never
+  personalQuery: ReturnType<typeof usePersonalDashboards>
+  sharedQuery: ReturnType<typeof useSharedDashboards>
+  isEditMode: boolean
+  readOnly: boolean
+  draftDefinition: DashboardDefinition | null
+  editingDashboardId: string | null
+}
+
+function parseDefinitionJson(json: string): DefinitionState {
+  try {
+    const parsed = JSON.parse(json)
+    const result = dashboardDefinitionSchema.safeParse(parsed)
+    if (result.success) {
+      return { status: 'ready', definition: result.data as DashboardDefinition }
+    }
+    console.error('Dashboard validation failed:', result.error)
+    return { status: 'error' }
+  } catch {
+    return { status: 'error' }
+  }
+}
+
+function resolveDefinitionState(inputs: DefinitionInputs): DefinitionState {
+  const { activeTab, personalQuery, sharedQuery, isEditMode, readOnly, draftDefinition, editingDashboardId } = inputs
+  if (isEditMode && !readOnly && draftDefinition && editingDashboardId === activeTab?.dashboardId) {
+    return { status: 'ready', definition: draftDefinition }
+  }
+
+  if (!activeTab) return { status: 'pending' }
+
+  const owningList = activeTab.dashboardType === 'personal' ? personalQuery : sharedQuery
+  if (owningList.isPending) return { status: 'pending' }
+
+  const record = owningList.data?.find((d) => d.id === activeTab.dashboardId)
+  if (!record) {
+    if (owningList.isFetching) return { status: 'pending' }
+    return { status: 'unavailable' }
+  }
+
+  const json = record.definitionJson
+  if (!json) return { status: 'error' }
+  return parseDefinitionJson(json)
+}
+
+interface DefinitionBodyProps {
+  isEditMode: boolean
+  readOnly: boolean
+  onAddWidget: (containerId: string) => void
+  onConfigureWidget: (containerId: string, widget: Widget) => void
+  removedTargets: ReturnType<typeof removedTargetsByWidget> | undefined
+}
+
+function emptyStateMessage(readOnly: boolean, canViewShared: boolean): string {
+  if (readOnly) return canViewShared ? 'Browse the shared dashboards to pin one.' : 'No dashboard is available to you yet.'
+  return canViewShared
+    ? 'Click the "+" button in the tab bar to create your first personal dashboard, or browse shared dashboards to pin one.'
+    : 'Click the "+" button in the tab bar to create your first personal dashboard.'
+}
+
+function renderDefinitionBody(definitionState: DefinitionState, props: DefinitionBodyProps) {
+  if (definitionState.status === 'ready') {
+    return (
+      <DashboardCanvas
+        definition={definitionState.definition}
+        isEditMode={props.isEditMode}
+        readOnly={props.readOnly}
+        onAddWidget={props.onAddWidget}
+        onConfigureWidget={props.onConfigureWidget}
+        removedTargets={props.removedTargets}
+      />
+    )
+  }
+  if (definitionState.status === 'error') {
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+        <Typography variant="body2" color="textSecondary">
+          This dashboard could not be displayed.
+        </Typography>
+      </Box>
+    )
+  }
+  if (definitionState.status === 'unavailable') {
+    return (
+      <Box
+        role="status"
+        data-testid="dashboard-unavailable"
+        sx={{ display: 'flex', justifyContent: 'center', p: 4 }}
+      >
+        <Typography variant="body2" color="textSecondary">
+          This dashboard could not be loaded.
+        </Typography>
+      </Box>
+    )
+  }
+  return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+        <CircularProgress aria-label="Loading dashboard" />
+      </Box>
+  )
+}
+
 export function DashboardPage() {
   const canManageShared = useHasAnyPermission('dashboards.manage')
 
@@ -70,34 +173,15 @@ export function DashboardPage() {
   const activeTab = useMemo(() => tabs?.find((t) => t.dashboardId === currentTabId), [tabs, currentTabId])
 
   const definitionState = useMemo<DefinitionState>(() => {
-    if (isEditMode && !readOnly && draftDefinition && editingDashboardId === activeTab?.dashboardId) {
-      return { status: 'ready', definition: draftDefinition }
-    }
-
-    if (!activeTab) return { status: 'pending' }
-
-    const owningList = activeTab.dashboardType === 'personal' ? personalQuery : sharedQuery
-    if (owningList.isPending) return { status: 'pending' }
-
-    const record = owningList.data?.find((d) => d.id === activeTab.dashboardId)
-    if (!record) {
-      if (owningList.isFetching) return { status: 'pending' }
-      return { status: 'unavailable' }
-    }
-
-    const json = record.definitionJson
-    if (!json) return { status: 'error' }
-    try {
-      const parsed = JSON.parse(json)
-      const result = dashboardDefinitionSchema.safeParse(parsed)
-      if (result.success) {
-        return { status: 'ready', definition: result.data as DashboardDefinition }
-      }
-      console.error('Dashboard validation failed:', result.error)
-      return { status: 'error' }
-    } catch {
-      return { status: 'error' }
-    }
+    return resolveDefinitionState({
+      activeTab,
+      personalQuery,
+      sharedQuery,
+      isEditMode,
+      readOnly,
+      draftDefinition,
+      editingDashboardId,
+    })
   }, [activeTab, personalQuery, sharedQuery, isEditMode, readOnly, draftDefinition, editingDashboardId])
 
   const activeDefinition = definitionState.status === 'ready' ? definitionState.definition : null
@@ -205,13 +289,7 @@ export function DashboardPage() {
                 You don't have any dashboards yet.
               </Typography>
               <Typography variant="body2" color="textSecondary">
-                {readOnly
-                  ? canViewShared
-                    ? 'Browse the shared dashboards to pin one.'
-                    : 'No dashboard is available to you yet.'
-                  : canViewShared
-                    ? 'Click the "+" button in the tab bar to create your first personal dashboard, or browse shared dashboards to pin one.'
-                    : 'Click the "+" button in the tab bar to create your first personal dashboard.'}
+                {emptyStateMessage(readOnly, canViewShared)}
               </Typography>
               <EmptyDashboardActions readOnly={readOnly} onCreated={setActiveTabId} />
             </Box>
@@ -266,36 +344,13 @@ export function DashboardPage() {
               : ' Edit the dashboard to remove their widgets.')}
           </Alert>
         )}
-        {definitionState.status === 'ready' ? (
-          <DashboardCanvas
-            definition={definitionState.definition}
-            isEditMode={isEditMode && !readOnly}
-            readOnly={readOnly}
-            onAddWidget={handleAddWidget}
-            onConfigureWidget={handleConfigureWidget}
-            removedTargets={removedTargets}
-          />
-        ) : definitionState.status === 'error' ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-            <Typography variant="body2" color="textSecondary">
-              This dashboard could not be displayed.
-            </Typography>
-          </Box>
-        ) : definitionState.status === 'unavailable' ? (
-          <Box
-            role="status"
-            data-testid="dashboard-unavailable"
-            sx={{ display: 'flex', justifyContent: 'center', p: 4 }}
-          >
-            <Typography variant="body2" color="textSecondary">
-              This dashboard could not be loaded.
-            </Typography>
-          </Box>
-        ) : (
-          <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-            <CircularProgress aria-label="Loading dashboard" />
-          </Box>
-        )}
+        {renderDefinitionBody(definitionState, {
+          isEditMode: isEditMode && !readOnly,
+          readOnly,
+          onAddWidget: handleAddWidget,
+          onConfigureWidget: handleConfigureWidget,
+          removedTargets,
+        })}
       </Box>
 
       {!readOnly && activeTab && (

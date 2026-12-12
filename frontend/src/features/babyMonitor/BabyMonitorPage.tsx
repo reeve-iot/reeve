@@ -67,6 +67,88 @@ function LiveSessions({ profileId, headingId }: { profileId: string; headingId: 
 
 type Editing = { mode: 'create' } | { mode: 'edit'; profile: BabyMonitorProfile } | null
 
+function profileDialogProps(shown: NonNullable<Editing>, currentUserId: string) {
+  return {
+    title: shown.mode === 'edit' ? `Edit ${shown.profile.name}` : 'New baby monitor profile',
+    profileId: shown.mode === 'edit' ? shown.profile.id : undefined,
+    initial: shown.mode === 'edit' ? formFromProfile(shown.profile) : emptyForm(currentUserId),
+    knownMembers: shown.mode === 'edit' ? shown.profile.members : [],
+    cameraRemoved: shown.mode === 'edit' && shown.profile.cameraDeviceId === null,
+  }
+}
+
+function saveErrorMessage(isError: boolean, error: unknown): string | null {
+  if (!isError) return null
+  return error instanceof Error ? error.message : 'Could not save.'
+}
+
+function isBabyMonitorDisabled(error: unknown): boolean {
+  return error instanceof ApiError && error.errorCode === 'baby-monitor-disabled'
+}
+
+function renderProfileCard(profile: BabyMonitorProfile, onEdit: () => void, onDelete: () => void) {
+  return (
+    <Grid size={{ xs: 12, sm: 6, lg: 4 }} key={profile.id}>
+      <Card variant="outlined" sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+        <CardContent sx={{ flexGrow: 1 }}>
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1.5 }}>
+            <Box sx={{ bgcolor: 'action.hover', p: 1, borderRadius: 2, display: 'flex', color: 'action.active' }}>
+              <ChildFriendlyOutlinedIcon />
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, lineHeight: 1.2, overflowWrap: 'anywhere' }}>
+                {profile.name}
+              </Typography>
+              <Typography variant="caption" color="textSecondary">
+                {profile.cameraName ?? 'Camera unavailable'}
+              </Typography>
+            </Box>
+          </Stack>
+          {profile.modelFindingCount > 0 ? (
+            <Alert severity="warning" sx={{ mb: 1.5 }}>The camera was replaced — choose a camera.</Alert>
+          ) : null}
+          <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.75, mb: 1.5 }}>
+            {profile.soundClasses.map((sound) => (
+              <Chip key={sound} label={sound} size="small" variant="outlined" />
+            ))}
+            {profile.motionEnabled ? (
+              <Chip label={`motion ≥ ${profile.motionMinSeconds}s`} size="small" variant="outlined" />
+            ) : null}
+          </Stack>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', color: 'text.secondary' }}>
+            <PeopleOutlinedIcon fontSize="small" />
+            <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>
+              {profile.members.map((member) => member.displayName).join(', ') || 'No members'}
+            </Typography>
+          </Stack>
+          <Typography variant="subtitle2" component="h4" id={`live-sessions-${profile.id}`} sx={{ mt: 1.5 }}>
+            Watching now
+          </Typography>
+          <LiveSessions profileId={profile.id} headingId={`live-sessions-${profile.id}`} />
+        </CardContent>
+        <Stack direction="row" spacing={1} sx={{ p: 2, pt: 0 }}>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<EditOutlinedIcon />}
+            onClick={onEdit}
+          >
+            Edit
+          </Button>
+          <Button
+            size="small"
+            color="error"
+            startIcon={<DeleteOutlineIcon />}
+            onClick={onDelete}
+          >
+            Delete
+          </Button>
+        </Stack>
+      </Card>
+    </Grid>
+  )
+}
+
 export function BabyMonitorPage() {
   const user = useAuthStore((s) => s.user)
   const enabled = user?.features?.babyMonitor ?? false
@@ -105,15 +187,13 @@ export function BabyMonitorPage() {
       closeEditor()
     },
     onError: (mutationError) => {
-      if (mutationError instanceof ApiError) {
-        if (mutationError.errorCode === 'baby-monitor-disabled') {
-          setDisabledElsewhere(true)
-          refreshCurrentUser()
-          return
-        }
-        if (mutationError.status === 409) {
-          void invalidate()
-        }
+      if (isBabyMonitorDisabled(mutationError)) {
+        setDisabledElsewhere(true)
+        refreshCurrentUser()
+        return
+      }
+      if (mutationError instanceof ApiError && mutationError.status === 409) {
+        void invalidate()
       }
     },
   })
@@ -125,7 +205,7 @@ export function BabyMonitorPage() {
       setDeleteError(null)
     },
     onError: (mutationError) => {
-      if (mutationError instanceof ApiError && mutationError.errorCode === 'baby-monitor-disabled') {
+      if (isBabyMonitorDisabled(mutationError)) {
         setDisabledElsewhere(true)
         refreshCurrentUser()
         setDeleteTarget(null)
@@ -136,8 +216,7 @@ export function BabyMonitorPage() {
     },
   })
 
-  const profilesDisabledElsewhere = profilesQuery.error instanceof ApiError
-    && profilesQuery.error.errorCode === 'baby-monitor-disabled'
+  const profilesDisabledElsewhere = isBabyMonitorDisabled(profilesQuery.error)
   useEffect(() => {
     if (profilesDisabledElsewhere) refreshCurrentUser()
   }, [profilesDisabledElsewhere, profilesQuery.error])
@@ -202,77 +281,20 @@ export function BabyMonitorPage() {
 
       {profilesQuery.data && profilesQuery.data.length > 0 ? (
         <Grid container spacing={3}>
-          {profilesQuery.data.map((profile) => (
-            <Grid size={{ xs: 12, sm: 6, lg: 4 }} key={profile.id}>
-              <Card variant="outlined" sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-                <CardContent sx={{ flexGrow: 1 }}>
-                  <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1.5 }}>
-                    <Box sx={{ bgcolor: 'action.hover', p: 1, borderRadius: 2, display: 'flex', color: 'action.active' }}>
-                      <ChildFriendlyOutlinedIcon />
-                    </Box>
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, lineHeight: 1.2, overflowWrap: 'anywhere' }}>
-                        {profile.name}
-                      </Typography>
-                      <Typography variant="caption" color="textSecondary">
-                        {profile.cameraName ?? 'Camera unavailable'}
-                      </Typography>
-                    </Box>
-                  </Stack>
-                  {profile.modelFindingCount > 0 ? (
-                    <Alert severity="warning" sx={{ mb: 1.5 }}>The camera was replaced — choose a camera.</Alert>
-                  ) : null}
-                  <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.75, mb: 1.5 }}>
-                    {profile.soundClasses.map((sound) => (
-                      <Chip key={sound} label={sound} size="small" variant="outlined" />
-                    ))}
-                    {profile.motionEnabled ? (
-                      <Chip label={`motion ≥ ${profile.motionMinSeconds}s`} size="small" variant="outlined" />
-                    ) : null}
-                  </Stack>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', color: 'text.secondary' }}>
-                    <PeopleOutlinedIcon fontSize="small" />
-                    <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>
-                      {profile.members.map((member) => member.displayName).join(', ') || 'No members'}
-                    </Typography>
-                  </Stack>
-                  <Typography variant="subtitle2" component="h4" id={`live-sessions-${profile.id}`} sx={{ mt: 1.5 }}>
-                    Watching now
-                  </Typography>
-                  <LiveSessions profileId={profile.id} headingId={`live-sessions-${profile.id}`} />
-                </CardContent>
-                <Stack direction="row" spacing={1} sx={{ p: 2, pt: 0 }}>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<EditOutlinedIcon />}
-                    onClick={() => { saveMutation.reset(); setEditing({ mode: 'edit', profile }) }}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    size="small"
-                    color="error"
-                    startIcon={<DeleteOutlineIcon />}
-                    onClick={() => { setDeleteError(null); setDeleteTarget(profile) }}
-                  >
-                    Delete
-                  </Button>
-                </Stack>
-              </Card>
-            </Grid>
-          ))}
+          {profilesQuery.data.map((profile) =>
+            renderProfileCard(
+              profile,
+              () => { saveMutation.reset(); setEditing({ mode: 'edit', profile }) },
+              () => { setDeleteError(null); setDeleteTarget(profile) },
+            ),
+          )}
         </Grid>
       ) : null}
       {shown ? (
         <BabyMonitorProfileDialog
-          title={shown.mode === 'edit' ? `Edit ${shown.profile.name}` : 'New baby monitor profile'}
-          profileId={shown.mode === 'edit' ? shown.profile.id : undefined}
-          initial={shown.mode === 'edit' ? formFromProfile(shown.profile) : emptyForm(user?.id ?? '')}
-          knownMembers={shown.mode === 'edit' ? shown.profile.members : []}
-          cameraRemoved={shown.mode === 'edit' && shown.profile.cameraDeviceId === null}
+          {...profileDialogProps(shown, user?.id ?? '')}
           saving={saveMutation.isPending}
-          error={saveMutation.isError ? (saveMutation.error instanceof Error ? saveMutation.error.message : 'Could not save.') : null}
+          error={saveErrorMessage(saveMutation.isError, saveMutation.error)}
           onCancel={closeEditor}
           onSave={(request) => saveMutation.mutate(request)}
         />

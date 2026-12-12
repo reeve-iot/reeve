@@ -286,31 +286,50 @@ export interface BuiltFragment {
   readonly sampleDataOffsets: readonly number[];
 }
 
-export function trunBox(traf: TrafSpec, dataOffset: number): Uint8Array {
-  const withDataOffset = traf.withDataOffset ?? true;
-  const withDurations = traf.withSampleDurations ?? true;
-  const withSizes = traf.withSampleSizes ?? true;
-  const withFlags = traf.withSampleFlags ?? false;
-  const withCto = traf.withCompositionOffsets ?? false;
+interface TrunColumns {
+  readonly withDataOffset: boolean;
+  readonly withDurations: boolean;
+  readonly withSizes: boolean;
+  readonly withFlags: boolean;
+  readonly withCto: boolean;
+}
 
+function trunFlags(traf: TrafSpec, columns: TrunColumns): number {
   let flags = 0;
-  if (withDataOffset) flags |= 0x000001;
+  if (columns.withDataOffset) flags |= 0x000001;
   if (traf.firstSampleFlags !== undefined) flags |= 0x000004;
-  if (withDurations) flags |= 0x000100;
-  if (withSizes) flags |= 0x000200;
-  if (withFlags) flags |= 0x000400;
-  if (withCto) flags |= 0x000800;
+  if (columns.withDurations) flags |= 0x000100;
+  if (columns.withSizes) flags |= 0x000200;
+  if (columns.withFlags) flags |= 0x000400;
+  if (columns.withCto) flags |= 0x000800;
+  return flags;
+}
+
+function trunSampleParts(sample: SampleSpec, columns: TrunColumns): Uint8Array[] {
+  const parts: Uint8Array[] = [];
+  if (columns.withDurations) parts.push(u32(sample.duration ?? 0));
+  if (columns.withSizes) parts.push(u32(sample.data.length));
+  if (columns.withFlags) parts.push(u32(sample.flags ?? 0));
+  if (columns.withCto) parts.push(u32(sample.compositionOffset ?? 0));
+  return parts;
+}
+
+export function trunBox(traf: TrafSpec, dataOffset: number): Uint8Array {
+  const columns: TrunColumns = {
+    withDataOffset: traf.withDataOffset ?? true,
+    withDurations: traf.withSampleDurations ?? true,
+    withSizes: traf.withSampleSizes ?? true,
+    withFlags: traf.withSampleFlags ?? false,
+    withCto: traf.withCompositionOffsets ?? false,
+  };
 
   const parts: Uint8Array[] = [u32(traf.samples.length)];
-  if (withDataOffset) parts.push(u32(dataOffset));
+  if (columns.withDataOffset) parts.push(u32(dataOffset));
   if (traf.firstSampleFlags !== undefined) parts.push(u32(traf.firstSampleFlags));
   for (const sample of traf.samples) {
-    if (withDurations) parts.push(u32(sample.duration ?? 0));
-    if (withSizes) parts.push(u32(sample.data.length));
-    if (withFlags) parts.push(u32(sample.flags ?? 0));
-    if (withCto) parts.push(u32(sample.compositionOffset ?? 0));
+    parts.push(...trunSampleParts(sample, columns));
   }
-  return fullBox("trun", traf.trunVersion ?? 0, flags, ...parts);
+  return fullBox("trun", traf.trunVersion ?? 0, trunFlags(traf, columns), ...parts);
 }
 
 export function tfhdBox(traf: TrafSpec): Uint8Array {

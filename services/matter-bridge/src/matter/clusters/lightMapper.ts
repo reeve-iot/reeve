@@ -133,6 +133,141 @@ function colorTempMiredsBounds(descriptor: CapabilityAvailabilityDescriptor): { 
   return { min: DEFAULT_CT_MIN_MIREDS, max: DEFAULT_CT_MAX_MIREDS };
 }
 
+function projectBrightness(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  isOnState: boolean | undefined,
+): boolean | undefined {
+  let onOff = isOnState;
+
+  if (hasCapability(descriptor, KEY_BRIGHTNESS)) {
+    const pct = readNumber(canonicalState, KEY_BRIGHTNESS);
+    if (pct !== undefined) {
+      if (pct <= 0) {
+        onOff = false;
+      } else {
+        b.cluster("levelControl", "currentLevel", brightnessToLevel(pct));
+      }
+    }
+  }
+  return onOff;
+}
+
+function projectColorTemperature(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): { x: number; y: number } | undefined {
+  let ctXy: { x: number; y: number } | undefined;
+  if (hasCapability(descriptor, KEY_COLOR_TEMP)) {
+    const kelvin = readNumber(canonicalState, KEY_COLOR_TEMP);
+    if (kelvin !== undefined) {
+      const bounds = colorTempMiredsBounds(descriptor);
+      const mireds = kelvinToMireds(kelvin, bounds.min, bounds.max);
+      b.cluster("colorControl", "colorTemperatureMireds", mireds);
+      const xy = miredsToXy(mireds);
+      ctXy = xy === undefined ? undefined : { x: xy[0], y: xy[1] };
+    }
+  }
+  return ctXy;
+}
+
+function projectColor(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+  ctXy: { x: number; y: number } | undefined,
+): void {
+  if (hasCapability(descriptor, KEY_COLOR)) {
+    const color = readColor(canonicalState, KEY_COLOR);
+    const ctActive = colorModeToMatter(readText(canonicalState, KEY_COLOR_MODE)) === 2;
+    const xy = ctXy !== undefined && (ctActive || !color) ? ctXy : color ? colorToXy(color) : undefined;
+    if (xy !== undefined) {
+      b.cluster("colorControl", "currentX", xyToMatter(xy.x));
+      b.cluster("colorControl", "currentY", xyToMatter(xy.y));
+    }
+    if (color) {
+      projectColorChannels(b, color);
+    }
+  }
+}
+
+function projectColorChannels(b: StateBuilder, color: NonNullable<ReturnType<typeof readColor>>): void {
+  const hsv = colorToHsv(color);
+  b.cluster("colorControl", "currentHue", hueDegreesToMatter(hsv.hueDegrees));
+  b.cluster("colorControl", "currentSaturation", saturationPercentToMatter(hsv.saturationPercent));
+  if (color.white !== undefined) {
+    b.rawEntry("white", String(color.white));
+  }
+  if (color.warmWhite !== undefined) {
+    b.rawEntry("warmWhite", String(color.warmWhite));
+  }
+  if (color.coldWhite !== undefined) {
+    b.rawEntry("coldWhite", String(color.coldWhite));
+  }
+}
+
+function projectColorMode(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_COLOR_MODE)) {
+    const mode = readText(canonicalState, KEY_COLOR_MODE);
+    if (mode !== undefined) {
+      const matterMode = colorModeToMatter(mode);
+      if (matterMode !== undefined) {
+        b.cluster("colorControl", "colorMode", matterMode);
+        b.cluster("colorControl", "enhancedColorMode", matterMode);
+      } else {
+        b.rawEntry("colorMode", mode);
+      }
+    }
+  }
+}
+
+function projectRawEntries(
+  b: StateBuilder,
+  canonicalState: CanonicalStateFrame,
+  descriptor: CapabilityAvailabilityDescriptor,
+): void {
+  if (hasCapability(descriptor, KEY_EFFECT)) {
+    const effect = readText(canonicalState, KEY_EFFECT);
+    if (effect !== undefined) {
+      b.rawEntry("effect", effect);
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_TRANSITION)) {
+    const seconds = readNumber(canonicalState, KEY_TRANSITION);
+    if (seconds !== undefined) {
+      b.rawEntry("transition", String(seconds));
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_EFFECT_SPEED)) {
+    const percent = readNumber(canonicalState, KEY_EFFECT_SPEED);
+    if (percent !== undefined) {
+      b.rawEntry("effectSpeed", String(percent));
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_MUSIC_MODE)) {
+    const on = readToggle(canonicalState, KEY_MUSIC_MODE);
+    if (on !== undefined) {
+      b.rawEntry("musicMode", String(on));
+    }
+  }
+
+  if (hasCapability(descriptor, KEY_MUSIC_EFFECT)) {
+    const effect = readText(canonicalState, KEY_MUSIC_EFFECT);
+    if (effect !== undefined) {
+      b.rawEntry("musicEffect", effect);
+    }
+  }
+}
+
 export class LightMapper implements DeviceMapper {
   readonly deviceType = "Light" as const;
 
@@ -238,102 +373,11 @@ export class LightMapper implements DeviceMapper {
     const b = new StateBuilder();
 
     const isOnState = readToggle(canonicalState, KEY_IS_ON);
-    let onOff = isOnState;
-
-    if (hasCapability(descriptor, KEY_BRIGHTNESS)) {
-      const pct = readNumber(canonicalState, KEY_BRIGHTNESS);
-      if (pct !== undefined) {
-        if (pct <= 0) {
-          onOff = false;
-        } else {
-          b.cluster("levelControl", "currentLevel", brightnessToLevel(pct));
-        }
-      }
-    }
-
-    let ctXy: { x: number; y: number } | undefined;
-    if (hasCapability(descriptor, KEY_COLOR_TEMP)) {
-      const kelvin = readNumber(canonicalState, KEY_COLOR_TEMP);
-      if (kelvin !== undefined) {
-        const bounds = colorTempMiredsBounds(descriptor);
-        const mireds = kelvinToMireds(kelvin, bounds.min, bounds.max);
-        b.cluster("colorControl", "colorTemperatureMireds", mireds);
-        const xy = miredsToXy(mireds);
-        ctXy = xy === undefined ? undefined : { x: xy[0], y: xy[1] };
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_COLOR)) {
-      const color = readColor(canonicalState, KEY_COLOR);
-      const ctActive = colorModeToMatter(readText(canonicalState, KEY_COLOR_MODE)) === 2;
-      const xy = ctXy !== undefined && (ctActive || !color) ? ctXy : color ? colorToXy(color) : undefined;
-      if (xy !== undefined) {
-        b.cluster("colorControl", "currentX", xyToMatter(xy.x));
-        b.cluster("colorControl", "currentY", xyToMatter(xy.y));
-      }
-      if (color) {
-        const hsv = colorToHsv(color);
-        b.cluster("colorControl", "currentHue", hueDegreesToMatter(hsv.hueDegrees));
-        b.cluster("colorControl", "currentSaturation", saturationPercentToMatter(hsv.saturationPercent));
-        if (color.white !== undefined) {
-          b.rawEntry("white", String(color.white));
-        }
-        if (color.warmWhite !== undefined) {
-          b.rawEntry("warmWhite", String(color.warmWhite));
-        }
-        if (color.coldWhite !== undefined) {
-          b.rawEntry("coldWhite", String(color.coldWhite));
-        }
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_COLOR_MODE)) {
-      const mode = readText(canonicalState, KEY_COLOR_MODE);
-      if (mode !== undefined) {
-        const matterMode = colorModeToMatter(mode);
-        if (matterMode !== undefined) {
-          b.cluster("colorControl", "colorMode", matterMode);
-          b.cluster("colorControl", "enhancedColorMode", matterMode);
-        } else {
-          b.rawEntry("colorMode", mode);
-        }
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_EFFECT)) {
-      const effect = readText(canonicalState, KEY_EFFECT);
-      if (effect !== undefined) {
-        b.rawEntry("effect", effect);
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_TRANSITION)) {
-      const seconds = readNumber(canonicalState, KEY_TRANSITION);
-      if (seconds !== undefined) {
-        b.rawEntry("transition", String(seconds));
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_EFFECT_SPEED)) {
-      const percent = readNumber(canonicalState, KEY_EFFECT_SPEED);
-      if (percent !== undefined) {
-        b.rawEntry("effectSpeed", String(percent));
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_MUSIC_MODE)) {
-      const on = readToggle(canonicalState, KEY_MUSIC_MODE);
-      if (on !== undefined) {
-        b.rawEntry("musicMode", String(on));
-      }
-    }
-
-    if (hasCapability(descriptor, KEY_MUSIC_EFFECT)) {
-      const effect = readText(canonicalState, KEY_MUSIC_EFFECT);
-      if (effect !== undefined) {
-        b.rawEntry("musicEffect", effect);
-      }
-    }
+    const onOff = projectBrightness(b, canonicalState, descriptor, isOnState);
+    const ctXy = projectColorTemperature(b, canonicalState, descriptor);
+    projectColor(b, canonicalState, descriptor, ctXy);
+    projectColorMode(b, canonicalState, descriptor);
+    projectRawEntries(b, canonicalState, descriptor);
 
     if (onOff !== undefined) {
       b.cluster("onOff", "onOff", onOff);
