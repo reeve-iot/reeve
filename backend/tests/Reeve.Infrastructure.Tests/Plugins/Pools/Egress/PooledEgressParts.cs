@@ -36,8 +36,10 @@ internal sealed class PooledEgressParts : IAsyncDisposable
 
     public PoolEgressAccess Access { get; }
 
-    public static PoolEgressAccess WithoutGates { get; } = new PooledEgressParts(
-        new PoolEgressProxyOptions { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "egress.pools.test" }).StartedAccess();
+    public static PoolEgressAccess WithoutGates { get; } = new PooledEgressParts(AdvertisedSection()).StartedAccess();
+
+    public static PoolEgressProxyOptions AdvertisedSection() =>
+        new() { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = EgressProxyRig.AdvertisedHost };
 
     public static PooledEgressParts NotStarted() => new();
 

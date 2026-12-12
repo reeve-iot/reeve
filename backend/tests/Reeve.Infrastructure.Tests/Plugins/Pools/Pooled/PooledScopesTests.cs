@@ -9,6 +9,7 @@ using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Security;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Egress;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginHost.Protocol;
@@ -381,7 +382,7 @@ public sealed class PooledScopesTests
     [Fact]
     public async Task A_scope_with_an_egress_gate_gets_a_grant_of_its_own_that_ends_with_it()
     {
-        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting, egressSection: ScopeRig.AdvertisedEgressSection());
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting, egressSection: PooledEgressParts.AdvertisedSection());
         var subjectId = Guid.NewGuid();
         var fakes = PoolHostFakes.Create();
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
@@ -404,7 +405,7 @@ public sealed class PooledScopesTests
     [Fact]
     public async Task Host_services_that_throw_while_the_grant_is_built_leave_no_binding_and_no_egress_grant()
     {
-        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting, egressSection: ScopeRig.AdvertisedEgressSection());
+        await using var rig = await ScopeRig.StartAsync(ScopeSource.Connecting, egressSection: PooledEgressParts.AdvertisedSection());
         var subjectId = Guid.NewGuid();
         var fakes = PoolHostFakes.Create();
         fakes.Host.TryGet<PluginEgressGate>().Returns(NewGate(subjectId));
