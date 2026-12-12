@@ -9,23 +9,32 @@ internal static class PoolFixtureManifest
 
     public const string ExportedTypeId = "pool-fixture";
 
+    public const string RemoteTypeId = "pool-fixture-remote";
+
     public static string DllPath { get; } = PoolFixtureAssemblies.PathOf("PluginForPool");
 
     public static string SectionJson { get; } = DeclaredManifests.Section(DllPath, ExportedTypeId).ToJsonString();
 
+    public static string RemoteSectionJson { get; } = DeclaredManifests.Section(DllPath, RemoteTypeId).ToJsonString();
+
     public static JsonNode Section() => JsonNode.Parse(SectionJson)!;
 
-    public static string Json(string version, string sha256)
+    public static JsonNode RemoteSection() => JsonNode.Parse(RemoteSectionJson)!;
+
+    public static string Json(string version, string sha256) => Json(ExportedTypeId, version, sha256);
+
+    public static string Json(string typeId, string version, string sha256)
     {
+        var remote = string.Equals(typeId, RemoteTypeId, StringComparison.Ordinal);
         var manifest = new JsonObject
         {
-            ["pluginTypeId"] = ExportedTypeId,
+            ["pluginTypeId"] = typeId,
             ["version"] = version,
-            ["displayName"] = "Pool fixture",
+            ["displayName"] = remote ? "Pool fixture with endpoints" : "Pool fixture",
             ["dllAssetName"] = DllAssetName,
             ["minSdkVersion"] = DeclaredManifests.MinSdkVersion,
             ["sha256"] = sha256,
-            [PluginDeclarationSchema.Member] = Section(),
+            [PluginDeclarationSchema.Member] = remote ? RemoteSection() : Section(),
         };
         return manifest.ToJsonString();
     }
