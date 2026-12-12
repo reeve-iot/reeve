@@ -44,7 +44,7 @@ public sealed class IntegrationServiceOidcGuardTests : IAsyncDisposable
     {
         var clock = Substitute.For<ISystemClock>();
         clock.UtcNow.Returns(Now);
-        return new IntegrationService(db, store, oidcConfig, Substitute.For<IAuthorizationService>(), clock, Substitute.For<IPluginInstanceManager>(), Reeve.Tests.Shared.FixedPoolHostRefusals.Never());
+        return new IntegrationService(db, store, oidcConfig, Substitute.For<IAuthorizationService>(), clock, Substitute.For<IPluginInstanceManager>(), FixedPoolHostRefusals.Never());
     }
 
     private const string Issuer = "https://auth.example.com/application/o/reeve/";

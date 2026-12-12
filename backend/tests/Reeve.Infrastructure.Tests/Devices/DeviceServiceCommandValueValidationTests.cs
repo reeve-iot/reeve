@@ -169,7 +169,7 @@ public sealed class DeviceServiceCommandValueValidationTests : IDisposable
             accessContexts: TestAccessContexts.Create(db, Substitute.For<IMemoryCache>(), deviceAuthz, deviceAccessor),
             ptzQuietWindow: Substitute.For<Reeve.Infrastructure.Cameras.Motion.ICameraPtzQuietWindow>(),
             logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<DeviceService>.Instance, sessionLoss: TestSessionLoss.None(),
-            poolHostRefusals: Reeve.Tests.Shared.FixedPoolHostRefusals.Never());
+            poolHostRefusals: FixedPoolHostRefusals.Never());
 
         return (service, plugin, deviceId);
     }
