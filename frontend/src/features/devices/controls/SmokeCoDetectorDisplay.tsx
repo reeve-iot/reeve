@@ -359,4 +359,3 @@ function compactAlarmLabel(hasSmoke: boolean, smoke: boolean, hasCo: boolean, co
   if (hasCo && co) active.push('CO')
   return active.length > 0 ? `${active.join('+')} ALARM` : 'ALARM'
 }
-
