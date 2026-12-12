@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.DataProtection;
@@ -10,7 +12,18 @@ public sealed record ReplicaRelayRequest(
     [property: JsonPropertyName("type"), JsonRequired] string Type,
     [property: JsonPropertyName("expectedProcess")] Guid? ExpectedProcess,
     [property: JsonPropertyName("body"), JsonRequired] string Body,
-    [property: JsonPropertyName("issuedAt")] DateTimeOffset? IssuedAtUtc = null);
+    [property: JsonPropertyName("issuedAt"), JsonConverter(typeof(FixedWidthInstantConverter))] DateTimeOffset? IssuedAtUtc = null);
+
+public sealed class FixedWidthInstantConverter : JsonConverter<DateTimeOffset>
+{
+    private const string Layout = "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'";
+
+    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.GetDateTimeOffset();
+
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.UtcDateTime.ToString(Layout, CultureInfo.InvariantCulture));
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<ReplicaRelayStatus>))]
 public enum ReplicaRelayStatus
@@ -62,7 +75,11 @@ public sealed class ReplicaRelayEnvelope
 
     private const byte Format = 1;
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { RespectNullableAnnotations = true };
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        RespectNullableAnnotations = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     private readonly IDataProtector requests;
     private readonly IDataProtector answers;
@@ -71,6 +88,12 @@ public sealed class ReplicaRelayEnvelope
         Seal(requests, request.IssuedAtUtc is null ? request with { IssuedAtUtc = time.GetUtcNow() } : request);
 
     public ReadOnlyMemory<byte> SealAnswer(ReplicaRelayAnswer answer) => Seal(answers, answer);
+
+    public int SealedRequestSize(string kind, string body) =>
+        SealedSize(requests, new ReplicaRelayRequest(Guid.Empty, kind, Guid.Empty, body, DateTimeOffset.UnixEpoch));
+
+    public int SealedAnswerSize(string body) =>
+        SealedSize(answers, new ReplicaRelayAnswer(Guid.Empty, ReplicaRelayStatus.Ok, body));
 
     public ReplicaRelayRequest? OpenRequest(ReadOnlyMemory<byte> bytes)
     {
@@ -97,6 +120,9 @@ public sealed class ReplicaRelayEnvelope
 
     public ReplicaRelayAnswer? OpenAnswer(ReadOnlyMemory<byte> bytes, Guid requestId) =>
         Open<ReplicaRelayAnswer>(answers, bytes) is { } answer && answer.Id == requestId ? answer : null;
+
+    private static int SealedSize<T>(IDataProtector protector, T value) =>
+        1 + protector.Protect(new byte[JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions).Length]).Length;
 
     private static ReadOnlyMemory<byte> Seal<T>(IDataProtector protector, T value)
     {

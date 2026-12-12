@@ -19,11 +19,19 @@ public sealed class ClusterAskReplicaRequestRelay(
 
     internal static readonly TimeSpan AskShare = TimeSpan.FromSeconds(2);
 
+    internal const int MaxPayload = 1024 * 1024;
+
     public ReplicaProcess Local => identity.Local;
 
     public bool IsStopping => dispatcher.IsStopping;
 
     public TimeSpan SendOverhead => RosterBound + AskShare;
+
+    public int MaxPayloadBytes => MaxPayload;
+
+    public int RequestSize(string kind, string payload) => envelope.SealedRequestSize(kind, payload);
+
+    public int AnswerSize(string payload) => envelope.SealedAnswerSize(payload);
 
     public async Task<IReadOnlyList<string>> ListLivePeersAsync()
     {
@@ -49,13 +57,27 @@ public sealed class ClusterAskReplicaRequestRelay(
     private async Task<ReplicaRelayOutcome> SendAsync(
         ReplicaProcess target, string kind, string payload, TimeSpan answerBudget, TimeSpan? takeBudget, CancellationToken cancellationToken)
     {
-        if (target == Local)
-            throw new ArgumentException("A request for this process runs here, not through the relay.", nameof(target));
+        RejectLocal(target);
 
         var outcome = ReplicaRelayOutcomes.BeforeRoster(Local, target)
             ?? ReplicaRelayOutcomes.FromRoster(await TryReadRosterAsync(cancellationToken).ConfigureAwait(false), target.ReplicaId);
         return outcome
             ?? await AskAsync(target.ReplicaId, kind, target.ProcessId, payload, answerBudget, takeBudget, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<ReplicaRelayOutcome> SendWithoutRosterAsync(
+        ReplicaProcess target, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken)
+    {
+        RejectLocal(target);
+        return ReplicaRelayOutcomes.BeforeRoster(Local, target) is { } outcome
+            ? Task.FromResult(outcome)
+            : AskAsync(target.ReplicaId, kind, target.ProcessId, payload, answerBudget, takeBudget, cancellationToken);
+    }
+
+    private void RejectLocal(ReplicaProcess target)
+    {
+        if (target == Local)
+            throw new ArgumentException("A request for this process runs here, not through the relay.", nameof(target));
     }
 
     public Task<ReplicaRelayOutcome> SendToReplicaAsync(
