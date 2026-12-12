@@ -659,32 +659,42 @@ public sealed class BabyMonitorRuntime : IBabyMonitorSessions, IBabyMonitorActiv
     {
         foreach (var session in list)
         {
-            var content = BabyMonitorPresentation.Alarm(session, SlotOf(session.ProfileId), localAtOrigin);
-            appliedAlarms.TryGetValue(session.ProfileId, out var shown);
-            if (content is null)
-            {
-                if (shown is not null)
-                {
-                    Guarded(() => notifier.CancelAlarm(shown.ProfileId, shown.Slot));
-                    appliedAlarms.Remove(session.ProfileId);
-                }
-
-                continue;
-            }
-
-            if (shown is not null && shown.Slot != content.Slot)
-            {
-                Guarded(() => notifier.CancelAlarm(shown.ProfileId, shown.Slot));
-            }
-
-            var alert = ringProfiles.Contains(session.ProfileId);
-            if (alert || shown != content)
-            {
-                Guarded(() => notifier.ShowAlarm(content, alert));
-                appliedAlarms[session.ProfileId] = content;
-            }
+            PresentAlarm(session, ringProfiles);
         }
 
+        PresentProblem(list);
+    }
+
+    private void PresentAlarm(MonitorSession session, IReadOnlyCollection<Guid> ringProfiles)
+    {
+        var content = BabyMonitorPresentation.Alarm(session, SlotOf(session.ProfileId), localAtOrigin);
+        appliedAlarms.TryGetValue(session.ProfileId, out var shown);
+        if (content is null)
+        {
+            if (shown is not null)
+            {
+                Guarded(() => notifier.CancelAlarm(shown.ProfileId, shown.Slot));
+                appliedAlarms.Remove(session.ProfileId);
+            }
+
+            return;
+        }
+
+        if (shown is not null && shown.Slot != content.Slot)
+        {
+            Guarded(() => notifier.CancelAlarm(shown.ProfileId, shown.Slot));
+        }
+
+        var alert = ringProfiles.Contains(session.ProfileId);
+        if (alert || shown != content)
+        {
+            Guarded(() => notifier.ShowAlarm(content, alert));
+            appliedAlarms[session.ProfileId] = content;
+        }
+    }
+
+    private void PresentProblem(IReadOnlyList<MonitorSession> list)
+    {
         var problem = BabyMonitorPresentation.Problem(list);
         var applied = Volatile.Read(ref appliedProblem);
         if (problem is null)

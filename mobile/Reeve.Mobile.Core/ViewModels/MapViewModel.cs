@@ -110,22 +110,9 @@ public partial class MapViewModel : ObservableObject, IHostTabActivation
         IsBusy = true;
         try
         {
-            HomeResponse home;
-            var homeFromCache = false;
-            try
+            var (loadedHome, homeFromCache) = await LoadHomeAsync(cancellationToken);
+            if (loadedHome is not { } home)
             {
-                home = await apiClient.GetHomeAsync(cancellationToken);
-                lastHome = home;
-            }
-            catch (Exception error) when (error is not ApiException && lastHome is not null)
-            {
-                home = lastHome;
-                homeFromCache = true;
-            }
-            catch
-            {
-                HasHome = false;
-                StatusMessage = NoHomeMessage;
                 return;
             }
 
@@ -153,53 +140,16 @@ public partial class MapViewModel : ObservableObject, IHostTabActivation
 
             if (canSeeHousehold)
             {
-                IReadOnlyCollection<AdminUserResponse>? roster = null;
-                if (permissions.Contains(MobilePermissions.UsersManage))
-                {
-                    try
-                    {
-                        roster = await apiClient.GetUsersAsync(cancellationToken);
-                    }
-                    catch
-                    {
-                        roster = null;
-                    }
-                }
-
-                var (fixesByUser, fallback) = await LoadFixesAsync(
-                    () => apiClient.GetLatestUserLocationsAsync(cancellationToken));
-                usedFallback |= fallback;
-
-                var people = roster is not null
-                    ? roster.Select(member => (member.Id, member.DisplayName))
-                    : fixesByUser.Select(entry => (entry.Key, PresenceHouseholdSource.NameFromDeviceLabel(entry.Value)));
-
-                foreach (var (memberId, memberName) in people)
-                {
-                    await AppendRowsAsync(
-                        memberId, memberName,
-                        fixesByUser.TryGetValue(memberId, out var memberFixes) ? memberFixes : [],
-                        homePoint, radiusMetres, nowUtc, showEveryone, rows, placed);
-                }
+                usedFallback |= await AppendHouseholdRowsAsync(
+                    permissions, homePoint, radiusMetres, nowUtc, showEveryone, rows, placed, cancellationToken);
             }
             else
             {
                 IsSelfOnly = true;
                 NoteLine = PresenceWidgetSnapshot.SelfOnlyNote;
 
-                var self = session.CurrentUser;
-                if (self is not null)
-                {
-                    var (fixesByUser, fallback) = await LoadFixesAsync(
-                        () => apiClient.GetMyLatestDeviceLocationsAsync(cancellationToken),
-                        scopedToUser: self.Id);
-                    usedFallback |= fallback;
-
-                    await AppendRowsAsync(
-                        self.Id, self.DisplayName,
-                        fixesByUser.TryGetValue(self.Id, out var ownFixes) ? ownFixes : [],
-                        homePoint, radiusMetres, nowUtc, showEveryone, rows, placed);
-                }
+                usedFallback |= await AppendSelfRowsAsync(
+                    homePoint, radiusMetres, nowUtc, showEveryone, rows, placed, cancellationToken);
             }
 
             IsUsingOfflineData = usedFallback;
@@ -215,6 +165,93 @@ public partial class MapViewModel : ObservableObject, IHostTabActivation
         {
             IsBusy = false;
         }
+    }
+
+    private async Task<(HomeResponse? Home, bool FromCache)> LoadHomeAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var home = await apiClient.GetHomeAsync(cancellationToken);
+            lastHome = home;
+            return (home, false);
+        }
+        catch (Exception error) when (error is not ApiException && lastHome is not null)
+        {
+            return (lastHome, true);
+        }
+        catch
+        {
+            HasHome = false;
+            StatusMessage = NoHomeMessage;
+            return (null, false);
+        }
+    }
+
+    private async Task<bool> AppendHouseholdRowsAsync(
+        IReadOnlyCollection<string> permissions,
+        GeoPoint homePoint,
+        double radiusMetres,
+        DateTimeOffset nowUtc,
+        bool showEveryone,
+        List<MapPersonRow> rows,
+        List<MapFramePerson> placed,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyCollection<AdminUserResponse>? roster = null;
+        if (permissions.Contains(MobilePermissions.UsersManage))
+        {
+            try
+            {
+                roster = await apiClient.GetUsersAsync(cancellationToken);
+            }
+            catch
+            {
+                roster = null;
+            }
+        }
+
+        var (fixesByUser, fallback) = await LoadFixesAsync(
+            () => apiClient.GetLatestUserLocationsAsync(cancellationToken));
+
+        var people = roster is not null
+            ? roster.Select(member => (member.Id, member.DisplayName))
+            : fixesByUser.Select(entry => (entry.Key, PresenceHouseholdSource.NameFromDeviceLabel(entry.Value)));
+
+        foreach (var (memberId, memberName) in people)
+        {
+            await AppendRowsAsync(
+                memberId, memberName,
+                fixesByUser.TryGetValue(memberId, out var memberFixes) ? memberFixes : [],
+                homePoint, radiusMetres, nowUtc, showEveryone, rows, placed);
+        }
+
+        return fallback;
+    }
+
+    private async Task<bool> AppendSelfRowsAsync(
+        GeoPoint homePoint,
+        double radiusMetres,
+        DateTimeOffset nowUtc,
+        bool showEveryone,
+        List<MapPersonRow> rows,
+        List<MapFramePerson> placed,
+        CancellationToken cancellationToken)
+    {
+        var self = session.CurrentUser;
+        if (self is null)
+        {
+            return false;
+        }
+
+        var (fixesByUser, fallback) = await LoadFixesAsync(
+            () => apiClient.GetMyLatestDeviceLocationsAsync(cancellationToken),
+            scopedToUser: self.Id);
+
+        await AppendRowsAsync(
+            self.Id, self.DisplayName,
+            fixesByUser.TryGetValue(self.Id, out var ownFixes) ? ownFixes : [],
+            homePoint, radiusMetres, nowUtc, showEveryone, rows, placed);
+        return fallback;
     }
 
     private async Task<(Dictionary<Guid, List<UserLocationResponse>> ByUser, bool UsedFallback)> LoadFixesAsync(

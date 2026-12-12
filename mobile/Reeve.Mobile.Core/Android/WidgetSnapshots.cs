@@ -136,28 +136,7 @@ public sealed record FavouritesWidgetSnapshot(
             }
 
             var capturedAtUtc = device.CapturedAtUtc ?? nowUtc;
-            var agedOut = nowUtc - capturedAtUtc > WidgetRefresh.StaleAfter;
-
-            var tile = DeviceTileState.From(device, nowUtc);
-            var isStale = tile.IsOffline || isFromOfflineCache || agedOut;
-            var statusLine = tile.StatusLine;
-
-            var on = DeviceOnState.Evaluate(device);
-            var fill = ResolveFill(on);
-
-            cells.Add(new FavouritesWidgetCell(
-                TargetId: device.Id.ToString(),
-                DeviceId: device.Id,
-                IconToken: WidgetIconTokens.Resolve(
-                    DeviceCategories.Presented(device) == DeviceCategory.Light ? WidgetIconTokens.Light : device.DeviceType, on.IsReading),
-                Name: device.FriendlyName,
-                StatusLine: statusLine,
-                IsOn: on.IsOn,
-                Fill01: fill,
-                FillTone: on.IsOn ? (isStale ? WidgetFillTone.Stale : FillToneOf(tile.Tone)) : WidgetFillTone.None,
-                IsStale: isStale,
-                IsSignInPrompt: false,
-                Tone: tile.Tone));
+            cells.Add(BuildCell(device, capturedAtUtc, nowUtc, isFromOfflineCache));
 
             if (freshest is null || capturedAtUtc > freshest)
             {
@@ -171,6 +150,36 @@ public sealed record FavouritesWidgetSnapshot(
             IsStale: cells.Any(c => c.IsStale),
             UpdatedLine: WidgetTime.AsOf(WidgetTime.ToLocal(freshest ?? nowUtc, localZone)),
             EmptyMessage: cells.Count == 0 ? NoFavouritesMessage : null);
+    }
+
+    private static FavouritesWidgetCell BuildCell(
+        TypedDeviceSummaryResponse device,
+        DateTimeOffset capturedAtUtc,
+        DateTimeOffset nowUtc,
+        bool isFromOfflineCache)
+    {
+        var agedOut = nowUtc - capturedAtUtc > WidgetRefresh.StaleAfter;
+
+        var tile = DeviceTileState.From(device, nowUtc);
+        var isStale = tile.IsOffline || isFromOfflineCache || agedOut;
+        var statusLine = tile.StatusLine;
+
+        var on = DeviceOnState.Evaluate(device);
+        var fill = ResolveFill(on);
+
+        return new FavouritesWidgetCell(
+            TargetId: device.Id.ToString(),
+            DeviceId: device.Id,
+            IconToken: WidgetIconTokens.Resolve(
+                DeviceCategories.Presented(device) == DeviceCategory.Light ? WidgetIconTokens.Light : device.DeviceType, on.IsReading),
+            Name: device.FriendlyName,
+            StatusLine: statusLine,
+            IsOn: on.IsOn,
+            Fill01: fill,
+            FillTone: on.IsOn ? (isStale ? WidgetFillTone.Stale : FillToneOf(tile.Tone)) : WidgetFillTone.None,
+            IsStale: isStale,
+            IsSignInPrompt: false,
+            Tone: tile.Tone);
     }
 
     private static WidgetFillTone FillToneOf(TileTone tone) => tone switch
@@ -322,35 +331,11 @@ public sealed record PresenceWidgetSnapshot(
                 continue;
             }
 
-            if (reading.Position is not GeoPoint position || reading.RecordedAtUtc is not DateTimeOffset recordedAtUtc)
+            rows.Add(BuildPerson(reading, home, homeRadiusMetres, nowUtc, localZone, out var recordedAtUtc));
+
+            if (recordedAtUtc is { } recorded && (freshest is null || recorded > freshest))
             {
-                rows.Add(new PresenceWidgetPerson(
-                    Initial: DeriveInitial(reading.DisplayName),
-                    Name: reading.DisplayName,
-                    IsHome: false,
-                    StateWord: string.Empty,
-                    StatusLine: NoFixLine,
-                    IsStale: false,
-                    IsSignInPrompt: false));
-                continue;
-            }
-
-            var isHome = MapProjection.IsHome(position, home, homeRadiusMetres);
-
-            var isStale = reading.IsFromCache || nowUtc - recordedAtUtc > WidgetRefresh.StaleAfter;
-
-            rows.Add(new PresenceWidgetPerson(
-                Initial: DeriveInitial(reading.DisplayName),
-                Name: reading.DisplayName,
-                IsHome: isHome,
-                StateWord: isHome ? HomeWord : AwayWord,
-                StatusLine: WidgetTime.AsOf(WidgetTime.ToLocal(recordedAtUtc, localZone)),
-                IsStale: isStale,
-                IsSignInPrompt: false));
-
-            if (freshest is null || recordedAtUtc > freshest)
-            {
-                freshest = recordedAtUtc;
+                freshest = recorded;
             }
         }
 
@@ -362,6 +347,42 @@ public sealed record PresenceWidgetSnapshot(
             IsStale: rows.Any(p => p.IsStale),
             UpdatedLine: WidgetTime.AsOf(WidgetTime.ToLocal(freshest ?? nowUtc, localZone)),
             EmptyMessage: rows.Count == 0 ? NobodySharingMessage : null);
+    }
+
+    private static PresenceWidgetPerson BuildPerson(
+        WidgetPresenceReading reading,
+        GeoPoint home,
+        double homeRadiusMetres,
+        DateTimeOffset nowUtc,
+        TimeZoneInfo? localZone,
+        out DateTimeOffset? recordedAt)
+    {
+        if (reading.Position is not GeoPoint position || reading.RecordedAtUtc is not DateTimeOffset recordedAtUtc)
+        {
+            recordedAt = null;
+            return new PresenceWidgetPerson(
+                Initial: DeriveInitial(reading.DisplayName),
+                Name: reading.DisplayName,
+                IsHome: false,
+                StateWord: string.Empty,
+                StatusLine: NoFixLine,
+                IsStale: false,
+                IsSignInPrompt: false);
+        }
+
+        var isHome = MapProjection.IsHome(position, home, homeRadiusMetres);
+
+        var isStale = reading.IsFromCache || nowUtc - recordedAtUtc > WidgetRefresh.StaleAfter;
+
+        recordedAt = recordedAtUtc;
+        return new PresenceWidgetPerson(
+            Initial: DeriveInitial(reading.DisplayName),
+            Name: reading.DisplayName,
+            IsHome: isHome,
+            StateWord: isHome ? HomeWord : AwayWord,
+            StatusLine: WidgetTime.AsOf(WidgetTime.ToLocal(recordedAtUtc, localZone)),
+            IsStale: isStale,
+            IsSignInPrompt: false);
     }
 
     private static string DeriveInitial(string? displayName)

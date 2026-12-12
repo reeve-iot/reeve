@@ -192,47 +192,20 @@ public sealed class ClimateInput<T> : ObservableObject, IDisposable
             }
 
             SetPhase(Phase.Sending);
-            if (lastSend is { } previous)
+            if (!await PreviousSendAllowsAsync(attempt, token))
             {
-                await previous;
-                if (!Current(attempt) || token.IsCancellationRequested)
-                {
-                    return;
-                }
+                return;
             }
 
             var sending = SendAsync(shown);
             lastSend = sending;
             var result = await sending;
-            if (!Current(attempt))
+            if (!ShouldSettle(attempt, result))
             {
                 return;
             }
 
-            if (!result.Accepted)
-            {
-                Revert(result.Message);
-                return;
-            }
-
-            notify(result.Message);
-
-            if (disposed || (hasReported && same(reported, shown)))
-            {
-                SetPhase(Phase.Idle);
-                return;
-            }
-
-            SetPhase(Phase.Settling);
-            await Task.Delay(settle, time, token);
-            if (Current(attempt) && phase == Phase.Settling)
-            {
-                SetPhase(Phase.Idle);
-                if (hasReported)
-                {
-                    SetShown(reported);
-                }
-            }
+            await SettleAsync(attempt, token);
         }
         catch (OperationCanceledException)
         {
@@ -242,6 +215,58 @@ public sealed class ClimateInput<T> : ObservableObject, IDisposable
             if (Current(attempt))
             {
                 Revert(null);
+            }
+        }
+    }
+
+    private async Task<bool> PreviousSendAllowsAsync(int attempt, CancellationToken token)
+    {
+        if (lastSend is { } previous)
+        {
+            await previous;
+            if (!Current(attempt) || token.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool ShouldSettle(int attempt, ClimateSendResult result)
+    {
+        if (!Current(attempt))
+        {
+            return false;
+        }
+
+        if (!result.Accepted)
+        {
+            Revert(result.Message);
+            return false;
+        }
+
+        notify(result.Message);
+
+        if (disposed || (hasReported && same(reported, shown)))
+        {
+            SetPhase(Phase.Idle);
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task SettleAsync(int attempt, CancellationToken token)
+    {
+        SetPhase(Phase.Settling);
+        await Task.Delay(settle, time, token);
+        if (Current(attempt) && phase == Phase.Settling)
+        {
+            SetPhase(Phase.Idle);
+            if (hasReported)
+            {
+                SetShown(reported);
             }
         }
     }

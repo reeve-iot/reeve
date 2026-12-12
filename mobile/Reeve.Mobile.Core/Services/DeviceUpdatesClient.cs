@@ -263,54 +263,64 @@ public sealed partial class DeviceUpdatesClient : IDeviceUpdatesClient
                 : state.Server is ServerStream.Flowing or ServerStream.Uncertain;
             if (send)
             {
-                try
-                {
-                    await state.Connection.InvokeAsync(SetDeviceStreamMethod, wanted, CancellationToken.None).ConfigureAwait(false);
-                    state.Server = wanted ? ServerStream.Flowing : ServerStream.Muted;
-                    if (!wanted)
-                    {
-                        state.ResyncOwed = true;
-                        state.ResyncAfterReconnect = false;
-                    }
-
-                    if (streamChangeFailures > 0)
-                    {
-                        LogStreamChangeRecovered(logger, streamChangeFailures);
-                        streamChangeFailures = 0;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    var level = streamChangeFailures++ == 0 ? LogLevel.Warning : LogLevel.Debug;
-                    LogStreamChangeFailed(logger, level, ex, wanted ? "flowing" : "muted");
-                    state.Server = ServerStream.Uncertain;
-                    state.ResyncOwed = true;
-                    if (wanted)
-                    {
-                        _ = RetryApplyAsync();
-                    }
-                }
+                await SendStreamStateAsync(state, wanted).ConfigureAwait(false);
             }
 
-            if (state.Server is ServerStream.Flowing && state.ResyncOwed)
-            {
-                state.ResyncOwed = false;
-                mainThreadDispatcher.Post(() => Resynchronised?.Invoke());
-                if (state.ResyncAfterReconnect)
-                {
-                    state.ResyncAfterReconnect = false;
-                    ScheduleListRefresh();
-                }
-                else
-                {
-                    DropScheduledListRefresh();
-                    mainThreadDispatcher.Post(() => ListRefreshDue?.Invoke());
-                }
-            }
+            PostResync(state);
         }
         finally
         {
             streamGate.Release();
+        }
+    }
+
+    private async Task SendStreamStateAsync(StreamState state, bool wanted)
+    {
+        try
+        {
+            await state.Connection.InvokeAsync(SetDeviceStreamMethod, wanted, CancellationToken.None).ConfigureAwait(false);
+            state.Server = wanted ? ServerStream.Flowing : ServerStream.Muted;
+            if (!wanted)
+            {
+                state.ResyncOwed = true;
+                state.ResyncAfterReconnect = false;
+            }
+
+            if (streamChangeFailures > 0)
+            {
+                LogStreamChangeRecovered(logger, streamChangeFailures);
+                streamChangeFailures = 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            var level = streamChangeFailures++ == 0 ? LogLevel.Warning : LogLevel.Debug;
+            LogStreamChangeFailed(logger, level, ex, wanted ? "flowing" : "muted");
+            state.Server = ServerStream.Uncertain;
+            state.ResyncOwed = true;
+            if (wanted)
+            {
+                _ = RetryApplyAsync();
+            }
+        }
+    }
+
+    private void PostResync(StreamState state)
+    {
+        if (state.Server is ServerStream.Flowing && state.ResyncOwed)
+        {
+            state.ResyncOwed = false;
+            mainThreadDispatcher.Post(() => Resynchronised?.Invoke());
+            if (state.ResyncAfterReconnect)
+            {
+                state.ResyncAfterReconnect = false;
+                ScheduleListRefresh();
+            }
+            else
+            {
+                DropScheduledListRefresh();
+                mainThreadDispatcher.Post(() => ListRefreshDue?.Invoke());
+            }
         }
     }
 

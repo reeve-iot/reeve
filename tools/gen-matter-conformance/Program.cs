@@ -49,8 +49,19 @@ static JsonObject BuildFixture()
 
     root["capabilityKinds"] = capabilityKinds;
 
-    var catalog = new JsonObject();
     var distinctKeys = new HashSet<string>(StringComparer.Ordinal);
+    root["catalog"] = BuildCatalog(distinctKeys);
+
+    root["distinctKeyCount"] = distinctKeys.Count;
+
+    root["optionSemantics"] = BuildOptionSemantics();
+
+    return root;
+}
+
+static JsonObject BuildCatalog(HashSet<string> distinctKeys)
+{
+    var catalog = new JsonObject();
     foreach (DeviceType dt in Enum.GetValues<DeviceType>())
     {
         if (!CanonicalCapabilityCatalog.All.TryGetValue(dt, out var caps))
@@ -61,34 +72,40 @@ static JsonObject BuildFixture()
         var list = new JsonArray();
         foreach (var cap in caps)
         {
-            var entry = new JsonObject
-            {
-                ["key"] = cap.Key,
-                ["kind"] = cap.Kind.ToString(),
-            };
-
-            if (cap.AllowedTokens is { Count: > 0 })
-            {
-                var tokens = new JsonArray();
-                foreach (var t in cap.AllowedTokens)
-                {
-                    tokens.Add(t);
-                }
-
-                entry["allowedTokens"] = tokens;
-            }
-
-            list.Add(entry);
+            list.Add(BuildCapabilityEntry(cap));
             distinctKeys.Add(cap.Key);
         }
 
         catalog[dt.ToString()] = list;
     }
 
-    root["catalog"] = catalog;
+    return catalog;
+}
 
-    root["distinctKeyCount"] = distinctKeys.Count;
+static JsonObject BuildCapabilityEntry(CanonicalCapabilityDescriptor cap)
+{
+    var entry = new JsonObject
+    {
+        ["key"] = cap.Key,
+        ["kind"] = cap.Kind.ToString(),
+    };
 
+    if (cap.AllowedTokens is { Count: > 0 })
+    {
+        var tokens = new JsonArray();
+        foreach (var t in cap.AllowedTokens)
+        {
+            tokens.Add(t);
+        }
+
+        entry["allowedTokens"] = tokens;
+    }
+
+    return entry;
+}
+
+static JsonObject BuildOptionSemantics()
+{
     var optionSemantics = new JsonObject();
     foreach (var (key, tokens) in CanonicalOptionSemantics.All.OrderBy(kvp => kvp.Key, StringComparer.Ordinal))
     {
@@ -101,9 +118,7 @@ static JsonObject BuildFixture()
         optionSemantics[key] = list;
     }
 
-    root["optionSemantics"] = optionSemantics;
-
-    return root;
+    return optionSemantics;
 }
 
 static string FindRepoRoot()
