@@ -27,6 +27,35 @@ export interface PropertyTargetPickerProps {
   deviceRemoved?: boolean
 }
 
+interface PickerHelpInputs {
+  propertyKey: string
+  devicesLoading: boolean
+  deviceMissing: boolean
+  deviceRemoved: boolean
+  deviceFound: boolean
+  declaresProperties: boolean
+  unlisted: boolean
+  hasChoices: boolean
+  channel: ChannelAtom | null
+  argument: string | null
+}
+
+function noChoicesHelp(channel: ChannelAtom | null, argument: string | null): string {
+  if (channel !== null) return `This device has no ${channel.deviceType} channel.`
+  return argument === null ? 'This device has no property a workflow can target.' : `This device has no property of type ${argument}.`
+}
+
+function pickerHelp(inputs: PickerHelpInputs): string {
+  if (inputs.devicesLoading) return 'Loading properties…'
+  if (inputs.deviceMissing) {
+    return inputs.deviceRemoved ? 'Removed device. Pick a current one.' : 'This device is not in the device list.'
+  }
+  if (inputs.deviceFound && !inputs.declaresProperties) return 'This device declares no canonical properties.'
+  if (inputs.unlisted) return UNLISTED_CAPABILITY_NOTE
+  if (inputs.deviceFound && !inputs.hasChoices) return noChoicesHelp(inputs.channel, inputs.argument)
+  return inputs.propertyKey !== '' ? inputs.propertyKey : ' '
+}
+
 export function PropertyTargetPicker({
   devices, devicesLoading, deviceId, propertyKey, argument, channel = null, controllableOnly = false, label, disabled, required = false,
   testIdPrefix, onDeviceChange, onPropertyChange, onClear, deviceRemoved = false,
@@ -39,16 +68,18 @@ export function PropertyTargetPicker({
   const deviceMissing = deviceId !== '' && !devicesLoading && device === undefined
   const unlisted = !devicesLoading && !deviceMissing && propertyKey !== '' && !choices.some((c) => c.key === propertyKey)
 
-  let help = propertyKey !== '' ? propertyKey : ' '
-  if (devicesLoading) help = 'Loading properties…'
-  else if (deviceMissing) help = deviceRemoved ? 'Removed device. Pick a current one.' : 'This device is not in the device list.'
-  else if (device !== undefined && descriptor === null) help = 'This device declares no canonical properties.'
-  else if (unlisted) help = UNLISTED_CAPABILITY_NOTE
-  else if (device !== undefined && choices.length === 0) {
-    help = channel !== null
-      ? `This device has no ${channel.deviceType} channel.`
-      : argument === null ? 'This device has no property a workflow can target.' : `This device has no property of type ${argument}.`
-  }
+  const help = pickerHelp({
+    propertyKey,
+    devicesLoading,
+    deviceMissing,
+    deviceRemoved,
+    deviceFound: device !== undefined,
+    declaresProperties: descriptor !== null,
+    unlisted,
+    hasChoices: choices.length > 0,
+    channel,
+    argument,
+  })
 
   return (
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>

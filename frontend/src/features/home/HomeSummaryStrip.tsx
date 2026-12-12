@@ -77,54 +77,66 @@ function openingsDetail(openings: NonNullable<HomeSummary['openings']>): string 
   return joinNames(openNames)
 }
 
+function lightsCard(lights: HomeSummary['lights']): ReactNode | null {
+  if (lights === null) return null
+  return (
+    <SummaryCard
+      key="lights"
+      tone="warning"
+      icon={<LightbulbOutlinedIcon />}
+      title={lights.onCount === 0 ? 'No lights on' : `${String(lights.onCount)} ${lights.onCount === 1 ? 'light' : 'lights'} on`}
+      detail={lights.onCount === 0 ? 'All off' : joinNames(lights.rooms) || 'Across the home'}
+    />
+  )
+}
+
+function temperatureCard(temperature: HomeSummary['temperature']): ReactNode | null {
+  if (temperature === null) return null
+  return (
+    <SummaryCard
+      key="temperature"
+      tone="error"
+      icon={<ThermostatOutlinedIcon />}
+      title={formatNumber(temperature.celsius, 'celsius')}
+      detail={temperature.fromThermostats ? 'Average inside' : 'Average temperature'}
+    />
+  )
+}
+
+function powerCard(powerWatts: HomeSummary['powerWatts']): ReactNode | null {
+  if (powerWatts === null) return null
+  return (
+    <SummaryCard
+      key="power"
+      tone="success"
+      icon={<BoltOutlinedIcon />}
+      title={formatNumber(powerWatts, 'watt')}
+      detail="Drawing now"
+    />
+  )
+}
+
+function openingsCard(openings: HomeSummary['openings']): ReactNode | null {
+  if (openings === null) return null
+  return (
+    <SummaryCard
+      key="openings"
+      tone={openings.openNames.length === 0 ? 'info' : 'warning'}
+      icon={<SensorDoorOutlinedIcon />}
+      title={openingsTitle(openings.openNames)}
+      detail={openingsDetail(openings)}
+    />
+  )
+}
+
 export function HomeSummaryStrip({ summary }: { summary: HomeSummary }) {
   const { lights, temperature, powerWatts, openings } = summary
-  const cards: ReactNode[] = []
-
-  if (lights !== null) {
-    cards.push(
-      <SummaryCard
-        key="lights"
-        tone="warning"
-        icon={<LightbulbOutlinedIcon />}
-        title={lights.onCount === 0 ? 'No lights on' : `${String(lights.onCount)} ${lights.onCount === 1 ? 'light' : 'lights'} on`}
-        detail={lights.onCount === 0 ? 'All off' : joinNames(lights.rooms) || 'Across the home'}
-      />,
-    )
-  }
-  if (temperature !== null) {
-    cards.push(
-      <SummaryCard
-        key="temperature"
-        tone="error"
-        icon={<ThermostatOutlinedIcon />}
-        title={formatNumber(temperature.celsius, 'celsius')}
-        detail={temperature.fromThermostats ? 'Average inside' : 'Average temperature'}
-      />,
-    )
-  }
-  if (powerWatts !== null) {
-    cards.push(
-      <SummaryCard
-        key="power"
-        tone="success"
-        icon={<BoltOutlinedIcon />}
-        title={formatNumber(powerWatts, 'watt')}
-        detail="Drawing now"
-      />,
-    )
-  }
-  if (openings !== null) {
-    cards.push(
-      <SummaryCard
-        key="openings"
-        tone={openings.openNames.length === 0 ? 'info' : 'warning'}
-        icon={<SensorDoorOutlinedIcon />}
-        title={openingsTitle(openings.openNames)}
-        detail={openingsDetail(openings)}
-      />,
-    )
-  }
+  const cards = [
+    lightsCard(lights),
+    temperatureCard(temperature),
+    powerCard(powerWatts),
+    openingsCard(openings),
+  ].filter((card): card is ReactNode => card !== null)
   if (cards.length === 0) return null
 
   return (
