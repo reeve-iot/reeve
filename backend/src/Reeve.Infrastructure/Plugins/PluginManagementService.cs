@@ -305,13 +305,13 @@ public sealed partial class PluginManagementService(
             {
                 logger.LogWarning("Plugin instance {InstanceId} navigation entry targets view {ViewId} but the plugin exposes no views; dropping the entry.",
                     instance.Id, entry.ViewId);
-                return;
+                continue;
             }
             if (!declaredViewIds.Contains(entry.ViewId))
             {
                 logger.LogWarning("Plugin instance {InstanceId} navigation entry targets undeclared view {ViewId}; dropping the entry.",
                     instance.Id, entry.ViewId);
-                return;
+                continue;
             }
 
             entries.Add(new PluginNavEntryResponse(
