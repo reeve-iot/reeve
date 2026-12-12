@@ -10,6 +10,7 @@ import {
   canonicalEnum,
   type DeviceCommandValue,
 } from '../../../contracts/capabilityAvailability'
+import { formatOpenEnumLabel } from '../../../lib/enumLabel'
 import { queryClient } from '../../../lib/queryClient'
 import { useDeviceCommandTarget } from '../commandTarget'
 import { getCategoryIcon } from '../deviceCategory'
@@ -105,7 +106,7 @@ export function ChimeDeviceControl({ device, canControl = false, compact = false
             </Typography>
             {sound !== null && (
               <Typography variant="body2" color="textSecondary">
-                {sound}
+                {formatOpenEnumLabel(sound)}
               </Typography>
             )}
           </Box>

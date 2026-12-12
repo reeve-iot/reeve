@@ -2300,6 +2300,27 @@ describe('real backend declare order', () => {
     expectNoLinkQualityAnywhere(container)
   })
 
+  it.each([
+    [true, 'Ready'],
+    [false, 'Disabled'],
+  ])('reads a chime that is enabled=%s as %s, never as Online', (enabled, word) => {
+    renderTile(
+      buildDevice({
+        deviceType: 'Chime',
+        availabilityDescriptor: {
+          deviceType: 'Chime',
+          capabilities: [
+            { key: 'chime.command', kind: CapabilityKind.Enum, controllable: true, label: 'Command', allowedTokens: ['play'], isCritical: false },
+            toggleCap('chime.enabled', 'Enabled'),
+          ],
+        },
+        canonicalState: { 'chime.enabled': toggleState(enabled) },
+      }),
+    )
+
+    expect(screen.getByTestId('basic-device-state')).toHaveTextContent(word)
+  })
+
   it('leads an air-quality sensor with its temperature, not the battery declared before the CO₂', () => {
     const { container } = renderTile(
       sensorTile(

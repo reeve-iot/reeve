@@ -282,7 +282,7 @@ cluster that Home Assistant can read and the other ecosystems ignore; see
 | Sensor | Measurement clusters, read-only | full | full |
 | SmokeCoDetector, GasDetector | Boolean-state alarm sensor | alarm sensor only | full |
 | MediaPlayer | Speaker subset (on/off and volume); transport, title and artist on the raw cluster | on/off and volume only, or nothing | full transport |
-| Chime | Matter Chime (installed sounds, selected sound, enabled); PlayChimeSound plays the sound through `chime.command` | controller-dependent | controller-dependent |
+| Chime | Matter Chime (installed sounds, selected sound, enabled); PlayChimeSound sets the requested sound (when `chime.sound` is controllable) and then plays it through `chime.command`; an index outside the installed sounds is refused, and a chime without a controllable sound plays its current sound | controller-dependent | controller-dependent |
 | Siren | A switch | a switch, not a siren panel | usable |
 | AlarmControlPanel | Arm and disarm through ModeSelect, a triggered Boolean-state, PIN on the raw cluster | sensor only, not a panel | usable |
 | Vacuum | RVC run and clean modes, operational state, battery, ServiceArea rooms; `locate` rides Identify | core works; mode names depend on the controller | full |

@@ -150,6 +150,10 @@ public sealed class CanonicalDeviceState
         return false;
     }
 
+    private static readonly HashSet<string> WriteOnlyKeys = new(StringComparer.Ordinal) { "chime.command" };
+
+    public static bool IsWriteOnly(string capabilityKey) => WriteOnlyKeys.Contains(capabilityKey);
+
     private bool TryResolve(string capabilityKey, out CapabilityKind kind, out bool boolean, out double number, out string? text)
     {
         kind = default;

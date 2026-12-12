@@ -809,6 +809,13 @@ public sealed class AutomationService(
             return;
         }
 
+        if (CanonicalDeviceState.IsWriteOnly(capabilityKey))
+        {
+            throw new ArgumentException(
+                $"Trigger 'StateChange' capability key '{capabilityKey}' is a write-only command that reports no state, so the automation would never fire.",
+                parameterName);
+        }
+
         if (!CanonicalDeviceStateReader.TryRead(device, out var state)) return;
         if (!CanonicalDeviceStateMap.Build(state, descriptor).ContainsKey(capabilityKey))
         {

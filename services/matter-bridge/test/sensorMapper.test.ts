@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { RainSensorDevice } from "@matter/main/devices/rain-sensor";
+import { WaterFreezeDetectorDevice } from "@matter/main/devices/water-freeze-detector";
 import { sensorMapper } from "../src/matter/clusters/sensorMapper.js";
 import { channelRef, singleRef } from "../src/matter/identifiers.js";
 import type {
@@ -158,6 +160,19 @@ describe("SensorMapper.stateToAttributes — Direction A transforms", () => {
     const deviceTypes = plans.map((p) => (p.type as unknown as { deviceType: number }).deviceType);
     expect(plans).toHaveLength(3);
     expect(new Set(deviceTypes).size).toBe(3);
+    expect(deviceTypes[1]).toBe(RainSensorDevice.deviceType);
+    expect(deviceTypes[2]).toBe(WaterFreezeDetectorDevice.deviceType);
+  });
+
+  it("an existing boolean key keeps its endpoint number when rain and freeze appear", () => {
+    const base = [cap("sensor.contactOpen", { kind: "Toggle" }), cap("sensor.vibrationDetected", { kind: "Toggle" }), cap("sensor.gasDetected", { kind: "Toggle" })];
+    const withNew = [...base, cap("sensor.rainDetected", { kind: "Toggle" }), cap("sensor.freezeDetected", { kind: "Toggle" })];
+    const frame = { "sensor.gasDetected": { kind: "Toggle" as const, toggle: true }, "sensor.rainDetected": { kind: "Toggle" as const, toggle: true } };
+    const before = sensorMapper.stateToAttributes(channelRef(DEVICE_ID, 2), frame, descriptor(base));
+    const after = sensorMapper.stateToAttributes(channelRef(DEVICE_ID, 2), frame, descriptor(withNew));
+    expect(after.set).toEqual(before.set);
+    const rain = sensorMapper.stateToAttributes(channelRef(DEVICE_ID, 3), frame, descriptor(withNew));
+    expect((rain.set as { booleanState: { stateValue: boolean } }).booleanState.stateValue).toBe(true);
   });
 
   it.each(["sensor.rainDetected", "sensor.freezeDetected"])("%s=true → BooleanState.stateValue=true (not inverted)", (key) => {

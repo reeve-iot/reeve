@@ -56,11 +56,11 @@ import { CanonicalStateFrame, hasCapability, readNumber, readToggle, StateBuilde
 const BOOLEAN_FANOUT_KEYS = [
   "sensor.contactOpen",
   "sensor.leakDetected",
-  "sensor.rainDetected",
-  "sensor.freezeDetected",
   "sensor.vibrationDetected",
   "sensor.tamperDetected",
   "sensor.gasDetected",
+  "sensor.rainDetected",
+  "sensor.freezeDetected",
 ] as const;
 
 const OCCUPANCY_KEYS = ["sensor.motionDetected", "sensor.occupancyDetected", "sensor.presenceDetected"] as const;

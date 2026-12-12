@@ -37,6 +37,18 @@ function installedSounds(descriptor: CapabilityAvailabilityDescriptor): Array<{ 
 }
 
 class ReeveChimeServer extends ChimeServer {
+  override initialize(): void {
+    const runtime = getEndpointRuntime(this.endpoint.id);
+    this.reactTo(this.events.selectedChime$Changing, (value: number) => {
+      const descriptor = runtime?.descriptor;
+      const declared = descriptor === undefined ? [] : allowedTokensFor(descriptor, KEY_SOUND);
+      const limit = Math.max(declared.length, 1);
+      if (value < 0 || value >= limit) {
+        throw new StatusResponseError("selectedChime is not an installed chime sound", Status.ConstraintError);
+      }
+    });
+  }
+
   override async playChimeSound(request: { chimeId?: number | null }): Promise<void> {
     const runtime = getEndpointRuntime(this.endpoint.id);
     if (runtime === undefined) {
@@ -50,12 +62,15 @@ class ReeveChimeServer extends ChimeServer {
       throw new StatusResponseError("chime.command is not controllable", Status.UnsupportedAccess);
     }
     const values: DeviceCommandValue[] = [];
-    if (typeof request.chimeId === "number" && isControllable(runtime.descriptor, KEY_SOUND)) {
-      const sound = allowedTokensFor(runtime.descriptor, KEY_SOUND)[request.chimeId];
-      if (sound === undefined) {
-        throw new StatusResponseError("unknown chime sound", Status.NotFound);
+    if (typeof request.chimeId === "number") {
+      const declared = allowedTokensFor(runtime.descriptor, KEY_SOUND);
+      if (request.chimeId < 0 || request.chimeId >= Math.max(declared.length, 1)) {
+        throw new StatusResponseError("unknown chime sound", Status.ConstraintError);
       }
-      values.push({ key: KEY_SOUND, kind: "OpenEnum", textValue: sound });
+      const sound = declared[request.chimeId];
+      if (sound !== undefined && isControllable(runtime.descriptor, KEY_SOUND)) {
+        values.push({ key: KEY_SOUND, kind: "OpenEnum", textValue: sound });
+      }
     }
     values.push({ key: KEY_COMMAND, kind: "Enum", tokenValue: PLAY_TOKEN });
     const accepted = await runtime.translator.publishAndAwait(values);

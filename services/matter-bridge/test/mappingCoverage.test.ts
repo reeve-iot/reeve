@@ -887,6 +887,34 @@ maybe("Command-only keys are genuinely wired in Direction B (driven on a live en
       [{ key: "chime.command", kind: "Enum", tokenValue: "play" }],
     ]);
 
+    reset();
+    await expect(act(ep, (a) => a["chime"]!["playChimeSound"]!({ chimeId: 9 }))).rejects.toThrow();
+    expect(sink.awaited).toEqual([]);
+
+    await factory.unexposeDevice(device.logicalDeviceId);
+  });
+
+  it("a chime that declares no sounds advertises one playable Default sound", async () => {
+    const device: MatterBridgeExposeDevice = {
+      logicalDeviceId: "33330000-2222-3333-4444-555566667778",
+      friendlyName: "Plain chime",
+      deviceType: "Chime",
+      availability: "Online",
+      availabilityDescriptor: {
+        deviceType: "Chime",
+        capabilities: [exerciseCap("chime.command", "Enum", true, ["play"])],
+      },
+    };
+    const built = await factory.exposeDevice(device);
+    const ep = built[0]!.endpoint as Endpoint;
+
+    reset();
+    await act(ep, (a) => a["chime"]!["playChimeSound"]!({ chimeId: 0 }));
+    expect(sink.awaited.map((c) => c.request.values)).toEqual([
+      [{ key: "chime.command", kind: "Enum", tokenValue: "play" }],
+    ]);
+    await expect(act(ep, (a) => a["chime"]!["playChimeSound"]!({ chimeId: 1 }))).rejects.toThrow();
+
     await factory.unexposeDevice(device.logicalDeviceId);
   });
 
