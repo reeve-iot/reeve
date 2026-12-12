@@ -243,14 +243,10 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
 
         if (reAttemptRetryable)
         {
-            try
+            var lostReopenRace = await ReopenForRetryAsync(session, caller, ct).ConfigureAwait(false);
+            if (lostReopenRace is not null)
             {
-                await _store.ReopenForRetryAsync(session.Id, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (IsLostTransition(ex))
-            {
-                LogReattemptLostReopenRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
-                return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
+                return lostReopenRace;
             }
         }
 
@@ -346,6 +342,26 @@ public sealed partial class DeviceOnboardingService : IDeviceOnboardingService
             return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
         }
 
+        return await FinishCommissionAsync(session, caller, commission, ct).ConfigureAwait(false);
+    }
+
+    private async Task<CompleteOnboardingResult?> ReopenForRetryAsync(OnboardingSession session, OnboardingCaller caller, CancellationToken ct)
+    {
+        try
+        {
+            await _store.ReopenForRetryAsync(session.Id, ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (IsLostTransition(ex))
+        {
+            LogReattemptLostReopenRace(_logger, session.Id, session.PluginInstanceId, session.Kind);
+            return CompleteOnboardingResult.Ok(await ReloadAsync(session, caller, ct).ConfigureAwait(false));
+        }
+    }
+
+    private async Task<CompleteOnboardingResult> FinishCommissionAsync(
+        OnboardingSession session, OnboardingCaller caller, CommissionResult commission, CancellationToken ct)
+    {
         if (NamesNoNode(commission.NodeId))
         {
             await FailAsync(session, OnboardingFailureKind.Retryable, "the device never joined the fabric", ct).ConfigureAwait(false);

@@ -198,43 +198,60 @@ public sealed class AnalyticsService(
 
         foreach (var series in accessibleSeries)
         {
-            capabilityLookup.TryGetValue((series.LogicalDeviceId, series.MetricName), out var capInfo);
-            var displayName = capInfo?.DisplayName;
-            deviceNameLookup.TryGetValue(series.LogicalDeviceId, out var deviceFriendlyName);
-
-            pointsGrouped.TryGetValue((series.LogicalDeviceId, series.MetricName), out var points);
-            carryIns.TryGetValue((series.LogicalDeviceId, series.MetricName), out var carry);
-            var unit = points?.Select(p => p.Unit).FirstOrDefault(u => u is not null) ?? carry?.Unit ?? capInfo?.Unit;
-            var isStep = stepKeys.Contains((series.LogicalDeviceId, series.MetricName));
-
-            lastReportByDevice.TryGetValue(series.LogicalDeviceId, out var report);
-            DateTimeOffset? lastStored = lastReadingOfGone.TryGetValue((series.LogicalDeviceId, series.MetricName), out var lastReading)
-                ? lastReading
-                : points is { Count: > 0 } ? points.Max(p => p.Bucket) : carry?.Bucket;
-            var heldUntil = ChartSeriesSemantics.HeldUntil(
-                unit, report?.LastReportUtc, request.ToUtc, report?.Holds(series.MetricName) ?? true, lastStored);
-            var carryIn = isStep && carry is not null
-                ? ChartSeriesSemantics.CarryIn(carry.Value, heldUntil, request.FromUtc)
-                : null;
-
-            seriesResults.Add(new ChartSeriesResult(
-                series.LogicalDeviceId,
-                deviceFriendlyName ?? string.Empty,
-                series.MetricName,
-                displayName,
-                unit,
-                points?.Select(p => new ChartDataPoint(p.Bucket, p.Value)).ToArray() ?? [],
-                isStep ? ChartInterpolation.Step : ChartInterpolation.Linear,
-                carryIn,
-                heldUntil)
-            {
-                Use = counterUse.TryGetValue((series.LogicalDeviceId, series.MetricName), out var use)
-                    ? use.Buckets().Select(b => new ChartDataPoint(b.Start, b.Use)).ToArray()
-                    : null
-            });
+            seriesResults.Add(BuildChartSeriesResult(
+                series, request, capabilityLookup, deviceNameLookup, pointsGrouped, carryIns, stepKeys,
+                lastReportByDevice, lastReadingOfGone, counterUse));
         }
 
         return new HistoricalChartResponse(request.FromUtc, request.ToUtc, bucketInterval, seriesResults);
+    }
+
+    private static ChartSeriesResult BuildChartSeriesResult(
+        AnalyticsSeriesConfig series,
+        HistoricalChartRequest request,
+        Dictionary<(Guid LogicalDeviceId, string MetricName), CapabilityInfo> capabilityLookup,
+        Dictionary<Guid, string> deviceNameLookup,
+        Dictionary<(Guid LogicalDeviceId, string MetricName), List<ChartDataPointRaw>> pointsGrouped,
+        Dictionary<(Guid, string), ChartDataPointRaw> carryIns,
+        HashSet<(Guid LogicalDeviceId, string MetricName)> stepKeys,
+        Dictionary<Guid, DeviceReport> lastReportByDevice,
+        Dictionary<(Guid, string), DateTimeOffset> lastReadingOfGone,
+        Dictionary<(Guid, string), CounterUse.Accumulator> counterUse)
+    {
+        capabilityLookup.TryGetValue((series.LogicalDeviceId, series.MetricName), out var capInfo);
+        var displayName = capInfo?.DisplayName;
+        deviceNameLookup.TryGetValue(series.LogicalDeviceId, out var deviceFriendlyName);
+
+        pointsGrouped.TryGetValue((series.LogicalDeviceId, series.MetricName), out var points);
+        carryIns.TryGetValue((series.LogicalDeviceId, series.MetricName), out var carry);
+        var unit = points?.Select(p => p.Unit).FirstOrDefault(u => u is not null) ?? carry?.Unit ?? capInfo?.Unit;
+        var isStep = stepKeys.Contains((series.LogicalDeviceId, series.MetricName));
+
+        lastReportByDevice.TryGetValue(series.LogicalDeviceId, out var report);
+        DateTimeOffset? lastStored = lastReadingOfGone.TryGetValue((series.LogicalDeviceId, series.MetricName), out var lastReading)
+            ? lastReading
+            : points is { Count: > 0 } ? points.Max(p => p.Bucket) : carry?.Bucket;
+        var heldUntil = ChartSeriesSemantics.HeldUntil(
+            unit, report?.LastReportUtc, request.ToUtc, report?.Holds(series.MetricName) ?? true, lastStored);
+        var carryIn = isStep && carry is not null
+            ? ChartSeriesSemantics.CarryIn(carry.Value, heldUntil, request.FromUtc)
+            : null;
+
+        return new ChartSeriesResult(
+            series.LogicalDeviceId,
+            deviceFriendlyName ?? string.Empty,
+            series.MetricName,
+            displayName,
+            unit,
+            points?.Select(p => new ChartDataPoint(p.Bucket, p.Value)).ToArray() ?? [],
+            isStep ? ChartInterpolation.Step : ChartInterpolation.Linear,
+            carryIn,
+            heldUntil)
+        {
+            Use = counterUse.TryGetValue((series.LogicalDeviceId, series.MetricName), out var use)
+                ? use.Buckets().Select(b => new ChartDataPoint(b.Start, b.Use)).ToArray()
+                : null
+        };
     }
 
     public async Task<StatisticsResponse> GetStatisticsAsync(

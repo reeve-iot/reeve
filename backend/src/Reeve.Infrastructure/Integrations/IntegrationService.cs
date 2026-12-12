@@ -62,12 +62,8 @@ public sealed class IntegrationService(
     private Task<bool> HasAdministratorLinkAsync(IReadOnlySet<string> issuers, CancellationToken cancellationToken)
         => OidcAdministratorLink.ExistsAsync(dbContext, issuers, cancellationToken);
 
-    public async Task<OidcSettingsResponse> UpdateOidcAsync(Guid actorUserId, UpdateOidcSettingsRequest request, CancellationToken cancellationToken = default)
+    private async Task EnsureOidcRequestIsAllowedAsync(UpdateOidcSettingsRequest request, IntegrationSettingsStore.StoredOidcSettings currentSettings, CancellationToken cancellationToken)
     {
-        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
-        oidcConfig.EnsureWritable();
-
-        var currentSettings = await settingsStore.GetOidcAsync(cancellationToken);
         if (request.DisableLocalLogin)
         {
             if (!request.Enabled)
@@ -101,6 +97,15 @@ public sealed class IntegrationService(
         {
             throw new IntegrationConfigurationException("Cannot disable OIDC when standard login is disabled. Re-enable standard login first.");
         }
+    }
+
+    public async Task<OidcSettingsResponse> UpdateOidcAsync(Guid actorUserId, UpdateOidcSettingsRequest request, CancellationToken cancellationToken = default)
+    {
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, cancellationToken);
+        oidcConfig.EnsureWritable();
+
+        var currentSettings = await settingsStore.GetOidcAsync(cancellationToken);
+        await EnsureOidcRequestIsAllowedAsync(request, currentSettings, cancellationToken);
 
         ValidateOidcProviders(request.Providers, currentSettings);
 
