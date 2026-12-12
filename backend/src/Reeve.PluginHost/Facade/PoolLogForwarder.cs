@@ -59,26 +59,33 @@ internal sealed class PoolLogForwarder
         return text[..length];
     }
 
+    private static List<LogEntry> FillBatch(ChannelReader<LogEntry> reader, ref LogEntry? carried)
+    {
+        var entries = new List<LogEntry>(BatchSize);
+        var characters = 0;
+        while (entries.Count < BatchSize && (carried is not null || reader.TryRead(out carried)))
+        {
+            var size = carried.Message.Length + (carried.Exception?.Length ?? 0) + (carried.EventName?.Length ?? 0);
+            if (entries.Count > 0 && characters + size > MaxBatchCharacters)
+            {
+                break;
+            }
+
+            entries.Add(carried);
+            characters += size;
+            carried = null;
+        }
+
+        return entries;
+    }
+
     private async Task RunAsync()
     {
         var reader = queue.Reader;
         LogEntry? carried = null;
         while (carried is not null || await reader.WaitToReadAsync().ConfigureAwait(false))
         {
-            var entries = new List<LogEntry>(BatchSize);
-            var characters = 0;
-            while (entries.Count < BatchSize && (carried is not null || reader.TryRead(out carried)))
-            {
-                var size = carried.Message.Length + (carried.Exception?.Length ?? 0) + (carried.EventName?.Length ?? 0);
-                if (entries.Count > 0 && characters + size > MaxBatchCharacters)
-                {
-                    break;
-                }
-
-                entries.Add(carried);
-                characters += size;
-                carried = null;
-            }
+            var entries = FillBatch(reader, ref carried);
 
             var reportedDropped = Interlocked.Exchange(ref dropped, 0);
             try
