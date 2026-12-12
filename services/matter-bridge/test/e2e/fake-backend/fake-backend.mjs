@@ -524,6 +524,28 @@ export async function startFakeBackend(options) {
     log(`media stream opened device=${grant.logicalDeviceId}`);
   }
 
+  const getRoutes = new Map([
+    [
+      "/media",
+      () => ({
+        ticketRequests: mediaTicketRequests,
+        streamRequests: mediaStreamRequests,
+        openStreams: openStreams.size,
+      }),
+    ],
+    ["/ready", () => ({ ready: true, devices: Object.values(ID), sessions: sessions.size })],
+    [
+      "/state",
+      () => ({
+        sessions: sessions.size,
+        commissioning: commissioning ?? null,
+        fabrics,
+        recordedCount: recorded.length,
+      }),
+    ],
+    ["/recorded", () => ({ count: recorded.length, commands: recorded })],
+  ]);
+
   const controlHttp = createServer(async (request, response) => {
     const send = (status, body) => {
       response.writeHead(status, { "content-type": "application/json" });
@@ -537,26 +559,8 @@ export async function startFakeBackend(options) {
         }
         return handleMediaStream(request, response);
       }
-      if (request.method === "GET" && path === "/media") {
-        return send(200, {
-          ticketRequests: mediaTicketRequests,
-          streamRequests: mediaStreamRequests,
-          openStreams: openStreams.size,
-        });
-      }
-      if (request.method === "GET" && path === "/ready") {
-        return send(200, { ready: true, devices: Object.values(ID), sessions: sessions.size });
-      }
-      if (request.method === "GET" && path === "/state") {
-        return send(200, {
-          sessions: sessions.size,
-          commissioning: commissioning ?? null,
-          fabrics,
-          recordedCount: recorded.length,
-        });
-      }
-      if (request.method === "GET" && path === "/recorded") {
-        return send(200, { count: recorded.length, commands: recorded });
+      if (request.method === "GET" && getRoutes.has(path)) {
+        return send(200, getRoutes.get(path)());
       }
       if (request.method === "POST" && path === "/control") {
         const result = handleControl(await readBody(request));
