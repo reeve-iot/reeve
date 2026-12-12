@@ -110,6 +110,254 @@ function accessCaption(row: MemberRow): string | null {
   return null
 }
 
+type FormSetter = <K extends keyof BabyMonitorFormState>(key: K, value: BabyMonitorFormState[K]) => void
+
+function numberFieldValue(value: number): number | '' {
+  return Number.isNaN(value) ? '' : value
+}
+
+interface AdvancedThresholdErrors {
+  overrideCountError: string | undefined
+  overrideWindowSecondsError: string | undefined
+  overrideMinConfidenceError: string | undefined
+}
+
+function renderAdvancedThresholds(form: BabyMonitorFormState, set: FormSetter, errors: AdvancedThresholdErrors) {
+  const { overrideCountError, overrideWindowSecondsError, overrideMinConfidenceError } = errors
+  return (
+  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+    <TextField
+      size="small"
+      type="number"
+      label="Detections"
+      value={numberFieldValue(form.overrideCount)}
+      error={Boolean(overrideCountError)}
+      helperText={overrideCountError}
+      slotProps={{ htmlInput: { min: OVERRIDE_COUNT_RANGE.min, max: OVERRIDE_COUNT_RANGE.max, step: 1 } }}
+      onChange={(e) => set('overrideCount', (e.target as HTMLInputElement).valueAsNumber)}
+    />
+    <TextField
+      size="small"
+      type="number"
+      label="Within (s)"
+      value={numberFieldValue(form.overrideWindowSeconds)}
+      error={Boolean(overrideWindowSecondsError)}
+      helperText={overrideWindowSecondsError}
+      slotProps={{ htmlInput: { min: OVERRIDE_WINDOW_SECONDS_RANGE.min, max: OVERRIDE_WINDOW_SECONDS_RANGE.max, step: 1 } }}
+      onChange={(e) => set('overrideWindowSeconds', (e.target as HTMLInputElement).valueAsNumber)}
+    />
+    <DecimalField
+      size="small"
+      label="Min confidence"
+      value={form.overrideMinConfidence}
+      error={Boolean(overrideMinConfidenceError)}
+      helperText={overrideMinConfidenceError}
+      onChange={(value) => set('overrideMinConfidence', value ?? Number.NaN)}
+    />
+  </Stack>
+  )
+}
+
+function renderMotionField(form: BabyMonitorFormState, set: FormSetter, motionMinSecondsError: string | undefined) {
+  return (
+  <TextField
+    size="small"
+    type="number"
+    label="Motion lasting at least (s)"
+    value={numberFieldValue(form.motionMinSeconds)}
+    error={Boolean(motionMinSecondsError)}
+    helperText={motionMinSecondsError ?? motionMinSecondsHelp(form.motionMinSeconds)}
+    slotProps={{ htmlInput: { min: MOTION_MIN_SECONDS_RANGE.min, max: MOTION_MIN_SECONDS_RANGE.max, step: 1 } }}
+    onChange={(e) => set('motionMinSeconds', (e.target as HTMLInputElement).valueAsNumber)}
+  />
+  )
+}
+
+function renderReminderField(form: BabyMonitorFormState, set: FormSetter, reminderMinutesError: string | undefined) {
+  return (
+  <TextField
+    size="small"
+    type="number"
+    label="Remind every (min)"
+    value={numberFieldValue(form.reminderMinutes)}
+    error={Boolean(reminderMinutesError)}
+    helperText={reminderMinutesError}
+    slotProps={{ htmlInput: { min: REMINDER_MINUTES_RANGE.min, max: REMINDER_MINUTES_RANGE.max, step: 1 } }}
+    onChange={(e) => set('reminderMinutes', (e.target as HTMLInputElement).valueAsNumber)}
+  />
+  )
+}
+
+function renderCameraAlerts(showCameraRemovedAlert: boolean, cameraReplaced: boolean) {
+  return (
+    <>
+      {showCameraRemovedAlert ? (
+        <Alert severity="warning">This profile's camera was removed — choose another camera.</Alert>
+      ) : null}
+      {cameraReplaced ? (
+        <Alert severity="warning">The camera was replaced — choose another camera to save this profile.</Alert>
+      ) : null}
+    </>
+  )
+}
+
+interface CameraFieldContext {
+  cameraId: string
+  cameras: Array<{ id: string; friendlyName: string }>
+  cameraReplaced: boolean
+  cameraNotInList: boolean
+  cameraError: string | undefined
+  set: FormSetter
+}
+
+function renderCameraField(context: CameraFieldContext) {
+  const { cameraId, cameras, cameraReplaced, cameraNotInList, cameraError, set } = context
+  return (
+    <FormControl fullWidth size="small" required error={Boolean(cameraError)}>
+      <InputLabel id="baby-monitor-camera-label">Camera</InputLabel>
+      <Select
+        labelId="baby-monitor-camera-label"
+        label="Camera"
+        value={cameraId}
+        onChange={(e) => set('cameraDeviceId', e.target.value)}
+      >
+        {cameras.map((camera) => (
+          <MenuItem key={camera.id} value={camera.id}>{camera.friendlyName}</MenuItem>
+        ))}
+        {cameraReplaced ? (
+          <MenuItem value={cameraId} disabled>Current camera (replaced)</MenuItem>
+        ) : null}
+        {cameraNotInList ? (
+          <MenuItem value={cameraId} disabled>Current camera (not visible to you)</MenuItem>
+        ) : null}
+      </Select>
+      {cameraError ? <FormHelperText>{cameraError}</FormHelperText> : null}
+    </FormControl>
+  )
+}
+
+interface MemberFieldContext {
+  memberRows: MemberRow[]
+  selectedUserIds: string[]
+  toggleMember: (userId: string, checked: boolean) => void
+  memberUserIdsError: string | undefined
+  candidatesQuery: { isError: boolean; error: unknown }
+}
+
+function renderMemberField(context: MemberFieldContext) {
+  const { memberRows, selectedUserIds, toggleMember, memberUserIdsError, candidatesQuery } = context
+  return (
+    <FormControl component="fieldset" error={Boolean(memberUserIdsError)}>
+      <FormLabel component="legend">Who can start this monitor</FormLabel>
+      <FormGroup>
+        {memberRows.map((row) => renderMemberRow(row, selectedUserIds.includes(row.userId), toggleMember))}
+      </FormGroup>
+      {memberUserIdsError ? <FormHelperText>{memberUserIdsError}</FormHelperText> : null}
+      {candidatesQuery.isError ? (
+        <FormHelperText error>
+          {candidatesQuery.error instanceof Error ? candidatesQuery.error.message : 'Could not load candidates.'}
+        </FormHelperText>
+      ) : null}
+    </FormControl>
+  )
+}
+
+function withMemberToggled(memberUserIds: string[], userId: string, checked: boolean): string[] {
+  return checked ? [...memberUserIds, userId] : memberUserIds.filter((id) => id !== userId)
+}
+
+function motionMinSecondsOutOfRange(seconds: number): boolean {
+  return Number.isNaN(seconds)
+    || seconds < MOTION_MIN_SECONDS_RANGE.min
+    || seconds > MOTION_MIN_SECONDS_RANGE.max
+}
+
+function parsedIssues(parsed: ReturnType<typeof babyMonitorProfileRequestSchema.safeParse>): Issue[] {
+  return parsed.success ? [] : parsed.error.issues
+}
+
+function enteredNameError(name: string, issues: Issue[]): string | undefined {
+  return name.trim() !== '' ? nameIssueMessage(issueAt(issues, ['name'])) : undefined
+}
+
+function enteredCameraError(cameraId: string, issues: Issue[]): string | undefined {
+  return cameraId !== '' ? issueAt(issues, ['cameraDeviceId'])?.message : undefined
+}
+
+function isCameraHidden(
+  devicesLoaded: boolean,
+  cameraId: string,
+  cameraReplaced: boolean,
+  cameras: Array<{ id: string }>,
+): boolean {
+  return devicesLoaded && cameraId !== '' && !cameraReplaced && !cameras.some((camera) => camera.id === cameraId)
+}
+
+function buildMemberRows(
+  cameraReplaced: boolean,
+  candidatesLoaded: boolean,
+  candidates: BabyMonitorCandidate[],
+  knownMembers: Props['knownMembers'],
+): MemberRow[] {
+  if (cameraReplaced) return knownMembers.map((member) => ({ ...member, inactive: false }))
+  if (!candidatesLoaded) return []
+  return [
+    ...candidates.map((candidate) => ({
+      userId: candidate.userId,
+      displayName: candidate.displayName,
+      inactive: false,
+      access: candidate.cameraAccess,
+    })),
+    ...knownMembers
+      .filter((member) => !candidates.some((candidate) => candidate.userId === member.userId))
+      .map((member) => ({ ...member, inactive: true })),
+  ]
+}
+
+function renderCameraListStatus(isPending: boolean, isError: boolean, error: unknown, cameraCount: number) {
+  if (isPending) return <Typography variant="body2" color="textSecondary">Loading cameras…</Typography>
+  if (isError) {
+    return (
+      <Typography variant="body2" color="errorText">
+        {error instanceof Error ? error.message : 'Could not load cameras.'}
+      </Typography>
+    )
+  }
+  if (cameraCount === 0) return <Typography variant="body2" color="textSecondary">No cameras you can view.</Typography>
+  return null
+}
+
+function renderMemberRow(row: MemberRow, checked: boolean, toggleMember: (userId: string, checked: boolean) => void) {
+  const caption = row.inactive ? '(inactive)' : accessCaption(row)
+  return (
+    <FormControlLabel
+      key={row.userId}
+      control={
+        <Checkbox
+          checked={checked}
+          onChange={(e) => toggleMember(row.userId, e.target.checked)}
+        />
+      }
+      label={
+        <Stack>
+          <Typography component="span" variant="body2">{row.displayName}</Typography>
+          {caption ? (
+            <Typography component="span" variant="caption" color="textSecondary">
+              {caption}
+            </Typography>
+          ) : null}
+        </Stack>
+      }
+    />
+  )
+}
+
+function blindMemberMessage(member: { displayName: string; cameraAccess: string }): string {
+  return member.cameraAccess === 'none'
+    ? `${member.displayName} cannot see this camera, so the monitor will not appear on their phone.`
+    : `${member.displayName} can see this camera only at certain times.`
+}
+
 export function BabyMonitorProfileDialog({
   title,
   profileId,
@@ -134,8 +382,7 @@ export function BabyMonitorProfileDialog({
   const cameraId = form.cameraDeviceId
   const cameraReplaced = listedCameras.some((camera) => camera.id === cameraId && Boolean(camera.retiredAtUtc))
   const cameraKnown = !devicesQuery.isPending && !cameraReplaced
-  const cameraNotInList = devicesQuery.isSuccess && cameraId !== '' && !cameraReplaced
-    && !cameras.some((camera) => camera.id === cameraId)
+  const cameraNotInList = isCameraHidden(devicesQuery.isSuccess, cameraId, cameraReplaced, cameras)
   const candidatesQuery = useQuery({
     queryKey: queryKeys.babyMonitorCandidates(cameraId),
     queryFn: ({ signal }) => apiClient.babyMonitor.candidates(cameraId, signal),
@@ -151,30 +398,16 @@ export function BabyMonitorProfileDialog({
     [soundClassesQuery.data],
   )
   const candidates = candidatesQuery.data ?? []
-  const memberRows: MemberRow[] = cameraReplaced
-    ? knownMembers.map((member) => ({ ...member, inactive: false }))
-    : candidatesQuery.isSuccess
-    ? [
-        ...candidates.map((candidate) => ({
-          userId: candidate.userId,
-          displayName: candidate.displayName,
-          inactive: false,
-          access: candidate.cameraAccess,
-        })),
-        ...knownMembers
-          .filter((member) => !candidates.some((candidate) => candidate.userId === member.userId))
-          .map((member) => ({ ...member, inactive: true })),
-      ]
-    : []
+  const memberRows = buildMemberRows(cameraReplaced, candidatesQuery.isSuccess, candidates, knownMembers)
   const blindMembers = candidates.filter(
     (candidate) => form.memberUserIds.includes(candidate.userId) && candidate.cameraAccess !== 'full',
   )
   const showCameraRemovedAlert = cameraRemoved && cameraId === ''
 
   const parsed = babyMonitorProfileRequestSchema.safeParse(requestFromForm(form))
-  const issues = parsed.success ? [] : parsed.error.issues
-  const nameError = form.name.trim() !== '' ? nameIssueMessage(issueAt(issues, ['name'])) : undefined
-  const cameraError = cameraId !== '' ? issueAt(issues, ['cameraDeviceId'])?.message : undefined
+  const issues = parsedIssues(parsed)
+  const nameError = enteredNameError(form.name, issues)
+  const cameraError = enteredCameraError(cameraId, issues)
   const soundClassesError = soundClassesIssueMessage(issues)
   const motionMinSecondsError = numericIssueMessage(issueAt(issues, ['motionMinSeconds']), MOTION_MIN_SECONDS_RANGE)
   const quietMinutesError = numericIssueMessage(issueAt(issues, ['quietMinutes']), QUIET_MINUTES_RANGE)
@@ -188,21 +421,18 @@ export function BabyMonitorProfileDialog({
     issueAt(issues, ['soundOverride', 'minConfidence']),
     OVERRIDE_MIN_CONFIDENCE_RANGE,
   )
+  const advancedErrors = { overrideCountError, overrideWindowSecondsError, overrideMinConfidenceError }
   const memberUserIdsError = issueAt(issues, ['memberUserIds'])?.message
   const valid = parsed.success && reactsToSomething(form) && !cameraReplaced
 
   const decimalGuard = useDecimalGuard()
 
   function toggleMember(userId: string, checked: boolean) {
-    set('memberUserIds', checked
-      ? [...form.memberUserIds, userId]
-      : form.memberUserIds.filter((id) => id !== userId))
+    set('memberUserIds', withMemberToggled(form.memberUserIds, userId, checked))
   }
 
   function setMotionEnabled(checked: boolean) {
-    const outOfRange = Number.isNaN(form.motionMinSeconds)
-      || form.motionMinSeconds < MOTION_MIN_SECONDS_RANGE.min
-      || form.motionMinSeconds > MOTION_MIN_SECONDS_RANGE.max
+    const outOfRange = motionMinSecondsOutOfRange(form.motionMinSeconds)
     setForm((current) => ({
       ...current,
       motionEnabled: checked,
@@ -227,41 +457,9 @@ export function BabyMonitorProfileDialog({
               helperText={nameError}
               slotProps={{ htmlInput: { maxLength: 100 } }}
             />
-            {showCameraRemovedAlert ? (
-              <Alert severity="warning">This profile's camera was removed — choose another camera.</Alert>
-            ) : null}
-            {cameraReplaced ? (
-              <Alert severity="warning">The camera was replaced — choose another camera to save this profile.</Alert>
-            ) : null}
-            <FormControl fullWidth size="small" required error={Boolean(cameraError)}>
-              <InputLabel id="baby-monitor-camera-label">Camera</InputLabel>
-              <Select
-                labelId="baby-monitor-camera-label"
-                label="Camera"
-                value={cameraId}
-                onChange={(e) => set('cameraDeviceId', e.target.value)}
-              >
-                {cameras.map((camera) => (
-                  <MenuItem key={camera.id} value={camera.id}>{camera.friendlyName}</MenuItem>
-                ))}
-                {cameraReplaced ? (
-                  <MenuItem value={cameraId} disabled>Current camera (replaced)</MenuItem>
-                ) : null}
-                {cameraNotInList ? (
-                  <MenuItem value={cameraId} disabled>Current camera (not visible to you)</MenuItem>
-                ) : null}
-              </Select>
-              {cameraError ? <FormHelperText>{cameraError}</FormHelperText> : null}
-            </FormControl>
-            {devicesQuery.isPending ? (
-              <Typography variant="body2" color="textSecondary">Loading cameras…</Typography>
-            ) : devicesQuery.isError ? (
-              <Typography variant="body2" color="errorText">
-                {devicesQuery.error instanceof Error ? devicesQuery.error.message : 'Could not load cameras.'}
-              </Typography>
-            ) : cameras.length === 0 ? (
-              <Typography variant="body2" color="textSecondary">No cameras you can view.</Typography>
-            ) : null}
+            {renderCameraAlerts(showCameraRemovedAlert, cameraReplaced)}
+            {renderCameraField({ cameraId, cameras, cameraReplaced, cameraNotInList, cameraError, set })}
+            {renderCameraListStatus(devicesQuery.isPending, devicesQuery.isError, devicesQuery.error, cameras.length)}
             <Autocomplete
               multiple
               freeSolo
@@ -296,59 +494,17 @@ export function BabyMonitorProfileDialog({
               control={<Switch checked={form.advanced} onChange={(e) => set('advanced', e.target.checked)} />}
               label="Advanced sound thresholds"
             />
-            {form.advanced ? (
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField
-                  size="small"
-                  type="number"
-                  label="Detections"
-                  value={Number.isNaN(form.overrideCount) ? '' : form.overrideCount}
-                  error={Boolean(overrideCountError)}
-                  helperText={overrideCountError}
-                  slotProps={{ htmlInput: { min: OVERRIDE_COUNT_RANGE.min, max: OVERRIDE_COUNT_RANGE.max, step: 1 } }}
-                  onChange={(e) => set('overrideCount', (e.target as HTMLInputElement).valueAsNumber)}
-                />
-                <TextField
-                  size="small"
-                  type="number"
-                  label="Within (s)"
-                  value={Number.isNaN(form.overrideWindowSeconds) ? '' : form.overrideWindowSeconds}
-                  error={Boolean(overrideWindowSecondsError)}
-                  helperText={overrideWindowSecondsError}
-                  slotProps={{ htmlInput: { min: OVERRIDE_WINDOW_SECONDS_RANGE.min, max: OVERRIDE_WINDOW_SECONDS_RANGE.max, step: 1 } }}
-                  onChange={(e) => set('overrideWindowSeconds', (e.target as HTMLInputElement).valueAsNumber)}
-                />
-                <DecimalField
-                  size="small"
-                  label="Min confidence"
-                  value={form.overrideMinConfidence}
-                  error={Boolean(overrideMinConfidenceError)}
-                  helperText={overrideMinConfidenceError}
-                  onChange={(value) => set('overrideMinConfidence', value ?? Number.NaN)}
-                />
-              </Stack>
-            ) : null}
+            {form.advanced ? renderAdvancedThresholds(form, set, advancedErrors) : null}
             <FormControlLabel
               control={<Switch checked={form.motionEnabled} onChange={(e) => setMotionEnabled(e.target.checked)} />}
               label="React to sustained motion"
             />
-            {form.motionEnabled ? (
-              <TextField
-                size="small"
-                type="number"
-                label="Motion lasting at least (s)"
-                value={Number.isNaN(form.motionMinSeconds) ? '' : form.motionMinSeconds}
-                error={Boolean(motionMinSecondsError)}
-                helperText={motionMinSecondsError ?? motionMinSecondsHelp(form.motionMinSeconds)}
-                slotProps={{ htmlInput: { min: MOTION_MIN_SECONDS_RANGE.min, max: MOTION_MIN_SECONDS_RANGE.max, step: 1 } }}
-                onChange={(e) => set('motionMinSeconds', (e.target as HTMLInputElement).valueAsNumber)}
-              />
-            ) : null}
+            {form.motionEnabled ? renderMotionField(form, set, motionMinSecondsError) : null}
             <TextField
               size="small"
               type="number"
               label="Episode ends after quiet (min)"
-              value={Number.isNaN(form.quietMinutes) ? '' : form.quietMinutes}
+              value={numberFieldValue(form.quietMinutes)}
               error={Boolean(quietMinutesError)}
               helperText={quietMinutesError}
               slotProps={{ htmlInput: { min: QUIET_MINUTES_RANGE.min, max: QUIET_MINUTES_RANGE.max, step: 1 } }}
@@ -358,58 +514,11 @@ export function BabyMonitorProfileDialog({
               control={<Switch checked={form.reminderEnabled} onChange={(e) => set('reminderEnabled', e.target.checked)} />}
               label="Remind during a long episode"
             />
-            {form.reminderEnabled ? (
-              <TextField
-                size="small"
-                type="number"
-                label="Remind every (min)"
-                value={Number.isNaN(form.reminderMinutes) ? '' : form.reminderMinutes}
-                error={Boolean(reminderMinutesError)}
-                helperText={reminderMinutesError}
-                slotProps={{ htmlInput: { min: REMINDER_MINUTES_RANGE.min, max: REMINDER_MINUTES_RANGE.max, step: 1 } }}
-                onChange={(e) => set('reminderMinutes', (e.target as HTMLInputElement).valueAsNumber)}
-              />
-            ) : null}
-            <FormControl component="fieldset" error={Boolean(memberUserIdsError)}>
-              <FormLabel component="legend">Who can start this monitor</FormLabel>
-              <FormGroup>
-                {memberRows.map((row) => {
-                  const caption = row.inactive ? '(inactive)' : accessCaption(row)
-                  return (
-                    <FormControlLabel
-                      key={row.userId}
-                      control={
-                        <Checkbox
-                          checked={form.memberUserIds.includes(row.userId)}
-                          onChange={(e) => toggleMember(row.userId, e.target.checked)}
-                        />
-                      }
-                      label={
-                        <Stack>
-                          <Typography component="span" variant="body2">{row.displayName}</Typography>
-                          {caption ? (
-                            <Typography component="span" variant="caption" color="textSecondary">
-                              {caption}
-                            </Typography>
-                          ) : null}
-                        </Stack>
-                      }
-                    />
-                  )
-                })}
-              </FormGroup>
-              {memberUserIdsError ? <FormHelperText>{memberUserIdsError}</FormHelperText> : null}
-              {candidatesQuery.isError ? (
-                <FormHelperText error>
-                  {candidatesQuery.error instanceof Error ? candidatesQuery.error.message : 'Could not load candidates.'}
-                </FormHelperText>
-              ) : null}
-            </FormControl>
+            {form.reminderEnabled ? renderReminderField(form, set, reminderMinutesError) : null}
+            {renderMemberField({ memberRows, selectedUserIds: form.memberUserIds, toggleMember, memberUserIdsError, candidatesQuery })}
             {blindMembers.map((member) => (
               <Alert key={member.userId} severity="warning">
-                {member.cameraAccess === 'none'
-                  ? `${member.displayName} cannot see this camera, so the monitor will not appear on their phone.`
-                  : `${member.displayName} can see this camera only at certain times.`}
+                {blindMemberMessage(member)}
               </Alert>
             ))}
             {!reactsToSomething(form) ? (
