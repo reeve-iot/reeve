@@ -83,8 +83,11 @@ internal sealed class ScopeRig : IAsyncDisposable
             new TriggerHostEndpoints(hostEndpoints, Arms),
         ];
         source = poolSource = scopeSource == ScopeSource.Connecting ? new ConnectingScopePool(endpoints, Lifetime) : new LaunchedScopePool(endpoints);
+        Failures = calls.Failures;
         Scopes = new PooledScopes(Verification, PooledFactories.Hashes, new PoolFileOffers(FileLists, launches, NullLogger<PoolFileOffers>.Instance), ScopeWaits, replicas, Assignments, calls, Bindings, parts.Access, Options.Create(new PluginsOptions { CacheMaxEntries = cacheMaxEntries }), loggers.CreateLogger<PooledScopes>());
     }
+
+    public PoolFailures Failures { get; }
 
     public PoolReplicaDirectory Directory => source.Directory;
 
@@ -183,15 +186,15 @@ internal sealed class ScopeRig : IAsyncDisposable
     public static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries) =>
         await StartAsync(extraTargets, cacheMaxEntries, ScopeSource.Launched, DefaultPoolLaunch.Child);
 
-    public static async Task<ScopeRig> StartAsync(DefaultPoolLaunch launch) =>
-        await StartAsync(null, new PluginsOptions().CacheMaxEntries, ScopeSource.Launched, launch);
+    public static async Task<ScopeRig> StartAsync(ScopeSource scopeSource, Action<PoolSession>? extraTargets = null, int? cacheMaxEntries = null, PoolEgressProxyOptions? egressSection = null) =>
+        await StartAsync(extraTargets, cacheMaxEntries ?? new PluginsOptions().CacheMaxEntries, scopeSource, scopeSource == ScopeSource.Connecting ? DefaultPoolLaunch.None : DefaultPoolLaunch.Child, egressSection);
 
-    public static async Task<ScopeRig> StartAsync(ScopeSource scopeSource, Action<PoolSession>? extraTargets = null) =>
-        await StartAsync(extraTargets, new PluginsOptions().CacheMaxEntries, scopeSource, scopeSource == ScopeSource.Connecting ? DefaultPoolLaunch.None : DefaultPoolLaunch.Child);
+    public static PoolEgressProxyOptions AdvertisedEgressSection() =>
+        new() { ListenAddress = "127.0.0.1", Port = 0, AdvertisedHost = "egress.pools.test" };
 
-    private static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries, ScopeSource scopeSource, DefaultPoolLaunch launch)
+    private static async Task<ScopeRig> StartAsync(Action<PoolSession>? extraTargets, int cacheMaxEntries, ScopeSource scopeSource, DefaultPoolLaunch launch, PoolEgressProxyOptions? egressSection = null)
     {
-        var rig = new ScopeRig(await PooledEgressParts.StartAsync(launches: TestPoolLaunches.Of(launch)), extraTargets, cacheMaxEntries, scopeSource, launch);
+        var rig = new ScopeRig(await PooledEgressParts.StartAsync(egressSection, launches: TestPoolLaunches.Of(launch)), extraTargets, cacheMaxEntries, scopeSource, launch);
         await rig.source.StartAsync();
         await rig.PublishAsync(1);
         return rig;
