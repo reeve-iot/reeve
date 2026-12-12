@@ -96,7 +96,7 @@ internal sealed class ObservationSessionChain(ObservationTransactions transactio
     }
 
     private async Task<(bool, ObservationOpenResult)> SupersededAsync(
-        ObservationSnapshot snap, string cur, string memoField, long gen, bool writeMemo, CancellationToken ct)
+        ObservationSnapshot snap, RedisKey cur, string memoField, long gen, bool writeMemo, CancellationToken ct)
     {
         if (!writeMemo) return (true, new ObservationOpenResult(ObservationOpenStatus.Superseded, StreamId.Zero, gen, false));
         var memoTx = transactions.Guarded(snap, cur);
