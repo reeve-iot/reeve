@@ -129,17 +129,7 @@ internal sealed class UtilityAggregationService(
 
             foreach (var meter in counted)
             {
-                double normalized;
-                if (counterBuckets.TryGetValue(meter.Id, out var byBucket))
-                {
-                    byBucket.TryGetValue(bucket.From, out var rawUse);
-                    normalized = ConsumptionCalculator.NormalizeUnit(meter.Unit, rawUse).NormalizedValue;
-                }
-                else
-                {
-                    var slice = SampleSlicingHelper.Slice(meterSamples[meter.Id], bucket.From, bucket.To, meter.MeasurementKind);
-                    normalized = consumptionService.Calculate(slice, meter.MeasurementKind, meter.Unit).NormalizedValue;
-                }
+                var normalized = NormalizedBucketUsage(meter, bucket, counterBuckets, meterSamples);
 
                 bucketUsage += normalized;
                 if (meter.UtilityType == tariffPlan?.UtilityType)
@@ -165,6 +155,22 @@ internal sealed class UtilityAggregationService(
         }
 
         return timeSeries;
+    }
+
+    private double NormalizedBucketUsage(
+        UtilityMeter meter,
+        (DateTimeOffset From, DateTimeOffset To) bucket,
+        Dictionary<Guid, Dictionary<DateTimeOffset, double>> counterBuckets,
+        Dictionary<Guid, IReadOnlyList<SamplePoint>> meterSamples)
+    {
+        if (counterBuckets.TryGetValue(meter.Id, out var byBucket))
+        {
+            byBucket.TryGetValue(bucket.From, out var rawUse);
+            return ConsumptionCalculator.NormalizeUnit(meter.Unit, rawUse).NormalizedValue;
+        }
+
+        var slice = SampleSlicingHelper.Slice(meterSamples[meter.Id], bucket.From, bucket.To, meter.MeasurementKind);
+        return consumptionService.Calculate(slice, meter.MeasurementKind, meter.Unit).NormalizedValue;
     }
 
     private static Dictionary<DateTimeOffset, double> CounterBucketUse(
@@ -294,55 +300,7 @@ internal sealed class UtilityAggregationService(
     {
         if (request.GroupBy == UtilityGroupBy.UtilityType)
         {
-            var typeRows = new List<UtilityAggregationRow>();
-            foreach (var utilityGroup in meters.GroupBy(m => m.UtilityType))
-            {
-                var group = await scopes.EvaluateAsync([.. utilityGroup]);
-                var groupFixedCost = request.IncludeFixedCosts && planUtilityType == utilityGroup.Key ? planFixedCost : 0;
-
-                var rooms = new List<(string Key, string Name, ScopeResult Scope)>();
-                foreach (var roomGroup in utilityGroup.GroupBy(m => m.LocationId?.ToString() ?? "unassigned"))
-                {
-                    rooms.Add((roomGroup.Key, roomGroup.First().Location?.Name ?? "Unassigned", await scopes.EvaluateAsync([.. roomGroup])));
-                }
-
-                var roomsUsage = rooms.Sum(r => r.Scope.Usage);
-                var children = rooms
-                    .Select(room =>
-                    {
-                        var roomFixed = groupFixedCost != 0 && roomsUsage > 0
-                            ? groupFixedCost * (room.Scope.Usage / roomsUsage)
-                            : 0;
-                        return new UtilityAggregationRow(
-                            room.Key,
-                            room.Name,
-                            utilityGroup.Key.ToString(),
-                            room.Scope.Usage,
-                            room.Scope.Unit,
-                            room.Scope.VariableCost,
-                            roomFixed,
-                            room.Scope.VariableCost + roomFixed,
-                            group.Usage > 0 ? (room.Scope.Usage / group.Usage) * 100 : 0,
-                            room.Scope.Warnings);
-                    })
-                    .OrderByDescending(r => r.Usage)
-                    .ToList();
-
-                typeRows.Add(new UtilityAggregationRow(
-                    utilityGroup.Key.ToString(),
-                    utilityGroup.Key.ToString(),
-                    utilityGroup.Key.ToString(),
-                    group.Usage,
-                    group.Unit,
-                    group.VariableCost,
-                    groupFixedCost,
-                    group.VariableCost + groupFixedCost,
-                    totalUsage > 0 ? (group.Usage / totalUsage) * 100 : 0,
-                    group.Warnings,
-                    children));
-            }
-
-            return typeRows.OrderByDescending(r => r.Usage).ToList();
+            return await GroupRowsByUtilityTypeAsync(request, meters, scopes, totalUsage, planFixedCost, planUtilityType);
         }
 
         var rows = new List<UtilityAggregationRow>();
@@ -367,44 +325,108 @@ internal sealed class UtilityAggregationService(
 
         if (request.IncludeFixedCosts && planFixedCost != 0 && rows.Count > 0)
         {
-            var planTypeStr = planUtilityType?.ToString();
-            var eligibleIndices = planTypeStr != null
-                ? Enumerable.Range(0, rows.Count).Where(i => rows[i].UtilityType == planTypeStr).ToList()
-                : Enumerable.Range(0, rows.Count).ToList();
-
-            if (eligibleIndices.Count > 0)
-            {
-                var eligibleUsage = eligibleIndices.Sum(i => rows[i].Usage);
-                if (eligibleUsage > 0)
-                {
-                    foreach (var i in eligibleIndices)
-                    {
-                        var row = rows[i];
-                        var rowFixed = planFixedCost * (row.Usage / eligibleUsage);
-                        rows[i] = row with
-                        {
-                            EstimatedFixedCost = row.EstimatedFixedCost + rowFixed,
-                            EstimatedTotalCost = row.EstimatedTotalCost + rowFixed
-                        };
-                    }
-                }
-                else
-                {
-                    var splitFixed = planFixedCost / eligibleIndices.Count;
-                    foreach (var i in eligibleIndices)
-                    {
-                        var row = rows[i];
-                        rows[i] = row with
-                        {
-                            EstimatedFixedCost = row.EstimatedFixedCost + splitFixed,
-                            EstimatedTotalCost = row.EstimatedTotalCost + splitFixed
-                        };
-                    }
-                }
-            }
+            AllocatePlanFixedCost(rows, planFixedCost, planUtilityType);
         }
 
         return rows;
+    }
+
+    private static async Task<List<UtilityAggregationRow>> GroupRowsByUtilityTypeAsync(
+        UtilityAggregationRequest request,
+        List<UtilityMeter> meters,
+        ScopeEvaluator scopes,
+        double totalUsage,
+        double planFixedCost,
+        Domain.Entities.UtilityType? planUtilityType)
+    {
+        var typeRows = new List<UtilityAggregationRow>();
+        foreach (var utilityGroup in meters.GroupBy(m => m.UtilityType))
+        {
+            var group = await scopes.EvaluateAsync([.. utilityGroup]);
+            var groupFixedCost = request.IncludeFixedCosts && planUtilityType == utilityGroup.Key ? planFixedCost : 0;
+
+            var rooms = new List<(string Key, string Name, ScopeResult Scope)>();
+            foreach (var roomGroup in utilityGroup.GroupBy(m => m.LocationId?.ToString() ?? "unassigned"))
+            {
+                rooms.Add((roomGroup.Key, roomGroup.First().Location?.Name ?? "Unassigned", await scopes.EvaluateAsync([.. roomGroup])));
+            }
+
+            var roomsUsage = rooms.Sum(r => r.Scope.Usage);
+            var children = rooms
+                .Select(room =>
+                {
+                    var roomFixed = groupFixedCost != 0 && roomsUsage > 0
+                        ? groupFixedCost * (room.Scope.Usage / roomsUsage)
+                        : 0;
+                    return new UtilityAggregationRow(
+                        room.Key,
+                        room.Name,
+                        utilityGroup.Key.ToString(),
+                        room.Scope.Usage,
+                        room.Scope.Unit,
+                        room.Scope.VariableCost,
+                        roomFixed,
+                        room.Scope.VariableCost + roomFixed,
+                        group.Usage > 0 ? (room.Scope.Usage / group.Usage) * 100 : 0,
+                        room.Scope.Warnings);
+                })
+                .OrderByDescending(r => r.Usage)
+                .ToList();
+
+            typeRows.Add(new UtilityAggregationRow(
+                utilityGroup.Key.ToString(),
+                utilityGroup.Key.ToString(),
+                utilityGroup.Key.ToString(),
+                group.Usage,
+                group.Unit,
+                group.VariableCost,
+                groupFixedCost,
+                group.VariableCost + groupFixedCost,
+                totalUsage > 0 ? (group.Usage / totalUsage) * 100 : 0,
+                group.Warnings,
+                children));
+        }
+
+        return typeRows.OrderByDescending(r => r.Usage).ToList();
+    }
+
+    private static void AllocatePlanFixedCost(List<UtilityAggregationRow> rows, double planFixedCost, Domain.Entities.UtilityType? planUtilityType)
+    {
+        var planTypeStr = planUtilityType?.ToString();
+        var eligibleIndices = planTypeStr != null
+            ? Enumerable.Range(0, rows.Count).Where(i => rows[i].UtilityType == planTypeStr).ToList()
+            : Enumerable.Range(0, rows.Count).ToList();
+
+        if (eligibleIndices.Count > 0)
+        {
+            var eligibleUsage = eligibleIndices.Sum(i => rows[i].Usage);
+            if (eligibleUsage > 0)
+            {
+                foreach (var i in eligibleIndices)
+                {
+                    var row = rows[i];
+                    var rowFixed = planFixedCost * (row.Usage / eligibleUsage);
+                    rows[i] = row with
+                    {
+                        EstimatedFixedCost = row.EstimatedFixedCost + rowFixed,
+                        EstimatedTotalCost = row.EstimatedTotalCost + rowFixed
+                    };
+                }
+            }
+            else
+            {
+                var splitFixed = planFixedCost / eligibleIndices.Count;
+                foreach (var i in eligibleIndices)
+                {
+                    var row = rows[i];
+                    rows[i] = row with
+                    {
+                        EstimatedFixedCost = row.EstimatedFixedCost + splitFixed,
+                        EstimatedTotalCost = row.EstimatedTotalCost + splitFixed
+                    };
+                }
+            }
+        }
     }
 
     private static double CoerceFiniteCost(double cost) => double.IsFinite(cost) ? cost : 0;

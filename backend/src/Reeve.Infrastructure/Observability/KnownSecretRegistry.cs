@@ -148,51 +148,56 @@ public sealed class KnownSecretRegistry : IKnownSecretRegistry
         if (value.Length == 0)
             return value;
         var trie = root;
-        var state = trie;
-        var found = false;
-        for (var i = 0; i < value.Length; i++)
+        if (!ContainsKnownSecret(value, trie))
+            return value;
+        var masked = MarkSecretCharacters(value, trie);
+        return RenderMasked(value, masked);
+    }
+
+    private static Node Advance(Node trie, Node state, char c)
+    {
+        Node? next;
+        while (true)
         {
-            var c = value[i];
-            Node? next;
-            while (true)
+            if (state.Next.TryGetValue(c, out next))
             {
-                if (state.Next.TryGetValue(c, out next))
-                {
-                    state = next;
-                    break;
-                }
-                if (state == trie)
-                    break;
-                state = state.Failure!;
-            }
-            if (state.Outputs.Count > 0)
-            {
-                found = true;
+                state = next;
                 break;
             }
+            if (state == trie)
+                break;
+            state = state.Failure!;
         }
-        if (!found)
-            return value;
-        var masked = new bool[value.Length];
-        state = trie;
+        return state;
+    }
+
+    private static bool ContainsKnownSecret(string value, Node trie)
+    {
+        var state = trie;
         for (var i = 0; i < value.Length; i++)
         {
-            var c = value[i];
-            Node? next;
-            while (true)
-            {
-                if (state.Next.TryGetValue(c, out next))
-                {
-                    state = next;
-                    break;
-                }
-                if (state == trie)
-                    break;
-                state = state.Failure!;
-            }
+            state = Advance(trie, state, value[i]);
+            if (state.Outputs.Count > 0)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool[] MarkSecretCharacters(string value, Node trie)
+    {
+        var masked = new bool[value.Length];
+        var state = trie;
+        for (var i = 0; i < value.Length; i++)
+        {
+            state = Advance(trie, state, value[i]);
             foreach (var length in state.Outputs)
                 Array.Fill(masked, true, i - length + 1, length);
         }
+        return masked;
+    }
+
+    private static string RenderMasked(string value, bool[] masked)
+    {
         var result = new StringBuilder(value.Length);
         for (var i = 0; i < value.Length;)
         {
