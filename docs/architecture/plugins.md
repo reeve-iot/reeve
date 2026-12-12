@@ -3662,8 +3662,8 @@ below) keeps two dials of one pool apart on this backend. The pool's host slot i
 `plugin-pool-host:{poolId}`, limit one, held under an id made of this backend's replica id (`IReplicaIdentity`, the `REPLICA_ID` the cluster library also
 uses) and the pool process's replica id, which the process keeps across its dials. Another backend asking for the same
 process therefore gets a different id and the answer full for as long as the first backend holds its slot, its grace
-included; the pool's session stays on one backend of the fleet. A restart of this backend under the same replica id
-while its slot is still valid is answered with that slot, and the new admission renews and releases it like any other. Every backend takes the host slot, a single
+included; the pool's session stays on one backend of the fleet. A restart of this backend rejoins under a new epoch,
+which ends its earlier slots, so the new admission gets a new grant. Every backend takes the host slot, a single
 one included.
 
 Its `admit` is asynchronous (`PoolHandshake.AcceptAsync` has an overload whose `admit` is awaited; the synchronous one
