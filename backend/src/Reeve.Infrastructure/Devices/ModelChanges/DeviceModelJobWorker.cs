@@ -38,7 +38,9 @@ public sealed class DeviceModelJobWorker(
                 {
                     if (!recovered)
                     {
-                        await RecoverOnStartupAsync(stoppingToken).ConfigureAwait(false);
+                        await using var startup = scopeFactory.CreateAsyncScope();
+                        await startup.ServiceProvider.GetRequiredService<IDeviceModelJobStore>()
+                            .RecoverOnStartupAsync(HostPrefix, coordination.Value.Clustered == true, stoppingToken).ConfigureAwait(false);
                         recovered = true;
                     }
                     var worked = await RunOneAsync(stoppingToken).ConfigureAwait(false);
@@ -56,13 +58,6 @@ public sealed class DeviceModelJobWorker(
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
-    }
-
-    private async Task RecoverOnStartupAsync(CancellationToken stoppingToken)
-    {
-        await using var startup = scopeFactory.CreateAsyncScope();
-        await startup.ServiceProvider.GetRequiredService<IDeviceModelJobStore>()
-            .RecoverOnStartupAsync(HostPrefix, coordination.Value.Clustered == true, stoppingToken).ConfigureAwait(false);
     }
 
     private async Task WaitForWorkAsync(CancellationToken stoppingToken)
@@ -160,7 +155,6 @@ public sealed class DeviceModelJobWorker(
             await store.ScheduleRetryAsync(job.Id, workerId, delay, cancellationToken).ConfigureAwait(false);
             logger.LogWarning("Model job {JobId} has kind {Kind}, which this build does not run; it stays queued for {Delay}.", job.Id, job.Kind, delay);
         }
-    
     }
 
     private async Task PersistFailureOutcomeAsync(IServiceScope scope, IDeviceModelJobStore store, DeviceModelJob job,
