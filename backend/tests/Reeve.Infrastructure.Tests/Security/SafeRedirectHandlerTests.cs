@@ -26,6 +26,23 @@ public sealed class SafeRedirectHandlerTests
     }
 
     [Fact]
+    public async Task A_request_destination_policy_applies_at_every_redirect_hop()
+    {
+        var stub = new StubHandler(req => req.RequestUri!.AbsolutePath == "/start"
+            ? Redirect("/next")
+            : Redirect("https://other.test/asset"));
+        using var client = new HttpClient(new SafeRedirectHandler { InnerHandler = stub });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://gitlab.example.com/start");
+        request.Options.Set(SafeRedirectHandler.DestinationAllowedKey, uri => uri.Host == "gitlab.example.com");
+
+        using var response = await client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Found);
+        stub.Requests.Select(r => r.RequestUri!.AbsoluteUri).Should().Equal(
+            "https://gitlab.example.com/start", "https://gitlab.example.com/next");
+    }
+
+    [Fact]
     public async Task Drops_PRIVATE_TOKEN_on_cross_host_redirect()
     {
         var stub = new StubHandler(req =>

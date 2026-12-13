@@ -28,7 +28,7 @@ internal sealed class BlueprintRepositoryAdministration(
             trustLevel = BlueprintTrustLevel.Community;
 
         if (request.CredentialId is Guid credentialId
-            && !await RepositoryAuthorization.CredentialIsAssignableAsync(db, credentialId, cancellationToken))
+            && !await RepositoryAuthorization.CredentialMatchesRepositoryHostAsync(db, credentialId, request.Url, cancellationToken))
             throw new InvalidBlueprintRepositoryUrlException(
                 request.Url,
                 RepositoryAuthorization.UnassignableCredentialReason,

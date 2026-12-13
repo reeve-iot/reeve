@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Blueprints;
+using Reeve.Application.Configuration;
 using Reeve.Application.Repositories;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
@@ -33,7 +34,9 @@ internal sealed class BlueprintRepositoryStaging(
     ISystemClock clock,
     IOptions<BlueprintsOptions> options,
     BlueprintCacheBlobs blobs,
-    IServiceScopeFactory scopeFactory)
+    IServiceScopeFactory scopeFactory,
+    RepositoryHostPolicy hostPolicy,
+    IFeatureConfig<IndexesConfig> indexesConfig)
 {
     private int MaxManifestSizeBytes => options.Value.EffectiveMaxManifestSizeBytes;
 
@@ -42,13 +45,23 @@ internal sealed class BlueprintRepositoryStaging(
     {
         repo.MarkSyncInProgress();
 
+        var credentialWithheld = false;
         try
         {
-            var source = new SourceAccess(httpClientFactory.CreateClient("blueprints"), repo, await TokenAsync(repo, cancellationToken));
+            var client = httpClientFactory.CreateClient("blueprints");
+            string? token = null;
+            if (repo.CredentialId is Guid credentialId)
+            {
+                credentialWithheld = !await CredentialIsInScopeAsync(dbContext, repo, credentialId, cancellationToken);
+                if (!credentialWithheld)
+                    token = await credentialStore.GetTokenAsync(credentialId, cancellationToken);
+            }
 
-            var currentSha = await BlueprintRevisionProbe.GetCurrentCommitShaAsync(source.Client, repo, source.Token, cancellationToken);
+            var source = new SourceAccess(client, repo, token);
 
-            if (await SettleUnchangedAsync(dbContext, repo, currentSha, fetchWhenRevisionUnknown, cancellationToken))
+            var currentSha = await BlueprintRevisionProbe.GetCurrentCommitShaAsync(source.Client, hostPolicy, repo, source.Token, cancellationToken);
+
+            if (await SettleUnchangedAsync(dbContext, repo, currentSha, fetchWhenRevisionUnknown, credentialWithheld, cancellationToken))
                 return new BlueprintStagingSyncResult(BlueprintStagingSyncOutcome.Unchanged, repo.LastCommitSha);
 
             var blueprints = await ReadManifestBlueprintsAsync(source, cancellationToken);
@@ -63,7 +76,7 @@ internal sealed class BlueprintRepositoryStaging(
 
             return new BlueprintStagingSyncResult(BlueprintStagingSyncOutcome.Changed, currentSha);
         }
-        catch (Exception ex) when (IsWithheldCredentialFailure(repo, ex))
+        catch (Exception ex) when (credentialWithheld && ex is not OperationCanceledException)
         {
             throw MarkWithheld(repo, ex);
         }
@@ -76,16 +89,25 @@ internal sealed class BlueprintRepositoryStaging(
 
     private readonly record struct SourceAccess(HttpClient Client, BlueprintRepository Repo, string? Token);
 
-    private async Task<string?> TokenAsync(BlueprintRepository repo, CancellationToken cancellationToken) =>
-        repo.CredentialId is Guid credId && !CredentialWithheld(repo)
-            ? await credentialStore.GetTokenAsync(credId, cancellationToken)
-            : null;
+    private async Task<bool> CredentialIsInScopeAsync(
+        ReeveDbContext db, BlueprintRepository repo, Guid credentialId, CancellationToken cancellationToken)
+    {
+        if (!RepositoryAuthorization.CredentialCanBeScopedTo(repo.Url))
+            return false;
+
+        // A declared index explicitly lends its token to its own children.
+        if (indexesConfig.IsManaged
+            && indexesConfig.TryGet()?.Indexes.FirstOrDefault(i => i.CredentialId == credentialId && i.Token is not null) is { } index)
+            return repo.OwnerIndexId == index.Id;
+
+        return await RepositoryAuthorization.CredentialMatchesRepositoryHostAsync(db, credentialId, repo.Url, cancellationToken);
+    }
 
     private async Task<bool> SettleUnchangedAsync(
         ReeveDbContext dbContext, BlueprintRepository repo, string? currentSha, bool fetchWhenRevisionUnknown,
-        CancellationToken cancellationToken)
+        bool credentialWithheld, CancellationToken cancellationToken)
     {
-        if (currentSha == null && CredentialWithheld(repo))
+        if (currentSha == null && credentialWithheld)
             throw new RepositoryCredentialWithheldException(repo.Url);
 
         if (currentSha == null && !fetchWhenRevisionUnknown)
@@ -104,11 +126,11 @@ internal sealed class BlueprintRepositoryStaging(
         return false;
     }
 
-    private static async Task<JsonElement> ReadManifestBlueprintsAsync(SourceAccess source, CancellationToken cancellationToken)
+    private async Task<JsonElement> ReadManifestBlueprintsAsync(SourceAccess source, CancellationToken cancellationToken)
     {
         var manifestUrl = BlueprintRepositorySource.ManifestUrl(source.Repo);
-        var manifestResponse = await BlueprintRepositorySource.SendAuthorizedGetAsync(
-            source.Client, manifestUrl, source.Repo.Url, source.Token, cancellationToken);
+        using var manifestResponse = await BlueprintRepositorySource.SendAuthorizedGetAsync(
+            source.Client, hostPolicy, manifestUrl, source.Repo.Url, source.Token, cancellationToken);
         manifestResponse.EnsureSuccessStatusCode();
 
         var manifestContent = await manifestResponse.Content.ReadAsStringAsync(cancellationToken);
@@ -140,8 +162,8 @@ internal sealed class BlueprintRepositoryStaging(
             throw new InvalidBlueprintManifestException($"blueprint '{manifestEntry.Id}' is listed more than once");
 
         var fileUrl = BlueprintRepositorySource.FileUrl(source.Repo, manifestEntry.File);
-        var contentResponse = await BlueprintRepositorySource.SendAuthorizedGetAsync(
-            source.Client, fileUrl, source.Repo.Url, source.Token, cancellationToken);
+        using var contentResponse = await BlueprintRepositorySource.SendAuthorizedGetAsync(
+            source.Client, hostPolicy, fileUrl, source.Repo.Url, source.Token, cancellationToken);
         contentResponse.EnsureSuccessStatusCode();
         var contentJson = await contentResponse.Content.ReadAsStringAsync(cancellationToken);
 
@@ -195,12 +217,6 @@ internal sealed class BlueprintRepositoryStaging(
             throw new InvalidBlueprintManifestException(ex.Message);
         }
     }
-
-    private static bool CredentialWithheld(BlueprintRepository repo) =>
-        repo.CredentialId is not null && !RepositoryAuthorization.CredentialCanBeScopedTo(repo.Url);
-
-    private static bool IsWithheldCredentialFailure(BlueprintRepository repo, Exception ex) =>
-        CredentialWithheld(repo) && ex is not OperationCanceledException;
 
     private static RepositoryCredentialWithheldException MarkWithheld(BlueprintRepository repo, Exception ex)
     {

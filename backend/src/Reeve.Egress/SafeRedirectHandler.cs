@@ -4,6 +4,9 @@ namespace Reeve.Egress;
 
 public sealed class SafeRedirectHandler : DelegatingHandler
 {
+    public static readonly HttpRequestOptionsKey<Func<Uri, bool>> DestinationAllowedKey =
+        new("Reeve.RedirectDestinationAllowed");
+
     private const int MaxRedirects = 5;
 
     private const string GitLabTokenHeader = "PRIVATE-TOKEN";
@@ -33,7 +36,12 @@ public sealed class SafeRedirectHandler : DelegatingHandler
             if (request.RequestUri!.Scheme == Uri.UriSchemeHttps && target.Scheme == Uri.UriSchemeHttp)
                 return response;
 
+            if (request.Options.TryGetValue(DestinationAllowedKey, out var isAllowed) && !isAllowed(target))
+                return response;
+
             var next = BuildRedirectRequest(request, target);
+            if (isAllowed is not null)
+                next.Options.Set(DestinationAllowedKey, isAllowed);
 
             response.Dispose();
             request = next;

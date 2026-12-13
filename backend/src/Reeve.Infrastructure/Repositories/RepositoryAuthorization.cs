@@ -38,6 +38,17 @@ public static class RepositoryAuthorization
     public static async Task<bool> CredentialIsAssignableAsync(ReeveDbContext db, Guid credentialId, CancellationToken cancellationToken) =>
         await db.RepositoryCredentials.AnyAsync(c => c.Id == credentialId, cancellationToken);
 
+    internal static async Task<bool> CredentialMatchesRepositoryHostAsync(
+        ReeveDbContext db, Guid credentialId, string repositoryUrl, CancellationToken cancellationToken)
+    {
+        var host = await db.RepositoryCredentials.AsNoTracking()
+            .Where(c => c.Id == credentialId)
+            .Select(c => c.Host)
+            .SingleOrDefaultAsync(cancellationToken);
+        return Uri.TryCreate(repositoryUrl, UriKind.Absolute, out var repository)
+            && string.Equals(host, repository.Host, StringComparison.OrdinalIgnoreCase);
+    }
+
     public const string UnscopedCredentialReason = Reeve.Application.Repositories.RepositoryCredentialScope.UnscopedReason;
 
     public const string UnscopedCredentialDetail = Reeve.Application.Repositories.RepositoryCredentialScope.UnscopedDetail;

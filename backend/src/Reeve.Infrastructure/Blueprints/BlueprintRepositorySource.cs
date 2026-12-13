@@ -1,3 +1,5 @@
+using Reeve.Application.Blueprints;
+using Reeve.Egress;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Repositories;
 
@@ -6,6 +8,7 @@ namespace Reeve.Infrastructure.Blueprints;
 internal static class BlueprintRepositorySource
 {
     public const string GitHubHost = "github.com";
+    public const string GitHubApiHost = "api.github.com";
     public const string PathPlaceholder = "{path}";
     public const string BranchPlaceholder = "{branch}";
 
@@ -39,13 +42,39 @@ internal static class BlueprintRepositorySource
         return HostedFileUrl(repo, file.TrimStart('/'));
     }
 
-    public static Task<HttpResponseMessage> SendAuthorizedGetAsync(
-        HttpClient client, string url, string repoUrl, string? token, CancellationToken cancellationToken)
+    public static async Task<HttpResponseMessage> SendAuthorizedGetAsync(
+        HttpClient client, RepositoryHostPolicy hostPolicy, string url, string repoUrl, string? token,
+        CancellationToken cancellationToken)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
-        RepositoryAuthorization.ApplyIfScoped(request, repoUrl, token);
-        return client.SendAsync(request, cancellationToken);
+        using var request = CreateGetRequest(hostPolicy, url, repoUrl, token);
+        return await client.SendAsync(request, cancellationToken);
     }
+
+    public static HttpRequestMessage CreateGetRequest(
+        RepositoryHostPolicy hostPolicy, string url, string repoUrl, string? token, bool githubRevisionProbe = false)
+    {
+        var destination = new Uri(url, UriKind.Absolute);
+        bool IsAllowed(Uri uri) => hostPolicy.IsHostAllowed(uri.Host)
+            || (githubRevisionProbe && IsDefaultHttpsEndpoint(uri, GitHubApiHost));
+
+        if (!IsAllowed(destination))
+            throw new InvalidBlueprintRepositoryUrlException(url);
+
+        var request = new HttpRequestMessage(HttpMethod.Get, destination);
+        request.Options.Set(SafeRedirectHandler.DestinationAllowedKey, IsAllowed);
+        // For GitHub, the fixed provider endpoints are approved only for a github.com repository.
+        // For GitLab, the existing project and port checks further restrict the bound host.
+        if (RepositoryAuthorization.ProviderForHost(repoUrl) == RepositoryProviderKind.GitLab
+            || (Uri.TryCreate(repoUrl, UriKind.Absolute, out var repository)
+                && repository.Host.Equals(GitHubHost, StringComparison.OrdinalIgnoreCase)
+                && destination.IsDefaultPort))
+            RepositoryAuthorization.ApplyIfScoped(request, repoUrl, token);
+        return request;
+    }
+
+    private static bool IsDefaultHttpsEndpoint(Uri uri, string host) =>
+        uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort
+        && uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase);
 
     private static string HostedFileUrl(BlueprintRepository repo, string filePath)
     {

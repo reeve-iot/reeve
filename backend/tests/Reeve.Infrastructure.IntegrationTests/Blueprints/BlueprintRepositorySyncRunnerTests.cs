@@ -592,7 +592,7 @@ public sealed class BlueprintRepositorySyncRunnerTests
         var options = Options.Create(new BlueprintsOptions());
         var authorizationService = Substitute.For<Reeve.Application.Authorization.IAuthorizationService>();
 
-        var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions()));
+        var hostPolicy = new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["git.example.com"] }));
         var credentialStore = Substitute.For<IRepositoryCredentialStore>();
         var ssrfGuard = new SsrfGuard(Options.Create(new SsrfGuardOptions()), NullLogger<SsrfGuard>.Instance, HostTlsTrust.None, CertificateRejectionAlertReporter.None);
 

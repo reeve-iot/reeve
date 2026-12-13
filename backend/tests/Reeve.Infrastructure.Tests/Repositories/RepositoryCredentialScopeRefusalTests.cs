@@ -9,6 +9,7 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Auditing;
 using Reeve.Application.Blueprints;
+using Reeve.Application.Configuration;
 using Reeve.Application.Repositories;
 using Reeve.Application.Widgets;
 using Reeve.Contracts;
@@ -80,6 +81,9 @@ public sealed class RepositoryCredentialScopeRefusalTests
         .UseInMemoryDatabase(Guid.NewGuid().ToString())
         .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
         .Options);
+
+    private static RepositoryHostPolicy BlueprintHosts() =>
+        new(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["gitlab.example.org"] }));
 
     private static ResourceIndexService Indexes(ReeveDbContext? db = null)
     {
@@ -172,7 +176,7 @@ public sealed class RepositoryCredentialScopeRefusalTests
         var repo = new BlueprintRepository(Guid.NewGuid(), "bp", repoUrl, "main", "/", null, true,
             BlueprintTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
 
-        await BlueprintRevisionProbe.GetCurrentCommitShaAsync(new HttpClient(handler), repo, "glpat-secret", CancellationToken.None);
+        await BlueprintRevisionProbe.GetCurrentCommitShaAsync(new HttpClient(handler), BlueprintHosts(), repo, "glpat-secret", CancellationToken.None);
 
         var request = handler.Requests.Should().ContainSingle().Subject;
         request.RequestUri.Should().Be(new Uri(expectedRequest));
@@ -180,24 +184,59 @@ public sealed class RepositoryCredentialScopeRefusalTests
     }
 
     [Theory]
-    [InlineData("http://gitlab.example.org/acme/bp", true)]
-    [InlineData("https://gitlab.example.org/acme/bp", false)]
-    public async Task A_blueprint_sync_that_fails_without_its_withheld_credential_says_so(string repoUrl, bool withheld)
+    [InlineData("http://gitlab.example.org/acme/bp", "gitlab.example.org", true)]
+    [InlineData("https://gitlab.example.org/acme/bp", "gitlab.example.org", false)]
+    [InlineData("https://gitlab.example.org/acme/bp", "gitlab.com", true)]
+    public async Task A_blueprint_sync_withholds_credentials_outside_their_scope(string repoUrl, string credentialHost, bool withheld)
     {
         var handler = new RecordingHandler(HttpStatusCode.NotFound);
         var repo = new BlueprintRepository(Guid.NewGuid(), "bp", repoUrl, "main", "/", null, true,
             BlueprintTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch, credentialId: CredentialId);
 
         using var db = InMemoryDb();
+        db.RepositoryCredentials.Add(new RepositoryCredential(
+            CredentialId, credentialHost, "GitLab", "encrypted", Guid.NewGuid(), DateTimeOffset.UnixEpoch));
+        await db.SaveChangesAsync();
+        var credentials = Credentials();
         var staging = new BlueprintRepositoryStaging(
-            new SingleClientFactory(handler), Credentials(), clock: null!, options: null!,
-            new BlueprintCacheBlobs(objectStorageProvider: null!), scopeFactory: null!);
+            new SingleClientFactory(handler), credentials, clock: null!, options: null!,
+            new BlueprintCacheBlobs(objectStorageProvider: null!), scopeFactory: null!,
+            BlueprintHosts(), Substitute.For<IFeatureConfig<IndexesConfig>>());
         var act = () => staging.SyncToStagingAsync(db, repo, fetchWhenRevisionUnknown: true, CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<Exception>();
         (thrown.Which is RepositoryCredentialWithheldException).Should().Be(withheld);
+        await credentials.Received(withheld ? 0 : 1).GetTokenAsync(CredentialId, Arg.Any<CancellationToken>());
         handler.Requests.Should().NotBeEmpty().And.OnlyContain(r => r.Headers.Contains("PRIVATE-TOKEN") == !withheld);
         repo.LastSyncError.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_declared_index_token_can_only_be_used_by_its_own_blueprint_repository(bool owned)
+    {
+        var indexId = Guid.NewGuid();
+        var index = new IndexConfig(indexId, "idx", "https://gitlab.com/index.json", "main", 0, true,
+            CredentialId, Token: new IndexToken("synthetic"));
+        var indexes = Substitute.For<IFeatureConfig<IndexesConfig>>();
+        indexes.IsManaged.Returns(true);
+        indexes.TryGet().Returns(new IndexesConfig([index]));
+        var repo = new BlueprintRepository(Guid.NewGuid(), "bp", "https://gitlab.example.org/acme/bp",
+            "main", "/", null, true, BlueprintTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch,
+            ownerIndexId: owned ? indexId : null, credentialId: CredentialId);
+        var handler = new RecordingHandler(HttpStatusCode.NotFound);
+        var credentials = Credentials();
+        using var db = InMemoryDb();
+        var staging = new BlueprintRepositoryStaging(
+            new SingleClientFactory(handler), credentials, clock: null!, options: null!,
+            new BlueprintCacheBlobs(objectStorageProvider: null!), scopeFactory: null!, BlueprintHosts(), indexes);
+
+        var sync = () => staging.SyncToStagingAsync(db, repo, fetchWhenRevisionUnknown: true, CancellationToken.None);
+
+        await sync.Should().ThrowAsync<Exception>();
+        await credentials.Received(owned ? 1 : 0).GetTokenAsync(CredentialId, Arg.Any<CancellationToken>());
+        handler.Requests.Should().NotBeEmpty().And.OnlyContain(r => r.Headers.Contains("PRIVATE-TOKEN") == owned);
     }
 
     [Theory]

@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Xunit;
@@ -61,7 +62,8 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: audit,
             clock: clock, httpClientFactory: factory,
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
-            authorizationService: null!, hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
+            authorizationService: null!, hostPolicy: new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["gitlab.example.org", "git.example.com"] })),
+            credentialStore: null!, ssrfGuard: null!,
             blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
             scopeFactory: BlueprintUnitOfWorkScopes.Serving(() => CreateService(NewContext())),
             changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
@@ -163,6 +165,17 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
             "https://git.example.com/raw/main/catalog/reeve-blueprints.json",
             "https://git.example.com/raw/main/kept.json");
         synced.LastCommitSha.Should().Be("content:" + Sha256(handler.Manifest));
+    }
+
+    [Fact]
+    public async Task Sync_refuses_an_existing_revision_host_outside_repository_policy()
+    {
+        var repo = await SeedAsync("https://gitlab.other.example/acme/bp",
+            rawUrlTemplate: "https://git.example.com/raw/{branch}/{path}");
+
+        await FluentActions.Awaiting(() => SyncAsync(repo))
+            .Should().ThrowAsync<Reeve.Application.Blueprints.InvalidBlueprintRepositoryUrlException>();
+        handler.Requests.Should().BeEmpty();
     }
 
     [Fact]

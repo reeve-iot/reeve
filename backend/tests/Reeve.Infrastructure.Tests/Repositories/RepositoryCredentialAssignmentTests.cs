@@ -41,11 +41,11 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
     public void Dispose() => db.Dispose();
 
     private static RepositoryHostPolicy HostPolicy() =>
-        new(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["registry.example.org", "github.com"] }));
+        new(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["registry.example.org", "github.com", "gitlab.example.org"] }));
 
     private static SsrfGuard Guard() =>
         Reeve.Infrastructure.Tests.Security.TestEgressAllowlistProvider.GuardWith(
-            new Reeve.Infrastructure.Tests.Security.TestAllowlist { AllowedHosts = ["github.com"] });
+            new Reeve.Infrastructure.Tests.Security.TestAllowlist { AllowedHosts = ["github.com", "gitlab.example.org", "gitlab.other.example"] });
 
     private WidgetRepositoryService Widgets() => new(
         db, Substitute.For<IAuditWriter>(), new FixedClock(), httpClientFactory: null!, objectStorageProvider: null!, HostPolicy(),
@@ -86,6 +86,38 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
 
         (await add.Should().ThrowAsync<InvalidBlueprintRepositoryUrlException>()).Which.Reason
             .Should().Be(RepositoryAuthorization.UnassignableCredentialReason);
+        (await db.BlueprintRepositories.AnyAsync()).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("GitLab.Example.Org", true)]
+    [InlineData("gitlab.com", false)]
+    public async Task A_blueprint_credential_is_assignable_only_to_its_stored_host(string host, bool allowed)
+    {
+        var credential = new RepositoryCredential(Guid.NewGuid(), host, "GitLab", "encrypted", Actor, DateTimeOffset.UnixEpoch);
+        db.RepositoryCredentials.Add(credential);
+        await db.SaveChangesAsync();
+
+        var add = () => Blueprints().AddRepositoryAsync(Actor,
+            new AddBlueprintRepositoryRequest("bp", "https://gitlab.example.org/acme/bp", "main", "Community", CredentialId: credential.Id));
+
+        if (allowed)
+            (await add()).CredentialId.Should().Be(credential.Id);
+        else
+            (await add.Should().ThrowAsync<InvalidBlueprintRepositoryUrlException>()).Which.Reason
+                .Should().Be(RepositoryAuthorization.UnassignableCredentialReason);
+
+        (await db.BlueprintRepositories.AnyAsync()).Should().Be(allowed);
+    }
+
+    [Fact]
+    public async Task An_approved_raw_template_does_not_admit_an_unapproved_revision_host()
+    {
+        var add = () => Blueprints().AddRepositoryAsync(Actor,
+            new AddBlueprintRepositoryRequest("bp", "https://gitlab.other.example/acme/bp", "main", "Community",
+                RawUrlTemplate: "https://github.com/acme/bp/{branch}/{path}"));
+
+        await add.Should().ThrowAsync<InvalidBlueprintRepositoryUrlException>();
         (await db.BlueprintRepositories.AnyAsync()).Should().BeFalse();
     }
 

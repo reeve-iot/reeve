@@ -14,6 +14,7 @@ using Reeve.Infrastructure.Blueprints;
 using Reeve.Infrastructure.Configuration.Managed;
 using Reeve.Infrastructure.ObjectStorage;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Repositories;
 using Reeve.Infrastructure.Security;
 using Reeve.Infrastructure.Tests.ObjectStorage;
 using Xunit;
@@ -77,7 +78,8 @@ public sealed class BlueprintRepositoryServiceSyncTests : IDisposable
             draftPublisher: null!, compiler: null!, workflowSecrets: null!, auditWriter: Substitute.For<IAuditWriter>(),
             clock: clock, httpClientFactory: factory,
             bindingValidator: null!, options: Options.Create(new BlueprintsOptions()), objectStorageProvider: storage,
-            authorizationService: null!, hostPolicy: null!, credentialStore: null!, ssrfGuard: null!,
+            authorizationService: null!, hostPolicy: new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["blueprints.example.com"] })),
+            credentialStore: null!, ssrfGuard: null!,
             blockedEgressRecorder: Substitute.For<IBlockedEgressRecorder>(),
             scopeFactory: BlueprintUnitOfWorkScopes.Serving(() => CreateService(NewContext())), changeLog: Substitute.For<Reeve.Cluster.IChangeLog>(),
             indexesConfig: Substitute.For<IFeatureConfig<IndexesConfig>>(),

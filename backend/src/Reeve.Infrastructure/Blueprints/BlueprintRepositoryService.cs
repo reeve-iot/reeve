@@ -82,7 +82,7 @@ internal sealed class BlueprintRepositoryService : IBlueprintRepositoryService
         synchronizer = new BlueprintRepositorySynchronizer(db, capabilities, auditWriter, syncLocks, scopeFactory);
         syncUnit = new BlueprintRepositorySyncUnit(
             db, blobs,
-            new BlueprintRepositoryStaging(httpClientFactory, credentialStore, clock, options, blobs, scopeFactory));
+            new BlueprintRepositoryStaging(httpClientFactory, credentialStore, clock, options, blobs, scopeFactory, hostPolicy, indexesConfig));
         catalog = new BlueprintCatalogQueries(db, blobs, scriptGate);
         installer = new BlueprintInstaller(
             entryGate, bindingCheck, new BlueprintInstallationImport(db, workflowService, clock, changeLog), draftPublisher, auditWriter);
