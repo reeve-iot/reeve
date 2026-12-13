@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Tests.Shared;
+using ReeveWorkflow.Abstractions;
 using ReeveWorkflow.Debug;
 
 namespace Reeve.Api.IntegrationTests.ClusterAcceptance;
@@ -42,12 +43,20 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         {
             await ArrangeAsync(rig);
             var definition = Definition(
-                "pool-fixture.reveal", new { }, new { Headers = new { type = "literal", literalValue = new Dictionary<string, string> { ["X-Marker"] = RevealedValue } } });
+                "pool-fixture.reveal", new { }, new { Headers = new { type = "literal", literalValue = new Dictionary<string, string> { ["Authorization"] = RevealedValue } } });
 
-            var snapshot = await DebugRunAsync(rig, definition);
+            var snapshot = await DebugRunAsync(rig, definition, ExpectStoredProtectedAsync);
 
             snapshot.GetProperty("variablesJson").GetString().Should().Contain(RevealedValue, "the pool at the host asked the replica that runs the workflow, which revealed the stored value");
         });
+    }
+
+    private static async Task ExpectStoredProtectedAsync(HttpClient client, WorkflowResponse workflow)
+    {
+        var read = (await client.GetFromJsonAsync<WorkflowResponse>($"/api/workflows/{workflow.Id}"))!;
+
+        read.DefinitionJson.Should().NotContain(RevealedValue, "a header whose name the secret rule matches is stored protected, not as the literal");
+        read.DefinitionJson.Should().Contain("\"***\"", "the stored entry is shown in its protected form");
     }
 
     private static async Task ArrangeAsync(PoolHostArrangement rig)
@@ -78,7 +87,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         },
     });
 
-    private static async Task<JsonElement> DebugRunAsync(PoolHostArrangement rig, string definition)
+    private static async Task<JsonElement> DebugRunAsync(PoolHostArrangement rig, string definition, Func<HttpClient, WorkflowResponse, Task>? inspectStored = null)
     {
         var client = rig.C.Client;
         var created = await PoolHostArrangement.Within(
@@ -90,6 +99,11 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         workflow.CurrentVersionId.Should().NotBeNull("the block is registered at the replica that creates the workflow");
         try
         {
+            if (inspectStored is not null)
+            {
+                await inspectStored(client, workflow);
+            }
+
             var session = await PoolHostArrangement.Within(
                 client.PostAsJsonAsync($"/api/workflows/{workflow.Id}/debug-sessions", new CreateDebugSessionRequest(BreakpointNodeIds: ["out"])),
                 PoolHostBounds.Rest,
