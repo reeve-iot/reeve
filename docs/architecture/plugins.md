@@ -1941,15 +1941,18 @@ row another request moved or removed is detected at the save. The request that l
 nothing it did is kept. A save that finds the pool deleted answers `pool_unknown`. The deletion of a pool that loses
 to an assignment answers `pool_has_types` with the types read again, and the session of the pool is not closed.
 
-The row is removed with the type's last instance when the type does not stay installed, in the save that removes its
-grants and its consent, and by the full uninstall. Both removals are tracked removes, because a bulk delete would write
-no change-log entry. A move that overtook either of them wins: the uninstall answers the 409 of a lost race and removes
-nothing, and the removal with the last instance fails its save, so the instance stays `Deleting` and the operator
-repeats the deletion. Both need an uninstall inside the verification of a move, which is rare. An assignment whose type
-is uninstalled between the request's check and its save leaves a row for a type that is not installed, and nothing
-detects it; the pool cannot be deleted until the operator moves the type to `default`: that move looks the type up and,
-when it is not installed or not offered, removes its row and answers as a successful move. The assignment to any other
-pool, and the uninstall, of a type that is not installed answer not found.
+The row stays with the type's last instance: a placement changes only by an assignment, by the uninstall of the type, and
+by the deletion of the pool, which removes the rows of types that are not installed in the save that deletes it. The
+uninstall removes the row in the save that removes the type's grants and consent, as a tracked remove, because a bulk
+delete would write no change-log entry. A move that overtook the uninstall wins: the uninstall answers the 409 of a lost
+race and removes nothing, which needs an uninstall inside the verification of a move and is rare. An assignment whose
+type is uninstalled between the request's check and its save leaves a row for a type that is not installed; it holds no
+pool, because the deletion of the pool removes it. The assignment of a type that is not installed, and the uninstall,
+answer not found.
+
+A native type that declares workflow blocks, trigger types or alert subscribers and no factory has no instance and is
+placed like any other: the assignment verifies its build in the pool, the list of unplaced types names it with no
+instances, and its parts stop answering `plugin_type_unplaced` once the row is applied.
 
 A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
 generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the

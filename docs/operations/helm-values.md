@@ -764,14 +764,16 @@ in the forms of the other secret sources ([Secrets](#secrets)). With none the ch
 keeps them in the Secret `<fullname>-default-pool-token` (key `token`) and reads them back on every upgrade. Under
 `argocd.enabled` the chart cannot read a generated token back, so it refuses until a token source is set; an Argo CD
 install always needs `defaultPool.tokenSource`. `file` and `ref` are refused: the pool reads its token from a Secret
-the chart mounts, and it has no provider for a `ref` and no access to the backend's `hostSecretMounts`. One Secret
-serves every backend pod, which reads the token as `Plugins__Pools__Default__Token_FILE`, and the default pool, which
-reads it as `REEVE_POOL_TOKEN_FILE`. A changed `value` or generated token changes the checksum of the backend pod's
-Secrets and the pool's pod template, so both are replaced. After a rotation of an `existingSecret` or `externalSecret`
-token the chart cannot see the change: restart the backend pods and run `kubectl rollout restart
-deployment/<fullname>-pool-default`, because both read the token once at start.
+the chart mounts, and it has no provider for a `ref` and no access to the backend's `hostSecretMounts`. The
+default pool reads the token as `REEVE_POOL_TOKEN_FILE`; the backend reads no pool token from its configuration, and
+admits the pool by the token of its pool in the panel. Create the pool in Settings > Plugins > Pools with the id the
+Deployment dials and set the token source to the token the panel shows, or the pool is refused: a token the chart
+generates is held by no pool of the panel. A changed `value` or generated token changes the checksum of the pool's pod
+template, so the pool is replaced. After a rotation of an `existingSecret` or `externalSecret` token the chart cannot see
+the change: run `kubectl rollout restart deployment/<fullname>-pool-default`, because the pool reads the token once at
+start.
 
-On every backend pod the chart sets `Plugins__Pools__Default__Launch` to `None`, the token file, and the backend's
+On every backend pod the chart sets `Plugins__Pools__Default__Launch` to `None` and the backend's
 egress proxy settings (`Plugins__Pools__EgressProxy__*`): the proxy listens on every address on
 `backend.poolEgressProxy.port` (default 1080), and each backend advertises its own pod address, which the chart gives
 the backend container as `REEVE_POD_IP` (the downward API's `status.podIP`; a `$(VAR)` reference expands only from a

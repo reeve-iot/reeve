@@ -152,7 +152,7 @@ configuration. It refuses to start while `Plugins:Pools:Default:Token` (also as 
 `Plugins:Pools:Default:RequiredProcesses` is set, and says so in the log. An install that ran with those settings:
 
 1. Remove the settings (and the secret file or Secret that held the token), and remove `default-pool-token` from the
-   Compose secrets you pass. The stack's `default-pool` service is gone from `docker-compose.yml`.
+   Compose secrets you pass. `docker-compose.yml` runs no pool: run one with `docker-compose.plugin-pool.yml`.
 2. Start the backend. The log lists the native plugin types that are not in a pool, with one Warning. They do not run.
 3. In Settings > Plugins > Pools create a pool, copy its token into the pool's Secret or into
    `secrets/plugin-pool-token`, run its process (Compose: `docker-compose.plugin-pool.yml` with the id in
