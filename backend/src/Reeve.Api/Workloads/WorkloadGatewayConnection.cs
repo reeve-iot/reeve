@@ -167,7 +167,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
                 await sendLock.WaitAsync(cancellationToken);
                 try
                 {
-                    await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, status, cancellationToken);
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, status, cancellationToken);
                 }
                 finally
                 {

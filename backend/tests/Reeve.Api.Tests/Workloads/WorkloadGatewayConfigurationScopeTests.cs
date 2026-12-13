@@ -133,6 +133,29 @@ public sealed class WorkloadGatewayConfigurationScopeTests
         }
     }
 
+    [Fact]
+    public async Task A_refused_frame_ends_the_session_although_the_peer_never_answers_the_close()
+    {
+        var runner = new FakeConfigActionRunner { Serves = false };
+        var socket = new GatewaySocket(HelloFrame())
+        {
+            PeerCloseReply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+        await using var session = await OpenSessionAsync(new ProbeSink(ObservedState), runner, null, socket);
+
+        try
+        {
+            session.Socket.Send(StateFrame().Frame);
+
+            (await session.Disconnect.Task.WaitAsync(Bound)).Should().Be(WorkloadSessionDisconnectCause.TransportError);
+            await session.Completion.WaitAsync(Bound);
+        }
+        finally
+        {
+            socket.PeerCloseReply.TrySetResult();
+        }
+    }
+
     private string ObservedState() =>
         scopes.Current is null ? Unscoped : (string)generations.TryPin()!.Get(StateType);
 
@@ -329,14 +352,20 @@ public sealed class WorkloadGatewayConfigurationScopeTests
 
         public TaskCompletionSource<bool> CloseEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public TaskCompletionSource? PeerCloseReply { get; set; }
+
         public override async Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            await CloseOutputAsync(closeStatus, statusDescription, cancellationToken);
+            if (PeerCloseReply is { } reply) await reply.Task;
+        }
+
+        public override async Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
         {
             CloseDescription ??= statusDescription;
             CloseEntered.TrySetResult(AbandonedAtClose());
             if (CloseGate is { } gate) await gate.Task;
         }
-        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
         public override void Dispose() { }
 
         public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
