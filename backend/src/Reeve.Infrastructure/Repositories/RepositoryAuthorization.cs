@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
+using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Egress;
 using Reeve.Infrastructure.Persistence;
@@ -42,8 +43,7 @@ public static class RepositoryAuthorization
 
     public const string UnscopedCredentialDetail = Reeve.Application.Repositories.RepositoryCredentialScope.UnscopedDetail;
 
-    private static readonly string[] GitHubCredentialHosts =
-        ["github.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com"];
+    private static IReadOnlySet<string> GitHubCredentialHosts => RepositoryCredentialHost.GitHubFamily;
 
     public static bool IsHttps(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
@@ -60,11 +60,106 @@ public static class RepositoryAuthorization
     public static string GitLabProjectPathOf(string? repoUrl) =>
         Uri.TryCreate(repoUrl, UriKind.Absolute, out var repo) ? Uri.UnescapeDataString(GitLabProjectPath(repo)) : string.Empty;
 
-    public static void ApplyIfScoped(HttpRequestMessage request, string repositoryUrl, string? token)
+    public static bool ApplyIfScoped(HttpRequestMessage request, string repositoryUrl, string? token)
     {
-        if (ShouldSendCredentialTo(repositoryUrl, request.RequestUri?.AbsoluteUri))
-            Apply(request, ProviderForHost(repositoryUrl), token);
+        if (string.IsNullOrWhiteSpace(token) || !ShouldSendCredentialTo(repositoryUrl, request.RequestUri?.AbsoluteUri))
+            return false;
+
+        Apply(request, ProviderForHost(repositoryUrl), token);
+        request.Options.Set(SafeRedirectHandler.CredentialScopeKey, target => ShouldSendCredentialTo(repositoryUrl, target.AbsoluteUri));
+        return true;
     }
+
+    public static bool ApplyIfScoped(HttpRequestMessage request, RepositoryToken? token) =>
+        token is not null && ApplyIfScoped(request, token.RepositoryUrl, token.Value);
+
+    public static bool ApplyToIndexRequest(HttpRequestMessage request, string indexUrl, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || !ShouldSendIndexCredentialTo(indexUrl, request.RequestUri))
+            return false;
+
+        Apply(request, ProviderForHost(indexUrl), token);
+        request.Options.Set(SafeRedirectHandler.CredentialScopeKey, target => ShouldSendIndexCredentialTo(indexUrl, target));
+        return true;
+    }
+
+    public static void RefuseWithheldFailure(
+        HttpResponseMessage response, HttpRequestMessage request, string repositoryUrl, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || response.IsSuccessStatusCode)
+            return;
+
+        var reached = response.RequestMessage?.RequestUri ?? request.RequestUri;
+        if (reached is null || ShouldSendCredentialTo(repositoryUrl, reached.AbsoluteUri))
+            return;
+
+        var failure = $"{(int)response.StatusCode} ({response.ReasonPhrase ?? response.StatusCode.ToString()})";
+        response.Dispose();
+        throw RepositoryCredentialWithheldException.OutOfScope(repositoryUrl, reached, failure);
+    }
+
+    public static bool ShouldSendIndexCredentialTo(string? indexUrl, Uri? request) =>
+        Uri.TryCreate(indexUrl, UriKind.Absolute, out var index)
+        && index.Scheme == Uri.UriSchemeHttps
+        && request is { IsAbsoluteUri: true }
+        && request.Scheme == Uri.UriSchemeHttps
+        && SameAuthority(index, request);
+
+    public static bool ShouldSendRegistryCredentialTo(OciReference registry, Uri request) =>
+        registry.Scheme == Uri.UriSchemeHttps
+        && request.Scheme == Uri.UriSchemeHttps
+        && Uri.TryCreate($"{registry.Scheme}://{registry.Registry}", UriKind.Absolute, out var registryUri)
+        && SameAuthority(registryUri, request);
+
+    public static bool ShouldPresentRegistryCredentialToRealm(OciReference registry, Uri realm, Func<string, bool> isHostAllowed) =>
+        realm.Scheme == Uri.UriSchemeHttps
+        && (registry.Scheme == Uri.UriSchemeHttps
+            || isHostAllowed(realm.Host)
+            || isHostAllowed($"{realm.Host}:{realm.Port}")
+            || (Uri.TryCreate($"{registry.Scheme}://{registry.Registry}", UriKind.Absolute, out var registryUri)
+                && string.Equals(registryUri.Host, realm.Host, StringComparison.OrdinalIgnoreCase)));
+
+    public static bool RegistryCredentialCovers(OciReference repository, string registryHost) =>
+        string.Equals(repository.Host.Trim(), registryHost.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    public static async Task EnsureCredentialHostCoversAsync(
+        ReeveDbContext db, Guid? credentialId, string repositoryAddress, CancellationToken cancellationToken)
+    {
+        if (credentialId is not Guid id)
+            return;
+
+        var storedHost = await db.RepositoryCredentials.AsNoTracking()
+            .Where(c => c.Id == id)
+            .Select(c => c.Host)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (storedHost is not null && AttachRefusal(storedHost, repositoryAddress) is { } refusal)
+            throw refusal;
+    }
+
+    public static RepositoryCredentialAttachRefusedException? AttachRefusal(string storedHost, string repositoryAddress)
+    {
+        if (!RepositoryCredentialHost.TryParse(storedHost, out var credential))
+            return new RepositoryCredentialAttachRefusedException(
+                RepositoryCredentialAttachRefusedException.HostUnreadableReason,
+                $"The credential's host '{storedHost}' is not a host, a host and port, or an http(s) URL with no path, so it "
+                + "cannot be attached. Store the token again as a new credential with a valid host and attach that one.");
+
+        if (!RepositoryCredentialHost.TryOfUrl(repositoryAddress, out var repository)
+            && !RepositoryCredentialHost.TryParse(repositoryAddress, out repository))
+            return new RepositoryCredentialAttachRefusedException(
+                RepositoryCredentialAttachRefusedException.HostMismatchReason,
+                $"The credential is stored for {credential.Authority}, and '{repositoryAddress}' names no host it can be matched against.");
+
+        return credential.Covers(repository)
+            ? null
+            : new RepositoryCredentialAttachRefusedException(
+                RepositoryCredentialAttachRefusedException.HostMismatchReason,
+                $"The credential is stored for {credential.Authority}, and the repository is on {repository.Authority}. "
+                + $"Attach a credential stored for {repository.Authority}.");
+    }
+
+    private static bool SameAuthority(Uri expected, Uri actual) =>
+        string.Equals(expected.IdnHost, actual.IdnHost, StringComparison.OrdinalIgnoreCase) && expected.Port == actual.Port;
 
     public static bool ShouldSendCredentialTo(string? repoUrl, string? requestUrl)
     {

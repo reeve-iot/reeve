@@ -1,14 +1,16 @@
+using Reeve.Application.Repositories;
+
 namespace Reeve.Application.Plugins.Providers;
 
 public interface IPluginProvider
 {
     ReleaseProviderKind Kind { get; }
 
-    Task<IReadOnlyList<ProviderRelease>> ListReleasesAsync(string slug, string? token, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ProviderRelease>> ListReleasesAsync(string slug, RepositoryToken? token, CancellationToken cancellationToken);
 
-    Task<Stream> DownloadAssetAsync(string assetUrl, string? token, CancellationToken cancellationToken);
+    Task<Stream> DownloadAssetAsync(string assetUrl, RepositoryToken? token, CancellationToken cancellationToken);
 
-    Task<string> DownloadManifestAsync(string manifestUrl, string? token, CancellationToken cancellationToken);
+    Task<string> DownloadManifestAsync(string manifestUrl, RepositoryToken? token, CancellationToken cancellationToken);
 
     bool IsAllowedHost(string url);
 

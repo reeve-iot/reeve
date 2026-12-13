@@ -90,6 +90,7 @@ internal sealed class ResourceIndexService(
         indexesConfig.EnsureWritable();
         RefuseUnscopedCredential(request.Url, request.CredentialId);
         ValidateIndexUrl(request.Url);
+        await RepositoryAuthorization.EnsureCredentialHostCoversAsync(db, request.CredentialId, request.Url, cancellationToken);
 
         var index = new ResourceIndex(
             Guid.NewGuid(), request.Name, request.Url,
@@ -114,6 +115,9 @@ internal sealed class ResourceIndexService(
 
         if (!string.IsNullOrWhiteSpace(request.Url))
             ValidateIndexUrl(request.Url);
+        if (credentialId is not null && (credentialId != index.CredentialId || !string.IsNullOrWhiteSpace(request.Url)))
+            await RepositoryAuthorization.EnsureCredentialHostCoversAsync(
+                db, credentialId, string.IsNullOrWhiteSpace(request.Url) ? index.Url : request.Url, cancellationToken);
 
         index.UpdateSettings(
             string.IsNullOrWhiteSpace(request.Name) ? index.Name : request.Name,

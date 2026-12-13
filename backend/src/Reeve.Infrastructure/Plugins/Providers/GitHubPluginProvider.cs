@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.Providers;
+using Reeve.Application.Repositories;
 using Reeve.Infrastructure.Repositories;
 
 namespace Reeve.Infrastructure.Plugins.Providers;
@@ -14,7 +15,6 @@ public sealed class GitHubPluginProvider(
     ILogger<GitHubPluginProvider> logger) : IPluginProvider
 {
     private const string ManifestAssetName = "reeve-plugin.json";
-    private const string GitHubRepositoryUrl = "https://github.com/";
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -31,7 +31,7 @@ public sealed class GitHubPluginProvider(
             && GitHubAllowlistHandler.AllowedHosts.Contains(uri.Host);
     }
 
-    public async Task<IReadOnlyList<ProviderRelease>> ListReleasesAsync(string slug, string? token, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ProviderRelease>> ListReleasesAsync(string slug, RepositoryToken? token, CancellationToken cancellationToken)
     {
         var client = httpClientFactory.CreateClient("github");
         var allReleases = new List<GitHubRelease>();
@@ -134,7 +134,7 @@ public sealed class GitHubPluginProvider(
         return asset?.Url;
     }
 
-    public async Task<Stream> DownloadAssetAsync(string assetUrl, string? token, CancellationToken cancellationToken)
+    public async Task<Stream> DownloadAssetAsync(string assetUrl, RepositoryToken? token, CancellationToken cancellationToken)
     {
         if (!IsAllowedHost(assetUrl))
             throw new PluginInstallFailedException("untrusted_host", $"Asset URL host is not on the GitHub allowlist: {assetUrl}.");
@@ -150,7 +150,7 @@ public sealed class GitHubPluginProvider(
         return await response.Content.ReadAsStreamAsync(cancellationToken);
     }
 
-    public async Task<string> DownloadManifestAsync(string manifestUrl, string? token, CancellationToken cancellationToken)
+    public async Task<string> DownloadManifestAsync(string manifestUrl, RepositoryToken? token, CancellationToken cancellationToken)
     {
         if (!IsAllowedHost(manifestUrl))
             throw new PluginInstallFailedException("untrusted_host", $"Manifest URL host is not on the GitHub allowlist: {manifestUrl}.");
@@ -166,8 +166,8 @@ public sealed class GitHubPluginProvider(
         return await ReadCappedManifestAsync(response.Content, cancellationToken);
     }
 
-    private static void ApplyToken(HttpRequestMessage request, string? token) =>
-        RepositoryAuthorization.ApplyIfScoped(request, GitHubRepositoryUrl, token);
+    private static void ApplyToken(HttpRequestMessage request, RepositoryToken? token) =>
+        RepositoryAuthorization.ApplyIfScoped(request, token);
 
     internal static async Task<string> ReadCappedManifestAsync(HttpContent content, CancellationToken cancellationToken)
     {

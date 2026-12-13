@@ -23,12 +23,12 @@ internal sealed class BlueprintRepositoryUrlAdmission(
 
         EnsureNotBlocked(request.Url, request.Url, userId);
 
+        if ((string.IsNullOrWhiteSpace(request.RawUrlTemplate) || BlueprintRevisionProbe.UsesProviderApi(request.Url))
+            && !hostPolicy.IsAllowed(request.Url))
+            throw new InvalidBlueprintRepositoryUrlException(request.Url);
+
         if (string.IsNullOrWhiteSpace(request.RawUrlTemplate))
-        {
-            if (!hostPolicy.IsAllowed(request.Url))
-                throw new InvalidBlueprintRepositoryUrlException(request.Url);
             return;
-        }
 
         var resolvedTemplate = request.RawUrlTemplate
             .Replace(BlueprintRepositorySource.BranchPlaceholder, "main", StringComparison.Ordinal)

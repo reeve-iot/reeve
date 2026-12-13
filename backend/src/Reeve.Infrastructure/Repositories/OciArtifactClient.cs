@@ -229,7 +229,7 @@ public sealed class OciArtifactClient(
         var cached = tokenCache.TryGet(cacheKey);
 
         var firstRequestToken = cached
-            ?? (string.Equals(oci.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ? token : null);
+            ?? (RepositoryAuthorization.ShouldSendRegistryCredentialTo(oci, new Uri(url, UriKind.Absolute)) ? token : null);
 
         var response = await SendOnceAsync(method, url, firstRequestToken, configure, ct);
         if (response.StatusCode != HttpStatusCode.Unauthorized) return response;
@@ -302,17 +302,11 @@ public sealed class OciArtifactClient(
     private bool TryPresentCredential(HttpRequestMessage request, string tokenUrl, string credential, OciReference oci)
     {
         if (!Uri.TryCreate(tokenUrl, UriKind.Absolute, out var realmUri)
-            || !realmUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-        {
-            logger.LogWarning("OCI challenge realm is not HTTPS; refusing to present the registry credential.");
-            return false;
-        }
-
-        if (!ChallengeMayReceiveCredential(oci, realmUri))
+            || !RepositoryAuthorization.ShouldPresentRegistryCredentialToRealm(oci, realmUri, hostPolicy.IsHostAllowed))
         {
             logger.LogWarning(
-                "OCI challenge from plain-HTTP registry {Registry} names realm host {RealmHost}; refusing to present the registry credential to a host that is neither the registry nor on the repository host allowlist.",
-                oci.Registry, realmUri.Host);
+                "OCI registry {Registry} named the token realm {Realm}; the registry credential is presented only to an https realm named by an https registry, or by a plain-HTTP registry on its own host or on the repository host allowlist.",
+                oci.Registry, realmUri?.GetLeftPart(UriPartial.Authority) ?? "(unreadable)");
             return false;
         }
 
@@ -337,13 +331,6 @@ public sealed class OciArtifactClient(
             return at.GetString() is { Length: > 0 } atok ? (atok, lifetime) : null;
         return null;
     }
-
-    private bool ChallengeMayReceiveCredential(OciReference oci, Uri realm) =>
-        string.Equals(oci.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-        || hostPolicy.IsHostAllowed(realm.Host)
-        || hostPolicy.IsHostAllowed($"{realm.Host}:{realm.Port}")
-        || (Uri.TryCreate($"{oci.Scheme}://{oci.Registry}", UriKind.Absolute, out var registry)
-            && string.Equals(registry.Host, realm.Host, StringComparison.OrdinalIgnoreCase));
 
     private static (string User, string Secret) SplitCredential(string credential)
     {

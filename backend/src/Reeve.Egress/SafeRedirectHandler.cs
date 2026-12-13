@@ -4,6 +4,12 @@ namespace Reeve.Egress;
 
 public sealed class SafeRedirectHandler : DelegatingHandler
 {
+    public static readonly HttpRequestOptionsKey<EgressDestinationPolicy> DestinationAllowedKey =
+        new("Reeve.RedirectDestinationAllowed");
+
+    public static readonly HttpRequestOptionsKey<Func<Uri, bool>> CredentialScopeKey =
+        new("Reeve.RedirectCredentialScope");
+
     private const int MaxRedirects = 5;
 
     private const string GitLabTokenHeader = "PRIVATE-TOKEN";
@@ -15,6 +21,10 @@ public sealed class SafeRedirectHandler : DelegatingHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (request.Options.TryGetValue(DestinationAllowedKey, out var destinations)
+            && !destinations.IsAllowed(request.RequestUri!))
+            throw new EgressDestinationRefusedException(null, request.RequestUri!, destinations.PolicyName);
+
         var response = await base.SendAsync(request, cancellationToken);
 
         if (request.Method != HttpMethod.Get)
@@ -33,7 +43,15 @@ public sealed class SafeRedirectHandler : DelegatingHandler
             if (request.RequestUri!.Scheme == Uri.UriSchemeHttps && target.Scheme == Uri.UriSchemeHttp)
                 return response;
 
+            if (destinations is not null && !destinations.IsAllowed(target))
+            {
+                response.Dispose();
+                throw new EgressDestinationRefusedException(request.RequestUri, target, destinations.PolicyName);
+            }
+
             var next = BuildRedirectRequest(request, target);
+            if (destinations is not null)
+                next.Options.Set(DestinationAllowedKey, destinations);
 
             response.Dispose();
             request = next;
@@ -59,17 +77,27 @@ public sealed class SafeRedirectHandler : DelegatingHandler
         var portChanged = target.Port != current.Port;
         var crossedBoundary = hostChanged || portChanged;
         var gitLabTokenStays = GitLabRedirects.StaysInProject(current, target);
+        var credentialScope = request.Options.TryGetValue(CredentialScopeKey, out var scope) ? scope : null;
+        if (credentialScope is not null)
+            next.Options.Set(CredentialScopeKey, credentialScope);
+        var credentialsStay = credentialScope?.Invoke(target) ?? true;
         foreach (var header in request.Headers)
         {
             if (crossedBoundary && !CrossHostSafeHeaders.Contains(header.Key))
                 continue;
             if (!gitLabTokenStays && string.Equals(header.Key, GitLabTokenHeader, StringComparison.OrdinalIgnoreCase))
                 continue;
+            if (!credentialsStay && IsCredentialHeader(header.Key))
+                continue;
             next.Headers.TryAddWithoutValidation(header.Key, header.Value);
         }
 
         return next;
     }
+
+    private static bool IsCredentialHeader(string name) =>
+        string.Equals(name, GitLabTokenHeader, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Authorization", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsRedirect(HttpStatusCode status) => status switch
     {
