@@ -82,8 +82,6 @@ public abstract class ReeveControllerBase : ControllerBase
     /// (e.g. <c>DashboardAccessDeniedException</c>, <c>WorkflowScriptingPermissionException</c>).</summary>
     protected ObjectResult ForbiddenFromPermission(Exception ex) => ForbiddenFromPermission(ex, HttpContext);
 
-    /// <summary>The generic 403 of <see cref="ForbiddenFromPermission(Exception)"/> for code that runs outside a
-    /// controller instance, such as the start of a flow that another replica forwarded.</summary>
     internal static ObjectResult ForbiddenFromPermission(Exception ex, HttpContext httpContext)
     {
         var logger = httpContext.RequestServices
