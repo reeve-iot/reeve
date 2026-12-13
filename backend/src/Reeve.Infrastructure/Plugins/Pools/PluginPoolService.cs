@@ -155,7 +155,7 @@ public sealed class PluginPoolService(
         {
             db.ChangeTracker.Clear();
             var again = await AssignedTypesAsync(row.Id, cancellationToken);
-            throw PoolRequestRefusals.PoolHasTypes(row.Id, HeldTypes(again.Held));
+            throw PoolRequestRefusals.PoolAssignedWhileDeleting(row.Id, HeldTypes(again.Held.Concat(again.Left).ToList()));
         }
 
         await sessions.CloseAsync(row.Id, DeletedCloseReason);

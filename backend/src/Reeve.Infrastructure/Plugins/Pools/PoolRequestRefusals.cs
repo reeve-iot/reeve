@@ -40,11 +40,19 @@ public static class PoolRequestRefusals
     public static PluginPoolRefusedException PoolHostsUnreadable() =>
         new(PoolHostsUnreadableCode, "The replicas that host the plugin pools cannot be read now, so this replica cannot say which pools are connected. Try again in a moment.");
 
-    public static PluginPoolRefusedException PoolHasTypes(string poolId, IReadOnlyList<string> sortedTypeIds)
+    public static PluginPoolRefusedException PoolHasTypes(string poolId, IReadOnlyList<string> sortedTypeIds) =>
+        new(PoolHasTypesCode, $"The pool '{poolId}' still holds the installed plugin types {NamedTypes(sortedTypeIds)}. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it.");
+
+    public static PluginPoolRefusedException PoolAssignedWhileDeleting(string poolId, IReadOnlyList<string> sortedTypeIds)
+    {
+        var assigned = sortedTypeIds.Count == 0 ? "a plugin type" : $"the plugin types {NamedTypes(sortedTypeIds)}";
+        return new(PoolHasTypesCode, $"The pool '{poolId}' was assigned {assigned} while it was being deleted. Delete it again, or move the types to another pool in Settings > Plugins > Pools first.");
+    }
+
+    private static string NamedTypes(IReadOnlyList<string> sortedTypeIds)
     {
         var named = string.Join(", ", sortedTypeIds.Take(NamedTypesMax));
         var rest = sortedTypeIds.Count - NamedTypesMax;
-        var list = rest > 0 ? $"{named} and {rest} more" : named;
-        return new(PoolHasTypesCode, $"The pool '{poolId}' still holds the installed plugin types {list}. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it.");
+        return rest > 0 ? $"{named} and {rest} more" : named;
     }
 }
