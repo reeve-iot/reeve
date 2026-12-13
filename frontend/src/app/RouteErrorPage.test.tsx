@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { renderApp } from '../test/render'
+import { renderApp, warmUpRoute } from '../test/render'
 
 vi.mock('../features/ui/PrivacyPolicyPage', () => ({
   PrivacyPolicyPage: () => {
@@ -17,7 +17,17 @@ vi.mock('../features/auth/SecuritySettingsPage', () => ({
 describe('route error page', () => {
   beforeAll(async () => {
     await import('./router')
-  }, 120_000)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await warmUpRoute(
+      { path: '/privacy-policy', user: null, status: 'anonymous' },
+      (wait) => screen.findByText('Something went wrong', {}, wait),
+    )
+    await warmUpRoute(
+      { path: '/app/settings/security' },
+      (wait) => screen.findByText('This page stopped working. Reload to try again; the rest of the app is not affected.', {}, wait),
+    )
+    vi.restoreAllMocks()
+  }, 300_000)
 
   it('replaces a screen outside the app with the reload page instead of the router default', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)

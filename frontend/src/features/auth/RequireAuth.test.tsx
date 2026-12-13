@@ -5,7 +5,7 @@ import { renderApp, warmUpRoute } from '../../test/render'
 beforeAll(async () => {
   await warmUpRoute(
     { path: '/login', status: 'anonymous', user: null },
-    (wait) => screen.findByRole('button', { name: /^sign in$/i }, wait),
+    (wait) => screen.findByRole('button', { name: 'Authentik' }, wait),
   )
 })
 

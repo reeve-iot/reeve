@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type { PluginMarketplaceDetail } from '../../contracts/generated/plugins'
 
 const mount = vi.hoisted(() => ({ active: 0 }))
@@ -58,6 +58,22 @@ function detailWithInstances(n: number): PluginMarketplaceDetail {
   }
 }
 
+function stubBackend() {
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailWithInstances(3))
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+  vi.spyOn(apiClient.workloads.updates, 'list').mockResolvedValue({
+    pluginInstanceId: '1111111-1111-4111-8111-111111111110',
+    activeIntentId: null,
+    intents: [],
+  })
+}
+
+beforeAll(async () => {
+  stubBackend()
+  await warmUpRoute({ path: `/app/admin/plugin-marketplace/${repoId}` }, (wait) => screen.findByText('Instance 0', {}, wait))
+  vi.restoreAllMocks()
+}, 300_000)
+
 beforeEach(() => {
   mount.active = 0
 })
@@ -70,13 +86,7 @@ afterEach(() => {
 
 describe('PluginMarketplaceDetailPage — single realtime-sync mount', () => {
   it('mounts useWorkloadRealtimeSync at most once regardless of installed-instance count', async () => {
-    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailWithInstances(3))
-    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
-    vi.spyOn(apiClient.workloads.updates, 'list').mockResolvedValue({
-      pluginInstanceId: '1111111-1111-4111-8111-111111111110',
-      activeIntentId: null,
-      intents: [],
-    })
+    stubBackend()
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
 

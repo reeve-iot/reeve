@@ -14,7 +14,7 @@ beforeAll(async () => {
   serveBubble([wireAlert({ severity: 'Error' }), wireAlert({ severity: 'Warning' }), wireAlert({ severity: 'Warning' })])
   await warmUpRoute(
     { path: '/app/dashboard', user: buildUser(OPERATOR, ['Operator']) },
-    (wait) => screen.findByTestId('alert-bubble-count', {}, wait),
+    (wait) => screen.findByRole('button', { name: 'Notifications, 3 new' }, wait),
   )
 })
 

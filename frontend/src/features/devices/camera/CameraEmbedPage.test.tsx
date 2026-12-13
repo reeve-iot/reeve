@@ -48,6 +48,8 @@ async function warmUpEmbed() {
   vi.restoreAllMocks()
 }
 
+beforeAll(warmUpEmbed, 300_000)
+
 const FRAME = { width: 400, height: 300 }
 
 async function openEmbed(search = '') {
@@ -78,8 +80,6 @@ function pinchOut(el: Element) {
 }
 
 describe('CameraEmbedPage zoom', () => {
-  beforeAll(warmUpEmbed, 300_000)
-
   it('leaves the picture alone until the host switches zoom on', async () => {
     stubMedia()
     const { frame, picture } = await openEmbed()
@@ -356,8 +356,6 @@ describe('CameraEmbedPage zoom', () => {
 })
 
 describe('CameraEmbedPage', () => {
-  beforeAll(warmUpEmbed, 300_000)
-
   it('shows the picture and none of the application shell', async () => {
     stubMedia()
 
@@ -408,8 +406,6 @@ describe('CameraEmbedPage', () => {
 })
 
 describe('CameraEmbedPage picture state', () => {
-  beforeAll(warmUpEmbed, 300_000)
-
   const still = { kind: 'snapshot', socketUrl: null, streamUrl: null } as const
 
   it('says connecting until the first frame has loaded, then live', async () => {

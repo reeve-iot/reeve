@@ -16,14 +16,14 @@ import { RESIZE_HANDLE_TESTID } from './components/ResizeHandle'
 import { DASHBOARD_TAB_BAR_TESTID } from './components/DashboardTabBar'
 
 describe('DashboardPage', () => {
-    beforeAll(async () => {
-      server.use(
-        http.get('/api/dashboards/tabs', () => HttpResponse.json([])),
-        http.get('/api/dashboards/personal', () => HttpResponse.json([])),
-        http.get('/api/dashboards/shared', () => HttpResponse.json([])),
-      )
-      await warmUpRoute({ path: '/app/dashboard' }, (wait) => screen.findByText(/you don't have any dashboards yet/i, {}, wait))
-    })
+  beforeAll(async () => {
+    server.use(
+      http.get('/api/dashboards/tabs', () => HttpResponse.json([])),
+      http.get('/api/dashboards/personal', () => HttpResponse.json([])),
+      http.get('/api/dashboards/shared', () => HttpResponse.json([])),
+    )
+    await warmUpRoute({ path: '/app/dashboard' }, (wait) => screen.findByText(/you don't have any dashboards yet/i, {}, wait))
+  })
 
   it('renders empty state when no tabs exist', async () => {
     server.use(

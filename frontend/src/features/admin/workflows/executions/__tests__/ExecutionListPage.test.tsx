@@ -51,11 +51,11 @@ const executionSummaryFixture: WorkflowExecutionSummaryResponse[] = [
 
 beforeAll(async () => {
   server.use(
-    http.get('/api/workflows/executions', () => HttpResponse.json([])),
+    http.get('/api/workflows/executions', () => HttpResponse.json(executionSummaryFixture)),
   )
   await warmUpRoute(
     { path: '/app/admin/workflows/executions' },
-    (wait) => screen.findByText(/operational state/i, {}, wait),
+    (wait) => screen.findByText('StateChange', {}, wait),
   )
 })
 

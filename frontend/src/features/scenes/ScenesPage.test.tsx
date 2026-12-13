@@ -33,10 +33,10 @@ afterEach(() => {
 
 beforeAll(async () => {
   server.use(
-    http.get('/api/scenes', () => HttpResponse.json([])),
+    http.get('/api/scenes', () => HttpResponse.json([mockScene])),
     http.get('/api/devices', () => HttpResponse.json([])),
   )
-  await warmUpRoute({ path: '/app/scenes' }, (wait) => screen.findByRole('heading', { level: 1, name: 'Scenes' }, wait))
+  await warmUpRoute({ path: '/app/scenes' }, (wait) => screen.findByText('Good Morning', {}, wait))
 })
 
 const sceneId = '11111111-1111-4111-8111-111111111111'

@@ -1,10 +1,14 @@
 import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import { buildUser, physicalDevicesFixture, testIds } from '../../../test/fixtures'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
+
+beforeAll(async () => {
+  await warmUpRoute({ path: '/app/devices' }, (wait) => screen.findByText('Kitchen Light Zigbee', {}, wait))
+})
 
 const CARD = '[data-testid="physical-device-card"]'
 

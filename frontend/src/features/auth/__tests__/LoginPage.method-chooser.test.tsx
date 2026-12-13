@@ -8,7 +8,7 @@ import { server } from '../../../test/server'
 beforeAll(async () => {
   await warmUpRoute(
     { path: '/login', status: 'anonymous' },
-    (wait) => screen.findByRole('button', { name: /^sign in$/i }, wait),
+    (wait) => screen.findByRole('button', { name: 'Authentik' }, wait),
   )
 })
 
