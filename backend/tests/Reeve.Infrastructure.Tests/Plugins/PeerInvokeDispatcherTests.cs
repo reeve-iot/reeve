@@ -205,7 +205,7 @@ public sealed class PeerInvokeDispatcherTests
     }
 
     private static string OutcomeOf(IPluginAuditSink audit) =>
-        (string)audit.ReceivedCalls().Single().GetArguments()[4]!.GetType().GetProperty("outcome")!.GetValue(audit.ReceivedCalls().Single().GetArguments()[4])!;
+        System.Text.Json.JsonSerializer.SerializeToElement(audit.ReceivedCalls().Single().GetArguments()[4]).GetProperty("outcome").GetString()!;
 
     [Theory]
     [InlineData(PoolForwardCodes.Gone)]
