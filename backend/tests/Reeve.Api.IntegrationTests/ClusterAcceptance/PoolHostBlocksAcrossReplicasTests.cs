@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Reeve.Api.IntegrationTests.Automations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
@@ -98,12 +99,14 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         {
             new { id = "in1", blockTypeId = "WorkflowInput", configuration = new { } },
             new { id = "block", blockTypeId, configuration },
+            new { id = "after", blockTypeId = "Math", configuration = new { A = 1, B = 1, Op = "Add" } },
             new { id = "out", blockTypeId = "WorkflowOutput", configuration = new { } },
         },
         edges = new object[]
         {
             new { id = "c1", sourceNodeId = "in1", targetNodeId = "block", mappings },
-            new { id = "c2", sourceNodeId = "block", targetNodeId = "out", mappings = new { } },
+            new { id = "c2", sourceNodeId = "block", targetNodeId = "after", mappings = new { } },
+            new { id = "c3", sourceNodeId = "after", targetNodeId = "out", mappings = new { } },
         },
     });
 
@@ -125,7 +128,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
             }
 
             var session = await PoolHostArrangement.Within(
-                client.PostAsJsonAsync($"/api/workflows/{workflow.Id}/debug-sessions", new CreateDebugSessionRequest(BreakpointNodeIds: ["out"])),
+                client.PostAsJsonAsync($"/api/workflows/{workflow.Id}/debug-sessions", new CreateDebugSessionRequest(BreakpointNodeIds: ["after"])),
                 PoolHostBounds.Rest,
                 "the debug session is created");
             session.StatusCode.Should().Be(HttpStatusCode.Created, await session.Content.ReadAsStringAsync());
@@ -138,7 +141,19 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
                 async () =>
                 {
                     snapshots = (await client.GetFromJsonAsync<JsonElement[]>($"/api/workflows/debug-sessions/{sessionId}/snapshots"))!;
-                    return snapshots.Length > 0;
+                    if (snapshots.Length > 0)
+                    {
+                        return true;
+                    }
+
+                    var state = (await client.GetFromJsonAsync<WorkflowDebugSessionResponse>($"/api/workflows/debug-sessions/{sessionId}"))!;
+                    if (state.Status is "Completed" or "Failed" or "Cancelled")
+                    {
+                        throw new InvalidOperationException(
+                            $"The debug session ended as {state.Status} without a snapshot. {await RunErrorAsync(rig, state.WorkflowExecutionLogId)}");
+                    }
+
+                    return false;
                 },
                 "the run reaches the breakpoint after the block",
                 PoolHostBounds.PoolStart);
@@ -149,6 +164,17 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         {
             await client.DeleteAsync($"/api/workflows/{workflow.Id}");
         }
+    }
+
+    private static async Task<string> RunErrorAsync(PoolHostArrangement rig, Guid? executionLogId)
+    {
+        if (executionLogId is null)
+        {
+            return "The session was never bound to an execution log.";
+        }
+
+        using var scope = rig.C.Services.CreateScope();
+        return await WorkflowExecutionDiagnostics.DescribeAsync(scope.ServiceProvider.GetRequiredService<ReeveDbContext>(), executionLogId.Value);
     }
 
     private async Task RunAsync(string name, Func<PoolHostArrangement, Task> history)
