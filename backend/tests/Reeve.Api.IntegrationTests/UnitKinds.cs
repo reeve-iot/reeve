@@ -45,14 +45,23 @@ internal static class UnitKinds
     public static async Task<IServiceProvider> WaitForHolderAsync(IReadOnlyCollection<IServiceProvider> hosts, string kind)
     {
         IServiceProvider? holder = null;
-        await Waits.UntilAsync(
-            () =>
-            {
-                var holding = hosts.Where(host => host.GetRequiredService<HeldUnitKinds>().Snapshot().Contains(kind)).ToArray();
-                holder = holding.Length == 1 ? holding[0] : null;
-                return holder is not null;
-            },
-            $"one host holds {kind}");
+        try
+        {
+            await Waits.UntilAsync(
+                () =>
+                {
+                    var holding = hosts.Where(host => host.GetRequiredService<HeldUnitKinds>().Snapshot().Contains(kind)).ToArray();
+                    holder = holding.Length == 1 ? holding[0] : null;
+                    return holder is not null;
+                },
+                $"one host holds {kind}");
+        }
+        catch (TimeoutException timeout)
+        {
+            var held = hosts.Select((host, index) => $"host {index + 1} of {hosts.Count}: [{string.Join(", ", host.GetRequiredService<HeldUnitKinds>().Snapshot())}]");
+            throw new TimeoutException($"{timeout.Message} Held kinds per asked host: {string.Join("; ", held)}", timeout);
+        }
+
         return holder!;
     }
 

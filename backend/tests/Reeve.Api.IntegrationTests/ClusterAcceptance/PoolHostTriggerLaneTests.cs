@@ -23,7 +23,7 @@ public sealed class PoolHostTriggerLaneTests(ClusterAcceptanceFactory factory) :
     {
         await RunAsync("pool-host-trigger", async rig =>
         {
-            var holder = await UnitKinds.WaitForHolderAsync([factory.Services, rig.B.Services, rig.C.Services], TriggerHostOwnedUnit.Key);
+            var holder = await UnitKinds.WaitForHolderAsync(factory.Hosts, TriggerHostOwnedUnit.Key);
             holder.Should().NotBeSameAs(rig.B.Services, "replica B was built without the trigger-host kind");
             var pool = await rig.CreatePoolAsync();
             var first = rig.StartProcess(rig.BridgeB, pool);
