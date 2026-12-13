@@ -80,6 +80,46 @@ describe('ResourceIndexesPage', () => {
     })
   })
 
+  it.each([
+    ['gitlab.example.org', true],
+    ['gitlab.example.org:8443', true],
+    ['https://gitlab.example.org/', true],
+    ['https://gitlab.example.org/acme/repo', false],
+    ['gitlab_example.org', false],
+    ['gitlab.example.org:70000', false],
+  ])('validates the credential host %s like the server (valid: %s)', async (host, valid) => {
+    vi.spyOn(apiClient.resourceIndexes, 'getIndexes').mockResolvedValue([])
+    vi.spyOn(apiClient.repositoryCredentials, 'list').mockResolvedValue([])
+    const createSpy = vi.spyOn(apiClient.repositoryCredentials, 'create').mockResolvedValue({
+      id: 'cred-3',
+      host: 'gitlab.example.org',
+      label: 'GL token',
+      createdByUserId: '22222222-2222-4222-8222-222222222222',
+      createdAtUtc: '2026-05-01T00:00:00Z',
+    })
+
+    const user = setupUser()
+    await renderApp({ path: '/app/admin/resource-indexes' })
+    await user.click(await screen.findByRole('button', { name: /add credential/i }))
+    expect(await screen.findByText(/It can be attached only to a repository or index on this host/i)).toBeInTheDocument()
+
+    await user.type(screen.getByRole('textbox', { name: /host/i }), host)
+    await user.type(screen.getByRole('textbox', { name: /label/i }), 'GL token')
+    await user.type(screen.getByLabelText(/token/i), 'glpat-secret')
+
+    const add = screen.getByRole('button', { name: /^add$/i })
+    if (valid) {
+      expect(screen.queryByText(/Enter a host, a host and port/i)).not.toBeInTheDocument()
+      expect(add).toBeEnabled()
+      await user.click(add)
+      await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ host })))
+    } else {
+      expect(screen.getByText(/Enter a host, a host and port/i)).toBeInTheDocument()
+      expect(add).toBeDisabled()
+      expect(createSpy).not.toHaveBeenCalled()
+    }
+  })
+
   it('opens the Add dialog and submits', async () => {
     vi.spyOn(apiClient.resourceIndexes, 'getIndexes').mockResolvedValue([])
     vi.spyOn(apiClient.repositoryCredentials, 'list').mockResolvedValue([])

@@ -315,7 +315,7 @@ function AddCredentialDialog({ open, onClose }: { open: boolean; onClose: () => 
             helperText={
               host.trim() !== '' && !hostIsValid
                 ? 'Enter a host, a host and port, or an http(s) URL with no path (e.g. gitlab.example.org:8443).'
-                : 'Host of the repositories and indexes this token is for (e.g. github.com, gitlab.example.org:8443). It can be attached only to a repository or index on this host; github.com and its API, raw and codeload hosts count as one.'
+                : 'Host of the repositories and indexes this token is for (e.g. github.com, gitlab.example.org:8443). It can be attached only to a repository or index on this host; github.com and its API, raw and codeload hosts count as one, and such a token can also be attached to ghcr.io.'
             }
             fullWidth
             required
