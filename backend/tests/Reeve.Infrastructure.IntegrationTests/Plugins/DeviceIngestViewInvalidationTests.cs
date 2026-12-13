@@ -31,6 +31,7 @@ public sealed class DeviceIngestViewInvalidationTests
             scope.ServiceProvider.GetRequiredService<ReeveDbContext>(),
             rig.Clock,
             new NoOpLogicalDeviceRealtimeNotifier(),
+            new NoOpDeviceRealtimeNotifier(),
             NullLogger<PluginDeviceRuntimeService>.Instance,
             rig.Cache);
         var written = await runtime.ReassertSourceHealthAsync(

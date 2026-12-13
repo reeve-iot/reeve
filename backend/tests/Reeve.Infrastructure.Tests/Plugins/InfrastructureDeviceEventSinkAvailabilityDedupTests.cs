@@ -80,15 +80,11 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
 
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
         await PushesSentAsync(fixture);
-        await fixture.Notifier.Received(1).NotifyDeviceAvailabilityChangedAsync(
-            Arg.Any<DeviceAvailabilityChangedEvent>(), Arg.Any<CancellationToken>());
         await fixture.Runtime.Received(1).RecordSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
 
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
         await PushesSentAsync(fixture);
-        await fixture.Notifier.Received(1).NotifyDeviceAvailabilityChangedAsync(
-            Arg.Any<DeviceAvailabilityChangedEvent>(), Arg.Any<CancellationToken>());
         await fixture.Runtime.Received(1).RecordSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
 
@@ -98,15 +94,13 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
             Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         await PushesSentAsync(fixture);
-        await fixture.Notifier.Received(2).NotifyDeviceAvailabilityChangedAsync(
-            Arg.Any<DeviceAvailabilityChangedEvent>(), Arg.Any<CancellationToken>());
 
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: false, CancellationToken.None);
         await PushesSentAsync(fixture);
-        await fixture.Notifier.Received(3).NotifyDeviceAvailabilityChangedAsync(
-            Arg.Any<DeviceAvailabilityChangedEvent>(), Arg.Any<CancellationToken>());
         await fixture.Runtime.Received(1).RecordSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Offline, Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
+        await fixture.Notifier.DidNotReceive().NotifyDeviceAvailabilityChangedAsync(
+            Arg.Any<DeviceAvailabilityChangedEvent>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -121,8 +115,6 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ContractSourceHealth>(),
             Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         await PushesSentAsync(fixture);
-        await fixture.Notifier.Received(1).NotifyDeviceAvailabilityChangedAsync(
-            Arg.Any<DeviceAvailabilityChangedEvent>(), Arg.Any<CancellationToken>());
 
         fixture.Clock.UtcNow += TimeSpan.FromMinutes(4) + TimeSpan.FromSeconds(20);
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
@@ -139,8 +131,6 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
             Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());
         await PushesSentAsync(fixture);
-        await fixture.Notifier.Received(1).NotifyDeviceAvailabilityChangedAsync(
-            Arg.Any<DeviceAvailabilityChangedEvent>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -375,13 +365,6 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
                 });
                 return Task.CompletedTask;
             });
-        fixture.Notifier.NotifyDeviceAvailabilityChangedAsync(Arg.Any<DeviceAvailabilityChangedEvent>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                order.Enqueue("availability");
-                return Task.CompletedTask;
-            });
-
         try
         {
             await fixture.Sink.DeviceStateChangedAsync(fixture.SourceKey, "{not json", CancellationToken.None);
@@ -397,24 +380,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         }
 
         await PushesSentAsync(fixture);
-        order.Should().Equal("logical:Online", "logical:Offline", "availability");
-    }
-
-    [Fact]
-    public async Task An_availability_push_is_stamped_with_the_device_row_so_a_lagging_clock_cannot_stamp_it_older_than_the_last_change()
-    {
-        await using var fixture = await CreateFixtureAsync();
-        var lastChange = fixture.Clock.UtcNow;
-        var pushed = new System.Collections.Concurrent.ConcurrentQueue<DeviceAvailabilityChangedEvent>();
-        fixture.Notifier.NotifyDeviceAvailabilityChangedAsync(Arg.Do<DeviceAvailabilityChangedEvent>(pushed.Enqueue), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-        fixture.Clock.UtcNow = lastChange - TimeSpan.FromMinutes(5);
-
-        await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
-        await PushesSentAsync(fixture);
-
-        pushed.Should().ContainSingle().Which.UpdatedAtUtc.Should().Be(lastChange,
-            "the device last changed after this replica's clock reading, so its push must not look older than that change");
+        order.Should().Equal("logical:Online", "logical:Offline");
     }
 
     [Fact]

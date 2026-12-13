@@ -1,0 +1,168 @@
+using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Devices;
+using Reeve.Contracts;
+using Reeve.Domain.Entities;
+using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Persistence;
+using Xunit;
+using ContractDeviceCapabilityDto = Reeve.Contracts.Devices.DeviceCapabilityDto;
+using ContractSourceHealth = Reeve.Contracts.Devices.SourceHealth;
+
+namespace Reeve.Infrastructure.Tests.Devices;
+
+public sealed class PluginDeviceRuntimeServiceAvailabilityPushTests
+{
+    private static readonly DateTimeOffset Start = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly Guid _instanceId = Guid.NewGuid();
+    private readonly IDeviceRealtimeNotifier _availability = Substitute.For<IDeviceRealtimeNotifier>();
+    private readonly List<DeviceAvailabilityChangedEvent> _pushed = [];
+
+    public PluginDeviceRuntimeServiceAvailabilityPushTests() =>
+        _availability.NotifyDeviceAvailabilityChangedAsync(Arg.Do<DeviceAvailabilityChangedEvent>(_pushed.Add), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+
+    [Fact]
+    public async Task A_health_report_that_restores_an_offline_device_publishes_Online_once()
+    {
+        using var db = CreateDbContext();
+        var (deviceId, sourceId) = await SeedAsync(db, SourceHealth.Offline);
+        var service = CreateService(db);
+
+        await service.RecordSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Online, Start.AddMinutes(1));
+
+        _pushed.Should().ContainSingle().Which.Should().Match<DeviceAvailabilityChangedEvent>(
+            e => e.DeviceId == deviceId && e.Availability == nameof(DeviceAvailability.Online));
+    }
+
+    [Fact]
+    public async Task A_health_report_that_takes_an_online_device_offline_publishes_Offline_once()
+    {
+        using var db = CreateDbContext();
+        var (deviceId, sourceId) = await SeedAsync(db, SourceHealth.Online);
+        var service = CreateService(db);
+
+        await service.RecordSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Offline, Start.AddMinutes(1));
+
+        _pushed.Should().ContainSingle().Which.Availability.Should().Be(nameof(DeviceAvailability.Offline));
+    }
+
+    [Fact]
+    public async Task A_health_report_that_keeps_the_availability_publishes_nothing()
+    {
+        using var db = CreateDbContext();
+        var (deviceId, sourceId) = await SeedAsync(db, SourceHealth.Online);
+        var service = CreateService(db);
+
+        await service.RecordSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Degraded, Start.AddMinutes(1));
+        await service.RecordSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Online, Start.AddMinutes(2));
+
+        _pushed.Should().BeEmpty("Online and Degraded are both an available device");
+    }
+
+    [Fact]
+    public async Task A_deferred_push_carries_the_availability_change_with_the_device_change()
+    {
+        using var db = CreateDbContext();
+        var (deviceId, sourceId) = await SeedAsync(db, SourceHealth.Offline);
+        var service = CreateService(db);
+        var deferred = new List<Func<CancellationToken, Task>>();
+
+        await service.RecordSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Online, Start.AddMinutes(1), deferred.Add);
+
+        _pushed.Should().BeEmpty("a deferred push is sent by the caller after its commit");
+        deferred.Should().HaveCount(2);
+        foreach (var push in deferred) await push(CancellationToken.None);
+        _pushed.Should().ContainSingle().Which.Availability.Should().Be(nameof(DeviceAvailability.Online));
+    }
+
+    [Fact]
+    public async Task The_availability_push_is_stamped_with_the_device_row_so_a_lagging_clock_cannot_date_it_before_the_last_change()
+    {
+        using var db = CreateDbContext();
+        var (deviceId, sourceId) = await SeedAsync(db, SourceHealth.Offline);
+        var service = CreateService(db);
+        var lastChange = Start.AddHours(1);
+
+        await service.RecordSourceHealthAsync(deviceId, sourceId, ContractSourceHealth.Online, lastChange);
+
+        _pushed.Should().ContainSingle().Which.UpdatedAtUtc.Should().Be(lastChange);
+    }
+
+    [Fact]
+    public async Task Discovery_of_an_offline_device_reporting_Online_publishes_Online_once()
+    {
+        using var db = CreateDbContext();
+        var (deviceId, _) = await SeedAsync(db, SourceHealth.Offline);
+        var service = CreateService(db);
+
+        await service.SyncDiscoveredDeviceAsync(Request(), [], ContractSourceHealth.Online);
+
+        _pushed.Should().ContainSingle().Which.Should().Match<DeviceAvailabilityChangedEvent>(
+            e => e.DeviceId == deviceId && e.Availability == nameof(DeviceAvailability.Online));
+    }
+
+    [Fact]
+    public async Task Discovery_of_an_unchanged_device_publishes_nothing()
+    {
+        using var db = CreateDbContext();
+        await SeedAsync(db, SourceHealth.Online);
+        var service = CreateService(db);
+
+        await service.SyncDiscoveredDeviceAsync(Request(), [], ContractSourceHealth.Online);
+
+        _pushed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Discovery_of_a_new_device_publishes_no_availability_change()
+    {
+        using var db = CreateDbContext();
+        db.PluginInstances.Add(new PluginInstance(_instanceId, "test-plugin", "Test Plugin", true, Start));
+        await db.SaveChangesAsync();
+        var service = CreateService(db);
+
+        await service.SyncDiscoveredDeviceAsync(Request(), [], ContractSourceHealth.Online);
+
+        _pushed.Should().BeEmpty("a device that did not exist before has no availability to change");
+    }
+
+    private PluginDeviceRuntimeDiscoveryRequest Request() => new(
+        PluginInstanceId: _instanceId,
+        ExternalId: "ext-1",
+        SourceUniqueKey: "ext-1",
+        DeviceType: "Light",
+        FriendlyName: "Lamp",
+        FirmwareVersion: null);
+
+    private async Task<(Guid DeviceId, Guid SourceId)> SeedAsync(ReeveDbContext db, SourceHealth health)
+    {
+        db.PluginInstances.Add(new PluginInstance(_instanceId, "test-plugin", "Test Plugin", true, Start));
+        var source = new DeviceSource(_instanceId, "ext-1", "Light", null, Start);
+        var device = new LogicalDevice(Guid.NewGuid(), "Light", "Lamp", null, source, Start);
+        device.RecordSourceHealth(source.Id, health, Start);
+        db.LogicalDevices.Add(device);
+        await db.SaveChangesAsync();
+        return (device.Id, source.Id);
+    }
+
+    private PluginDeviceRuntimeService CreateService(ReeveDbContext db)
+    {
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(Start.AddMinutes(5));
+        return new PluginDeviceRuntimeService(
+            db, clock, Substitute.For<ILogicalDeviceRealtimeNotifier>(), _availability,
+            NullLogger<PluginDeviceRuntimeService>.Instance, IngestViewCaching.Standalone(clock));
+    }
+
+    private static ReeveDbContext CreateDbContext() =>
+        new(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options);
+}

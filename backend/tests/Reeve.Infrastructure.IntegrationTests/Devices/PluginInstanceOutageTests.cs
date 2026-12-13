@@ -158,7 +158,7 @@ public sealed class PluginInstanceOutageTests
             .UseNpgsql(db.Database.GetConnectionString()).AddInterceptors(liftBeforeSave).Options))
         {
             var driver = new PluginDeviceRuntimeService(
-                driverDb, _clock, _notifier, NullLogger<PluginDeviceRuntimeService>.Instance,
+                driverDb, _clock, _notifier, new NoOpDeviceRealtimeNotifier(), NullLogger<PluginDeviceRuntimeService>.Instance,
                 provider.GetRequiredService<DeviceIngestViewCache>(), Options.Create(new AutomationFreshnessOptions()));
             await driver.RecordSourceHealthAsync(_alone, aloneSource, ContractSourceHealth.Offline, _clock.UtcNow);
         }

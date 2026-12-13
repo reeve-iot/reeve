@@ -1363,7 +1363,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
     {
         var dbContext = services.GetRequiredService<ReeveDbContext>();
         var runtimeService = services.GetRequiredService<IPluginDeviceRuntimeService>();
-        var realtimeNotifier = services.GetRequiredService<IDeviceRealtimeNotifier>();
         var now = services.GetRequiredService<ISystemClock>().UtcNow;
         if (!online)
         {
@@ -1400,11 +1399,6 @@ public sealed partial class InfrastructureDeviceEventSink : IDeviceEventSink, IR
 
             if (logicalDevice != null)
             {
-                var availabilityChanged = new DeviceAvailabilityChangedEvent(
-                    logicalDevice.Id, logicalDevice.Availability.ToString(), logicalDevice.UpdatedAtUtc);
-                _realtimePushes.Enqueue(
-                    ct => realtimeNotifier.NotifyDeviceAvailabilityChangedAsync(availabilityChanged, ct), deviceIngest.QueueItemOverheadBytes);
-
                 var projection = CanonicalLiveStateProjection.From(logicalDevice);
                 if (projection is not null)
                 {
