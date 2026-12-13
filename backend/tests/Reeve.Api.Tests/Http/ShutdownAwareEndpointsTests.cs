@@ -26,6 +26,7 @@ using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.Infrastructure.Workloads.Gateway.Observation;
 using Reeve.PluginAbstractions.Cameras;
+using Reeve.Tests.Shared;
 using Xunit;
 using DeviceType = Reeve.Contracts.Devices.Canonical.DeviceType;
 
@@ -66,6 +67,7 @@ public sealed class ShutdownAwareEndpointsTests
         services.AddSingleton(clock);
         services.AddSingleton(registry ?? Substitute.For<IWorkloadSessionRegistry>());
         services.AddSingleton(Substitute.For<IWorkloadSessionSink>());
+        services.AddSingleton<Reeve.Application.Generations.IConfigActionRunner>(new FakeConfigActionRunner());
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new WorkloadObservationReplicationOptions()));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IWorkloadRegistrationFence>(

@@ -541,6 +541,40 @@ public sealed partial class MatterBridgeIntegrationHostTests
     }
 
     [Fact]
+    public async Task Session_open_heal_started_inside_a_scope_runs_outside_that_scope()
+    {
+        var light = SummaryFor("Desk Lamp", DeviceType.Light);
+        var sourceId = Guid.NewGuid();
+        var scopes = new AmbientClusterScopes();
+        var reader = new MutableLiveStateReader();
+        reader.Probes[light.Id] = new MatterBridgeLiveStateProbe(sourceId, 3, true);
+        reader.States[light.Id] = State(light.Id, sourceId, 3, true);
+        var link = BuildLink(ExposedLightRead(light, out _), Substitute.For<IDeviceControlAccess>(),
+            Substitute.For<ISceneControlAccess>(), false, liveStateReader: reader,
+            channel: new RecordingSessionChannel(), clustered: true);
+        await using var host = BuildHostFor(link, new ManualAccessChangeSource());
+        var snapshotSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        link.SetPublishObserverForTest((kind, _) =>
+        {
+            if (kind == MatterBridgeCommandKinds.ExposeSnapshot) snapshotSent.TrySetResult();
+        });
+        await BoundedAsync(link.RefreshExposureGateForTestAsync(CancellationToken.None));
+        await BoundedAsync(link.StartAsync(CancellationToken.None));
+        await snapshotSent.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await WaitUntilAsync(() => link.CompletedHealPassCount >= 1);
+        var scopeAtRead = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        reader.OnRead = () => scopeAtRead.TrySetResult(scopes.Current is not null);
+
+        using (scopes.BeginUnitOfWork())
+        {
+            host.OnBridgeSessionOpened();
+        }
+
+        (await scopeAtRead.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeFalse();
+        await BoundedAsync(link.DisposeAsync());
+    }
+
+    [Fact]
     public async Task Bus_reconcile_triggers_a_live_state_heal()
     {
         var light = SummaryFor("Desk Lamp", DeviceType.Light);
@@ -2549,6 +2583,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         public ConcurrentDictionary<Guid, MatterBridgeLiveStateProbe> Probes { get; } = new();
         public ConcurrentDictionary<Guid, MatterBridgeLiveState> States { get; } = new();
         public ConcurrentDictionary<Guid, MatterBridgeSnapshotContent> SnapshotContents { get; } = new();
+        public Action? OnRead { get; set; }
         public Task<IReadOnlyDictionary<Guid, MatterBridgeSnapshotContent>> ReadSnapshotContentAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
             Task.FromResult<IReadOnlyDictionary<Guid, MatterBridgeSnapshotContent>>(SnapshotContents.Where(pair => ids.Contains(pair.Key)).ToDictionary());
         public Task<IReadOnlyDictionary<Guid, MatterBridgeLiveStateProbe>> ProbeAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
@@ -2558,6 +2593,7 @@ public sealed partial class MatterBridgeIntegrationHostTests
         }
         public Task<IReadOnlyDictionary<Guid, MatterBridgeLiveState>> ReadAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
         {
+            OnRead?.Invoke();
             Interlocked.Increment(ref readCount);
             IReadOnlyDictionary<Guid, MatterBridgeLiveState> result = States.Where(pair => ids.Contains(pair.Key)).ToDictionary();
             Interlocked.Increment(ref readCompletedCount);

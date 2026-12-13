@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Api.Http;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Workloads;
 using Reeve.Domain.Workloads;
@@ -178,6 +179,7 @@ public static partial class WorkloadGatewayEndpoint
             tokenInfo.ExpiresAtUtc,
             sink,
             observation,
+            context.RequestServices.GetRequiredService<IConfigActionRunner>(),
             time,
             logger);
 
@@ -228,19 +230,18 @@ public static partial class WorkloadGatewayEndpoint
             await RefundSuccessfulHandshakePermitAsync(rateLimiter, source, logger, context.RequestAborted);
 
             observation.Set(await CreateObservationAsync(observationFactory, observationRegistration, connection, registry, logger, context.RequestAborted));
-            observationRun = observation.RunAsync(sessionCts.Token);
-
-            receive = connection.ReceiveLoopAsync(
+            observationRun = await StartObservationAsync(observation, sessionCts.Token);
+            receive = UnflowedStart.Run(() => connection.ReceiveLoopAsync(
                 () => clock.UtcNow,
                 activityUtc => TouchAsync(registry, routeInstanceId, connection.SessionId, activityUtc),
-                sessionCts.Token);
-            heartbeat = RunHeartbeatAsync(
+                sessionCts.Token));
+            heartbeat = UnflowedStart.Run(() => RunHeartbeatAsync(
                 connection,
                 clock,
                 options,
                 time,
                 activityUtc => TouchAsync(registry, routeInstanceId, connection.SessionId, activityUtc),
-                sessionCts.Token);
+                sessionCts.Token));
 
             await Task.WhenAny(receive, heartbeat);
         }
@@ -256,6 +257,24 @@ public static partial class WorkloadGatewayEndpoint
             await RecordDisconnectBestEffortAsync(context, routeInstanceId, disconnectCause, null, tokenVerified: true);
             LogWorkloadSessionClosed(logger, connection.SessionId, routeInstanceId);
         }
+    }
+
+    private static async Task<Task> StartObservationAsync(DeferredObservationSession observation, CancellationToken cancellationToken)
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = UnflowedStart.Run(() =>
+        {
+            try
+            {
+                return observation.RunAsync(cancellationToken);
+            }
+            finally
+            {
+                started.TrySetResult();
+            }
+        });
+        await started.Task;
+        return run;
     }
 
     private static async Task RejectHelloAsync(HttpContext context, WebSocket socket, Guid routeInstanceId,

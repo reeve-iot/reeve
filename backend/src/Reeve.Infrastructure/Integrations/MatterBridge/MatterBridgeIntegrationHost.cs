@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Adapters.Protocol;
 using Reeve.Adapters.Protocol.Session;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Generations;
 using Reeve.Application.Telemetry;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices;
@@ -412,7 +413,11 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
         internal void HealOnSessionOpened()
         {
             if (Volatile.Read(ref disposed) != 0) return;
-            try { _ = HealLiveStateAsync(cts.Token, force: true); }
+            try
+            {
+                var token = cts.Token;
+                _ = UnflowedStart.Run(() => HealLiveStateAsync(token, force: true));
+            }
             catch (ObjectDisposedException) { }
         }
 
