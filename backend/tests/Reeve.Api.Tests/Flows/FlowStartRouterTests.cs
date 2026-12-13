@@ -163,7 +163,6 @@ public sealed class FlowStartRouterTests
     {
         var catchUp = TimeSpan.FromSeconds(20);
 
-        FlowSubmitRouter.PooledStartWait.Should().Be(PoolDeadlines.Call);
         FlowSubmitRouter.TypeStartWait(catchUp).Should().Be(catchUp + PoolDeadlines.Call);
     }
 

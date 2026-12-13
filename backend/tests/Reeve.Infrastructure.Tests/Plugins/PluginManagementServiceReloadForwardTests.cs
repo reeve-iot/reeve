@@ -469,10 +469,10 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
 
         var first = ReloadAtSenderAsync();
         await stopped.Task.WaitAsync(Guard);
-        var refused = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowExactlyAsync<InvalidOperationException>();
+        var refused = await FluentActions.Awaiting(() => ReloadAtSenderAsync().WaitAsync(Guard)).Should().ThrowExactlyAsync<InvalidOperationException>();
         host.Manager.IsInstanceRunning(instanceId).Returns(true);
         release.SetResult();
-        await first;
+        await first.WaitAsync(Guard);
 
         refused.Which.Message.Should().Contain("already being reloaded");
         calls.Should().Be(1);

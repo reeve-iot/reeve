@@ -139,7 +139,7 @@ public sealed class FlowSubmitRelayHandlers(
         IServiceProvider services, HttpContext httpContext, FlowStartEnvelope<ConfigFlowStartCall> envelope, CancellationToken cancellationToken)
     {
         var permissions = await services.GetRequiredService<IAuthorizationService>().GetPermissionCodesAsync(envelope.UserId, cancellationToken);
-        if (!permissions.Contains(PermissionCodes.IntegrationsManage, StringComparer.OrdinalIgnoreCase))
+        if (!permissions.Contains(PermissionCodes.IntegrationsManage, StringComparer.Ordinal))
         {
             return ReeveControllerBase.ForbiddenFromPermission(
                 new UnauthorizedAccessException("A forwarded flow start was made by a caller without the integrations permission."), httpContext);

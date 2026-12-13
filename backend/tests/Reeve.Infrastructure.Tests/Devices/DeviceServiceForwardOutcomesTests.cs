@@ -99,11 +99,33 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    private async Task<DeviceCommandResponse> SetRawAsync()
+    private Task<DeviceCommandResponse> SetRawAsync() => SetRawAsync(null);
+
+    private async Task<DeviceCommandResponse> SetRawAsync(string? idempotencyKey)
     {
         using var value = JsonDocument.Parse("\"turbo\"");
         return await Service().SetRawPropertiesAsync(
-            userId, deviceId, new Dictionary<string, JsonElement> { ["vendor.raw_mode"] = value.RootElement.Clone() }, CancellationToken.None, null);
+            userId, deviceId, new Dictionary<string, JsonElement> { ["vendor.raw_mode"] = value.RootElement.Clone() }, CancellationToken.None, idempotencyKey);
+    }
+
+    private static System.Diagnostics.Metrics.MeterListener ListenForCommandResults(List<string> results)
+    {
+        var listener = new System.Diagnostics.Metrics.MeterListener();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (instrument.Name == "reeve_device_commands_total")
+                meterListener.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (tag.Key == "result")
+                    lock (results) results.Add((string)tag.Value!);
+            }
+        });
+        listener.Start();
+        return listener;
     }
 
     private Task<DeviceCommandResponse> SendCanonicalAsync() =>
@@ -153,6 +175,25 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
         await FluentActions.Awaiting(SetRawAsync).Should().ThrowAsync<DeviceCommandTimeoutException>();
 
         (await db.DeviceCommandLogs.AsNoTracking().SingleAsync()).Status.Should().Be(CommandExecutionStatus.TimedOut);
+    }
+
+    [Fact]
+    public async Task A_forward_that_failed_counts_as_a_timeout_and_a_replay_answers_the_timeout_again_without_resending()
+    {
+        await SeedAsync();
+        RawFails(new PooledPluginCallException("forward_failed", "the relay failed"));
+        var results = new List<string>();
+        using var listener = ListenForCommandResults(results);
+
+        await FluentActions.Awaiting(() => SetRawAsync("k1")).Should().ThrowAsync<DeviceCommandTimeoutException>();
+        await FluentActions.Awaiting(() => SetRawAsync("k1")).Should().ThrowAsync<DeviceCommandTimeoutException>();
+
+        lock (results)
+        {
+            results.Should().Equal("timeout");
+        }
+
+        await plugin.ReceivedWithAnyArgs(1).SendDeviceCommandAsync(default!, default!, default!, default);
     }
 
     [Fact]

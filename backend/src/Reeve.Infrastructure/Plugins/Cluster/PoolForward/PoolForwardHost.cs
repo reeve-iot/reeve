@@ -59,7 +59,6 @@ internal sealed class PoolForwardHost(
         return ForwardPlacement.Admits(plugins.Value, request) ? null : PoolForwardWire.Of(PoolForwardCodes.NotAdmitted);
     }
 
-
     private async Task<string> ReplayAsync(PoolForwardRequest request, CancellationToken cancellationToken)
     {
         try

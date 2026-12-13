@@ -80,7 +80,7 @@ public sealed partial class FlowSubmitRouter(
                 placement.SubmitTimeout + ForwardingSlack,
                 TakeBudget,
                 cancellationToken);
-            if (Forwarded(outcome, owner, $"Flow {LogValue.Safe(envelope.FlowId)}", "submit", SubmitNoAnswerText, SubmitFailedText) is { } forwarded)
+            if (Forwarded(outcome, owner, LogValue.Safe(envelope.FlowId), "submit", SubmitNoAnswerText, SubmitFailedText) is { } forwarded)
                 return forwarded;
         }
 
@@ -110,7 +110,7 @@ public sealed partial class FlowSubmitRouter(
             case FlowStartPlacement.Host host:
                 var outcome = await relay.SendAsync(
                     host.Process, kind, JsonSerializer.Serialize(envelope, typeInfo), wait + ForwardingSlack, TakeBudget, cancellationToken);
-                return Forwarded(outcome, host.Process, $"A flow start ({kind})", "start", noAnswerText, StartFailedText) ?? NotPoolHost();
+                return Forwarded(outcome, host.Process, $"(a start of kind {kind})", "start", noAnswerText, StartFailedText) ?? NotPoolHost();
             case FlowStartPlacement.NoHost:
                 return NotPoolHost();
             default:
@@ -125,19 +125,19 @@ public sealed partial class FlowSubmitRouter(
         ErrorResult(StatusCodes.Status503ServiceUnavailable, Reeve.Application.Plugins.PluginInstanceNotPoolHostException.ErrorCode, NoHostText);
 
     private ActionResult? Forwarded(
-        ReplicaRelayOutcome outcome, ReplicaProcess owner, string subject, string call, string noAnswerText, string failedText)
+        ReplicaRelayOutcome outcome, ReplicaProcess owner, string? flowId, string call, string noAnswerText, string failedText)
     {
         switch (outcome)
         {
             case ReplicaRelayOutcome.Answered answered:
                 return ToResult(answered.Reply);
             case ReplicaRelayOutcome.NotTaken:
-                logger.LogWarning("{Subject}: its owner {ReplicaId} did not take a forwarded {Call}: it was busy, or not reached in time.",
-                    subject, owner.ReplicaId, call);
+                logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} did not take a forwarded {Call}: it was busy, or not reached in time.",
+                    flowId, owner.ReplicaId, call);
                 return OwnerBusy();
             case ReplicaRelayOutcome.NoAnswer:
-                logger.LogWarning("{Subject}: its owner {ReplicaId} took a forwarded {Call} and did not answer in time.",
-                    subject, owner.ReplicaId, call);
+                logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} took a forwarded {Call} and did not answer in time.",
+                    flowId, owner.ReplicaId, call);
                 return ErrorResult(StatusCodes.Status504GatewayTimeout, ConfigFlowErrorCodes.FlowOwnerNoAnswer, noAnswerText);
             case ReplicaRelayOutcome.Failed:
                 return ErrorResult(StatusCodes.Status500InternalServerError, errorCode: null, failedText);

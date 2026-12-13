@@ -31,6 +31,7 @@ public sealed class PluginOptionsFlowController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<ActionResult<ConfigFlowStartResponse>> Start(Guid instanceId, CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
