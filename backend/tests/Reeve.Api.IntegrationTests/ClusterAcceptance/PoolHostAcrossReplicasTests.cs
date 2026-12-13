@@ -71,7 +71,6 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             var pool = await rig.CreatePoolAsync();
             var process = rig.StartProcess(rig.BridgeB, pool);
             await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
-            await rig.InstallAsync(PoolHostArrangement.RemoteTypeId);
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
             await Waits.UntilAsync(
@@ -95,16 +94,35 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
                 "the state change the instance at the host raised is visible at the other replica",
                 PoolHostBounds.Settled);
             using var accepted = await rig.SendEchoAsync(rig.B, deviceId);
-            using var refusedType = await rig.TryAssignAsync(rig.C, pool, PoolHostArrangement.RemoteTypeId);
 
             answerAtC.Should().BeOfType<CallResult.NotStarted>().Which.Reason.Should().Be(NotStartedReason.NotPoolHost);
             PoolHostArrangement.ManagerOf(rig.C.Services).IsInstanceRunning(instanceId).Should().BeFalse("the instance does not run at the other replica");
             forwarded.StatusCode.Should().Be(HttpStatusCode.OK, await forwarded.Content.ReadAsStringAsync());
             accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
-            refusedType.StatusCode.Should().Be(HttpStatusCode.Conflict, "the assignment of a type is answered by the host of the pool only");
-            using var problem = JsonDocument.Parse(await refusedType.Content.ReadAsStringAsync());
-            problem.RootElement.GetProperty("errorCode").GetString().Should().Be(PoolHostRefusal.Code);
-            problem.RootElement.GetProperty("detail").GetString().Should().Contain(rig.B.ReplicaId, "the refusal names the host");
+        });
+    }
+
+    [Fact]
+    public async Task A_type_assigned_at_a_replica_that_does_not_host_the_pool_is_verified_at_the_host_and_its_instance_starts_there()
+    {
+        await RunAsync("pool-host-assign-forward", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            var process = rig.StartProcess(rig.BridgeB, pool);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
+            await Waits.UntilAsync(
+                async () => (await rig.PoolOfAsync(rig.C, pool.Id)).HostReplicaId == rig.B.ReplicaId,
+                $"the pool list of replica {rig.C.ReplicaId} names replica {rig.B.ReplicaId} as the host",
+                PoolHostBounds.StatusView(rig.C.Services));
+
+            await rig.AssignAsync(rig.C, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true);
+
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            rig.C.Services.GetRequiredService<IPoolReplicas>().TryGetLocal(pool.Id).Should().BeNull("the replica that took the request holds no session of the pool");
+            (await rig.AuditedAssignmentsAsync(PoolHostArrangement.PluginTypeId, pool.Id)).Should().Be(1, "the host wrote the assignment once");
         });
     }
 

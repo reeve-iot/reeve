@@ -182,7 +182,7 @@ internal sealed class PoolHostArrangement
     public Task<HttpResponseMessage> TryAssignAsync(FencedReplica at, HostedPool pool, string typeId = PluginTypeId) =>
         Within(
             at.Client.PutAsync($"/api/plugins/pools/{pool.Id}/types/{typeId}", null),
-            PoolHostBounds.Rest,
+            PoolHostBounds.Assign,
             "the type is assigned to the pool");
 
     public async Task WaitAssignedEverywhereAsync(HostedPool pool, string typeId = PluginTypeId)
@@ -299,6 +299,20 @@ internal sealed class PoolHostArrangement
             at.Client.PostAsync($"/api/plugins/instances/{instanceId}/reload", null),
             PoolHostBounds.PoolStart,
             "the reload of the instance is answered");
+
+    public async Task<int> AuditedAssignmentsAsync(string typeId, string poolId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var entries = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().AuditEntries.AsNoTracking()
+            .Where(entry => entry.EventType == PluginPoolService.AssignedAuditEvent)
+            .ToListAsync();
+        return entries.Count(entry =>
+        {
+            using var metadata = JsonDocument.Parse(entry.MetadataJson!);
+            return metadata.RootElement.GetProperty("pluginTypeId").GetString() == typeId
+                && metadata.RootElement.GetProperty("toPoolId").GetString() == poolId;
+        });
+    }
 
     public async Task<string[]> AuditedReloadsAsync(Guid instanceId)
     {

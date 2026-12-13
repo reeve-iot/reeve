@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Reeve.Adapters.Protocol.Session.Client;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost.Protocol;
@@ -16,6 +17,8 @@ internal static class PoolHostBounds
     public static readonly TimeSpan Convergence = PoolDeadlines.Call;
 
     public static readonly TimeSpan Rest = PoolDeadlines.Call;
+
+    public static readonly TimeSpan Assign = PoolForwardBudget.Assign + Rest;
 
     public static readonly TimeSpan Registered = PoolDeadlines.Call;
 
