@@ -40,7 +40,7 @@ internal sealed class PoolForwardRig
         Plugins.IsPermissionGranted(InstanceId, Arg.Any<string>()).Returns(true);
         Host = new PoolForwardHost(
             HostRelay, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Eligibility, new Lazy<IPluginInstanceManager>(Plugins),
-            NullLogger<PoolForwardHost>.Instance);
+            HostTargets, NullLogger<PoolForwardHost>.Instance);
         Sender = new PoolForwardSender(SenderRelay);
         Destination = new PoolForwardDestination(HostRelay.Local, PoolId, ReplicaId.Value, InstanceId, Incarnation);
         SenderRelay.SendWithoutRosterAsync(
@@ -64,6 +64,8 @@ internal sealed class PoolForwardRig
     public IPluginInstanceManager Plugins { get; } = Substitute.For<IPluginInstanceManager>();
 
     public IPooledInstance Plugin { get; } = Substitute.For<IPooledInstance>();
+
+    public IForwardHostTargets HostTargets { get; } = Substitute.For<IForwardHostTargets>();
 
     public ReplicaEligibility Eligibility { get; } = new();
 

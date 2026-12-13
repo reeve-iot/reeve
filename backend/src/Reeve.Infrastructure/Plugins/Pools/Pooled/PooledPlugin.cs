@@ -158,7 +158,7 @@ internal class PooledPlugin : PooledInstance
             bound.EndStart();
             health.Prime(answer.Health);
             Menu.Prime(answer.Menu);
-            live = new Live(PooledExposure.Build(this, created.Capabilities, contracts, () => Binding, handles, loggerFactory), bound);
+            live = new Live(PooledExposure.Build(this, created.Capabilities, contracts, () => new PooledWebRtcSource(this, () => Binding, handles, loggerFactory)), bound);
         }
         catch
         {

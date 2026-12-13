@@ -13,6 +13,7 @@ internal sealed partial class RemotePoolInstances(
     IOptions<ClusterOptions> cluster,
     IOwnershipCoordinationMode coordination,
     TimeProvider time,
+    Func<IEnumerable<IRemoteRefreshObserver>> observers,
     ILogger<RemotePoolInstances> logger) : BackgroundService
 {
     private readonly Lock gate = new();
@@ -47,7 +48,8 @@ internal sealed partial class RemotePoolInstances(
             return;
         }
 
-        var fresh = new Table(time.GetUtcNow(), EntriesOf(CountedPoolHosts.Of(read).Values));
+        var hosts = CountedPoolHosts.Of(read);
+        var fresh = new Table(time.GetUtcNow(), EntriesOf(hosts.Values));
         lock (gate)
         {
             table = fresh;
@@ -55,6 +57,30 @@ internal sealed partial class RemotePoolInstances(
         }
 
         LogReadable();
+        Notify(Refreshed(read, hosts));
+    }
+
+    private static RemoteRefresh Refreshed(ReplicaRoster read, Dictionary<string, PoolHost> hosts) =>
+        new(
+            read.Running
+                .Select(replicaId => read.Reports.GetValueOrDefault(replicaId)?.ProcessId)
+                .OfType<Guid>()
+                .ToHashSet(),
+            hosts.Where(pair => pair.Value.HostProcessId is not null).ToDictionary(pair => pair.Key, pair => pair.Value.HostProcessId!.Value, StringComparer.Ordinal));
+
+    private void Notify(RemoteRefresh refresh)
+    {
+        foreach (var observer in observers())
+        {
+            try
+            {
+                observer.OnRefreshed(refresh);
+            }
+            catch (Exception exception)
+            {
+                LogObserverFailed(logger, exception, observer.GetType().Name);
+            }
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -144,6 +170,9 @@ internal sealed partial class RemotePoolInstances(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "The cluster roster still cannot be read; the plugin instances in pools hosted by other replicas keep their last known table until it is too old.")]
     private static partial void LogRosterStillUnreadable(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Observer} failed to take the refreshed cluster roster; it sees the next refresh.")]
+    private static partial void LogObserverFailed(ILogger logger, Exception exception, string observer);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The cluster roster can be read again; the plugin instances in pools hosted by other replicas are known.")]
     private static partial void LogRosterReadable(ILogger logger);

@@ -112,7 +112,7 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
     [Fact]
     public async Task A_forward_that_ran_nothing_shows_its_code_in_the_collect_error()
     {
-        var refusing = rig.Factory.CreateRemote(rig.Entry, new RefusingForward("not-host"), rig.Forgotten.Add, RemotePluginRig.Interval);
+        var refusing = rig.Factory.CreateRemote(rig.Entry, new RefusingForward("not-host"), rig.Forgotten.Add, RemotePluginRig.Interval, rig.Sessions);
         manager.GetLoadedOrRemotePlugin(instanceId).Returns(refusing);
         RoutesHealth(PluginHealthStatus.Healthy, "ok");
 

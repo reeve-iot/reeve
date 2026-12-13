@@ -220,6 +220,14 @@ internal sealed class PoolHostArrangement
         return deviceId;
     }
 
+    public async Task<Guid> SeedCameraAsync(Guid instanceId, string sourceId)
+    {
+        var deviceId = await factory.CreateLogicalDeviceAsync("Camera", "Pool fixture camera", null, instanceId, sourceId);
+        await factory.AwaitAppliedAsync(B.Services);
+        await factory.AwaitAppliedAsync(C.Services);
+        return deviceId;
+    }
+
     public static Task WaitRunningAsync(IServiceProvider host, Guid instanceId, Func<Task>? alsoEachPoll = null) =>
         Waits.UntilAsync(
             async () =>

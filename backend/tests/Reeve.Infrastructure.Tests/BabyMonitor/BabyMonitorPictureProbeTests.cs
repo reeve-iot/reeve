@@ -42,16 +42,95 @@ public sealed class BabyMonitorPictureProbeTests
         await rig.Origins.DidNotReceiveWithAnyArgs().ResolveAsync(default, default!, default);
     }
 
+    private static string OriginAnswer(string baseUri) =>
+        "{\"origin\":{\"baseUri\":\"" + baseUri + "\",\"snapshotPath\":\"/snapshot.jpg\",\"mseStreamPath\":null,\"headers\":{},\"eventSnapshotPathTemplate\":null,\"eventClipPathTemplate\":null}}";
+
     [Fact]
-    public async Task A_camera_that_only_a_remote_object_stands_for_is_not_a_checked_camera_and_answers_as_a_plugin_that_is_not_running_here()
+    public async Task A_camera_whose_media_origin_is_read_through_a_forward_is_probed_like_a_local_one()
     {
-        var remote = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig().Plugin;
-        var rig = new Rig(remote);
+        var camera = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig(Reeve.PluginHost.Protocol.Plugins.InstanceContracts.CameraMedia);
+        camera.Forward.PoolAnswers(OriginAnswer("http://192.0.2.9:1984/"));
+        var rig = new Rig(camera.Plugin);
+        rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns(Rig.SnapshotOrigin());
+        rig.Handler = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[3]) });
+
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Ok);
+    }
+
+    [Fact]
+    public async Task A_remote_camera_with_no_origin_for_the_source_and_no_negotiation_is_a_camera_with_nothing_to_check_as_a_local_one_is()
+    {
+        var camera = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig(Reeve.PluginHost.Protocol.Plugins.InstanceContracts.CameraMedia);
+        camera.Forward.PoolAnswers("{\"origin\":null}");
+        var rig = new Rig(camera.Plugin);
+        rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
+
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Ok);
+    }
+
+    [Fact]
+    public async Task A_remote_camera_whose_read_the_host_never_ran_is_not_a_pass_and_answers_as_a_plugin_that_is_not_running_here()
+    {
+        var camera = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig(Reeve.PluginHost.Protocol.Plugins.InstanceContracts.CameraMedia);
+        camera.Forward.SenderRelay.SendWithoutRosterAsync(default!, default!, default!, default, default, default)
+            .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.ReplicaRelayOutcome>(new Reeve.Application.Abstractions.ReplicaRelayOutcome.NotTaken()));
+        var rig = new Rig(camera.Plugin);
+        rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
 
         (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().BeNull();
         (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
-        await rig.Origins.DidNotReceiveWithAnyArgs().ResolveAsync(default, default!, default);
+        rig.SafeMode.IsActive.Returns(true);
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().BeNull();
         await rig.Opener.DidNotReceiveWithAnyArgs().CanNegotiateAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task A_remote_camera_whose_origin_only_the_host_can_reach_is_not_a_pass_and_answers_as_a_plugin_that_is_not_running_here()
+    {
+        var camera = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig(Reeve.PluginHost.Protocol.Plugins.InstanceContracts.CameraMedia);
+        camera.Forward.PoolAnswers(OriginAnswer("http://127.0.0.1:1984/"));
+        var rig = new Rig(camera.Plugin);
+        rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
+
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().BeNull();
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
+    }
+
+    [Theory]
+    [InlineData("forward-failed")]
+    [InlineData("unconfirmed")]
+    [InlineData("plugin-failure")]
+    public async Task A_remote_camera_whose_origin_read_failed_for_any_reason_is_not_a_pass_and_answers_as_a_plugin_that_is_not_running_here(string failure)
+    {
+        var camera = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig(Reeve.PluginHost.Protocol.Plugins.InstanceContracts.CameraMedia);
+        if (failure == "plugin-failure")
+        {
+            camera.Forward.PoolFails(new Reeve.PluginHost.Protocol.Session.PoolCallException("plugin_failed", "the camera did not answer"));
+        }
+        else
+        {
+            camera.Forward.SenderRelay.SendWithoutRosterAsync(default!, default!, default!, default, default, default)
+                .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.ReplicaRelayOutcome>(failure == "unconfirmed"
+                    ? new Reeve.Application.Abstractions.ReplicaRelayOutcome.NoAnswer()
+                    : new Reeve.Application.Abstractions.ReplicaRelayOutcome.Failed()));
+        }
+
+        var rig = new Rig(camera.Plugin);
+        rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
+
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().BeNull();
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
+        await rig.Opener.DidNotReceiveWithAnyArgs().CanNegotiateAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task A_local_camera_whose_origin_read_fails_is_no_longer_a_pass_and_answers_as_a_plugin_that_is_not_running_here()
+    {
+        var rig = new Rig(new FailingMediaPlugin());
+        rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
+
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().BeNull();
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
     }
 
     [Theory]
@@ -663,6 +742,12 @@ public sealed class BabyMonitorPictureProbeTests
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UtcNow);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FailingMediaPlugin : PlainPlugin, ICameraMediaSource
+    {
+        public ValueTask<CameraMediaOrigin?> GetMediaOriginAsync(string deviceSourceId, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("the camera did not answer");
     }
 
     private sealed class WebRtcPlugin : PlainPlugin, ICameraWebRtcSource

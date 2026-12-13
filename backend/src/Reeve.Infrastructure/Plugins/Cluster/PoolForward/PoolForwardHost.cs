@@ -15,6 +15,7 @@ internal sealed class PoolForwardHost(
     PoolCalls calls,
     ReplicaEligibility eligibility,
     Lazy<IPluginInstanceManager> plugins,
+    IForwardHostTargets hostTargets,
     ILogger<PoolForwardHost> logger)
 {
     public async Task<string> HandleAsync(string payload, CancellationToken cancellationToken)
@@ -71,23 +72,28 @@ internal sealed class PoolForwardHost(
     {
         try
         {
-            var response = await calls.CallAsync(
+            var response = await RunAsync(request, cancellationToken).ConfigureAwait(false);
+            return response.ValueKind == JsonValueKind.Null
+                ? FailedAnswer(request, new PoolCallException(PoolCallCodes.MalformedResponse, "The response payload is empty."))
+                : PoolForwardWire.WriteAnswer(new PoolForwardAnswer(PoolForwardWire.Ok, response.Clone(), null, null, null));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return FailedAnswer(request, PoolForwardFailure.Of(exception));
+        }
+    }
+
+    private Task<JsonElement> RunAsync(PoolForwardRequest request, CancellationToken cancellationToken) =>
+        hostTargets.Handles(request.Target)
+            ? hostTargets.RunAsync(request, cancellationToken)
+            : calls.CallAsync(
                 new PoolReplicaId(request.PoolReplicaId),
                 request.Target,
                 request.Body,
                 PoolForwardJsonContext.Default.JsonElement,
                 PoolForwardJsonContext.Default.JsonElement,
                 new PoolCallOptions(TimeSpan.FromMilliseconds(request.DeadlineMilliseconds), Owner: PoolOwners.Instance(request.InstanceId)),
-                cancellationToken).ConfigureAwait(false);
-            return response.ValueKind == JsonValueKind.Null
-                ? FailedAnswer(request, new PoolCallException(PoolCallCodes.MalformedResponse, "The response payload is empty."))
-                : PoolForwardWire.WriteAnswer(new PoolForwardAnswer(PoolForwardWire.Ok, response.Clone(), null, null, null));
-        }
-        catch (PoolCallException ex)
-        {
-            return FailedAnswer(request, ex);
-        }
-    }
+                cancellationToken);
 
     private string FailedAnswer(PoolForwardRequest request, PoolCallException ex)
     {

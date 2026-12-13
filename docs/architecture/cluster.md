@@ -435,9 +435,13 @@ sender. The host answers in this order, and the first that applies ends the chec
 
 The targets the host forwards are the instance calls of a running plugin: device commands and resync, redescribe, notification
 sinks, peer calls, views, the menu, diagnostics, source removal, discovery, onboarding, the HTTP endpoint, the camera
-reads and WebRTC, and the start and end of an action. Lifecycle calls, health, adapter frames, observation, checkpoints and
-drain are not forwarded, and neither is anything at type level. The host replays the call through the pool session with the
-caller's own deadline, and a cancelled ask cancels the pool call.
+reads and the camera's WebRTC, and the start and end of an action. Lifecycle calls, health, adapter frames, observation,
+checkpoints and drain are not forwarded, and neither is anything at type level. The host replays the call through the pool
+session with the caller's own deadline, and a cancelled ask cancels the pool call. The open, the send and the close of a
+camera's WebRTC session are the exception: the host runs them itself, as it runs them for its own viewers, and the
+signals the plugin raises come back as [callbacks](#a-webrtc-session-for-a-viewer-at-another-backend). A target the host runs
+itself answers every failure as `failed` with the code the sender maps back to the same exception, and an exception it
+cannot name as `forward_failed`.
 
 The relay's outcomes end the call at the sender as follows. `TargetGone` or `gone` ends `gone`. A request nobody took ends
 `forward_not_taken`: nothing ran, because the host could not read the request, is stopping, runs another build without
@@ -458,6 +462,57 @@ does not fit is refused at the sender as `forward_too_large`, and an answer that
 
 A configuration write a pooled plugin makes during a forwarded call is not acknowledged before the call's answer, as it is not
 for a call on the host ([the rule](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)).
+
+### A WebRTC session for a viewer at another backend
+
+A viewer's signalling socket lives at the backend the viewer reached, and the camera's plugin at the host of its pool. The
+backend of the viewer holds a remote source for the instance. It chooses the session id and holds the session in a table
+under that id before it forwards the open, because the plugin may raise a signal before the open returns. The open carries
+the backend's own replica and process, the source id and the session id. The host opens the session in the pool as it does
+for its own viewers, under the id the forwarder chose, and holds it with the forwarder's process. `CanNegotiate` is a plain
+forward of the pool read. A viewer's signal is a forward of the send, and the end of the session a forward of the close; a
+close for a session the host does not hold is answered `failed` with the code `gone` (the status `gone` would make the sender forget the instance) and counts as done.
+A callback holds one of the forwarder's 64 inbound slots until it is answered, as a forward holds one at the host.
+
+Each signal the plugin raises is sent to the forwarder as the member request kind `plugin.pool-callback`, process-addressed
+and sent without a roster read, one at a time and in the order the plugin raised them: the host's queue of 256 signals per
+session and its drop with a warning are the ones of a local viewer, and the next callback waits for the answer to the last.
+The request carries the sender's build, the forwarder's process, the session id, a sequence number that starts at 1 and the
+signal. The forwarder delivers a callback only when its sequence is the last one plus 1, and answers in this order:
+`build_mismatch`, `fenced` (this replica's eligibility is off), `unknown-session` (another process, or a session it does not
+hold), `out-of-order` for a gap or a repeat, then it hands the signal to the viewer's sink and answers `ok`. A delivery the
+viewer's sink does not take within the callback budget, 5 s (`PoolCallbackBudget.CallbackAnswerBudget`) less the relay's
+send overhead, answers `late`, and a sink that throws answers `failed`. The host's take bound is the smaller of the budget
+and 5 s.
+
+A session ends on either side by one of these, and a session that ended is held at neither end:
+
+- Host side: any callback answer but `ok`, a relay outcome that is not an answer (the forwarder is gone, the request was not
+  taken, no answer came, the relay failed), a signal that does not fit the relay, the end of the pool's binding (the viewer
+  is first sent an `End` with the reason `Unknown`), an `End` signal of the plugin (delivered, then closed), a close of the
+  forwarder, and a refresh of the host's roster that no longer lists the forwarder's process among the running members. The
+  host then closes the session's handle and sends the close to the pool, outside the pump that delivers signals and without
+  waiting for the pool in it. The `End` and the close of the pool session start together, so an ended session releases its
+  handle without waiting for the `End`. Whenever the host ends a
+  session on its own (any case above but an `End` signal of the plugin, delivered or not, which includes the binding's end), it first sends
+  the forwarder one `End` through the same kind, once, without a retry; a forwarder that cannot take it is logged at warning
+  level. A forwarder that answers `fenced` ends its own session, so its viewer gets the `End`.
+- Forwarder side: a gap, a late delivery or a failing sink, a send the host answers `gone` or `not-host` (or the relay
+  reports `TargetGone`), and a refresh that names another host process for the pool or none. The viewer's sink is sent an
+  `End`, the session is dropped from the table, so later callbacks for it answer `unknown-session`, and a close is forwarded
+  to the host in the background; a close that fails is logged at warning level, because one of the instance's 48 session slots
+  then stays held at the host until the plugin's binding ends. A table that is only too old to be known ends nothing.
+
+What remains: when the one `End` the host sends cannot be delivered (the forwarder's 64 inbound slots are full, the relay
+loses it), the viewer's picture stops without an end, and the forwarder learns of it at the viewer's next signal or close
+(the host answers `gone`), or when its own refresh names another host process for the pool or none. The callback budget is
+5 s: the forwarder's delivery bound is the budget less the relay's send overhead and has to be positive, and the `End`
+raised for a session that ended late has the close bound of a session, 10 s.
+
+An open that ends without an answer (the sender's timeout, a cancellation, `forward_failed`) may have opened the session,
+so the forwarder follows it with a close for the same session id in the background; one that ran nothing is not followed by
+a close, and what a close misses ends with the refresh of the host. A refresh counts a running member only when its report
+is fresh and names its process, so a member whose report is older than 45 s is treated as gone.
 
 ### Redescribe walks the running peers
 

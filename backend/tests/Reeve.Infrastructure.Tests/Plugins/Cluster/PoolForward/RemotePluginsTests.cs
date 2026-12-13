@@ -28,8 +28,8 @@ public sealed class RemotePluginsTests
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(true);
         var options = Options.Create(new ClusterOptions { StatusReportInterval = RemotePluginRig.Interval });
-        instances = new RemotePoolInstances(roster, options, coordination, rig.Time, NullLogger<RemotePoolInstances>.Instance);
-        plugins = new RemotePlugins(instances, () => rig.Registry, rig.Forward.Sender, options);
+        instances = new RemotePoolInstances(roster, options, coordination, rig.Time, () => [], NullLogger<RemotePoolInstances>.Instance);
+        plugins = new RemotePlugins(instances, () => rig.Registry, rig.Forward.Sender, rig.Sessions, options);
     }
 
     private async Task HostedAsync(string replicaId, Guid process, Guid replica, HostedInstanceStatus instance)

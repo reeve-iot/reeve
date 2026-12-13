@@ -283,4 +283,118 @@ public sealed class PoolForwardHostTests
         rig.Plugins.GetPluginIncarnation(rig.InstanceId).Returns((PluginIncarnation?)null);
         PoolForwardRig.Answer(await rig.HandleAsync(rig.Request())).Status.Should().Be(PoolForwardCodes.Gone);
     }
+
+    [Fact]
+    public async Task A_target_the_host_runs_itself_is_not_replayed_to_the_pool_and_its_body_is_the_answer()
+    {
+        rig.HostTargets.Handles(CameraTargets.Open).Returns(true);
+        rig.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(PoolForwardRig.Json("{\"opened\":true}")));
+
+        var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: CameraTargets.Open)));
+
+        reply.Status.Should().Be(PoolForwardWire.Ok);
+        reply.Body!.Value.GetRawText().Should().Be("{\"opened\":true}");
+        rig.Caller.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_host_side_target_is_run_only_after_the_placement_checks_of_every_other_target()
+    {
+        rig.HostTargets.Handles(CameraTargets.Open).Returns(true);
+        rig.Plugins.GetPlugin(rig.InstanceId).Returns((IReevePlugin?)null);
+
+        PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: CameraTargets.Open))).Status.Should().Be(PoolForwardCodes.NotAdmitted);
+
+        await rig.HostTargets.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task The_negotiation_read_of_a_camera_is_still_replayed_to_the_pool()
+    {
+        rig.PoolAnswers("{\"value\":true}");
+
+        var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: CameraTargets.CanNegotiate)));
+
+        reply.Status.Should().Be(PoolForwardWire.Ok);
+        rig.PoolCalls().Single().GetArguments()[0].Should().Be(CameraTargets.CanNegotiate);
+    }
+
+    [Fact]
+    public async Task A_pooled_plugin_failure_of_a_host_side_target_is_answered_with_its_code_message_and_data()
+    {
+        rig.HostTargets.Handles(CameraTargets.Open).Returns(true);
+        rig.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<JsonElement>(new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException(
+                "plugin_failed", "it threw", new Dictionary<string, string> { ["k"] = "v" })));
+
+        var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: CameraTargets.Open)));
+
+        (reply.Status, reply.Code, reply.Message).Should().Be((PoolForwardWire.Failed, "plugin_failed", "it threw"));
+        reply.Data.Should().BeEquivalentTo(new Dictionary<string, string> { ["k"] = "v" });
+    }
+
+    [Theory]
+    [InlineData(typeof(TimeoutException), PoolCallCodes.DeadlineExceeded)]
+    [InlineData(typeof(NotSupportedException), PluginCallCodes.PluginNotSupported)]
+    [InlineData(typeof(Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException), PoolCallCodes.SessionEnded)]
+    public async Task A_mapped_exception_of_a_host_side_target_is_answered_with_the_code_the_sender_maps_back_to_it(Type exception, string code)
+    {
+        rig.HostTargets.Handles(CameraTargets.Open).Returns(true);
+        var thrown = exception == typeof(Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException)
+            ? new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException(PoolCallCodes.SessionEnded, "the pool is not running")
+            : (Exception)Activator.CreateInstance(exception, "it said so")!;
+        rig.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<JsonElement>(thrown));
+
+        var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: CameraTargets.Open)));
+
+        (reply.Status, reply.Code, reply.Message).Should().Be((PoolForwardWire.Failed, code, thrown.Message));
+    }
+
+    [Fact]
+    public async Task Any_other_exception_of_a_host_side_target_is_answered_forward_failed_with_a_plain_text_that_does_not_repeat_its_message()
+    {
+        rig.HostTargets.Handles(CameraTargets.Open).Returns(true);
+        rig.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<JsonElement>(new InvalidOperationException("secret-token-123")));
+
+        var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: CameraTargets.Open)));
+
+        (reply.Status, reply.Code).Should().Be((PoolForwardWire.Failed, PoolForwardCodes.Failed));
+        reply.Message.Should().NotBeNullOrWhiteSpace().And.NotContain("secret-token-123");
+    }
+
+    [Fact]
+    public async Task An_exception_that_is_not_a_pool_call_failure_of_a_pool_replayed_target_is_answered_forward_failed_too()
+    {
+        rig.PoolFails(new InvalidOperationException("secret-token-123"));
+
+        var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request()));
+
+        (reply.Status, reply.Code).Should().Be((PoolForwardWire.Failed, PoolForwardCodes.Failed));
+        reply.Message.Should().NotContain("secret-token-123");
+    }
+
+    [Fact]
+    public async Task A_body_a_host_side_target_cannot_read_is_answered_as_a_malformed_request()
+    {
+        rig.HostTargets.Handles(CameraTargets.Open).Returns(true);
+        rig.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<JsonElement>(new JsonException("no")));
+
+        var reply = PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: CameraTargets.Open)));
+
+        (reply.Status, reply.Code).Should().Be((PoolForwardWire.Failed, PoolCallCodes.MalformedRequest));
+    }
+
+    [Fact]
+    public async Task A_cancellation_of_the_ask_is_not_answered_when_a_host_side_target_ends_with_it()
+    {
+        rig.HostTargets.Handles(CameraTargets.Open).Returns(true);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        rig.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<JsonElement>(new OperationCanceledException(cancellation.Token)));
+
+        var handle = () => rig.HandleAsync(rig.Request(target: CameraTargets.Open), cancellation.Token);
+
+        await handle.Should().ThrowAsync<OperationCanceledException>();
+    }
 }

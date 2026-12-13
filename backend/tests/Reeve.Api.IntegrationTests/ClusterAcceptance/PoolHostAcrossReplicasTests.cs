@@ -329,6 +329,42 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
         });
     }
 
+    [Fact]
+    public async Task An_open_at_the_other_replica_for_a_camera_of_the_instance_at_the_host_relays_the_signal_of_the_plugin_and_the_loss_of_the_pool_ends_the_session_with_an_end()
+    {
+        await RunAsync("pool-host-webrtc", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            var process = rig.StartProcess(rig.BridgeB, pool);
+            await Task.WhenAll(rig.InstallAsync(PoolHostArrangement.RemoteTypeId), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
+            await rig.AssignAsync(rig.B, pool, PoolHostArrangement.RemoteTypeId);
+            await rig.WaitAssignedEverywhereAsync(pool, PoolHostArrangement.RemoteTypeId);
+            var instanceId = await rig.CreateInstanceAsync(
+                enabled: true,
+                PoolHostArrangement.RemoteTypeId,
+                new Dictionary<string, string> { ["webrtc"] = "open", ["webrtc-can"] = "true" });
+            var deviceId = await rig.SeedCameraAsync(instanceId, "inside");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);
+            var bound = PoolHostBounds.Rest;
+
+            using var socket = await PoolHostArrangement.Within(PoolHostViewerSocket.ConnectAsync(rig.C, deviceId, bound), bound, "the signalling socket at the other replica opens");
+            var announced = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the socket announces the ice servers");
+            var fromPlugin = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the signal the plugin raised while it opened reaches the socket");
+            await socket.SendAsync("""{"type":"offer","sdp":"v=0 from the viewer"}""", bound);
+            var answer = await PoolHostArrangement.Within(socket.ReadAsync(bound), bound, "the answer of the plugin to the viewer message reaches the socket");
+            await PoolHostArrangement.Within(process.DisposeAsync().AsTask(), PoolHostBounds.Rest, "the pool process at the host is killed");
+            var ended = await PoolHostArrangement.Within(socket.ReadAsync(PoolHostBounds.PoolLossRecorded(rig.B.Services)), PoolHostBounds.PoolLossRecorded(rig.B.Services), "the loss of the pool ends the session at the other replica");
+
+            announced.GetProperty("type").GetString().Should().Be("ice-servers");
+            fromPlugin.GetProperty("type").GetString().Should().Be("candidate", "the plugin at the host raised its candidate through the callback");
+            answer.GetProperty("type").GetString().Should().Be("answer");
+            answer.GetProperty("sdp").GetString().Should().Be("fixture-answer");
+            rig.Probe.Lines().Should().Contain(line => line.StartsWith("webrtc-signal:inside:Offer|", StringComparison.Ordinal), "the viewer message reached the plugin at the host");
+            ended.GetProperty("type").GetString().Should().Be("end");
+        });
+    }
+
     private static async Task AssertNoOutageAsync(PoolHostArrangement rig, Guid deviceId) =>
         (await rig.SourceOfAsync(deviceId)).OfflineByHost.Should().BeFalse("a graceful stop of the host records no outage");
 
