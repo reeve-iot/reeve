@@ -19,13 +19,16 @@ internal sealed partial class PoolCallbackSessions(
 
     public ReplicaProcess Local => relay.Local;
 
-    public void Hold(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver)
+    public void Hold(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver, TimeSpan? bound = null)
     {
         lock (gate)
         {
-            sessions[sessionId] = new Held(sessionId, hostProcessId, poolId, receiver);
+            sessions[sessionId] = new Held(sessionId, hostProcessId, poolId, receiver, bound ?? deliveryBound);
         }
     }
+
+    public bool AnswerFits(string? body) =>
+        relay.AnswerSize(PoolCallbackWire.WriteAnswer(new PoolCallbackAnswer(PoolCallbackStatus.Ok, body))) <= relay.MaxPayloadBytes;
 
     public bool Release(Guid sessionId) => Take(sessionId) is not null;
 
@@ -123,7 +126,7 @@ internal sealed partial class PoolCallbackSessions(
 
     private async Task<string> DeliverAsync(Held held, PoolCallbackRequest request, CancellationToken cancellationToken)
     {
-        using var bound = new CancellationTokenSource(deliveryBound, time);
+        using var bound = new CancellationTokenSource(held.Bound, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, bound.Token);
         try
         {
@@ -190,7 +193,7 @@ internal sealed partial class PoolCallbackSessions(
     [LoggerMessage(Level = LogLevel.Warning, Message = "The receiver of a pool callback session failed to end it.")]
     private static partial void LogEndFailed(ILogger logger, Exception exception);
 
-    private sealed class Held(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver)
+    private sealed class Held(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver, TimeSpan bound)
     {
         public Guid SessionId { get; } = sessionId;
 
@@ -199,6 +202,8 @@ internal sealed partial class PoolCallbackSessions(
         public string PoolId { get; } = poolId;
 
         public IPoolCallbackReceiver Receiver { get; } = receiver;
+
+        public TimeSpan Bound { get; } = bound;
 
         public long Last { get; set; }
     }

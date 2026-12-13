@@ -23,7 +23,7 @@ internal sealed class BlockHostEndpoints(HostEndpoints endpoints, PooledHandles 
 
     private async Task<BlockSecretRevealResponse> RevealAsync(PooledBinding binding, BlockSecretRevealRequest request, CancellationToken cancellationToken)
     {
-        using var use = handles.Use<PooledBlockReveal>(binding, request.RevealHandle);
+        using var use = handles.Use<IPooledBlockReveal>(binding, request.RevealHandle);
         return new BlockSecretRevealResponse(await use.Resource.RevealAsync(request.Input, cancellationToken).ConfigureAwait(false));
     }
 
@@ -48,7 +48,12 @@ internal sealed class BlockHostEndpoints(HostEndpoints endpoints, PooledHandles 
     }
 }
 
-internal sealed class PooledBlockReveal(IWorkflowBlockSecrets secrets, IReadOnlyDictionary<string, object?> sent) : IAsyncDisposable
+internal interface IPooledBlockReveal : IAsyncDisposable
+{
+    ValueTask<IReadOnlyDictionary<string, string>?> RevealAsync(string input, CancellationToken cancellationToken);
+}
+
+internal sealed class PooledBlockReveal(IWorkflowBlockSecrets secrets, IReadOnlyDictionary<string, object?> sent) : IPooledBlockReveal
 {
     public async ValueTask<IReadOnlyDictionary<string, string>?> RevealAsync(string input, CancellationToken cancellationToken)
     {

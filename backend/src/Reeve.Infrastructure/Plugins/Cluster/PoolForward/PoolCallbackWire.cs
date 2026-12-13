@@ -46,7 +46,11 @@ internal static class PoolCallbackBudget
 {
     public static readonly TimeSpan CallbackAnswerBudget = TimeSpan.FromSeconds(5);
 
+    public static readonly TimeSpan RevealCallbackBudget = TimeSpan.FromSeconds(20);
+
     public static TimeSpan DeliveryBound(TimeSpan sendOverhead) => CallbackAnswerBudget - sendOverhead;
+
+    public static TimeSpan RevealAnswer(TimeSpan sendOverhead) => RevealCallbackBudget + sendOverhead;
 
     public static TimeSpan Take => PoolForwardBudget.Take(CallbackAnswerBudget);
 }

@@ -32,6 +32,23 @@ internal sealed record PoolTypeAlertRequest(
 
 internal sealed record PoolTypeAlertAnswer([property: JsonRequired] string Outcome);
 
+internal sealed record RevealCallbackRequest([property: JsonRequired] string Input);
+
+internal sealed record RevealCallbackAnswer(
+    IReadOnlyDictionary<string, string>? Values,
+    string? Code,
+    string? Message,
+    bool Workflow)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Values = ").Append(Values is null ? "null" : "[" + string.Join(", ", Values.Keys) + "]")
+            .Append(", Code = ").Append(Code)
+            .Append(", Workflow = ").Append(Workflow);
+        return true;
+    }
+}
+
 [JsonSourceGenerationOptions(
     JsonSerializerDefaults.Web,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -40,6 +57,8 @@ internal sealed record PoolTypeAlertAnswer([property: JsonRequired] string Outco
 [JsonSerializable(typeof(PoolTypeForwardRequest))]
 [JsonSerializable(typeof(PoolTypeAlertRequest))]
 [JsonSerializable(typeof(PoolTypeAlertAnswer))]
+[JsonSerializable(typeof(RevealCallbackRequest))]
+[JsonSerializable(typeof(RevealCallbackAnswer))]
 [JsonSerializable(typeof(JsonElement))]
 internal sealed partial class PoolTypeForwardJsonContext : JsonSerializerContext;
 
@@ -84,4 +103,18 @@ internal static class PoolTypeForwardWire
             ? throw new JsonException("A pool type forward does not name its pool, plugin type, operation and deadline.")
             : request;
     }
+
+    public static JsonElement WriteRevealRequest(RevealCallbackRequest request) =>
+        JsonSerializer.SerializeToElement(request, PoolTypeForwardJsonContext.Default.RevealCallbackRequest);
+
+    public static RevealCallbackRequest ReadRevealRequest(JsonElement body) =>
+        body.Deserialize(PoolTypeForwardJsonContext.Default.RevealCallbackRequest)
+            ?? throw new JsonException("A reveal callback carried no request.");
+
+    public static string WriteRevealAnswer(RevealCallbackAnswer answer) =>
+        PoolForwardWire.Write(answer, PoolTypeForwardJsonContext.Default.RevealCallbackAnswer);
+
+    public static RevealCallbackAnswer ReadRevealAnswer(string body) =>
+        JsonSerializer.Deserialize(body, PoolTypeForwardJsonContext.Default.RevealCallbackAnswer)
+            ?? throw new JsonException("A reveal callback answer was empty.");
 }

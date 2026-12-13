@@ -15,7 +15,7 @@ public sealed class ForwardedBlockExecutionTests
     private static readonly TimeSpan HangGuard = PooledBlockRig.HangGuard;
 
     private static ForwardedBlockExecution Operation(PooledBlockRig rig, bool known = true) =>
-        new(rig.ScopeFactory, typeId => known && typeId == ScopeRig.TypeId ? rig.Owner : null, NullLoggerFactory.Instance);
+        new(rig.ScopeFactory, typeId => known && typeId == ScopeRig.TypeId ? rig.Owner : null, Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>(), NullLoggerFactory.Instance);
 
     private static PoolTypeForwardRequest Request(string blockTypeId = PooledBlockRig.EchoId) =>
         new(

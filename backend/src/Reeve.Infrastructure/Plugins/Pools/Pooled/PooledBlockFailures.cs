@@ -21,6 +21,7 @@ internal static class PooledBlockCodes
     public const string ForwardRefused = "plugin-block-forward-refused";
     public const string ForwardFailed = "plugin-block-forward-failed";
     public const string ForwardTimeout = "plugin-block-forward-timeout";
+    public const string RevealUnavailable = "plugin-block-reveal-unavailable";
 }
 
 internal sealed class PooledBlockCodedException(string code, string message) : Exception(message), IWorkflowCodedException
@@ -45,6 +46,11 @@ internal static class PooledBlockFailures
 
     public static PooledBlockCodedException OutputTypeMismatch(string blockTypeId, string output) =>
         new(PooledBlockCodes.OutputTypeMismatch, $"The output '{output}' of the block '{blockTypeId}' does not read as its declared port type.");
+
+    public static PooledBlockCodedException RevealUnavailable() =>
+        new(
+            PooledBlockCodes.RevealUnavailable,
+            "The secret reveal of a block forwarded to the host of its pool could not be completed: the backend that runs the workflow did not answer in time or its answer did not arrive. This reveal and every later reveal of the same execute fail.");
 
     public static PooledBlockCodedException ForwardTimeout(string blockTypeId) =>
         new(

@@ -9,7 +9,8 @@ internal sealed class PooledBlockForwarding(
     IPoolHostRule rule,
     Func<string, IPluginFactory?> factoryOf,
     Func<IRemotePlugins> remote,
-    Func<IPoolTypeForward> forward)
+    Func<IPoolTypeForward> forward,
+    Func<PoolCallbackSessions> callbacks)
 {
     public static readonly TimeSpan ForwardedBlockBudget = TimeSpan.FromMinutes(5);
 
@@ -19,16 +20,40 @@ internal sealed class PooledBlockForwarding(
             : null;
 
     public async Task<BlockExecuteResponse> ExecuteAsync(
-        PoolTypeForwardDestination destination, BlockExecuteRequest request, Guid callId, CancellationToken cancellationToken)
+        PoolTypeForwardDestination destination,
+        BlockExecuteRequest request,
+        Guid callId,
+        IPooledBlockReveal? reveal,
+        CancellationToken cancellationToken)
     {
-        var answer = await forward().ForwardAsync(
-            destination,
-            PoolTypeForwardOperations.BlockExecute,
-            JsonSerializer.SerializeToElement(request, PoolPluginJson.Default.BlockExecuteRequest),
-            ForwardedBlockBudget,
+        var held = reveal is null ? null : HoldReveal(destination, callId, reveal);
+        try
+        {
+            var answer = await forward().ForwardAsync(
+                destination,
+                PoolTypeForwardOperations.BlockExecute,
+                JsonSerializer.SerializeToElement(request, PoolPluginJson.Default.BlockExecuteRequest),
+                ForwardedBlockBudget,
+                callId,
+                cancellationToken).ConfigureAwait(false);
+            return answer.Deserialize(PoolPluginJson.Default.BlockExecuteResponse)
+                ?? throw new JsonException("A forwarded block execute was answered with an empty response.");
+        }
+        finally
+        {
+            held?.Release(callId);
+        }
+    }
+
+    private PoolCallbackSessions HoldReveal(PoolTypeForwardDestination destination, Guid callId, IPooledBlockReveal reveal)
+    {
+        var sessions = callbacks();
+        sessions.Hold(
             callId,
-            cancellationToken).ConfigureAwait(false);
-        return answer.Deserialize(PoolPluginJson.Default.BlockExecuteResponse)
-            ?? throw new JsonException("A forwarded block execute was answered with an empty response.");
+            destination.Host.ProcessId,
+            destination.PoolId,
+            new RevealCallbackReceiver(reveal, sessions.AnswerFits),
+            PoolCallbackBudget.RevealCallbackBudget);
+        return sessions;
     }
 }

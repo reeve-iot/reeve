@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -49,8 +52,16 @@ internal static class BlockForwardingDoubles
 
     public static PooledBlockForwarding Never() => Over(new FixedHeldPool(null), new FakeRemotePlugins(), new RecordingPoolTypeForward());
 
-    public static PooledBlockForwarding Over(IPoolHostRule rule, FakeRemotePlugins remote, IPoolTypeForward forward) =>
-        new(rule, _ => null, () => remote, () => forward);
+    public static PooledBlockForwarding Over(
+        IPoolHostRule rule, FakeRemotePlugins remote, IPoolTypeForward forward, PoolCallbackSessions? callbacks = null) =>
+        new(rule, _ => null, () => remote, () => forward, () => callbacks ?? Sessions(Substitute.For<IReplicaRequestRelay>()));
+
+    public static PoolCallbackSessions Sessions(IReplicaRequestRelay relay, TimeProvider? time = null)
+    {
+        relay.SendOverhead.Returns(TimeSpan.FromSeconds(4));
+        relay.MaxPayloadBytes.Returns(1024 * 1024);
+        return new PoolCallbackSessions(relay, new ReplicaEligibility(), time ?? TimeProvider.System, NullLogger<PoolCallbackSessions>.Instance);
+    }
 
     public static FakeRemotePlugins HostedBy(string poolId)
     {
