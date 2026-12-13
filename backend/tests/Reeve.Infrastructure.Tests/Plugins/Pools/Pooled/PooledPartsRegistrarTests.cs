@@ -261,7 +261,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.TriggerTypes.Find("pool-fixture.one").Should().BeOfType<PooledTriggerFactory>().Which.Owner.Should().Be(owner);
         rig.TriggerTypes.Find("pool-fixture.two").Should().BeOfType<PooledTriggerFactory>();
         sync.TryTake().Should().BeTrue("the arms of the new types do not wait for the backstop");
-        rig.Reloader.DrainTypeRestarts().Should().BeEquivalentTo("pool-fixture.one", "pool-fixture.two");
+        rig.Reloader.DrainTypeRestarts(_ => true).Should().BeEquivalentTo("pool-fixture.one", "pool-fixture.two");
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.TriggerTypes.Find("pool-fixture.taken").Should().BeSameAs(builtIn);
         rig.TriggerTypes.Find("pool-fixture.free").Should().BeOfType<PooledTriggerFactory>();
         rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().Contain("pool-fixture.taken").And.Contain("without an owner");
-        rig.Reloader.DrainTypeRestarts().Should().Equal("pool-fixture.free");
+        rig.Reloader.DrainTypeRestarts(_ => true).Should().Equal("pool-fixture.free");
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         var owner = rig.Owner(parts: TriggerParts(Trigger("pool-fixture.one"), Trigger("pool-fixture.two")));
         var registrar = rig.Registrar();
         Complete(registrar, owner);
-        rig.Reloader.DrainTypeRestarts();
+        rig.Reloader.DrainTypeRestarts(_ => true);
         using var sync = rig.Reloader.SubscribeSyncRequests();
         var update = rig.Owner(version: "3.0.0", parts: TriggerParts(Trigger("pool-fixture.two"), Trigger("pool-fixture.three")));
 
@@ -311,7 +311,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         rig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
         rig.TriggerTypes.Find("pool-fixture.two").Should().BeOfType<PooledTriggerFactory>();
         rig.TriggerTypes.Find("pool-fixture.three").Should().BeOfType<PooledTriggerFactory>();
-        rig.Reloader.DrainTypeRestarts().Should().BeEquivalentTo("pool-fixture.two", "pool-fixture.three");
+        rig.Reloader.DrainTypeRestarts(_ => true).Should().BeEquivalentTo("pool-fixture.two", "pool-fixture.three");
         sync.TryTake().Should().BeTrue();
     }
 
@@ -321,7 +321,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
         var owner = rig.Owner(parts: TriggerParts(Trigger("pool-fixture.one")));
         var registrar = rig.Registrar();
         Complete(registrar, owner);
-        rig.Reloader.DrainTypeRestarts();
+        rig.Reloader.DrainTypeRestarts(_ => true);
         using var sync = rig.Reloader.SubscribeSyncRequests();
         rig.Paths.Select(owner.PluginTypeId, new PluginAssemblyPathSelection.Missing(false));
 
@@ -329,7 +329,7 @@ public sealed class PooledPartsRegistrarTests : IDisposable
 
         rig.TriggerTypes.Find("pool-fixture.one").Should().BeNull();
         sync.TryTake().Should().BeTrue("the arms of the removed type stop at the next sync");
-        rig.Reloader.DrainTypeRestarts().Should().BeEmpty();
+        rig.Reloader.DrainTypeRestarts(_ => true).Should().BeEmpty();
     }
 
     [Fact]

@@ -34,7 +34,7 @@ public sealed class AutomationTriggerReloaderTests
         _reloader.RequestTypeRestartHere("acme.trigger");
 
         lane.TryTake().Should().BeTrue();
-        _reloader.DrainTypeRestarts().Should().Equal("acme.trigger");
+        _reloader.DrainTypeRestarts(_ => true).Should().Equal("acme.trigger");
     }
 
 

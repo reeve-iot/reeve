@@ -27,11 +27,11 @@ public sealed class TriggerHostedServiceTypeRestartTests
         reloader.RequestTypeRestartHere("acme.trigger");
         reloader.RequestTypeRestartHere("other.trigger");
 
-        var drained = reloader.DrainTypeRestarts();
+        var drained = reloader.DrainTypeRestarts(_ => true);
 
         drained.Should().BeEquivalentTo(new[] { "acme.trigger", "other.trigger" },
             "every requested type must surface exactly once; duplicates collapse");
-        reloader.DrainTypeRestarts().Should().BeEmpty(
+        reloader.DrainTypeRestarts(_ => true).Should().BeEmpty(
             "draining must consume the pending set so a second drain sees nothing");
     }
 

@@ -57,7 +57,7 @@ public sealed class PooledPartTextBoundTests : IDisposable
 
         rig.TriggerTypes.GetAll().Select(factory => factory.TriggerTypeId).Should().Equal(GoodId);
         rig.Log.At(LogLevel.Error).Should().ContainSingle().Which.Should().NotContain(LongText);
-        rig.Reloader.DrainTypeRestarts().Should().Equal(GoodId);
+        rig.Reloader.DrainTypeRestarts(_ => true).Should().Equal(GoodId);
     }
 
     [Fact]

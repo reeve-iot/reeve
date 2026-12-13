@@ -136,7 +136,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
 
         await runner.RunCycleAsync(CancellationToken.None);
 
-        _reloader.DrainTypeRestarts().Should().BeEmpty(
+        _reloader.DrainTypeRestarts(_ => true).Should().BeEmpty(
             "RunCycleAsync must drain the type-restart set each cycle");
     }
 

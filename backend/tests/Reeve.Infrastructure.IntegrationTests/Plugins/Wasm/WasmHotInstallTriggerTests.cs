@@ -57,7 +57,7 @@ public sealed class WasmHotInstallTriggerTests
             cancellationToken: CancellationToken.None);
 
         update.RequiresRestart.Should().BeFalse();
-        harness.Reloader.DrainTypeRestarts().Should().Contain(PluginTypeId,
+        harness.Reloader.DrainTypeRestarts(_ => true).Should().Contain(PluginTypeId,
             "an update must force-restart the prior running trigger proxy of the type");
 
         harness.Dispose();

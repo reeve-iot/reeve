@@ -193,7 +193,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         rig.TriggerTypes.Find(FixtureTriggerId).Should().BeOfType<PooledTriggerFactory>();
         completed.Result.Should().Be(new CallResult.Ok(Target));
         sync.TryTake().Should().BeTrue();
-        rig.Reloader.DrainTypeRestarts().Should().Equal(FixtureTriggerId);
+        rig.Reloader.DrainTypeRestarts(_ => true).Should().Equal(FixtureTriggerId);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class PooledPartsHotInstallTests : IDisposable
         var completed = await outcome.AfterInstanceCallsAsync([], _ => false);
 
         rig.TriggerTypes.Find(FixtureTriggerId).Should().BeNull();
-        rig.Reloader.DrainTypeRestarts().Should().BeEmpty();
+        rig.Reloader.DrainTypeRestarts(_ => true).Should().BeEmpty();
         completed.Result.Should().Be(new CallResult.NotApplicable());
     }
 
