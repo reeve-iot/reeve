@@ -246,9 +246,9 @@ public sealed class PluginPoolService(
             db.AuditEntries.Add(AuditEntryOf(actorUserId, DefaultSetAuditEvent, new { poolId = target.Id, fromPoolId = previous?.Id }));
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException e)
         {
-            throw PoolRequestRefusals.PoolUnknown(poolId);
+            throw PoolRequestRefusals.PoolUnknown(e.Entries.Select(entry => entry.Entity).OfType<PluginPool>().Select(pool => pool.Id).FirstOrDefault() ?? poolId);
         }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {

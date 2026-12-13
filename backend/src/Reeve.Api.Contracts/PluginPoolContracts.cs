@@ -29,8 +29,9 @@ public sealed record PluginPoolResponse(
     bool IsDefault = false);
 
 /// <summary>A plugin type a pool holds, or, in the list of unplaced types, a native type this host offers that no pool
-/// holds and that therefore does not run. <c>DisplayName</c> and <c>Instances</c> are empty for an assignment of a type
-/// this host does not offer as a pooled type.</summary>
+/// holds and that therefore does not run. <c>DisplayName</c> and <c>Instances</c> are empty for a type with no pooled
+/// factory: an assignment of a type this host does not offer, and a native type that declares only workflow blocks, trigger
+/// types or alert subscribers.</summary>
 public sealed record PluginPoolTypeResponse(
     string PluginTypeId,
     string? DisplayName,

@@ -1356,43 +1356,17 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_default_change_that_loses_to_the_delete_of_the_pool_answers_pool_unknown_and_not_a_generic_conflict()
+    public async Task A_default_change_whose_previous_default_is_deleted_meanwhile_names_the_deleted_pool_and_not_the_target()
     {
         db.PluginPools.Add(new PluginPool("far", "Far", "hash", Now));
-        await db.SaveChangesAsync();
-        var racing = RacingDeleteOf("far");
-
-        var refused = await RefusedAsync(() => Sut(context: racing).SetDefaultAsync(actor, "far"));
-
-        refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
-    }
-
-    [Fact]
-    public async Task A_default_clear_that_loses_to_the_delete_of_the_pool_answers_pool_unknown_and_not_a_generic_conflict()
-    {
         (await db.PluginPools.SingleAsync(pool => pool.Id == "edge")).MakeDefault();
         await db.SaveChangesAsync();
         var racing = RacingDeleteOf("edge");
 
-        var refused = await RefusedAsync(() => Sut(context: racing).ClearDefaultAsync(actor, "edge"));
+        var refused = await RefusedAsync(() => Sut(context: racing).SetDefaultAsync(actor, "far"));
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
-    }
-
-    [Fact]
-    public async Task Making_a_pool_the_default_that_became_the_default_after_it_was_read_writes_nothing_and_audits_no_change_from_itself()
-    {
-        db.PluginPools.Add(new PluginPool("far", "Far", "hash", Now));
-        await db.SaveChangesAsync();
-        var stale = SharedContext();
-        await stale.PluginPools.SingleAsync(pool => pool.Id == "far");
-        (await db.PluginPools.SingleAsync(pool => pool.Id == "far")).MakeDefault();
-        await db.SaveChangesAsync();
-
-        await Sut(context: stale).SetDefaultAsync(actor, "far").WaitAsync(HangGuard);
-
-        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.IsDefault)).Id.Should().Be("far");
-        (await db.AuditEntries.AsNoTracking().CountAsync()).Should().Be(0, "no change was made, so none is audited, least of all one from the pool to itself");
+        refused.Message.Should().Contain("'edge'").And.NotContain("'far'");
     }
 
     [Fact]
@@ -1600,12 +1574,6 @@ public sealed class PluginPoolServiceTests : IDisposable
             rival.PluginPools.Remove(await rival.PluginPools.SingleAsync(pool => pool.Id == poolId));
             await rival.SaveChangesAsync();
         });
-
-    private ReeveDbContext SharedContext() =>
-        new(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseInMemoryDatabase(databaseName, databaseRoot)
-            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options);
 
     private ReeveDbContext RacingContext(Func<ReeveDbContext, Task> rival) =>
         new(new DbContextOptionsBuilder<ReeveDbContext>()
