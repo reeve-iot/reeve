@@ -494,7 +494,7 @@ A session ends on either side by one of these, and a session that ended is held 
   host then closes the session's handle and sends the close to the pool, outside the pump that delivers signals and without
   waiting for the pool in it. The `End` and the close of the pool session start together, so an ended session releases its
   handle without waiting for the `End`. Whenever the host ends a
-  session on its own (any case above but an `End` signal of the plugin, delivered or not, which includes the binding's end), it first sends
+  session on its own (any case above but an `End` signal of the plugin, delivered or not, which includes the binding's end), it sends
   the forwarder one `End` through the same kind, once, without a retry; a forwarder that cannot take it is logged at warning
   level. A forwarder that answers `fenced` ends its own session, so its viewer gets the `End`.
 - Forwarder side: a gap, a late delivery or a failing sink, a send the host answers `gone` or `not-host` (or the relay
