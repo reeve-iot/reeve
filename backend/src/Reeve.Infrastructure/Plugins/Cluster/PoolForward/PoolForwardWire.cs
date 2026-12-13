@@ -34,6 +34,8 @@ internal sealed record RemoteWebRtcOpenRequest(
 
 internal sealed record InstanceReloadRequest(Guid ActorUserId);
 
+internal sealed record ReloadPreviewBuildAnswer(string? LoadedSha, string? PendingSha);
+
 internal sealed record OAuthRefreshContextAnswer(OAuthRefreshContext? Context)
 {
     private bool PrintMembers(StringBuilder builder)
@@ -53,6 +55,7 @@ internal sealed record OAuthRefreshContextAnswer(OAuthRefreshContext? Context)
 [JsonSerializable(typeof(RemoteWebRtcOpenRequest))]
 [JsonSerializable(typeof(OAuthRefreshContextAnswer))]
 [JsonSerializable(typeof(InstanceReloadRequest))]
+[JsonSerializable(typeof(ReloadPreviewBuildAnswer))]
 [JsonSerializable(typeof(PluginReloadResponse))]
 [JsonSerializable(typeof(JsonElement))]
 internal sealed partial class PoolForwardJsonContext : JsonSerializerContext;

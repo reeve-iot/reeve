@@ -56,8 +56,10 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         var lifetime = Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>();
         lifetime.ApplicationStopping.Returns(host.Stopping.Token);
         var hostTarget = new InstanceReloadHostTarget(scopes, new Lazy<IPluginInstanceManager>(host.Manager), lifetime);
+        var previewTarget = new ReloadPreviewHostTarget(new Lazy<IPluginInstanceManager>(host.Manager), host.Changes);
         rig.Forward.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>())
-            .Returns(call => hostTarget.RunAsync(call.Arg<PoolForwardRequest>(), call.Arg<CancellationToken>()));
+            .Returns(call => (call.Arg<PoolForwardRequest>().Target == PoolForwardTargets.ReloadPreviewRead ? (IForwardHostTargets)previewTarget : hostTarget)
+                .RunAsync(call.Arg<PoolForwardRequest>(), call.Arg<CancellationToken>()));
         rig.Forward.SenderRelay.SendWithoutRosterAsync(
                 Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
@@ -420,6 +422,98 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         Actions(host.Audit).Should().Equal("plugin.reload.requested", "plugin.reload.failed");
     }
 
+    private Task<PluginReloadPreviewResponse> PreviewAtSenderAsync() =>
+        sender.Service.GetReloadPreviewAsync(actor, instanceId, CancellationToken.None).WaitAsync(Guard);
+
+    private void HostHoldsBuild(string loaded, string? pending)
+    {
+        host.Manager.GetHealthSnapshot(instanceId).Returns(
+            new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, "/plugins/a.dll", "plugin.test"));
+        host.Manager.GetLoadedAssemblySha("/plugins/a.dll").Returns(loaded);
+        host.Changes.GetPendingSha("/plugins/a.dll").Returns(pending);
+    }
+
+    [Fact]
+    public async Task The_preview_of_an_instance_a_pool_elsewhere_runs_shows_the_build_the_host_holds_and_only_reads_at_the_host()
+    {
+        HostHoldsBuild("aaa", "bbb");
+
+        var preview = await PreviewAtSenderAsync();
+
+        (preview.BuildKnown, preview.LoadedSha, preview.PendingSha).Should().Be((true, "aaa", "bbb"));
+        relayTargets.Should().Equal(PoolForwardTargets.ReloadPreviewRead);
+        Actions(host.Audit).Should().BeEmpty();
+        await host.Manager.DidNotReceiveWithAnyArgs().ReloadPluginInstanceAsync(default, default);
+    }
+
+    [Fact]
+    public async Task The_preview_lists_the_devices_of_the_instance_from_the_database_of_the_sender()
+    {
+        HostHoldsBuild("aaa", null);
+
+        var preview = await PreviewAtSenderAsync();
+
+        preview.AffectedDevices.Should().BeEmpty();
+        preview.PendingSha.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_preview_of_a_local_instance_reads_its_own_runtime_and_forwards_nothing()
+    {
+        sender.Manager.GetPlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
+        sender.Manager.GetHealthSnapshot(instanceId).Returns(
+            new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, "/plugins/b.dll", "plugin.test"));
+        sender.Manager.GetLoadedAssemblySha("/plugins/b.dll").Returns("local");
+
+        var preview = await PreviewAtSenderAsync();
+
+        (preview.BuildKnown, preview.LoadedSha).Should().Be((true, "local"));
+        relayTargets.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(nameof(ReplicaRelayOutcome.TargetGone))]
+    [InlineData(nameof(ReplicaRelayOutcome.NotTaken))]
+    [InlineData(nameof(ReplicaRelayOutcome.NoAnswer))]
+    [InlineData(nameof(ReplicaRelayOutcome.Failed))]
+    [InlineData(PoolForwardCodes.Gone)]
+    [InlineData(PoolForwardCodes.NotHost)]
+    [InlineData(PoolForwardCodes.HostFenced)]
+    [InlineData(PoolForwardCodes.NotAdmitted)]
+    [InlineData(PoolForwardCodes.BuildMismatch)]
+    [InlineData(PoolForwardCodes.TooLarge)]
+    public async Task Any_outcome_but_an_answer_shows_the_build_as_unknown_and_not_as_absent(string outcome)
+    {
+        HostHoldsBuild("aaa", "bbb");
+        RelayOutcome(outcome switch
+        {
+            nameof(ReplicaRelayOutcome.TargetGone) => new ReplicaRelayOutcome.TargetGone(),
+            nameof(ReplicaRelayOutcome.NotTaken) => new ReplicaRelayOutcome.NotTaken(),
+            nameof(ReplicaRelayOutcome.NoAnswer) => new ReplicaRelayOutcome.NoAnswer(),
+            nameof(ReplicaRelayOutcome.Failed) => new ReplicaRelayOutcome.Failed(),
+            _ => new ReplicaRelayOutcome.Answered(PoolForwardWire.Of(outcome)),
+        });
+
+        var preview = await PreviewAtSenderAsync();
+
+        (preview.BuildKnown, preview.LoadedSha, preview.PendingSha).Should().Be((false, null, null));
+    }
+
+    [Fact]
+    public async Task The_cancellation_of_the_caller_is_not_an_unknown_build()
+    {
+        using var stop = new CancellationTokenSource();
+        rig.Forward.SenderRelay.SendWithoutRosterAsync(
+                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                stop.Cancel();
+                return Task.FromCanceled<ReplicaRelayOutcome>(call.ArgAt<CancellationToken>(5));
+            });
+
+        await FluentActions.Awaiting(() => sender.Service.GetReloadPreviewAsync(actor, instanceId, stop.Token).WaitAsync(Guard)).Should().ThrowAsync<OperationCanceledException>();
+    }
+
     private sealed class Side : IDisposable
     {
         private readonly ReeveDbContext db = new(new DbContextOptionsBuilder<ReeveDbContext>()
@@ -443,7 +537,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
                 new PluginRegistry(new Dictionary<string, IPluginFactory>(), new DiscoveryMatcherIndex([])),
                 new Reeve.Infrastructure.Secrets.SecretProviderRegistry([]),
                 Manager,
-                Substitute.For<IPluginAssemblyChangeStore>(),
+                Changes,
                 Audit,
                 Reeve.Infrastructure.Tests.IntegrationSettingsStoreTestFactory.Create(
                     db,
@@ -475,6 +569,8 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         }
 
         public FixedPoolHostRefusals Refusals { get; } = FixedPoolHostRefusals.Never();
+
+        public IPluginAssemblyChangeStore Changes { get; } = Substitute.For<IPluginAssemblyChangeStore>();
 
         public CancellationTokenSource Stopping { get; } = new();
 

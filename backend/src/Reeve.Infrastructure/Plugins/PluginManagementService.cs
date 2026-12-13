@@ -1592,11 +1592,9 @@ public sealed partial class PluginManagementService(
 
         await RequireManageableInstanceAsync(instanceId, ct);
 
-        var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
-        var assemblyPath = snapshot.AssemblyPath;
-
-        var loadedSha = assemblyPath is not null ? pluginInstanceManager.GetLoadedAssemblySha(assemblyPath) : null;
-        var pendingSha = assemblyPath is not null ? assemblyChangeStore.GetPendingSha(assemblyPath) : null;
+        var (buildKnown, loadedSha, pendingSha) = pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote
+            ? await ReadBuildAtHostAsync(remote, instanceId, ct)
+            : ReadBuildHere(instanceId);
 
         string? fromVersion = null;
         string? toVersion = null;
@@ -1606,7 +1604,35 @@ public sealed partial class PluginManagementService(
             .Select(d => new AffectedDeviceDto(d.Id, d.FriendlyName))
             .ToListAsync(ct);
 
-        return new PluginReloadPreviewResponse(loadedSha, pendingSha, fromVersion, toVersion, affectedDevices);
+        return new PluginReloadPreviewResponse(buildKnown, loadedSha, pendingSha, fromVersion, toVersion, affectedDevices);
+    }
+
+    private (bool BuildKnown, string? LoadedSha, string? PendingSha) ReadBuildHere(Guid instanceId)
+    {
+        var assemblyPath = pluginInstanceManager.GetHealthSnapshot(instanceId).AssemblyPath;
+        return assemblyPath is null
+            ? (true, null, null)
+            : (true, pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
+    }
+
+    private static async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAtHostAsync(
+        PooledRemotePlugin remote, Guid instanceId, CancellationToken ct)
+    {
+        try
+        {
+            var answer = await remote.CallAsync(
+                PoolForwardTargets.ReloadPreviewRead,
+                new Reeve.PluginHost.Protocol.Plugins.InstanceRef(instanceId),
+                Reeve.PluginHost.Protocol.Plugins.PoolPluginJson.Default.InstanceRef,
+                PoolForwardJsonContext.Default.ReloadPreviewBuildAnswer,
+                Reeve.PluginHost.Protocol.PoolDeadlines.Call,
+                ct);
+            return (true, answer.LoadedSha, answer.PendingSha);
+        }
+        catch (Exception exception) when (!(exception is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            return (false, null, null);
+        }
     }
 
     private async Task<PluginInstallation?> FindInstallationAsync(string pluginTypeId, CancellationToken ct)

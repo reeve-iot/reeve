@@ -34,6 +34,25 @@ type PollingState = 'idle' | 'polling' | 'success' | 'failure' | 'unconfirmed'
 
 const MAX_POLL_SECONDS = 30
 
+interface ReloadVerdict {
+  status: string
+  message: string | null
+}
+
+function verdictOf(updated: PluginInstanceResponse, reloadReplicaId: string | null): ReloadVerdict | null {
+  if (!reloadReplicaId) return null
+  if (updated.replicaId === reloadReplicaId) {
+    return {
+      status: (updated.replicaHealthStatus ?? updated.healthStatus)?.toLowerCase() ?? '',
+      message: (updated.replicaHealthStatus ? updated.replicaHealthMessage : updated.healthMessage) ?? null,
+    }
+  }
+  if (updated.healthReplicaId === reloadReplicaId) {
+    return { status: updated.healthStatus?.toLowerCase() ?? '', message: updated.healthMessage ?? null }
+  }
+  return null
+}
+
 function shortenSha(sha: string | null | undefined): string {
   if (!sha) return 'unknown'
   return sha.slice(0, 12)
@@ -92,7 +111,8 @@ export function PluginReloadModal({
         staleTime: 0,
       }).then((updated) => {
         if (pollingTerminalRef.current) return
-        if (!reloadReplicaIdRef.current || updated.replicaId !== reloadReplicaIdRef.current) {
+        const verdict = verdictOf(updated, reloadReplicaIdRef.current)
+        if (!verdict) {
           if (pollingSecondsRef.current >= MAX_POLL_SECONDS) {
             stopPolling()
             setPollingState('unconfirmed')
@@ -104,7 +124,7 @@ export function PluginReloadModal({
           }
           return
         }
-        const status = (updated.replicaHealthStatus ?? updated.healthStatus)?.toLowerCase() ?? ''
+        const status = verdict.status
 
         if (status === 'healthy' || status === 'running') {
           stopPolling()
@@ -117,7 +137,7 @@ export function PluginReloadModal({
           stopPolling()
           setPollingState('failure')
           void queryClient.invalidateQueries({ queryKey: queryKeys.pluginInstances })
-          onReloadFailure((updated.replicaHealthStatus ? updated.replicaHealthMessage : updated.healthMessage) ?? 'Reload failed — check logs for details.')
+          onReloadFailure(verdict.message ?? 'Reload failed — check logs for details.')
           onClose()
         } else if (pollingSecondsRef.current >= MAX_POLL_SECONDS) {
           stopPolling()
@@ -204,10 +224,17 @@ export function PluginReloadModal({
                       <strong>New version:</strong> {preview.toVersion}
                     </Typography>
                   ) : null}
-                  <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
-                    <strong>Loaded SHA:</strong> {shortenSha(preview.loadedSha)}
-                  </Typography>
-                  {preview.pendingSha && preview.pendingSha !== preview.loadedSha ? (
+                  {!preview.buildKnown ? (
+                    <Typography variant="body2" color="textSecondary" sx={{ fontSize: '0.75rem' }}>
+                      The loaded and pending builds could not be read from the replica that hosts this instance now.
+                    </Typography>
+                  ) : null}
+                  {preview.buildKnown ? (
+                    <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
+                      <strong>Loaded SHA:</strong> {shortenSha(preview.loadedSha)}
+                    </Typography>
+                  ) : null}
+                  {!preview.buildKnown ? null : preview.pendingSha && preview.pendingSha !== preview.loadedSha ? (
                     <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>
                       <strong>Pending SHA:</strong> {shortenSha(preview.pendingSha)}
                     </Typography>

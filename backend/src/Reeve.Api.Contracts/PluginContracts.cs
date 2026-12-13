@@ -144,8 +144,11 @@ public sealed record PluginNavEntryResponse(
     string? Icon);
 
 /// <summary>Preview data for the reload confirmation modal: loaded/pending SHA values, optional version
-/// strings (may be null), and the logical devices transiently affected by the reload.</summary>
+/// strings (may be null), and the logical devices transiently affected by the reload. <c>BuildKnown</c> is false when
+/// the instance runs at another replica and that replica could not be asked now, so the two SHA values are unknown and
+/// not absent.</summary>
 public sealed record PluginReloadPreviewResponse(
+    bool BuildKnown,
     string? LoadedSha,
     string? PendingSha,
     string? FromVersion,

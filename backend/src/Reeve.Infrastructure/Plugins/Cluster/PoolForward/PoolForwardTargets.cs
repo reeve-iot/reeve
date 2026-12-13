@@ -8,6 +8,8 @@ internal static class PoolForwardTargets
 
     public const string InstanceReload = "plugin.instance.reload";
 
+    public const string ReloadPreviewRead = "plugin.instance.reload-preview.read";
+
     private static readonly HashSet<string> Forwardable = new(StringComparer.Ordinal)
     {
         InputTargets.Resync,
@@ -37,6 +39,7 @@ internal static class PoolForwardTargets
         LifecycleTargets.Menu,
         OAuthRefreshContextRead,
         InstanceReload,
+        ReloadPreviewRead,
     };
 
     public static bool IsForwardable(string target) => Forwardable.Contains(target);
