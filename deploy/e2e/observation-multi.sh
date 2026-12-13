@@ -241,7 +241,7 @@ if [[ ! -e "${POOL_TOKEN_FILE}" ]]; then
   chmod 0644 "${POOL_TOKEN_FILE}"
 fi
 "${COMPOSE[@]}" up -d --wait timescaledb redis
-"${COMPOSE[@]}" up -d --no-deps backend backend2 backend3
+"${COMPOSE[@]}" up -d --no-deps registry backend backend2 backend3
 REGISTRY_PORT="$("${COMPOSE[@]}" port registry 5000 | sed 's/.*://')"
 [[ -n "${REGISTRY_PORT}" ]] || fail "registry publishes no port for 5000"
 for i in 0 1 2; do
