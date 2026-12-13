@@ -185,11 +185,19 @@ public sealed class PluginPoolService(
             .Select(assignment => new { assignment.PluginTypeId, assignment.PoolId })
             .ToListAsync(cancellationToken);
         var hosts = coordinationMode.IsClustered ? await hostTable().ReadAsync(cancellationToken) : null;
+        if (hosts is { Known: false } && ConnectingPoolsHostedElsewhere(rows.Select(row => row.Id)))
+        {
+            throw PoolRequestRefusals.PoolHostsUnreadable();
+        }
+
         var types = await TypesByPoolAsync(assignments.ToDictionary(a => a.PluginTypeId, a => a.PoolId, StringComparer.Ordinal), hosts, cancellationToken);
         var views = new List<PluginPoolView> { ViewOf(PoolIds.Default, "Default", TypesOf(types, PoolIds.Default), launches.DefaultRequiredProcesses, hosts) };
         views.AddRange(rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => ViewOf(row.Id, row.Name, TypesOf(types, row.Id), row.RequiredProcesses, hosts)));
         return views;
     }
+
+    private bool ConnectingPoolsHostedElsewhere(IEnumerable<string> rowIds) =>
+        rowIds.Prepend(PoolIds.Default).Any(poolId => launches.Connects(poolId) && presence.Of(poolId).Replica is null);
 
     private static List<PluginPoolTypeView> TypesOf(Dictionary<string, List<PluginPoolTypeView>> types, string poolId) =>
         types.TryGetValue(poolId, out var held) ? held : [];
