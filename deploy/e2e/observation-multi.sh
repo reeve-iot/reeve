@@ -150,7 +150,7 @@ TEARDOWN=true
 
 SECRET_DIR="${REPO_ROOT}/deploy/secrets"
 SECRETS_COMPLETE=true
-for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key; do
+for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key default-pool-token; do
   [[ -f "${SECRET_DIR}/${name}" ]] || SECRETS_COMPLETE=false
 done
 if [[ "${SECRETS_COMPLETE}" == true ]]; then
@@ -158,7 +158,7 @@ if [[ "${SECRETS_COMPLETE}" == true ]]; then
   echo "    (set E2E_ADMIN_PASSWORD to the content of deploy/secrets/bootstrap-admin-password)"
 else
   step "writing deploy/secrets (missing or incomplete)"
-  for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key; do
+  for name in postgres-password jwt-signing-key bootstrap-admin-password oidc-state-signing-key redis-password cluster-ask-key default-pool-token; do
     [[ -e "${SECRET_DIR}/${name}" ]] || GENERATED_SECRETS+=("${SECRET_DIR}/${name}")
   done
   bash "${REPO_ROOT}/deploy/scripts/bootstrap-secrets.sh" >/dev/null
@@ -230,7 +230,7 @@ step "building the backend image"
 
 step "bringing the three replicas up"
 "${COMPOSE[@]}" up -d --wait timescaledb redis
-"${COMPOSE[@]}" up -d backend backend2 backend3
+"${COMPOSE[@]}" up -d default-pool backend backend2 backend3
 REGISTRY_PORT="$("${COMPOSE[@]}" port registry 5000 | sed 's/.*://')"
 [[ -n "${REGISTRY_PORT}" ]] || fail "registry publishes no port for 5000"
 for i in 0 1 2; do
