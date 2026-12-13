@@ -22,7 +22,7 @@ Upgrading:
   (the URL of the webhook changes with it).
 - **Repository credential hosts are validated.** A new repository credential's host must be a host, a host and port,
   or an http(s) URL with no path, and it can be attached only to a repository or index on that host and port (the
-  GitHub hosts count as one, and may also be attached to a repository on `ghcr.io`). Existing credentials and their attachments keep working. A stored host that does not
+  GitHub hosts count as one, and may also be attached to a repository on `ghcr.io`). Existing credentials keep working, and an existing attachment keeps working unless it falls under the plain-http rule in the next item. A stored host that does not
   parse blocks only a new attach, with `credential_host_unreadable`: store the token again as a new credential with a
   valid host and attach that one. Editing an index re-checks the attachment only when its credential or URL changes.
 - **Blueprint sync stays on `Repositories:AllowedHosts`.** Every blueprint sync request and redirect hop must go to a
@@ -34,8 +34,9 @@ Upgrading:
   repository on another host (for example `https://git.home/acme/bp`) that uses a raw-URL template pointing at
   `raw.githubusercontent.com` used to send its token there. Its token now reaches only the repository's own host and
   port, so such a template is fetched without it and fails with a message that the token was withheld. If the files are
-  private, serve them from the repository's own host. A credential for a plain-http repository on such a host can no
-  longer be attached.
+  private, serve them from the repository's own host. A credential can no longer be attached to a plain-http repository, and a repository
+  already on plain http no longer receives its token. An index child on plain http silently loses the index credential
+  when the index's enabled state changes (a sync reports it as a warning); serve the repository over https.
 - **Private GitLab plugin repositories on a host without "gitlab" in its name work for the manifest and the asset
   download too.** The token goes only to the repository's own host, port and project, and no longer to the GitHub hosts
   when a release link points there.

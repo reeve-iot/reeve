@@ -167,4 +167,4 @@ The values shown are the defaults. `GalleryPageSize` accepts 1 to 200 and `Previ
 | A widget cannot be installed and is marked tampered | The bundle bytes do not match the declared checksum, which covers all declared files in declaration order. |
 | A screenshot never appears | It exceeded the per-file size limit at sync time, or the path is not relative to the bundle. |
 
-The credential header of a repository is sent only to the provider's own host.
+The credential header of a repository is sent only to the repository's own host and, for a GitHub repository, the GitHub hosts. A repository on plain http never receives it, and a credential cannot be attached to one.

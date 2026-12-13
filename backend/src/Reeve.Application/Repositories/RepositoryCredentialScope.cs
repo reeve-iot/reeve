@@ -7,9 +7,10 @@ public static class RepositoryCredentialScope
     public const string OutOfScopeReason = "credential_out_of_scope";
 
     public const string UnscopedDetail =
-        "A credential is attached to a GitLab repository only when its URL uses https and names the project "
+        "A credential is attached to a repository only when its URL uses https (a repository on plain http never "
+        + "receives a token), to a GitLab repository only when the URL also names the project "
         + "(https://<host>/<group>/<project>), and to an index only when its URL uses https, so that the token "
-        + "reaches that project or index and nothing else.";
+        + "reaches that project, repository or index and nothing else.";
 }
 
 public sealed class RepositoryCredentialWithheldException : Exception

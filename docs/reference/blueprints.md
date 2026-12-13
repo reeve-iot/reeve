@@ -53,7 +53,7 @@ At sync time each request is decided on its own, by the one rule every repositor
 over https, to the GitHub hosts for a repository on a GitHub host, to the repository's own host, port and project path
 for a GitLab one, and to the repository's own host and port for a repository on any other host. A raw-URL template on a
 different host is fetched without the token, so a repository on another host never sends its token to the GitHub
-hosts. A redirect hop outside that scope drops the token, and a request that fails with 401, 403 or 404 without it
+hosts. A repository on plain http never receives a token, and a credential cannot be attached to it. A redirect hop outside that scope drops the token, and a request that fails with 401, 403 or 404 without it
 reports that the token was withheld from that host; any other status surfaces as its own error.
 
 ## Install-time placeholders versus runtime expressions

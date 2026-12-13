@@ -412,8 +412,9 @@ address check. A C# script block that sets `GuardEgress = false` on its client o
   sync request and every redirect hop must stay on `Repositories:AllowedHosts`, and a refused one is
   written to the block log. The repository token is attached through the one repository token decision
   (`RepositoryAuthorization`) that every repository type, index and registry client uses: only over https,
-  and only when the request host belongs to the repository's provider: GitHub's API, raw and archive
-  hosts, or a GitLab repository's own host and project path. The blueprint client does not follow redirects
+  and only where the repository's own host allows it: GitHub's API, raw and archive hosts for a repository on a
+  GitHub host, a GitLab repository's own host and project path, and the repository's own host and port for a
+  repository on any other host. The blueprint client does not follow redirects
   itself: the same decision runs again at each hop, which drops the token outside that scope. The widget,
   GitLab plugin and index clients behave the same way; the GitHub plugin client and the OCI client let the runtime
   follow redirects, which removes the `Authorization` header on every hop. A GitLab repository URL that names no project
