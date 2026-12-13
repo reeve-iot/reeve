@@ -422,7 +422,7 @@ and the version field in the frame, not the package version, is what a receiver 
 
 ## Multiple replicas
 
-Every plugin loads on **every** replica. A native plugin's code runs in the pool process of each replica.
+Every plugin loads on **every** replica. A native plugin's code runs in the pool process of each replica, except for a type in a pool that connects from outside: its instances run in that pool's host replica only, and the other replicas read the loaded and pending build of such an instance from the host's status report.
 
 ### Plugin instance health
 

@@ -504,7 +504,9 @@ session ended may be admitted by another replica, which then is the host.
   ingest and the live WebRTC viewing of it, a peer call from a plugin of any replica to a plugin instance of the pool
   (instances of a type the caller lists as peers are listed from every replica), and the reload of an instance by the REST
   route (the host runs the reload, writes its audit entries and answers with its own replica id; the reload dialogue then
-  confirms by that replica). The refresh of an OAuth token, which a replica other than the host's performs for the
+  confirms from the fleet health that names that replica, whichever replica serves the page, and shows the loaded and
+  pending build of the host or says it cannot read them). A reload the sender stops waiting for after 120 seconds still
+  finishes at the host. The refresh of an OAuth token, which a replica other than the host's performs for the
   instance, reads the client's refresh context from the host. Each snapshot or stream request at another replica holds one of the host's 64
   request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
   viewer replica's. Still refused with `not_pool_host`, and a

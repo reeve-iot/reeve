@@ -452,12 +452,19 @@ signals the plugin raises come back as [callbacks](#a-webrtc-session-for-a-viewe
 run by the host itself and are not pool calls: `plugin.oauth.refresh-context.read` (the body names the instance; the answer
 is an object that holds the refresh context or none) and `plugin.instance.reload` (the body names the actor; the host runs
 the service's reload of that instance here only, under that user, and answers its response with the host's replica id).
-Each registers as its own set of host-side targets, a target name two sets answer stops the backend at startup, and the host
-cancels a host-side target at the deadline the sender carried and answers `deadline_exceeded`. A target the host runs
+A third, `plugin.instance.reload-preview.read` (the body names the instance; the answer carries the loaded and the pending
+build the host holds for it), only reads at the host and serves the preview of a reload. A replica that cannot get an
+answer shows the two builds as unknown. Each registers as its own set of host-side targets, a target name two sets answer
+stops the backend at startup, and the host asks a host-side target to stop at the deadline the sender carried and answers
+`deadline_exceeded` when it does; the ask does not guarantee an answer at the deadline, because a target answers when it
+has stopped. The reload is the exception: the host does not stop it at the deadline, and it runs to its end under the
+host's stopping token. A target the host runs
 itself answers every failure as `failed` with the code the sender maps back to the same exception, and an exception it
 cannot name as `forward_failed`. The reload answers `gone` when the instance does not run on the host, and the codes
-`reload_not_found`, `reload_deleting`, `reload_forbidden` and `reload_not_running` for the refusals a local reload gives;
-the sender throws the matching exception, and a code a nothing-ran outcome gave ends as a refused forward.
+`reload_not_found`, `reload_deleting`, `reload_forbidden`, `reload_not_running` and `reload_refused` (the reason of a reload
+the host refuses before it stops anything) for the refusals a local reload gives; the sender throws the matching exception,
+and a code a nothing-ran outcome gave ends as a refused forward. A host that loses the pool while it reloads answers `gone`
+after it has written the `requested` and `failed` audit entries.
 
 The relay's outcomes end the call at the sender as follows. `TargetGone` or `gone` ends `gone`. A request nobody took ends
 `forward_not_taken`: nothing ran, because the host could not read the request, is stopping, runs another build without
@@ -469,10 +476,11 @@ smaller of that and 5 s. A forwarded call costs more time than the same call on 
 delivery's 30 s, fires earlier than it would locally. The host's 64 inbound slots are shared by every request kind: a forward
 that stays open (a commission, an endpoint request, a view build) holds one, and while all are held the flow submits, holder
 calls, redescribes, recovery restarts and replica logs sent to that host end as not taken. A forwarded reload of an instance
-holds one for as long as the host stops and starts the instance, up to `PoolForwardBudget.Reload`, three lifecycle calls of
-30 s each (the stop, the create and the start), and a reload the host does not finish by then ends in a timeout at the sender
-and is cancelled at the host. A reload and an OAuth refresh-context read are the only forwards of this kind that are not
-pool calls; the OAuth read carries the call deadline of 30 s.
+holds one for as long as the host takes to reload the instance. The sender waits `PoolForwardBudget.Reload`, 120 s, for the
+answer and then ends in "forward unconfirmed"; the host finishes the reload anyway and the instance's state shows the result.
+The 120 s is a waiting bound and not a sum of stages, because the wait in the instance's queue and the evacuation of
+sessions are not bounded on the host either. The targets the host runs itself (the WebRTC session, the reload, the OAuth
+read and the reload preview) are not pool calls; the OAuth read and the preview carry the call deadline of 30 s.
 
 A forwarded call carries less than the same call on the host. A local call may be 1 MiB after one layer of JSON (the pool
 frame); a forwarded call is the body inside the forward's JSON inside the relay envelope, and the sealed result has to fit

@@ -4009,16 +4009,18 @@ The `reeve` status section carries `HostedPools`: the pools this replica holds a
 process's replica id, the time the session was published, the build and the running instances. An instance is its id and
 its incarnation (a number of this replica's process, read together with the report's `ProcessId`), the plugin type id,
 the contract names it exposes, the facts the other backends need (the discovery provider type, the onboarding kind and
-display name, the plugin's version) and whether its granted codes hold `HttpEndpoints`. An instance without the type id,
-the contracts or the grant flag comes from an older report and is skipped by the readers. The facts are carried as the
+display name, the plugin's version), whether its granted codes hold `HttpEndpoints`, and the loaded and the pending build of
+the assembly it runs from (two SHA-256 values read from the host's memory, as the instance page reads them; absent when the
+host knows none). An instance without the type id, the contracts or the grant flag comes from an older report and is
+skipped by the readers, and one without the builds reads as not known. The facts are carried as the
 instance reports them, each at most 2,048 characters, and the section has no cap of its own. For ASCII text, one instance with typical
-facts takes about 310 bytes of the section's JSON, one with every contract and every fact short about 660, and the worst
+facts takes about 310 bytes of the section's JSON (about 430 with the two builds), one with every contract and every fact short about 660, and the worst
 case, a type id and four facts of the full length, about 10.8 thousand; a character the JSON writer escapes (a non-ASCII
 character, or one of `<>&'+`) takes up to six bytes. Every report of this
 build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does
 not say. A pool in the grace after its session ended is not listed, nor is the default pool the backend launches
 itself. The member holds free text only in the plugin type id, the discovery provider type, the onboarding kind and display
-name and the plugin's version, each cut to 2,048 characters. The section reads this replica's memory only: `LocalHostedPools` builds the
+name and the plugin's version, each cut to 2,048 characters; the two builds are hex digests of 64 characters. The section reads this replica's memory only: `LocalHostedPools` builds the
 list from the published pool replicas and the manager, and the section never touches the database.
 
 `IPoolHostTable` answers, per pool, which replica hosts it. It reads the replica roster and names a host from the fresh
@@ -4105,7 +4107,9 @@ gateway.
 - **The pool list.** `HostReplicaId` of the list names the host: this replica when it holds the session, otherwise the
   host that the table names. For a pool that another replica hosts, `Connected`, `Since`, `ReplicaId` and `Build` are the
   host's, and each instance's `RunningPoolId` is what the host reports. A table that cannot be read leaves the local
-  view. A pool the backend launches has no host.
+  view only where this replica holds every pool that connects; otherwise the list is refused with 503 and the code
+  `pool_hosts_unreadable`, because the local view would show a pool another replica hosts as not connected. A pool the
+  backend launches has no host.
 - **Network egress.** `ExtraPoolsBootCheck` refuses a clustered host that sets `Plugins:Pools:EgressProxy` ("This host is
   clustered and Plugins:Pools:EgressProxy is set. A clustered host does not offer the egress proxy to the pools that
   connect from outside, so a type that uses network egress could not run in one: remove the Plugins:Pools:EgressProxy
