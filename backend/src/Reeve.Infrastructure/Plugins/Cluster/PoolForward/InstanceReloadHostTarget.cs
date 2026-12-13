@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Persistence;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
@@ -44,6 +45,10 @@ internal sealed class InstanceReloadHostTarget(IServiceScopeFactory scopes, Lazy
         catch (PluginInstanceNotPoolHostException exception)
         {
             throw new PoolCallException(PoolForwardCodes.Gone, exception.Message);
+        }
+        catch (InvalidOperationException exception) when (!DatabaseContention.IsDatabaseFault(exception))
+        {
+            throw new PoolCallException(InstanceReloadCodes.Refused, exception.Message);
         }
     }
 }

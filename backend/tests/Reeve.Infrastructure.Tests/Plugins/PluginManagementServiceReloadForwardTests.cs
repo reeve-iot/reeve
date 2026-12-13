@@ -249,6 +249,45 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     }
 
     [Fact]
+    public async Task A_reload_the_host_refuses_before_it_stops_anything_comes_back_as_the_invalid_operation_with_the_reason_of_a_local_reload()
+    {
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("The release needs a newer host.")));
+
+        var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowExactlyAsync<InvalidOperationException>();
+
+        thrown.Which.Message.Should().Be("The release needs a newer host.");
+        Actions(host.Audit).Should().Equal("plugin.reload.requested", "plugin.reload.failed");
+        Actions(sender.Audit).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_database_fault_during_the_reload_at_the_host_is_not_a_refusal_and_stays_forward_failed()
+    {
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("the database failed", new Npgsql.NpgsqlException("connection lost"))));
+
+        var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<PooledPluginCallException>();
+
+        thrown.Which.Code.Should().Be(PoolForwardCodes.Failed);
+    }
+
+    [Theory]
+    [InlineData(InstanceReloadCodes.NotFound, typeof(PluginInstanceNotFoundException))]
+    [InlineData(InstanceReloadCodes.Deleting, typeof(PluginInstanceDeletingException))]
+    [InlineData(InstanceReloadCodes.Forbidden, typeof(UnauthorizedAccessException))]
+    [InlineData(InstanceReloadCodes.NotRunning, typeof(PluginInstanceNotReloadableException))]
+    [InlineData(InstanceReloadCodes.Refused, typeof(InvalidOperationException))]
+    public async Task Each_code_the_host_answers_is_thrown_at_the_sender_as_the_exception_a_local_reload_throws(string code, Type expected)
+    {
+        RelayOutcome(new ReplicaRelayOutcome.Answered(PoolForwardWire.WriteAnswer(new PoolForwardAnswer(PoolForwardWire.Failed, null, code, "the text", null))));
+
+        var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<Exception>();
+
+        thrown.Which.GetType().Should().Be(expected);
+    }
+
+    [Fact]
     public async Task Any_other_failure_of_the_reload_at_the_host_stays_forward_failed_because_the_reload_may_have_run()
     {
         host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("secret detail of the host")));

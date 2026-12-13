@@ -49,6 +49,17 @@ public sealed class ReloadForwardAnswersTests
     }
 
     [Fact]
+    public async Task A_reload_the_host_refused_with_a_reason_answers_409_with_the_reason_and_no_error_code()
+    {
+        var answer = await ReloadAsync(new InvalidOperationException("The release needs a newer host."));
+
+        answer.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        var problem = answer.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Detail.Should().Be("The release needs a newer host.");
+        problem.Extensions.Should().NotContainKey("errorCode");
+    }
+
+    [Fact]
     public async Task A_reload_the_host_refused_for_a_missing_permission_answers_403()
     {
         var answer = await ReloadAsync(new UnauthorizedAccessException("Missing permission"));
