@@ -645,11 +645,12 @@ backend carries what that backend ingests.
   says that a pool of another replica holds a feed subscription (`feedSubscribed`, see
   [which replica hosts a pool](../architecture/plugins.md#which-replica-hosts-a-pool)). A report without the flag publishes nothing, publishing stops once the table is older than 45 s, and a single
   backend never publishes.
-- **Cost.** While any other backend reports a feed subscription, each backend publishes one bus message per ingested state
-  change, and the message reaches every backend that has a feed subscription of a plugin with one copy, which alone listens to the channel.
-  A message is at most 64 KiB less 1 KiB; a larger change is dropped with a Warning that is given once per source until a change of that
-  source fits. A backend holds the latest unpublished change of each source, at most 1,024 pending changes, a plain and a typed change of one source counting separately; a change of a
-  further source is dropped, with a Warning at most once a minute that names how many were dropped.
+- **Cost.** While any other backend reports a feed subscription, each backend publishes one bus message per ingested
+  state change, and the message reaches every backend that has a feed subscription of a plugin with one copy, which
+  alone listens to the channel. A message is at most 64 KiB less 1 KiB; a larger change is dropped with a Warning that
+  is given once per source until a change of that source fits. A backend holds the latest unpublished change of each
+  source, at most 1,024 pending changes, a plain and a typed change of one source counting separately; a change the
+  backend does not hold yet is dropped, with a Warning at most once a minute that names how many were dropped.
 - **Receiving.** At the backend that hosts the pool, a state that other backends ingested reaches the feeds of the plugins with
   one copy only. It never reaches a feed-driven trigger, an automation, the workflow wake or the Matter bridge, so a state fires them once, at the
   backend that ingested it, and a state received from the bus is never published again.
