@@ -162,7 +162,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         services.AddLogging(builder => builder.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new HostEnvironment());
-        services.AddPermissivePluginGenerationGuard();
+        services.AddPermissivePluginGenerationGuard(FixedPoolAssignments.FixtureTypeIds);
         services.RemoveAll<IConnectionMultiplexer>();
         services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
         services.RemoveAll<IPoolProcessLauncher>();

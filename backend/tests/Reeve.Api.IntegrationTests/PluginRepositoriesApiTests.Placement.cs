@@ -8,6 +8,9 @@ using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Xunit;
 
@@ -175,22 +178,31 @@ public sealed partial class PluginRepositoriesApiTests
         await RemovePlacementAsync(FactoryDeclaredPluginTypeId);
         await factory.AwaitAppliedAsync();
 
-        var create = await client.PostAsJsonAsync(
+        using var onlyTheAssignmentStarts = factory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Plugins:InstanceSweepInterval", SweepOutlastingTheTest));
+        using var slowClient = onlyTheAssignmentStarts.CreateClient();
+        await factory.AwaitAppliedAsync(onlyTheAssignmentStarts.Services);
+
+        var create = await slowClient.PostAsJsonAsync(
             "/api/plugins/instances",
             new CreatePluginInstanceRequest(FactoryDeclaredPluginTypeId, "Unplaced", IsEnabled: true, new Dictionary<string, string>()));
         create.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = (await create.Content.ReadFromJsonAsync<PluginInstanceResponse>())!;
 
-        (await WaitUntilAsync(async () => (await InstanceAsync(created.Id)).HealthStatus == "Faulted")).Should().BeTrue();
-        var faulted = await InstanceAsync(created.Id);
+        (await WaitUntilAsync(async () => (await InstanceAsync(slowClient, created.Id)).HealthStatus == "Faulted")).Should().BeTrue();
+        var faulted = await InstanceAsync(slowClient, created.Id);
         faulted.HealthMessage.Should().Be(
             $"The plugin type '{FactoryDeclaredPluginTypeId}' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools (plugin_type_unplaced).");
+        var pluginManager = onlyTheAssignmentStarts.Services.GetRequiredService<IPluginInstanceManager>();
+        pluginManager.GetPlugin(created.Id).Should().BeNull("the type is unplaced, and the sweep of this host is an hour away");
 
-        var assign = await client.PutAsync($"/api/plugins/pools/{PoolSeeding.DefaultPoolId}/types/{FactoryDeclaredPluginTypeId}", null);
+        await onlyTheAssignmentStarts.Services.GetRequiredService<IPoolReplicas>()
+            .WaitForLocalAsync(PoolSeeding.DefaultPoolId, CancellationToken.None).WaitAsync(PoolStart);
+        var assign = await slowClient.PutAsync($"/api/plugins/pools/{PoolSeeding.DefaultPoolId}/types/{FactoryDeclaredPluginTypeId}", null);
         assign.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        var pluginManager = factory.Services.GetRequiredService<IPluginInstanceManager>();
-        (await WaitUntilAsync(() => Task.FromResult(pluginManager.GetPlugin(created.Id) is not null))).Should().BeTrue();
+        (await WaitUntilAsync(() => Task.FromResult(pluginManager.GetPlugin(created.Id) is not null))).Should().BeTrue(
+            "the sweep of this host is an hour away, so only the start after the assignment can have started the instance");
     }
 
     [Fact]
@@ -212,8 +224,10 @@ public sealed partial class PluginRepositoriesApiTests
         (await PlacementOfAsync(bundledTypeId)).Should().Be(PoolSeeding.DefaultPoolId);
     }
 
-    private async Task<PluginInstanceResponse> InstanceAsync(Guid instanceId) =>
-        (await client.GetFromJsonAsync<PluginInstanceResponse>($"/api/plugins/instances/{instanceId}"))!;
+    private const string SweepOutlastingTheTest = "01:00:00";
+
+    private static async Task<PluginInstanceResponse> InstanceAsync(HttpClient over, Guid instanceId) =>
+        (await over.GetFromJsonAsync<PluginInstanceResponse>($"/api/plugins/instances/{instanceId}"))!;
 
     private async Task RemovePlacementAsync(string pluginTypeId)
     {

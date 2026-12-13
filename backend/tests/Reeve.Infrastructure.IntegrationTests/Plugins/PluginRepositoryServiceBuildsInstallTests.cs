@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Tests.Plugins;
 using CmdScale.EntityFrameworkCore.TimescaleDB;
 using System.Formats.Tar;
 using System.Reflection;
@@ -56,6 +57,7 @@ public sealed class PluginRepositoryServiceBuildsInstallTests : IDisposable
     public PluginRepositoryServiceBuildsInstallTests()
     {
         _db = TestDbContextFactory.Create(_dbName);
+        TestPoolRows.AddDefault(_db);
         var authz = Substitute.For<IAuthorizationService>();
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())

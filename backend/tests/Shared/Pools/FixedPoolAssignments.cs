@@ -11,7 +11,7 @@ internal sealed class FixedPoolAssignments : IPoolAssignments
     private readonly object gate = new();
     private (string TypeId, ReadHold Hold)? held;
 
-    public string PoolOf(string pluginTypeId)
+    public string? PoolOf(string pluginTypeId)
     {
         var folded = Fold(pluginTypeId);
         ReadHold? hold = null;
@@ -25,7 +25,20 @@ internal sealed class FixedPoolAssignments : IPoolAssignments
         }
 
         hold?.Pass();
-        return assigned.TryGetValue(folded, out var poolId) ? poolId : PoolIds.Default;
+        return assigned.TryGetValue(folded, out var poolId) ? poolId : null;
+    }
+
+    public static readonly string[] FixtureTypeIds = ["pool-fixture", "pool-fixture-bare", "blocks-only", "reeve.virtual-devices", "lazy-dependency"];
+
+    public static FixedPoolAssignments Placing(params string[] pluginTypeIds)
+    {
+        var assignments = new FixedPoolAssignments();
+        foreach (var pluginTypeId in pluginTypeIds)
+        {
+            assignments.Assign(pluginTypeId, PoolIds.Default);
+        }
+
+        return assignments;
     }
 
     public void Assign(string pluginTypeId, string poolId) => assigned[Fold(pluginTypeId)] = poolId;

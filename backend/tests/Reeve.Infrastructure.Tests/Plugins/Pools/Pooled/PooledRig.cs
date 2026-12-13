@@ -83,7 +83,7 @@ internal sealed class PooledRig : IAsyncDisposable
 
     public IPoolReplicas Replicas => fixedReplicas;
 
-    public FixedPoolAssignments Assignments { get; } = new();
+    public FixedPoolAssignments Assignments { get; } = FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds);
 
     public RecordingTypeVerification Verifications { get; } = new();
 

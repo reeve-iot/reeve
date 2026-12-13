@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Tests.Plugins;
 using System.Formats.Tar;
 using System.IO;
 using System.Threading;
@@ -94,6 +95,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     public async Task An_update_staged_from_the_fallback_instance_records_its_networks_not_the_requested_ones()
     {
         await using var db = TestDbContextFactory.Create(nameof(An_update_staged_from_the_fallback_instance_records_its_networks_not_the_requested_ones));
+        TestPoolRows.AddDefault(db);
         Seed(db, OperatorNetworkManifestJson);
         var deployed = WorkloadInstance.Create(Guid.NewGuid(), siblingInstanceId, PluginTypeId, "agent", At);
         deployed.SetResolvedParameters(OnNetworks("lan-a"), At);
@@ -149,6 +151,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     public async Task Two_workload_instances_start_one_ordered_cohort_and_record_consent_once()
     {
         await using var db = TestDbContextFactory.Create(nameof(Two_workload_instances_start_one_ordered_cohort_and_record_consent_once));
+        TestPoolRows.AddDefault(db);
         Seed(db);
         var initiator = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
         var consent = Substitute.For<IDeploymentConsentStore>();
@@ -221,6 +224,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     public async Task A_build_split_refuses_before_the_cohort_or_consent_is_started()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_build_split_refuses_before_the_cohort_or_consent_is_started));
+        TestPoolRows.AddDefault(db);
         Seed(db);
         var initiator = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
         var consent = Substitute.For<IDeploymentConsentStore>();
@@ -266,6 +270,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     public async Task A_changed_workload_instance_set_refuses_before_cohort_and_consent()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_changed_workload_instance_set_refuses_before_cohort_and_consent));
+        TestPoolRows.AddDefault(db);
         Seed(db);
         var initiator = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
         var consent = Substitute.For<IDeploymentConsentStore>();
@@ -312,6 +317,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     public async Task A_single_instance_changed_member_set_refuses_before_initiation()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_single_instance_changed_member_set_refuses_before_initiation));
+        TestPoolRows.AddDefault(db);
         Seed(db);
         var initiator = Substitute.For<IWorkloadUpdateInitiator>();
         var rows = Substitute.For<IWorkloadInstanceRepository>();
@@ -357,6 +363,7 @@ public sealed class PluginRepositoryServiceUpdateCohortTests
     public async Task A_sibling_only_blocker_does_not_echo_success_or_drop_clicked_parameters()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_sibling_only_blocker_does_not_echo_success_or_drop_clicked_parameters));
+        TestPoolRows.AddDefault(db);
         Seed(db);
         var initiator = Substitute.For<IWorkloadUpdateInitiator, IWorkloadUpdateCohortInitiator>();
         var consent = Substitute.For<IDeploymentConsentStore>();

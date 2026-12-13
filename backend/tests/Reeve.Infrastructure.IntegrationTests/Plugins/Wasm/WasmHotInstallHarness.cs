@@ -60,6 +60,7 @@ internal sealed class WasmHotInstallHarness : IDisposable
     {
         options ??= new WasmHotInstallHarnessOptions();
         var db = TestDbContextFactory.Create(testName, ensureFresh: options.EnsureFreshDatabase);
+        Reeve.Infrastructure.Tests.Plugins.TestPoolRows.AddDefault(db);
         var dbName = GetTestDbName(testName);
         var connString = ConnectionStringFor(dbName);
 

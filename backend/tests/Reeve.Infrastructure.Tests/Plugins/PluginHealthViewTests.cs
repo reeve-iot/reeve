@@ -574,6 +574,7 @@ public sealed class PluginHealthViewTests
 
     private void RegisterPooledType()
     {
+        assignments.Assign(Instance.PluginTypeId, PoolIds.Default);
         var descriptor = new PluginTypeDescriptor(
             Instance.PluginTypeId,
             new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [], [], [], false),

@@ -112,7 +112,7 @@ internal sealed class ScopeRig : IAsyncDisposable
 
     public CountingReplicas ScopeWaits { get; }
 
-    public FixedPoolAssignments Assignments { get; } = new();
+    public FixedPoolAssignments Assignments { get; } = FixedPoolAssignments.Placing([TypeId, .. FixedPoolAssignments.FixtureTypeIds]);
 
     public IPoolReplicas Replicas => replicas;
 
