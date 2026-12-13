@@ -365,15 +365,22 @@ public sealed class WorkflowDebuggerTests : IDisposable
         }
     }
 
-    private WorkflowDebugSessionRetentionService BuildRetentionService(int retentionDays)
-        => new(
+    private async Task SweepRetentionAsync(int retentionDays)
+    {
+        var sweep = new ObservedSweep<WorkflowDebugSessionRetentionService>(factory.Services);
+        var service = new WorkflowDebugSessionRetentionService(
             factory.Services.GetRequiredService<IServiceScopeFactory>(),
             Microsoft.Extensions.Options.Options.Create(
                 new WorkflowDebugOptions { SnapshotRetentionDays = retentionDays }),
             factory.Services.GetRequiredService<ReeveWorkflowClock>(),
-            factory.Services.GetRequiredService<IWorkflowLeaderGate>(),
+            sweep,
             factory.Services.GetRequiredService<IWorkflowDebugBlobStore>(),
-            NullLogger<WorkflowDebugSessionRetentionService>.Instance);
+            sweep);
+
+        await service.RunSweepTickAsync(CancellationToken.None);
+
+        sweep.ShouldHaveSweptCleanly();
+    }
 
     private async Task<int> CountSessionAsync(Guid sessionId)
     {
@@ -406,7 +413,7 @@ public sealed class WorkflowDebuggerTests : IDisposable
 
         (await CountSessionAsync(sessionId)).Should().Be(1, "the session must exist before the sweep");
 
-        await BuildRetentionService(retentionDays).RunSweepTickAsync(CancellationToken.None);
+        await SweepRetentionAsync(retentionDays);
 
         (await CountSessionAsync(sessionId)).Should()
             .Be(0, "the retention sweep must delete expired terminal sessions");
@@ -427,7 +434,7 @@ public sealed class WorkflowDebuggerTests : IDisposable
             await seedDb.SaveBothAsync();
         }
 
-        await BuildRetentionService(retentionDays: 7).RunSweepTickAsync(CancellationToken.None);
+        await SweepRetentionAsync(retentionDays: 7);
 
         (await CountSessionAsync(sessionId)).Should()
             .Be(1, "a session inside the retention window must survive the sweep");
@@ -449,7 +456,7 @@ public sealed class WorkflowDebuggerTests : IDisposable
             await seedDb.SaveBothAsync();
         }
 
-        await BuildRetentionService(retentionDays: 0).RunSweepTickAsync(CancellationToken.None);
+        await SweepRetentionAsync(retentionDays: 0);
 
         (await CountSessionAsync(sessionId)).Should()
             .Be(1, "a retention window of zero must be clamped, not read as delete everything");
@@ -481,7 +488,7 @@ public sealed class WorkflowDebuggerTests : IDisposable
         await blobs.PutBytesAsync(snapshot.ObjectStorageKey, [1, 2, 3], CancellationToken.None);
         await blobs.PutBytesAsync(sessionId.ToString(), [4, 5, 6], CancellationToken.None);
 
-        await BuildRetentionService(retentionDays).RunSweepTickAsync(CancellationToken.None);
+        await SweepRetentionAsync(retentionDays);
 
         (await blobs.GetBytesAsync(snapshot.ObjectStorageKey, CancellationToken.None)).Should()
             .BeNull("the sweep must delete the snapshot blob, not only its row");
@@ -511,7 +518,7 @@ public sealed class WorkflowDebuggerTests : IDisposable
             await seedDb.SaveBothAsync();
         }
 
-        await BuildRetentionService(retentionDays).RunSweepTickAsync(CancellationToken.None);
+        await SweepRetentionAsync(retentionDays);
 
         (await CountSessionAsync(sessionId)).Should()
             .Be(0, "an abandoned session past the retention window must be swept whatever its status");
