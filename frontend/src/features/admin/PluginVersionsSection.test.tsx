@@ -188,7 +188,7 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
   })
 
   it('anInstalledTypeWithoutAnAssignmentOffersThePicker', async () => {
-    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([typeEntry(null)])
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([typeEntry(null) as never])
     const installSpy = await rollBackOverATypeWithoutAnInstance()
 
     await screen.findByTestId('pool-picker')
