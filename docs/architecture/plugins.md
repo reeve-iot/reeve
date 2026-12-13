@@ -3028,10 +3028,12 @@ A backend that does not host the pool keeps its slots too. When the pump takes a
 session of the pool and `IPoolHostRule` holds, it reads the host of the pool from `IRemotePlugins.HostOf`. Where a host is
 named, the alert is forwarded as `alert.deliver` of the relay kind `plugin.pool-type-forward` with the class name and the
 alert, bounded by `PooledAlertSubscriber.DeliveryBound`, and the host's alert bus puts it into the queue of its slot of the
-same class name and answers once it is queued: `queued`, `full` when that queue holds 64 alerts, or `no-slot` when the host
+same plugin type and class name and answers once it is queued: `queued`, `full` when that queue holds 64 alerts, or `no-slot` when the host
 has no slot of the name or no current subscriber in it. Anything but `queued`, and every failure of the forward, is dropped
 with a Warning that names the class and the issue code and the outcome, never the message, and nothing is sent again.
-Where no host is named, the alert is dropped with the Warning of the refusal. A forward in flight holds the queue of
+Where no host is named, the alert is dropped with the Warning of the refusal. An alert that was forwarded here is never
+forwarded again: when this backend no longer holds the pool by the time the pump takes it, it is dropped with one Warning
+that names the pool. A forward in flight holds the queue of
 its subscriber behind it for at most the bound, and nothing else limits it. The order of alerts is not kept across
 backends, and an alert that more than one backend publishes is delivered once for each publishing backend.
 
