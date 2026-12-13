@@ -79,12 +79,10 @@ it. A card shows the host one or two status intervals after the pool connected.
 
 In the install dialog of a native plugin a pool picker offers the pools with the default preselected; with no default
 pool it has no selection and the install button waits for a choice. The update of a type that is placed shows its pool
-read-only, and one of a type that is in no pool asks for the pool. A WASM plugin shows no picker. With no pool, or
-while the pool list cannot be read, the marketplace and repository pages show the reason and offer no install or
-update; uninstalling stays available.
-
-With no pool, installing or updating a plugin from a repository, by hand or automatically, is refused with
-`no_plugin_pool`; uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
+read-only, and one of a type that is in no pool asks for the pool. A WASM plugin shows no picker. With no pool,
+installing or updating a plugin from a repository, by hand or automatically, is refused with `no_plugin_pool`, and
+the marketplace and repository pages show the reason and offer no install or update; while the pool list cannot be
+read they do the same. Uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
 install must name its pool and is refused with `install_pool_required` otherwise; an install of a WASM plugin needs no
 pool choice. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
 uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default.
@@ -492,7 +490,9 @@ The section, its fields and what a declaration does to the database are in
   for a type this host does not offer and, for a type with network egress, without `Plugins:Pools:EgressProxy`, whose
   starts then fail with `egress_proxy_not_configured` until you set the section and restart the backend.
 - A declared type must be a native plugin type. A declaration that lists an installed WASM type refuses the start, naming the
-  type and its pool: remove the type from `Managed:Pools` and start again.
+  type and its pool: remove the type from `Managed:Pools` and start again. A WASM plugin installed later releases the
+  placement a declaration wrote for its type, with an audit entry, and the next start refuses the declaration until
+  the type is removed from it.
 - `Default: true` on one declared pool makes it the default; without one no pool is the default. At most one pool may
   declare it, and while the section is managed the panel's make and clear default are refused as `feature_managed`.
 - `Types` places and moves: a type that is declared under a pool is moved there, and a type that is no longer listed

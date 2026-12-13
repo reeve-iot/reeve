@@ -75,8 +75,8 @@ Upgrading:
   4. Assign the listed types. Each one starts without a restart.
   5. With no pool, installing and updating plugins from a repository is refused (`no_plugin_pool`); with pools and no
      default, a native install names its pool (`install_pool_required`). `Managed:Pools` takes `Default: true` on one
-     pool, a type that it no longer lists keeps its pool, and a declaration that drops a pool holding installed types
-     refuses the start.
+     pool, a type that it no longer lists keeps its pool, and a declaration that drops a pool holding installed types or
+     lists an installed WASM type refuses the start.
 - `Workflow:ExecutionHistory:*` enforces the ranges [the configuration reference](docs/operations/configuration.md) lists
   for it: a value outside them (for example `RetentionDays: 0`) refuses the start where it was accepted unchecked. Fix
   such a value before upgrading.
@@ -222,8 +222,8 @@ Upgrading:
   code (0 after a stop signal or a shutdown the backend asked for, 4 after a lost session).
 - **`Managed:Pools`** declares the pools, their tokens and the types each runs, and the panel and the API stop writing
   them (`feature_managed`, 409). It is read once when the backend starts, so a change applies at the next restart and
-  raises `configuration.pending`; a pool that is not declared is removed. A clustered host applies a declaration as any
-  other does.
+  raises `configuration.pending`; a pool that is not declared is removed. A declaration that lists an installed WASM type
+  refuses the start, naming the type. A clustered host applies a declaration as any other does.
 - **Moving a type to a pool** (`PUT api/plugins/pools/{id}/types/{pluginTypeId}`) refuses before it changes anything
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
   the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
