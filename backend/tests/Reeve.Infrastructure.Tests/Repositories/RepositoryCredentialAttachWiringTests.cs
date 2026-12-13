@@ -196,8 +196,10 @@ public sealed class RepositoryCredentialAttachWiringTests
         return index;
     }
 
-    [Fact]
-    public async Task Renaming_an_index_whose_stored_attachment_fails_the_attach_rule_is_accepted_when_the_pair_is_unchanged()
+    [Theory]
+    [InlineData(LegacyUrl)]
+    [InlineData("https://RAW.GithubUserContent.com:443/acme/index/main/index.json")]
+    public async Task Renaming_an_index_whose_stored_attachment_fails_the_attach_rule_is_accepted_when_the_pair_is_unchanged(string sentUrl)
     {
         using var db = InMemoryDb();
         var credentialId = await StoreCredentialAsync(db, "ghcr.io");
@@ -205,7 +207,7 @@ public sealed class RepositoryCredentialAttachWiringTests
 
         var renamed = await Indexes(db).UpdateIndexAsync(
             Guid.NewGuid(), index.Id,
-            new UpdateResourceIndexRequest("renamed", LegacyUrl, "main", 5, credentialId, null, null), CancellationToken.None);
+            new UpdateResourceIndexRequest("renamed", sentUrl, "main", 5, credentialId, null, null), CancellationToken.None);
 
         renamed.Name.Should().Be("renamed");
         renamed.CredentialId.Should().Be(credentialId);

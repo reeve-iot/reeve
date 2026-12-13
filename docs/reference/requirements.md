@@ -559,7 +559,8 @@ index lists resources, versions, digests and yanked flags. It takes precedence o
 may advertise a signing key, which verifies nothing until an operator compares the fingerprint and accepts it. The
 official publisher's key is built in and trusted from first boot. The operator can revoke it. Repository
 credentials are encrypted, never returned by an API, attachable only to a repository or index on the credential's own
-host, sent only to that repository's hosts and dropped on a redirect that leaves them. See
+host and port (the GitHub hosts count as one), sent only to requests inside that repository's scope and not sent on a
+redirect hop outside it. See
 [Plugin distribution](plugin-distribution.md).
 
 Every plugin declares the minimum Reeve SDK it needs (`minSdkVersion`), and Reeve provides one SDK version. The floor is

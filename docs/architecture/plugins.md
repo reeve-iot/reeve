@@ -192,7 +192,7 @@ signature grounds, but its signature is still verified and recorded, because sig
 not the transport.
 
 A publisher index is its own entity listing, per entry, the resource type, source, latest version, digest and
-an optional yanked flag. One credential attaches to the index, when its host matches the index URL's host,
+an optional yanked flag. One credential attaches to the index, only when its host and port match the index URL's (the GitHub hosts count as one),
 and is inherited by its children, where the repository token rule decides each request; a priority
 field decides between indexes. An index carries metadata only, so it can be public while artifacts stay
 private, and a public index listing private resources reveals that they exist. A compromised index can point
