@@ -23,6 +23,8 @@ internal sealed partial class PooledPluginFlows(
 {
     internal const string RestartedMessage = "The plugin's process restarted. Submit this step again.";
 
+    internal const string HostChangedMessage = "The plugin's pool is now hosted by another replica, so this flow ended. Start it again.";
+
     public Task<FlowAnswer<ConfigFlowStep>> ConfigStartAsync(
         PooledPluginFactory type, Guid subjectId, CancellationToken cancellationToken) =>
         RunAsync(
@@ -242,8 +244,11 @@ internal sealed partial class PooledPluginFlows(
     private static FlowAnswer<ConfigFlowResult> RetryAnswer() =>
         FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(RestartedMessage));
 
-    private static FlowAnswer<ConfigFlowResult> RefusedAnswer(string text) =>
-        FlowAnswer<ConfigFlowResult>.Found(new ConfigFlowResult.Retry(text));
+    private static FlowAnswer<ConfigFlowResult> RefusedAnswer(PooledPluginCallException refusal) =>
+        FlowAnswer<ConfigFlowResult>.Found(
+            refusal.NamesOtherHost
+                ? new ConfigFlowResult.Error(HostChangedMessage)
+                : new ConfigFlowResult.Retry(refusal.Message));
 
     private static FlowLookup? LookupOf(PooledPluginCallException exception, bool instanceKeyed) =>
         exception.Code switch
@@ -301,7 +306,7 @@ internal sealed partial class PooledPluginFlows(
         Func<TResult>? onLoss,
         Func<PooledScope, CancellationToken, Task<TResult>> call,
         CancellationToken cancellationToken,
-        Func<string, TResult>? onNamedRefusal = null)
+        Func<PooledPluginCallException, TResult>? onNamedRefusal = null)
     {
         using var expiry = new CancellationTokenSource(deadline, timeProvider);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
@@ -324,7 +329,7 @@ internal sealed partial class PooledPluginFlows(
         }
         catch (PooledPluginCallException exception) when (onNamedRefusal is not null && (exception.Code == PooledCallFailures.EgressProxyNotConfigured || PooledCallFailures.IsNotPoolHost(exception)))
         {
-            return onNamedRefusal(exception.Message);
+            return onNamedRefusal(exception);
         }
 
         var answered = false;

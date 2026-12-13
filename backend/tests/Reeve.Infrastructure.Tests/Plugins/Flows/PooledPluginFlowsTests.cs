@@ -548,6 +548,51 @@ public sealed class PooledPluginFlowsTests
     }
 
     [Fact]
+    public async Task A_config_submit_at_a_replica_whose_pool_another_host_now_has_ends_the_flow_with_an_error_that_says_to_start_it_again()
+    {
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        rig.Scope.Refusals.RefusingPoolHostedBy(SecondPool, NonHostText);
+
+        var answer = await rig.ConfigSubmitAsync(ConfigContext()).WaitAsync(HangGuard);
+
+        answer.Lookup.Should().Be(FlowLookup.Found);
+        answer.Value.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Be(PooledPluginFlows.HostChangedMessage);
+        rig.Scope.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_repair_submit_at_a_replica_whose_pool_another_host_now_has_ends_the_flow_with_an_error_that_says_to_start_it_again()
+    {
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        rig.Scope.Refusals.RefusingPoolHostedBy(SecondPool, NonHostText);
+
+        var answer = await rig.Flows.RepairSubmitAsync(
+            rig.Type, "step", Answers, RepairContext(Guid.NewGuid(), PoolHostFakes.Create().Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
+
+        answer.Value.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Be(PooledPluginFlows.HostChangedMessage);
+    }
+
+    [Fact]
+    public async Task An_action_submit_at_a_replica_whose_pool_another_host_now_has_ends_the_flow_with_an_error_that_says_to_start_it_again()
+    {
+        await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);
+        rig.Scope.AddPool(SecondPool);
+        rig.Scope.Assignments.Assign(TypeId, SecondPool);
+        rig.Scope.Refusals.RefusingPoolHostedBy(SecondPool, NonHostText);
+        var instanceId = Guid.NewGuid();
+        rig.Serve(instanceId);
+
+        var answer = await rig.Flows.ActionSubmitAsync(
+            TypeId, "step", Answers, ActionContext(instanceId, PoolHostFakes.Create().Host), TimeSpan.FromSeconds(30), CancellationToken.None).WaitAsync(HangGuard);
+
+        answer.Value.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Be(PooledPluginFlows.HostChangedMessage);
+    }
+
+    [Fact]
     public async Task A_flow_start_on_a_replica_that_does_not_host_the_pool_fails_with_the_named_refusal()
     {
         await using var rig = await FlowRig.StartAsync(ScopeSource.Connecting);

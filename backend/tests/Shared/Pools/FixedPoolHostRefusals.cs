@@ -36,6 +36,12 @@ internal sealed class FixedPoolHostRefusals : IPoolHostRefusals
         return this;
     }
 
+    public FixedPoolHostRefusals RefusingPoolHostedBy(string poolId, string message)
+    {
+        pools[poolId] = new PoolHostRefusal(message, NamesOtherHost: true);
+        return this;
+    }
+
     public Task<PoolHostRefusal?> ForInstanceAsync(Guid instanceId, string? pluginTypeId, CancellationToken cancellationToken) =>
         Task.FromResult(instances.GetValueOrDefault(instanceId) ?? Volatile.Read(ref everyInstance));
 

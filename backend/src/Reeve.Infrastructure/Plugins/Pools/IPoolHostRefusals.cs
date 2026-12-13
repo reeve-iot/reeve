@@ -11,7 +11,7 @@ public interface IPoolHostRefusals
     Task<PoolHostRefusal?> ForAssignmentAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken);
 }
 
-public sealed record PoolHostRefusal(string Message)
+public sealed record PoolHostRefusal(string Message, bool NamesOtherHost = false)
 {
     public const string Code = Reeve.Application.Plugins.PluginInstanceNotPoolHostException.ErrorCode;
 }

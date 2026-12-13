@@ -76,7 +76,7 @@ public sealed class PoolHostRefusalsForTypeTests : IAsyncLifetime
         var registry = new PluginRegistry(
             new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [PooledRig.FixtureTypeId] = factory ?? rig.Factory },
             new DiscoveryMatcherIndex([]));
-        return new PoolHostRefusals(() => registry, rule, () => table, Substitute.For<IClusterGenerations>());
+        return new PoolHostRefusals(() => registry, rule, () => table, Substitute.For<IClusterGenerations>(), new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()));
     }
 
     private static PoolHost HostOf(string poolId, string replicaId) =>

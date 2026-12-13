@@ -839,7 +839,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>,
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
             sp.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>,
-            sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>()));
+            sp.GetRequiredService<Reeve.Cluster.IClusterGenerations>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolProcessLauncher, Reeve.Infrastructure.Plugins.Pools.DotnetPoolProcessLauncher>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments, Reeve.Infrastructure.Plugins.Pools.PoolAssignments>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.PoolReplicaDirectory>();

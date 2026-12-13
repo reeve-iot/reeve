@@ -1,5 +1,6 @@
 using Reeve.Application.ReplicaStatus;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -9,7 +10,8 @@ public sealed class PoolHostRefusals(
     Func<PluginRegistry> registry,
     IPoolHostRule rule,
     Func<IPoolHostTable> table,
-    IClusterGenerations generations) : IPoolHostRefusals
+    IClusterGenerations generations,
+    ReplicaProcessIdentity process) : IPoolHostRefusals
 {
     public async Task<PoolHostRefusal?> ForInstanceAsync(Guid instanceId, string? pluginTypeId, CancellationToken cancellationToken)
     {
@@ -56,6 +58,7 @@ public sealed class PoolHostRefusals(
             : hosts.HostOf(poolId) is { } host
                 ? $"hosted by replica '{host.HostReplicaId}'"
                 : "which no replica hosts now";
-        return new PoolHostRefusal($"{subject} runs in the pool '{poolId}', {where}. This replica cannot reach it ({PoolHostRefusal.Code}).");
+        var namesOtherHost = hosts.Known && hosts.HostOf(poolId) is { HostProcessId: { } processId } && processId != process.Local.ProcessId;
+        return new PoolHostRefusal($"{subject} runs in the pool '{poolId}', {where}. This replica cannot reach it ({PoolHostRefusal.Code}).", namesOtherHost);
     }
 }
