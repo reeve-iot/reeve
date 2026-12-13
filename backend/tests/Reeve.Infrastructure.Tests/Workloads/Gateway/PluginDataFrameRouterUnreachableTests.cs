@@ -48,17 +48,6 @@ public sealed class PluginDataFrameRouterUnreachableTests
     }
 
     [Fact]
-    public async Task An_owner_with_a_local_copy_is_not_unreachable_and_the_refusals_are_not_asked()
-    {
-        manager.GetLoadedPlugin(Owner).Returns(Substitute.For<IReevePlugin>());
-        var refusals = Substitute.For<IPoolHostRefusals>();
-
-        (await new PluginDataFrameRouter(manager, () => refusals).UnreachableAsync(Owner, CancellationToken.None)).Should().BeNull();
-
-        refusals.ReceivedCalls().Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task An_owner_with_a_remote_object_is_not_unreachable_and_the_refusals_are_not_asked()
     {
         manager.GetLoadedOrRemotePlugin(Owner).Returns(Substitute.For<IReevePlugin>());

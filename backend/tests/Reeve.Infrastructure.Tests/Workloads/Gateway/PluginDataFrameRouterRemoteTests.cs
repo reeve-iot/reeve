@@ -73,6 +73,15 @@ public sealed class PluginDataFrameRouterRemoteTests : PluginInstanceManagerExit
     }
 
     [Fact]
+    public async Task An_owner_with_a_local_copy_is_not_unreachable_even_when_its_pool_is_refused()
+    {
+        LocalRuns();
+        var router = new PluginDataFrameRouter(Manager, () => FixedPoolHostRefusals.Never().RefusingInstance(owner, "no host"));
+
+        (await router.UnreachableAsync(owner, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
     public void With_no_copy_nothing_resolves_and_the_owner_is_not_running()
     {
         Router.ResolveIngestor(owner).Should().BeNull();
