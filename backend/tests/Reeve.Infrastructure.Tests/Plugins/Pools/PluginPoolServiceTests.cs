@@ -22,6 +22,7 @@ using Reeve.Infrastructure.Discovery.Matchers;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.Egress;
@@ -804,6 +805,119 @@ public sealed class PluginPoolServiceTests : IDisposable
         var refused = (await ((Func<Task>)(() => AssignAsync(PoolIds.Default))).Should().ThrowAsync<PoolAssignmentRefusedException>()).Which;
 
         refused.Code.Should().Be(PoolAssignmentRefusals.PoolNotConnectedCode);
+    }
+
+    [Fact]
+    public async Task The_forwarded_assignment_runs_at_the_host_under_the_actor_and_writes_one_audit_entry()
+    {
+        coordination.IsClustered.Returns(true);
+        var edge = PublishPool("edge");
+
+        var answer = await HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
+
+        PoolTypeForwardWire.ReadAssignAnswer(answer).Should().NotBeNull();
+        await verification.Received(1).EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>());
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).Should()
+            .Match<PluginPoolAssignment>(row => row.PluginTypeId == TypeId && row.PoolId == "edge");
+        var entry = await db.AuditEntries.AsNoTracking().SingleAsync();
+        entry.EventType.Should().Be(PluginPoolService.AssignedAuditEvent);
+        entry.UserId.Should().Be(actor);
+    }
+
+    [Fact]
+    public async Task The_forwarded_assignment_is_checked_for_permission_as_the_actor_it_carries()
+    {
+        var forwardedActor = Guid.NewGuid();
+        PublishPool("edge");
+
+        await HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", forwardedActor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
+
+        await authz.Received(1).EnsurePermissionAsync(forwardedActor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>());
+        (await db.AuditEntries.AsNoTracking().SingleAsync()).UserId.Should().Be(forwardedActor);
+    }
+
+    [Fact]
+    public async Task A_capability_switched_off_at_the_host_is_answered_with_its_code()
+    {
+        PublishPool("edge");
+        var service = Sut(DeploymentCapabilities.Off(CapabilitySwitches.PluginInstall));
+
+        var act = () => HostOperation(service).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
+
+        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(CapabilitySwitchedOffException.ErrorCode);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_refusal_of_the_assignment_at_the_host_leaves_it_as_a_call_failure_with_its_code_and_text()
+    {
+        coordination.IsClustered.Returns(true);
+        hostRule.HostedElsewhere("edge");
+        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.NotKnown);
+
+        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
+
+        var failure = (await act.Should().ThrowAsync<PoolCallException>()).Which;
+        failure.Code.Should().Be(PoolAssignmentRefusals.NotPoolHostCode);
+        failure.Message.Should().Contain("the host of the pool is not known now");
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_type_the_host_does_not_know_is_answered_with_the_type_not_found_code()
+    {
+        PublishPool("edge");
+
+        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor, "acme-missing"), CancellationToken.None).WaitAsync(HangGuard);
+
+        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolAssignCodes.TypeNotFound);
+    }
+
+    [Fact]
+    public async Task A_refused_permission_at_the_host_is_answered_with_the_forbidden_code()
+    {
+        PublishPool("edge");
+        authz.EnsurePermissionAsync(actor, PermissionCodes.IntegrationsManage, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new UnauthorizedAccessException("no")));
+
+        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
+
+        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolAssignCodes.Forbidden);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task Files_the_host_cannot_read_are_answered_with_the_unreadable_code()
+    {
+        var edge = PublishPool("edge");
+        verification.EnsureAsync(edge, Arg.Any<PooledTypeSource>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new PluginFilesUnreadableException("The file 'bin/Acme.dll' cannot be read.")));
+
+        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
+
+        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PluginFilesUnreadableException.Code);
+    }
+
+    [Fact]
+    public async Task A_managed_feature_at_the_host_is_answered_with_the_feature_managed_code()
+    {
+        PublishPool("edge");
+        poolsConfig.When(config => config.EnsureWritable()).Do(_ => throw new FeatureManagedException(FeatureKeys.PluginPools));
+
+        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
+
+        (await act.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(FeatureManagedException.ErrorCode);
+    }
+
+    [Fact]
+    public async Task A_failure_the_host_does_not_map_is_left_to_the_forward_to_answer()
+    {
+        PublishPool("edge");
+        verification.EnsureAsync(default!, default!, default).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("surprise")));
+
+        var act = () => HostOperation(Sut()).RunAsync(ForwardedAssignment("edge", actor, CapabilityCaller.Actor), CancellationToken.None).WaitAsync(HangGuard);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Theory]
@@ -1602,6 +1716,18 @@ public sealed class PluginPoolServiceTests : IDisposable
             new DiscoveryMatcherIndex([]));
         return (Sut(registryOverride: realRegistry), caller);
     }
+
+    private ForwardedPoolAssignment HostOperation(PluginPoolService service)
+    {
+        var provider = new ServiceCollection().AddScoped(_ => service).BuildServiceProvider();
+        publications.Add(provider);
+        return new ForwardedPoolAssignment(provider.GetRequiredService<IServiceScopeFactory>());
+    }
+
+    private static PoolTypeForwardRequest ForwardedAssignment(string poolId, Guid forwardedActor, CapabilityCaller caller, string pluginTypeId = TypeId) =>
+        new(
+            PoolBuild.Current, poolId, Guid.NewGuid(), pluginTypeId, PoolTypeForwardOperations.PoolAssign,
+            PoolTypeForwardWire.WriteAssignRequest(new PoolTypeAssignRequest(forwardedActor, caller)), 30_000);
 
     private Task AssignAsync(string poolId, PluginPoolService? service = null, string pluginTypeId = TypeId) =>
         (service ?? Sut()).AssignAsync(actor, pluginTypeId, poolId).WaitAsync(HangGuard);

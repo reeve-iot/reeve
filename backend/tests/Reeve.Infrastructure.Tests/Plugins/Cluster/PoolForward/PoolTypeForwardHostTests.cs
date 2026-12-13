@@ -52,16 +52,6 @@ public sealed class PoolTypeForwardHostTests
     }
 
     [Fact]
-    public async Task The_pool_assign_operation_is_refused_while_no_host_target_runs_it()
-    {
-        var rig = RigWith(out _);
-
-        var reply = await rig.HandleAsync(rig.Request(operation: PoolTypeForwardOperations.PoolAssign));
-
-        PoolForwardRig.Answer(reply).Status.Should().Be(PoolForwardWire.Refused);
-    }
-
-    [Fact]
     public async Task A_pool_replica_with_no_live_session_here_is_not_host_before_the_fence_is_read()
     {
         var rig = RigWith(out var operation);

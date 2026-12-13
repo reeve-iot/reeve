@@ -2061,7 +2061,8 @@ public static class ServiceCollectionExtensions
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>);
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>);
-        services.AddScoped<Reeve.Application.Plugins.IPluginPoolService, Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
+        services.AddScoped<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
+        services.AddScoped<Reeve.Application.Plugins.IPluginPoolService>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>());
         services.AddScoped<Reeve.Infrastructure.Plugins.Pools.ManagedPoolsApplier>();
         services.AddReeveJob<PluginRepositorySyncJob>(PluginRepositorySyncJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);
     }

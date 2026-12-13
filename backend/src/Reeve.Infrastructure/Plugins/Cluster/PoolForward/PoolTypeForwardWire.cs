@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Configuration;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
@@ -32,6 +33,12 @@ internal sealed record PoolTypeAlertRequest(
 
 internal sealed record PoolTypeAlertAnswer([property: JsonRequired] string Outcome);
 
+internal sealed record PoolTypeAssignRequest(
+    [property: JsonRequired] Guid ActorUserId,
+    [property: JsonRequired, JsonConverter(typeof(JsonStringEnumConverter<CapabilityCaller>))] CapabilityCaller Caller);
+
+internal sealed record PoolTypeAssignAnswer;
+
 internal sealed record RevealCallbackRequest([property: JsonRequired] string Input);
 
 internal sealed record RevealCallbackAnswer(
@@ -57,6 +64,8 @@ internal sealed record RevealCallbackAnswer(
 [JsonSerializable(typeof(PoolTypeForwardRequest))]
 [JsonSerializable(typeof(PoolTypeAlertRequest))]
 [JsonSerializable(typeof(PoolTypeAlertAnswer))]
+[JsonSerializable(typeof(PoolTypeAssignRequest))]
+[JsonSerializable(typeof(PoolTypeAssignAnswer))]
 [JsonSerializable(typeof(RevealCallbackRequest))]
 [JsonSerializable(typeof(RevealCallbackAnswer))]
 [JsonSerializable(typeof(JsonElement))]
@@ -131,4 +140,22 @@ internal static class PoolTypeForwardWire
     public static PoolTypeAlertAnswer ReadAlertAnswer(JsonElement body) =>
         body.Deserialize(PoolTypeForwardJsonContext.Default.PoolTypeAlertAnswer)
             ?? throw new JsonException("A forwarded alert delivery was answered with an empty answer.");
+
+    public static JsonElement WriteAssignRequest(PoolTypeAssignRequest request) =>
+        JsonSerializer.SerializeToElement(request, PoolTypeForwardJsonContext.Default.PoolTypeAssignRequest);
+
+    public static PoolTypeAssignRequest ReadAssignRequest(JsonElement body)
+    {
+        var request = body.Deserialize(PoolTypeForwardJsonContext.Default.PoolTypeAssignRequest);
+        return request is null || request.ActorUserId == Guid.Empty
+            ? throw new JsonException("A forwarded assignment carried no actor.")
+            : request;
+    }
+
+    public static JsonElement WriteAssignAnswer() =>
+        JsonSerializer.SerializeToElement(new PoolTypeAssignAnswer(), PoolTypeForwardJsonContext.Default.PoolTypeAssignAnswer);
+
+    public static PoolTypeAssignAnswer ReadAssignAnswer(JsonElement body) =>
+        body.Deserialize(PoolTypeForwardJsonContext.Default.PoolTypeAssignAnswer)
+            ?? throw new JsonException("A forwarded assignment was answered with an empty answer.");
 }

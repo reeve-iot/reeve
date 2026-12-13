@@ -324,6 +324,10 @@ public sealed class PluginPoolService(
         Auditing.AuditWriter.Entity(
             new ApplicationAuditEntry(actorUserId, eventType, nameof(PluginPool), null, metadata), clock.UtcNow);
 
+    public Task AssignHereAsync(
+        Guid actorUserId, string pluginTypeId, string poolId, CapabilityCaller caller, CancellationToken cancellationToken) =>
+        AssignAsync(actorUserId, pluginTypeId, poolId, caller, cancellationToken);
+
     public async Task AssignAsync(
         Guid actorUserId, string pluginTypeId, string poolId,
         CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
