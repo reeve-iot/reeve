@@ -80,12 +80,19 @@ public abstract class ReeveControllerBase : ControllerBase
 
     /// <summary>Overload for permission-denial exceptions other than <see cref="UnauthorizedAccessException"/>
     /// (e.g. <c>DashboardAccessDeniedException</c>, <c>WorkflowScriptingPermissionException</c>).</summary>
-    protected ObjectResult ForbiddenFromPermission(Exception ex)
+    protected ObjectResult ForbiddenFromPermission(Exception ex) => ForbiddenFromPermission(ex, HttpContext);
+
+    /// <summary>The generic 403 of <see cref="ForbiddenFromPermission(Exception)"/> for code that runs outside a
+    /// controller instance, such as the start of a flow that another replica forwarded.</summary>
+    internal static ObjectResult ForbiddenFromPermission(Exception ex, HttpContext httpContext)
     {
-        var logger = HttpContext.RequestServices
+        var logger = httpContext.RequestServices
             .GetService(typeof(ILogger<ReeveControllerBase>)) as ILogger<ReeveControllerBase>;
-        logger?.LogWarning("auth.permission_denied: {Detail} (path={Path})", ex.Message, LogValue.Safe(HttpContext.Request.Path.ToString()));
-        return StatusCode(StatusCodes.Status403Forbidden, CreateProblem(StatusCodes.Status403Forbidden, GenericForbiddenMessage));
+        logger?.LogWarning("auth.permission_denied: {Detail} (path={Path})", ex.Message, LogValue.Safe(httpContext.Request.Path.ToString()));
+        return new ObjectResult(CreateProblem(StatusCodes.Status403Forbidden, GenericForbiddenMessage))
+        {
+            StatusCode = StatusCodes.Status403Forbidden,
+        };
     }
 
     /// <summary>Appends the scoped bootstrap password-change cookie — the only thing a caller who still

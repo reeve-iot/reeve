@@ -37,18 +37,24 @@ public sealed class AlertRepairFlowsController(
         {
             return refused;
         }
+        return await StartRepairFlowHereAsync(repairFlowOrchestrator, userId, id, cancellationToken);
+    }
+
+    internal static async Task<ObjectResult> StartRepairFlowHereAsync(
+        IRepairFlowOrchestrator orchestrator, Guid userId, Guid alertId, CancellationToken cancellationToken)
+    {
         try
         {
-            var result = await repairFlowOrchestrator.StartAsync(userId, id, cancellationToken);
-            return Ok(new RepairFlowStartResponse(result.FlowId, StepToDto(result.FirstStep)));
+            var result = await orchestrator.StartAsync(userId, alertId, cancellationToken);
+            return new OkObjectResult(new RepairFlowStartResponse(result.FlowId, StepToDto(result.FirstStep)));
         }
         catch (ArgumentException ex)
         {
-            return NotFound(CreateProblem(StatusCodes.Status404NotFound, ex.Message));
+            return new NotFoundObjectResult(CreateProblem(StatusCodes.Status404NotFound, ex.Message));
         }
         catch (InvalidOperationException ex) when (!DatabaseContention.IsDatabaseFault(ex))
         {
-            return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));
+            return new BadRequestObjectResult(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));
         }
     }
 
@@ -172,18 +178,23 @@ public sealed class AlertRepairFlowsController(
     private async Task<IActionResult?> RefuseUnlessMayActAsync(Guid alertId, bool goneIfMissing, CancellationToken cancellationToken)
     {
         var permissions = User.FindAll(AuthenticationConstants.PermissionsClaim).Select(claim => claim.Value).ToHashSet(StringComparer.Ordinal);
-        var viewer = new AlertViewer(CurrentUserId, permissions, User);
+        return await RefuseUnlessMayActAsync(alerts, new AlertViewer(CurrentUserId, permissions, User), alertId, goneIfMissing, HttpContext, cancellationToken);
+    }
+
+    internal static async Task<ObjectResult?> RefuseUnlessMayActAsync(
+        IAlertQuery alerts, AlertViewer viewer, Guid alertId, bool goneIfMissing, HttpContext httpContext, CancellationToken cancellationToken)
+    {
         var item = await alerts.GetAsync(viewer, alertId, cancellationToken);
         if (item is null)
         {
             return goneIfMissing
-                ? StatusCode(StatusCodes.Status410Gone, CreateProblem(StatusCodes.Status410Gone, "Repair flow session has expired."))
-                : NotFound(CreateProblem(StatusCodes.Status404NotFound, "Alert not found."));
+                ? new ObjectResult(CreateProblem(StatusCodes.Status410Gone, "Repair flow session has expired.")) { StatusCode = StatusCodes.Status410Gone }
+                : new NotFoundObjectResult(CreateProblem(StatusCodes.Status404NotFound, "Alert not found."));
         }
 
-        return AlertAccess.MayAct(item.Alert.Kind, permissions)
+        return AlertAccess.MayAct(item.Alert.Kind, viewer.PermissionCodes)
             ? null
-            : ForbiddenFromPermission(new UnauthorizedAccessException($"alert {alertId}: the act permission of its kind is missing"));
+            : ForbiddenFromPermission(new UnauthorizedAccessException($"alert {alertId}: the act permission of its kind is missing"), httpContext);
     }
 
     private static ConfigFlowStepDto StepToDto(ConfigFlowStep step) => new()
