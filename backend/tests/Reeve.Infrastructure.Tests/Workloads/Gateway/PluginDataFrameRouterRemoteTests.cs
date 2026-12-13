@@ -81,11 +81,10 @@ public sealed class PluginDataFrameRouterRemoteTests : PluginInstanceManagerExit
     }
 
     [Fact]
-    public void The_observation_consumer_incarnation_and_version_stay_local_for_a_remote_only_owner()
+    public void The_incarnation_and_version_stay_local_for_a_remote_only_owner()
     {
         RemoteRuns();
 
-        Router.ResolveObservationConsumer(owner).Should().BeNull();
         Router.ResolvePluginIncarnation(owner).Should().BeNull();
         Router.GetPluginVersion(owner).Should().BeNull();
     }

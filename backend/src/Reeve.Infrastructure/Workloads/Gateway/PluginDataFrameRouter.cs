@@ -26,7 +26,7 @@ public sealed class PluginDataFrameRouter(IPluginInstanceManager pluginInstanceM
 
     public async ValueTask<string?> UnreachableAsync(Guid pluginInstanceId, CancellationToken cancellationToken)
     {
-        if (pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) is not null || pluginInstanceManager.GetLoadedOrRemotePlugin(pluginInstanceId) is not null)
+        if (pluginInstanceManager.GetLoadedOrRemotePlugin(pluginInstanceId) is not null)
         {
             return null;
         }

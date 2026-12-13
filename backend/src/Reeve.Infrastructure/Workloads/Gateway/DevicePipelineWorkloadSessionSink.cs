@@ -215,7 +215,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         {
             return await router.UnreachableAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex)
         {
             LogOwnerReachCheckFailed(logger, ex, pluginInstanceId);
             return null;

@@ -63,7 +63,7 @@ public sealed class ForwardedFrameSizeTests
     }
 
     [Fact]
-    public async Task A_plain_text_frame_forwards_up_to_a_few_hundred_bytes_below_the_inbound_message_limit()
+    public async Task A_plain_text_frame_forwards_up_to_within_a_kibibyte_of_the_inbound_message_limit()
     {
         var largest = await LargestForwardedAsync(PlainText);
 

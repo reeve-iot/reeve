@@ -64,11 +64,31 @@ public sealed class RemoteStartResyncTests
     }
 
     [Fact]
-    public async Task A_refresh_that_started_nothing_asks_nothing()
+    public async Task A_refresh_that_started_nothing_closes_no_session()
     {
-        await Observer().ResyncAsync([]);
+        var later = Guid.NewGuid();
+        expected = 1;
 
-        await requester.DidNotReceiveWithAnyArgs().RequestResyncAsync(default, default);
+        Observer().OnRefreshed(Refresh());
+        Observer().OnRefreshed(Refresh(later));
+        await allAsked.Task.WaitAsync(Guard);
+
+        asked.Should().Equal(later);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_started_only_instances_running_here_closes_no_session()
+    {
+        var local = Guid.NewGuid();
+        var later = Guid.NewGuid();
+        plugins.GetLoadedPlugin(local).Returns(Substitute.For<IReevePlugin>());
+        expected = 1;
+
+        Observer().OnRefreshed(Refresh(local));
+        Observer().OnRefreshed(Refresh(later));
+        await allAsked.Task.WaitAsync(Guard);
+
+        asked.Should().Equal(later);
     }
 
     [Fact]

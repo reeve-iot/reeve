@@ -57,10 +57,10 @@ internal sealed class PoolHostGatewaySession : IDisposable
 
     public void Dispose() => socket.Dispose();
 
-    private Task SendAsync(SessionEnvelope envelope, TimeSpan bound)
+    private async Task SendAsync(SessionEnvelope envelope, TimeSpan bound)
     {
         using var cancellation = new CancellationTokenSource(bound);
-        return socket.SendAsync(Encoding.UTF8.GetBytes(SessionProtocol.Serialize(envelope)).AsMemory(), WebSocketMessageType.Text, true, cancellation.Token).AsTask();
+        await socket.SendAsync(Encoding.UTF8.GetBytes(SessionProtocol.Serialize(envelope)).AsMemory(), WebSocketMessageType.Text, true, cancellation.Token);
     }
 
     private async Task ReadUntilAsync(Func<string, bool> wanted, TimeSpan bound)
