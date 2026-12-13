@@ -1075,8 +1075,8 @@ maybe("Camera — the full `camera` device type and its WebRTC signalling", () =
         await solicitOffer(endpoint);
         await solicitOffer(endpoint);
         await solicitOffer(endpoint);
-        real.startPumps();
         await webRtcSignallingIdle();
+        real.startPumps();
 
         await end();
         await webRtcSignallingIdle();

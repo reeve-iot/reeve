@@ -311,7 +311,7 @@ two controllers do not double the load.
   operator opens does not grow with viewers.
 - A pull that ends on its own is logged as `media.stream_ended_early`. A pull that fails is logged as
   `media.stream_failed`.
-- Removing a fabric closes every camera session its controllers hold, with the user-hangup reason, and releases the
+- Removing a fabric closes every camera session its controllers hold and releases the
   streams those sessions allocated. The close starts when the fabric begins leaving and finishes before its deletion
   completes. From then on a controller of that fabric that offers a new session is refused with `UNSUPPORTED_ACCESS`.
   A session whose camera media is still being opened is refused the same way once the media handle arrives: the handle
