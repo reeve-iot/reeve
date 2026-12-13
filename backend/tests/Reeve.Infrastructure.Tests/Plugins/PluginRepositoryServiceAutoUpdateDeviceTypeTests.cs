@@ -50,6 +50,7 @@ public sealed class PluginRepositoryServiceAutoUpdateDeviceTypeTests : IDisposab
             .UseInMemoryDatabase($"autoupdate-device-types-{Guid.NewGuid()}")
             .Options);
         SystemAdministratorSeed.Add(db);
+        TestPoolRows.AddDefault(db);
         oci.PullBlobAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(FixtureLayer()));
     }
