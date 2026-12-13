@@ -25,6 +25,8 @@ internal sealed class PoolHostArrangement
 
     public const string RemoteTypeId = PoolFixtureManifest.RemoteTypeId;
 
+    public const string FiringTriggerTypeId = "pool-fixture.firing-trigger";
+
     public const string DeviceSourceId = "fixture-1";
 
     private const string ReleaseVersion = "1.0.0";
@@ -58,7 +60,8 @@ internal sealed class PoolHostArrangement
 
     public ProbeFile Probe => probe;
 
-    public static async Task<PoolHostArrangement> StartAsync(ClusterAcceptanceFactory factory, string name)
+    public static async Task<PoolHostArrangement> StartAsync(
+        ClusterAcceptanceFactory factory, string name, Action<IServiceCollection>? servicesAtB = null)
     {
         await factory.ResetDatabaseAsync();
         await factory.AssertAllServingAsync(Waits.Deferred);
@@ -72,7 +75,7 @@ internal sealed class PoolHostArrangement
         PoolReplicaBridge? bridgeB = null;
         try
         {
-            b = await factory.StartReplicaAsync($"{name}-b", settings: settings);
+            b = await factory.StartReplicaAsync($"{name}-b", servicesAtB, settings);
             c = await factory.StartReplicaAsync($"{name}-c", settings: settings);
             bridgeB = await PoolReplicaBridge.StartAsync(b.Server);
             var bridgeC = await PoolReplicaBridge.StartAsync(c.Server);
