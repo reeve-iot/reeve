@@ -108,4 +108,27 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
         payload.CurrentHealth.Should().Be(nameof(PluginHealthStatus.Unknown));
         await health.DidNotReceiveWithAnyArgs().ReadAsync(default!, default);
     }
+
+    [Fact]
+    public async Task A_forward_that_ran_nothing_shows_its_code_in_the_collect_error()
+    {
+        var refusing = rig.Factory.CreateRemote(rig.Entry, new RefusingForward("not-host"), rig.Forgotten.Add, RemotePluginRig.Interval);
+        manager.GetLoadedOrRemotePlugin(instanceId).Returns(refusing);
+        RoutesHealth(PluginHealthStatus.Healthy, "ok");
+
+        var payload = await Service().BuildAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
+
+        payload.PluginCustomData.Should().ContainKey("_error").WhoseValue.Should().Be("not-host");
+    }
+
+    private sealed class RefusingForward(string code) : Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolForward
+    {
+        public Task<System.Text.Json.JsonElement> ForwardAsync(
+            Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardDestination destination,
+            string target,
+            System.Text.Json.JsonElement body,
+            TimeSpan deadline,
+            CancellationToken cancellationToken) =>
+            Task.FromException<System.Text.Json.JsonElement>(new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginCallException(code, "nothing ran"));
+    }
 }

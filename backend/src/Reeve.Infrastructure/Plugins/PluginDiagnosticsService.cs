@@ -222,7 +222,7 @@ public sealed class PluginDiagnosticsService(
                 instanceId, ex.GetType().Name);
             return new Dictionary<string, object?>
             {
-                [ErrorKey] = ex.GetType().Name,
+                [ErrorKey] = ex is PooledPluginCallException { Code: var code } && Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardCodes.RanNothing(code) ? code : ex.GetType().Name,
                 ["_message"] = truncatedMessage
             };
         }

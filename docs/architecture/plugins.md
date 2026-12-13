@@ -4029,8 +4029,8 @@ backend whose table holds an instance of the type without the `HttpEndpoints` gr
 is refused with `not_pool_host` while the pool is hosted by another backend. The menu of a remote instance (its views,
 navigation and actions) is fetched by a forward of `plugin.menu` on its first read, which answers empty, and at most once
 per status interval after; the list is a status interval behind. Diagnostics of a remote instance take the health from
-the roster as the health view does, and leave out what only a local run has: the start time and the assembly path, and
-reports a restart count of 0. A redescribe on a backend that holds an instance only as a remote object answers not-owner and walks to the
+the roster as the health view does. What only a local run has is left out: the start time and the assembly path are
+absent, and the restart count reads 0. A redescribe on a backend that holds an instance only as a remote object answers not-owner and walks to the
 peers, so the host's own walk runs it. The submit of an action is a type-level call and is answered as a retry with the
 `not_pool_host` text: an action started at another backend stops at its first submit.
 

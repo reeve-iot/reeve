@@ -28,7 +28,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
 
     public async Task<BabyMonitorVerdict?> ProbeAsync(BabyMonitorCameraRoute route, bool withinWarmup, CancellationToken ct)
     {
-        if (plugins.GetPlugin(route.PluginInstanceId) is not { } plugin)
+        if (plugins.GetPlugin(route.PluginInstanceId) is not { } plugin || plugin is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledRemotePlugin)
             return safeMode.IsActive || withinWarmup ? null : BabyMonitorVerdict.Failing;
         var scope = scopes.CreateAsyncScope();
         var abandoned = new Call();

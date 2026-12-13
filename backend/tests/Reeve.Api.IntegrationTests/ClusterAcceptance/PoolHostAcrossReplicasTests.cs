@@ -260,7 +260,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             fits.StatusCode.Should().Be(HttpStatusCode.OK, await fits.Content.ReadAsStringAsync());
             (await fits.Content.ReadAsStringAsync()).Should().Be(limit.ToString(System.Globalization.CultureInfo.InvariantCulture), "the plugin received the whole body");
             over.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, "a body over the pool limit is refused before any forward");
-            withoutGrant.StatusCode.Should().Be(HttpStatusCode.NotFound, "an instance without the endpoint grant has no endpoint, here as at the host");
+            withoutGrant.StatusCode.Should().Be(HttpStatusCode.NotFound, "an instance without the endpoint grant has no endpoint at the other replica");
             view.StatusCode.Should().Be(HttpStatusCode.OK, await view.Content.ReadAsStringAsync());
             notification.StatusCode.Should().Be(HttpStatusCode.OK, await notification.Content.ReadAsStringAsync());
             (await notification.Content.ReadAsStringAsync()).Should().Contain("fixture", "the sink at the host delivered the test notification");

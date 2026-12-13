@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Logging;
+using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Plugins.Wasm;
 using Reeve.PluginAbstractions;
@@ -177,9 +179,9 @@ internal sealed partial class PooledPluginFlows(
         {
             return FlowAnswer<ConfigFlowStep>.Missing(lookup);
         }
-        catch (PooledPluginCallException exception) when (Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardCodes.RanNothing(exception.Code))
+        catch (PooledPluginCallException exception) when (PoolForwardCodes.RanNothing(exception.Code))
         {
-            throw new Reeve.Application.Plugins.PluginInstanceForwardRefusedException(exception.Code, exception.Message);
+            throw new PluginInstanceForwardRefusedException(exception.Code, exception.Message);
         }
     }
 
