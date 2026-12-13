@@ -586,35 +586,43 @@ public sealed class PooledTriggerPluginTests
     }
 
     [Fact]
-    public async Task An_open_that_finds_the_session_gone_as_not_pool_host_after_the_check_rethrows_it_and_rearms_the_trigger_when_a_session_is_admitted()
+    public async Task An_open_that_finds_the_session_gone_as_not_pool_host_after_the_check_rethrows_it_and_starts_no_waiter()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
+        rig.Scopes.AddPool(SecondPool);
+        rig.Scopes.Assignments.Assign(SecondType, SecondPool);
         var text = "The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).";
         var scopes = Substitute.For<IPooledScopes>();
         scopes.OpenAsync(Arg.Any<PooledScopeRequest>(), Arg.Any<CancellationToken>())
             .Returns<Task<PooledScope>>(_ => throw PooledCallFailures.NotPoolHost(new PoolHostRefusal(text)));
-        using var requests = rig.Scopes.Reloader.SubscribeSyncRequests();
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(rig.NewPluginOver(Guid.NewGuid(), scopes), rig));
+        await FailStartAsync(rig, SecondType);
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
 
         failure.Code.Should().Be("not_pool_host");
         failure.Message.Should().Be(text);
-        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
-        (await requests.WaitAsync(Guard, CancellationToken.None)).Should().BeTrue("the admitted session re-arms the trigger");
+        rig.Scopes.ReplicaWaits.ReturnedFor(PoolIds.Default).Should().BeEmpty("the refusal waits for no session; the host elsewhere runs the trigger");
+        rig.Scopes.ReplicaWaits.Waits.Should().Be(1);
     }
 
     [Fact]
-    public async Task A_start_on_a_replica_that_does_not_host_the_pool_fails_as_not_pool_host_and_still_waits_for_a_session_of_the_pool()
+    public async Task A_start_on_a_replica_that_does_not_host_the_pool_fails_as_not_pool_host_and_starts_no_waiter()
     {
         await using var rig = await PooledTriggerRig.StartAsync();
+        rig.Scopes.AddPool(SecondPool);
+        rig.Scopes.Assignments.Assign(SecondType, SecondPool);
         await rig.Scopes.LosePoolAsync();
         rig.Scopes.Refusals.RefusingPool(PoolIds.Default, "The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'.");
 
         var failure = await Assert.ThrowsAsync<PooledPluginCallException>(() => StartAsync(rig.NewPlugin(Guid.NewGuid()), rig));
+        await FailStartAsync(rig, SecondType);
+        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
 
         failure.Code.Should().Be("not_pool_host");
         failure.Message.Should().Be("The plugin type 'scope.fixture' runs in the pool 'default', hosted by replica 'reeve-1'.");
-        await rig.Scopes.ReplicaWaits.WaitedAsync(1);
+        rig.Scopes.ReplicaWaits.ReturnedFor(PoolIds.Default).Should().BeEmpty();
+        rig.Scopes.ReplicaWaits.Waits.Should().Be(1);
     }
 
     [Fact]

@@ -164,6 +164,7 @@ internal sealed class TriggerLaneRig
 
 internal sealed class CountingTriggerFactory(string triggerTypeId) : ITriggerPluginFactory
 {
+    private readonly TaskCompletionSource firstStart = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int created;
     private int started;
     private int stopped;
@@ -175,6 +176,8 @@ internal sealed class CountingTriggerFactory(string triggerTypeId) : ITriggerPlu
     public int Started => Volatile.Read(ref started);
 
     public int Stopped => Volatile.Read(ref stopped);
+
+    public Task WhenStartedAsync() => firstStart.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
     public string TriggerTypeId { get; } = triggerTypeId;
 
@@ -200,6 +203,7 @@ internal sealed class CountingTriggerFactory(string triggerTypeId) : ITriggerPlu
             }
 
             Interlocked.Increment(ref owner.started);
+            owner.firstStart.TrySetResult();
             return Task.CompletedTask;
         }
 

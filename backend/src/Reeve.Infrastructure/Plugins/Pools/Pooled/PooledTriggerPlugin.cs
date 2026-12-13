@@ -37,10 +37,13 @@ internal sealed class PooledTriggerPlugin(
         var poolId = PoolOf();
         if (services.Replicas.TryGetLocal(poolId) is null)
         {
+            if (await services.Refusals.ForPooledTypeAsync(owner.PluginTypeId, poolId, cancellationToken).ConfigureAwait(false) is { } refusal)
+            {
+                throw PooledCallFailures.NotPoolHost(refusal);
+            }
+
             services.Arms.AwaitReplica(poolId);
-            throw await services.Refusals.ForPooledTypeAsync(owner.PluginTypeId, poolId, cancellationToken).ConfigureAwait(false) is { } refusal
-                ? PooledCallFailures.NotPoolHost(refusal)
-                : services.Failures.PoolNotRunning(poolId);
+            throw services.Failures.PoolNotRunning(poolId);
         }
 
         var triggerId = TriggerIdOf(config);
@@ -52,7 +55,7 @@ internal sealed class PooledTriggerPlugin(
                 .OpenAsync(owner.ScopeRequest(triggerId, new PooledTriggerHostServices(triggerId, logger)), cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (PooledPluginCallException exception) when (exception.Code == PoolCallCodes.SessionEnded || PooledCallFailures.IsNotPoolHost(exception))
+        catch (PooledPluginCallException exception) when (exception.Code == PoolCallCodes.SessionEnded)
         {
             AwaitReplica();
             throw;
