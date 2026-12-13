@@ -20,15 +20,12 @@ public static class RepositoryCredentialHostFormat
 
     private const string HostAndPort = Label + "(?:\\." + Label + ")*(?::" + Port + ")?";
 
-    public const string InvalidHostCode = "credential_host_invalid";
-
     public const string Pattern = "^ *(?:[Hh][Tt][Tt][Pp][Ss]?://" + HostAndPort + "/?|" + HostAndPort + ") *$";
 }
 
 /// <summary>Stores a PAT for a single host (e.g. <c>github.com</c>, a self-hosted GitLab domain). A credential is
 /// attached only to a repository or index on that host; the GitHub hosts count as one.</summary>
 public sealed record CreateRepositoryCredentialRequest(
-    [Required] [StringLength(253)] [NoControlCharacters] [RegularExpression(RepositoryCredentialHostFormat.Pattern)]
-    [property: ValidationErrorCode(RepositoryCredentialHostFormat.InvalidHostCode)] string Host,
+    [Required] [StringLength(253)] [NoControlCharacters] [RegularExpression(RepositoryCredentialHostFormat.Pattern)] string Host,
     [Required] [StringLength(200)] [NoControlCharacters] string Label,
     [Required] [StringLength(512)] string Token);
