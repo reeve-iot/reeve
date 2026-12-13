@@ -3032,8 +3032,8 @@ same plugin type and class name and answers once it is queued: `queued`, `full` 
 has no slot of the name or no current subscriber in it. Anything but `queued`, and every failure of the forward, is dropped
 with a Warning that names the class and the issue code and the outcome, never the message, and nothing is sent again.
 Where no host is named, the alert is dropped with the Warning of the refusal. An alert that was forwarded here is never
-forwarded again: when this backend no longer holds the pool by the time the pump takes it, it is dropped with one Warning
-that names the pool. A forward in flight holds the queue of
+forwarded again: when this backend does not host the pool by the time the pump takes it (it may be restarting), it is dropped with one
+Warning that names the pool. A forward in flight holds the queue of
 its subscriber behind it for at most the bound, and nothing else limits it. The order of alerts is not kept across
 backends, and an alert that more than one backend publishes is delivered once for each publishing backend.
 
