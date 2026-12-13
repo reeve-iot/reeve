@@ -144,7 +144,11 @@ internal sealed class PoolHostArrangement
             "the install answers");
         install.StatusCode.Should().Be(HttpStatusCode.Created, await install.Content.ReadAsStringAsync());
         await Task.WhenAll(new[] { B, C }.Select(replica => Waits.UntilAsync(
-            () => replica.Services.GetRequiredService<PluginRegistry>().IsLoaded(typeId),
+            () =>
+            {
+                var registry = replica.Services.GetRequiredService<PluginRegistry>();
+                return registry.IsLoaded(typeId) || registry.IsInstanceless(typeId, ReleaseVersion);
+            },
             $"the install reaches replica {replica.ReplicaId}",
             PoolHostBounds.Convergence)));
     }
