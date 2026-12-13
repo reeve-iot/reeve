@@ -290,6 +290,7 @@ public sealed class OAuthFlowTests : IAsyncLifetime
                 }),
                 scope.ServiceProvider.GetRequiredService<Reeve.Application.Bootstrap.ISafeModeState>(),
                 scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.OAuth.OAuthReauthAlert>(),
+                scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Plugins.OAuth.IRemoteOAuthRefreshContexts>(),
                 scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner>>());
             await refreshRunner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);
         }
