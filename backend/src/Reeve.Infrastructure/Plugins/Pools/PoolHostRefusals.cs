@@ -58,7 +58,8 @@ public sealed class PoolHostRefusals(
             : hosts.HostOf(poolId) is { } host
                 ? $"hosted by replica '{host.HostReplicaId}'"
                 : "which no replica hosts now";
-        var namesOtherHost = hosts.Known && hosts.HostOf(poolId) is { HostProcessId: { } processId } && processId != process.Local.ProcessId;
+        var namesOtherHost = hosts.Known && hosts.HostOf(poolId) is { HostProcessId: { } processId } named
+            && processId != process.Local.ProcessId && named.HostReplicaId != process.Local.ReplicaId;
         return new PoolHostRefusal($"{subject} runs in the pool '{poolId}', {where}. This replica cannot reach it ({PoolHostRefusal.Code}).", namesOtherHost);
     }
 }

@@ -122,6 +122,15 @@ public sealed class FlowStartPlacementTests
     }
 
     [Fact]
+    public async Task A_host_that_names_this_replica_under_another_process_places_nowhere()
+    {
+        table.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([HostOf(hostProcess) with { HostReplicaId = RemoteRoster.Self }]));
+
+        (await service.ForTypeAsync(RemotePluginRig.TypeId, CancellationToken.None).WaitAsync(HangGuard))
+            .Should().Be(new FlowStartPlacement.NoHost());
+    }
+
+    [Fact]
     public async Task An_instance_whose_committed_type_is_pooled_elsewhere_is_placed_by_its_type()
     {
         table.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([HostOf(hostProcess)]));
