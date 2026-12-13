@@ -90,7 +90,8 @@ Widgets come only from repositories. There is no URL-paste import and no in-app 
 a dashboard always points at an installation, and a stored widget that names none renders as not set up.
 
 A repository may reference a stored credential for a private source. The token is encrypted at rest, never returned by
-any API, and attached only to requests whose host belongs to that repository; cross-host redirects drop the header.
+any API, attachable only to a repository on the credential's own host, and sent only to requests that belong to that
+repository; a redirect that leaves it drops the header.
 
 On sync the bundle is pulled, extracted in memory with path-traversal and decompressed-size guards, and materialised
 into object storage. On install the bundle files, the manifest and the bundle list are copied into the installation, and the installed

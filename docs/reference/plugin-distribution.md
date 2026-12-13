@@ -90,9 +90,22 @@ indexes themselves are not signed.
 ### Repository credentials
 
 Per-repository access tokens live encrypted in a credential vault. They are never returned by any API
-and never logged, travel only over https, attach only to requests whose host belongs to that repository
-(for GitLab, also to its own port and project), and are dropped on a redirect that leaves that scope. An
-index credential is sent only to an https index URL. Logs may carry only a short hash prefix as a drift fingerprint.
+and never logged. One decision answers, for every request and every redirect hop, whether a token may go to a URL:
+
+- a token travels only over https;
+- a GitHub repository's token reaches github.com, `api.github.com`, `raw.githubusercontent.com` and
+  `codeload.github.com`;
+- a GitLab repository's token reaches the repository's own host, port and project path;
+- an index token reaches the index URL's own host and port;
+- an OCI token reaches its registry, and the token realm named by an https registry's challenge.
+
+A redirect hop that the decision refuses is followed without the token. Logs may carry only a short hash prefix as a
+drift fingerprint.
+
+A credential's host is validated when it is created (a host, a host and port, or an http(s) URL with no path) and
+stored as a lower-case host and port. Attaching a credential to a repository or an index is refused unless that host
+is the repository's host and port, or the OCI repository's registry; the GitHub hosts count as one. Index children are
+not checked: they inherit the index credential as described above.
 
 Self-hosted repositories often sit on private addresses. The private-address guard is lifted only for hosts an
 operator has approved by name. The built-in repository host allowlist is `github.com`, `gitlab.com`,

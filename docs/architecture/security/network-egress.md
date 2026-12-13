@@ -404,10 +404,14 @@ address check. A C# script block that sets `GuardEgress = false` on its client o
 ## Addresses supplied by other callers
 
 - **Blueprint repositories.** Repository URLs and the raw-URL template are SSRF-validated when they are
-  added, so a hostile template host, such as a link-local metadata address, cannot be persisted. The
-  repository token is attached to a raw fetch only over https and only when the request host belongs to
-  the repository's provider: GitHub's API, raw and archive hosts, or a GitLab repository's own host and
-  project path. A GitLab repository URL that names no project path cannot be given a credential. A
+  added, so a hostile template host, such as a link-local metadata address, cannot be persisted. Every
+  sync request and every redirect hop must stay on `Repositories:AllowedHosts`, and a refused one is
+  written to the block log. The repository token is attached through the one repository token decision
+  (`RepositoryAuthorization`) that every repository type, index and registry client uses: only over https,
+  and only when the request host belongs to the repository's provider: GitHub's API, raw and archive
+  hosts, or a GitLab repository's own host and project path. The same decision runs again at every
+  redirect hop, which drops the token outside that scope. A GitLab repository URL that names no project
+  path cannot be given a credential. A
   self-hosted GitLab is inferred from the hostname and read through the REST raw-file endpoint with
   `PRIVATE-TOKEN` and `%2F`-encoded paths, because the web raw route redirects token requests to the
   sign-in page.
