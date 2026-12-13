@@ -62,6 +62,7 @@ public sealed class OAuthTokenRefreshOwnedUnitTests : IDisposable
             Options.Create(new PluginOAuthOptions { RefreshAheadSeconds = 300, MaxTransientRefreshFailures = 3, MinSecondsBetweenRefreshAttempts = 0 }),
             new SafeModeState(false, null),
             new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
+            new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             Substitute.For<ILogger<OAuthClientTokenRefreshRunner>>());
         return new OAuthTokenRefreshOwnedUnit(runner, held, time, logger);
     }

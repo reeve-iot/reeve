@@ -78,6 +78,7 @@ public sealed class OAuthTokenRefreshHostedServiceTests : IDisposable
             Options.Create(options),
             new SafeModeState(false, null),
             new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
+            new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             logger);
     }
 
@@ -146,6 +147,7 @@ public sealed class OAuthTokenRefreshHostedServiceTests : IDisposable
             }),
             new SafeModeState(false, null),
             new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
+            new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             logger);
     }
 
@@ -351,6 +353,7 @@ public sealed class OAuthTokenRefreshHostedServiceTests : IDisposable
             Options.Create(options),
             new SafeModeState(true, null),
             new OAuthReauthAlert(Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), Substitute.For<IServiceScopeFactory>(), Substitute.For<ILogger<OAuthReauthAlert>>()),
+            new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             logger);
 
         await safeModeRunner.RefreshDueTokensAsync(new TestOwnedContext(), CancellationToken.None);

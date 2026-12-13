@@ -4,6 +4,8 @@ namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
 internal static class PoolForwardTargets
 {
+    public const string OAuthRefreshContextRead = "plugin.oauth.refresh-context.read";
+
     private static readonly HashSet<string> Forwardable = new(StringComparer.Ordinal)
     {
         InputTargets.Resync,
@@ -31,6 +33,7 @@ internal static class PoolForwardTargets
         FlowTargets.ActionStart,
         FlowTargets.ActionEnded,
         LifecycleTargets.Menu,
+        OAuthRefreshContextRead,
     };
 
     public static bool IsForwardable(string target) => Forwardable.Contains(target);
