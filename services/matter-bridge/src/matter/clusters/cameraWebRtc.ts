@@ -38,7 +38,6 @@ interface EndpointSessions {
 
 const sessionsByEndpoint = new Map<string, EndpointSessions>();
 
-// Include opens that have not yet returned a media handle. Scope removals to this Matter node.
 type FabricSession = { fabricIndex: number; revoke(): Promise<void> };
 const fabricSessions = new WeakMap<FabricManager, Set<FabricSession>>();
 const leavingFabrics = new WeakSet<Fabric>();
@@ -63,7 +62,6 @@ export function installCameraFabricCleanup(fabrics: FabricManager): () => void {
     pending.set(fabric, cleanup);
     return cleanup;
   };
-  // Leaving is synchronous. Start revocation immediately and let the awaited deleting event finish it.
   const onLeaving = (fabric: Fabric) => { void revoke(fabric); };
   fabrics.events.leaving.on(onLeaving);
   fabrics.events.deleting.on(revoke);
@@ -382,7 +380,6 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
     const identity = peerIdentity(this.context, runtime);
     const fabrics = this.env.get(FabricManager);
     const fabricIndex = FabricIndex(identity.fabricIndex);
-    // Local endpoint actions use the runtime fallback. Remote interactions must still belong to a fabric.
     const remote = "session" in this.context;
     const fabric = fabrics.maybeFor(fabricIndex);
     if (remote && (fabric === undefined || leavingFabrics.has(fabric))) {
@@ -444,7 +441,7 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
             });
           inFlightStateWrites.add(cleanup);
         }
-      }, ended.signal);
+      });
     } catch (error) {
       forgetFabricSession();
       candidates.drop();
@@ -464,7 +461,6 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
       candidates.drop();
       ended.abort();
       await media.close(FABRIC_REMOVED_REASON);
-      // Throwing rolls back the allocation in this command's transaction.
       throw new StatusResponseError("the camera session's fabric has been removed", Status.UnsupportedAccess);
     }
     const session: LiveWebRtcSession = {

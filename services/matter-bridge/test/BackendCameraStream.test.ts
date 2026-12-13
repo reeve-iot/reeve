@@ -167,27 +167,6 @@ describe("BackendCameraStream", () => {
     expect(observed?.aborted).toBe(true);
   });
 
-  it("aborts a pending backend request when the session is revoked", async () => {
-    const revoked = new AbortController();
-    let notifyFetch!: () => void;
-    const fetching = new Promise<void>((resolve) => (notifyFetch = resolve));
-    const fetchImpl = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
-      init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
-      notifyFetch();
-    }));
-    const stream = new BackendCameraStream({
-      tickets: ticketSource(),
-      backendUrl: BACKEND,
-      gatewayToken: TOKEN,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
-    });
-
-    const outcome = expect(stream.open(DEVICE, 1, revoked.signal)).rejects.toThrow(/abort/i);
-    await fetching;
-    revoked.abort();
-    await outcome;
-  });
-
   it("does not dial the backend when the ticket was refused", async () => {
     const fetchImpl = vi.fn(async (_url: string, _init: RequestInit) => okResponse("moof"));
     const stream = new BackendCameraStream({

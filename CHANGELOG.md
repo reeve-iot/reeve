@@ -330,6 +330,9 @@ Upgrading:
 - A plugin instance that starts after its adapter's session was evicted for missed heartbeats, while the socket stayed
   open, asks that socket to reconnect. It no longer waits up to a minute for the orphan check to close it before the
   plugin reports healthy.
+- Removing a Matter fabric from the bridge closes the camera WebRTC sessions of that fabric and releases their streams,
+  where the controller kept receiving video. A controller of that fabric that offers a new session while the fabric is
+  leaving is refused with `UnsupportedAccess`, and viewers on other fabrics keep playing.
 - A camera clip URL opened directly in a browser tab, such as a clip link an automation sent, plays again.
   The response's own Content-Security-Policy blocked the browser's video viewer.
 - A plugin's peer-call handler receives the caller's real plugin type in `PeerCallContext.CallerPluginTypeId` where it

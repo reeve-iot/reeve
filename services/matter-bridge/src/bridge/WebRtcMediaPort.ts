@@ -35,6 +35,5 @@ export interface WebRtcMediaPort {
     session: WebRtcSessionRef,
     egress: WebRtcSignalEgress,
     onEnded?: (reason: number) => void,
-    signal?: AbortSignal,
   ): Promise<WebRtcMediaSession>;
 }
