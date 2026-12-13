@@ -117,7 +117,7 @@ Rotation and recovery are in [Configuration](configuration.md#data-protection-ke
 
 ## Optional profile credentials
 
-The Matter bridge, the media plane, the default pool as a service of its own and an extra plugin pool are opt-in Compose
+The Matter bridge, the media plane and an extra plugin pool are opt-in Compose
 additions with their own credential overlays:
 
 | Overlay | Supplies | Files under `deploy/secrets/` |

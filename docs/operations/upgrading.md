@@ -33,8 +33,9 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
 - Plan to update the image of every [extra pool](plugin-pools.md#stops-upgrades-and-the-way-back) together with the
-  backend's. The Compose pool services run the image the backend builds, and [the Compose roll](#compose) recreates them
-  before the backends.
+  backend's. The pool Deployments of the chart and the Compose pool services run the image of the backend, [the chart
+  roll](#the-pools-of-the-chart) replaces them with the backends, and [the Compose roll](#compose) recreates them before
+  the backends.
 - Know which of your plugins have a release built on the Reeve SDK 1.4.0 or later, and what each plugin's publisher has
   released. This release [takes the plugin SDK as packages](#the-plugin-sdk-comes-from-its-own-repository): a plugin
   built before it is refused with `sdk_floor_missing` or `signature_retired` until you update it, and the upgrade is a
@@ -144,21 +145,28 @@ connection still reaches the backend through the frontend's nginx, which proxies
 but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
 that runs no extra pool needs nothing.
 
-### The chart runs the default pool as a sidecar
+### The default pool is a pool that connects
 
-A chart install that is not clustered runs the default pool as a container of the backend pod from this release on
-(`defaultPool.mode`, [the default pool](helm-values.md#the-default-pool)); a clustered install and
-`defaultPool.mode=child` keep the process the backend launches. The upgrade restarts the backend pod, and what an
-install has to look at is in the [changelog](../../CHANGELOG.md): a token source under `argocd.enabled`, pool settings
-that an install put in `backend.extraEnv`, the `DOTNET_*` and locale settings that the child received from the backend's
-environment and the sidecar gets from `defaultPool.extraEnv` only, and the resources of the new container. The Compose
-stack runs the default pool as the service `default-pool` of `docker-compose.yml`, a pool that connects, and the Compose
-stack no longer launches it as a child process of the backend ([plugin
-pools](plugin-pools.md#the-default-pool-of-the-compose-stack)). Before the first start of that release, take
-`docker-compose.default-pool.yml` out of `-f` and `COMPOSE_FILE`, because the file no longer exists, and run
-`scripts/bootstrap-secrets.sh` again: it keeps every file that exists and adds `secrets/default-pool-token`. A stack
-whose `deploy/secrets/` predates that file does not start without it. `Plugins:Pools:Default:Launch` has to be equal on
-every replica, and a change of it is a full stop.
+The chart runs the default pool as the Deployment `<fullname>-pool-default`, and the Compose stack as the service
+`default-pool` of `docker-compose.yml`. Both are pools that connect to the backend as every pool that connects, and
+neither launches the pool as a child process of the backend, on one replica or on several. Only the developer's
+`dotnet run` and the test rigs launch it.
+
+**Helm.** The upgrade creates the Deployment and the Secret `<fullname>-default-pool-token` and restarts the backend
+pods, which now read the token from that Secret ([the default pool](helm-values.md#the-default-pool)). What an install
+has to look at is in the [changelog](../../CHANGELOG.md): `defaultPool.mode` is gone and a values file that sets it fails
+the render; an Argo CD install always needs `defaultPool.tokenSource`; pool settings that an install put in
+`backend.extraEnv` are refused; the `DOTNET_*` and locale settings that a child received from the backend's environment
+reach the pool from `defaultPool.extraEnv` only; and the pool has resources of its own (`defaultPool.resources`). A
+clustered install runs one default pool Deployment, not a child per replica. The chart's pools render on any number of
+backend replicas.
+
+**Compose.** Before the first start of the release, take `docker-compose.default-pool.yml` out of `-f` and
+`COMPOSE_FILE`, because the file no longer exists, and run `scripts/bootstrap-secrets.sh` again: it keeps every file that
+exists and adds `secrets/default-pool-token`. A stack whose `deploy/secrets/` predates that file does not start without
+it ([plugin pools](plugin-pools.md#the-default-pool-of-the-compose-stack)).
+
+`Plugins:Pools:Default:Launch` has to be equal on every replica, and a change of it is a full stop.
 
 ### A clustered install accepts plugin pools
 
@@ -216,7 +224,7 @@ In this page `<fullname>` is the release name, or `<release>-reeve` when the rel
 The StatefulSet renders `updateStrategy: RollingUpdate`. Apply the new chart version, or set the image tag, and the
 controller replaces the pods from the highest ordinal down, one at a time. It replaces the next pod only after the new
 one is ready. Readiness is the cluster library's serving state, so the new replica has joined and been admitted by then.
-The default pool's sidecar has no probe, so a pool that is away does not hold the roll ([the default
+The pool Deployments have no probe, so a pool that is away does not hold the roll ([the default
 pool](helm-values.md#the-default-pool)).
 
 ```bash
@@ -233,6 +241,16 @@ The chart's migration Job runs before any pod is replaced and meets the old flee
 A clustered Deployment (`persistence.plugins.mode` not `perReplica`, `replicaCount` above 1) renders `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`. One pod is stopped, its replacement starts and must be ready, then the next pod follows. No spare pod starts, so the fleet never exceeds `replicaCount`. A single replica renders `Recreate`.
 
 The PodDisruptionBudget is rendered when `replicaCount` is above 1 (`podDisruptionBudget.enabled` overrides). It guards evictions only. Scaling to 0 and deleting pods, which the full stop does, ignore it.
+
+### The pools of the chart
+
+An image change replaces the pool Deployments (`<fullname>-pool-default` and `<fullname>-pool-<id>`) while the backends
+roll, because every pool runs the backend's image and tag. The chart orders nothing between them. A pool of the new build
+is refused with `build_mismatch` and dials again until the first backend of the new build serves, and a pool is admitted
+from then on; a type that runs in a pool is unavailable on the replicas of the other build until the roll ends. No pool
+holds the roll, because the pods have no probe. With a token in an `existingSecret` or an `externalSecret` the chart sees
+no change: after a rotation run `kubectl rollout restart deployment/<fullname>-pool-default` (or `-pool-<id>`), and
+restart the backend pods for the default pool's token.
 
 ### GitOps (Argo CD)
 
@@ -365,6 +383,10 @@ On a mutable image tag with `imagePullPolicy: Always`, any backend pod re-create
 ### Full stop per deployment
 
 **Helm Deployment.** Set `cluster.fullStopUpgrade: true`, and the chart renders `strategy: Recreate`. On an unchanged tag an upgrade changes no pod template, so run `kubectl rollout restart deploy/<fullname>-backend`, which honours `Recreate`.
+
+**Helm pools.** The pool Deployments are replaced at once by the apply, whatever the strategy of the backends, and with
+no backend of the new build serving they stay away and dial again for the whole stop; they are admitted when the first
+backend of the new build serves. The chart orders nothing.
 
 **Helm StatefulSet (`persistence.plugins.mode: perReplica`).** With `cluster.fullStopUpgrade: true` the chart renders `updateStrategy: OnDelete`. A new chart or image then changes no pod by itself, and neither does `kubectl rollout restart`. A pod takes the new template whenever it is re-created, one that crashed or was evicted included. The full stop is:
 

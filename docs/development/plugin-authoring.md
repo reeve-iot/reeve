@@ -523,12 +523,12 @@ What a plugin notices in a pool:
   `TEMP`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `XDG_CACHE_HOME`, `SystemRoot`) and every `DOTNET_`
   variable, so any other variable set for the container, `LD_LIBRARY_PATH` included, does not reach it. Take
   configuration from the plugin's own settings, not from the environment. A plugin in a pool that connects, the default
-  pool of the chart's sidecar and of the Compose service included, sees the environment of the pool's container,
+  pool of the chart's Deployment and of the Compose service included, sees the environment of the pool's container,
   including the variable that may hold the pool's credential.
 - **Machine name.** `Environment.MachineName` is the backend's in the default pool the backend launches, being its child
   process in the same container; in a pool that connects it is that pool's container.
 - **Memory.** The default pool the backend launches shares the backend container's memory limit with the host, so a leak
-  in a pooled plugin can end the replica; a pool that connects, the default pool as a sidecar or service included, has
+  in a pooled plugin can end the replica; a pool that connects, the default pool of the chart or the Compose stack included, has
   the limit of its own container.
 - **Metrics.** A `Meter` you create is collected from the pool ([how the pool collects your
   meter](#how-the-pool-collects-your-meter)).

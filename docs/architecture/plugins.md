@@ -749,8 +749,9 @@ backend log at Information.
 ## The default pool process
 
 The backend starts one child process, `Reeve.PluginHost`, and keeps it running, unless `Plugins:Pools:Default:Launch` is
-`None` (below), which is how the Helm chart runs the default pool by default and how `docker-compose.yml` runs it
-(the service `default-pool`). The Compose files never launch it; the developer's `dotnet run` and the chart's `defaultPool.mode=child` do. The process is the default pool: the pool whose id is `default`, in which a
+`None` (below), which is how the Helm chart runs the default pool (the Deployment `<fullname>-pool-default`) and how
+`docker-compose.yml` runs it (the service `default-pool`). Neither shipped deployment launches it; the developer's
+`dotnet run` and the test rigs do. The process is the default pool: the pool whose id is `default`, in which a
 native plugin type runs unless it is assigned to another pool ([pools and the assignment of a
 type](#pools-and-the-assignment-of-a-type)). A pool that an operator runs as a process of its own and that connects with
 a token is described in [a pool that connects from outside](#a-pool-that-connects-from-outside); this section and those
@@ -775,7 +776,7 @@ row, and a declared pool whose token equals it is refused. On a clustered host `
 connects, hosted by one replica, where `Child` launches one per replica; every replica of a fleet has the same value,
 which nothing checks. A change of the token needs a restart of the backend. Whether the backend launches a pool
 is asked of `PoolLaunches`, and of nothing else. A pool process that connects ends whenever its session ends, so what
-starts it again is the container's own: the chart's sidecar runs a loop that does it
+starts it again is the container's own: the chart's pools run a loop that does it
 ([the default pool](../operations/helm-values.md#the-default-pool)), and the Compose service has a restart policy. What
 a plugin of the default pool shares with the backend in each way to run it is in [plugin
 trust](security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
@@ -1864,8 +1865,7 @@ mistakes and are not a boundary.
 
 The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them, in
 either kind of pool. In a pool the backend launches they isolate a binding only from other local processes. In a pool
-that connects they cross the network between the pool and the proxy in clear (inside the pod for the default pool as a
-sidecar, on the loopback address unless the chart runs extra pools as well) and protect one binding and its allowlist,
+that connects they cross the network between the pool and the proxy in clear (on the pod network for a pool of the chart, which dials the backend pod's address) and protect one binding and its allowlist,
 not the backend. That hop carries in clear, besides the credentials, every destination host name and port and the whole
 request and answer of a plain-HTTP target, and TLS on `REEVE_POOL_URL` does not cover its port. A type runs in the pool
 it is assigned to ([pools and the assignment of a type][pool-assignment]), and every type of one pool shares that

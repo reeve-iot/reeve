@@ -2,12 +2,11 @@
 
 Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private session.
 The default pool is the pool every plugin type runs in unless you assign the type elsewhere. The backend starts it as a
-child process, or, with `Plugins:Pools:Default:Launch` at `None`, starts no pool and the default pool is a pool that
+child process in the developer's own run, or, with `Plugins:Pools:Default:Launch` at `None`, starts no pool and the default pool is a pool that
 connects, which has no row and takes its token from the backend's configuration
-([configuration](configuration.md#the-default-pool-process)). The Helm chart runs it that way by default, as a container
-of its own in the backend pod ([the default pool](helm-values.md#the-default-pool)), and the Compose stack runs it as
-the service `default-pool` of `docker-compose.yml`
-([below](#the-default-pool-of-the-compose-stack)). Each way has its own answer to what a plugin of the default
+([configuration](configuration.md#the-default-pool-process)). The Helm chart runs it that way, as a Deployment of its
+own ([the default pool](helm-values.md#the-default-pool)), and the Compose stack runs it as the service `default-pool`
+of `docker-compose.yml` ([below](#the-default-pool-of-the-compose-stack)). Each way has its own answer to what a plugin of the default
 pool shares with the backend: [plugin trust](../architecture/security/plugin-trust.md) states it. An extra pool is a
 pool you run as a container of your own, which connects to the backend with a token. It gives a plugin type a process
 and a container limit of its own, and on another machine hardware of its own. How the session works inside is in [a
@@ -23,8 +22,8 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
   it, and the other replicas forward a call for one of them to the host
   ([what a clustered install does with a pool][clustered]). The pool dials the backend's address, so any replica can
   take the session, and the replicas learn the host from each other's status reports within one or two status
-  intervals. The chart runs the default pool of a clustered install as a child process of every replica
-  ([the default pool](helm-values.md#the-default-pool)).
+  intervals. The chart runs the default pool of a clustered install as one Deployment that dials the backend Service
+  ([the default pool](helm-values.md#the-default-pool)), so one replica hosts it.
 - **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
   ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
@@ -34,8 +33,8 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 - **No readiness check.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves the replica
   ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
   ([what "not connected" means](#what-not-connected-means)). A pool that connects can keep a file for whatever starts
-  it to read ([`REEVE_POOL_READY_FILE`](#settings-of-the-pool)); the backend does not read it. The chart's sidecar for
-  the default pool has no probe.
+  it to read ([`REEVE_POOL_READY_FILE`](#settings-of-the-pool)); the backend does not read it. The pools of the chart have
+  no probe and set no ready file.
 - **The backend does not run it.** The backend neither starts, supervises nor kills an extra pool. Only the container's
   runtime reads its exit codes and restarts it, the container has its own memory limit and environment, and a child
   process a plugin started ends with the container ([what a pool does not get from the backend][not-get]).
@@ -155,7 +154,7 @@ The service's output is in its own log (`docker compose logs default-pool`) and 
 is reported as every pool that connects is ([what "not connected" means](#what-not-connected-means)); the stack's
 `restart: unless-stopped` starts the service again after every exit.
 
-A stack installed before this form switches over as [upgrading](upgrading.md#the-chart-runs-the-default-pool-as-a-sidecar) says.
+A stack installed before this form switches over as [upgrading](upgrading.md#the-default-pool-is-a-pool-that-connects) says.
 
 ## Run it on another machine of the site
 
@@ -188,12 +187,12 @@ The snippet does not join the backend's project.
 ## Run it with the Helm chart
 
 The dialog's Helm values and the chart's `pools` list give each pool a Deployment of one replica that runs the
-backend's image and tag, with no service account token, a shared process namespace in place of an init process, and
-30 seconds to end its plugins. The chart does not
-declare the pool to the backend: create it in the panel or in `Managed:Pools` first. The settings, the pod's readiness,
-the refusals at render time are in [the chart's extra plugin pools](helm-values.md#extra-plugin-pools), and the hops a
+backend's image and tag, with no service account token, a shared process namespace in place of an init process, a loop
+that starts the pool program again, no probe, and 30 seconds to end its plugins. The chart does not
+declare the pool to the backend: create it in the panel or in `Managed:Pools` first. The settings and the refusals at
+render time are in [the chart's extra plugin pools](helm-values.md#extra-plugin-pools), and the hops a
 network policy of your own has to keep are in [Network policy](deployment.md#network-policy). The pool
-dials the backend Service inside the cluster.
+dials the backend Service inside the cluster, on one backend replica or on several.
 
 ## Settings of the pool
 
@@ -352,9 +351,9 @@ pool that connects from outside is told the proxy's address by the backend, so t
   live in the memory of the replica that hosts the pool, so a pool is told the address of its host's listener and no
   other, and after the pool moves to another host it dials that host's. In safe mode the listener is not started.
 - The port is published on no host interface. In the Compose stack the stack's services can reach the port, so only the
-  per-binding password admits a dial. In the chart the
-  port is on the backend Service, open to every pod that reaches that Service, because the chart creates no network
-  policy; one of your own can admit the pool pods only (see [Network policy](deployment.md#network-policy)).
+  per-binding password admits a dial. In the chart the proxy listens on every address of the backend pod, which is
+  reachable at the pod's address from every pod that can reach it, because the chart creates no network policy; it is not
+  on the backend Service. One of your own can admit the pool pods only (see [Network policy](deployment.md#network-policy)).
 - **The hop between the pool and the proxy is not encrypted.** Besides the binding's credentials, every destination
   host name and port and the whole request and answer of a plain-HTTP target cross it in clear. TLS on
   `REEVE_POOL_URL` does not cover this port. Keeping that network private is the operator's: a network of your own and a
@@ -435,7 +434,7 @@ backend started, and from the moment its session ends.
   `PluginPoolRestarting` reads the restart counter and names a crash loop. The health text, the log line and the refusal
   of an assignment say "not running" for it, and the Pools tab says "Running" and "Not running", where a pool that
   connects says "Connected" and "Not connected". The default pool with `Launch` at `None`, which is the Compose service
-  and the chart's sidecar, is a pool that connects and follows the rules above.
+  and the chart's Deployment, is a pool that connects and follows the rules above.
 
 ## Declaring pools in managed configuration
 
@@ -475,13 +474,13 @@ The section, its fields and what a declaration does to the database are in
 ## Stops, upgrades and the way back
 
 A stop of the backend sends every pool a shutdown request and ends its session, and the pool ends with exit code 0 and
-starts again with its restart policy (for the chart's sidecar, the loop in its container). The Compose backends depend
+starts again with its restart policy (for the chart's pools, the loop in the container). The Compose backends depend
 on the pool services, so a stop of the stack ends the pools last, and with `docker-compose.multi.yml` and
 `docker-compose.plugin-pool.yml` only `backend` is tied to the extra pool. A pool dials again with a
 growing delay until the backend answers, so it comes back after a backend restart without being touched.
 
 The pool and the backend are always the same build. Upgrade the backend and every pool's image together, which the
-chart's sidecar and the Compose services do by running the backend's own image; a pool of another build is refused with
+chart's Deployments and the Compose services do by running the backend's own image; a pool of another build is refused with
 `build_mismatch` until it runs the backend's. The way back from this release is the backup taken before the upgrade,
 which holds no pool and no assignment ([upgrading](upgrading.md#the-full-stop)).
 
@@ -548,7 +547,7 @@ session ended may be admitted by another replica, which then is the host.
   refusal says the host is "not known now" and the Pools tab shows what the answering replica itself holds.
 - **The default pool.** `Plugins:Pools:Default:Launch` has to be the same on every replica of the fleet, and a change
   of it is a full stop: with `None` the default pool is one pool that connects, hosted by one replica, and with `Child`
-  every replica launches its own. Nothing detects replicas that disagree. The Compose files set `None` on every backend.
+  every replica launches its own. Nothing detects replicas that disagree. The Compose files and the chart set `None` on every backend.
 - **Network egress.** Every backend takes the egress proxy section and advertises its own address, so a type whose
   effective grant includes `http.outbound` runs in a pool that connects on a clustered backend, through the proxy of the
   replica that hosts the pool. A replica without the section refuses the assignment and the start with

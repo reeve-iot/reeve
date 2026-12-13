@@ -462,7 +462,7 @@ where they are not (the list ends with it):
    unless the instance has a standing fault that does not carry that pool ([a pool that is not connected raises one
    alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), the verdict is Faulted with the
    text "The pool '<id>' that runs this plugin is not running.", the cause `Pool` and no replica id. For a pool that
-   connects, the default pool of the chart's sidecar included ([plugin pools](../operations/plugin-pools.md)) the text
+   connects, the default pool of the chart's Deployment included ([plugin pools](../operations/plugin-pools.md)) the text
    reads "The pool '<id>' that runs this plugin is not connected.", followed by " Its last session ended at <time>." or
    " It has not connected since the backend started." It replaces the verdict of the first three inputs for those
    reports: the workload reasons and the plugin's own text are left out of the message. The session-lost fact still

@@ -696,16 +696,14 @@ One setting holds for every pool, the default pool whether the backend launches 
 
 ### The default pool process
 
-With `Plugins:Pools:Default:Launch` at its default, `Child`, which is the developer's `dotnet run` and the Helm chart's `defaultPool.mode=child`, and no Compose file,
+With `Plugins:Pools:Default:Launch` at its default, `Child`, which is the developer's `dotnet run` and no shipped deployment (neither the Compose files nor the Helm chart),
 each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see [the default pool process](../architecture/plugins.md#the-default-pool-process). A
-value outside its range, or a missing host file, stops the backend at start with a message that names the key. On Helm
-with `defaultPool.mode=child`, set these through `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`; the sidecar
-is set up as described in [the chart's default pool](helm-values.md#the-default-pool). An extra pool you run yourself is a
+value outside its range, or a missing host file, stops the backend at start with a message that names the key. The
+chart's default pool is set up as described in [the chart's default pool](helm-values.md#the-default-pool). An extra pool you run yourself is a
 container of its own, described in [plugin pools](plugin-pools.md); of these settings only `Plugins:Pools:EgressProxy`
 concerns it.
 
-With `Launch` at `None` the default pool is a pool that connects: the chart's default runs it as a container of the
-backend pod, and `docker-compose.yml` runs it as the service `default-pool` ([plugin
+With `Launch` at `None` the default pool is a pool that connects: the chart runs it as the Deployment `<fullname>-pool-default`, and `docker-compose.yml` runs it as the service `default-pool` ([plugin
 pools](plugin-pools.md#the-default-pool-of-the-compose-stack)). What it then shares with the backend is in
 [plugin trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The
 rest of this section, the environment and the memory limit of the pool process, describes the child the backend
@@ -1418,7 +1416,7 @@ list item.
 
 | Key | Default | Effect |
 |---|---|---|
-| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits, shared with the pool process while the default pool is a child; the sidecar has `defaultPool.resources` of its own. |
+| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits. The default pool has `defaultPool.resources` of its own, and the pools of `pools` take these by default. |
 | `resources.backend.requests.{cpu,memory}` | `250m`, `512Mi` | Backend requests. |
 | `resources.frontend.limits.{cpu,memory}` | `500m`, `256Mi` | Frontend limits. |
 | `resources.frontend.requests.{cpu,memory}` | `100m`, `128Mi` | Frontend requests. |
@@ -1604,12 +1602,12 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves). Size it against the plugins and triggers you run. |
 | `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
-| `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool that connects reaches the network through (`Plugins__Pools__EgressProxy__Port`). With the default pool as a sidecar and no `pools` the backend listens on it on `127.0.0.1` and advertises `127.0.0.1`; with `pools` it listens on every address, advertises the backend Service's name (the pod's own address with the sidecar) and the backend Service carries the port under the same number. It must not be 8080 (checked while `pools` is set or the default pool is a sidecar) or, with `pools`, `service.backend.port`. |
-| `defaultPool.mode` | `""` | Where the default pool runs: `sidecar` (a container of the backend pod), `child` (the backend launches it) or empty, which means `sidecar`, or `child` when the backend is clustered. A clustered backend refuses `sidecar`. See [The default pool](helm-values.md#the-default-pool). |
-| `defaultPool.tokenSource` | `null` | The token the backend and the sidecar share (`Plugins__Pools__Default__Token`): `value`, `existingSecret` or `externalSecret`; `file` and `ref` are refused. With none the chart generates `rpt_` and 43 characters into `<fullname>-default-pool-token` and reads them back on every upgrade; under `argocd.enabled` it refuses until a source is set or `defaultPool.mode` is `child`. Used only with the sidecar. |
-| `defaultPool.extraEnv` | `[]` | Environment of the sidecar container (standard `EnvVar` shape), rendered last so it wins. The sidecar gets none of `backend.extraEnv`: a `DOTNET_*` setting goes here. |
-| `defaultPool.resources` | a request of `100m` and `256Mi`, no limit | Resources of the sidecar container; not taken from `resources.backend`. |
-| `pools` | `[]` | Extra plugin pools the chart runs: one Deployment per entry and, for `token`, a Secret. An entry is `id` (the id of a pool created in the panel or in managed configuration) and exactly one of `token` and `existingSecret` (`name` and `key`), and may set `resources`, `nodeSelector`, `tolerations` and `affinity`. A clustered backend refuses `pools`. See [Extra plugin pools](helm-values.md#extra-plugin-pools). |
+| `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool that connects reaches the network through (`Plugins__Pools__EgressProxy__Port`). Every backend pod listens on it on every address and advertises its own pod address; the backend Service does not carry it. It must not be 8080. |
+| `defaultPool.tokenSource` | `null` | The token the backend and the default pool share (`Plugins__Pools__Default__Token`): `value`, `existingSecret` or `externalSecret`; `file` and `ref` are refused. With none the chart generates `rpt_` and 43 characters into `<fullname>-default-pool-token` and reads them back on every upgrade; under `argocd.enabled` it refuses until a source is set. |
+| `defaultPool.extraEnv` | `[]` | Environment of the default pool container (standard `EnvVar` shape), rendered last so it wins. The pool gets none of `backend.extraEnv`: a `DOTNET_*` setting goes here. |
+| `defaultPool.resources` | a request of `100m` and `256Mi`, no limit | Resources of the default pool container; not taken from `resources.backend`. |
+| `defaultPool.hostNetwork`, `defaultPool.nodeSelector`, `defaultPool.tolerations`, `defaultPool.affinity` | `false`, `{}`, `[]`, `{}` | Placement of the default pool's pod; `hostNetwork` also sets `dnsPolicy: ClusterFirstWithHostNet`. See [The default pool](helm-values.md#the-default-pool). |
+| `pools` | `[]` | Extra plugin pools the chart runs: one Deployment per entry and, for `token`, a Secret. An entry is `id` (the id of a pool created in the panel or in managed configuration) and exactly one of `token` and `existingSecret` (`name` and `key`), and may set `resources`, `hostNetwork`, `nodeSelector`, `tolerations` and `affinity`. Pools render with any number of backend replicas. See [Extra plugin pools](helm-values.md#extra-plugin-pools). |
 
 Both shutdown values are set instead of the platform's 30 s on each side, where a save beginning at the host's
 deadline would land on the kill. The render requires the grace period less the preStop sleep to exceed the timeout
@@ -1788,7 +1786,7 @@ node, so it runs as exactly one instance. It owns no radio. Every `adapters.matt
 
 | Key | Default | Effect |
 |---|---|---|
-| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the render fails without `workloadTokenSource` (with the Matter bridge), `cluster.ask.keySource` and, while the default pool is a sidecar, `defaultPool.tokenSource`. |
+| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the render fails without `workloadTokenSource` (with the Matter bridge), `cluster.ask.keySource` and `defaultPool.tokenSource`. |
 
 ### Render-time validation
 

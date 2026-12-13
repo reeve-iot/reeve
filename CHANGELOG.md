@@ -22,35 +22,40 @@ Upgrading:
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
   that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the
-  backend through the frontend's nginx, one hop more. With `pools` set the chart also adds the proxy's port
-  to the backend Service, as [the chart settings](docs/operations/helm-values.md#extra-plugin-pools) describe.
-- **The chart runs the default pool as a container of the backend pod.** `defaultPool.mode` is empty by default, which
-  means `sidecar`, or `child` when the backend is clustered; `child` keeps the process the backend launches.
+  backend through the frontend's nginx, one hop more. [The chart settings](docs/operations/helm-values.md#extra-plugin-pools)
+  describe the pools the chart runs.
+- **The chart runs the default pool as a Deployment.** The Deployment `<fullname>-pool-default` has one replica and the
+  `Recreate` strategy and connects to the backend Service as every pool that connects; the backend launches no pool, on
+  one replica or on several. The chart no longer has a child process per replica or a `defaultPool.mode`.
   [The default pool](docs/operations/helm-values.md#the-default-pool) has the rules; what changes for an install that
-  moves to the sidecar:
-  - The upgrade restarts the backend pod. The first upgrade creates the Secret `<fullname>-default-pool-token`, which
-    holds the generated token, and the pod gains a container that requests 100m CPU and 256Mi of memory, has no memory
-    limit (`defaultPool.resources`) and has a `/tmp` of its own capped at 1Gi.
-  - With `argocd.enabled` the render is refused until `defaultPool.tokenSource` is set, or `defaultPool.mode` is
-    `child`. A token from `existingSecret` or `externalSecret` is read once at start by the backend and the sidecar:
-    after a rotation, restart the backend pod. `helm template`, `helm install --dry-run` and `helm diff` without access
-    to the cluster show a new generated token on every run, because the chart reads the kept one from the cluster.
+  moves to it:
+  - The upgrade restarts the backend pods and creates the Deployment and the Secret `<fullname>-default-pool-token`,
+    which holds the generated token. The pool requests 100m CPU and 256Mi of memory, has no memory limit
+    (`defaultPool.resources`) and has a `/tmp` of its own capped at 1Gi.
+  - `defaultPool.mode` is gone: a values file that sets it fails the render, so remove it.
+  - With `argocd.enabled` the render is refused until `defaultPool.tokenSource` is set. A token from `existingSecret`
+    or `externalSecret` is read once at start: after a rotation, restart the backend pods and the pool Deployment.
+    `helm template`, `helm install --dry-run` and `helm diff` without access to the cluster show a new generated token on
+    every run, because the chart reads the kept one from the cluster.
   - The render is refused while `backend.extraEnv` holds a `Plugins__Pools__Default__*` or
-    `Plugins__Pools__EgressProxy__*` name, which the chart sets itself in this mode: move the settings to
-    `defaultPool` and `backend.poolEgressProxy`, or set `defaultPool.mode=child`.
-  - The sidecar gets none of the backend's environment. What the child received from it (`DOTNET_*`, `TZ`, `LANG`,
-    `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`) no longer reaches the default pool: set what plugins
-    need in `defaultPool.extraEnv`.
-  - With `pools`, the proxy for the pools is advertised as the pod's own address instead of the backend Service's name.
+    `Plugins__Pools__EgressProxy__*` name, which the chart sets itself: move the settings to `defaultPool` and
+    `backend.poolEgressProxy`.
+  - The pool gets none of the backend's environment. What a child received from it (`DOTNET_*`, `TZ`, `LANG`, `LC_ALL`,
+    `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`) no longer reaches the default pool: set what plugins need in
+    `defaultPool.extraEnv`.
+  - Every backend pod listens for the pools' proxy on every address and advertises its own pod address, so the proxy is
+    reachable at the pod's address also with no extra pool; the backend Service no longer carries a proxy port.
+  - A clustered backend runs one default pool and the chart's `pools` render on any number of replicas.
+    `defaultPool` and every entry of `pools` take `hostNetwork`, `nodeSelector`, `tolerations` and `affinity`.
   - The default pool is a pool that connects, and it is reported as every pool that connects is
     ([plugin pools](docs/operations/plugin-pools.md#what-not-connected-means)): a start of a plugin type of the default
     pool no longer waits 20 seconds for the pool but fails at once while the pool is away, a workflow block fails at
     once with the retryable `plugin-pool-lost`, the triggers of its types stay unarmed until it is back, the Pools tab
     says "Connected" and "Not connected", and after a backend start the alert and the health cause wait 50 seconds
     for it. The backend no longer logs `Pool default replica … ended` or `Pool default: <line>`: the pool's output is
-    in the log of the `default-pool` container, and `PluginPoolRestarting` counts lost sessions.
-- The Compose stack runs the default pool as the service `default-pool` of `docker-compose.yml`, and no longer
-  launches it as a child process of the backend. `deploy/docker-compose.default-pool.yml` is gone: take it out of `-f`
+    in the log of the `<fullname>-pool-default` pod, and `PluginPoolRestarting` counts lost sessions.
+- The Compose stack runs the default pool as the service `default-pool` of `docker-compose.yml`, and neither it nor the
+  chart launches it as a child process of the backend. `deploy/docker-compose.default-pool.yml` is gone: take it out of `-f`
   and `COMPOSE_FILE`, and run `scripts/bootstrap-secrets.sh` again, which adds `secrets/default-pool-token` and keeps
   every file that exists. With `docker-compose.multi.yml` set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in
   `deploy/.env`. `Plugins:Pools:Default:Launch` has to be equal on every replica, and a change of it is a full stop.
@@ -168,14 +173,12 @@ Upgrading:
   confirms from the host's health, and the instance page shows an update for such an instance from the host's status
   report. The pool list answers 503 (`pool_hosts_unreadable`) while the replicas that host the pools cannot be read. Both
   ends have to run the same build, so a deployment that spans builds is a full stop for these calls.
-- **The default pool as a sidecar.** On Kubernetes the chart runs the default pool as a native sidecar container of the
-  backend pod, connected as every pool that connects, so that a plugin of the default pool no longer shares the
-  backend's container, files, `/proc`, memory limit, environment or ServiceAccount token. Only the backend container
-  holds the token: the pod mounts none itself. The container's own loop starts the pool process again after each exit,
-  so a pool that is away does not take the pod out of its Service. A clustered backend keeps the child process. The
-  settings are `defaultPool.mode`, `defaultPool.tokenSource`, `defaultPool.extraEnv` and `defaultPool.resources`; what a
-  plugin shares with the backend in each mode is in [plugin
-  trust](docs/architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
+- **The default pool as a Deployment.** On Kubernetes the chart runs the default pool as a Deployment of its own,
+  connected as every pool that connects, so that a plugin of the default pool no longer shares the backend's container,
+  files, `/proc`, memory limit, environment or ServiceAccount token. The pod mounts no ServiceAccount token. The
+  container's own loop starts the pool process again after each exit. The settings are `defaultPool.tokenSource`,
+  `defaultPool.extraEnv`, `defaultPool.resources` and the placement values; what a plugin shares with the backend is in
+  [plugin trust](docs/architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 - **The default pool as a Compose service.** `deploy/docker-compose.yml` runs the default pool as the service
   `default-pool`, on the stack's default network, with the backend's egress proxy section and a stop order that ends
   the pool after the backend. `docker-compose.multi.yml` gives every backend the token and its own egress address.
@@ -184,9 +187,8 @@ Upgrading:
   advertises its own address, so a type with `http.outbound` runs in a pool that connects on a cluster.
 - **`REEVE_POOL_READY_FILE`.** A pool that connects keeps this file, when the variable is set, while the backend holds
   its session: the pool deletes it at start, writes it when the handshake was accepted and removes it when the session
-  ends. The chart sets it for the pods of its `pools` and gives them a readiness probe on it, so such a pod is ready
-  while its pool has a session. The backend never reads the file;
-  [the variable](docs/operations/plugin-pools.md#settings-of-the-pool) says what it does not prove.
+  ends. The backend never reads the file; [the variable](docs/operations/plugin-pools.md#settings-of-the-pool) says what
+  it does not prove. The chart sets no ready file and gives no pool a probe.
 - **Running a pool.** `deploy/docker-compose.plugin-pool.yml` adds one pool to the Compose stack, on the stack's
   default network, with `REEVE_POOL_ID` in `.env` and the token in
   `secrets/plugin-pool-token`; the chart's `pools` list runs one Deployment per pool; the frontend's nginx proxies

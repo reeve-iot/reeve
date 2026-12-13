@@ -11,7 +11,7 @@ and [secrets and audit](secrets-and-audit.md).
 ### A native plugin is not contained
 
 A native plugin is a .NET assembly that runs in the pool process of its type: the default pool, which the backend
-launches as a child in its container unless `Plugins:Pools:Default:Launch` is `None` (the chart's default and
+launches as a child in its container unless `Plugins:Pools:Default:Launch` is `None` (the chart and
 `docker-compose.yml` set it), or a pool that runs in a container of its own, a [pool that
 connects](../plugins.md#a-pool-that-connects-from-outside). A pool the backend launches shares the backend's
 operating-system user, files and network. The backend does not launch a pool that connects
@@ -19,9 +19,9 @@ from outside, so it decides none of its user, files or network: they are those i
 image's default user is `app`. An operator who places such a pool in the backend's pod or network namespace gives it the
 backend's network, loopback included, though its vended client then reaches the proxy only through the network listener,
 which needs the `Plugins:Pools:EgressProxy` section too; one who mounts the backend's data or the plugin volume gives it
-those files. The chart's default pool is such a pool in the backend's pod: it has the pod's network and the backend's
-network policy, and none of the backend's files, secrets, environment or ServiceAccount token (what each mode of the
-default pool shares is [stated per mode](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)).
+those files. The chart's default pool is such a pool in a pod of its own: it has that pod's network, or the node's with
+`defaultPool.hostNetwork`, and none of the backend's files, secrets, environment, loopback or ServiceAccount token (what each way to run the
+default pool shares is [stated per way](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)).
 Either way the plugin can reach whatever its process can read or connect to, whatever its declared
 permissions say. The permission prompt is consent and an audit trail, not containment. Mitigation: install native
 plugins only from publishers you would let run any program on the server, prefer the sandboxed WASM lane for community

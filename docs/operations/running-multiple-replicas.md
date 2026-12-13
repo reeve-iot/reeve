@@ -762,9 +762,9 @@ passes `Authorization` and the upgrade, and a refusal such as `pool_hosted_elsew
 inside the accepted WebSocket session, so the pool redials and the balancer picks the next replica. The handshake limit counts each pool under its own address behind this balancer ([plugin
 pools](plugin-pools.md#settings-of-the-pool)). The backends depend on the pool services, so a stop ends the
 pools last; the extra pool's overlay ties only `backend` to the pool, and `backend2` and `backend3` may stop after it.
-The chart refuses to render `pools` with `replicaCount` above 1 or `coordination.clustered` set, and on a clustered
-backend `defaultPool.mode` empty means `child` and `sidecar` is refused ([the default
-pool](helm-values.md#the-default-pool)).
+The chart renders the default pool and `pools` as Deployments of one replica that dial the backend Service, with any
+number of backend replicas, and sets `Plugins__Pools__Default__Launch` to `None` and the egress proxy section, advertised
+as the pod's own address, on every backend pod ([the default pool](helm-values.md#the-default-pool)).
 
 ## The Docker workload provider
 
