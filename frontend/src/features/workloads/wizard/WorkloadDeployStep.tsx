@@ -34,6 +34,7 @@ export interface WorkloadDeployStepExtraProps {
   onDeploy: () => void
   onRetry?: () => void
   consentInherited?: boolean
+  deployBlockedReason?: string
 }
 
 export type WorkloadDeployStepProps = WorkloadWizardStepProps & WorkloadDeployStepExtraProps
@@ -79,6 +80,7 @@ export function WorkloadDeployStep({
   onDeploy,
   onRetry,
   consentInherited = false,
+  deployBlockedReason,
 }: WorkloadDeployStepProps) {
   const retry = onRetry ?? onDeploy
   const [reviewOpen, setReviewOpen] = useState(false)
@@ -206,11 +208,22 @@ export function WorkloadDeployStep({
           <Button
             variant="contained"
             onClick={onDeploy}
-            disabled={finalAckMissing}
+            disabled={finalAckMissing || deployBlockedReason !== undefined}
+            title={deployBlockedReason}
             data-testid="workload-deploy-button"
           >
             Deploy
           </Button>
+          {deployBlockedReason !== undefined && (
+            <Typography
+              variant="caption"
+              color="textSecondary"
+              sx={{ display: 'block', mt: 0.5 }}
+              data-testid="deploy-pool-blocking-reason"
+            >
+              {deployBlockedReason}
+            </Typography>
+          )}
           {finalAckMissing && (
             <Typography
               variant="caption"

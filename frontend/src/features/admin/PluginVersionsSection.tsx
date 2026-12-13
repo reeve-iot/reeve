@@ -23,6 +23,7 @@ import { queryKeys } from '../../lib/queryKeys'
 import type { InstallPluginFromRepositoryResponse, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PluginInstallDialog } from './PluginInstallDialog'
+import type { InstallTarget } from './pluginInstallShared'
 import {
   deriveVersionAction,
   deriveVersionStatus,
@@ -32,14 +33,13 @@ import {
 import { Timestamp } from '../../lib/Timestamp'
 import { CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../auth/authStore'
+import { usePluginPoolList } from './usePluginPoolList'
 
 interface PluginVersionsSectionProps {
   repositoryId: string
   currentVersion: string | null
   installedVersion?: string | null
-  installedInstanceId: string | null
-  installedInstanceName: string | null
-  installedInstanceEnabled: boolean
+  target: InstallTarget
   sourceSwitchFrom?: string | null
   latestVersion: string | null
   canManage: boolean
@@ -52,15 +52,14 @@ export function PluginVersionsSection({
   repositoryId,
   currentVersion,
   installedVersion = currentVersion,
-  installedInstanceId,
-  installedInstanceName,
-  installedInstanceEnabled,
+  target,
   sourceSwitchFrom = null,
   latestVersion,
   canManage,
   onInstalled,
 }: PluginVersionsSectionProps) {
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const poolList = usePluginPoolList(canManage)
   const releasesQuery = useQuery({
     queryKey: queryKeys.pluginRepositoryReleases(repositoryId),
     queryFn: ({ signal }) => apiClient.pluginRepositories.listReleases(repositoryId, signal),
@@ -187,10 +186,10 @@ export function PluginVersionsSection({
                           size="small"
                           variant={action.kind === 'rollback' ? 'outlined' : 'contained'}
                           color={action.kind === 'rollback' ? 'warning' : 'primary'}
-                          disabled={action.disabled || !canManage}
+                          disabled={action.disabled || !canManage || poolList.installBlocked}
                           onClick={() => handleActionClick(release)}
                           data-testid={`version-action-${release.version}`}
-                          title={canManage ? undefined : pluginInstallOn ? 'Requires the integrations.manage permission' : CAPABILITY_SWITCHED_OFF_TITLE}
+                          title={canManage ? poolList.installBlockedReason : pluginInstallOn ? 'Requires the integrations.manage permission' : CAPABILITY_SWITCHED_OFF_TITLE}
                         >
                           {action.label}
                         </Button>
@@ -238,10 +237,7 @@ export function PluginVersionsSection({
         version={installTarget?.version ?? null}
         manifestJson={installTarget?.manifestJson ?? null}
         sha256={installTarget?.sha256 ?? null}
-        updateForInstanceId={installedInstanceId ?? undefined}
-        alreadyInstalled={currentVersion !== null}
-        updateForInstanceName={installedInstanceName ?? undefined}
-        updateForInstanceEnabled={installedInstanceEnabled}
+        target={target}
         sourceSwitchFrom={sourceSwitchFrom}
         currentVersion={currentVersion}
         installedVersion={installedVersion}

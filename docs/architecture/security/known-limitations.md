@@ -19,8 +19,8 @@ from outside, so it decides none of its user, files or network: they are those i
 image's default user is `app`. An operator who places such a pool in the backend's pod or network namespace gives it the
 backend's network, loopback included, though its vended client then reaches the proxy only through the network listener,
 which needs the `Plugins:Pools:EgressProxy` section too; one who mounts the backend's data or the plugin volume gives it
-those files. The chart's default pool is such a pool in a pod of its own: it has that pod's network, or the node's with
-`defaultPool.hostNetwork`, and none of the backend's files, secrets, environment, loopback or ServiceAccount token (what each way to run the
+those files. A pool the chart runs is such a pool in a pod of its own: it has that pod's network, or the node's with
+`hostNetwork` on its entry of `pools`, and none of the backend's files, secrets, environment, loopback or ServiceAccount token (what each way to run the
 default pool shares is [stated per way](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)).
 Either way the plugin can reach whatever its process can read or connect to, whatever its declared
 permissions say. The permission prompt is consent and an audit trail, not containment. Mitigation: install native

@@ -1,7 +1,8 @@
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
+import { ApiError } from '../../lib/http'
 import { renderApp } from '../../test/render'
 import { useDebouncedSearchInput } from './useDebouncedSearchInput'
 import { MarketplaceCard } from './PluginMarketplacePage'
@@ -84,6 +85,20 @@ describe('MarketplaceCard', () => {
     render(<MarketplaceCard item={{ ...itemFixture, isInstalled: true }} canManage={true} onOpen={() => {}} onInstall={() => {}} onUpdate={() => {}} />)
     const button = screen.getByRole('button', { name: /installed/i })
     expect(button).toBeDisabled()
+  })
+
+  it('theInstalledButtonDoesNotCarryThePoolReason', () => {
+    render(<MarketplaceCard item={{ ...itemFixture, isInstalled: true }} canManage={true} poolBlockedReason="No pool" onOpen={() => {}} onInstall={() => {}} onUpdate={() => {}} />)
+    const button = screen.getByRole('button', { name: /installed/i })
+    expect(button).toBeDisabled()
+    expect(button).not.toHaveAttribute('title')
+  })
+
+  it('theInstallButtonCarriesThePoolReason', () => {
+    render(<MarketplaceCard item={itemFixture} canManage={true} poolBlockedReason="No pool" onOpen={() => {}} onInstall={() => {}} onUpdate={() => {}} />)
+    const button = screen.getByRole('button', { name: /^install$/i })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('title', 'No pool')
   })
 
   it('invokes onInstall (not onOpen) from the Install button, and onOpen from Details', async () => {
@@ -220,6 +235,46 @@ describe('PluginMarketplacePage', () => {
     await renderApp({ path: '/app/admin/plugin-marketplace' })
 
     expect(await screen.findByText(/no plugins available yet/i)).toBeInTheDocument()
+  })
+})
+
+describe('PluginMarketplacePage without a plugin pool', () => {
+  it('withNoPoolInstallIsUnavailable', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'search').mockResolvedValue(searchResponseFixture)
+    vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+
+    await renderApp({ path: '/app/admin/plugin-marketplace' })
+
+    const notice = await screen.findByTestId('no-plugin-pool-notice')
+    expect(notice).toHaveTextContent('Plugins cannot be installed or updated while no plugin pool exists.')
+    expect(within(notice).getByRole('link', { name: /pools tab/i })).toHaveAttribute('href', '/app/admin/plugin-pools')
+    const card = await screen.findByTestId('marketplace-card-acme/reeve-foo')
+    await waitFor(() => expect(within(card).getByRole('button', { name: /^install$/i })).toBeDisabled())
+    expect(within(card).getByRole('button', { name: /^install$/i })).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
+    expect(within(card).getByRole('button', { name: /details/i })).toBeEnabled()
+  })
+
+  it('aFailedPoolListDisablesInstallWithAPlainReason', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'search').mockResolvedValue(searchResponseFixture)
+    vi.spyOn(apiClient.pluginPools, 'list').mockRejectedValue(new ApiError('Pool hosts unreadable', 503))
+
+    await renderApp({ path: '/app/admin/plugin-marketplace' })
+
+    expect(await screen.findByTestId('no-plugin-pool-notice')).toHaveTextContent('plugin pools could not be read')
+    const card = await screen.findByTestId('marketplace-card-acme/reeve-foo')
+    const install = within(card).getByRole('button', { name: /^install$/i })
+    expect(install).toBeDisabled()
+    expect(install).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read'))
+  })
+
+  it('shows no notice and a usable Install while a pool exists', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'search').mockResolvedValue(searchResponseFixture)
+
+    await renderApp({ path: '/app/admin/plugin-marketplace' })
+
+    const card = await screen.findByTestId('marketplace-card-acme/reeve-foo')
+    expect(within(card).getByRole('button', { name: /^install$/i })).toBeEnabled()
+    expect(screen.queryByTestId('no-plugin-pool-notice')).not.toBeInTheDocument()
   })
 })
 

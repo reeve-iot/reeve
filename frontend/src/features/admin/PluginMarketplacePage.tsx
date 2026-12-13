@@ -34,6 +34,8 @@ import { PLUGIN_TABS } from '../layout/pageTabsConfig'
 import { DeploymentBadge } from '../workloads/deployment/DeploymentBadge'
 import { PageHeader } from '../../components/PageHeader'
 import { pluralize } from '../../lib/plural'
+import { NoPluginPoolNotice } from './NoPluginPoolNotice'
+import { usePluginPoolList } from './usePluginPoolList'
 
 const SORT_OPTIONS: { value: PluginMarketplaceSort; label: string }[] = [
   { value: 'Installs', label: 'Most installed' },
@@ -47,6 +49,7 @@ export function PluginMarketplacePage() {
   const canBrowse = permissions.includes('integrations.read') || permissions.includes('integrations.manage')
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const poolList = usePluginPoolList(canManage)
 
   const { value: queryInput, debounced: query, setValue: setQueryInput } = useDebouncedSearchInput('')
   const [selectedCapabilities, setSelectedCapabilities] = useState<string[]>([])
@@ -113,6 +116,7 @@ export function PluginMarketplacePage() {
           }
         />
         {pluginInstallOn ? null : <CapabilitySwitchedOffNotice sx={{ mt: 2 }} />}
+        {(poolList.noPool || poolList.failed) && <NoPluginPoolNotice sx={{ mt: 2 }} failed={poolList.failed} />}
       </Box>
 
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ alignItems: 'flex-start' }}>
@@ -213,6 +217,7 @@ export function PluginMarketplacePage() {
                     key={item.repositoryId}
                     item={item}
                     canManage={canManage}
+                    poolBlockedReason={poolList.installBlockedReason}
                     onOpen={() => navigate(`/app/admin/plugin-marketplace/${item.repositoryId}`)}
                     onInstall={() => navigate(`/app/admin/plugin-marketplace/${item.repositoryId}?install=1`)}
                     onUpdate={() => navigate(`/app/admin/plugin-marketplace/${item.repositoryId}?update=1`)}
@@ -238,6 +243,7 @@ export function PluginMarketplacePage() {
 interface MarketplaceCardProps {
   item: import('../../contracts/generated/plugins').PluginMarketplaceItem
   canManage: boolean
+  poolBlockedReason?: string
   onOpen: () => void
   onInstall: () => void
   onUpdate: () => void
@@ -288,14 +294,16 @@ function renderVersionIndicator(item: MarketplaceItem, updateAvailable: boolean)
   return <Typography variant="caption" color="textSecondary">v{item.latestVersion}</Typography>
 }
 
-export function MarketplaceCard({ item, canManage, onOpen, onInstall, onUpdate }: MarketplaceCardProps) {
+export function MarketplaceCard({ item, canManage, poolBlockedReason, onOpen, onInstall, onUpdate }: MarketplaceCardProps) {
   const [busy, setBusy] = useState(false)
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
-  const canChange = canManage && pluginInstallOn
+  const canChange = canManage && pluginInstallOn && poolBlockedReason === undefined
   const updateAvailable = item.isInstalled && isPluginUpdateAvailable(item.installedVersion, item.latestVersion)
   const actionLabel = marketplaceActionLabel(item, updateAvailable, busy)
   const actionColor = updateAvailable ? 'warning' : undefined
   const actionDisabled = updateAvailable ? !canChange || busy : !canChange || item.isInstalled
+  const poolTitle = item.isInstalled && !updateAvailable ? undefined : poolBlockedReason
+  const actionTitle = canManage ? (pluginInstallOn ? poolTitle : CAPABILITY_SWITCHED_OFF_TITLE) : 'Requires integrations.manage'
   const handleAction = updateAvailable ? () => { setBusy(true); onUpdate() } : onInstall
 
   return (
@@ -344,7 +352,7 @@ export function MarketplaceCard({ item, canManage, onOpen, onInstall, onUpdate }
           color={actionColor}
           disabled={actionDisabled}
           onClick={handleAction}
-          title={canManage ? (pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE) : 'Requires integrations.manage'}
+          title={actionTitle}
         >
           {actionLabel}
         </Button>

@@ -38,7 +38,7 @@ Node-local workload state lives under `/var/lib/reeve/workloads/{pluginTypeId}/{
 | `InstallFenceMaxHoldSeconds` | `120` | 1-3600 | Longest a reload fence may hold registrations. Must exceed `InstallEvacuationTimeoutSeconds`. Keep it the same on every replica, and change it only while no update is at its plugin roll |
 | `RecentHandshakeFailureWindowHours` | `24` | 1-8760 | How long a failed handshake counts as recent on System status and in the gateway-status endpoint. Older failures are not counted or listed |
 
-The gateway of the [extra plugin pools](plugin-pools.md), `/ws/pools/{pool id}`, reads the two handshake settings above
+The gateway of the [plugin pools that connect](plugin-pools.md), `/ws/pools/{pool id}`, reads the two handshake settings above
 and counts them in a table of its own, so a pool that redials does not use up a sidecar's attempts. It is checked before
 the pool's credential, and an accepted handshake gives its attempt back.
 

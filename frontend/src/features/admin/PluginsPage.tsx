@@ -118,13 +118,23 @@ function renderPluginTypeCard(
               size="small"
             />
             <Chip label={pluginType.category} size="small" variant="outlined" />
-            {pluginType.poolId && pluginType.poolId !== 'default' ? (
+            {pluginType.poolId ? (
               <Chip
                 component={RouterLink}
                 to="/app/admin/plugin-pools"
                 clickable
                 label={`Pool: ${pluginType.poolId}`}
                 size="small"
+                variant="outlined"
+              />
+            ) : pluginType.runsInPool ? (
+              <Chip
+                component={RouterLink}
+                to="/app/admin/plugin-pools"
+                clickable
+                label="Not assigned to a pool"
+                size="small"
+                color="warning"
                 variant="outlined"
               />
             ) : null}

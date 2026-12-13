@@ -238,6 +238,7 @@ describe('PluginMarketplaceDetailPage — update/install progress wiring', () =>
 
     await userEvent.click(await screen.findByTestId('user-update-btn'))
     await driveToDeploy()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
@@ -330,6 +331,7 @@ describe('PluginMarketplaceDetailPage — update/install progress wiring', () =>
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     await driveToDeploy()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))

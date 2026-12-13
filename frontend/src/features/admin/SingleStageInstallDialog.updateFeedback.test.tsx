@@ -46,9 +46,7 @@ function renderUpdate(onClose: () => void) {
       version="1.1.0"
       manifestJson={plainManifestJson}
       title="Update to v1.1.0"
-      updateForInstanceId={INSTANCE_ID}
-      updateForInstanceName="My Foo"
-      updateForInstanceEnabled
+      target={{ kind: 'changeVersion', instance: { pluginInstanceId: INSTANCE_ID, displayName: 'My Foo', isEnabled: true, currentVersion: '1.0.0' } }}
       currentVersion="1.0.0"
       onClose={onClose}
     />,
@@ -62,6 +60,7 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
       .mockImplementation(() => new Promise((resolve) => { resolveInstall = resolve }))
     renderUpdate(vi.fn())
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     expect(await screen.findByTestId('single-update-running')).toBeInTheDocument()
@@ -76,6 +75,7 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
       .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
     renderUpdate(onClose)
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     const done = await screen.findByTestId('single-update-done')
@@ -98,10 +98,12 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
         repositoryId={REPO_ID}
         version="1.1.0"
         manifestJson={plainManifestJson}
+        target={{ kind: 'install' }}
         onClose={onClose}
       />,
     )
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())

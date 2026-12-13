@@ -25,6 +25,7 @@ function renderDialog(manifest: object) {
           repositoryId="22222222-2222-2222-2222-222222222222"
           version="1.0.0"
           manifestJson={JSON.stringify({ pluginTypeId: 'p', version: '1.0.0', displayName: 'P', ...manifest })}
+          target={{ kind: 'install' }}
           onClose={() => {}}
         />
       </QueryClientProvider>

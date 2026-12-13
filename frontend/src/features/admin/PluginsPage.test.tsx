@@ -282,11 +282,12 @@ describe('PluginsPage', () => {
     expect(screen.getByText('Zigbee integration via MQTT')).toBeInTheDocument()
   })
 
-  it('shows a chip with the pool of a type in another pool and none for the default pool or without a pool', async () => {
+  it('shows a chip with the pool of every placed type and a warning chip for a pooled type that is not assigned', async () => {
     vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([
-      { ...pluginTypeFixture, poolId: 'garage' },
-      { ...secondPluginType, poolId: 'default' },
-      { ...configFlowPluginType, poolId: null },
+      { ...pluginTypeFixture, poolId: 'garage', runsInPool: true },
+      { ...secondPluginType, poolId: 'default', runsInPool: true },
+      { ...configFlowPluginType, poolId: null, runsInPool: true },
+      { ...secondPluginType, pluginTypeId: 'acme/wasm-widget', displayName: 'Wasm widget', poolId: null, runsInPool: false },
     ])
     vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([])
 
@@ -297,8 +298,13 @@ describe('PluginsPage', () => {
     expect(chip).toHaveAttribute('href', '/app/admin/plugin-pools')
     expect(within(screen.getByRole('group', { name: 'Plugin type Zigbee2MQTT' })).getByRole('link', { name: 'Pool: garage' }))
       .toBe(chip)
-    expect(screen.queryByText(/^Pool: default$/)).not.toBeInTheDocument()
-    expect(screen.getAllByText(/^Pool: /)).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Pool: default' })).toHaveAttribute('href', '/app/admin/plugin-pools')
+    const unassigned = screen.getByRole('link', { name: 'Not assigned to a pool' })
+    expect(unassigned).toHaveAttribute('href', '/app/admin/plugin-pools')
+    expect(within(screen.getByRole('group', { name: `Plugin type ${configFlowPluginType.displayName}` })).getByRole('link', { name: 'Not assigned to a pool' }))
+      .toBe(unassigned)
+    expect(screen.getAllByText(/^Pool: /)).toHaveLength(2)
+    expect(screen.getAllByText('Not assigned to a pool')).toHaveLength(1)
   })
 
   it('shows no plugins discovered state in types tab', async () => {

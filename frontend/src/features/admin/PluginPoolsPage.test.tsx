@@ -13,6 +13,7 @@ const TOKEN = `rpt_${'Ab3_-xYz9Q'.repeat(4)}Abc`
 const NEW_TOKEN = `rpt_${'Zy8-_wVu7P'.repeat(4)}Zyx`
 
 const defaultPool: PluginPoolResponse = {
+  isDefault: true,
   id: 'default',
   name: 'Default pool',
   connectsFromOutside: false,
@@ -26,6 +27,7 @@ const defaultPool: PluginPoolResponse = {
 }
 
 const connectedPool: PluginPoolResponse = {
+  isDefault: false,
   id: 'garage',
   name: 'Garage pool',
   connectsFromOutside: true,
@@ -39,6 +41,7 @@ const connectedPool: PluginPoolResponse = {
 }
 
 const awayPool: PluginPoolResponse = {
+  isDefault: false,
   id: 'attic',
   name: 'Attic pool',
   connectsFromOutside: true,
@@ -52,6 +55,7 @@ const awayPool: PluginPoolResponse = {
 }
 
 const neverPool: PluginPoolResponse = {
+  isDefault: false,
   id: 'cellar',
   name: 'Cellar pool',
   connectsFromOutside: true,
@@ -210,8 +214,6 @@ describe('PluginPoolsPage', () => {
     expect(within(screen.getByTestId('pool-attic')).getByText(/not connected since/i)).toBeInTheDocument()
     expect(within(screen.getByTestId('pool-cellar')).getByText(/has not connected since the backend started/i))
       .toBeInTheDocument()
-    expect(within(screen.getByTestId('pool-default')).queryByRole('button', { name: /delete|new token/i }))
-      .not.toBeInTheDocument()
   })
 
   it('words a pool the backend runs that is up as running and not as connected', async () => {
@@ -235,7 +237,7 @@ describe('PluginPoolsPage', () => {
     expect(within(card).queryByText(/connected/i)).not.toBeInTheDocument()
   })
 
-  it('words a default pool that connects as every pool that connects and names where its token comes from', async () => {
+  it('words the default pool that connects as every pool that connects and gives it the pool buttons', async () => {
     listPools([{ ...defaultPool, connectsFromOutside: true, connected: false, since: null, build: null }, connectedPool])
 
     await renderApp({ path: PATH })
@@ -244,22 +246,23 @@ describe('PluginPoolsPage', () => {
     expect(within(card).queryByText(/the backend runs this pool/i)).not.toBeInTheDocument()
     expect(within(card).getByText(/has not connected since the backend started/i)).toBeInTheDocument()
     expect(within(card).getByText('Not connected')).toBeInTheDocument()
-    expect(within(card).getByText(/token comes from the backend's configuration/i)).toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: /delete|new token/i })).not.toBeInTheDocument()
-    expect(within(screen.getByTestId('pool-garage')).queryByText(/token comes from the backend's configuration/i))
-      .not.toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: /new token for default pool/i })).toBeEnabled()
+    expect(within(card).getByRole('button', { name: /delete default pool/i })).toBeEnabled()
     expect(within(screen.getByTestId('pool-garage')).getByRole('button', { name: /new token for garage pool/i }))
       .toBeInTheDocument()
   })
 
-  it('says nothing about a configured token for a default pool the backend runs', async () => {
-    listPools([defaultPool])
+  it('marks the default pool with a chip and puts it first whatever its id', async () => {
+    listPools([awayPool, { ...connectedPool, isDefault: true }, { ...defaultPool, isDefault: false }])
 
     await renderApp({ path: PATH })
 
-    const card = await screen.findByTestId('pool-default')
-    expect(within(card).getByText(/the backend runs this pool/i)).toBeInTheDocument()
-    expect(within(card).queryByText(/token comes from the backend's configuration/i)).not.toBeInTheDocument()
+    await screen.findByTestId('pool-garage')
+    const order = screen.getAllByTestId(/^pool-/).map((card) => card.getAttribute('data-testid'))
+    expect(order).toEqual(['pool-garage', 'pool-attic', 'pool-default'])
+    expect(within(screen.getByTestId('pool-garage')).getByText('Default', { selector: '.MuiChip-label' })).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-attic')).queryByText('Default', { selector: '.MuiChip-label' })).not.toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-default')).queryByText('Default', { selector: '.MuiChip-label' })).not.toBeInTheDocument()
   })
 
   it('sends the id and the name and shows the token once with both snippets', async () => {
@@ -647,5 +650,203 @@ describe('PluginPoolsPage', () => {
     })
 
     expect(await screen.findByRole('button', { name: /^move zigbee2mqtt$/i })).toBeDisabled()
+  })
+})
+
+describe('PluginPoolsPage default pool', () => {
+  const unplacedType = {
+    pluginTypeId: 'matter',
+    displayName: 'Matter',
+    instances: [
+      { instanceId: bridgeInstanceId, name: 'Matter hub', enabled: true, runningPoolId: null, moveRefusal: null },
+    ],
+  }
+
+  function statefulPools(initial: PluginPoolResponse[]) {
+    const state = { pools: initial }
+    server.use(http.get('/api/plugins/pools', () => HttpResponse.json(state.pools)))
+    return state
+  }
+
+  it('makeDefaultCallsTheRouteAndMovesTheChip', async () => {
+    const state = statefulPools([defaultPool, connectedPool])
+    const made = vi.fn()
+    server.use(http.post('/api/plugins/pools/:poolId/default', ({ params }) => {
+      made(params.poolId)
+      state.pools = [{ ...defaultPool, isDefault: false }, { ...connectedPool, isDefault: true }]
+      return new HttpResponse(null, { status: 204 })
+    }))
+
+    await renderApp({ path: PATH })
+    await userEvent.click(await screen.findByRole('button', { name: /make garage pool the default/i }))
+
+    await waitFor(() => expect(made).toHaveBeenCalledWith('garage'))
+    await waitFor(() => {
+      const order = screen.getAllByTestId(/^pool-/).map((card) => card.getAttribute('data-testid'))
+      expect(order).toEqual(['pool-garage', 'pool-default'])
+    })
+    expect(within(screen.getByTestId('pool-garage')).getByRole('button', { name: /clear default garage pool/i })).toBeEnabled()
+    expect(within(screen.getByTestId('pool-default')).getByRole('button', { name: /make default pool the default/i })).toBeEnabled()
+  })
+
+  it('clearDefaultCallsTheRouteAndLeavesNoDefault', async () => {
+    const state = statefulPools([defaultPool, connectedPool])
+    const cleared = vi.fn()
+    server.use(http.delete('/api/plugins/pools/:poolId/default', ({ params }) => {
+      cleared(params.poolId)
+      state.pools = [{ ...defaultPool, isDefault: false }, connectedPool]
+      return new HttpResponse(null, { status: 204 })
+    }))
+
+    await renderApp({ path: PATH })
+    await userEvent.click(await screen.findByRole('button', { name: /clear default default pool/i }))
+
+    await waitFor(() => expect(cleared).toHaveBeenCalledWith('default'))
+    expect(await screen.findByTestId('pools-no-default-notice'))
+      .toHaveTextContent('No pool is the default: each native plugin install names its pool.')
+    expect(screen.queryByText('Default', { selector: '.MuiChip-label' })).not.toBeInTheDocument()
+  })
+
+  it('showsTheRefusalWhenAnotherChangeOfTheDefaultCommittedFirst', async () => {
+    statefulPools([defaultPool, connectedPool])
+    server.use(http.post('/api/plugins/pools/:poolId/default', () =>
+      refusal(409, 'pool_default_changed', 'Another change of the default pool committed first. Reload the pools and try again.')))
+
+    await renderApp({ path: PATH })
+    await userEvent.click(await screen.findByRole('button', { name: /make garage pool the default/i }))
+
+    expect(await screen.findByTestId('pool-default-error')).toHaveTextContent('Another change of the default pool committed first.')
+  })
+
+  it('disablesTheDefaultButtonsUnderManagedPools', async () => {
+    statefulPools([defaultPool, connectedPool])
+
+    await renderApp({
+      path: PATH,
+      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: ['plugin-pools'] }),
+    })
+
+    const make = await screen.findByRole('button', { name: /make garage pool the default/i })
+    const clear = screen.getByRole('button', { name: /clear default default pool/i })
+    expect(make).toBeDisabled()
+    expect(clear).toBeDisabled()
+    expect(make).toHaveAttribute('title', 'Managed by the deployment configuration')
+    expect(clear).toHaveAttribute('title', 'Managed by the deployment configuration')
+  })
+
+  it('deletingTheDefaultAsksForConfirmationAndNamesTheConsequence', async () => {
+    const state = statefulPools([defaultPool, connectedPool])
+    const removed = vi.fn()
+    server.use(http.delete('/api/plugins/pools/:poolId', ({ params }) => {
+      removed(params.poolId)
+      state.pools = [connectedPool]
+      return new HttpResponse(null, { status: 204 })
+    }))
+
+    await renderApp({ path: PATH })
+    await userEvent.click(await screen.findByRole('button', { name: /delete default pool/i }))
+    const dialog = await screen.findByRole('dialog', { name: /delete pool/i })
+    expect(within(dialog).getByText(/This pool is the default\. After it is deleted no pool is the default, and installing a native plugin needs a pool chosen in the install dialog\./))
+      .toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+
+    await waitFor(() => expect(removed).toHaveBeenCalledWith('default'))
+    await waitFor(() => expect(screen.queryByTestId('pool-default')).not.toBeInTheDocument())
+  })
+
+  it('showsTheRefusalOfDeletingAPoolThatHoldsTypesAsReturned', async () => {
+    statefulPools([defaultPool, connectedPool])
+    const text = "The pool 'default' still holds the installed plugin types matter. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it."
+    server.use(http.delete('/api/plugins/pools/default', () => refusal(409, 'pool_has_types', text)))
+
+    await renderApp({ path: PATH })
+    await userEvent.click(await screen.findByRole('button', { name: /delete default pool/i }))
+    const dialog = await screen.findByRole('dialog', { name: /delete pool/i })
+    await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }))
+
+    expect(await within(dialog).findByText(text)).toBeInTheDocument()
+  })
+
+  it('showsTheNotAssignedSectionAndAssignsATypeToAPool', async () => {
+    statefulPools([defaultPool, connectedPool])
+    let unplaced = [unplacedType]
+    const assigned = vi.fn()
+    server.use(
+      http.get('/api/plugins/pools/unplaced', () => HttpResponse.json(unplaced)),
+      http.put('/api/plugins/pools/:poolId/types/:typeId', ({ params }) => {
+        assigned(params.poolId, params.typeId)
+        unplaced = []
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    await renderApp({ path: PATH })
+    const section = await screen.findByTestId('unplaced-types')
+    expect(within(section).getByText('Not assigned to a pool')).toBeInTheDocument()
+    expect(within(section).getByText('Matter hub')).toBeInTheDocument()
+    await userEvent.click(within(section).getByRole('button', { name: /^assign matter$/i }))
+    const dialog = await screen.findByRole('dialog', { name: /assign matter/i })
+    await chooseTarget(dialog, 'Garage pool')
+    await userEvent.click(within(dialog).getByRole('button', { name: /^assign$/i }))
+
+    await waitFor(() => expect(assigned).toHaveBeenCalledWith('garage', 'matter'))
+    await waitFor(() => expect(screen.queryByTestId('unplaced-types')).not.toBeInTheDocument())
+  })
+
+  it('hidesTheNotAssignedSectionWhenEveryTypeIsPlaced', async () => {
+    const state = statefulPools([defaultPool, poolWithTypes])
+    let unplaced = [unplacedType]
+    server.use(
+      http.get('/api/plugins/pools/unplaced', () => HttpResponse.json(unplaced)),
+      http.post('/api/plugins/pools/:poolId/default', () => {
+        unplaced = []
+        state.pools = [{ ...defaultPool, isDefault: false }, { ...poolWithTypes, isDefault: true }]
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    await renderApp({ path: PATH })
+
+    const section = await screen.findByTestId('unplaced-types')
+    expect(within(section).getByText('Matter hub')).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-garage')).getByText('Zigbee2MQTT')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /make garage pool the default/i }))
+
+    await waitFor(() => expect(screen.queryByTestId('unplaced-types')).not.toBeInTheDocument())
+    expect(within(screen.getByTestId('pool-garage')).getByText('Zigbee2MQTT')).toBeInTheDocument()
+  })
+
+  it('disablesAssignUnderManagedPools', async () => {
+    statefulPools([defaultPool, connectedPool])
+    server.use(http.get('/api/plugins/pools/unplaced', () => HttpResponse.json([unplacedType])))
+
+    await renderApp({
+      path: PATH,
+      user: buildUser(['integrations.manage'], ['Administrator'], { matterBridge: true, managedFeatures: ['plugin-pools'] }),
+    })
+
+    const assign = await screen.findByRole('button', { name: /^assign matter$/i })
+    expect(assign).toBeDisabled()
+    expect(assign).toHaveAttribute('title', 'Managed by the deployment configuration')
+  })
+
+  it('saysSoWhenNoPoolExists', async () => {
+    statefulPools([])
+
+    await renderApp({ path: PATH })
+
+    expect(await screen.findByTestId('pools-none-notice'))
+      .toHaveTextContent('Plugins cannot be installed or updated while no plugin pool exists.')
+    expect(screen.queryByTestId('pools-no-default-notice')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^add pool$/i })).toBeEnabled()
+  })
+
+  it('saysSoWhenPoolsExistAndNoneIsTheDefault', async () => {
+    statefulPools([connectedPool])
+
+    await renderApp({ path: PATH })
+
+    expect(await screen.findByTestId('pools-no-default-notice')).toBeInTheDocument()
+    expect(screen.queryByTestId('pools-none-notice')).not.toBeInTheDocument()
   })
 })

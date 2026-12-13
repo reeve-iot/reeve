@@ -220,40 +220,27 @@ backend:
   poolEgressProxy:
     port: 1080
 
-# The default pool, the pool every plugin type runs in unless it is assigned elsewhere. The chart runs it as a Deployment
-# of one replica, <fullname>-pool-default, that connects to the backend as every pool that connects; the backend launches
-# no pool. The container runs a loop that starts the pool program again when its process ends. Every backend pod mounts
-# the token the pool dials with.
-defaultPool:
-  # The token the backend and the pool share, `rpt_` and 43 characters of letters, digits, hyphen and underscore:
-  # value, existingSecret or externalSecret (file and ref are refused). With none the chart generates a token, keeps it in
-  # the <fullname>-default-pool-token Secret and reuses it on upgrade (refused under argocd.enabled, where lookup cannot
-  # see the Secret). A value or generated token is hashed into the pool's pod template, so a new token replaces the pod; for
-  # existingSecret and externalSecret, restart the pool Deployment after the Secret changes.
-  tokenSource: null
-  # Environment of the pool container, rendered last so it wins: the pool gets none of backend.extraEnv, so what the
-  # backend's environment gives the plugins it hosts (DOTNET_*, TZ, LANG, LC_ALL, SSL_CERT_FILE, SSL_CERT_DIR, HOME,
-  # TMPDIR) goes here.
-  extraEnv: []
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-  # Run the pod on the node's network, with dnsPolicy ClusterFirstWithHostNet, for plugins that need the node's own
-  # network. The ports plugins listen on are then ports of the node, and keeping them free is yours.
-  hostNetwork: false
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-
-# Extra plugin pools the chart runs beside the backend: one Deployment of one replica and, for `token`, one Secret per
-# entry. A pool is created in the panel (the Pools tab) or declared in managed configuration; the chart does not declare
-# it to the backend. Each entry takes the id of that pool and exactly one of `token` (the pool's token, kept in a Secret
-# the chart makes) and `existingSecret` (the name and key of a Secret you made). The pool runs the backend's image and tag.
-# Optional per entry: resources, hostNetwork, nodeSelector, tolerations, affinity.
+# The plugin pools the chart runs beside the backend: one Deployment of one replica and, for `token`, one Secret per
+# entry. Every pool, the default one included, is created in the panel (Settings > Plugins > Pools) or declared in
+# managed configuration, and the panel chooses the default pool; the chart does not declare a pool to the backend. Each
+# entry takes the id of that pool and exactly one of `token` (the token the panel showed, kept in a Secret the chart
+# makes) and `existingSecret` (the name and key of a Secret you made). The pool runs the backend's image and tag. With
+# no entry the chart runs no pool. An install of a plugin is refused only while no pool exists in the panel, and a
+# pool's plugins run only while a process runs that pool.
+# Optional per entry:
+#   extraEnv: the pool container's environment, rendered last so it wins. A pool gets none of backend.extraEnv, so what
+#     the backend's environment gives the plugins it hosts (DOTNET_*, TZ, LANG, LC_ALL, SSL_CERT_FILE, SSL_CERT_DIR,
+#     HOME, TMPDIR) goes here.
+#   resources: the pool's own; with none or `{}` it requests 100m CPU and 256Mi of memory and has no limit.
+#   hostNetwork: run the pod on the node's network, with dnsPolicy ClusterFirstWithHostNet, for plugins that need the
+#     node's own network. The ports plugins listen on are then ports of the node, and keeping them free is yours.
+#   nodeSelector, tolerations, affinity: where the pod runs.
 # pools:
-#   - id: edge
+#   - id: main
 #     token: rpt_<the token the panel showed>
+#     extraEnv:
+#       - name: DOTNET_gcServer
+#         value: "0"
 #   - id: lab
 #     existingSecret:
 #       name: reeve-pool-lab

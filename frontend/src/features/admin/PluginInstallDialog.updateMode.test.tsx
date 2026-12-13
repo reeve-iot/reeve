@@ -1,7 +1,9 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { server } from '../../test/server'
 import { AppThemeProvider } from '../../lib/theme-provider'
 import { apiClient } from '../../lib/api'
 import { useAuthStore } from '../auth/authStore'
@@ -62,9 +64,7 @@ function renderUpdate() {
       version="1.1.0"
       manifestJson={plainManifestJson}
       title="Update to v1.1.0"
-      updateForInstanceId={INSTANCE_ID}
-      updateForInstanceName="My Foo"
-      updateForInstanceEnabled
+      target={{ kind: 'changeVersion', instance: { pluginInstanceId: INSTANCE_ID, displayName: 'My Foo', isEnabled: true, currentVersion: '1.0.0' } }}
       currentVersion="1.0.0"
       onClose={() => {}}
     />,
@@ -86,6 +86,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
       .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
     renderUpdate()
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
@@ -97,6 +98,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
       .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
     renderUpdate()
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
@@ -110,10 +112,76 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
 
     await userEvent.clear(screen.getByLabelText(/Endpoint/))
     await userEvent.type(screen.getByLabelText(/Endpoint/), 'http://edited')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
     expect(install.mock.calls[0][1].config).toMatchObject({ endpoint: 'http://edited' })
+  })
+
+  it('anUpdateShowsThePoolReadOnly', async () => {
+    server.use(http.get('/api/plugins/types', () => HttpResponse.json([
+      { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: 'garage', runsInPool: true },
+    ])))
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    renderUpdate()
+
+    const readOnly = await screen.findByTestId('pool-picker-readonly')
+    expect(readOnly).toHaveTextContent('Runs in the pool garage')
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
+  it('anUpdateOfATypeThatIsNotAssignedAsksForThePool', async () => {
+    server.use(http.get('/api/plugins/types', () => HttpResponse.json([
+      { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: null, runsInPool: true },
+    ])))
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    renderUpdate()
+
+    await screen.findByTestId('pool-picker')
+    expect(screen.queryByTestId('pool-picker-readonly')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).toMatchObject({ poolId: 'default' })
+  })
+
+  it('anUpdateOfATypeMissingFromTheTypeListShowsNoPickerAndSendsNoPool', async () => {
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    renderUpdate()
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('pool-picker-readonly')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
+  it('anUpdateOfATypeThatDoesNotRunInAPoolShowsNoPickerAndSendsNoPool', async () => {
+    server.use(http.get('/api/plugins/types', () => HttpResponse.json([
+      { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: null, runsInPool: false },
+    ])))
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    renderUpdate()
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).not.toHaveProperty('poolId')
   })
 
   it('keeps the identity fields for a FRESH install', () => {
@@ -124,6 +192,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
         repositoryId={REPO_ID}
         version="1.1.0"
         manifestJson={plainManifestJson}
+        target={{ kind: 'install' }}
         onClose={() => {}}
       />,
     )
@@ -144,10 +213,12 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
         repositoryId={REPO_ID}
         version="1.1.0"
         manifestJson={plainManifestJson}
+        target={{ kind: 'install' }}
         onClose={() => {}}
       />,
     )
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
@@ -175,9 +246,7 @@ function renderWizardUpdate() {
       version="1.0.0"
       manifestJson={deploymentManifestWithConfigJson}
       title="Update to v1.0.0"
-      updateForInstanceId={WIZARD_PLUGIN_INSTANCE_ID}
-      updateForInstanceName="My Coordinator"
-      updateForInstanceEnabled
+      target={{ kind: 'changeVersion', instance: { pluginInstanceId: WIZARD_PLUGIN_INSTANCE_ID, displayName: 'My Coordinator', isEnabled: true, currentVersion: '0.9.0' } }}
       currentVersion="0.9.0"
       onClose={() => {}}
     />,
@@ -208,6 +277,7 @@ describe('PluginInstallDialog — update mode (deployment wizard)', () => {
     renderWizardUpdate()
 
     await driveToDeploy()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
@@ -230,7 +300,9 @@ describe('PluginInstallDialog — update mode (deployment wizard)', () => {
     await userEvent.clear(endpoint)
     await userEvent.type(endpoint, 'http://edited')
 
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
     expect(install.mock.calls[0][1].config).toMatchObject({ endpoint: 'http://edited' })
@@ -242,6 +314,7 @@ describe('PluginInstallDialog — update mode (deployment wizard)', () => {
     renderWizardUpdate()
 
     await driveToDeploy()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     expect(await screen.findByTestId('workload-deploy-status')).toBeInTheDocument()
@@ -256,6 +329,7 @@ describe('PluginInstallDialog — update mode (deployment wizard)', () => {
         repositoryId={WIZARD_REPO_ID}
         version="1.0.0"
         manifestJson={deploymentManifestWithConfigJson}
+        target={{ kind: 'install' }}
         onClose={() => {}}
       />,
     )

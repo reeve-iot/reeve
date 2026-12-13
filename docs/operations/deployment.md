@@ -407,8 +407,8 @@ Setting any `networkPolicy.*` value is refused at render, with a message that po
 Every pod the chart ships wears the same `app.kubernetes.io/name` and `app.kubernetes.io/instance` labels (the
 instance is the release name), and a label selector matches any superset of the labels it lists. Select by
 `app.kubernetes.io/component` as well, or a policy captures every pod of the release. The components are
-`backend` (the backend pods), `db-migration` (the migration Job), `redis` (the built-in Redis), `plugin-pool` (the
-default pool and the extra pools), `media-plane`, `matter-bridge` and `frontend`.
+`backend` (the backend pods), `db-migration` (the migration Job), `redis` (the built-in Redis), `plugin-pool` (every
+pool), `media-plane`, `matter-bridge` and `frontend`.
 
 #### Who dials whom
 
@@ -439,7 +439,7 @@ either end.
 | Media plane pods | Backend pods | TCP 8080 | `cameras.mediaPlane.ingest.enabled` |
 | Viewers and cameras | Media plane pods | `cameras.mediaPlane.mediaPort` (default 8189), UDP and TCP, from any source | `cameras.mediaPlane.enabled` |
 | Media plane pods | Cameras and STUN servers | Addresses and ports your plugins and `stunUrls` choose; STUN queries are UDP egress and the answers return on the media port | `cameras.mediaPlane.enabled` |
-| Pool pods (the default pool included) | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend that holds the pool's session | Always |
+| Pool pods | Backend pods | TCP 8080 on the Service's target, and `backend.poolEgressProxy.port` (default TCP 1080) on the pod address of the backend that holds the pool's session | Always |
 | Pool pods | Cluster DNS | UDP and TCP 53 | Always |
 | Pool pods | Devices and services a plugin dials directly | Whatever the plugin uses on the site network | Always |
 | Sidecar workload pods | Backend pods (the workload gateway) | TCP 8080; a policy matches the pod port the Service targets, not `service.backend.port` | Orchestrated sidecar workloads |
@@ -485,9 +485,11 @@ spec:
           port: 6379
 ```
 
-Allow the pool pods to reach only the backend and DNS, and nothing to reach them. This cuts off every socket a
-plugin opens itself to a device or service on the site network, and any name server other than the cluster's:
-what such a plugin needs has to go through the backend's egress proxy or be added as a rule.
+Allow the pool pods to reach only the backend and DNS, and nothing to reach them. It selects every pod with the
+component `plugin-pool`, so every native plugin runs under it, and it does not match a pool with `hostNetwork`, whose
+pod egresses from the node's network. It cuts off every socket a plugin opens itself to a device or service on the site
+network, and any name server other than the cluster's: what such a plugin needs has to go through the backend's egress
+proxy or be added as a rule.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -527,7 +529,7 @@ spec:
 ```
 
 Accept traffic to the backend pods from the ingress controller only. This cuts off everything else that dials the
-backend: the frontend, the Matter bridge, the pool pods, the default pool's included (add rules for the
+backend: the frontend, the Matter bridge, the pool pods (add rules for the
 ports in the table), the media plane when it ingests from the backend, sidecar workloads and a Prometheus scrape.
 Add the frontend and the Matter bridge as sources when they run. Adjust the namespace and pod labels
 to your controller's.
@@ -677,8 +679,7 @@ chart need none. To keep your values in a Git repository instead of inline, use 
 the chart as one source, your repository as a second source with `ref: values`, and
 `valueFiles: [$values/<path>/values.yaml]` on the chart source.
 
-Set `argocd.enabled: true` in the values, as above, and set `defaultPool.tokenSource`: the chart cannot keep a generated
-default pool token under Argo CD, so the render is refused without one. The chart then carries sync-wave and hook annotations:
+Set `argocd.enabled: true` in the values, as above. The chart then carries sync-wave and hook annotations:
 the migration Job runs as a PreSync hook ahead of the secrets, then the backend and frontend, then the
 ingress. Without it the migration Job still runs as a Helm hook, which Argo CD translates itself, but the
 ordering of the other objects is left to Argo CD's defaults.

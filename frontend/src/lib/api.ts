@@ -106,6 +106,7 @@ import {
   type PluginPoolCreateRequest,
   pluginPoolCreatedResponseSchema,
   pluginPoolResponseSchema,
+  pluginPoolTypeResponseSchema,
   pluginPoolTokenResponseSchema,
   pluginReloadPreviewResponseSchema,
   pluginReloadResponseSchema,
@@ -3595,6 +3596,22 @@ export const apiClient = {
           url: `/api/plugins/pools/${encodeURIComponent(poolId)}/types/${encodeURIComponent(pluginTypeId)}`,
         },
         z.undefined(),
+      ),
+    setDefault: (poolId: string) =>
+      apiRequest(
+        { method: 'POST', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/default` },
+        z.undefined(),
+      ),
+    clearDefault: (poolId: string) =>
+      apiRequest(
+        { method: 'DELETE', url: `/api/plugins/pools/${encodeURIComponent(poolId)}/default` },
+        z.undefined(),
+      ),
+    listUnplaced: (signal?: AbortSignal) =>
+      apiRequest(
+        { method: 'GET', url: '/api/plugins/pools/unplaced' },
+        z.array(pluginPoolTypeResponseSchema),
+        signal,
       ),
   },
   workloads: {

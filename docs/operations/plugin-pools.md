@@ -3,7 +3,7 @@
 Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private session.
 A pool is a row you create in the panel, or declare in [`Managed:Pools`](#declaring-pools-in-managed-configuration), with
 a token that the panel shows once. You run the pool's process yourself, with that token, as a container of your own: the
-Helm chart runs it as a Deployment ([the chart's plugin pools](helm-values.md#extra-plugin-pools)) and the Compose stack
+Helm chart runs it as a Deployment ([the chart's plugin pools](helm-values.md#plugin-pools)) and the Compose stack
 as the service `plugin-pool` of `docker-compose.plugin-pool.yml` ([below](#the-pool-of-the-compose-stack)). In the
 developer's own run the backend starts one process as a child ([configuration](configuration.md#the-default-pool-process)),
 which serves the id `default` and takes no token.
@@ -29,7 +29,7 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
   ([what a clustered install does with a pool][clustered]). The pool dials the backend's address, so any replica can
   take the session, and the replicas learn the host from each other's status reports within one or two status
   intervals. The chart runs each pool of a clustered install as one Deployment that dials the backend Service
-  ([the chart's pools](helm-values.md#extra-plugin-pools)), so one replica hosts it.
+  ([the chart's pools](helm-values.md#plugin-pools)), so one replica hosts it.
 - **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
   ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
@@ -76,6 +76,12 @@ it. A card shows the host one or two status intervals after the pool connected.
 4. Make the pool the default. The default is the pool that a native install chooses when it names none, and there is at
    most one. Clear it, or make another pool the default, whenever you like: nothing that is placed moves.
 5. Assign the types that are in no pool ([below](#a-type-that-is-in-no-pool)). Each type starts without a restart.
+
+In the install dialog of a native plugin a pool picker offers the pools with the default preselected; with no default
+pool it has no selection and the install button waits for a choice. The update of a type that is placed shows its pool
+read-only, and one of a type that is in no pool asks for the pool. A WASM plugin shows no picker. With no pool, or
+while the pool list cannot be read, the marketplace and repository pages show the reason and offer no install or
+update; uninstalling stays available.
 
 With no pool, installing or updating a plugin from a repository, by hand or automatically, is refused with
 `no_plugin_pool`; uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
@@ -207,11 +213,13 @@ The snippet does not join the backend's project.
 
 ## Run it with the Helm chart
 
-The dialog's Helm values and the chart's `pools` list give each pool a Deployment of one replica that runs the
-backend's image and tag, with no service account token, a shared process namespace in place of an init process, a loop
-that starts the pool program again, no probe, and 30 seconds to end its plugins. The chart does not
-declare the pool to the backend: create it in the panel or in `Managed:Pools` first. The settings and the refusals at
-render time are in [the chart's extra plugin pools](helm-values.md#extra-plugin-pools), and the hops a
+Create the pool in the panel, copy its token and list it in the chart's `pools` with the pool's id: the chart runs each
+entry as a Deployment of one replica that runs the backend's image and tag, with no service account token, a shared
+process namespace in place of an init process, a loop that starts the pool program again, no probe, and 30 seconds to end
+its plugins. The dialog's Helm values show the entry; an entry may also set `extraEnv`, `resources` and the placement of
+the pod. The chart does not declare the pool to the backend, and it does not make a pool the default: choose the default
+in the panel once the pool is connected. With no entry the chart runs no pool. The
+settings and the refusals at render time are in [the chart's plugin pools](helm-values.md#plugin-pools), and the hops a
 network policy of your own has to keep are in [Network policy](deployment.md#network-policy). The pool
 dials the backend Service inside the cluster, on one backend replica or on several.
 
@@ -514,7 +522,7 @@ The section, its fields and what a declaration does to the database are in
 A stop of the backend sends every pool a shutdown request and ends its session, and the pool ends with exit code 0 and
 starts again with its restart policy (for the chart's pools, the loop in the container). The Compose backends depend
 on the pool services, so a stop of the stack ends the pools last, and with `docker-compose.multi.yml` and
-`docker-compose.plugin-pool.yml` only `backend` is tied to the extra pool. A pool dials again with a
+`docker-compose.plugin-pool.yml` only `backend` is tied to the pool. A pool dials again with a
 growing delay until the backend answers, so it comes back after a backend restart without being touched.
 
 The pool and the backend are always the same build. Upgrade the backend and every pool's image together, which the
@@ -633,7 +641,7 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 |---|---|---|
 | The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
-[clustered]: running-multiple-replicas.md#extra-plugin-pools
+[clustered]: running-multiple-replicas.md#plugin-pools-that-connect
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
 [proxy-limit]: ../architecture/security/known-limitations.md
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds

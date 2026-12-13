@@ -18,7 +18,7 @@ A single replica with the setting unset or `false` takes the direct path for the
 
 **Helm.** Scale out in two upgrades. First set `coordination.clustered=true` while `replicaCount=1` and let that rollout finish. Then raise `replicaCount` to N, so the existing replica already runs with coordination before peers join.
 
-**Compose.** Set `COORDINATION_CLUSTERED=true` and `REPLICA_ID=reeve-backend` in `.env` and run `docker compose up -d backend`. When it is healthy, apply `docker-compose.multi.yml` to start the peers. The base file defaults the id to `reeve-backend` and passes `COORDINATION_CLUSTERED=false` when the variable is unset. The overlay sets it to true and gives each peer its own id. Set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `.env` when you apply it, so the pools dial the balancer ([extra plugin pools](#extra-plugin-pools)).
+**Compose.** Set `COORDINATION_CLUSTERED=true` and `REPLICA_ID=reeve-backend` in `.env` and run `docker compose up -d backend`. When it is healthy, apply `docker-compose.multi.yml` to start the peers. The base file defaults the id to `reeve-backend` and passes `COORDINATION_CLUSTERED=false` when the variable is unset. The overlay sets it to true and gives each peer its own id. Set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `.env` when you apply it, so the pools dial the balancer ([plugin pools that connect](#plugin-pools-that-connect)).
 
 **Move Docker workloads first.** The Docker workload provider is supported on a single backend only. Before either step, move every workload off Docker (switch it to Manual, or reinstall it on Kubernetes), set the workload provider to Automatic and drop `docker-compose.docker-workloads.yml`. A clustered backend refuses to start otherwise (see [the Docker workload provider](#the-docker-workload-provider)).
 
@@ -784,9 +784,9 @@ Real use is a handful of connections, but a burst can reach the caps.
 
 Reeve ships no broker, and scaling the backend scales none. Every replica's MQTT integrations connect to the broker named in the plugin instance's settings, so a highly available MQTT setup is a clustered broker of your own.
 
-## Extra plugin pools
+## Plugin pools that connect
 
-An [extra plugin pool](plugin-pools.md) keeps one session with one backend, and on a clustered host the replica that
+A [plugin pool that connects](plugin-pools.md) keeps one session with one backend, and on a clustered host the replica that
 admits the session hosts the pool. The pool dials the backend's address, so the load balancer chooses the replica and a
 second dial of the pool is refused with `pool_hosted_elsewhere` while the first host holds the pool's host slot. A
 clustered host accepts every part of a pool's life:
@@ -816,7 +816,7 @@ pools](plugin-pools.md#settings-of-the-pool)). The plugin pool overlay ties only
 pool after `backend`, and `backend2` and `backend3` may stop after it.
 The chart renders its pools as Deployments of one replica that dial the backend Service, with any
 number of backend replicas, and sets `Plugins__Pools__Default__Launch` to `None` and the egress proxy section, advertised
-as the pod's own address, on every backend pod ([the chart's pools](helm-values.md#extra-plugin-pools)).
+as the pod's own address, on every backend pod ([the chart's pools](helm-values.md#plugin-pools)).
 
 ## The Docker workload provider
 

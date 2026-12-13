@@ -391,7 +391,7 @@ Paths whose prefix is `/api`, `/hubs`, `/ws/workloads` or `/ws/pools` go to the 
 goes to the frontend. `/ws/workloads/{instanceId}` is the raw-WebSocket workload gateway: sidecars connect to
 `wss://<host>/ws/workloads/{instanceId}` on the same origin as the API. nginx-ingress performs the WebSocket upgrade
 without extra configuration, and the gateway pings every 25 s or so, far inside the 3600 s read timeout.
-`/ws/pools` is the gateway of the extra plugin pools that connect from outside the backend, and the chart's default
+`/ws/pools` is the gateway of the plugin pools that connect from outside the backend, and the chart's default
 paths list it. An install with its own `hosts[].paths` adds it itself so that the Ingress sends the path straight to
 the backend. Without it the pool's connection reaches the backend through the frontend's nginx (`location /ws/pools/`,
 with the same one-hour timeouts as `/hubs/`), one hop more.
@@ -681,7 +681,7 @@ The backend pod sets `automountServiceAccountToken: false`, and the backend cont
 automount would give it ([service accounts](https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/)),
 read-only at `/var/run/secrets/kubernetes.io/serviceaccount`: a projected volume with the account's token (`token`), the
 cluster's CA bundle (`ca.crt`, from the `kube-root-ca.crt` ConfigMap) and the pod's namespace (`namespace`). No other container of the pod mounts it, and the pods of [the
-pools](#the-default-pool) mount none.
+pools](#plugin-pools) mount none.
 
 ## Scaling
 
@@ -719,23 +719,60 @@ resources:
     requests: { cpu: 100m, memory: 128Mi }
 ```
 
-## The default pool
+## Plugin pools
 
-The default pool is the pool every plugin type runs in unless the type is assigned elsewhere. The chart runs it as a
-Deployment of its own, `<fullname>-pool-default`, with one replica and the `Recreate` strategy, from the same template
-as every entry of [`pools`](#extra-plugin-pools): a pool that connects to the backend with the id `default`. The backend
-launches no pool of its own (`Plugins__Pools__Default__Launch` is `None` on every backend pod), whether it runs one
-replica or several.
+A plugin pool is a process that runs plugins and connects to the backend, which keeps the plugins' files and decides
+what runs where. Every pool is created in the panel (Settings > Plugins > Pools) or declared in managed configuration,
+and the panel chooses which pool is the default one, the pool a new install goes to when it names none. The chart only
+runs the pool processes: each entry of `pools` is the id of a pool and the token the panel showed for it. The chart
+does not declare a pool to the backend, and it has no notion of a default pool.
 
-The pool runs the backend's image and tag as `/bin/sh -c` with a loop that starts `dotnet /app/Reeve.PluginHost.dll`,
-waits for it and starts it again after a pause that doubles from 1 to 30 seconds and starts over after a run of more
-than 60 seconds. The pool process ends whenever its session ends; the loop keeps the container running, so the kubelet
-does not restart it, with the restart delay that grows up to five minutes after each exit
-([pod lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)), and each start of the pool is a
-fresh process. When the process exits with code 2 (bad arguments) the loop exits with 2 and the container shows as
-failing. On SIGTERM the loop passes the signal to the process, waits for it and exits with 0. The loop is the
+```yaml
+pools:
+  - id: main
+    token: rpt_<the token the panel showed>
+    extraEnv:
+      - name: DOTNET_gcServer
+        value: "0"
+  - id: lab
+    existingSecret:
+      name: reeve-pool-lab
+      key: token
+```
+
+`pools` is empty by default and the chart then runs no pool. Installing or updating a plugin is refused
+(`no_plugin_pool`) only while no pool exists in the panel, whether or not a process runs it; the plugins of a pool run
+only while a process runs that pool, and the chart's entry is one way to run it. To run the first pool:
+
+1. In Settings > Plugins > Pools create the pool and copy the token it shows once.
+2. Add an entry with the pool's id and that token to `pools` and run `helm upgrade`.
+3. When the pool shows as connected, make it the default in the panel.
+
+An entry takes:
+
+| Field | Meaning |
+|---|---|
+| `id` | Required: the id of the pool in the panel. 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit. Any such id is allowed, `default` included. |
+| `token` or `existingSecret` | Exactly one. `token` is the pool's token, kept by the chart in the Secret `<fullname>-pool-<id>-token` (key `token`). `existingSecret` is a `name` and a `key` of a Secret you made. |
+| `extraEnv` | A list of environment entries (the standard `EnvVar` shape) for the pool container, rendered last so it wins. A pool gets none of `backend.extraEnv`, so the settings a plugin host takes from its environment (`DOTNET_*`, `TZ`, `LANG`, `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`, listed in [the default pool process](configuration.md#the-default-pool-process)) reach it from no other place. |
+| `resources` | The pool container's resources. With none, or `{}`, the pool requests 100m CPU and 256Mi of memory and has no limit; they are never taken from `resources.backend`. |
+| `hostNetwork` | `true` runs the pod on the node's network with `dnsPolicy: ClusterFirstWithHostNet`, for a plugin that needs the network the node has. A pod on the host network listens on the node's ports: which ports plugins use, keeping them free and where the pod runs is yours to arrange. The Pod Security levels `baseline` and `restricted` refuse `hostNetwork`, so a namespace that runs such a pool must admit it. |
+| `nodeSelector`, `tolerations`, `affinity` | Where the pod runs. |
+
+A pool has no replica count: each entry renders one Deployment, `<fullname>-pool-<id>`, with one replica and the
+`Recreate` strategy, whether the backend runs one replica or several.
+
+The pool runs the backend's image and tag (the handshake refuses any other build) as `/bin/sh -c` with a loop that
+starts `dotnet /app/Reeve.PluginHost.dll`, waits for it and starts it again after a pause that doubles from 1 to 30
+seconds and starts over after a run of more than 60 seconds. The pool process ends whenever its session ends; the loop
+keeps the container running, so the kubelet does not restart it, with the restart delay that grows up to five minutes
+after each exit ([pod lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)), and each start of
+the pool is a fresh process. When the process exits with code 2 (bad arguments) the loop exits with 2 and the container
+shows as failing. On SIGTERM the loop passes the signal to the process, waits for it and exits with 0. The loop is the
 container's first process and waits for the pool process only. The pod shares its process namespace, which gives it a
-process that reaps the children a plugin leaves behind, and has 30 seconds to end the plugins it runs.
+process that reaps the children a plugin leaves behind, and has 30 seconds to end the plugins it runs. `Recreate` keeps a
+rollout from running two pods of one pool; after a pod deletion, an eviction or the loss of a node two pods of one pool
+can run for a while, and the backend admits one of them.
 
 The pod has no startup, readiness or liveness probe, and the chart sets no readiness mark: a pool that the backend does
 not admit is reported the way every pool that connects is, by [the alert for a pool that is not
@@ -747,31 +784,18 @@ The pool connects to the backend Service, `http://<fullname>-backend.<namespace>
 plugin files it fetches (`REEVE_POOL_FILES_DIR`) and an `emptyDir` of its own for `/tmp`, capped at 1Gi. It mounts none
 of the backend's volumes: not `backend.extraVolumes`, not the plugins volume, not the secrets and the managed
 configuration the backend reads. It gets none of the backend's environment and no service account token. Its security
-context is the backend's. Its environment is `XDG_CACHE_HOME` (the cache of the WebAssembly plugins, on every pool of the
-chart) and `defaultPool.extraEnv`, which renders last and wins: the settings a plugin host takes from its environment
-(`DOTNET_*`, `TZ`, `LANG`, `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`, listed in
-[the default pool process](configuration.md#the-default-pool-process)) reach the pool from no other place, so set them
-there. `defaultPool.resources` is the pool's resources, a request and no limit by default; they are not taken from
-`resources.backend`.
+context is the backend's. Its environment is `REEVE_POOL_ID`, `REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`,
+`REEVE_POOL_FILES_DIR`, `XDG_CACHE_HOME` (the cache of the WebAssembly plugins) and the entry's `extraEnv`.
 
-`defaultPool.nodeSelector`, `defaultPool.tolerations` and `defaultPool.affinity` place the pod. With
-`defaultPool.hostNetwork: true` the pod runs on the node's network with `dnsPolicy: ClusterFirstWithHostNet`, for a
-plugin that needs the network the node has. A pod on the host network listens on the node's ports: which ports plugins
-use, keeping them free and where the pod runs is yours to arrange.
-
-The token is a secret setting of the chart. `defaultPool.tokenSource` takes `value`, `existingSecret` or `externalSecret`
-in the forms of the other secret sources ([Secrets](#secrets)). With none the chart generates `rpt_` and 43 characters,
-keeps them in the Secret `<fullname>-default-pool-token` (key `token`) and reads them back on every upgrade. Under
-`argocd.enabled` the chart cannot read a generated token back, so it refuses until a token source is set; an Argo CD
-install always needs `defaultPool.tokenSource`. `file` and `ref` are refused: the pool reads its token from a Secret
-the chart mounts, and it has no provider for a `ref` and no access to the backend's `hostSecretMounts`. The
-default pool reads the token as `REEVE_POOL_TOKEN_FILE`; the backend reads no pool token from its configuration, and
-admits the pool by the token of its pool in the panel. Create the pool in Settings > Plugins > Pools with the id the
-Deployment dials and set the token source to the token the panel shows, or the pool is refused: a token the chart
-generates is held by no pool of the panel. A changed `value` or generated token changes the checksum of the pool's pod
-template, so the pool is replaced. After a rotation of an `existingSecret` or `externalSecret` token the chart cannot see
-the change: run `kubectl rollout restart deployment/<fullname>-pool-default`, because the pool reads the token once at
-start.
+The token is a secret setting of the chart, and the backend reads no pool token from its configuration: it admits a pool
+by the token of its pool in the panel. A token in your values is in your values file, in the Helm release and in the
+rendered Secret; where that is not acceptable, make the Secret by your own means and name it with `existingSecret`. An
+entry whose pool does not exist in the panel runs and is refused by the backend: create the pool first. A new `token`
+changes the checksum of that pool's pod template, so the next `helm upgrade` replaces that pool's pod alone; a rotation
+in the panel means the new token goes into the values or the Secret. The chart cannot see a change of an
+`existingSecret`: after a rotation update the Secret and run `kubectl rollout restart deployment/<fullname>-pool-<id>`,
+because the pool reads its token once at start. Under `argocd.enabled` an entry renders like any other: the chart keeps
+no generated token.
 
 On every backend pod the chart sets `Plugins__Pools__Default__Launch` to `None` and the backend's
 egress proxy settings (`Plugins__Pools__EgressProxy__*`): the proxy listens on every address on
@@ -781,68 +805,29 @@ variable earlier in the list, [define interdependent environment variables](http
 The proxy is reachable at the pod's address whether or not `pools` is set. A binding's credentials live in the memory of
 the backend that holds the pool's session, so a pool reaches the proxy of that backend and no other. The port is not on
 the backend Service, and the chart ships no network policy: what may reach the pod's port is yours to decide, see
-[Network policy](deployment.md#network-policy). Only the credentials of a live grant admit a dial.
+[Network policy](deployment.md#network-policy). Only the credentials of a live grant admit a dial. The proxy listens on
+`0.0.0.0` only, so a cluster whose pod addresses are IPv6 (IPv6-only, or dual-stack with IPv6 as the primary family) advertises a pod address the proxy does not answer on, and a plugin
+that needs the network through the proxy cannot reach it there.
 
-The port must not be 8080, the backend's own HTTP port. `backend.extraEnv` renders last and wins, so the chart refuses a
-`Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` entry in it: those are set by `defaultPool` and
-`backend.poolEgressProxy`, and an entry of your own would give the backend a token or a proxy address the pool does not
-have. A Deployment name, `<fullname>-pool-default`, of more than 63 characters is refused as the names of `pools` are:
-shorten `fullnameOverride`. There is no `defaultPool.mode`: setting it to any value
-fails the render, so remove it.
+A plugin that needs the network in a pool reaches it through the proxy of the backend that holds the pool's session. A
+plugin in a chart-run pool that needs the network without the proxy, such as a device on the LAN or its own workload
+dialled with its own socket, cannot reach it unless you give that pool the network it needs, for instance with
+`hostNetwork`; calls to the workload through the vended client still work, because the backend dials them.
+
+The chart refuses to render when:
+
+- `defaultPool` is set: every pool is an entry of `pools`, and the panel chooses the default;
+- an `id` is not a pool id, makes a Kubernetes name of more than 63 characters with the release's name, or is listed
+  twice;
+- an entry sets both `token` and `existingSecret`, or neither, or an `existingSecret` without both a name and a key, or
+  an `extraEnv` that is not a list;
+- `backend.poolEgressProxy.port` is not a port or is 8080, the backend's own HTTP port; on the clustered render too;
+- `backend.extraEnv` sets a `Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` variable: `backend.extraEnv`
+  renders last and wins, and those are set by the chart and `backend.poolEgressProxy`.
 
 The chart sets no number of required processes. The setting's default is 1 and you change it in the panel or with
 `Managed:Pools` ([plugin pools](plugin-pools.md)). A rollout, an image change and a full stop replace the pool
 Deployments with the backends; see [Upgrading](upgrading.md#the-pools-of-the-chart).
-
-## Extra plugin pools
-
-An extra plugin pool is a process that runs plugins and connects to the backend, which keeps the plugins' files and
-decides what runs where. Create the pool in the panel (the Pools tab) or declare it in managed configuration, then let
-the chart run it. The chart does not declare a pool to the backend. Each entry of `pools` is the id of the pool and
-exactly one of `token` and `existingSecret`:
-
-```yaml
-pools:
-  - id: edge
-    token: rpt_<the token the panel showed>
-  - id: lab
-    existingSecret:
-      name: reeve-pool-lab
-      key: token
-```
-
-The panel's Helm values show the first form. With `token` the chart keeps the token in a Secret,
-`<fullname>-pool-<id>-token`, key `token`; the Deployment never carries it, and the pod reads it from a file. A token
-in your values is in your values file, in the Helm release and in the rendered Secret: where that is not acceptable,
-make the Secret by your own means and name it with `existingSecret` (a name and a key). A new `token` in the values
-restarts that pool's pod on the next `helm upgrade`, because the pool reads its token once at start. The chart cannot
-read an `existingSecret`: after a rotation update the Secret and run `kubectl rollout restart
-deployment/<fullname>-pool-<id>`. Entries can also set `resources` (the backend's by default), `hostNetwork`,
-`nodeSelector`, `tolerations` and `affinity`, with the meaning they have for [the default pool](#the-default-pool).
-
-Each entry renders a Deployment, `<fullname>-pool-<id>`, with one replica and the `Recreate` strategy, the same pod as
-the default pool's: the backend's image and tag (the handshake refuses any other build), the loop that starts
-`dotnet /app/Reeve.PluginHost.dll` again, the backend's security context, no service account token and no probe. A plugin
-writes no file beside its own assemblies. `Recreate` keeps a rollout from running two pods of one pool; after a pod
-deletion, an eviction or the loss of a node two pods of one pool can run for a while, and the backend admits one of them.
-A pool the chart runs needs no entry of `pools` to exist in the backend, and an entry whose pool does not exist there
-runs and is refused by the backend; create the pool first (in the panel or in `Managed:Pools`).
-
-The chart refuses to render when:
-
-- an `id` is not a pool id (1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a
-  letter or digit; the chart makes a Kubernetes name from it), makes a name of more than 63 characters with the
-  release's name, or is `default` (the default pool is run by `defaultPool`), or two entries have the same id;
-- an entry sets both `token` and `existingSecret`, or neither, or an `existingSecret` without both a name and a key.
-
-Pools render with several backend replicas. Every backend pod sets `Plugins:Pools:EgressProxy` as [the default
-pool](#the-default-pool) describes: a plugin that needs the network in a pool reaches it through the proxy of the
-backend that holds the pool's session, which admits only the credentials of a live grant. The chart creates no network
-policy, so the port is open to every pod that can reach a backend pod's address; a network policy of your own can admit
-the pool pods only (see [Network policy](deployment.md#network-policy)). A plugin in a chart-run pool that needs the
-network without the proxy, such as a device on the LAN or its own workload dialled with its own socket, cannot reach it
-unless you give that pool the network it needs, for instance with `hostNetwork`; calls to the workload through the
-vended client still work, because the backend dials them.
 
 ## Plugin storage across replicas
 
