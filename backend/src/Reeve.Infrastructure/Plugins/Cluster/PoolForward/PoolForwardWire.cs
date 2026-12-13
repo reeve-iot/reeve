@@ -80,8 +80,13 @@ internal static class PoolForwardWire
     public static string Of(string status) => WriteAnswer(new PoolForwardAnswer(status, null, null, null, null));
 }
 
-internal static class PoolForwardCodes
+public static class PoolForwardCodes
 {
+    private static readonly HashSet<string> NothingRan = new(StringComparer.Ordinal)
+    {
+        Gone, NotHost, HostFenced, NotAdmitted, BuildMismatch, NotTaken, TooLarge,
+    };
+
     public const string Gone = "gone";
 
     public const string NotHost = "not-host";
@@ -99,4 +104,6 @@ internal static class PoolForwardCodes
     public const string TooLarge = "forward_too_large";
 
     public const string Refused = "forward_refused";
+
+    public static bool RanNothing(string code) => NothingRan.Contains(code);
 }

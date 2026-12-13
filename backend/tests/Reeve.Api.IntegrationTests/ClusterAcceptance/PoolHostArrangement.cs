@@ -23,6 +23,8 @@ internal sealed class PoolHostArrangement
 {
     public const string PluginTypeId = PoolFixtureManifest.ExportedTypeId;
 
+    public const string RemoteTypeId = PoolFixtureManifest.RemoteTypeId;
+
     public const string DeviceSourceId = "fixture-1";
 
     private const string ReleaseVersion = "1.0.0";
@@ -35,7 +37,7 @@ internal sealed class PoolHostArrangement
     private readonly List<Guid> instances = [];
     private readonly List<string> pools = [];
     private readonly HashSet<FencedReplica> stopped = [];
-    private bool installed;
+    private readonly List<string> installedTypes = [];
 
     private PoolHostArrangement(ClusterAcceptanceFactory factory, FencedReplica b, FencedReplica c, PoolReplicaBridge bridgeB, PoolReplicaBridge bridgeC)
     {
@@ -97,7 +99,9 @@ internal sealed class PoolHostArrangement
         }
     }
 
-    public async Task InstallAsync()
+    public Task InstallAsync() => InstallAsync(PluginTypeId);
+
+    public async Task InstallAsync(string typeId)
     {
         var dll = await File.ReadAllBytesAsync(PoolFixtureManifest.DllPath);
         var sha256 = Convert.ToHexString(SHA256.HashData(dll)).ToLowerInvariant();
@@ -107,18 +111,18 @@ internal sealed class PoolHostArrangement
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
             var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
             db.PluginRepositories.Add(new PluginRepository(
-                repositoryId, "octocat/pool-fixture", "Pool fixture repo", null, true, PluginRepositoryProvider.GitHub,
+                repositoryId, $"octocat/{typeId}", "Pool fixture repo", null, true, PluginRepositoryProvider.GitHub,
                 TestAuthHandler.UserId, now));
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repositoryId, ReleaseVersion, now,
-                PoolFixtureManifest.Json(ReleaseVersion, sha256),
-                $"https://github.com/octocat/pool-fixture/releases/download/v{ReleaseVersion}/{PoolFixtureManifest.DllAssetName}",
+                PoolFixtureManifest.Json(typeId, ReleaseVersion, sha256),
+                $"https://github.com/octocat/{typeId}/releases/download/v{ReleaseVersion}/{PoolFixtureManifest.DllAssetName}",
                 sha256, isYanked: false, now));
             await db.SaveChangesAsync();
         }
 
         factory.GitHubHttpResponder = (request, _) => Task.FromResult(ArtifactOf(request, dll));
-        installed = true;
+        installedTypes.Add(typeId);
         using var client = factory.CreateClient();
         var install = await Within(
             client.PostAsJsonAsync(
@@ -128,7 +132,7 @@ internal sealed class PoolHostArrangement
             "the install answers");
         install.StatusCode.Should().Be(HttpStatusCode.Created, await install.Content.ReadAsStringAsync());
         await Task.WhenAll(new[] { B, C }.Select(replica => Waits.UntilAsync(
-            () => replica.Services.GetRequiredService<PluginRegistry>().IsLoaded(PluginTypeId),
+            () => replica.Services.GetRequiredService<PluginRegistry>().IsLoaded(typeId),
             $"the install reaches replica {replica.ReplicaId}",
             PoolHostBounds.Convergence)));
     }
@@ -166,29 +170,33 @@ internal sealed class PoolHostArrangement
             Within(published, bound, $"replica {host.ReplicaId} publishes the pool {pool.Id}"));
     }
 
-    public async Task AssignAsync(FencedReplica at, HostedPool pool)
+    public async Task AssignAsync(FencedReplica at, HostedPool pool, string typeId = PluginTypeId)
     {
-        var response = await Within(
-            at.Client.PutAsync($"/api/plugins/pools/{pool.Id}/types/{PluginTypeId}", null),
-            PoolHostBounds.Rest,
-            "the type is assigned to the pool");
+        using var response = await TryAssignAsync(at, pool, typeId);
         response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
     }
 
-    public async Task WaitAssignedEverywhereAsync(HostedPool pool)
+    public Task<HttpResponseMessage> TryAssignAsync(FencedReplica at, HostedPool pool, string typeId = PluginTypeId) =>
+        Within(
+            at.Client.PutAsync($"/api/plugins/pools/{pool.Id}/types/{typeId}", null),
+            PoolHostBounds.Rest,
+            "the type is assigned to the pool");
+
+    public async Task WaitAssignedEverywhereAsync(HostedPool pool, string typeId = PluginTypeId)
     {
         await Task.WhenAll(new[] { factory.Services, B.Services, C.Services }.Select(host => Waits.UntilAsync(
-            () => host.GetRequiredService<PluginRegistry>().Find(PluginTypeId) is PooledPluginFactory pooled && pooled.AssignedPool == pool.Id,
-            $"a replica reads the type {PluginTypeId} as assigned to {pool.Id}",
+            () => host.GetRequiredService<PluginRegistry>().Find(typeId) is PooledPluginFactory pooled && pooled.AssignedPool == pool.Id,
+            $"a replica reads the type {typeId} as assigned to {pool.Id}",
             PoolHostBounds.Convergence)));
     }
 
-    public async Task<Guid> CreateInstanceAsync(bool enabled)
+    public async Task<Guid> CreateInstanceAsync(bool enabled, string typeId = PluginTypeId, IReadOnlyDictionary<string, string>? settings = null)
     {
+        var config = new Dictionary<string, string>(settings ?? new Dictionary<string, string>()) { ["probe"] = probe.Path };
         var response = await Within(
             B.Client.PostAsJsonAsync(
                 "/api/plugins/instances",
-                new CreatePluginInstanceRequest(PluginTypeId, "Pool fixture instance", enabled, new Dictionary<string, string> { ["probe"] = probe.Path })),
+                new CreatePluginInstanceRequest(typeId, "Pool fixture instance", enabled, config)),
             PoolHostBounds.Rest,
             "the instance is created");
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
@@ -221,10 +229,48 @@ internal sealed class PoolHostArrangement
                     await alsoEachPoll();
                 }
 
-                return ManagerOf(host).GetInputPlugin(instanceId) is not null;
+                var manager = ManagerOf(host);
+                return manager.IsInstanceRunning(instanceId) && manager.GetInputPlugin(instanceId) is not null;
             },
             "the instance manager of the replica registers the instance as running",
             PoolHostBounds.Registered);
+
+    public static Task WaitRemoteAsync(IServiceProvider host, Guid instanceId) =>
+        Waits.UntilAsync(
+            () =>
+            {
+                var manager = ManagerOf(host);
+                return !manager.IsInstanceRunning(instanceId) && manager.GetPlugin(instanceId) is not null;
+            },
+            "the instance manager of the replica hands out a remote object of the instance that runs in a pool another replica hosts",
+            PoolHostBounds.StatusView(host));
+
+    public Task<HttpResponseMessage> PostEndpointAsync(FencedReplica at, string typeId, string body) =>
+        Within(
+            at.Client.PostAsync($"/api/plugins/{typeId}/probe", new StringContent(body, System.Text.Encoding.UTF8, "text/plain")),
+            PoolHostBounds.Rest,
+            "the plugin endpoint is answered");
+
+    public Task<HttpResponseMessage> GetViewAsync(FencedReplica at, Guid instanceId) =>
+        Within(
+            at.Client.GetAsync($"/api/plugins/instances/{instanceId}/views/status"),
+            PoolHostBounds.Rest,
+            "the plugin view is answered");
+
+    public Task<HttpResponseMessage> TestNotificationAsync(FencedReplica at, Guid instanceId) =>
+        Within(
+            at.Client.PostAsJsonAsync($"/api/integrations/{instanceId}/test-notification", new TestNotificationRequest("Pool fixture", "Pool fixture test")),
+            PoolHostBounds.Rest,
+            "the test notification is answered");
+
+    public static async Task<string?> RawStateOfAsync(IServiceProvider host, Guid deviceId)
+    {
+        await using var scope = host.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        var device = await db.LogicalDevices.AsNoTracking().Include(item => item.Sources).SingleAsync(item => item.Id == deviceId);
+        var state = await db.DeviceCurrentStates.AsNoTracking().SingleOrDefaultAsync(item => item.DeviceSourceId == device.Sources.Single().Id);
+        return state?.RawPayloadJson?.RootElement.GetRawText();
+    }
 
     public Task<HttpResponseMessage> SendEchoAsync(FencedReplica at, Guid deviceId) =>
         Within(
@@ -300,11 +346,11 @@ internal sealed class PoolHostArrangement
             await AttemptAsync(failures, async () => await process.DisposeAsync());
         }
 
-        if (installed)
+        foreach (var typeId in installedTypes)
         {
             await AttemptAsync(failures, async () =>
             {
-                var uninstall = await Within(client.DeleteAsync($"/api/plugins/types/{PluginTypeId}"), PoolHostBounds.Rest, "the type is uninstalled");
+                var uninstall = await Within(client.DeleteAsync($"/api/plugins/types/{typeId}"), PoolHostBounds.Rest, "the type is uninstalled");
                 uninstall.StatusCode.Should().Be(HttpStatusCode.NoContent, await uninstall.Content.ReadAsStringAsync());
             });
         }

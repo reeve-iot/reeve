@@ -99,7 +99,7 @@ public sealed class PluginFlowsRoutingTests
         var plugin = PooledPluginOf(instanceId, replicas);
         await plugin.StartAsync(CancellationToken.None);
         instances.GetPlugin(instanceId).Returns(plugin);
-        instances.GetLoadedPlugin(instanceId).Returns(plugin);
+        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
         var flows = Build();
 
         var submit = () => flows.ActionSubmitAsync(TypeId, "step", NoAnswers, ActionContext(instanceId), TimeSpan.FromSeconds(30), CancellationToken.None);
@@ -123,7 +123,7 @@ public sealed class PluginFlowsRoutingTests
         flow.StartStep.Returns(ConfigFlowStep.InfoMessage("action-step", "Action"));
         ((IInstanceActionFlowProvider)plugin).InstanceActionFlows.Returns([flow]);
         instances.GetPlugin(instanceId).Returns(plugin);
-        instances.GetLoadedPlugin(instanceId).Returns(plugin);
+        instances.GetLoadedOrRemotePlugin(instanceId).Returns(plugin);
         var flows = Build();
 
         var answer = await flows.ActionStartAsync(instanceId, "action", CancellationToken.None);

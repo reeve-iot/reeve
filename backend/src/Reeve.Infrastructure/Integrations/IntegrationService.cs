@@ -185,7 +185,9 @@ public sealed class IntegrationService(
             throw new InvalidOperationException($"Plugin instance '{instanceId}' is not a notification plugin.");
         }
 
-        var results = await notificationSink.TestNotificationAsync(request.Title, request.Message, request.Level, actorUserId, cancellationToken);
+        var results = await Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardRefusals.RunAsync(
+            () => notificationSink.TestNotificationAsync(request.Title, request.Message, request.Level, actorUserId, cancellationToken),
+            exception => new Reeve.Application.Plugins.PluginInstanceForwardRefusedException(exception.Code, exception.Message));
         var contractResults = results.Select(r => new Contracts.TestNotificationChannelResult(r.ChannelName, r.Success, r.ErrorMessage)).ToList();
         return new TestNotificationResponse(contractResults);
     }

@@ -3977,11 +3977,19 @@ without the cause.
 ### Which replica hosts a pool
 
 The `reeve` status section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id, the pool
-process's replica id, the time the session was published, the build and the running instances as an instance id and
-its incarnation (a number of this replica's process, read together with the report's `ProcessId`). Every report of this
+process's replica id, the time the session was published, the build and the running instances. An instance is its id and
+its incarnation (a number of this replica's process, read together with the report's `ProcessId`), the plugin type id,
+the contract names it exposes, the facts the other backends need (the discovery provider type, the onboarding kind and
+display name, the plugin's version) and whether its granted codes hold `HttpEndpoints`. An instance without the type id,
+the contracts or the grant flag comes from an older report and is skipped by the readers. The facts are carried as the
+instance reports them, each at most 2,048 characters, and the section has no cap of its own. For ASCII text, one instance with typical
+facts takes about 310 bytes of the section's JSON, one with every contract and every fact short about 660, and the worst
+case, a type id and four facts of the full length, about 10.8 thousand; a character the JSON writer escapes (a non-ASCII
+character, or one of `<>&'+`) takes up to six bytes. Every report of this
 build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does
 not say. A pool in the grace after its session ended is not listed, nor is the default pool the backend launches
-itself. The member holds no free text. The section reads this replica's memory only: `LocalHostedPools` builds the
+itself. The member holds free text only in the plugin type id, the discovery provider type, the onboarding kind and display
+name and the plugin's version, each cut to 2,048 characters. The section reads this replica's memory only: `LocalHostedPools` builds the
 list from the published pool replicas and the manager, and the section never touches the database.
 
 `IPoolHostTable` answers, per pool, which replica hosts it. It reads the replica roster and names a host from the fresh
@@ -3990,6 +3998,41 @@ reports for one pool the latest `SinceUtc` wins, equal times going to the lower 
 its own live sessions alone and its own report is never read, so a report that lags behind a session that has ended
 names no host. A roster that cannot be read answers "not known", which callers say instead of "no host". An entry
 carries the host's replica id and process id, the pool process's replica id, the time, the build and the instances.
+
+### The instances of a pool another backend hosts
+
+A backend that does not host a pool still answers for the running instances of the pool's types. `RemotePoolInstances` is
+a hosted refresher on every clustered backend: once per `Cluster:StatusReportInterval` it reads the roster once, takes the
+pool hosts by the counting rule above (this replica's own pools excluded, an instance that two hosts both report is not
+known) and keeps the instances they list as a table with the time it was read. The accessors read this table and never
+the roster. A read that fails keeps the last table; the table is "not known" once it is older than 45 s, and then no
+accessor hands out a remote object. Until then a call forwarded during PostgreSQL trouble may end `forward_not_taken`,
+because the relay itself could not read the member row. The table lags the host by one or two status intervals, so an
+instance that started at the host is not callable from the other backends at once, and one that stopped stays callable
+until the next report; a call for an instance that is gone ends `gone`, and the table forgets that host process, instance
+and incarnation until a report names another one.
+
+A remote object (`PooledRemotePlugin`) is built from one table entry and the pooled factory of the type, and the same
+object answers every lookup while the entry's host process, pool replica and incarnation stay the same; a new host or a new
+incarnation gives a new object. It exposes the capabilities of the entry's contracts, and none of the adapter,
+data-frame, observation, checkpoint, drain, camera media origin, plane ingest or WebRTC capabilities. Its calls go through
+the pool forward ([a call for a pooled instance goes to the host of its pool](cluster.md#a-call-for-a-pooled-instance-goes-to-the-host-of-its-pool))
+and are mapped to the same exceptions a local call is, with the pool of the entry named in the texts. It is never in the
+instance manager's running set: `IsInstanceRunning`, `GetRunningInstanceIds`, `GetPluginIncarnation`, `GetLoadedPlugin`
+and `GetDeviceEventSink` do not know it, and it is never started, stopped or disposed into a pool. Which accessors answer
+one, and when, is in [the checked accessors](constraints.md#a-running-plugin-is-dispatched-to-through-the-checked-accessors).
+
+What a person, an automation or another plugin does with a running instance works from every backend through the forward:
+device commands, resync, redescribe, the plugin's HTTP endpoint, views, navigation, the action list, the start and the end
+of an action, diagnostics, onboarding, notification sinks and test notifications. A plugin's HTTP endpoint answers 404 at a
+backend whose table holds an instance of the type without the `HttpEndpoints` grant, as at the host; a type no entry holds
+is refused with `not_pool_host` while the pool is hosted by another backend. The menu of a remote instance (its views,
+navigation and actions) is fetched by a forward of `plugin.menu` on its first read, which answers empty, and at most once
+per status interval after; the list is a status interval behind. Diagnostics of a remote instance take the health from
+the roster as the health view does. What only a local run has is left out: the start time and the assembly path are
+absent, and the restart count reads 0. A redescribe on a backend that holds an instance only as a remote object answers not-owner and walks to the
+peers, so the host's own walk runs it. The submit of an action is a type-level call and is answered as a retry with the
+`not_pool_host` text: an action started at another backend stops at its first submit.
 
 ### A clustered host and its pools
 
@@ -4008,13 +4051,22 @@ gateway.
   `NotStarted` and waits for the next recovery sweep, at most 60 s. Native types of the pool the backend launches, and
   WASM and in-process types, are never skipped. The host of a pool is read from `IPoolHostTable`, one or two status
   intervals behind the host's session ([which replica hosts a pool](#which-replica-hosts-a-pool)).
-- **`not_pool_host`.** The entry points that need the running instance, or the pool's session, on a replica that does not
+- **`not_pool_host`.** The entry points that need the pool's session, or a type-level call, on a replica that does not
   hold it answer the code `not_pool_host`, with the text from `PoolHostRefusals`: "{subject} runs in the pool '{pool}',
   hosted by replica '{replica}'", "which no replica hosts now" or "whose host is not known now", and "This replica cannot
   reach it (not_pool_host)." The assignment of a type has its own wording, with the same code. The status of each entry
   point is the one it answered before: 400 for a device command, a resync and a test notification, 409 for a reload and
-  for an assignment, 503 for a plugin's HTTP endpoint. The refusal is an intermediate one: this replica does not forward
-  the request to the host.
+  for an assignment, 503 for a plugin's HTTP endpoint. A call for a running instance does not end there while the table
+  names the instance: it is forwarded ([the instances of a pool another backend hosts](#the-instances-of-a-pool-another-backend-hosts)),
+  and `not_pool_host` is what a backend answers that has no host, no readable table or no entry for it, and for the type-level
+  calls (the configuration and repair flows, the submit of an action, blocks, triggers, verification and assignment).
+- **A forwarded call that ends without a result.** `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
+  `forward_not_taken` and `forward_too_large` mean nothing ran, and each entry point answers them as it answers
+  `not_pool_host`: 400 with the code for a device command, a resync and a test notification, 503 for a plugin's HTTP
+  endpoint (413 for `forward_too_large`). `forward_failed` and an unconfirmed forward (a timeout, "forward unconfirmed")
+  are answered as a failure or a timeout of a local pool call is at that entry point. A forwarded device command that
+  carries an idempotency key replays safely; one without a key, an actor's command, may have run, like the other
+  unconfirmed forwards.
 - **The pool list.** `HostReplicaId` of the list names the host: this replica when it holds the session, otherwise the
   host that the table names. For a pool that another replica hosts, `Connected`, `Since`, `ReplicaId` and `Build` are the
   host's, and each instance's `RunningPoolId` is what the host reports. A table that cannot be read leaves the local

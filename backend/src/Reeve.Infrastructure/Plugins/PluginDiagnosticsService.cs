@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Authorization;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
+using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
@@ -28,6 +29,7 @@ public sealed class PluginDiagnosticsService(
     IOptions<PluginsOptions> pluginsOptions,
     IReplicaIdentity replicaIdentity,
     ILogger<PluginDiagnosticsService> logger,
+    IPluginHealthView healthView,
     TimeProvider? timeProvider = null)
 {
     private const string ErrorKey = "_error";
@@ -63,7 +65,8 @@ public sealed class PluginDiagnosticsService(
 
         var factory = pluginRegistry.Find(instance.PluginTypeId);
         var schema = factory?.ConfigurationSchema ?? Array.Empty<PluginConfigField>();
-        var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
+        var runningPlugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId);
+        var snapshot = await HealthSnapshotAsync(instance, runningPlugin, cancellationToken).ConfigureAwait(false);
 
         var version = factory is Pools.Pooled.PooledPluginFactory
             ? pluginRegistry.FindRegistered(instance.PluginTypeId)?.Version
@@ -77,7 +80,6 @@ public sealed class PluginDiagnosticsService(
         var deviceEvents = await LoadDeviceEventsAsync(instanceId, cancellationToken);
 
         IReadOnlyDictionary<string, object?>? pluginCustomData = null;
-        var runningPlugin = pluginInstanceManager.GetLoadedPlugin(instanceId);
         if (PluginCapabilities.Of<IPluginDiagnostics>(runningPlugin) is { } diagnosticsPlugin)
         {
             pluginCustomData = await CollectPluginCustomDataAsync(diagnosticsPlugin, instanceId, cancellationToken);
@@ -110,6 +112,21 @@ public sealed class PluginDiagnosticsService(
             PluginCustomData: pluginCustomData,
             View: view,
             ReplicaId: replicaIdentity.ReplicaId);
+    }
+
+    private async Task<PluginRuntimeHealthSnapshot> HealthSnapshotAsync(
+        PluginInstance instance, IReevePlugin? running, CancellationToken cancellationToken)
+    {
+        if (running is not PooledRemotePlugin)
+        {
+            return pluginInstanceManager.GetHealthSnapshot(instance.Id);
+        }
+
+        var composed = await healthView.ReadAsync([instance], cancellationToken).ConfigureAwait(false);
+        return composed.TryGetValue(instance.Id, out var health)
+            ? new PluginRuntimeHealthSnapshot(
+                health.Status, health.Message, null, 0, health.Status == PluginHealthStatus.Faulted ? health.Message : null, null, instance.PluginTypeId)
+            : pluginInstanceManager.GetHealthSnapshot(instance.Id);
     }
 
     private async Task<DiagnosticsViewDescriptor?> BuildPluginViewAsync(
@@ -205,7 +222,7 @@ public sealed class PluginDiagnosticsService(
                 instanceId, ex.GetType().Name);
             return new Dictionary<string, object?>
             {
-                [ErrorKey] = ex.GetType().Name,
+                [ErrorKey] = ex is PooledPluginCallException { Code: var code } && Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardCodes.RanNothing(code) ? code : ex.GetType().Name,
                 ["_message"] = truncatedMessage
             };
         }

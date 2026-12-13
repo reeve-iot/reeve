@@ -1,4 +1,6 @@
 using Reeve.Application.ReplicaStatus;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
@@ -26,7 +28,7 @@ public sealed class LocalHostedPools(
                 if (string.Equals(poolId, replica.PoolId, StringComparison.Ordinal)
                     && manager.GetPluginIncarnation(instanceId) is { } incarnation)
                 {
-                    instances.Add(new HostedInstanceStatus(instanceId, incarnation.Number));
+                    instances.Add(Entry(instanceId, incarnation));
                 }
             }
 
@@ -36,5 +38,25 @@ public sealed class LocalHostedPools(
         }
 
         return [.. pools.OrderBy(pool => pool.PoolId, StringComparer.Ordinal)];
+    }
+
+    private HostedInstanceStatus Entry(Guid instanceId, PluginIncarnation incarnation)
+    {
+        if (incarnation.Plugin is not IPooledInstance pooled || manager.GetPluginTypeId(instanceId) is not { } pluginTypeId)
+        {
+            return new HostedInstanceStatus(instanceId, incarnation.Number);
+        }
+
+        var facts = pooled.Facts;
+        return new HostedInstanceStatus(
+            instanceId,
+            incarnation.Number,
+            pluginTypeId,
+            [.. pooled.Contracts.Order(StringComparer.Ordinal)],
+            facts.DiscoveryProviderType,
+            facts.OnboardingKind,
+            facts.OnboardingDisplayName,
+            facts.PluginVersion,
+            manager.IsPermissionGranted(instanceId, PluginPermissions.HttpEndpoints));
     }
 }

@@ -43,6 +43,10 @@ public sealed class PluginActionFlowController(IConfigFlowOrchestrator orchestra
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));
         }
+        catch (PluginInstanceForwardRefusedException ex)
+        {
+            return BadRequest(CreateProblemWithCode(StatusCodes.Status400BadRequest, ex.ErrorCode, ex.Message));
+        }
         catch (InvalidOperationException ex) when (!DatabaseContention.IsDatabaseFault(ex))
         {
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, ex.Message));

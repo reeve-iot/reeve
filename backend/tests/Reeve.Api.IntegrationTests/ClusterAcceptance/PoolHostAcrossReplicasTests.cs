@@ -64,13 +64,14 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
     }
 
     [Fact]
-    public async Task An_instance_assigned_at_the_host_starts_there_and_the_other_replica_skips_it_and_refuses_a_device_command_naming_the_host()
+    public async Task An_instance_assigned_at_the_host_starts_there_and_the_other_replica_skips_it_and_forwards_a_device_command_to_the_host()
     {
         await RunAsync("pool-host-start", async rig =>
         {
             var pool = await rig.CreatePoolAsync();
             var process = rig.StartProcess(rig.BridgeB, pool);
             await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
+            await rig.InstallAsync(PoolHostArrangement.RemoteTypeId);
             await rig.AssignAsync(rig.B, pool);
             await rig.WaitAssignedEverywhereAsync(pool);
             await Waits.UntilAsync(
@@ -87,16 +88,23 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
                 PoolHostArrangement.ManagerOf(rig.C.Services).StartInstanceWithResultAsync(instanceId, CancellationToken.None),
                 PoolHostBounds.PoolStart,
                 "the other replica answers the start of the instance");
-            using var refused = await rig.SendEchoAsync(rig.C, deviceId);
+            await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);
+            using var forwarded = await rig.SendEchoAsync(rig.C, deviceId);
+            await Waits.UntilAsync(
+                async () => (await PoolHostArrangement.RawStateOfAsync(rig.C.Services, deviceId))?.Contains("ping", StringComparison.Ordinal) == true,
+                "the state change the instance at the host raised is visible at the other replica",
+                PoolHostBounds.Settled);
             using var accepted = await rig.SendEchoAsync(rig.B, deviceId);
+            using var refusedType = await rig.TryAssignAsync(rig.C, pool, PoolHostArrangement.RemoteTypeId);
 
             answerAtC.Should().BeOfType<CallResult.NotStarted>().Which.Reason.Should().Be(NotStartedReason.NotPoolHost);
-            PoolHostArrangement.ManagerOf(rig.C.Services).GetInputPlugin(instanceId).Should().BeNull("the instance does not run at the other replica");
-            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-            using var problem = JsonDocument.Parse(await refused.Content.ReadAsStringAsync());
+            PoolHostArrangement.ManagerOf(rig.C.Services).IsInstanceRunning(instanceId).Should().BeFalse("the instance does not run at the other replica");
+            forwarded.StatusCode.Should().Be(HttpStatusCode.OK, await forwarded.Content.ReadAsStringAsync());
+            accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
+            refusedType.StatusCode.Should().Be(HttpStatusCode.Conflict, "the assignment of a type is answered by the host of the pool only");
+            using var problem = JsonDocument.Parse(await refusedType.Content.ReadAsStringAsync());
             problem.RootElement.GetProperty("errorCode").GetString().Should().Be(PoolHostRefusal.Code);
             problem.RootElement.GetProperty("detail").GetString().Should().Contain(rig.B.ReplicaId, "the refusal names the host");
-            accepted.StatusCode.Should().Be(HttpStatusCode.OK, await accepted.Content.ReadAsStringAsync());
         });
     }
 
@@ -110,7 +118,8 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
             var instanceId = await rig.CreateInstanceAsync(enabled: true);
             await Task.WhenAll(new[] { rig.B.Services, rig.C.Services }.Select(host => Waits.UntilAsync(
-                () => PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is not null,
+                () => PoolHostArrangement.ManagerOf(host).IsInstanceRunning(instanceId)
+                    && PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is not null,
                 "the instance runs in the launched pool of a replica",
                 PoolHostBounds.PoolStart)));
 
@@ -118,7 +127,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
 
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
             await Task.WhenAll(new[] { factory.Services, rig.C.Services }.Select(host => Waits.UntilAsync(
-                () => PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is null,
+                () => !PoolHostArrangement.ManagerOf(host).IsInstanceRunning(instanceId),
                 "the instance stops at a replica that does not host the pool",
                 PoolHostBounds.PoolStart)));
 
@@ -134,6 +143,7 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
                 "the other replica answers the start of the instance");
             answerAtC.Should().BeOfType<CallResult.NotStarted>().Which.Reason.Should().Be(NotStartedReason.NotPoolHost);
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);
         });
     }
 
@@ -167,6 +177,12 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
                 "the start at the new host lifts the outage",
                 PoolHostBounds.Settled);
             await PoolHostArrangement.WaitRunningAsync(rig.C.Services, instanceId);
+            using var local = await rig.SendEchoAsync(rig.C, deviceId);
+            await PoolHostArrangement.WaitRemoteAsync(rig.B.Services, instanceId);
+            using var forwarded = await rig.SendEchoAsync(rig.B, deviceId);
+
+            local.StatusCode.Should().Be(HttpStatusCode.OK, await local.Content.ReadAsStringAsync());
+            forwarded.StatusCode.Should().Be(HttpStatusCode.OK, await forwarded.Content.ReadAsStringAsync());
         });
     }
 
@@ -207,6 +223,89 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
                 async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Online, OfflineByHost: false, Availability: DeviceAvailability.Online },
                 "the source of the instance is online once the new host runs it",
                 PoolHostBounds.Settled);
+            using var local = await rig.SendEchoAsync(rig.C, deviceId);
+            local.StatusCode.Should().Be(HttpStatusCode.OK, await local.Content.ReadAsStringAsync());
+        });
+    }
+
+    [Fact]
+    public async Task The_other_replica_forwards_the_plugin_endpoint_a_view_and_a_test_notification_to_the_host_and_answers_404_for_an_instance_without_the_endpoint_grant()
+    {
+        await RunAsync("pool-host-forward", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            var process = rig.StartProcess(rig.BridgeB, pool);
+            await Task.WhenAll(rig.InstallAsync(PoolHostArrangement.RemoteTypeId), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
+            await rig.InstallAsync();
+            await rig.AssignAsync(rig.B, pool, PoolHostArrangement.RemoteTypeId);
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool, PoolHostArrangement.RemoteTypeId);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var remoteInstance = await rig.CreateInstanceAsync(enabled: true, PoolHostArrangement.RemoteTypeId, new Dictionary<string, string> { ["http"] = "length" });
+            var plainInstance = await rig.CreateInstanceAsync(enabled: true);
+            await Task.WhenAll(
+                PoolHostArrangement.WaitRunningAsync(rig.B.Services, remoteInstance),
+                PoolHostArrangement.WaitRunningAsync(rig.B.Services, plainInstance));
+            await Task.WhenAll(
+                PoolHostArrangement.WaitRemoteAsync(rig.C.Services, remoteInstance),
+                PoolHostArrangement.WaitRemoteAsync(rig.C.Services, plainInstance));
+            var limit = PoolPayloadLimits.MaxEndpointBodyBytes;
+
+            using var fits = await rig.PostEndpointAsync(rig.C, PoolHostArrangement.RemoteTypeId, new string('a', limit));
+            using var over = await rig.PostEndpointAsync(rig.C, PoolHostArrangement.RemoteTypeId, new string('a', limit + 1));
+            using var withoutGrant = await rig.PostEndpointAsync(rig.C, PoolHostArrangement.PluginTypeId, "x");
+            using var view = await rig.GetViewAsync(rig.C, remoteInstance);
+            using var notification = await rig.TestNotificationAsync(rig.C, remoteInstance);
+
+            fits.StatusCode.Should().Be(HttpStatusCode.OK, await fits.Content.ReadAsStringAsync());
+            (await fits.Content.ReadAsStringAsync()).Should().Be(limit.ToString(System.Globalization.CultureInfo.InvariantCulture), "the plugin received the whole body");
+            over.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, "a body over the pool limit is refused before any forward");
+            withoutGrant.StatusCode.Should().Be(HttpStatusCode.NotFound, "an instance without the endpoint grant has no endpoint at the other replica");
+            view.StatusCode.Should().Be(HttpStatusCode.OK, await view.Content.ReadAsStringAsync());
+            notification.StatusCode.Should().Be(HttpStatusCode.OK, await notification.Content.ReadAsStringAsync());
+            (await notification.Content.ReadAsStringAsync()).Should().Contain("fixture", "the sink at the host delivered the test notification");
+        });
+    }
+
+    [Fact]
+    public async Task A_pool_process_replaced_at_the_host_gives_the_other_replica_working_calls_again()
+    {
+        await RunAsync("pool-host-replace", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            var first = rig.StartProcess(rig.BridgeB, pool);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, first, pool, PoolHostBounds.Admission));
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true);
+            var deviceId = await rig.SeedDeviceAsync(instanceId);
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {first.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);
+            using var before = await rig.SendEchoAsync(rig.C, deviceId);
+            before.StatusCode.Should().Be(HttpStatusCode.OK, await before.Content.ReadAsStringAsync());
+
+            await first.DisposeAsync();
+            await Waits.UntilAsync(
+                async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Offline, OfflineByHost: true, Availability: DeviceAvailability.Offline },
+                "the loss of the pool is recorded as an outage on the source of the instance",
+                PoolHostBounds.PoolLossRecorded(rig.B.Services));
+            var second = rig.StartProcess(rig.BridgeB, pool);
+            await rig.WaitAdmittedAsync(rig.B, second, pool, PoolHostBounds.AdmissionAfterLoss(rig.B.Services));
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {second.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the new pool process");
+            await Waits.UntilAsync(
+                async () => await rig.SourceOfAsync(deviceId) is { Health: SourceHealth.Online, OfflineByHost: false, Availability: DeviceAvailability.Online },
+                "the start in the new pool process lifts the outage",
+                PoolHostBounds.Settled);
+
+            await Waits.UntilAsync(
+                async () =>
+                {
+                    using var again = await rig.SendEchoAsync(rig.C, deviceId);
+                    return again.StatusCode == HttpStatusCode.OK;
+                },
+                "a device command at the other replica reaches the instance in the new pool process",
+                PoolHostBounds.StatusView(rig.C.Services));
         });
     }
 

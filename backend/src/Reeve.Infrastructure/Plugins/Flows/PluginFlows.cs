@@ -58,10 +58,10 @@ internal sealed class PluginFlows(
             : inProcess.RepairSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken);
 
     public IReadOnlyList<ActionEntry> Actions(Guid instanceId) =>
-        instances.GetLoadedPlugin(instanceId) is PooledPlugin ? pooled.Actions(instanceId) : inProcess.Actions(instanceId);
+        instances.GetLoadedOrRemotePlugin(instanceId) is PooledInstance ? pooled.Actions(instanceId) : inProcess.Actions(instanceId);
 
     public Task<FlowAnswer<ConfigFlowStep>> ActionStartAsync(Guid instanceId, string actionId, CancellationToken cancellationToken) =>
-        instances.GetPlugin(instanceId) is PooledPlugin
+        instances.GetPlugin(instanceId) is PooledInstance
             ? pooled.ActionStartAsync(instanceId, actionId, cancellationToken)
             : inProcess.ActionStartAsync(instanceId, actionId, cancellationToken);
 
@@ -72,13 +72,13 @@ internal sealed class PluginFlows(
         InstanceActionContext context,
         TimeSpan bound,
         CancellationToken cancellationToken) =>
-        instances.GetPlugin(context.PluginInstanceId) is PooledPlugin
+        instances.GetPlugin(context.PluginInstanceId) is PooledInstance
             ? pooled.ActionSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken)
             : inProcess.ActionSubmitAsync(pluginTypeId, stepId, answers, context, bound, cancellationToken);
 
     public Task ActionEndedAsync(
         Guid instanceId, string actionId, string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken) =>
-        instances.GetPlugin(instanceId) is PooledPlugin
+        instances.GetPlugin(instanceId) is PooledInstance
             ? pooled.ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken)
             : inProcess.ActionEndedAsync(instanceId, actionId, flowId, reason, cancellationToken);
 

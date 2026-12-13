@@ -930,7 +930,7 @@ public sealed class PooledPluginFlowsTests
         foreach (var plugin in plugins)
         {
             instances.GetPlugin(plugin.InstanceId).Returns(plugin);
-            instances.GetLoadedPlugin(plugin.InstanceId).Returns(plugin);
+            instances.GetLoadedOrRemotePlugin(plugin.InstanceId).Returns(plugin);
         }
 
         return new GuardedFlows(new PooledPluginFlows(Substitute.For<IPooledScopes>(), instances, PooledFactories.EmptyRegistry(TimeProvider.System), TimeProvider.System, NullLogger<PooledPluginFlows>.Instance));

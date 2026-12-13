@@ -20,7 +20,7 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 
 - **One backend replica hosts it.** A pool keeps one session with one backend. On a clustered backend
   (`Coordination:Clustered`) that replica is the pool's host: the plugin instances of the pool's types start and run on
-  it, and a request for one of them that another replica answers is refused with `not_pool_host`, which names the host
+  it, and the other replicas forward a call for one of them to the host
   ([what a clustered install does with a pool][clustered]). The pool dials the backend's address, so any replica can
   take the session, and the replicas learn the host from each other's status reports within one or two status
   intervals. The chart runs the default pool of a clustered install as a child process of every replica
@@ -497,15 +497,34 @@ the database, admits the session, and a second dial is refused with `pool_hosted
 session ended may be admitted by another replica, which then is the host.
 
 - **What runs where.** The plugin instances of a type that runs in a pool that connects start on the host of the pool
-  only. A replica that is not the host skips the start without a fault, a back-off or an alert, and a request that
-  needs the running instance (a device command, a test notification, a reload, a resync, a plugin's HTTP endpoint, the
-  assignment of a type) is refused with the code `not_pool_host` and a text that names the host replica, "which no
-  replica hosts now" or "whose host is not known now". The statuses are those the request has otherwise (400 for a
-  device command, resync and test notification, 409 for a reload and for an assignment, 503 for a plugin's HTTP
-  endpoint). Retry, or send the request again: another replica of the load balancer may be the host. A start that joins
-  a start still pending on a replica that skips it is answered "not started" and waits for the next recovery sweep,
-  at most 60 seconds. A type that runs in the pool the backend launches runs on every replica, and a plugin
-  that is not a native one (a WASM or an in-process plugin) starts on every replica.
+  only. A replica that is not the host skips the start without a fault, a back-off or an alert, and forwards what a
+  person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
+  redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and the
+  end of an action, diagnostics, onboarding and notification sinks. Still refused with `not_pool_host`, and a
+  text that names the host replica, "which no replica hosts now" or "whose host is not known now", is what needs the pool's
+  own session or the type rather than the instance: the assignment of a type (409), the configuration and repair flows, the
+  submit of an action (an action started at another replica stops at its first submit), blocks, triggers and alert
+  subscribers. Send those to the host, or send the request again: another replica of the load balancer may be the host. A
+  start that joins a start still pending on a replica that skips it is answered "not started" and waits for the next
+  recovery sweep, at most 60 seconds. A type that runs in the pool the backend launches runs on every replica, and a
+  plugin that is not a native one (a WASM or an in-process plugin) starts on every replica.
+- **What a forwarded call differs in.** A replica names the instances of another replica's pool one or two status
+  intervals after they started, and an instance that stopped stays callable until the next report: a call that finds the
+  instance gone is answered with the code `gone` (or `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
+  `forward_not_taken`), and nothing ran. The statuses are those a request has for `not_pool_host`: 400 for a device
+  command, a resync and a test notification, 503 for a plugin's HTTP endpoint. A forwarded call carries less than the same
+  call at the host, because it travels inside the cluster relay's 1 MiB: a plain ASCII body of 512 KiB, the endpoint's own
+  limit, still fits (413 above it), and a request or answer that does not fit is refused with `forward_too_large` (413 at
+  the endpoint). A forwarded call costs more time, so a caller's own time limit, such as an alert delivery's 30 seconds,
+  runs out earlier than at the host, and a call that is not confirmed ends with "forward unconfirmed" and may have run: a
+  commission, an endpoint POST, an action start or a notification may have happened, or may repeat. A device command that
+  carries an idempotency key replays safely; one without a key, such as a command an actor sends from the panel, may have
+  run, like the other unconfirmed forwards. A write a plugin makes to its own configuration through a call it handles is not
+  acknowledged before the call's answer. The host's 64 inbound request slots are shared by every kind: a forward that
+  stays open, such as a commission, an endpoint request or a view build, holds one, and while all are held the flow
+  submits, holder calls, redescribes, recovery restarts and replica logs sent to that host are not taken. While the
+  replicas' status reports cannot be read the last known hosts are used for up to 45 seconds, and a call forwarded then may
+  end with `forward_not_taken`; after that no replica names a host.
 - **How a replica learns the host.** Each replica lists the pools it hosts in its status report, and the others read
   the reports. A replica therefore names a host one or two status intervals after the pool connected, and a pool whose
   host stopped is named by no host from the moment its report is no longer counted. While the reports cannot be read a

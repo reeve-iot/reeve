@@ -134,7 +134,16 @@ plugin probes for a capability and degrades, and never catches an exception to d
 Code that passes a running plugin to a request or background work gets it from the instance manager's checked
 accessors (`GetPlugin`, `GetOutputPlugin(s)` and the peer-callable, discovery and HTTP-endpoint lookups). They
 refuse unless the pinned `plugin_instance` generation admits the instance. `GetLoadedPlugin` skips the check
-and is for diagnostics, management listings and the data-frame router only. A start registers its instance only
+and is for the data-frame router and the observation follow set only: it answers a copy that runs in this
+process and never a remote object. `GetLoadedOrRemotePlugin` is the lookup of management listings, views, navigation,
+the action list and diagnostics; it answers the local copy, else a remote object. A remote object stands for an
+instance that runs in a pool another backend hosts: the accessors that answer one (`GetPlugin`, `GetInputPlugin`,
+`GetOutputPlugin(s)`, `GetOnboardingProviders`, `GetRunningEndpointPlugin`, `GetPluginTypeId(Async)`) hand it out only
+while this replica serves the cluster, `IPoolHostRule` holds for its pool, the instance does not run here and the pool in
+the entry is the pool this replica has the type assigned to. A local copy always wins, and one that is not admitted
+answers nothing and never a remote object. `GetDiscoveryProviders`, `GetOutputPluginsOf`, `GetDeviceEventSink`,
+`GetPluginIncarnation`, `IsInstanceRunning`, `GetRunningInstanceIds`, `IsPermissionGranted`, health and the repair flow
+factory are local only. A start registers its instance only
 through `IPluginGenerationGuard.TryRegister`. This is what makes an acknowledged disable, edit or grant change
 hold on every path that reaches a plugin.
 

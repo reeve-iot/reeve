@@ -42,6 +42,18 @@ public sealed class BabyMonitorPictureProbeTests
         await rig.Origins.DidNotReceiveWithAnyArgs().ResolveAsync(default, default!, default);
     }
 
+    [Fact]
+    public async Task A_camera_that_only_a_remote_object_stands_for_is_not_a_checked_camera_and_answers_as_a_plugin_that_is_not_running_here()
+    {
+        var remote = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig().Plugin;
+        var rig = new Rig(remote);
+
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().BeNull();
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
+        await rig.Origins.DidNotReceiveWithAnyArgs().ResolveAsync(default, default!, default);
+        await rig.Opener.DidNotReceiveWithAnyArgs().CanNegotiateAsync(default, default!, default);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.OK, 3, BabyMonitorVerdict.Ok)]
     [InlineData(HttpStatusCode.ServiceUnavailable, 3, BabyMonitorVerdict.Failing)]

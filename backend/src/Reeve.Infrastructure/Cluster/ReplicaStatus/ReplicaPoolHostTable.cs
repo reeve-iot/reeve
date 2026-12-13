@@ -38,18 +38,7 @@ public sealed partial class ReplicaPoolHostTable(
             LogRosterReadable(logger);
         }
 
-        var hosts = new Dictionary<string, PoolHost>(StringComparer.Ordinal);
-        foreach (var counted in read.CountedHosts())
-        {
-            foreach (var pool in counted.Pools)
-            {
-                var host = new PoolHost(pool.PoolId, counted.ReplicaId, counted.Report.ProcessId, pool.PoolReplicaId, pool.SinceUtc, pool.Build, pool.Instances);
-                if (!hosts.TryGetValue(pool.PoolId, out var held) || Later(host, held))
-                {
-                    hosts[pool.PoolId] = host;
-                }
-            }
-        }
+        var hosts = CountedPoolHosts.Of(read);
 
         foreach (var pool in local.Current())
         {
@@ -58,11 +47,6 @@ public sealed partial class ReplicaPoolHostTable(
 
         return PoolHosts.Of(hosts.Values);
     }
-
-    private static bool Later(PoolHost candidate, PoolHost held) =>
-        candidate.SinceUtc != held.SinceUtc
-            ? candidate.SinceUtc > held.SinceUtc
-            : string.CompareOrdinal(candidate.HostReplicaId, held.HostReplicaId) < 0;
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The cluster roster could not be read; the hosts of the pools are not known.")]
     private static partial void LogRosterUnreadable(ILogger logger, Exception exception);

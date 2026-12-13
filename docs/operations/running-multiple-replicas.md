@@ -742,9 +742,11 @@ clustered host accepts every part of a pool's life:
 - A pool can be created, declared in `Managed:Pools` and assigned a type, and a pool that connects can be the default
   pool (`Plugins:Pools:Default:Launch` at `None`). Set `Launch` to the same value on every replica and change it only
   after a roll has finished: nothing detects replicas that disagree.
-- The plugin instances of a pool's types start on the pool's host only. A request that another replica answers for one
-  of them is refused with `not_pool_host` and the host's name, and the Pools tab shows the host. The replicas learn the
-  host from each other's status reports, so a name is available one or two status intervals after a pool connected
+- The plugin instances of a pool's types start on the pool's host only. A replica that is not the host forwards a call
+  for one of them, such as a device command, a plugin's HTTP endpoint or a view, to the host, and refuses with
+  `not_pool_host` and the host's name what is not about a running instance (the assignment of a type, the flows, the submit
+  of an action); the Pools tab shows the host. The replicas learn the host and its instances from each other's status
+  reports, so one is available one or two status intervals after a pool connected
   ([a pool on a clustered backend](plugin-pools.md#a-pool-on-a-clustered-backend)).
 - No pool is created or assigned on a cluster until every replica runs this build: an older replica refuses the dial of a
   pool and does not boot with a pool row in the database.

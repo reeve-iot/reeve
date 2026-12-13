@@ -18,6 +18,8 @@ internal interface IPooledInstance : IReevePlugin
 
     InstanceFacts Facts { get; }
 
+    IReadOnlySet<string> Contracts { get; }
+
     TimeSpan ContractBound { get; }
 
     PooledMenu Menu { get; }

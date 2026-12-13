@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Api;
@@ -78,9 +80,7 @@ public static class WasmEndpointPluginRouting
         var plugin = instanceManager.GetRunningEndpointPlugin(pluginTypeId);
         if (plugin is null)
         {
-            return await poolHostRefusals.ForTypeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false) is { } refusal
-                ? NotPoolHost(refusal)
-                : Results.NotFound();
+            return await Missing(pluginTypeId, instanceManager, poolHostRefusals, cancellationToken).ConfigureAwait(false);
         }
 
         var headers = BuildForwardedHeaders(httpContext.Request.Headers);
@@ -108,12 +108,39 @@ public static class WasmEndpointPluginRouting
         {
             response = await plugin.HandleRequestAsync(request, cancellationToken).ConfigureAwait(false);
         }
+        catch (PooledPluginCallException exception) when (PoolForwardCodes.RanNothing(exception.Code))
+        {
+            return ForwardRefused(exception);
+        }
         catch
         {
             return Results.StatusCode(StatusCodes.Status500InternalServerError);
         }
 
         return new EndpointPluginResult(response);
+    }
+
+    private static async Task<IResult> Missing(
+        string pluginTypeId, IPluginInstanceManager instanceManager, IPoolHostRefusals poolHostRefusals, CancellationToken cancellationToken)
+    {
+        if (instanceManager.HasRemoteInstanceOf(pluginTypeId))
+        {
+            return Results.NotFound();
+        }
+
+        return await poolHostRefusals.ForTypeAsync(pluginTypeId, cancellationToken).ConfigureAwait(false) is { } refusal
+            ? NotPoolHost(refusal)
+            : Results.NotFound();
+    }
+
+    private static IResult ForwardRefused(PooledPluginCallException exception)
+    {
+        var status = string.Equals(exception.Code, PoolForwardCodes.TooLarge, StringComparison.Ordinal)
+            ? StatusCodes.Status413PayloadTooLarge
+            : StatusCodes.Status503ServiceUnavailable;
+        var problem = new ProblemDetails { Status = status, Detail = exception.Message };
+        problem.Extensions["errorCode"] = exception.Code;
+        return Results.Json(problem, statusCode: status, contentType: "application/problem+json");
     }
 
     private static IResult NotPoolHost(PoolHostRefusal refusal)
