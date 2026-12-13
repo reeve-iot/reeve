@@ -294,6 +294,10 @@ public static class ServiceCollectionExtensions
             services.AddSingleton<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeButtonPressRelay,
                 Reeve.Infrastructure.Cluster.MatterBridgeButtonPressRelay>();
             services.AddHostedService<Reeve.Infrastructure.Cluster.MatterBridgeLiveStateForwarder>();
+            services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStatePublisher>();
+            services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStatePublisher>());
+            services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStatePublisher>());
         }
         else
         {
