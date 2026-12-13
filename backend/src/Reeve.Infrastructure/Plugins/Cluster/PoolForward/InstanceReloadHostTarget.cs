@@ -19,11 +19,6 @@ internal sealed class InstanceReloadHostTarget(
     {
         var reload = request.Body.Deserialize(PoolForwardJsonContext.Default.InstanceReloadRequest)
             ?? throw new JsonException("An instance reload carried no request.");
-        if (!plugins.Value.IsInstanceRunning(request.InstanceId))
-        {
-            throw new PoolCallException(PoolForwardCodes.Gone, "The plugin instance does not run on this replica, so nothing was reloaded.");
-        }
-
         if (!reloading.TryAdd(request.InstanceId, 0))
         {
             throw new PoolCallException(InstanceReloadCodes.Refused, "The plugin instance is already being reloaded on this replica. Wait for that reload to finish.");
@@ -31,11 +26,30 @@ internal sealed class InstanceReloadHostTarget(
 
         try
         {
+            RefuseUnlessPlaced(request);
             return await ReloadAsync(reload, request.InstanceId).ConfigureAwait(false);
         }
         finally
         {
             reloading.TryRemove(request.InstanceId, out _);
+        }
+    }
+
+    private void RefuseUnlessPlaced(PoolForwardRequest request)
+    {
+        if (!plugins.Value.IsInstanceRunning(request.InstanceId))
+        {
+            throw new PoolCallException(PoolForwardCodes.Gone, "The plugin instance does not run on this replica, so nothing was reloaded.");
+        }
+
+        if (!ForwardPlacement.BoundHere(plugins.Value, request))
+        {
+            throw new PoolCallException(PoolForwardCodes.NotHost, "This replica no longer hosts the pool the plugin instance runs in, so nothing was reloaded.");
+        }
+
+        if (!ForwardPlacement.Admits(plugins.Value, request))
+        {
+            throw new PoolCallException(PoolForwardCodes.NotAdmitted, "This replica does not admit calls to the plugin instance now, so nothing was reloaded.");
         }
     }
 

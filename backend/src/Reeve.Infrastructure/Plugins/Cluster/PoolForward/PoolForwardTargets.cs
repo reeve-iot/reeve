@@ -44,5 +44,7 @@ internal static class PoolForwardTargets
 
     public static bool IsForwardable(string target) => Forwardable.Contains(target);
 
+    public static bool PlacesItself(string target) => string.Equals(target, InstanceReload, StringComparison.Ordinal);
+
     public static bool NeedsHttpEndpointGrant(string target) => string.Equals(target, EndpointTargets.Handle, StringComparison.Ordinal);
 }

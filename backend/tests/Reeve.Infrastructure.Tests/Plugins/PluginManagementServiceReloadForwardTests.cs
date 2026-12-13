@@ -49,6 +49,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         sender.Manager.GetPlugin(instanceId).Returns(remote);
         host.Manager.IsInstanceRunning(instanceId).Returns(true);
         host.Manager.GetPlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
+        host.Manager.GetPluginIncarnation(instanceId).Returns(new PluginIncarnation(rig.Forward.Plugin, PoolForwardRig.Incarnation));
         host.Manager.GetHealthSnapshot(instanceId).Returns(
             new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, null, "plugin.test"));
         host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
@@ -324,7 +325,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     [Fact]
     public async Task A_host_that_does_not_admit_the_instance_is_a_not_admitted_refusal_and_nothing_ran()
     {
-        rig.Forward.Plugins.GetPlugin(instanceId).Returns((IReevePlugin?)null);
+        host.Manager.GetPlugin(instanceId).Returns((IReevePlugin?)null);
 
         var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<PluginInstanceForwardRefusedException>();
 
@@ -432,6 +433,46 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         refused.Which.Message.Should().Contain("already being reloaded");
         calls.Should().Be(2);
         Actions(host.Audit).Should().Equal("plugin.reload.requested", "plugin.reload.completed", "plugin.reload.requested", "plugin.reload.completed");
+    }
+
+    [Fact]
+    public async Task A_second_forwarded_reload_while_the_first_holds_the_instance_stopped_is_refused_not_answered_gone()
+    {
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                host.Manager.IsInstanceRunning(instanceId).Returns(false);
+                host.Manager.GetPluginIncarnation(instanceId).Returns((PluginIncarnation?)null);
+                rig.Forward.Plugins.GetPluginIncarnation(instanceId).Returns((PluginIncarnation?)null);
+                stopped.SetResult();
+                await release.Task;
+            }
+        });
+
+        var first = ReloadAtSenderAsync();
+        await stopped.Task.WaitAsync(Guard);
+        var refused = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowExactlyAsync<InvalidOperationException>();
+        host.Manager.IsInstanceRunning(instanceId).Returns(true);
+        release.SetResult();
+        await first;
+
+        refused.Which.Message.Should().Contain("already being reloaded");
+        calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_forwarded_reload_is_not_pinned_to_the_incarnation_the_sender_saw()
+    {
+        host.Manager.GetPluginIncarnation(instanceId).Returns(new PluginIncarnation(rig.Forward.Plugin, PoolForwardRig.Incarnation + 1));
+        rig.Forward.Plugins.GetPluginIncarnation(instanceId).Returns(new PluginIncarnation(rig.Forward.Plugin, PoolForwardRig.Incarnation + 1));
+
+        await ReloadAtSenderAsync();
+
+        await host.Manager.Received(1).ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>());
     }
 
     [Fact]

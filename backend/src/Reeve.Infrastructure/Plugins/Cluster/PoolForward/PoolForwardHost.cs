@@ -47,29 +47,18 @@ internal sealed class PoolForwardHost(
             return PoolForwardWire.Of(PoolForwardCodes.NotHost);
         if (!eligibility.IsEligible)
             return PoolForwardWire.Of(PoolForwardCodes.HostFenced);
-        return Placement(request);
+        return PoolForwardTargets.PlacesItself(request.Target) ? null : Placement(request);
     }
 
     private string? Placement(PoolForwardRequest request)
     {
-        if (!RunsHere(request))
+        if (!ForwardPlacement.RunsHere(plugins.Value, request))
             return PoolForwardWire.Of(PoolForwardCodes.Gone);
-        if (!BoundHere(request))
+        if (!ForwardPlacement.BoundHere(plugins.Value, request))
             return PoolForwardWire.Of(PoolForwardCodes.NotHost);
-        return Admits(request) ? null : PoolForwardWire.Of(PoolForwardCodes.NotAdmitted);
+        return ForwardPlacement.Admits(plugins.Value, request) ? null : PoolForwardWire.Of(PoolForwardCodes.NotAdmitted);
     }
 
-    private bool BoundHere(PoolForwardRequest request) =>
-        plugins.Value.GetPluginIncarnation(request.InstanceId) is { Plugin: IPooledInstance pooled }
-        && pooled.BoundReplica == new PoolReplicaId(request.PoolReplicaId);
-
-    private bool RunsHere(PoolForwardRequest request) =>
-        plugins.Value.GetPluginIncarnation(request.InstanceId) is { } running && running.Number == request.Incarnation;
-
-    private bool Admits(PoolForwardRequest request) =>
-        plugins.Value.GetPlugin(request.InstanceId) is not null
-        && (!PoolForwardTargets.NeedsHttpEndpointGrant(request.Target)
-            || plugins.Value.IsPermissionGranted(request.InstanceId, PluginPermissions.HttpEndpoints));
 
     private async Task<string> ReplayAsync(PoolForwardRequest request, CancellationToken cancellationToken)
     {
