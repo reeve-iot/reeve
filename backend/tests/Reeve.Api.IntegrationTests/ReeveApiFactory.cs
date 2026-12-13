@@ -721,6 +721,8 @@ public class ReeveApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 {
                     await CaptureMigrationSeededRowsAsync();
                 }
+
+                await PoolSeeding.SeedDefaultPoolAsync(scope.ServiceProvider);
             });
 
             if (devicesMayBeStale)

@@ -17,7 +17,8 @@ public sealed class PoolAbsenceRule(
     {
         if (pluginRegistry.Find(pluginTypeId) is not PooledPluginFactory)
             return null;
-        var poolId = assignments.PoolOf(pluginTypeId);
+        if (assignments.PoolOf(pluginTypeId) is not { } poolId)
+            return null;
         if (standing is not null && !Carries(pluginTypeId, standing))
             return null;
         var present = poolPresence.Of(poolId);
@@ -31,12 +32,16 @@ public sealed class PoolAbsenceRule(
     public string? PooledPoolOf(string pluginTypeId) =>
         pluginRegistry.Find(pluginTypeId) is PooledPluginFactory ? assignments.PoolOf(pluginTypeId) : null;
 
+    public bool IsUnplaced(string pluginTypeId) =>
+        pluginRegistry.Find(pluginTypeId) is PooledPluginFactory && assignments.PoolOf(pluginTypeId) is null;
+
     public bool RunsInConnectingPool(string pluginTypeId) =>
         PooledPoolOf(pluginTypeId) is { } poolId && launches.Connects(poolId);
 
     public bool Carries(string pluginTypeId, StandingPluginFault standing) =>
         pluginRegistry.Find(pluginTypeId) is PooledPluginFactory
-        && string.Equals(standing.AwayPoolId, assignments.PoolOf(pluginTypeId), StringComparison.Ordinal);
+        && assignments.PoolOf(pluginTypeId) is { } poolId
+        && string.Equals(standing.AwayPoolId, poolId, StringComparison.Ordinal);
 
     private bool StillComingUp(string poolId, PoolPresence present)
     {

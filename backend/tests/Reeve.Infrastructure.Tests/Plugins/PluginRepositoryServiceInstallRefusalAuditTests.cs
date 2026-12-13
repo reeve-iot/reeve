@@ -47,6 +47,7 @@ public sealed class PluginRepositoryServiceInstallRefusalAuditTests : IDisposabl
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
+        TestPoolRows.AddDefault(db);
 
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);

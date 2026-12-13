@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
@@ -1004,21 +1005,19 @@ public sealed partial class ExternalPoolSessionsTests
     }
 
     [Fact]
-    public async Task A_session_of_the_pool_default_is_not_closed_by_an_empty_map()
+    public async Task A_session_of_the_pool_default_is_closed_by_a_map_without_it_like_any_pool()
     {
         await using var rig = new Rig();
-        var dial = rig.Open("default", tokenHash: null);
+        var dial = rig.Open("default", tokenHash: "hash-a");
         await dial.HelloAsync().WaitAsync(HangGuard);
         var replica = await rig.Directory.WaitForLocalAsync("default", CancellationToken.None).WaitAsync(HangGuard);
-        var stampBefore = rig.Sessions.CloseStamp("default");
 
         await rig.Sessions.CloseRevokedAsync(Hashes(), CancellationToken.None).WaitAsync(HangGuard);
+        await dial.Accept.WaitAsync(HangGuard);
 
-        dial.ShutdownReasons.Should().BeEmpty();
-        rig.Sessions.TryTakeCloseReason(replica.ReplicaId, out _).Should().BeFalse();
-        rig.Sessions.CloseStamp("default").Should().Be(stampBefore);
-        rig.Directory.TryGetLocal("default").Should().NotBeNull();
-        dial.Accept.IsCompleted.Should().BeFalse();
+        dial.ShutdownReasons.Should().Equal("the pool was deleted");
+        rig.Sessions.TryTakeCloseReason(replica.ReplicaId, out var reason).Should().BeTrue();
+        reason.Should().Be("the pool was deleted");
     }
 
     [Fact]
@@ -1102,20 +1101,20 @@ public sealed partial class ExternalPoolSessionsTests
     }
 
     [Fact]
-    public async Task A_dial_of_the_pool_default_does_not_read_a_row()
+    public async Task A_dial_of_the_pool_default_reads_its_row_like_any_pool()
     {
         await using var rig = new Rig();
         var reads = 0;
-        var dial = rig.Open("default", tokenHash: null, currentTokenHash: _ =>
+        var dial = rig.Open("default", tokenHash: "hash-a", currentTokenHash: _ =>
         {
             Interlocked.Increment(ref reads);
-            return Task.FromResult<string?>(null);
+            return Task.FromResult<string?>("hash-a");
         });
 
         await dial.HelloAsync().WaitAsync(HangGuard);
         await rig.Directory.WaitForLocalAsync("default", CancellationToken.None).WaitAsync(HangGuard);
 
-        reads.Should().Be(0);
+        reads.Should().Be(1);
     }
 
     [Fact]
@@ -1320,7 +1319,7 @@ public sealed partial class ExternalPoolSessionsTests
         {
             var streams = new DuplexStreams();
             Stream server = new DuplexStream(streams.AInput, blockedWrite ?? (unwritable ? new UnwritableStream() : streams.AOutput));
-            var accept = Sessions.AcceptAsync(route, tokenHash, closeStamp ?? Sessions.CloseStamp(route), server, aborted, currentTokenHash ?? (tokenHash is null ? null : Answers(tokenHash)), handshakeAccepted);
+            var accept = Sessions.AcceptAsync(route, tokenHash ?? TestPoolTokenHashes.Hash, closeStamp ?? Sessions.CloseStamp(route), server, aborted, currentTokenHash ?? (tokenHash is null ? TestPoolTokenHashes.Current : Answers(tokenHash)), handshakeAccepted);
             _ = CloseServerSideWhenDoneAsync(accept, streams);
             var hello = new PoolHello(build ?? PoolBuild.Current, helloPoolId ?? route, replicaId ?? Guid.NewGuid(), 4242);
             Dial? dial = null;

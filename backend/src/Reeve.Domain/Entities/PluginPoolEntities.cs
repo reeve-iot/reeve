@@ -5,15 +5,13 @@ namespace Reeve.Domain.Entities;
 
 public sealed partial class PluginPool
 {
-    public const string ReservedId = "default";
-
     private PluginPool()
     {
     }
 
     public PluginPool(string id, string name, string tokenHash, DateTimeOffset createdAtUtc, int requiredProcesses = DefaultRequiredProcesses)
     {
-        Id = RequireRowId(id, nameof(id));
+        Id = RequireShape(id, nameof(id));
         Name = RequireName(name);
         TokenHash = RequireHash(tokenHash);
         CreatedAtUtc = createdAtUtc;
@@ -29,6 +27,12 @@ public sealed partial class PluginPool
     public DateTimeOffset CreatedAtUtc { get; private set; }
 
     public int RequiredProcesses { get; private set; } = DefaultRequiredProcesses;
+
+    public bool IsDefault { get; private set; }
+
+    public void MakeDefault() => IsDefault = true;
+
+    public void ClearDefault() => IsDefault = false;
 
     public void ReplaceTokenHash(string tokenHash) => TokenHash = RequireHash(tokenHash);
 
@@ -69,11 +73,6 @@ public sealed partial class PluginPool
             ? throw new ArgumentException("Pool token hash is required.", nameof(tokenHash))
             : tokenHash;
 
-    private static string RequireRowId(string id, string parameterName) =>
-        RequireShape(id, parameterName) is ReservedId
-            ? throw new ArgumentException($"The pool id '{ReservedId}' is reserved for the default pool and has no row.", parameterName)
-            : id;
-
     [GeneratedRegex(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z")]
     private static partial Regex PoolIdPattern();
 }
@@ -87,7 +86,7 @@ public sealed class PluginPoolAssignment
     public PluginPoolAssignment(string pluginTypeId, string poolId, DateTimeOffset assignedAtUtc)
     {
         PluginTypeId = PluginTypeIdForm.Require(pluginTypeId, nameof(pluginTypeId));
-        PoolId = RequireAssignable(poolId, nameof(poolId));
+        PoolId = PluginPool.RequireShape(poolId, nameof(poolId));
         AssignedAtUtc = assignedAtUtc;
     }
 
@@ -99,13 +98,7 @@ public sealed class PluginPoolAssignment
 
     public void MoveTo(string poolId, DateTimeOffset nowUtc)
     {
-        PoolId = RequireAssignable(poolId, nameof(poolId));
+        PoolId = PluginPool.RequireShape(poolId, nameof(poolId));
         AssignedAtUtc = nowUtc;
     }
-
-    private static string RequireAssignable(string poolId, string parameterName) =>
-        PluginPool.RequireShape(poolId, parameterName) is PluginPool.ReservedId
-            ? throw new ArgumentException(
-                $"A type is assigned to a pool with a row; no row means the pool '{PluginPool.ReservedId}'.", parameterName)
-            : poolId;
 }

@@ -74,6 +74,7 @@ public sealed class PluginInstallArtifactPutTests : IDisposable
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new OrderRecordingDbContext(options, order);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-install-artifact-put-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

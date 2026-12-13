@@ -110,6 +110,51 @@ public sealed partial class PluginPoolsController(
         }
     }
 
+    [HttpGet("unplaced")]
+    [ProducesResponseType<IReadOnlyList<PluginPoolTypeResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<PluginPoolTypeResponse>>> ListUnplaced(CancellationToken cancellationToken)
+    {
+        var types = await poolService.ListUnplacedAsync(CurrentUserId, cancellationToken);
+        return Ok(types.Select(ToResponse).ToList());
+    }
+
+    [HttpPost("{id}/default")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SetDefault(string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await poolService.SetDefaultAsync(CurrentUserId, id, cancellationToken);
+            return NoContent();
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
+    [HttpDelete("{id}/default")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ClearDefault(string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await poolService.ClearDefaultAsync(CurrentUserId, id, cancellationToken);
+            return NoContent();
+        }
+        catch (PluginPoolRefusedException exception)
+        {
+            return Refused(exception);
+        }
+    }
+
     [HttpPut("{id}/types/{pluginTypeId}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
@@ -143,11 +188,14 @@ public sealed partial class PluginPoolsController(
     private static PluginPoolResponse ToResponse(PluginPoolView view) =>
         new(
             view.Id, view.Name, view.ConnectsFromOutside, view.Connected, view.Since, view.ReplicaId, view.Build,
-            [.. view.Types.Select(type => new PluginPoolTypeResponse(
-                type.PluginTypeId, type.DisplayName,
-                [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
-                    instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]))],
-            view.RequiredProcesses, view.HostReplicaId);
+            [.. view.Types.Select(ToResponse)],
+            view.RequiredProcesses, view.HostReplicaId, view.IsDefault);
+
+    private static PluginPoolTypeResponse ToResponse(PluginPoolTypeView type) =>
+        new(
+            type.PluginTypeId, type.DisplayName,
+            [.. type.Instances.Select(instance => new PluginPoolInstanceResponse(
+                instance.InstanceId, instance.Name, instance.Enabled, instance.RunningPoolId, instance.MoveRefusal))]);
 
     private ObjectResult Refused(PluginPoolRefusedException exception)
     {
@@ -155,8 +203,9 @@ public sealed partial class PluginPoolsController(
         {
             PoolRequestRefusals.PoolUnknownCode => StatusCodes.Status404NotFound,
             PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
-                or PoolRequestRefusals.PoolReservedCode or PoolRequestRefusals.RequiredProcessesInvalidCode => StatusCodes.Status400BadRequest,
-            PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode => StatusCodes.Status409Conflict,
+                or PoolRequestRefusals.RequiredProcessesInvalidCode => StatusCodes.Status400BadRequest,
+            PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode
+                or PoolRequestRefusals.PoolDefaultChangedCode => StatusCodes.Status409Conflict,
             PoolRequestRefusals.PoolHostsUnreadableCode => StatusCodes.Status503ServiceUnavailable,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };

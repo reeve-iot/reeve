@@ -22,7 +22,7 @@ public sealed class PooledSessionFunnelTests
     private PooledSessionFunnel Funnel(PoolReplicaId? running, PoolLaunches? launches = null)
     {
         var calls = new PoolCalls(() => replicas, launches ?? TestPoolLaunches.Child());
-        return new PooledSessionFunnel(calls, () => running, poolId: () => PoolIds.Default);
+        return new PooledSessionFunnel(calls, () => running, poolId: () => PoolIds.Default, pluginTypeId: "acme-lock");
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class PooledSessionFunnelTests
     public async Task The_mapping_of_a_missing_replica_is_the_pool_not_running_failure_of_a_pool_that_connects_from_outside()
     {
         var failures = TestPoolLaunches.NoneFailures();
-        var funnel = new PooledSessionFunnel(new PoolCalls(() => replicas, TestPoolLaunches.None()), () => null, () => Garage);
+        var funnel = new PooledSessionFunnel(new PoolCalls(() => replicas, TestPoolLaunches.None()), () => null, () => Garage, "acme-lock");
 
         var thrown = await FluentActions.Awaiting(() => Call(funnel)).Should().ThrowAsync<PoolCallException>();
 

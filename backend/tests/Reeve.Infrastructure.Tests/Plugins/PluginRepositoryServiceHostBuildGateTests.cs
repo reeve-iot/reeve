@@ -100,6 +100,7 @@ public sealed class PluginRepositoryServiceHostBuildGateTests : IDisposable
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
         coordination.IsClustered.Returns(true);
         UseFleetSize(2);
 

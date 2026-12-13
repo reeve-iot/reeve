@@ -188,7 +188,6 @@ internal sealed class PoolHostContainer : IAsyncDisposable
             if (websocket)
             {
                 pools.Default.Launch = DefaultPoolLaunch.None;
-                pools.Default.Token = PoolTokens.Generate().Raw;
             }
         });
         if (options.EgressProxy is not null)
@@ -664,7 +663,7 @@ internal sealed class PoolHostContainer : IAsyncDisposable
         {
             try
             {
-                await sessions.AcceptAsync(poolId, null, closeStamp, stream, connection.Aborted, null);
+                await sessions.AcceptAsync(poolId, TestPoolTokenHashes.Hash, closeStamp, stream, connection.Aborted, TestPoolTokenHashes.Current);
             }
             catch (OperationCanceledException) when (connection.Aborted.IsCancellationRequested)
             {
@@ -796,7 +795,7 @@ internal sealed record ClockSteps(TimeSpan Step, Func<Task> AfterEachStep)
 
 internal sealed class ValidatesWithoutEgressProxySection : IValidateOptions<PluginPoolsOptions>
 {
-    private readonly PluginPoolsOptionsValidator validator = new();
+    private readonly PluginPoolsOptionsValidator validator = new(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
 
     public ValidateOptionsResult Validate(string? name, PluginPoolsOptions options) =>
         validator.Validate(name, new PluginPoolsOptions

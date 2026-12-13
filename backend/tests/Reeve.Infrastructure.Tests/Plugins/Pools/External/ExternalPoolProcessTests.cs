@@ -457,7 +457,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         _records.MarkBootFinished();
         return new(
             container.Services.GetRequiredService<IMisplacedScopes>(), manager, _records, new SafeModeState(false, null),
-            Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime);
+            Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime, manager);
     }
 
     private PluginInstance Instance() => new(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow);

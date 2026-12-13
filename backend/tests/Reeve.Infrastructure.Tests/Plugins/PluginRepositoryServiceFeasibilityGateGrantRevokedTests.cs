@@ -81,6 +81,7 @@ public sealed class PluginRepositoryServiceFeasibilityGateGrantRevokedTests : ID
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-feasibility-grant-revoked-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

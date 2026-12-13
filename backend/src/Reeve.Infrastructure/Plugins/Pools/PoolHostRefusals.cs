@@ -19,15 +19,14 @@ public sealed class PoolHostRefusals(
             return null;
         }
 
-        var poolId = pooled.AssignedPool;
-        return rule.Holds(poolId)
+        return pooled.AssignedPool is { } poolId && rule.Holds(poolId)
             ? await RefuseAsync($"The plugin instance '{instanceId}'", poolId, cancellationToken).ConfigureAwait(false)
             : null;
     }
 
     public async Task<PoolHostRefusal?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken) =>
-        registry().Find(pluginTypeId) is PooledPluginFactory pooled
-            ? await ForPooledTypeAsync(pluginTypeId, pooled.AssignedPool, cancellationToken).ConfigureAwait(false)
+        registry().Find(pluginTypeId) is PooledPluginFactory { AssignedPool: { } assignedPool } pooled
+            ? await ForPooledTypeAsync(pluginTypeId, assignedPool, cancellationToken).ConfigureAwait(false)
             : null;
 
     public async Task<PoolHostRefusal?> ForPooledTypeAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>

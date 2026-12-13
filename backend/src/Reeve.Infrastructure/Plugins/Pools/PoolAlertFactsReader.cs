@@ -32,18 +32,16 @@ public sealed class PoolAlertFactsReader(
         {
             if (plugins.Find(typeId) is PooledPluginFactory)
             {
-                var poolId = assignments.PoolOf(typeId);
-                waiting[poolId] = waiting.GetValueOrDefault(poolId) + 1;
+                if (assignments.PoolOf(typeId) is { } poolId)
+                {
+                    waiting[poolId] = waiting.GetValueOrDefault(poolId) + 1;
+                }
             }
         }
 
         var pools = new List<ConnectingPoolFact>();
-        if (launches.Connects(PoolIds.Default))
-        {
-            pools.Add(new ConnectingPoolFact(PoolIds.Default, null, launches.DefaultRequiredProcesses, waiting.GetValueOrDefault(PoolIds.Default)));
-        }
-
         pools.AddRange(rows
+            .Where(row => launches.Connects(row.Id))
             .OrderBy(row => row.Id, StringComparer.Ordinal)
             .Select(row => new ConnectingPoolFact(row.Id, row.CreatedAtUtc, row.RequiredProcesses, waiting.GetValueOrDefault(row.Id))));
         var hostedHere = local().Current().Select(pool => pool.PoolId).ToHashSet(StringComparer.Ordinal);

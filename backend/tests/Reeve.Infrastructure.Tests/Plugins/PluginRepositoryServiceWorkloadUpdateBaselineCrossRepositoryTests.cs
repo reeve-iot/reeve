@@ -82,6 +82,7 @@ public sealed class PluginRepositoryServiceWorkloadUpdateBaselineCrossRepository
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-baseline-cross-repo-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

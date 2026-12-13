@@ -50,7 +50,9 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
 
     public PoolFailures Failures => calls.Failures;
 
-    public string PoolForFailures => poolId ?? assignments.PoolOf(pluginTypeId);
+    public string? PoolForFailures => poolId ?? assignments.PoolOf(pluginTypeId);
+
+    public string PluginTypeId => pluginTypeId;
 
     public PooledMenu Menu { get; }
 
@@ -113,7 +115,7 @@ internal abstract class PooledInstance : IPooledInstance, IPluginCapabilitySourc
         }
         catch (PoolCallException exception)
         {
-            throw calls.Failures.Map(exception, PoolForFailures);
+            throw calls.Failures.Map(exception, PoolForFailures, pluginTypeId);
         }
     }
 

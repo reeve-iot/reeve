@@ -16,11 +16,11 @@ public sealed class PoolAssignmentsTests
             PluginPoolAssignmentState.Build([.. rows.Select(row => new PluginPoolAssignment(row.Type, row.Pool, Now))], null));
 
     [Fact]
-    public void Before_the_first_generation_every_type_is_in_the_default_pool()
+    public void Before_the_first_generation_no_type_has_a_pool()
     {
         var assignments = new PoolAssignments(new FakeGenerationStore());
 
-        assignments.PoolOf("acme.driver").Should().Be(PoolIds.Default);
+        assignments.PoolOf("acme.driver").Should().BeNull();
     }
 
     [Fact]
@@ -33,12 +33,12 @@ public sealed class PoolAssignmentsTests
     }
 
     [Fact]
-    public void A_type_with_no_row_is_in_the_default_pool()
+    public void A_type_with_no_row_has_no_pool_and_nothing_stands_in()
     {
         var generations = new FakeGenerationStore();
         generations.Publish(Held(("acme.driver", "edge")));
 
-        new PoolAssignments(generations).PoolOf("acme.other").Should().Be(PoolIds.Default);
+        new PoolAssignments(generations).PoolOf("acme.other").Should().BeNull();
     }
 
     [Fact]

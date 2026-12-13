@@ -80,7 +80,7 @@ public sealed class PluginPoolsApiTests : IDisposable
     }
 
     [Fact]
-    public async Task The_list_shows_a_created_pool_without_types_and_the_default_pool_first()
+    public async Task The_list_holds_the_pool_rows_only_with_the_default_flag_and_a_created_pool_has_no_types()
     {
         await ArrangeAdministratorAsync();
         var poolId = NewPoolId();
@@ -89,10 +89,58 @@ public sealed class PluginPoolsApiTests : IDisposable
 
         var list = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
 
-        list![0].Id.Should().Be("default");
-        list[0].Types.Should().NotBeNull();
-        var created = list.Single(pool => pool.Id == poolId);
+        list!.Select(pool => pool.Id).Should().BeEquivalentTo(["default", poolId]);
+        list!.Single(pool => pool.Id == "default").IsDefault.Should().BeTrue();
+        var created = list!.Single(pool => pool.Id == poolId);
+        created.IsDefault.Should().BeFalse();
         created.Types.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
+    public async Task Make_default_moves_the_flag_and_clear_default_leaves_no_default()
+    {
+        await ArrangeAdministratorAsync();
+        var poolId = NewPoolId();
+        (await client.PostAsJsonAsync("/api/plugins/pools", new PluginPoolCreateRequest(poolId, "Garage")))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await client.PostAsync($"/api/plugins/pools/{poolId}/default", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var moved = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
+        (await client.DeleteAsync($"/api/plugins/pools/{poolId}/default")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var cleared = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
+
+        moved!.Where(pool => pool.IsDefault).Select(pool => pool.Id).Should().Equal(poolId);
+        cleared!.Should().OnlyContain(pool => !pool.IsDefault);
+    }
+
+    [Fact]
+    public async Task Setting_or_clearing_the_default_of_an_unknown_pool_answers_404()
+    {
+        await ArrangeAdministratorAsync();
+
+        (await client.PostAsync("/api/plugins/pools/no-such-pool/default", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.DeleteAsync("/api/plugins/pools/no-such-pool/default")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Deleting_the_default_pool_leaves_no_default()
+    {
+        await ArrangeAdministratorAsync();
+
+        (await client.DeleteAsync("/api/plugins/pools/default")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var list = await client.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
+        list!.Should().NotContain(pool => pool.IsDefault);
+    }
+
+    [Fact]
+    public async Task The_unplaced_list_answers_and_needs_the_permission()
+    {
+        await ArrangeAdministratorAsync();
+
+        (await client.GetAsync("/api/plugins/pools/unplaced")).StatusCode.Should().Be(HttpStatusCode.OK);
+        TestAuthHandler.ExcludedPermissions.Add("integrations.manage");
+        (await client.GetAsync("/api/plugins/pools/unplaced")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -106,7 +154,7 @@ public sealed class PluginPoolsApiTests : IDisposable
 
         var none = await client.PatchAsJsonAsync($"/api/plugins/pools/{poolId}", new PluginPoolUpdateRequest(0));
         var beyond = await client.PatchAsJsonAsync($"/api/plugins/pools/{poolId}", new PluginPoolUpdateRequest(2));
-        var unknown = await client.PatchAsJsonAsync("/api/plugins/pools/default", new PluginPoolUpdateRequest(0));
+        var unknown = await client.PatchAsJsonAsync("/api/plugins/pools/no-such-pool", new PluginPoolUpdateRequest(0));
 
         none.StatusCode.Should().Be(HttpStatusCode.NoContent);
         beyond.StatusCode.Should().Be(HttpStatusCode.BadRequest);

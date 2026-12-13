@@ -91,6 +91,7 @@ public sealed class PluginRepositoryServiceStagedUpdateGrantTests : IDisposable
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-staged-grant-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

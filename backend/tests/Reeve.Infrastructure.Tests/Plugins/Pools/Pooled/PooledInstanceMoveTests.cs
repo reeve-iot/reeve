@@ -715,7 +715,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     private PluginPoolAssignmentConvergence Convergence()
     {
         _records.MarkBootFinished();
-        return new(new NoMisplacedScopes(), manager!, _records, new SafeModeState(false, null), Options.Create(new PluginsOptions()), convergenceTime, log, _lifetime);
+        return new(new NoMisplacedScopes(), manager!, _records, new SafeModeState(false, null), Options.Create(new PluginsOptions()), convergenceTime, log, _lifetime, manager!);
     }
 
     private sealed class NoMisplacedScopes : IMisplacedScopes

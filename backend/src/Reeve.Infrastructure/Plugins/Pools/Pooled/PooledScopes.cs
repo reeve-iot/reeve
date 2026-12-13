@@ -85,7 +85,7 @@ internal sealed partial class PooledScopes(
     }
 
     private bool IsMisplaced(PooledScope scope) =>
-        !string.Equals(assignments.PoolOf(scope.PluginTypeId), scope.PoolId, StringComparison.Ordinal);
+        assignments.PoolOf(scope.PluginTypeId) is { } placed && !string.Equals(placed, scope.PoolId, StringComparison.Ordinal);
 
     private Task ReleaseInPoolAsync(string poolId, string pluginTypeId, CancellationToken cancellationToken) =>
         replicas.TryGetLocal(poolId) is { } replica ? ReleaseInAsync(replica, pluginTypeId, cancellationToken) : Task.CompletedTask;
@@ -192,7 +192,7 @@ internal sealed partial class PooledScopes(
 
     private async Task<PoolReplica> ReplicaFor(string pluginTypeId, CancellationToken cancellationToken)
     {
-        var poolId = assignments.PoolOf(pluginTypeId);
+        var poolId = assignments.PoolOf(pluginTypeId) ?? throw PooledCallFailures.TypeUnplaced(pluginTypeId);
         if (calls.Launches.Connects(poolId))
         {
             return replicas.TryGetLocal(poolId)

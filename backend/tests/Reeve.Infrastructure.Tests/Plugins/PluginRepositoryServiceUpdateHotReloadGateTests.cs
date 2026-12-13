@@ -69,6 +69,7 @@ public sealed class PluginRepositoryServiceUpdateHotReloadGateTests : IDisposabl
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-hotreload-gate-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

@@ -10,13 +10,26 @@ public sealed class PoolFailures(PoolLaunches launches)
     public const string NotRunningWords = "not running";
     public const string NotConnectedWords = "not connected";
 
-    public Exception Map(PoolCallException exception, string poolId) => exception.Code switch
+    public Exception Map(PoolCallException exception, string poolId) =>
+        exception.Code == PoolCallCodes.SessionEnded ? PoolNotRunning(poolId) : MapOther(exception);
+
+    public Exception Map(PoolCallException exception, string? poolId, string pluginTypeId) =>
+        poolId is not null
+            ? Map(exception, poolId)
+            : exception.Code == PoolCallCodes.SessionEnded ? PooledCallFailures.TypeUnplaced(pluginTypeId) : MapOther(exception);
+
+    private static Exception MapOther(PoolCallException exception) => exception.Code switch
     {
         PluginCallCodes.PluginNotSupported => new NotSupportedException(exception.Message),
         PoolCallCodes.DeadlineExceeded => new TimeoutException(exception.Message),
-        PoolCallCodes.SessionEnded => PoolNotRunning(poolId),
         _ => new PooledPluginCallException(exception.Code, exception.Message, exception.Data),
     };
+
+    public PooledPluginCallException PoolNotRunning(string? poolId, string pluginTypeId) =>
+        poolId is null ? PooledCallFailures.TypeUnplaced(pluginTypeId) : PoolNotRunning(poolId);
+
+    public string PoolNotRunningText(string? poolId, string pluginTypeId) =>
+        poolId is null ? PooledCallFailures.TypeUnplacedText(pluginTypeId) : PoolNotRunningText(poolId);
 
     public PooledPluginCallException PoolNotRunningForOpen(string poolId) =>
         new(PluginCallCodes.PoolNotRunning, PoolNotRunningText(poolId));

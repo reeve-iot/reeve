@@ -1,3 +1,4 @@
+using Reeve.Tests.Shared;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -116,7 +117,7 @@ internal sealed class ConnectingScopePool : ScopePoolSource
     {
         var replicaId = PoolReplicaId.New();
         var process = new FakePoolProcess(new PoolLaunchRequest(poolId, replicaId, "Reeve.PluginHost.dll"), _ => { }, Environment.ProcessId);
-        var accept = Sessions.AcceptAsync(poolId, null, Sessions.CloseStamp(poolId), new DuplexStream(process.FromPool, process.ToPool), CancellationToken.None, null);
+        var accept = Sessions.AcceptAsync(poolId, TestPoolTokenHashes.Hash, Sessions.CloseStamp(poolId), new DuplexStream(process.FromPool, process.ToPool), CancellationToken.None, TestPoolTokenHashes.Current);
         _ = CloseServerSideWhenDoneAsync(accept, process);
         var connecting = FakePool.ConnectAsync(process, replicaId.Value, poolId, register: register);
         try

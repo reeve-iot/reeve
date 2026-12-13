@@ -5,7 +5,9 @@ using Reeve.Contracts.Validation;
 namespace Reeve.Contracts;
 
 /// <summary>Operator-facing description of a plugin type (loaded factory + catalog metadata).
-/// <c>Verified</c> is computed server-side against <c>Plugins:VerifiedPublicKeys</c> — never settable from the manifest.</summary>
+/// <c>Verified</c> is computed server-side against <c>Plugins:VerifiedPublicKeys</c> — never settable from the manifest.
+/// <c>RunsInPool</c> is true for a native type, which runs only in the pool it is placed in; <c>PoolId</c> is that pool
+/// and is absent for a native type that is not placed, which does not run.</summary>
 public sealed record PluginTypeResponse(
     string PluginTypeId,
     string DisplayName,
@@ -21,7 +23,8 @@ public sealed record PluginTypeResponse(
     IReadOnlyList<string>? RequestedDeviceTypes = null,
     IReadOnlyList<string>? RequestedHosts = null,
     bool RequiresConsent = false,
-    string? PoolId = null);
+    string? PoolId = null,
+    bool RunsInPool = false);
 
 /// <summary>One requested permission from a plugin type's manifest, for the install consent screen.
 /// <c>Required</c> is a UI hint (the plugin won't function without it) — it never blocks install.</summary>

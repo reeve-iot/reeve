@@ -39,6 +39,8 @@ internal sealed class PluginInstallAttempt(
 
     public bool IsList => manifest.Builds is not null;
 
+    public string? PlacementPoolId { get; set; }
+
     public PluginInstance? TargetInstance { get; set; }
 
     public IReadOnlyList<PluginInstance> TypeInstances { get; set; } = [];

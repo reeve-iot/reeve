@@ -191,10 +191,10 @@ public sealed class PluginPoolsControllerTests
         { PoolRequestRefusals.PoolUnknownCode, 404 },
         { PoolRequestRefusals.PoolIdInvalidCode, 400 },
         { PoolRequestRefusals.PoolNameInvalidCode, 400 },
-        { PoolRequestRefusals.PoolReservedCode, 400 },
         { PoolRequestRefusals.RequiredProcessesInvalidCode, 400 },
         { PoolRequestRefusals.PoolExistsCode, 409 },
         { PoolRequestRefusals.PoolHasTypesCode, 409 },
+        { PoolRequestRefusals.PoolDefaultChangedCode, 409 },
         { PoolRequestRefusals.PoolHostsUnreadableCode, 503 },
     };
 

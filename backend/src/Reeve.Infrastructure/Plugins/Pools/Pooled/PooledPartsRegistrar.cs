@@ -168,7 +168,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
 
     internal void Withdraw(PooledTypeRefusal refusal)
     {
-        if (assignments.PoolOf(refusal.PluginTypeId) != refusal.PoolId)
+        if (!string.Equals(assignments.PoolOf(refusal.PluginTypeId), refusal.PoolId, StringComparison.Ordinal))
         {
             return;
         }

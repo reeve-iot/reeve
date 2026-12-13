@@ -205,8 +205,7 @@ internal sealed class PluginInstanceStartAttempt(
     {
         if (factory is not Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled)
             return null;
-        var poolId = pooled.AssignedPool;
-        if (!owner.PoolHostRule.Holds(poolId))
+        if (pooled.AssignedPool is not { } poolId || !owner.PoolHostRule.Holds(poolId))
             return null;
 
         owner.SecretWaits.Clear(instanceId);
@@ -574,8 +573,8 @@ internal sealed class PluginInstanceStartAttempt(
         var failure = refusal.Failure;
         var callFailure = ex as Pools.Pooled.PooledPluginCallException;
         var awayPoolId = callFailure?.AwayPoolId;
-        var firstOfStretch = !Pools.Pooled.PooledCallFailures.MetNoPool(ex) || owner.RecoveryBackoff.ReportNoPool(instanceId);
-        var startFailureLevel = StartFailureLevel(firstOfStretch, awayPoolId);
+        var firstOfStretch = !Pools.Pooled.PooledCallFailures.WaitsForPool(ex) || owner.RecoveryBackoff.ReportNoPool(instanceId);
+        var startFailureLevel = StartFailureLevel(firstOfStretch, awayPoolId, Pools.Pooled.PooledCallFailures.MetUnplacedType(ex));
         LogStartFailure(startFailureLevel, ex, failure, awayPoolId);
 
         if (!string.IsNullOrEmpty(pluginTypeId) && startFailureLevel == LogLevel.Error)
@@ -596,16 +595,18 @@ internal sealed class PluginInstanceStartAttempt(
         return faulted with { Failure = ExceptionDispatchInfo.Capture(ex) };
     }
 
-    private static LogLevel StartFailureLevel(bool firstOfStretch, string? awayPoolId)
+    private static LogLevel StartFailureLevel(bool firstOfStretch, string? awayPoolId, bool unplaced)
     {
         if (!firstOfStretch)
             return LogLevel.Debug;
-        return awayPoolId is null ? LogLevel.Error : LogLevel.Information;
+        return awayPoolId is null && !unplaced ? LogLevel.Error : LogLevel.Information;
     }
 
     private void LogStartFailure(LogLevel startFailureLevel, Exception ex, string failure, string? awayPoolId)
     {
-        if (startFailureLevel == LogLevel.Information)
+        if (startFailureLevel == LogLevel.Information && awayPoolId is null)
+            PluginInstanceManager.LogStartWaitsForPlacement(Logger, instanceId, pluginTypeId);
+        else if (startFailureLevel == LogLevel.Information)
             PluginInstanceManager.LogStartWaitsForPool(Logger, instanceId, pluginTypeId, awayPoolId!, (ex as Pools.Pooled.PooledPluginCallException)?.Absence!);
         else if (Logger.IsEnabled(startFailureLevel))
         {

@@ -54,17 +54,20 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
     }
 
     [Fact]
-    public async Task The_pools_that_connect_are_the_rows_with_their_creation_and_required_count_and_the_default_only_when_it_connects()
+    public async Task The_pools_that_connect_are_the_rows_with_their_creation_and_required_count_and_a_row_named_default_only_when_it_connects()
     {
-        await SeedAsync(new PluginPool("quiet", "Quiet", "hash", Now.AddDays(-1), requiredProcesses: 0), new PluginPool("edge", "Edge", "hash", Now.AddDays(-2)));
+        await SeedAsync(
+            new PluginPool("quiet", "Quiet", "hash", Now.AddDays(-1), requiredProcesses: 0),
+            new PluginPool("edge", "Edge", "hash", Now.AddDays(-2)),
+            new PluginPool(PoolIds.Default, "Default", "hash", Now.AddDays(-3), requiredProcesses: 0));
 
         var launched = await ReaderOf(DefaultPoolLaunch.Child).ReadAsync(CancellationToken.None);
-        var connecting = await ReaderOf(DefaultPoolLaunch.None, defaultRequired: 0).ReadAsync(CancellationToken.None);
+        var connecting = await ReaderOf(DefaultPoolLaunch.None).ReadAsync(CancellationToken.None);
 
         launched.ConnectingPools.Select(pool => (pool.PoolId, pool.CreatedAtUtc, pool.RequiredProcesses))
             .Should().Equal(("edge", Now.AddDays(-2), 1), ("quiet", Now.AddDays(-1), 0));
         connecting.ConnectingPools.Select(pool => (pool.PoolId, pool.CreatedAtUtc, pool.RequiredProcesses))
-            .Should().Equal((PoolIds.Default, null, 0), ("edge", Now.AddDays(-2), 1), ("quiet", Now.AddDays(-1), 0));
+            .Should().Equal((PoolIds.Default, Now.AddDays(-3), 0), ("edge", Now.AddDays(-2), 1), ("quiet", Now.AddDays(-1), 0));
     }
 
     [Fact]
@@ -81,7 +84,17 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
         var facts = await ReaderOf(DefaultPoolLaunch.None).ReadAsync(CancellationToken.None);
 
         facts.ConnectingPools.Single(pool => pool.PoolId == "edge").WaitingInstances.Should().Be(2);
-        facts.ConnectingPools.Single(pool => pool.PoolId == PoolIds.Default).WaitingInstances.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_instances_of_a_pooled_type_that_is_not_placed_wait_for_no_pool()
+    {
+        await SeedAsync(new PluginPool("edge", "Edge", "hash", Now));
+        await SeedInstancesAsync(new PluginInstance(Guid.NewGuid(), PooledTypeId, "One", true, Now));
+
+        var facts = await ReaderOf(DefaultPoolLaunch.None).ReadAsync(CancellationToken.None);
+
+        facts.ConnectingPools.Single().WaitingInstances.Should().Be(0);
     }
 
     [Fact]
@@ -115,9 +128,9 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
         facts.ReaderStartedAtUtc.Should().BeNull();
     }
 
-    private PoolAlertFactsReader ReaderOf(DefaultPoolLaunch launch, int defaultRequired = 1, bool startedHost = true)
+    private PoolAlertFactsReader ReaderOf(DefaultPoolLaunch launch, bool startedHost = true)
     {
-        var launches = TestPoolLaunches.Of(launch, defaultRequired);
+        var launches = TestPoolLaunches.Of(launch);
         var factories = new Dictionary<string, IPluginFactory>(StringComparer.Ordinal)
         {
             [PooledTypeId] = PooledType(),

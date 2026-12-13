@@ -64,28 +64,23 @@ public sealed class ExtraPoolsBootTests(ReeveApiFactory factory) : IAsyncLifetim
         (await client.GetAsync("/health/ready")).StatusCode.Should().Be(System.Net.HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task A_default_token_that_is_the_token_of_a_pool_fails_the_boot_naming_the_pool_and_never_the_token()
+    [Theory]
+    [InlineData("Plugins:Pools:Default:Token")]
+    [InlineData("Plugins:Pools:Default:RequiredProcesses")]
+    public void A_leftover_default_pool_setting_fails_the_boot_and_never_echoes_the_token(string key)
     {
-        var shared = PoolTokens.Generate();
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            db.PluginPools.Add(new PluginPool(PoolId, "Boot refusal", shared.Hash, DateTimeOffset.UtcNow));
-            await db.SaveChangesAsync();
-        }
-
-        using var launchless = factory.WithWebHostBuilder(builder =>
+        var token = PoolTokens.Generate().Raw;
+        using var leftover = factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Plugins:Pools:Default:Launch", "None");
-            builder.UseSetting("Plugins:Pools:Default:Token", shared.Raw);
+            builder.UseSetting(key, key.EndsWith("Token", StringComparison.Ordinal) ? token : "1");
         });
 
-        var start = () => launchless.CreateClient();
+        var start = () => leftover.CreateClient();
 
         var failure = start.Should().Throw<Exception>().Which.ToString();
-        failure.Should().Contain($"The pool '{PoolId}' has the token of Plugins:Pools:Default:Token")
-            .And.NotContain(shared.Raw).And.NotContain(shared.Hash);
+        failure.Should().Contain("Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read")
+            .And.Contain("Settings > Plugins > Pools").And.NotContain(token);
     }
 
     [Fact]
