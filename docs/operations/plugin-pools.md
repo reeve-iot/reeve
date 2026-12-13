@@ -77,6 +77,11 @@ it. A card shows the host one or two status intervals after the pool connected.
    most one. Clear it, or make another pool the default, whenever you like: nothing that is placed moves.
 5. Assign the types that are in no pool ([below](#a-type-that-is-in-no-pool)). Each type starts without a restart.
 
+In the install dialog of a native plugin a pool picker offers the pools with the default preselected; with no default
+pool it has no selection and the install button waits for a choice. The update of a type that is placed shows its pool
+read-only, and one of a type that is in no pool asks for the pool. A WASM plugin shows no picker. With no pool the
+marketplace and repository pages show the refusal below and offer no install or update.
+
 With no pool, installing or updating a plugin from a repository, by hand or automatically, is refused with
 `no_plugin_pool`; uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
 install must name its pool and is refused with `install_pool_required` otherwise; an install of a WASM plugin needs no

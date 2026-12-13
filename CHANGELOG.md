@@ -271,6 +271,14 @@ Upgrading:
   `Launch` to the same value on every replica and change it only after a roll has finished.
   [Configuration](docs/operations/configuration.md#the-default-pool-process)
   lists the settings and [plugin pools](docs/operations/plugin-pools.md) describes the pool that connects.
+- **Pool picker, Default switch and unassigned types in the web application.** The install dialog of a native plugin
+  has a pool picker with the default pool preselected; with no default pool the install button waits for a choice, and
+  an update of a placed type shows its pool read-only. A WASM plugin shows no picker. With no pool at all the
+  marketplace, the repository pages and the versions list say so and offer no install or update, while uninstalling
+  stays available. The Pools tab marks the default pool with a chip and puts it first, makes any pool the default or
+  clears it, and has New token and Delete on every pool; deleting the default asks for confirmation. A "Not assigned to
+  a pool" section lists the native types that run nowhere, each with an Assign button. A type's card shows its pool, or
+  a warning chip when it has none.
 
 ### Changed
 
