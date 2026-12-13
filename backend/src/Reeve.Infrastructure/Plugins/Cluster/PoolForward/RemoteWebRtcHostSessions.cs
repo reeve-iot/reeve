@@ -23,7 +23,7 @@ internal sealed partial class RemoteWebRtcHostSessions(
     private readonly HashSet<Task> closing = [];
     private readonly ILogger logger = loggerFactory.CreateLogger<RemoteWebRtcHostSessions>();
 
-    public bool Handles(string target) => target is CameraTargets.Open or CameraTargets.Send or CameraTargets.Close;
+    public IReadOnlyCollection<string> Targets { get; } = [CameraTargets.Open, CameraTargets.Send, CameraTargets.Close];
 
     public Task<JsonElement> RunAsync(PoolForwardRequest request, CancellationToken cancellationToken) => request.Target switch
     {

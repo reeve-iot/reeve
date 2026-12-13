@@ -629,11 +629,7 @@ public sealed class RemoteWebRtcHostSessionsTests
     {
         await using var rig = await HostRig.StartAsync();
 
-        rig.Sessions.Handles(CameraTargets.Open).Should().BeTrue();
-        rig.Sessions.Handles(CameraTargets.Send).Should().BeTrue();
-        rig.Sessions.Handles(CameraTargets.Close).Should().BeTrue();
-        rig.Sessions.Handles(CameraTargets.CanNegotiate).Should().BeFalse();
-        rig.Sessions.Handles(CameraTargets.MediaOrigin).Should().BeFalse();
+        rig.Sessions.Targets.Should().BeEquivalentTo([CameraTargets.Open, CameraTargets.Send, CameraTargets.Close]);
     }
 }
 
