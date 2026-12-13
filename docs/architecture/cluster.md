@@ -115,7 +115,8 @@ The unit host retries a start that threw, with a backoff growing from 1 s to 30 
 placement pass after it serves. The kinds a replica holds are in its `reeve` status section and on the Cluster tab. The
 list is advisory, because a kind can show on two replicas for a moment while it moves.
 
-Singleton work placed this way includes the repository syncs, the trigger host, the OAuth token refresh, the Matter bridge
+Singleton work placed this way includes the repository syncs, the trigger host (which arms the leader-owned and feed triggers
+only: a trigger of a pool that connects from outside is armed at the replica that holds the pool's session), the OAuth token refresh, the Matter bridge
 link, the workflow journal reconcile, the helper time tick, the baby monitor evaluator, the workload presence, orphan and
 observation sweeps and the demo content runs.
 

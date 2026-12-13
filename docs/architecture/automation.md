@@ -161,16 +161,61 @@ describe a state, not a transition. Time windows are not `All` siblings.
 
 ## Triggers
 
-### Feed-driven triggers run on every replica; the rest run on one
+### Triggers lie in three lanes: feed, host and leader
 
-| Family | Types | Where armed |
+| Lane | Types | Where armed |
 |---|---|---|
-| Feed-driven | `StateChange`, `DeviceEvent`, geofence enter and leave, the camera triggers | Every replica, because the replica that ingested an event is the only one that can fire on it |
-| Leader-owned | `Cron`, `Sun`, `Webhook`, every third-party and WASM type | The replica holding the `trigger-host` unit kind |
+| Feed | `StateChange`, `DeviceEvent`, geofence enter and leave, the camera triggers | Every replica, because the replica that ingested an event is the only one that can fire on it |
+| Host | A trigger type declared by a pooled plugin whose pool connects from outside, on a clustered backend | The replica that holds the pool's session, whichever replica holds the `trigger-host` unit kind |
+| Leader | `Cron`, `Sun`, `Webhook`, every WASM type, and every pooled type whose pool runs beside the backend | The replica holding the `trigger-host` unit kind |
+
+The lane is a function of the trigger type id alone. A feed id is in the feed lane. A type id that a pooled plugin
+declares in its manifest is in the host lane when the plugin's assigned pool has one session for the whole cluster. Every
+other id is in the leader lane. An unclustered backend has no host lane.
+
+The declaration is the same on every backend that has the plugin installed, so every backend reads the same lane for a
+type. A type whose registration was withdrawn at the pool's host after a verification refusal stays in the host lane.
+There, a trigger of it is recorded as not registered, and the pooled alert says so. A manifest that declares a built-in
+or feed id is refused at registration with an error. It is still armed, once, at the pool's host with the built-in
+factory; nothing more is done for a hand-crafted manifest.
+
+Two loops run on every replica and share one runner. The leader loop runs only under the `trigger-host` kind and arms the
+leader and feed lanes. The every-replica loop arms the feed lane and the host rows whose pool has a session on this
+replica. A replica that holds both runs both loops over one set of armed triggers. A trigger armed by one loop and wanted
+by the other is adopted, not stopped, so it does not flap.
+
+The runner records the lane each armed trigger was armed under. A stop, a removal, a stale-arm restart and a forced restart
+act on that recorded lane, never on the lane the type has now, so a type that changes lane on one replica keeps its arm
+until the loop that owns it decides. Losing `trigger-host` stops the leader lane only; a host-lane or feed trigger stays
+armed. The every-replica loop's shutdown stops the feed and host lanes only.
+
+A type restart request is taken by the loop of its lane: the leader loop takes every request but those of host-lane
+types, and the every-replica loop takes those, so a restart of a pooled type restarts its arm at the replica that hosts
+the pool.
+
+A pool session published at a replica wakes the every-replica loop, so a host-lane trigger arms when its pool is admitted
+instead of at the next 30 s cycle. A pooled trigger that meets the not-pool-host refusal in a race is logged at
+Information and left to the replica that hosts the pool.
+
+An arm failure carries its lane and pool. Each loop clears the failures of its own lanes whose trigger it no longer
+wants, so a host-lane failure goes when the pool's session ends on this replica. The leader loop raises
+`automation.trigger_unarmed` for the failures of the leader and feed lanes. The every-replica loop of a clustered
+backend raises `automation.pooled_trigger_unarmed`, one alert per automation and pool, and clears only the open alerts of
+pools whose session is on this replica. Each reconcile keeps its own pass state.
+
+Some failures have no signal:
+
+- A pool with no host raises no pooled alert, because nothing arms the trigger and no replica reports it. The pool's own
+  absence alert covers it, and only once the pool's required process count is above 0 and the first dial window has
+  passed.
+- An open pooled alert of a pool that has no host stays open. That includes the alert of a trigger whose type was
+  meanwhile assigned elsewhere. It clears when the pool has a host again, or when the automation's trigger is disabled and
+  a host passes.
+- A trigger armed twice because a host moved between two passes fires twice. A fire without a fire key is not
+  de-duplicated.
 
 Fire de-duplication collapses the feed-driven fan-out, so anything a feed-driven trigger remembers between fires must
 be cluster-wide state ([no in-memory correctness state](constraints.md#no-correctness-critical-state-in-one-replicas-memory)).
-The two reconcile lanes each stop only their own partition, so a lease blip never tears down feed-driven triggers.
 
 ### Arming and rebuilding
 

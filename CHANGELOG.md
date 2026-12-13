@@ -258,6 +258,14 @@ Upgrading:
 
 ### Changed
 
+- The triggers of a pooled plugin whose pool connects from outside are armed by the replica that holds the pool's
+  session, on a clustered backend, and no longer by the replica that holds the `trigger-host` kind, which could not
+  reach the pool and left them unarmed. They arm when the session of the pool is admitted, a restart of their type
+  restarts them at that replica, and losing the `trigger-host` kind leaves them armed. A failure to arm one raises the new
+  alert `automation.pooled_trigger_unarmed`, one per automation and pool, where `automation.trigger_unarmed` covers the
+  leader-owned and feed-driven triggers. A pooled trigger that meets the not-pool-host refusal in a race is logged at
+  Information and no longer waits for a replica of the pool. See
+  [the trigger lanes](docs/architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader).
 - The start of a configuration, options, repair or action flow of a plugin type whose pool another replica hosts is
   relayed to the replica that hosts the pool, which then owns the flow, where a replica that does not host the pool
   answered `not_pool_host` before. Where no host is known the start answers 503 `not_pool_host`, where the type-keyed

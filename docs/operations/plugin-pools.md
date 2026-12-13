@@ -419,8 +419,9 @@ backend started, and from the moment its session ends.
 - **Triggers, blocks and alerts.** A trigger and a block of a type in a pool that connects from outside do not wait
   for it, because such a pool is away until its container runs again. The triggers of the types of a pool that is not
   running or not connected are not armed until it is back: the trigger sync logs one Information line per trigger for
-  the stretch and no Error, `automation.trigger_unarmed` keeps its own bound (30 seconds and two passes), and the
-  triggers arm when the pool connects or runs again
+  the stretch and no Error, `automation.trigger_unarmed` (for a pool that connects from outside,
+  `automation.pooled_trigger_unarmed`) keeps its own bound (30 seconds and two passes), and the triggers arm, at the
+  replica that holds the pool's session, when the pool connects or runs again
   ([triggers](../reference/automation-and-workflows.md#re-arming-and-bounded-starts)). A workflow block of a type in a
   pool that connects from outside fails at once with `plugin-pool-lost`, retryable, and the workflow's retry rule
   applies. An alert for a subscriber of such a type waits up to 30 seconds for the pool and is dropped, so the only

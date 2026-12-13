@@ -37,6 +37,7 @@ Severities are Info, Warning, Error and Critical.
 | `workflow.scripting_switched_off` | automations | Warning | event | `automations.manage` | A workflow was not started because it holds a C# script block while `Managed:Capabilities:CSharpScripting` is `false`. |
 | `automation.resumed` | automations | Info | event | `automations.manage` | The host re-enabled an automation after the devices it uses declared its targets again. |
 | `automation.trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger cannot be armed and never fires. Install the plugin that provides it or fix its configuration. |
+| `automation.pooled_trigger_unarmed` | automations | Warning | condition | `automations.manage` | An enabled trigger of a pooled plugin cannot be armed at the replica that hosts its pool and never fires. Fix or update the plugin. |
 | `home.location_missing` | automations | Warning | condition | `automations.manage` | Sun triggers never fire because the home has no location. Set the location in the home settings (needs `home.manage`). |
 | `automation.references_missing` | automations | Warning | condition | `automations.manage` | An automation refers to removed devices or helpers. See [removed devices](../operations/troubleshooting.md#removed-devices). |
 | `scene.references_missing` | automations | Warning | condition | `scenes.manage` | A scene has actions on removed devices; activation skips them. |
@@ -210,12 +211,21 @@ A Warning event in the automations box. A replica raises it the first time it re
 
 ### `automation.trigger_unarmed`
 
-A Warning condition for each enabled automation with an enabled trigger the trigger host cannot arm: its type is not installed, or its start threw or did not finish within five seconds.
+A Warning condition for each enabled automation with an enabled trigger that the trigger host, or for a feed-driven type the replica that arms it, cannot arm: its type is not installed, or its start threw or did not finish within five seconds. It covers the leader and feed lanes; a trigger of a pool that connects from outside is covered by `automation.pooled_trigger_unarmed`.
 
-- The replica that hosts the trigger lane checks after each sync. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
+- The replica that holds the trigger host checks after each sync. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
 - The message and metadata hold the count of such triggers and the reasons.
 - It clears once every trigger of the automation arms, or the trigger or automation is removed or disabled.
 - A replica that takes over the trigger host keeps an open alert whose trigger still fails there and clears the others on its first sync.
+- The alert is shown to holders of `automations.manage` under the owner rule and links to the automation.
+
+### `automation.pooled_trigger_unarmed`
+
+A Warning condition for each enabled automation and pool with an enabled trigger that the replica hosting the pool cannot arm: its type is not registered at the pool's host (refused or withdrawn), or its start threw or did not finish within five seconds. The message names the pool.
+
+- Every replica of a clustered backend checks after each sync of its every-replica loop, and an unclustered backend never raises it. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
+- A replica reads and clears only the open alerts of pools whose session it holds. A pool that moved is cleared by its new host, and the old host leaves the alert alone.
+- A pool that has no host leaves its open alert open, also when the trigger's type was assigned to another pool meanwhile. It clears when a replica hosts the pool again, or when the trigger is disabled and a host passes. A pool with no host, with `requiredProcesses` 0, or inside its first dial window raises no alert of this kind.
 - The alert is shown to holders of `automations.manage` under the owner rule and links to the automation.
 
 ### `home.location_missing`

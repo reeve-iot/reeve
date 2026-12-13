@@ -2843,6 +2843,7 @@ The remaining contracts are proven on one side of the boundary, with the other s
 | The pool activates a subscriber and delivers to it | `AlertTypeEndpointsTests` |
 | The pool's locator returns the running output instances of the caller's own type, as the plugin objects, to an instance and to a type scope without a grant | `PoolOutputPluginLocatorTests` |
 | The backend's pooled trigger arms, stops, is lost and disposes, and a fire reaches the lane's context | `PooledTriggerPluginTests`, `TriggerHostEndpointsTests` |
+| A trigger type of a pool that connects from outside is armed at the pool's host without the trigger-host kind, its lane survives a withdrawal of the type and a move of the pool, and its failures raise the pooled alert | `TriggerLanesTests`, `TriggerHostLaneTests`, `TriggerHostLaneAlertTests`, `PoolHostTriggerLaneTests` |
 | The registrar registers, replaces, withdraws and refuses the subscribers of a pooled owner inside the commit of the swap | `PooledPartsSubscriberTests` |
 | The bus queues an alert per pooled subscriber, keeps its order, drops on a full queue and retires a slot's scope before its facade | `PooledAlertSubscriberTests`, `SystemAlertBusPooledSlotTests` |
 | A publish under a parked pooled delivery reaches the other slots at once, and no text of an alert is logged | `SystemAlertBusPooledSlotTests`, `PooledAlertSubscriberTests` |
@@ -3047,14 +3048,17 @@ subscriber.
 ### The backend arms a pooled trigger in a type scope
 
 The factory of a pooled trigger type creates a `PooledTriggerPlugin` for each arm the trigger sync lane builds. `Create`
-opens nothing; `StartAsync` is the arm. The lane's 5 s start bound, the abandon of a late start, the grant checks and
-the arm alert (`automation.trigger_unarmed`, after 30 s and two passes) apply to it as to any trigger. The 5 s bound
+opens nothing; `StartAsync` is the arm. A trigger type of a pool that connects from outside is in the host lane: the
+replica that holds the pool's session arms it, whichever replica holds the `trigger-host` kind, and the type's other
+replicas arm nothing ([the lanes](automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). The lane's 5 s start
+bound, the abandon of a late start, the grant checks and the arm alert (`automation.trigger_unarmed` for a leader-lane
+type, `automation.pooled_trigger_unarmed` for a host-lane type, after 30 s and two passes) apply to it as to any trigger. The 5 s bound
 covers more than the plugin's `StartAsync`: `StartAsync` of the backend's trigger first opens the scope, which hashes
 the assembly in the backend and, for the first arm on a new pool process, verifies the type there ([the pool verifies a
 type before its first use](#the-pool-verifies-a-type-before-its-first-use)) and loads the assembly in the fresh process.
 That first arm can therefore outlast the bound, once for each new pool process; the lane cancels it, closes its scope
-and arms the trigger again at the next pass. When the trigger type's pool has no published replica, `StartAsync` fails
-at once with `session_ended` and the text "The pool process that ran this plugin is not running." (for a pool that
+and arms the trigger again at the next pass. When the trigger type's pool has no published replica here and the replica is not refused as the wrong one, `StartAsync`
+fails at once with `session_ended` and the text "The pool process that ran this plugin is not running." (for a pool that
 connects from outside "The pool '{id}' that runs this plugin is not connected.") and never waits for one; a start that
 fails because the pool ended while it ran fails the same way. The failure carries the pool, and the lane logs the first
 such failure of a trigger's stretch, whichever way the pool is launched, as one Information line, "Trigger {TriggerId}
@@ -3064,7 +3068,12 @@ and no exception object; its set of waiting triggers is cleared where the trigge
 another reason and where its start exceeds the start bound. The arm failure and the alert `automation.trigger_unarmed`
 keep their 30 s and two-pass bound. One waiter per pool asks the lane for a sync when a replica of that pool is
 published, so the failed starts of one pool share its waiter and a start for another pool has its own; it outlives the
-arm that started it and ends when the host stops, so a relaunch re-arms the triggers without an alert.
+arm that started it and ends when the host stops, so a relaunch re-arms the triggers without an alert. A start that is
+refused as not the pool's host, because its replica holds no session of a pool that another replica hosts, starts no
+waiter: a refusal reaches the host lane only in a race, the lane logs it at Information with the refusal's text, and
+the replica that hosts the pool arms the trigger. The every-replica service also observes the pool publications for the
+lifetime of its loop, so a host-lane trigger arms when its pool's session is admitted without waiting for the next
+pass.
 
 A pooled trigger whose `StartAsync` never returns does not stay unarmed. At the lane's 5 s
 bound the backend's arm call is cancelled, the plugin is disposed and the next pass arms the trigger again, so the
