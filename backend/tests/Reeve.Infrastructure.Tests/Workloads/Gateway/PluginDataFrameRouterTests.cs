@@ -265,9 +265,9 @@ public sealed class PluginDataFrameRouterTests
         var notLoadedId = Guid.NewGuid();
 
         var implementer = Substitute.For<IReevePlugin, IAdapterTelemetryIngestor>();
-        manager.GetLoadedPlugin(implementerId).Returns(implementer);
-        manager.GetLoadedPlugin(nonImplementerId).Returns(Substitute.For<IReevePlugin>());
-        manager.GetLoadedPlugin(notLoadedId).Returns((IReevePlugin?)null);
+        manager.GetLoadedOrRemotePlugin(implementerId).Returns(implementer);
+        manager.GetLoadedOrRemotePlugin(nonImplementerId).Returns(Substitute.For<IReevePlugin>());
+        manager.GetLoadedOrRemotePlugin(notLoadedId).Returns((IReevePlugin?)null);
 
         router.ResolveIngestor(implementerId).Should().BeSameAs(implementer);
         router.ResolveIngestor(nonImplementerId).Should().BeNull();
@@ -285,9 +285,9 @@ public sealed class PluginDataFrameRouterTests
         var notLoadedId = Guid.NewGuid();
 
         var implementer = Substitute.For<IReevePlugin, IAdapterDataFrameIngestor>();
-        manager.GetLoadedPlugin(implementerId).Returns(implementer);
-        manager.GetLoadedPlugin(telemetryOnlyId).Returns(Substitute.For<IReevePlugin, IAdapterTelemetryIngestor>());
-        manager.GetLoadedPlugin(notLoadedId).Returns((IReevePlugin?)null);
+        manager.GetLoadedOrRemotePlugin(implementerId).Returns(implementer);
+        manager.GetLoadedOrRemotePlugin(telemetryOnlyId).Returns(Substitute.For<IReevePlugin, IAdapterTelemetryIngestor>());
+        manager.GetLoadedOrRemotePlugin(notLoadedId).Returns((IReevePlugin?)null);
 
         router.ResolveDataFrameIngestor(implementerId).Should().BeSameAs(implementer);
         router.ResolveDataFrameIngestor(telemetryOnlyId).Should().BeNull();

@@ -7,13 +7,13 @@ namespace Reeve.Infrastructure.Workloads.Gateway;
 public sealed class PluginDataFrameRouter(IPluginInstanceManager pluginInstanceManager) : IPluginDataFrameRouter
 {
     public IAdapterTelemetryIngestor? ResolveIngestor(Guid pluginInstanceId)
-        => PluginCapabilities.Of<IAdapterTelemetryIngestor>(pluginInstanceManager.GetLoadedPlugin(pluginInstanceId));
+        => PluginCapabilities.Of<IAdapterTelemetryIngestor>(pluginInstanceManager.GetLoadedOrRemotePlugin(pluginInstanceId));
 
     public bool IsInstanceLoaded(Guid pluginInstanceId)
-        => pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) is not null;
+        => pluginInstanceManager.GetLoadedOrRemotePlugin(pluginInstanceId) is not null;
 
     public IAdapterDataFrameIngestor? ResolveDataFrameIngestor(Guid pluginInstanceId)
-        => PluginCapabilities.Of<IAdapterDataFrameIngestor>(pluginInstanceManager.GetLoadedPlugin(pluginInstanceId));
+        => PluginCapabilities.Of<IAdapterDataFrameIngestor>(pluginInstanceManager.GetLoadedOrRemotePlugin(pluginInstanceId));
 
     public IAdapterObservationConsumer? ResolveObservationConsumer(Guid pluginInstanceId)
         => PluginCapabilities.Of<IAdapterObservationConsumer>(pluginInstanceManager.GetLoadedPlugin(pluginInstanceId));

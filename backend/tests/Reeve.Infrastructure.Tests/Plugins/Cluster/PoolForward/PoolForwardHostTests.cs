@@ -39,7 +39,7 @@ public sealed class PoolForwardHostTests
     {
         EverythingRefuses();
 
-        var reply = await rig.HandleAsync(rig.Request(target: AdapterTargets.State));
+        var reply = await rig.HandleAsync(rig.Request(target: AdapterTargets.Observe));
 
         PoolForwardRig.Answer(reply).Status.Should().Be(PoolForwardWire.Refused);
         rig.Replicas.ReceivedCalls().Should().BeEmpty();
@@ -53,13 +53,26 @@ public sealed class PoolForwardHostTests
     [InlineData(LifecycleTargets.Dispose)]
     [InlineData(LifecycleTargets.Describe)]
     [InlineData(LifecycleTargets.Health)]
-    [InlineData(AdapterTargets.DataFrame)]
     [InlineData(AdapterTargets.Observe)]
+    [InlineData(AdapterTargets.Gap)]
     [InlineData(AdapterTargets.CheckpointCreate)]
     [InlineData(DrainTargets.Capture)]
     public async Task A_lifecycle_adapter_observation_checkpoint_or_drain_target_is_refused(string target)
     {
         PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: target))).Status.Should().Be(PoolForwardWire.Refused);
+    }
+
+    [Theory]
+    [InlineData(AdapterTargets.Discovered)]
+    [InlineData(AdapterTargets.State)]
+    [InlineData(AdapterTargets.DataFrame)]
+    public async Task An_adapter_telemetry_or_data_frame_target_is_admitted_and_runs_in_the_pool(string target)
+    {
+        rig.PoolAnswers("{}");
+
+        PoolForwardRig.Answer(await rig.HandleAsync(rig.Request(target: target))).Status.Should().Be(PoolForwardWire.Ok);
+
+        rig.PoolCalls().Single().GetArguments()[0].Should().Be(target);
     }
 
     [Fact]

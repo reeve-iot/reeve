@@ -59,8 +59,6 @@ internal sealed class PooledExposure
 
     private static readonly IReadOnlySet<string> NotExposedRemotely = new HashSet<string>(StringComparer.Ordinal)
     {
-        InstanceContracts.AdapterTelemetry,
-        InstanceContracts.AdapterDataFrames,
         InstanceContracts.Observation,
         InstanceContracts.ObservationCheckpoints,
         InstanceContracts.Drain,
