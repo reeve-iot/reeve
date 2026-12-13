@@ -238,6 +238,17 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     }
 
     [Fact]
+    public async Task A_host_that_lost_the_pool_during_the_reload_answers_gone_because_nothing_was_reloaded()
+    {
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(Task.FromException(new PluginInstanceNotRunningException(instanceId)));
+        host.Refusals.RefusingEveryInstance("The plugin instance runs in the pool 'garage', hosted by replica 'reeve-1'. This replica cannot reach it (not_pool_host).");
+
+        var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<PluginInstanceForwardRefusedException>();
+
+        thrown.Which.ErrorCode.Should().Be(PoolForwardCodes.Gone);
+    }
+
+    [Fact]
     public async Task Any_other_failure_of_the_reload_at_the_host_stays_forward_failed_because_the_reload_may_have_run()
     {
         host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("secret detail of the host")));
@@ -378,8 +389,10 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
                 providerSwitchGate: Substitute.For<Reeve.Application.Workloads.IWorkloadProviderSwitchGate>(),
                 runtimeRecords: Reeve.Tests.Shared.TestPluginRuntimeRecords.Create(),
                 flows: Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
-                poolHostRefusals: FixedPoolHostRefusals.Never());
+                poolHostRefusals: Refusals);
         }
+
+        public FixedPoolHostRefusals Refusals { get; } = FixedPoolHostRefusals.Never();
 
         public IPluginInstanceManager Manager { get; } = Substitute.For<IPluginInstanceManager>();
 
