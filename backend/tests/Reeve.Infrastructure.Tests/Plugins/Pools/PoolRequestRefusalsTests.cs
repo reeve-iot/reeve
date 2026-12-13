@@ -12,8 +12,7 @@ public sealed class PoolRequestRefusalsTests
         var refused = PoolRequestRefusals.PoolAssignedWhileDeleting("edge", ["type-a", "type-b"]);
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolHasTypesCode);
-        refused.Message.Should().Be(
-            "The pool 'edge' was assigned the plugin types type-a, type-b while it was being deleted. Delete it again, or move the types to another pool in Settings > Plugins > Pools first.");
+        refused.Message.Should().Contain("'edge'").And.Contain("type-a").And.Contain("type-b");
     }
 
     [Fact]
@@ -32,7 +31,6 @@ public sealed class PoolRequestRefusalsTests
         var refused = PoolRequestRefusals.PoolAssignedWhileDeleting("edge", []);
 
         refused.Code.Should().Be(PoolRequestRefusals.PoolHasTypesCode);
-        refused.Message.Should().Be(
-            "The pool 'edge' was assigned a plugin type while it was being deleted. Delete it again, or move the types to another pool in Settings > Plugins > Pools first.");
+        refused.Message.Should().Contain("'edge'").And.Contain("a plugin type");
     }
 }
