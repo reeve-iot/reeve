@@ -137,9 +137,12 @@ Upgrading:
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
 - **Extra plugin pools.** A pool is a process that runs plugin types. Besides the default pool, which the backend
   launches, an operator can run pools in containers of their own that connect to the backend with a token. On a
-  clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and a
-  request another replica answers for one is refused with `not_pool_host`, which names the host; no pool is created or
-  assigned on a cluster until every replica runs this build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
+  clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a
+  person, an automation or another plugin does with a running instance reaches it from every replica (see the next
+  entry); what needs the pool's own session or the type rather than the instance is refused on another replica with
+  `not_pool_host`, which names the host: the configuration and repair flows, the submit of an action, blocks, triggers,
+  alert subscribers and the assignment of a type. No pool is created or assigned on a cluster until every replica runs this
+  build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
   pool and shows its token once, rotates and deletes it, lists the plugin types and instances of every pool and moves a
   type to another pool; a type's card shows a chip with its pool when it is not `default`, and the system status links
   an instance with the cause `Pool` to the tab for every pool. A pool runs exactly the backend's image and tag, and a
@@ -147,6 +150,20 @@ Upgrading:
   and ending with a letter or digit. Creating a pool and moving a type need the capability `PluginInstall`; rotating a
   token and deleting a pool do not, so a deployment that switched it off can still revoke a leaked token.
   [Plugin pools](docs/operations/plugin-pools.md) describes it.
+- **Calls for a plugin instance in a pool another replica hosts.** A replica that does not host a pool forwards to the host
+  what is done with a running instance of it: device commands and resync, redescribe, the plugin's HTTP endpoint, views,
+  navigation, the action list and the start and end of an action, diagnostics, onboarding, notification sinks and test
+  notifications, a camera's media origin, plane ingest and live WebRTC viewing, the peer calls of other plugins, the refresh
+  of a plugin's OAuth token (the owner of the refresh reads the client's refresh context from the host) and the reload of
+  an instance, which the host runs and audits once and answers with its own replica id. A replica names the instances of
+  another replica's pool one or two status intervals after they started. A call that ran nothing is answered with the
+  code `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`, `forward_not_taken` or `forward_too_large`
+  (400 for a device command, a resync and a test notification, 409 for a reload, 503 for the plugin's endpoint, 413 for a
+  request or answer that does not fit, and "not available" for a peer call); a forward that is not confirmed ends in a
+  timeout and may have run. A forwarded call carries less than the same call at the host, because it travels inside the
+  cluster relay's 1 MiB, and costs more time, so a caller's own time limit runs out earlier. The relay carries the OAuth
+  client secret only inside its sealed envelope. Both ends have to run the same build, so a deployment that spans
+  builds is a full stop for these calls.
 - **The default pool as a sidecar.** On Kubernetes the chart runs the default pool as a native sidecar container of the
   backend pod, connected as every pool that connects, so that a plugin of the default pool no longer shares the
   backend's container, files, `/proc`, memory limit, environment or ServiceAccount token. Only the backend container

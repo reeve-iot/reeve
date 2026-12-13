@@ -704,8 +704,10 @@ defines nor inspects the payload; the producer opts in by exporting a handler, a
 invoke grant, with no target allowlist. Each instance runs in its own collectible load context, and a live
 typed handle would need host-curated shared assemblies for type identity, would let the consumer reflect into
 the producer's facade and use its grants, and would pin the producer's context so it never unloads.
-Serialisation and meaning are a contract between the two plugins. Call depth is capped so a cycle terminates,
-and resolution is replica-local, so a peer call does not cross replicas.
+Serialisation and meaning are a contract between the two plugins. Call depth is capped so a cycle terminates.
+Resolution lists the peer-callable instances that run on this replica and those that run in a pool another replica
+hosts, each instance id once, and a call to the second kind is a forward to the host of the pool: a forward that ran
+nothing reaches the caller as "not available", and one that may have run as a failed call.
 
 ### A plugin block is an action; control flow belongs to the host
 
@@ -3197,7 +3199,9 @@ registry that the token refresh reads for the instance id, and `Remove` clears i
 when the instance is stopped or disposed, when its start fails and when its pool is lost, through the cleanup that runs
 when an instance is unbound. A registration that arrives after the instance was unbound is cleared at once, so a
 stopped instance leaves no context behind. Registering for another instance is refused in the pool and never reaches the
-backend.
+backend. The registry lives in the process of the pool's host. The replica that owns the token refresh reads the context
+of an instance whose pool another replica hosts from that host by a forward, and any outcome but an answer that holds a
+context skips the instance for that pass without counting a refresh failure.
 
 ### A pooled plugin's HTTP egress
 
@@ -4050,7 +4054,10 @@ one, and when, is in [the checked accessors](constraints.md#a-running-plugin-is-
 What a person, an automation or another plugin does with a running instance works from every backend through the forward:
 device commands, resync, redescribe, the plugin's HTTP endpoint, views, navigation, the action list, the start and the end
 of an action, diagnostics, onboarding, notification sinks and test notifications, the camera's media origin and plane
-ingest, and the WebRTC sessions of a viewer. A plugin's HTTP endpoint answers 404 at a
+ingest, the WebRTC sessions of a viewer, the peer calls of a plugin (a remote instance whose contracts hold peer calls is
+listed with the local ones, each instance id once), the REST reload of an instance (the host runs it, writes its audit
+entries once and answers with its own replica id), and the refresh of an OAuth token, which reads the refresh context
+from the host. A plugin's HTTP endpoint answers 404 at a
 backend whose table holds an instance of the type without the `HttpEndpoints` grant, as at the host; a type no entry holds
 is refused with `not_pool_host` while the pool is hosted by another backend. The menu of a remote instance (its views,
 navigation and actions) is fetched by a forward of `plugin.menu` on its first read, which answers empty, and at most once
@@ -4089,8 +4096,10 @@ gateway.
 - **A forwarded call that ends without a result.** `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
   `forward_not_taken` and `forward_too_large` mean nothing ran, and each entry point answers them as it answers
   `not_pool_host`: 400 with the code for a device command, a resync and a test notification, 503 for a plugin's HTTP
-  endpoint (413 for `forward_too_large`). `forward_failed` and an unconfirmed forward (a timeout, "forward unconfirmed")
-  are answered as a failure or a timeout of a local pool call is at that entry point. A forwarded device command that
+  endpoint (413 for `forward_too_large`), 409 with the code for a reload, and "not available" for a peer call.
+  `forward_failed` and an unconfirmed forward (a timeout, "forward unconfirmed") are answered as a failure or a timeout of a
+  local pool call is at that entry point. A reload the host refuses as a local reload refuses (not found, being deleted,
+  forbidden, not running) is answered as that local reload is: 404, 409, 403 and 409 without the code. A forwarded device command that
   carries an idempotency key replays safely; one without a key, an actor's command, may have run, like the other
   unconfirmed forwards.
 - **The pool list.** `HostReplicaId` of the list names the host: this replica when it holds the session, otherwise the

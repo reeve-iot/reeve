@@ -501,7 +501,11 @@ session ended may be admitted by another replica, which then is the host.
   person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
   redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and the
   end of an action, diagnostics, onboarding and notification sinks, and a camera's snapshots, streams, media origin and plane
-  ingest and the live WebRTC viewing of it. Each snapshot or stream request at another replica holds one of the host's 64
+  ingest and the live WebRTC viewing of it, a peer call from a plugin of any replica to a plugin instance of the pool
+  (instances of a type the caller lists as peers are listed from every replica), and the reload of an instance by the REST
+  route (the host runs the reload, writes its audit entries and answers with its own replica id; the reload dialogue then
+  confirms by that replica). The refresh of an OAuth token, which a replica other than the host's performs for the
+  instance, reads the client's refresh context from the host. Each snapshot or stream request at another replica holds one of the host's 64
   request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
   viewer replica's. Still refused with `not_pool_host`, and a
   text that names the host replica, "which no replica hosts now" or "whose host is not known now", is what needs the pool's
@@ -515,12 +519,15 @@ session ended may be admitted by another replica, which then is the host.
   intervals after they started, and an instance that stopped stays callable until the next report: a call that finds the
   instance gone is answered with the code `gone` (or `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
   `forward_not_taken`), and nothing ran. The statuses are those a request has for `not_pool_host`: 400 for a device
-  command, a resync and a test notification, 503 for a plugin's HTTP endpoint. A forwarded call carries less than the same
+  command, a resync and a test notification, 503 for a plugin's HTTP endpoint, and 409 for a reload. A reload that the
+  host refuses with the answer a local reload gives (not found, being deleted, forbidden, not running) is answered as that
+  local reload is. A forwarded call carries less than the same
   call at the host, because it travels inside the cluster relay's 1 MiB: a plain ASCII body of 512 KiB, the endpoint's own
   limit, still fits (413 above it), and a request or answer that does not fit is refused with `forward_too_large` (413 at
   the endpoint). A forwarded call costs more time, so a caller's own time limit, such as an alert delivery's 30 seconds,
   runs out earlier than at the host, and a call that is not confirmed ends with "forward unconfirmed" and may have run: a
-  commission, an endpoint POST, an action start or a notification may have happened, or may repeat. A device command that
+  commission, an endpoint POST, an action start, a reload or a notification may have happened, or may repeat. A peer call
+  whose forward ran nothing reaches the caller as "not available"; one that may have run reaches it as a failed call. A device command that
   carries an idempotency key replays safely; one without a key, such as a command an actor sends from the panel, may have
   run, like the other unconfirmed forwards. A write a plugin makes to its own configuration through a call it handles is not
   acknowledged before the call's answer. The host's 64 inbound request slots are shared by every kind: a forward that

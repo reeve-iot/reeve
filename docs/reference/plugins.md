@@ -406,7 +406,9 @@ needs the `plugins.invoke` grant. There is no target allowlist and no extra perm
 Serialization and meaning are a contract between the two plugins. Calling a type with no running
 peer-callable instance is a distinct error from an empty reply; calling a type with several running
 instances without naming one is another. Call depth is capped so a cycle terminates. Peer invoke
-resolves through the replica-local plugin map, so it does not cross replicas. While the replica is fenced, an empty
+resolves through the instances that run on the replica and those that run in a pool another replica hosts, each
+instance id once; a call to the second kind is forwarded to the host of the pool, so it can end as not available when
+the forward ran nothing and as a failed call when it may have run. While the replica is fenced, an empty
 peer list or a not-available error means "not now", not "no such peer": the peer keeps running and answers again after
 readmission, so the plugin re-queries or retries. A WASM guest sees it as `not_supported` with code `peer_unavailable`,
 which is the same mapping a missing peer gets, so a guest must not treat that code as permanent.
@@ -553,7 +555,7 @@ See [running multiple replicas](../operations/running-multiple-replicas.md#a-plu
   supersedes a start still under way: the host cancels the token it gave `StartAsync` and discards the instance if
   it returns anyway. Writes
   your plugin makes to its own settings stay state: they advance nothing and restart nothing.
-- A device command runs on the replica that received it: the plugin instance is resolved from a replica-local map.
+- A device command runs on the replica that received it, or at the host of the pool the instance runs in when another replica hosts it: the plugin instance is resolved from the instances that run on the replica, else from a remote object of the instance.
   A plugin whose connection lives on another replica passes the command on with
   `IPluginConnectionOwnership.SendDeviceCommandToHolderAsync`, and a resync with `TriggerResyncOnHolderAsync`; the
   host carries the call to the replica that holds the lease on that resource and runs the same instance's own
