@@ -34,6 +34,19 @@ public sealed class PoolTypeAssignWireTests
         read.Should().Throw<JsonException>();
     }
 
+    [Theory]
+    [InlineData("{\"actorUserId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\",\"caller\":0}")]
+    [InlineData("{\"actorUserId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\",\"caller\":1}")]
+    [InlineData("{\"actorUserId\":\"6f1d3f0e-4c64-4d0a-9f55-2f3a8b0f3a11\",\"caller\":\"Nobody\"}")]
+    public void An_assignment_request_whose_caller_is_not_a_known_name_is_refused(string json)
+    {
+        var body = JsonDocument.Parse(json).RootElement.Clone();
+
+        var read = () => PoolTypeForwardWire.ReadAssignRequest(body);
+
+        read.Should().Throw<JsonException>();
+    }
+
     [Fact]
     public void An_assignment_answer_is_an_empty_object_that_reads_back()
     {

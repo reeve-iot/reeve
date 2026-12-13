@@ -35,7 +35,9 @@ internal sealed record PoolTypeAlertAnswer([property: JsonRequired] string Outco
 
 internal sealed record PoolTypeAssignRequest(
     [property: JsonRequired] Guid ActorUserId,
-    [property: JsonRequired, JsonConverter(typeof(JsonStringEnumConverter<CapabilityCaller>))] CapabilityCaller Caller);
+    [property: JsonRequired, JsonConverter(typeof(CallerNameConverter))] CapabilityCaller Caller);
+
+internal sealed class CallerNameConverter() : JsonStringEnumConverter<CapabilityCaller>(allowIntegerValues: false);
 
 internal sealed record PoolTypeAssignAnswer;
 
