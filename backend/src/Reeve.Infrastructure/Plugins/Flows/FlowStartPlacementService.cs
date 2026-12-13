@@ -31,8 +31,7 @@ internal sealed class FlowStartPlacementService(
         }
 
         var hosts = await table().ReadAsync(cancellationToken).ConfigureAwait(false);
-        return hosts.Known && hosts.HostOf(poolId) is { HostProcessId: { } processId } host
-            && processId != process.Local.ProcessId && host.HostReplicaId != process.Local.ReplicaId
+        return hosts.Known && hosts.HostOf(poolId) is { HostProcessId: { } processId } host && processId != process.Local.ProcessId
             ? new FlowStartPlacement.Host(new ReplicaProcess(host.HostReplicaId, processId))
             : NoHost;
     }
@@ -53,7 +52,6 @@ internal sealed class FlowStartPlacementService(
 
         return Task.FromResult(
             remote.EntryOf(instanceId) is { } entry
-            && entry.Host.ProcessId != process.Local.ProcessId && entry.Host.ReplicaId != process.Local.ReplicaId
                 ? new FlowStartPlacement.Host(entry.Host)
                 : NoHost);
     }

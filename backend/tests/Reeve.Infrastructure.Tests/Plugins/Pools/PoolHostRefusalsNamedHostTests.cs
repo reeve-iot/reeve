@@ -40,14 +40,6 @@ public sealed class PoolHostRefusalsNamedHostTests
     }
 
     [Fact]
-    public async Task A_host_entry_that_names_this_replica_under_another_process_is_not_another_host()
-    {
-        table.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([HostOf(Guid.NewGuid()) with { HostReplicaId = process.Local.ReplicaId }]));
-
-        (await ForTypeAsync())!.NamesOtherHost.Should().BeFalse();
-    }
-
-    [Fact]
     public async Task A_host_without_a_process_a_pool_without_a_host_and_a_table_that_is_not_known_name_no_other_host()
     {
         table.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.Of([HostOf(null)]), PoolHosts.Of([]), PoolHosts.NotKnown);
