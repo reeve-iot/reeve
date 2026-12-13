@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Tests.Shared;
 using ReeveWorkflow.Abstractions;
@@ -45,19 +48,36 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
             var definition = Definition(
                 "pool-fixture.reveal", new { }, new { Headers = new { type = "literal", literalValue = new Dictionary<string, string> { ["Authorization"] = RevealedValue } } });
 
-            var snapshot = await DebugRunAsync(rig, definition, ExpectStoredProtectedAsync);
+            var snapshot = await DebugRunAsync(rig, definition, workflow => ExpectStoredProtectedAsync(rig, workflow));
 
             snapshot.GetProperty("variablesJson").GetString().Should().Contain(RevealedValue, "the pool at the host asked the replica that runs the workflow, which revealed the stored value");
         });
     }
 
-    private static async Task ExpectStoredProtectedAsync(HttpClient client, WorkflowResponse workflow)
+    private static async Task ExpectStoredProtectedAsync(PoolHostArrangement rig, WorkflowResponse workflow)
     {
-        var read = (await client.GetFromJsonAsync<WorkflowResponse>($"/api/workflows/{workflow.Id}"))!;
+        string stored;
+        using (var scope = rig.C.Services.CreateScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<ReeveDbContext>().WorkflowStore();
+            var version = await store.WorkflowVersions.AsNoTracking().Where(v => v.WorkflowId == workflow.Id)
+                .OrderByDescending(v => v.VersionNumber).FirstAsync();
+            stored = AuthorizationEntriesOf(JsonNode.Parse(version.DefinitionJson)!).Single();
+        }
 
-        read.DefinitionJson.Should().NotContain(RevealedValue, "a header whose name the secret rule matches is stored protected, not as the literal");
-        read.DefinitionJson.Should().Contain("\"***\"", "the stored entry is shown in its protected form");
+        stored.Should().StartWith("enc:", "a header whose name the secret rule matches is stored protected, not as the literal");
+        stored.Should().NotContain(RevealedValue);
     }
+
+    private static IEnumerable<string> AuthorizationEntriesOf(JsonNode node) => node switch
+    {
+        JsonObject obj => obj.SelectMany(property =>
+            string.Equals(property.Key, "Authorization", StringComparison.OrdinalIgnoreCase) && property.Value is JsonValue value
+                ? [(string)value!]
+                : property.Value is null ? [] : AuthorizationEntriesOf(property.Value)),
+        JsonArray array => array.Where(item => item is not null).SelectMany(item => AuthorizationEntriesOf(item!)),
+        _ => [],
+    };
 
     private static async Task ArrangeAsync(PoolHostArrangement rig)
     {
@@ -87,7 +107,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         },
     });
 
-    private static async Task<JsonElement> DebugRunAsync(PoolHostArrangement rig, string definition, Func<HttpClient, WorkflowResponse, Task>? inspectStored = null)
+    private static async Task<JsonElement> DebugRunAsync(PoolHostArrangement rig, string definition, Func<WorkflowResponse, Task>? inspectStored = null)
     {
         var client = rig.C.Client;
         var created = await PoolHostArrangement.Within(
@@ -101,7 +121,7 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         {
             if (inspectStored is not null)
             {
-                await inspectStored(client, workflow);
+                await inspectStored(workflow);
             }
 
             var session = await PoolHostArrangement.Within(
