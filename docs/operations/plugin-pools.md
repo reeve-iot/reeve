@@ -520,14 +520,16 @@ session ended may be admitted by another replica, which then is the host.
   confirms from the fleet health that names that replica, whichever replica serves the page, and accepts only a report
   the host published after the reload ended, and shows the loaded and pending build of the host or says it cannot read
   them). A reload the sender stops waiting for after 90 seconds still finishes at the host; a proxy of your own in
-  front of the backend has to allow at least 100 seconds on the reload route, or the person sees the proxy's 504 while
-  the host finishes. The confirmation can take up to one status interval after the reload ends. The refresh of an OAuth
+  front of the backend has to allow at least 100 seconds on the reload route and on the assignment route
+  (`PUT /api/plugins/pools/{id}/types/{pluginTypeId}`, forwarded to the host with the same 90 seconds), or the person
+  sees the proxy's 504 while the host finishes. A proxy's 504 on the assignment carries no `errorCode` and the host may
+  still write the assignment: read the pool list before you try again. The confirmation can take up to one status interval after the reload ends. The refresh of an OAuth
   token, which a replica other than the host's performs for the instance, reads the client's refresh context from the
   host. Each snapshot or stream request at another replica holds one of the host's 64 request slots for as long as the
   plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
   viewer replica's. Still refused with `not_pool_host`, and a
   text that names the host replica, "which no replica hosts now" or "whose host is not known now", is what needs the pool's
-  own session or the type rather than the instance: the assignment of a type (409) and triggers. A workflow block of the
+  own session or the type rather than the instance: triggers. The assignment of a type, a workflow block of the
   type and an alert for its subscribers are sent to the host for you, and end the same way only where no host is known.
   Send the others to the host, or send the request again: another replica of the load balancer may be the host. A
   start that joins a start still pending on a replica that skips it is answered "not started" and waits for the next

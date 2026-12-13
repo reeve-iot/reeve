@@ -527,7 +527,9 @@ The 90 s is a waiting bound and not a sum of stages, because the wait in the ins
 sessions are not bounded on the host either. The targets the host runs itself (the WebRTC session, the reload, the OAuth
 read and the reload preview) are not pool calls; the OAuth read and the preview carry the call deadline of 30 s. The wait
 is below the 120 s read timeout of the proxies the product ships; a proxy of the operator's own has to allow at least 100 s
-on the reload route, or the person sees the proxy's 504 while the host finishes the reload. The host takes one forwarded
+on the reload route and on the assignment route (`PUT /api/plugins/pools/{id}/types/{pluginTypeId}`, whose forward waits
+`PoolForwardBudget.Assign`, 90 s, and ends in `assignment_unconfirmed`), or the person sees the proxy's 504 while the host
+finishes: for an assignment that 504 has no `errorCode` and the host may still write, so the operator reads the pool list. The host takes one forwarded
 reload of an instance at a time: a second one that arrives while the first runs is refused with `reload_refused`, so a
 retry does not hold another inbound slot. A reload that hangs at the host refuses every later reload of that instance
 until it ends or the host restarts.
