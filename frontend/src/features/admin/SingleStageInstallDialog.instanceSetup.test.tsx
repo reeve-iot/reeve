@@ -64,6 +64,7 @@ function renderDialog(manifestJson: string, extra: Partial<PluginInstallDialogPr
           repositoryId={REPO_ID}
           version="1.0.1"
           manifestJson={manifestJson}
+          target={{ kind: 'install' }}
           onClose={() => {}}
           {...extra}
         />
@@ -169,9 +170,10 @@ describe('install dialog instance creation', () => {
     const bodies = captureInstall()
     const createInstance = spyCreateInstance()
     renderDialog(WITH_PARAMS_MANIFEST, {
-      updateForInstanceId: INSTANCE_ID,
-      updateForInstanceName: 'Living room AC',
-      updateForInstanceEnabled: true,
+      target: {
+        kind: 'changeVersion',
+        instance: { pluginInstanceId: INSTANCE_ID, displayName: 'Living room AC', isEnabled: true, currentVersion: '1.0.0' },
+      },
       currentVersion: '1.0.0',
     })
 
@@ -215,6 +217,7 @@ describe('install dialog late create-instance result', () => {
             repositoryId={REPO_ID}
             version="1.0.1"
             manifestJson={WITH_PARAMS_MANIFEST}
+            target={{ kind: 'install' }}
             onClose={() => {}}
             {...p}
           />

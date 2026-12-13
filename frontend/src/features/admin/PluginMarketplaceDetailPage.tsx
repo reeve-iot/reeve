@@ -53,6 +53,7 @@ import { pluginSignatureChip, pluginSignatureChipHref } from './pluginSignatureC
 import { PluginAdditionalAsksDialog } from './PluginAdditionalAsksDialog'
 import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
 import { PluginInstallDialog } from './PluginInstallDialog'
+import { installTargetOf } from './pluginInstallShared'
 import { NoPluginPoolNotice } from './NoPluginPoolNotice'
 import { usePluginPoolList } from './usePluginPoolList'
 import { usePoolPlacement } from './usePoolPlacement'
@@ -338,7 +339,6 @@ export function PluginMarketplaceDetailPage() {
 
   const notInstalled = !detail.isInstalled
   const switchFrom = notInstalled ? (detail.installedFrom ?? null) : null
-  const switchInstance = switchFrom?.instances[0] ?? null
   const manifestTypeId = pluginTypeIdOf(detail.manifestJson)
   const installedTypeId = notInstalled ? null : manifestTypeId
   const hasInstances = detail.installedInstances.length > 0
@@ -448,9 +448,7 @@ export function PluginMarketplaceDetailPage() {
           switchFrom?.installedVersion ?? detail.installedVersion ?? detail.installedInstances[0]?.currentVersion ?? null
         }
         installedVersion={detail.installedVersion ?? null}
-        installedInstanceId={(switchInstance ?? detail.installedInstances[0])?.pluginInstanceId ?? null}
-        installedInstanceName={(switchInstance ?? detail.installedInstances[0])?.displayName ?? null}
-        installedInstanceEnabled={(switchInstance ?? detail.installedInstances[0])?.isEnabled ?? false}
+        target={installTargetOf(detail)}
         sourceSwitchFrom={switchFrom?.slug ?? null}
         latestVersion={detail.latestVersion}
         canManage={canChange}
@@ -467,10 +465,7 @@ export function PluginMarketplaceDetailPage() {
         version={detail.latestVersion}
         manifestJson={detail.manifestJson}
         title={switchFrom ? 'Switch plugin source' : 'Install plugin'}
-        alreadyInstalled={Boolean(switchFrom)}
-        updateForInstanceId={switchInstance?.pluginInstanceId ?? null}
-        updateForInstanceName={switchInstance?.displayName}
-        updateForInstanceEnabled={switchInstance?.isEnabled}
+        target={installTargetOf(detail)}
         currentVersion={switchFrom?.installedVersion ?? null}
         installedVersion={detail.installedVersion ?? null}
         sourceSwitchFrom={switchFrom?.slug ?? null}
@@ -964,9 +959,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
           version={latestVersion}
           manifestJson={latestManifestJson}
           title={`Update to v${latestVersion}`}
-          updateForInstanceId={instance?.pluginInstanceId ?? null}
-          updateForInstanceName={instance?.displayName}
-          updateForInstanceEnabled={instance?.isEnabled}
+          target={{ kind: 'changeVersion', instance }}
           currentVersion={instance?.currentVersion ?? installedVersion}
           onClose={() => { setUpdateConsentOpen(false); onUpdateDialogClosed?.() }}
           onInstalled={(response) => {

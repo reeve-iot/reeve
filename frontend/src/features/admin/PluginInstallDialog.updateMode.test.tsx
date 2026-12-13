@@ -64,9 +64,7 @@ function renderUpdate() {
       version="1.1.0"
       manifestJson={plainManifestJson}
       title="Update to v1.1.0"
-      updateForInstanceId={INSTANCE_ID}
-      updateForInstanceName="My Foo"
-      updateForInstanceEnabled
+      target={{ kind: 'changeVersion', instance: { pluginInstanceId: INSTANCE_ID, displayName: 'My Foo', isEnabled: true, currentVersion: '1.0.0' } }}
       currentVersion="1.0.0"
       onClose={() => {}}
     />,
@@ -194,6 +192,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
         repositoryId={REPO_ID}
         version="1.1.0"
         manifestJson={plainManifestJson}
+        target={{ kind: 'install' }}
         onClose={() => {}}
       />,
     )
@@ -214,6 +213,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
         repositoryId={REPO_ID}
         version="1.1.0"
         manifestJson={plainManifestJson}
+        target={{ kind: 'install' }}
         onClose={() => {}}
       />,
     )
@@ -246,9 +246,7 @@ function renderWizardUpdate() {
       version="1.0.0"
       manifestJson={deploymentManifestWithConfigJson}
       title="Update to v1.0.0"
-      updateForInstanceId={WIZARD_PLUGIN_INSTANCE_ID}
-      updateForInstanceName="My Coordinator"
-      updateForInstanceEnabled
+      target={{ kind: 'changeVersion', instance: { pluginInstanceId: WIZARD_PLUGIN_INSTANCE_ID, displayName: 'My Coordinator', isEnabled: true, currentVersion: '0.9.0' } }}
       currentVersion="0.9.0"
       onClose={() => {}}
     />,
@@ -331,6 +329,7 @@ describe('PluginInstallDialog — update mode (deployment wizard)', () => {
         repositoryId={WIZARD_REPO_ID}
         version="1.0.0"
         manifestJson={deploymentManifestWithConfigJson}
+        target={{ kind: 'install' }}
         onClose={() => {}}
       />,
     )

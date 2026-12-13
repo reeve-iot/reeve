@@ -90,8 +90,7 @@ interface WizardProps {
   open?: boolean
   seedKey?: string
   manifest?: PluginManifest
-  updateForInstanceId?: string
-  updateForInstanceName?: string
+  instance?: { pluginInstanceId: string; displayName: string }
   currentVersion?: string
   version?: string
 }
@@ -106,9 +105,11 @@ function wizardElement(props: WizardProps = {}) {
       version={version}
       manifestJson={JSON.stringify(m)}
       manifest={m}
-      updateForInstanceId={props.updateForInstanceId}
-      updateForInstanceName={props.updateForInstanceName}
-      updateForInstanceEnabled={false}
+      target={
+        props.instance
+          ? { kind: 'changeVersion', instance: { ...props.instance, isEnabled: false, currentVersion: props.currentVersion ?? null } }
+          : { kind: 'install' }
+      }
       currentVersion={props.currentVersion}
       onClose={() => {}}
     />
@@ -537,7 +538,7 @@ describe('WorkloadInstallWizard — update request target', () => {
       hostsRequested: [], hostsGranted: [], allHostsGranted: false,
     })
 
-    renderWizard({ updateForInstanceId: targetId, updateForInstanceName: 'Newer', currentVersion: '1.0.0', version: '1.1.0' })
+    renderWizard({ instance: { pluginInstanceId: targetId, displayName: 'Newer' }, currentVersion: '1.0.0', version: '1.1.0' })
     await userEvent.click(await screen.findByTestId('consent-ack'))
     await clickNext()
     await screen.findByTestId('workload-deploy-button')

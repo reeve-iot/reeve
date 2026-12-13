@@ -392,6 +392,30 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
     expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
   })
 
+  it('anInstalledTypeWithoutAnInstanceOrVersionOffersNoInstanceFieldsAndCreatesNone', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(
+      marketplaceDetail({ isInstalled: true, installedInstances: [] }),
+    )
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse)
+    const createSpy = vi.spyOn(apiClient.plugins, 'createInstance')
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+    await userEvent.click(await screen.findByTestId('release-action-1.2.3'))
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByLabelText(/instance display name/i)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByTestId('install-submit')).not.toBeInTheDocument())
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('instanceId')
+    expect(createSpy).not.toHaveBeenCalled()
+  })
+
   it('anInstalledTypeWithoutAnAssignmentOffersThePicker', async () => {
     vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([typeEntry(null)])
     const installSpy = await installOverATypeWithoutAnInstance()

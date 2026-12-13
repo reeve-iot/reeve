@@ -27,7 +27,7 @@ export function isNativeManifest(manifest: PluginManifest | null): boolean {
   return manifest !== null && manifest.loader !== 'wasm'
 }
 
-export function usePoolPlacement(manifest: PluginManifest | null, open: boolean, isUpdate = false): PoolPlacement {
+export function usePoolPlacement(manifest: PluginManifest | null, open: boolean, installed: boolean): PoolPlacement {
   const applies = isNativeManifest(manifest)
   const active = applies && open
   const [chosen, setChosen] = useState<string | null>(null)
@@ -49,7 +49,7 @@ export function usePoolPlacement(manifest: PluginManifest | null, open: boolean,
   const selectedPoolId = chosenStillExists ? chosen : defaultPoolId
   const typesPending = active && typesQuery.isLoading
   const unplaced = active && !typesPending && knownType !== undefined && knownType.runsInPool && placedPoolId === null
-  const needsChoice = active && placedPoolId === null && (isUpdate ? unplaced : true)
+  const needsChoice = active && placedPoolId === null && (installed ? unplaced : true)
   const poolsPending = needsChoice && !poolList.loaded && !poolList.failed
   const blocked =
     active && (typesPending || (needsChoice && (poolList.failed || poolsPending || selectedPoolId === '')))

@@ -69,6 +69,8 @@
     "src/features/admin/PluginVersionsSection.test.tsx",
     "src/features/admin/PluginMarketplaceDetailPage.deploymentConsent.test.tsx",
     "src/features/admin/PluginMarketplaceDetailPage.install.test.tsx",
+    "src/features/admin/PluginMarketplaceDetailPage.installTarget.test.tsx",
+    "src/features/admin/pluginInstallShared.test.ts",
     "src/features/admin/PluginMarketplaceDetailPage.realtimeSync.test.tsx",
     "src/features/admin/PluginMarketplaceDetailPage.requiresRestart.test.tsx",
     "src/features/admin/PluginMarketplaceDetailPage.updateAnomaly.test.tsx",

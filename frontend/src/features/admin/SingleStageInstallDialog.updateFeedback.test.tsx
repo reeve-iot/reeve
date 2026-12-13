@@ -46,9 +46,7 @@ function renderUpdate(onClose: () => void) {
       version="1.1.0"
       manifestJson={plainManifestJson}
       title="Update to v1.1.0"
-      updateForInstanceId={INSTANCE_ID}
-      updateForInstanceName="My Foo"
-      updateForInstanceEnabled
+      target={{ kind: 'changeVersion', instance: { pluginInstanceId: INSTANCE_ID, displayName: 'My Foo', isEnabled: true, currentVersion: '1.0.0' } }}
       currentVersion="1.0.0"
       onClose={onClose}
     />,
@@ -100,6 +98,7 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
         repositoryId={REPO_ID}
         version="1.1.0"
         manifestJson={plainManifestJson}
+        target={{ kind: 'install' }}
         onClose={onClose}
       />,
     )

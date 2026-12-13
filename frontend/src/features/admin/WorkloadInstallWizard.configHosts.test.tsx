@@ -103,9 +103,14 @@ function renderWizard(update: boolean) {
       version="1.1.0"
       manifestJson={JSON.stringify(manifest)}
       manifest={manifest}
-      updateForInstanceId={update ? WIZARD_PLUGIN_INSTANCE_ID : undefined}
-      updateForInstanceName={update ? 'Coordinator' : undefined}
-      updateForInstanceEnabled={false}
+      target={
+        update
+          ? {
+              kind: 'changeVersion',
+              instance: { pluginInstanceId: WIZARD_PLUGIN_INSTANCE_ID, displayName: 'Coordinator', isEnabled: false, currentVersion: '1.0.0' },
+            }
+          : { kind: 'install' }
+      }
       currentVersion={update ? '1.0.0' : undefined}
       onClose={() => {}}
     />,

@@ -131,6 +131,7 @@ const baseProps = {
   repositoryId: REPO_ID,
   version: '1.0.0',
   sha256: null,
+  target: { kind: 'install' } as const,
   onClose: vi.fn(),
 }
 

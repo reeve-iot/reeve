@@ -51,9 +51,7 @@ describe('PluginVersionsSection — deployment install keeps the wizard open on 
       <PluginVersionsSection
         repositoryId={WIZARD_REPO_ID}
         currentVersion={null}
-        installedInstanceId={null}
-        installedInstanceName={null}
-        installedInstanceEnabled={false}
+        target={{ kind: 'install' }}
         latestVersion="1.0.0"
         canManage
         onInstalled={onInstalled}
@@ -93,9 +91,10 @@ describe('PluginVersionsSection — versions-table install of an INSTALLED plugi
       <PluginVersionsSection
         repositoryId={WIZARD_REPO_ID}
         currentVersion="1.0.0"
-        installedInstanceId={WIZARD_PLUGIN_INSTANCE_ID}
-        installedInstanceName="Kitchen deployment"
-        installedInstanceEnabled
+        target={{
+          kind: 'changeVersion',
+          instance: { pluginInstanceId: WIZARD_PLUGIN_INSTANCE_ID, displayName: 'Kitchen deployment', isEnabled: true, currentVersion: '1.0.0' },
+        }}
         latestVersion="2.0.0"
         canManage
         onInstalled={vi.fn()}
@@ -139,9 +138,7 @@ describe('PluginVersionsSection — a version change against an installed type m
       <PluginVersionsSection
         repositoryId={WIZARD_REPO_ID}
         currentVersion="1.0.0"
-        installedInstanceId={null}
-        installedInstanceName={null}
-        installedInstanceEnabled={false}
+        target={{ kind: 'changeVersion', instance: null }}
         latestVersion="1.0.0"
         canManage
         onInstalled={vi.fn()}

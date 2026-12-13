@@ -23,6 +23,7 @@ import { CAPABILITY_SWITCHED_OFF_TITLE, CapabilitySwitchedOffNotice } from '../.
 import type { PluginManifest } from '../../contracts/pluginRepositoryContracts'
 import type { PluginRepositoryRelease } from '../../contracts/generated/plugins'
 import { PluginInstallDialog } from './PluginInstallDialog'
+import { installTargetOf } from './pluginInstallShared'
 import { PluginRepositorySigningKeyPanel } from './PluginRepositorySigningKeyPanel'
 import { deriveVersionAction } from './pluginVersionActions'
 import { Timestamp } from '../../lib/Timestamp'
@@ -103,7 +104,7 @@ export function PluginRepositoryDetailPage() {
   const detail = detailQuery.data ?? null
   const installedHere = detail?.isInstalled ? detail : null
   const switchFrom = detail && !detail.isInstalled ? (detail.installedFrom ?? null) : null
-  const targetInstance = installedHere?.installedInstances[0] ?? switchFrom?.instances[0] ?? null
+  const dialogTarget = detail ? installTargetOf(detail) : null
   const currentVersion = installedHere ? (installedHere.installedVersion ?? null) : (switchFrom?.installedVersion ?? null)
 
   return (
@@ -183,7 +184,7 @@ export function PluginRepositoryDetailPage() {
                         size="small"
                         variant="contained"
                         onClick={() => setInstallTarget(release)}
-                        disabled={release.isYanked || action.disabled || !pluginInstallOn || poolList.installBlocked}
+                        disabled={release.isYanked || action.disabled || !pluginInstallOn || poolList.installBlocked || dialogTarget === null}
                         title={pluginInstallOn ? poolList.installBlockedReason : CAPABILITY_SWITCHED_OFF_TITLE}
                         data-testid={`release-action-${release.version}`}
                       >
@@ -198,23 +199,22 @@ export function PluginRepositoryDetailPage() {
         </TableContainer>
       )}
 
-      <PluginInstallDialog
-        open={Boolean(installTarget)}
-        seedKey={installTarget?.id ?? null}
-        repositoryId={repo.id}
-        version={installTarget?.version ?? null}
-        manifestJson={installTarget?.manifestJson ?? null}
-        sha256={installTarget?.sha256 ?? null}
-        updateForInstanceId={targetInstance?.pluginInstanceId ?? null}
-        alreadyInstalled={currentVersion !== null}
-        updateForInstanceName={targetInstance?.displayName}
-        updateForInstanceEnabled={targetInstance?.isEnabled}
-        currentVersion={currentVersion}
-        installedVersion={installedHere?.installedVersion ?? null}
-        sourceSwitchFrom={switchFrom?.slug ?? null}
-        title={switchFrom ? 'Switch plugin source' : undefined}
-        onClose={() => setInstallTarget(null)}
-      />
+      {dialogTarget && (
+        <PluginInstallDialog
+          open={Boolean(installTarget)}
+          seedKey={installTarget?.id ?? null}
+          repositoryId={repo.id}
+          version={installTarget?.version ?? null}
+          manifestJson={installTarget?.manifestJson ?? null}
+          sha256={installTarget?.sha256 ?? null}
+          target={dialogTarget}
+          currentVersion={currentVersion}
+          installedVersion={installedHere?.installedVersion ?? null}
+          sourceSwitchFrom={switchFrom?.slug ?? null}
+          title={switchFrom ? 'Switch plugin source' : undefined}
+          onClose={() => setInstallTarget(null)}
+        />
+      )}
     </Box>
   )
 }

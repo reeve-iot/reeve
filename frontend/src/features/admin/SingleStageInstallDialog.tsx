@@ -42,6 +42,7 @@ import { PoolPicker } from './PoolPicker'
 import { usePoolPlacement } from './usePoolPlacement'
 import { confirmationAnomaliesOf, isRequiresConfirmationError, reportInstallOutcome } from './pluginInstallOutcome'
 import {
+  instanceOf,
   manifestConfigSchema,
   resolveInstallIdentity,
   type PluginInstallDialogProps,
@@ -224,16 +225,15 @@ export function SingleStageInstallDialog({
   onClose,
   onInstalled,
   manifest,
-  updateForInstanceId,
-  updateForInstanceName,
-  updateForInstanceEnabled,
+  target,
   currentVersion,
   installedVersion,
-  alreadyInstalled = false,
   sourceSwitchFrom = null,
 }: PluginInstallDialogProps & { manifest: PluginManifest | null }) {
-  const isUpdate = !!updateForInstanceId
-  const createsFirstInstance = !isUpdate && !alreadyInstalled
+  const targetInstance = instanceOf(target)
+  const updateForInstanceId = targetInstance?.pluginInstanceId
+  const isUpdate = targetInstance !== null
+  const createsFirstInstance = target.kind === 'install'
   const [displayName, setDisplayName] = useState('')
   const [isEnabled, setIsEnabled] = useState(false)
   const [pendingAnomalies, setPendingAnomalies] = useState<PluginUpdateAnomaly[] | null>(null)
@@ -251,7 +251,7 @@ export function SingleStageInstallDialog({
   const closeSetupNotice = () => setSetupNotice(null)
   const [instanceFailureReason, setInstanceFailureReason] = useState<string | null>(null)
 
-  const placement = usePoolPlacement(manifest, open, isUpdate || alreadyInstalled)
+  const placement = usePoolPlacement(manifest, open, target.kind === 'changeVersion')
   const sdkFloor = useMemo(() => manifestSdkFloor(manifest), [manifest])
   const hostStatus = useQuery({
     queryKey: queryKeys.systemStatus,
@@ -296,16 +296,13 @@ export function SingleStageInstallDialog({
 
   function identityOf() {
     return resolveInstallIdentity({
-      isUpdate,
-      updateForInstanceName,
-      updateForInstanceEnabled,
+      target,
       displayName,
       isEnabled,
       manifest,
       version: version!,
       configFieldCount: configFields.length,
       configDirty,
-      alreadyInstalled,
     })
   }
 
@@ -314,7 +311,7 @@ export function SingleStageInstallDialog({
     return {
       version: version!,
       displayName: identity.displayName,
-      ...(isUpdate && updateForInstanceId ? { instanceId: updateForInstanceId } : {}),
+      ...(updateForInstanceId ? { instanceId: updateForInstanceId } : {}),
       isEnabled: identity.isEnabled,
       grantedPermissions: grantedCodes,
       grantedDeviceTypes: grantedTypes,
@@ -403,7 +400,7 @@ export function SingleStageInstallDialog({
                 isUpdate,
                 createsFirstInstance,
                 canSetUpInstanceHere,
-                updateForInstanceName,
+                updateForInstanceName: targetInstance?.displayName,
                 currentVersion,
                 version,
                 manifest,

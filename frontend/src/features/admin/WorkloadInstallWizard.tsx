@@ -47,6 +47,7 @@ import { usePoolPlacement } from './usePoolPlacement'
 import { UpdateIdentityHeader } from './UpdateIdentityHeader'
 import { SourceSwitchNotice } from './SourceSwitchNotice'
 import {
+  instanceOf,
   manifestConfigSchema,
   resolveInstallIdentity,
   type PluginInstallDialogProps,
@@ -297,11 +298,8 @@ export function WorkloadInstallWizard({
   onClose,
   onInstalled,
   manifest,
-  updateForInstanceId,
-  updateForInstanceName,
-  updateForInstanceEnabled,
+  target,
   currentVersion,
-  alreadyInstalled = false,
   sourceSwitchFrom = null,
 }: PluginInstallDialogProps & { manifest: PluginManifest | null }) {
   const userPermissions = useAuthStore((s) => s.user)?.permissions ?? []
@@ -312,9 +310,9 @@ export function WorkloadInstallWizard({
   const requestedHosts = useMemo(() => manifestRequestedHosts(manifest), [manifest])
   const configFields = useMemo(() => manifestConfigSchema(manifest), [manifest])
   const labelFields = usePluginConfigFields(manifest?.pluginTypeId, manifest, requestedHosts)
-  const placement = usePoolPlacement(manifest, open, !!updateForInstanceId || alreadyInstalled)
+  const placement = usePoolPlacement(manifest, open, target.kind === 'changeVersion')
 
-  const target: WorkloadWizardTarget = useMemo(
+  const workloadTarget: WorkloadWizardTarget = useMemo(
     () => ({
       repositoryId,
       version: version ?? '',
@@ -325,8 +323,10 @@ export function WorkloadInstallWizard({
     [repositoryId, version, seedKey, manifest],
   )
 
-  const isUpdate = !!updateForInstanceId
-  const createsFirstInstance = !isUpdate && !alreadyInstalled
+  const targetInstance = instanceOf(target)
+  const updateForInstanceId = targetInstance?.pluginInstanceId
+  const isUpdate = targetInstance !== null
+  const createsFirstInstance = target.kind === 'install'
   const currentWorkloadsQuery = useQuery({
     queryKey: workloadQueryKeys.list(updateForInstanceId ?? ''),
     queryFn: ({ signal }) => apiClient.workloads.list(updateForInstanceId!, signal),
@@ -347,7 +347,7 @@ export function WorkloadInstallWizard({
   const { steps, asks: updateAsks, cleanUpdate, consentPreview, diffPending } = useUpdateDiff({
     open,
     isUpdate,
-    updateForInstanceId: updateForInstanceId ?? undefined,
+    updateForInstanceId,
     pluginTypeId: manifest?.pluginTypeId ?? undefined,
     version,
     currentVersion,
@@ -462,16 +462,13 @@ export function WorkloadInstallWizard({
 
   function installIdentity() {
     return resolveInstallIdentity({
-      isUpdate,
-      updateForInstanceName,
-      updateForInstanceEnabled,
+      target,
       displayName,
       isEnabled,
       manifest,
       version: version!,
       configFieldCount: configFields.length,
       configDirty,
-      alreadyInstalled,
     })
   }
 
@@ -492,7 +489,7 @@ export function WorkloadInstallWizard({
         adoptableResourceWorkloads.some((w) => w.workloadId === id)),
     })
     const placed = placement.poolId !== undefined ? { ...request, poolId: placement.poolId } : request
-    return isUpdate && updateForInstanceId ? { ...placed, instanceId: updateForInstanceId } : placed
+    return updateForInstanceId ? { ...placed, instanceId: updateForInstanceId } : placed
   }
 
   function isCurrentRun(runSeedKey: string | null): boolean {
@@ -604,7 +601,7 @@ export function WorkloadInstallWizard({
   }
 
   const stepProps = {
-    target,
+    target: workloadTarget,
     state: wizardState,
     patch,
     onValidityChange: setStepValidity,
@@ -684,7 +681,7 @@ export function WorkloadInstallWizard({
             {isUpdate ? (
               <>
                 <UpdateIdentityHeader
-                  instanceName={updateForInstanceName ?? null}
+                  instanceName={targetInstance?.displayName ?? null}
                   currentVersion={currentVersion ?? null}
                   targetVersion={version}
                 />
@@ -782,7 +779,7 @@ export function WorkloadInstallWizard({
           <Stack spacing={3}>
             {isUpdate && (
               <UpdateIdentityHeader
-                instanceName={updateForInstanceName ?? null}
+                instanceName={targetInstance?.displayName ?? null}
                 currentVersion={currentVersion ?? null}
                 targetVersion={version}
               />

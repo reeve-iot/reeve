@@ -23,6 +23,7 @@ import { queryKeys } from '../../lib/queryKeys'
 import type { InstallPluginFromRepositoryResponse, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { PluginInstallDialog } from './PluginInstallDialog'
+import type { InstallTarget } from './pluginInstallShared'
 import {
   deriveVersionAction,
   deriveVersionStatus,
@@ -38,9 +39,7 @@ interface PluginVersionsSectionProps {
   repositoryId: string
   currentVersion: string | null
   installedVersion?: string | null
-  installedInstanceId: string | null
-  installedInstanceName: string | null
-  installedInstanceEnabled: boolean
+  target: InstallTarget
   sourceSwitchFrom?: string | null
   latestVersion: string | null
   canManage: boolean
@@ -53,9 +52,7 @@ export function PluginVersionsSection({
   repositoryId,
   currentVersion,
   installedVersion = currentVersion,
-  installedInstanceId,
-  installedInstanceName,
-  installedInstanceEnabled,
+  target,
   sourceSwitchFrom = null,
   latestVersion,
   canManage,
@@ -240,10 +237,7 @@ export function PluginVersionsSection({
         version={installTarget?.version ?? null}
         manifestJson={installTarget?.manifestJson ?? null}
         sha256={installTarget?.sha256 ?? null}
-        updateForInstanceId={installedInstanceId ?? undefined}
-        alreadyInstalled={currentVersion !== null}
-        updateForInstanceName={installedInstanceName ?? undefined}
-        updateForInstanceEnabled={installedInstanceEnabled}
+        target={target}
         sourceSwitchFrom={sourceSwitchFrom}
         currentVersion={currentVersion}
         installedVersion={installedVersion}

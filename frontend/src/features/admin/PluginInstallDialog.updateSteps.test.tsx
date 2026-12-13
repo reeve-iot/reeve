@@ -176,9 +176,7 @@ function renderWizardUpdate(manifestJson: string = deploymentManifestJson) {
       version="1.0.0"
       manifestJson={manifestJson}
       title="Update to v1.0.0"
-      updateForInstanceId={WIZARD_PLUGIN_INSTANCE_ID}
-      updateForInstanceName="My Coordinator"
-      updateForInstanceEnabled
+      target={{ kind: 'changeVersion', instance: { pluginInstanceId: WIZARD_PLUGIN_INSTANCE_ID, displayName: 'My Coordinator', isEnabled: true, currentVersion: '0.9.0' } }}
       currentVersion="0.9.0"
       onClose={() => {}}
     />,
@@ -408,6 +406,7 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
         repositoryId={WIZARD_REPO_ID}
         version="1.0.0"
         manifestJson={deploymentManifestJson}
+        target={{ kind: 'install' }}
         onClose={() => {}}
       />,
     )

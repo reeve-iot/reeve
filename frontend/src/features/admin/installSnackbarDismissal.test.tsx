@@ -65,6 +65,7 @@ function renderDialog(manifestJson: string) {
           repositoryId={REPO_ID}
           version="1.0.1"
           manifestJson={manifestJson}
+          target={{ kind: 'install' }}
           onClose={() => {}}
         />
       </QueryClientProvider>
@@ -84,6 +85,7 @@ function renderWizard() {
           version="1.0.0"
           manifestJson={deploymentManifestJson}
           manifest={wizardManifest}
+          target={{ kind: 'install' }}
           onClose={() => {}}
         />
       </QueryClientProvider>
@@ -227,6 +229,7 @@ describe('single-stage install dialog — the add-an-instance call-to-action', (
             version="1.0.1"
             manifestJson={NO_PARAMS_MANIFEST}
             installedVersion={installedVersion}
+            target={{ kind: 'install' }}
             onClose={() => {}}
           />
         </QueryClientProvider>

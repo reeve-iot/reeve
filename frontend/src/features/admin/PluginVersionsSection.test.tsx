@@ -199,6 +199,38 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     expect(installSpy.mock.calls[0][1]).toMatchObject({ poolId: 'default' })
   })
 
+  it('aRollBackOverAnInstalledTypeWithoutAnInstanceOffersNoInstanceFieldsAndCreatesNone', async () => {
+    const configured = JSON.stringify({
+      ...JSON.parse(manifestJson),
+      configSchema: [{ name: 'Port', label: 'Port', type: 'text', defaultValue: '80' }],
+    })
+    mockApis(detailFixture({ installedInstances: [], installedVersion: undefined }))
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([
+      release({ version: '2.8.0', manifestJson: configured }),
+    ])
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
+      pluginTypeId: 'acme-foo',
+      version: '2.8.0',
+      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
+    })
+    const createSpy = vi.spyOn(apiClient.plugins, 'createInstance')
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+    await userEvent.click(await screen.findByTestId('version-action-2.8.0'))
+    await screen.findByRole('dialog', { name: /version 2\.8\.0/i })
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByLabelText(/instance display name/i)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByTestId('install-submit')).not.toBeInTheDocument())
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('instanceId')
+    expect(createSpy).not.toHaveBeenCalled()
+  })
+
   it('filters rows by the case-insensitive version search box', async () => {
     mockApis()
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
