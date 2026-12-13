@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Api.Http;
+using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins.Pools;
@@ -115,6 +116,8 @@ public sealed partial class PluginPoolsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status504GatewayTimeout)]
     public async Task<IActionResult> Assign(string id, string pluginTypeId, CancellationToken cancellationToken)
     {
         try
@@ -172,7 +175,10 @@ public sealed partial class PluginPoolsController(
                 or PoolAssignmentRefusals.PoolNotConnectedCode or PoolAssignmentRefusals.NotPoolHostCode
                 or PoolAssignmentRefusals.PoolNotAnsweringCode or PoolAssignmentRefusals.VerificationRefusedCode
                 or PoolAssignmentRefusals.AssignmentChangedCode or PoolAssignmentRefusals.PoolInGraceCode
-                or PoolAssignmentRefusals.EgressProxyNotConfiguredCode => StatusCodes.Status409Conflict,
+                or PoolAssignmentRefusals.EgressProxyNotConfiguredCode or FeatureManagedException.ErrorCode
+                or CapabilitySwitchedOffException.ErrorCode => StatusCodes.Status409Conflict,
+            PoolAssignmentRefusals.AssignmentUnconfirmedCode => StatusCodes.Status504GatewayTimeout,
+            _ when PoolAssignmentRefusals.IsForwardRefusal(exception.Code) => StatusCodes.Status503ServiceUnavailable,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

@@ -11,6 +11,7 @@ using Reeve.Api.Http;
 using Reeve.Application.Configuration;
 using Reeve.Application.Plugins;
 using Reeve.Contracts;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools;
 using Xunit;
 
@@ -254,6 +255,15 @@ public sealed class PluginPoolsControllerTests
         { PoolAssignmentRefusals.AssignmentChangedCode, 409 },
         { PoolAssignmentRefusals.EgressProxyNotConfiguredCode, 409 },
         { PoolAssignmentRefusals.PoolInGraceCode, 409 },
+        { FeatureManagedException.ErrorCode, 409 },
+        { CapabilitySwitchedOffException.ErrorCode, 409 },
+        { PoolForwardCodes.NotHost, 503 },
+        { PoolForwardCodes.HostFenced, 503 },
+        { PoolForwardCodes.BuildMismatch, 503 },
+        { PoolForwardCodes.NotTaken, 503 },
+        { PoolForwardCodes.Refused, 503 },
+        { "forward_request_too_large", 503 },
+        { PoolAssignmentRefusals.AssignmentUnconfirmedCode, 504 },
     };
 
     [Theory]
