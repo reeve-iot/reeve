@@ -17,10 +17,11 @@ public static class PoolAssignmentRefusals
     public const string NotPoolHostCode = PoolHostRefusal.Code;
     public const string EgressProxyNotConfiguredCode = PooledCallFailures.EgressProxyNotConfigured;
     public const string AssignmentUnconfirmedCode = "assignment_unconfirmed";
+    public const string ForwardRequestTooLargeCode = PoolTypeForwardCodes.RequestTooLarge;
 
     public static bool IsForwardRefusal(string code) =>
         code is PoolForwardCodes.NotHost or PoolForwardCodes.HostFenced or PoolForwardCodes.BuildMismatch
-            or PoolForwardCodes.NotTaken or PoolForwardCodes.Refused or PoolTypeForwardCodes.RequestTooLarge;
+            or PoolForwardCodes.NotTaken or PoolForwardCodes.Refused or ForwardRequestTooLargeCode;
 
     public static PoolAssignmentRefusedException Unconfirmed(string pluginTypeId, string poolId, string hostReplicaId) =>
         new(AssignmentUnconfirmedCode, $"The assignment of the plugin type '{pluginTypeId}' to the pool '{poolId}' by replica '{hostReplicaId}', which hosts the pool, was not confirmed. It may have been assigned; read the pool list before you try again.");

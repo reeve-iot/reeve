@@ -262,7 +262,7 @@ public sealed class PluginPoolsControllerTests
         { PoolForwardCodes.BuildMismatch, 503 },
         { PoolForwardCodes.NotTaken, 503 },
         { PoolForwardCodes.Refused, 503 },
-        { "forward_request_too_large", 503 },
+        { PoolAssignmentRefusals.ForwardRequestTooLargeCode, 503 },
         { PoolAssignmentRefusals.AssignmentUnconfirmedCode, 504 },
     };
 
