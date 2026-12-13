@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster.Feeds;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Cluster;

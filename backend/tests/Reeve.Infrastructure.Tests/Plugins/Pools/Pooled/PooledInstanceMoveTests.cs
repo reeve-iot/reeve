@@ -45,6 +45,7 @@ public sealed class PooledInstanceMoveTests : PooledManagerTestBase, IAsyncLifet
     public async ValueTask InitializeAsync()
     {
         rig = await PooledRig.StartAsync();
+        rule.PlacedBy(rig.Assignments);
         HostServicesAre(PoolHostFakes.Create().Host);
     }
 

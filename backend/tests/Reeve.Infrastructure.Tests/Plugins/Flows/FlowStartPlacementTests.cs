@@ -28,7 +28,7 @@ public sealed class FlowStartPlacementTests
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
     private readonly RemotePluginRig rig = new();
-    private readonly FixedPoolHostRule rule = FixedPoolHostRule.Never().HostedElsewhere(PoolForwardRig.PoolId);
+    private readonly FixedPoolHostRule rule = FixedPoolHostRule.Never().HostedElsewhere(PoolForwardRig.PoolId).Placing(RemotePluginRig.TypeId, PoolForwardRig.PoolId);
     private readonly IPoolHostTable table = Substitute.For<IPoolHostTable>();
     private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
     private readonly IReplicaRosterReader roster = Substitute.For<IReplicaRosterReader>();

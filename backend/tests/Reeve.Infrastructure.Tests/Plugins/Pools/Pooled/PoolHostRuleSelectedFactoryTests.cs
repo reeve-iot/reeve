@@ -22,6 +22,7 @@ public sealed class PoolHostRuleSelectedFactoryTests : PooledManagerTestBase, IA
     public async ValueTask InitializeAsync()
     {
         rig = await PooledRig.StartAsync();
+        rule.PlacedBy(rig.Assignments);
         HostServicesAre(PoolHostFakes.Create().Host);
     }
 
@@ -51,12 +52,11 @@ public sealed class PoolHostRuleSelectedFactoryTests : PooledManagerTestBase, IA
     }
 
     [Fact]
-    public async Task A_sweep_selects_an_instance_whose_type_the_registry_does_not_hold_although_the_rule_holds_for_its_pool()
+    public async Task A_sweep_selects_an_instance_of_a_type_that_is_placed_in_no_pool_although_the_rule_holds_for_the_default_pool()
     {
         InstallPoolFixture();
         SetConfig();
-        rule.HostedElsewhere(PoolIds.Default);
-        manager = NewManager(poolHostRule: rule, pooledTypes: Types());
+        manager = NewManager(poolHostRule: FixedPoolHostRule.Never().HostedElsewhere(PoolIds.Default), pooledTypes: Types());
         _records.MarkBootFinished();
 
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal(_instanceId);

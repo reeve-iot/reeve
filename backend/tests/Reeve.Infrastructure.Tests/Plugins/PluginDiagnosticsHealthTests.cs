@@ -24,7 +24,7 @@ public sealed class PluginDiagnosticsHealthTests : IDisposable
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
     private readonly IPluginHealthView healthView = Substitute.For<IPluginHealthView>();
     private readonly RemotePluginRig rig = new();
-    private readonly FixedPoolHostRule hostRule = FixedPoolHostRule.Never().HostedElsewhere(PoolForwardRig.PoolId);
+    private readonly FixedPoolHostRule hostRule = FixedPoolHostRule.Never().HostedElsewhere(PoolForwardRig.PoolId).Placing(RemotePluginRig.TypeId, PoolForwardRig.PoolId);
 
     public PluginDiagnosticsHealthTests()
     {
@@ -53,7 +53,7 @@ public sealed class PluginDiagnosticsHealthTests : IDisposable
             Substitute.For<IReplicaIdentity>(),
             NullLogger<PluginDiagnosticsService>.Instance,
             healthView,
-            poolHostRule: hostRule).BuildAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
+            poolHostRule: pooledType ? hostRule : FixedPoolHostRule.Never().HostedElsewhere(PoolForwardRig.PoolId)).BuildAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
 
     [Fact]
     public async Task An_instance_the_host_has_faulted_shows_the_fault_and_its_reason_when_no_remote_object_exists()

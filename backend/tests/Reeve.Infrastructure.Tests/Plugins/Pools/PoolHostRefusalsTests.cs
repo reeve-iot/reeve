@@ -27,6 +27,7 @@ public sealed class PoolHostRefusalsTests : IAsyncLifetime
     {
         rig = await PooledRig.StartAsync();
         rig.Assignments.Assign(PooledRig.FixtureTypeId, Garage);
+        rule.PlacedBy(rig.Assignments);
     }
 
     public async ValueTask DisposeAsync() => await rig.DisposeAsync();

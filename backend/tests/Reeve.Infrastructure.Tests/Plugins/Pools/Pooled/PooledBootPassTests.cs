@@ -88,7 +88,7 @@ public sealed class PooledBootPassTests : PooledManagerTestBase, IAsyncLifetime
         rig.Assignments.Assign(AbsentPoolType, AbsentPool);
         manager = NewManager(
             registryFactory: rig.Factory, registryTypeId: AbsentPoolType,
-            poolHostRule: FixedPoolHostRule.Never().HostedElsewhere(AbsentPool),
+            poolHostRule: FixedPoolHostRule.Never().HostedElsewhere(AbsentPool).PlacedBy(rig.Assignments),
             pooledTypes: PooledFactories.TypesOver(
                 rig.Replicas, new PoolCalls(() => rig.Replicas, TestPoolLaunches.Child()), rig.Bindings, rig.Time,
                 options: new PluginsOptions { PluginsDirectory = _root }, assignments: rig.Assignments, verification: rig.Verifications));

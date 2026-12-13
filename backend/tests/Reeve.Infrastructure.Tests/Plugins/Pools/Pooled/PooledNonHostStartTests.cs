@@ -43,7 +43,7 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
     {
         InstallPoolFixture();
         SetConfig();
-        rule.HostedElsewhere(PoolIds.Default);
+        rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
         manager = PooledManager();
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -70,7 +70,7 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
         (await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard))
             .Should().BeOfType<CallResult.Failed>();
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PooledPlugin.PoolNotRunningMessage);
-        rule.HostedElsewhere(PoolIds.Default);
+        rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
 
         var result = await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
 
@@ -83,7 +83,7 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
     {
         InstallPoolFixture();
         SetConfig();
-        rule.HostedElsewhere(PoolIds.Default);
+        rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
         manager = PooledManager();
         _records.MarkBootFinished();
 
@@ -103,7 +103,7 @@ public sealed class PooledNonHostStartTests : PooledManagerTestBase, IAsyncLifet
         await rig.LoseReplica();
         await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None).WaitAsync(HangGuard);
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().Contain(PooledPlugin.PoolNotRunningMessage);
-        rule.HostedElsewhere(PoolIds.Default);
+        rule.HostedElsewhere(PoolIds.Default).PlacedBy(rig.Assignments);
         manager.RecoveryBackoff.Reset(_instanceId);
 
         manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().Equal(_instanceId);
