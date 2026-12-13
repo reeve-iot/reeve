@@ -35,9 +35,6 @@ public sealed class PoolAbsenceRule(
     public bool IsUnplaced(string pluginTypeId) =>
         pluginRegistry.Find(pluginTypeId) is PooledPluginFactory && assignments.PoolOf(pluginTypeId) is null;
 
-    public bool RunsInConnectingPool(string pluginTypeId) =>
-        PooledPoolOf(pluginTypeId) is { } poolId && launches.Connects(poolId);
-
     public bool Carries(string pluginTypeId, StandingPluginFault standing) =>
         pluginRegistry.Find(pluginTypeId) is PooledPluginFactory
         && assignments.PoolOf(pluginTypeId) is { } poolId
