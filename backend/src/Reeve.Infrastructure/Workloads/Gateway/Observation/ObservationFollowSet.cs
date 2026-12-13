@@ -137,6 +137,7 @@ internal sealed class ObservationFollowSet : IAsyncDisposable
         foreach (var row in rows)
         {
             if (!_router.IsInstanceLoaded(row.GroupInstanceId)) continue;
+            if (_router.IsSingleCopy(row.GroupInstanceId)) continue;
             if (_router.ResolveObservationConsumer(row.GroupInstanceId) is null) continue;
             wanted[row.Id] = new Followed(new WorkloadInstanceRef(row.Id, row.WorkloadId), row.GroupInstanceId);
         }

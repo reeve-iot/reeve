@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins;
@@ -133,6 +134,29 @@ public sealed class RealtimePushQueueTests
         blocker.SetResult();
         await Spin.UntilAsync(() => queue.Pending == 0);
         sent.Should().Equal(0, 2);
+    }
+
+    [Fact]
+    public async Task A_queue_built_inside_a_scope_drains_its_pushes_outside_that_scope()
+    {
+        var scopes = new AmbientClusterScopes();
+        var observed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RealtimePushQueue queue;
+        using (scopes.BeginUnitOfWork())
+        {
+            queue = Queue(4);
+        }
+
+        await using (queue)
+        {
+            queue.Enqueue(_ =>
+            {
+                observed.TrySetResult(scopes.Current is not null);
+                return Task.CompletedTask;
+            }, 1);
+
+            (await observed.Task.WaitAsync(TimeSpan.FromSeconds(20))).Should().BeFalse();
+        }
     }
 
     private static RealtimePushQueue Queue(

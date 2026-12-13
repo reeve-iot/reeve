@@ -28,6 +28,7 @@ public sealed class PluginDataFrameRouterRegistrationTests
         services.AddSingleton(resolver ?? Substitute.For<IWorkloadDeviceIngestionResolver>());
         services.AddSingleton(Substitute.For<IWorkloadDiscoveryCandidateSink>());
 
+        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>>(() => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>());
         services.AddSingleton<IPluginDataFrameRouter, PluginDataFrameRouter>();
         services.AddSingleton<DevicePipelineWorkloadSessionSink>();
 
@@ -48,7 +49,7 @@ public sealed class PluginDataFrameRouterRegistrationTests
 
         var plugin = Substitute.For<IReevePlugin, IAdapterTelemetryIngestor>();
         var manager = Substitute.For<IPluginInstanceManager>();
-        manager.GetLoadedPlugin(pluginInstanceId).Returns(plugin);
+        manager.GetLoadedOrRemotePlugin(pluginInstanceId).Returns(plugin);
 
         using var provider = BuildServices(manager, resolver).BuildServiceProvider();
         var sink = provider.GetRequiredService<DevicePipelineWorkloadSessionSink>();
@@ -70,9 +71,9 @@ public sealed class PluginDataFrameRouterRegistrationTests
         var notLoadedId = Guid.NewGuid();
 
         var implementer = Substitute.For<IReevePlugin, IAdapterTelemetryIngestor>();
-        manager.GetLoadedPlugin(implementerId).Returns(implementer);
-        manager.GetLoadedPlugin(nonImplementerId).Returns(Substitute.For<IReevePlugin>());
-        manager.GetLoadedPlugin(notLoadedId).Returns((IReevePlugin?)null);
+        manager.GetLoadedOrRemotePlugin(implementerId).Returns(implementer);
+        manager.GetLoadedOrRemotePlugin(nonImplementerId).Returns(Substitute.For<IReevePlugin>());
+        manager.GetLoadedOrRemotePlugin(notLoadedId).Returns((IReevePlugin?)null);
 
         using var provider = BuildServices(manager).BuildServiceProvider();
         var router = provider.GetRequiredService<IPluginDataFrameRouter>();

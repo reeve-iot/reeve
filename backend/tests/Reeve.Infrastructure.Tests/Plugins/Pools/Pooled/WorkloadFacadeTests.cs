@@ -3,10 +3,14 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Reeve.Adapters.Protocol;
+using Reeve.Infrastructure.Cluster;
+using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Facade;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
@@ -305,6 +309,43 @@ public sealed class WorkloadFacadeTests
         missing.Json.Should().Be("{\"host\":null}");
     }
 
+    [Theory]
+    [InlineData(WorkloadSessionOwnership.Remote, WorkloadSessionOwnership.Local)]
+    [InlineData(WorkloadSessionOwnership.Local, WorkloadSessionOwnership.Local)]
+    [InlineData(WorkloadSessionOwnership.NoSession, WorkloadSessionOwnership.NoSession)]
+    [InlineData(WorkloadSessionOwnership.Unknown, WorkloadSessionOwnership.Unknown)]
+    [InlineData(WorkloadSessionOwnership.NoTarget, WorkloadSessionOwnership.NoTarget)]
+    public async Task A_single_copy_owner_is_told_local_whenever_any_backend_holds_the_session(
+        WorkloadSessionOwnership asked, WorkloadSessionOwnership told)
+    {
+        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true, DefaultPoolLaunch.None));
+
+        (await OwnershipSeenAsync(rig, asked)).Should().Be(told);
+    }
+
+    [Theory]
+    [InlineData(false, DefaultPoolLaunch.None)]
+    [InlineData(true, DefaultPoolLaunch.Child)]
+    public async Task An_owner_on_one_backend_or_in_the_launched_default_pool_is_told_what_the_sender_answered(
+        bool clustered, DefaultPoolLaunch launch)
+    {
+        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered, launch));
+
+        (await OwnershipSeenAsync(rig, WorkloadSessionOwnership.Remote)).Should().Be(WorkloadSessionOwnership.Remote);
+    }
+
+    [Fact]
+    public async Task An_in_process_owner_type_is_told_what_the_sender_answered_on_a_cluster()
+    {
+        var inProcess = Substitute.For<IPluginFactory>();
+        inProcess.PluginTypeId.Returns(PooledRig.FixtureTypeId);
+        var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
+        registry.TryRegister(inProcess, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
+        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true, DefaultPoolLaunch.None), registry: registry);
+
+        (await OwnershipSeenAsync(rig, WorkloadSessionOwnership.Remote)).Should().Be(WorkloadSessionOwnership.Remote);
+    }
+
     [Fact]
     public async Task Freshness_catch_up_and_checkpoint_reach_the_view()
     {
@@ -417,6 +458,27 @@ public sealed class WorkloadFacadeTests
     }
 
     private static string ProbeText(Reeve.Tests.Shared.ProbeFile probe) => string.Join(" | ", probe.Lines());
+
+    private static IPoolHostRule RuleOf(bool clustered, DefaultPoolLaunch launch)
+    {
+        var coordination = Substitute.For<IOwnershipCoordinationMode>();
+        coordination.IsClustered.Returns(clustered);
+        return new PoolHostRule(coordination, TestPoolLaunches.Of(launch), Substitute.For<IPoolReplicas>());
+    }
+
+    private static async Task<WorkloadSessionOwnership> OwnershipSeenAsync(PooledRig rig, WorkloadSessionOwnership answered)
+    {
+        var probe = rig.NewProbe();
+        var instance = rig.NewInstance(("probe", probe.Path), ("facade", "workloads.ownership"), ("facade-arg", Args()));
+        Grant<IWorkloadCommandSender>(instance).GetSessionOwnershipAsync("bridge", Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(answered));
+
+        await instance.Plugin.StartAsync(CancellationToken.None);
+
+        var outcome = FacadeOutcome.Of(probe).Should().ContainSingle().Which;
+        outcome.Failed.Should().BeFalse();
+        return JsonSerializer.Deserialize<WorkloadSessionOwnership>(outcome.Json, JsonSerializerOptions.Web);
+    }
 
     private static string Args(string? payload = "{}", bool oversize = false, long timeoutMs = 0, Guid? instance = null, bool background = false, string workloadId = "bridge", DateTimeOffset? expires = null) =>
         JsonSerializer.Serialize(

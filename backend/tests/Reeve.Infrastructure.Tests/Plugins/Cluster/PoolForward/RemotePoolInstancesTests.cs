@@ -347,6 +347,35 @@ public sealed class RemotePoolInstancesTests
     }
 
     [Fact]
+    public async Task A_refresh_says_a_feed_is_subscribed_when_another_replicas_pool_reports_one()
+    {
+        Reads(
+            Report("reeve-1", hostProcess, Pool("garage", null, null, Instance()) with { FeedSubscribed = true }),
+            Report("reeve-2", Guid.NewGuid(), Pool("cellar")));
+        var observer = new RecordingObserver();
+        observers.Add(observer);
+
+        await Cache().RefreshAsync(default);
+
+        observer.Refreshes.Single().FeedSubscribed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_refresh_says_no_feed_is_subscribed_when_only_this_replicas_own_pools_hold_one_or_the_reports_lack_the_flag()
+    {
+        Reads(
+            Report(Self, Guid.NewGuid(), Pool("attic") with { FeedSubscribed = true }),
+            Report("reeve-1", hostProcess, Pool("garage", null, null, Instance()) with { FeedSubscribed = false }),
+            Report("reeve-2", Guid.NewGuid(), Pool("cellar")));
+        var observer = new RecordingObserver();
+        observers.Add(observer);
+
+        await Cache().RefreshAsync(default);
+
+        observer.Refreshes.Single().FeedSubscribed.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_running_member_without_a_fresh_report_or_without_a_process_id_is_not_among_the_running_processes()
     {
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(Of(
@@ -387,5 +416,117 @@ public sealed class RemotePoolInstancesTests
 
         after.Refreshes.Should().ContainSingle();
         cache.EntryOf(instance.InstanceId).Should().NotBeNull();
+    }
+
+    private (RemotePoolInstances Cache, RecordingObserver Observer) CacheWithObserver()
+    {
+        var observer = new RecordingObserver();
+        observers.Add(observer);
+        return (Cache(), observer);
+    }
+
+    [Fact]
+    public async Task Every_entry_of_the_first_read_is_started_because_no_table_was_held()
+    {
+        var first = Instance();
+        var second = Instance();
+        Reads(Report("reeve-1", hostProcess, Pool("garage", null, null, first, second)));
+        var (cache, observer) = CacheWithObserver();
+
+        await cache.RefreshAsync(default);
+
+        observer.Refreshes.Single().Started.Should().BeEquivalentTo([first.InstanceId, second.InstanceId]);
+    }
+
+    [Fact]
+    public async Task An_entry_whose_key_is_unchanged_is_not_started_again_and_a_new_instance_is_started()
+    {
+        var replica = Guid.NewGuid();
+        var known = Instance();
+        var added = Instance();
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, known)));
+        var (cache, observer) = CacheWithObserver();
+        await cache.RefreshAsync(default);
+
+        time.Advance(Interval);
+        await cache.RefreshAsync(default);
+        time.Advance(Interval);
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, known, added)));
+        await cache.RefreshAsync(default);
+
+        observer.Refreshes.Select(refresh => refresh.Started).Should().SatisfyRespectively(
+            first => first.Should().Equal(known.InstanceId),
+            unchanged => unchanged.Should().BeEmpty(),
+            addedOnly => addedOnly.Should().Equal(added.InstanceId));
+    }
+
+    [Fact]
+    public async Task A_new_incarnation_of_an_instance_is_started()
+    {
+        var replica = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, Instance(id, incarnation: 3))));
+        var (cache, observer) = CacheWithObserver();
+        await cache.RefreshAsync(default);
+
+        time.Advance(Interval);
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, Instance(id, incarnation: 4))));
+        await cache.RefreshAsync(default);
+
+        observer.Refreshes.Last().Started.Should().Equal(id);
+    }
+
+    [Fact]
+    public async Task The_same_instance_under_a_new_host_process_or_a_new_pool_replica_is_started()
+    {
+        var replica = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, Instance(id))));
+        var (cache, observer) = CacheWithObserver();
+        await cache.RefreshAsync(default);
+
+        time.Advance(Interval);
+        Reads(Report("reeve-1", Guid.NewGuid(), Pool("garage", replica, null, Instance(id))));
+        await cache.RefreshAsync(default);
+        time.Advance(Interval);
+        Reads(Report("reeve-1", Guid.NewGuid(), Pool("garage", Guid.NewGuid(), null, Instance(id))));
+        await cache.RefreshAsync(default);
+
+        observer.Refreshes.Skip(1).Select(refresh => refresh.Started).Should().AllSatisfy(started => started.Should().Equal(id));
+    }
+
+    [Fact]
+    public async Task A_read_after_the_held_table_went_stale_starts_every_entry()
+    {
+        var replica = Guid.NewGuid();
+        var instance = Instance();
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, instance)));
+        var (cache, observer) = CacheWithObserver();
+        await cache.RefreshAsync(default);
+
+        time.Advance(ReplicaRosterReader.ReportStaleAfter + TimeSpan.FromSeconds(1));
+        await cache.RefreshAsync(default);
+
+        observer.Refreshes.Last().Started.Should().Equal(instance.InstanceId);
+    }
+
+    [Fact]
+    public async Task A_read_after_a_failed_read_compares_with_the_table_that_is_still_fresh()
+    {
+        var replica = Guid.NewGuid();
+        var instance = Instance();
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, instance)));
+        var (cache, observer) = CacheWithObserver();
+        await cache.RefreshAsync(default);
+        time.Advance(Interval);
+        Fails();
+        await cache.RefreshAsync(default);
+        time.Advance(Interval);
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, instance)));
+
+        await cache.RefreshAsync(default);
+
+        observer.Refreshes.Should().HaveCount(2);
+        observer.Refreshes.Last().Started.Should().BeEmpty();
     }
 }

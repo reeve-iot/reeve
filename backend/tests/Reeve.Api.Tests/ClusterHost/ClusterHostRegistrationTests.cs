@@ -364,6 +364,8 @@ public sealed class ClusterHostRegistrationTests
             provider.GetRequiredService<Reeve.Application.ReplicaStatus.IPoolHostTable>();
             provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginInstanceManager>();
             provider.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>();
+            provider.GetServices<Reeve.Infrastructure.Plugins.Pools.IPoolHostEndpoints>().ToArray();
+            provider.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>().IsSingleCopy(Guid.NewGuid()).Should().BeFalse();
             var circular = new List<string>();
             foreach (var type in singletons)
             {

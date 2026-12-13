@@ -11,6 +11,9 @@ public sealed partial class PluginInstanceManager
     public bool HasRemoteInstanceOf(string pluginTypeId) =>
         RemoteInstances().Any(remote => string.Equals(remote.PluginTypeId, pluginTypeId, StringComparison.Ordinal));
 
+    public bool IsSingleCopy(Guid instanceId) =>
+        GetPluginTypeId(instanceId) is { } pluginTypeId && poolHostRule.SingleCopyFor(pluginRegistry.Find(pluginTypeId));
+
     private RemotePlugin? RemoteOf(Guid instanceId) =>
         remotePlugins().Find(instanceId) is { } remote && IsHandedOut(remote) ? remote : null;
 

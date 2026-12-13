@@ -18,6 +18,12 @@ internal sealed class FixedPoolHostRefusals : IPoolHostRefusals
         return this;
     }
 
+    public FixedPoolHostRefusals RefusingInstanceHostedBy(Guid instanceId, string message)
+    {
+        instances[instanceId] = new PoolHostRefusal(message, NamesOtherHost: true);
+        return this;
+    }
+
     public FixedPoolHostRefusals RefusingEveryInstance(string message)
     {
         Volatile.Write(ref everyInstance, new PoolHostRefusal(message));

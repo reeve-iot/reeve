@@ -10,7 +10,8 @@ public sealed class LocalHostedPools(
     PoolLaunches launches,
     IPoolPlacements placements,
     IPluginInstanceManager manager,
-    IPluginAssemblyChangeStore changes)
+    IPluginAssemblyChangeStore changes,
+    Func<Guid, bool>? holdsFeedSubscription = null)
 {
     public IReadOnlyList<HostedPoolStatus> Current()
     {
@@ -35,7 +36,8 @@ public sealed class LocalHostedPools(
 
             pools.Add(new HostedPoolStatus(
                 replica.PoolId, replica.ReplicaId.Value, live.Since, PoolBuild.Current,
-                [.. instances.OrderBy(instance => instance.InstanceId)]));
+                [.. instances.OrderBy(instance => instance.InstanceId)],
+                holdsFeedSubscription?.Invoke(replica.ReplicaId.Value)));
         }
 
         return [.. pools.OrderBy(pool => pool.PoolId, StringComparer.Ordinal)];

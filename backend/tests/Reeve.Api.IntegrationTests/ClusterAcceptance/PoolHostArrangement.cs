@@ -208,6 +208,19 @@ internal sealed class PoolHostArrangement
         return created.Id;
     }
 
+    public async Task<Guid> SeedWorkloadAsync(FencedReplica at, Guid pluginInstanceId, string pluginTypeId, string workloadId)
+    {
+        var workloadInstanceId = Guid.NewGuid();
+        await using var scope = at.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<Reeve.Workloads.Abstractions.IWorkloadInstanceRepository>().AddAsync(
+            Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(workloadInstanceId, pluginInstanceId, pluginTypeId, workloadId, DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.KnownWorkloadInstanceIds>().ReadAsync(CancellationToken.None);
+        return workloadInstanceId;
+    }
+
+    public static Task<PoolHostGatewaySession> ConnectGatewayAsync(FencedReplica at, Guid workloadInstanceId) =>
+        PoolHostGatewaySession.ConnectAsync(at, workloadInstanceId, PoolHostBounds.Rest);
+
     public void Track(Guid instanceId) => instances.Add(instanceId);
 
     public Task<HttpResponseMessage> StartConfigFlowAsync(FencedReplica at, string typeId) =>

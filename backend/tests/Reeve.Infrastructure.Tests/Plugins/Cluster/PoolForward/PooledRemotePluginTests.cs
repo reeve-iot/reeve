@@ -43,12 +43,28 @@ public sealed class PooledRemotePluginTests
     }
 
     [Fact]
-    public void A_remote_object_exposes_no_adapter_observation_or_drain_capability_even_when_the_entry_lists_the_contract()
+    public void A_remote_object_exposes_the_adapter_telemetry_and_data_frame_ingestors_the_entry_lists()
     {
         var plugin = new RemotePluginRig(Everything).Plugin;
 
+        plugin.TryGetCapability<IAdapterTelemetryIngestor>().Should().NotBeNull();
+        plugin.TryGetCapability<IAdapterDataFrameIngestor>().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_remote_object_without_the_adapter_contracts_has_no_ingestor()
+    {
+        var plugin = new RemotePluginRig(InstanceContracts.Input).Plugin;
+
         plugin.TryGetCapability<IAdapterTelemetryIngestor>().Should().BeNull();
         plugin.TryGetCapability<IAdapterDataFrameIngestor>().Should().BeNull();
+    }
+
+    [Fact]
+    public void A_remote_object_exposes_no_observation_checkpoint_or_drain_capability_even_when_the_entry_lists_the_contract()
+    {
+        var plugin = new RemotePluginRig(Everything).Plugin;
+
         plugin.TryGetCapability<IAdapterObservationConsumer>().Should().BeNull();
         plugin.TryGetCapability<IAdapterObservationCheckpointSource>().Should().BeNull();
         plugin.TryGetCapability<IPluginDrainable>().Should().BeNull();

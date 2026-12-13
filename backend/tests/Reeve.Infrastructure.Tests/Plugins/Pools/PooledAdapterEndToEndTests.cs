@@ -40,6 +40,7 @@ public abstract class PooledAdapterEndToEndTests(PoolTransport transport) : Pool
         var instances = Substitute.For<IPluginInstanceManager>();
         instances.GetPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         instances.GetLoadedPlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
+        instances.GetLoadedOrRemotePlugin(Arg.Any<Guid>()).Returns(call => manager?.GetPlugin(call.Arg<Guid>()));
         var rows = Substitute.For<IWorkloadInstanceRepository>();
         rows.GetByIdAsync(WorkloadInstance, Arg.Any<CancellationToken>())
             .Returns(_ => Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.Create(WorkloadInstance, _instanceId, FixtureTypeId, WorkloadId, DateTimeOffset.UtcNow));

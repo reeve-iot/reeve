@@ -42,12 +42,17 @@ public sealed class CameraMotionRepeatersTests
     private sealed class Harness : IAsyncDisposable
     {
         private readonly ConcurrentQueue<Beat> _beats = new();
+        private readonly ConcurrentQueue<bool> _gateScopes = new();
         private readonly SemaphoreSlim _attempted = new(0);
         private readonly DeviceIngestViewCache _views;
         private int _lookups;
         private int _viewLoads;
 
         public FakeTimeProvider Time { get; } = new(Start);
+
+        public AmbientClusterScopes Scopes { get; } = new();
+
+        public IReadOnlyList<bool> GateCalledInsideScope => [.. _gateScopes];
 
         public WarningCounter Log { get; } = new();
 
@@ -87,6 +92,7 @@ public sealed class CameraMotionRepeatersTests
                 .Returns(call =>
                 {
                     var failure = GateFailure;
+                    _gateScopes.Enqueue(Scopes.Current is not null);
                     _attempted.Release();
                     if (failure is not null) throw failure;
                     _beats.Enqueue(new Beat(call.ArgAt<Guid>(0), call.ArgAt<string?>(1), call.ArgAt<DateTimeOffset?>(2)));
@@ -174,6 +180,20 @@ public sealed class CameraMotionRepeatersTests
 
         h.Beats.Should().ContainSingle().Which.Should().Be(new Beat(CameraA, DeviceTypes.Camera, observed));
         h.Repeaters.RunningCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_repeater_started_inside_a_scope_ticks_outside_that_scope()
+    {
+        await using var h = new Harness();
+        using (h.Scopes.BeginUnitOfWork())
+        {
+            await h.StartAsync();
+            h.Time.Advance(CameraMotionReporting.RepeatEvery);
+            await h.WaitForGateCallsAsync(2);
+        }
+
+        h.GateCalledInsideScope.Should().Equal(true, false);
     }
 
     [Fact]

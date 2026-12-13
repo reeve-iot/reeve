@@ -154,8 +154,12 @@ Upgrading:
   what is done with a running instance of it: device commands and resync, redescribe, the plugin's HTTP endpoint, views,
   navigation, the action list and the start and end of an action, diagnostics, onboarding, notification sinks and test
   notifications, a camera's media origin, plane ingest and live WebRTC viewing, the peer calls of other plugins, the refresh
-  of a plugin's OAuth token (the owner of the refresh reads the client's refresh context from the host) and the reload of
-  an instance, which the host runs and audits once and answers with its own replica id. A replica names the instances of
+  of a plugin's OAuth token (the owner of the refresh reads the client's refresh context from the host), the reload of
+  an instance, which the host runs and audits once and answers with its own replica id, and the telemetry, discovery and
+  data frames of an adapter session that another replica holds (each frame is one call to the host, in order within the
+  session; a frame that cannot be forwarded is dropped, and a frame for a pool that no replica hosts is dropped with a
+  warning that says so). A replica that holds an adapter session asks it to reconnect when its table first shows a new
+  incarnation of the instance, so the plugin receives the snapshot again after a start. A replica names the instances of
   another replica's pool one or two status intervals after they started. A call that ran nothing is answered with the
   code `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`, `forward_not_taken` or `forward_too_large`
   (400 for a device command, a resync and a test notification, 409 for a reload, 503 for the plugin's endpoint, 413 for a
@@ -404,11 +408,29 @@ Upgrading:
   and the Warning for an alert that a pooled subscriber dropped because its pool published no replica name the pool.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
   bridge sidecar, and no plugin references it.
+- A pooled plugin in a pool that connects, on a clustered installation, has one copy, and observation replication is off
+  for it on every backend, the pool's host included: the host replicates no frames for its adapters and calls neither
+  `ObserveAsync`, `OnObservationGapAsync` nor the checkpoint members. Its `IWorkloadObservationView` reads `Local` while
+  any backend holds the adapter's session, and `GetSessionOwnershipAsync` answers `Local` instead of `Remote` in that
+  case. A plugin in the default pool the backend launches, an in-process plugin and an installation of one backend keep
+  today's behaviour.
+- The device-state and typed-state feeds of a pooled plugin in a pool that connects, on a clustered installation, carry the
+  states every backend ingests, not only those of the backend that hosts its pool. Each backend publishes what it ingests on
+  the new bus channel `pooled_feed_states` while the status report of another replica says that a pool holds a feed
+  subscription (`feedSubscribed` on a hosted pool of the `reeve` status section), and the host feeds what it receives to
+  these plugins' feeds only, never to feed-driven triggers or automations. The plain feed can deliver a state more than once
+  and out of order, and a state published during a Redis interruption is lost until the source's next change. During a roll,
+  a backend of an earlier build neither reports nor publishes, so the host misses the states that backend ingests until it
+  runs this build; see [the state feed of a plugin with one copy](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy).
+  For such a plugin `IPluginHostServices.ReplicaId` is the id of the backend that hosts its pool and changes when the pool moves.
 
 ### Fixed
 
 - A second reload of a plugin instance whose pool another replica hosts is refused with `reload_refused` while the first
   reload holds the instance stopped, where it answered `gone`.
+- A user whose device access is revoked stops receiving realtime pushes for workload-fed devices without the adapter
+  reconnecting, and a workload gateway frame sees configuration that changed after its socket opened. A frame that
+  arrives while the replica does not serve ends the session, and the adapter reconnects.
 - A plugin instance that starts after its adapter's session was evicted for missed heartbeats, while the socket stayed
   open, asks that socket to reconnect. It no longer waits up to a minute for the orphan check to close it before the
   plugin reports healthy.

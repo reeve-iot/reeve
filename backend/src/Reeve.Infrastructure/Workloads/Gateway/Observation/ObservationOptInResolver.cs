@@ -67,6 +67,7 @@ internal sealed class ObservationOptInResolver(
         if (!_enabled) return ObservationOptIn.Off;
         var target = await targets.ResolveTargetAsync(instanceId, ct).ConfigureAwait(false);
         if (target is not { ModuleInstanceId: var owner, ModuleId: var moduleId } || owner == Guid.Empty) return ObservationOptIn.Off;
+        if (router.IsSingleCopy(owner)) return ObservationOptIn.Off;
         if (router.ResolveObservationConsumer(owner) is not { } consumer) return ObservationOptIn.Off;
 
         try

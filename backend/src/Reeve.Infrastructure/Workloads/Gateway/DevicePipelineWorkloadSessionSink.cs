@@ -98,7 +98,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
         if (!IsOwnerRunning(target.Value.ModuleInstanceId))
         {
-            WarnOwnerNotRunning(instanceId, target.Value.ModuleInstanceId, "snapshot");
+            await WarnOwnerNotRunningAsync(instanceId, target.Value.ModuleInstanceId, "snapshot", cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -148,7 +148,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
         if (!IsOwnerRunning(target.Value.ModuleInstanceId))
         {
-            WarnOwnerNotRunning(instanceId, target.Value.ModuleInstanceId, "state");
+            await WarnOwnerNotRunningAsync(instanceId, target.Value.ModuleInstanceId, "state", cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -171,7 +171,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
         if (!IsOwnerRunning(target.Value.ModuleInstanceId))
         {
-            WarnOwnerNotRunning(instanceId, target.Value.ModuleInstanceId, "discovery");
+            await WarnOwnerNotRunningAsync(instanceId, target.Value.ModuleInstanceId, "discovery", cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -182,17 +182,43 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
     private bool IsOwnerRunning(Guid pluginInstanceId)
         => router.IsInstanceLoaded(pluginInstanceId);
 
-    private void WarnOwnerNotRunning(Guid instanceId, Guid pluginInstanceId, string what)
+    private async ValueTask WarnOwnerNotRunningAsync(Guid instanceId, Guid pluginInstanceId, string what, CancellationToken cancellationToken)
     {
-        if (ownerStoppedWarned.TryAdd((instanceId, what), 0))
+        if (!ownerStoppedWarned.TryAdd((instanceId, what), 0))
+        {
+            return;
+        }
+
+        if (await UnreachableQuietlyAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false) is { } unreachable)
         {
             logger.LogWarning(
                 "Dropping {What} frames from workload session {WorkloadInstanceId}: its owning plugin instance "
-                + "{ModuleInstanceId} is not running, so nothing can interpret them and materializing a device "
-                + "here would create an untyped one that no later repair can fix. The adapter's "
-                + "snapshot-on-reconnect will re-assert these devices once the instance is running. Suppressing "
-                + "further warnings for this session and frame type.",
-                what, instanceId, pluginInstanceId);
+                + "{ModuleInstanceId} cannot be reached from this replica. {Reason} The adapter's snapshot-on-reconnect "
+                + "will re-assert these devices once the pool has a host. Suppressing further warnings for this "
+                + "session and frame type.",
+                what, instanceId, pluginInstanceId, unreachable);
+            return;
+        }
+
+        logger.LogWarning(
+            "Dropping {What} frames from workload session {WorkloadInstanceId}: its owning plugin instance "
+            + "{ModuleInstanceId} is not running, so nothing can interpret them and materializing a device "
+            + "here would create an untyped one that no later repair can fix. The adapter's "
+            + "snapshot-on-reconnect will re-assert these devices once the instance is running. Suppressing "
+            + "further warnings for this session and frame type.",
+            what, instanceId, pluginInstanceId);
+    }
+
+    private async ValueTask<string?> UnreachableQuietlyAsync(Guid pluginInstanceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await router.UnreachableAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogOwnerReachCheckFailed(logger, ex, pluginInstanceId);
+            return null;
         }
     }
 
@@ -213,7 +239,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         var frameIngestor = router.ResolveDataFrameIngestor(target.Value.ModuleInstanceId);
         if (frameIngestor is null)
         {
-            WarnUnclaimedDataKindOnce(instanceId, dataKind);
+            await WarnUnclaimedDataKindOnceAsync(instanceId, target.Value.ModuleInstanceId, dataKind, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -236,7 +262,7 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
             cancellationToken).ConfigureAwait(false);
     }
 
-    private void WarnUnclaimedDataKindOnce(Guid instanceId, string dataKind)
+    private async ValueTask WarnUnclaimedDataKindOnceAsync(Guid instanceId, Guid pluginInstanceId, string dataKind, CancellationToken cancellationToken)
     {
         if (dataKind.Length > MaxUnclaimedDataKindLength)
         {
@@ -261,10 +287,21 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
         }
         if (shouldWarn)
         {
-            logger.LogWarning(
-                "Workload {InstanceId}: DATA frame of plugin-specific kind '{DataKind}' has no IAdapterDataFrameIngestor "
-                + "on this replica — the frame is DROPPED. Further frames of this kind are not logged until one is routed.",
-                instanceId, dataKind);
+            if (await UnreachableQuietlyAsync(pluginInstanceId, cancellationToken).ConfigureAwait(false) is { } unreachable)
+            {
+                logger.LogWarning(
+                    "Workload {InstanceId}: DATA frame of plugin-specific kind '{DataKind}' DROPPED: its owning plugin "
+                    + "instance {ModuleInstanceId} cannot be reached from this replica. {Reason} Further frames of this kind are not "
+                    + "logged until one is routed.",
+                    instanceId, dataKind, pluginInstanceId, unreachable);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "Workload {InstanceId}: DATA frame of plugin-specific kind '{DataKind}' has no IAdapterDataFrameIngestor "
+                    + "on this replica — the frame is DROPPED. Further frames of this kind are not logged until one is routed.",
+                    instanceId, dataKind);
+            }
         }
         else if (shouldSuppress)
         {
@@ -405,6 +442,9 @@ public sealed partial class DevicePipelineWorkloadSessionSink(
 
     [LoggerMessage(EventId = 8811, EventName = "WorkloadIngestorDispatchError", Level = LogLevel.Trace, Message = "Workload {InstanceId} ingestor dispatch of a {FrameType} frame failed for plugin {ModuleId}/{ModuleInstanceId} (suppressed; an error of this plugin instance was logged at Error less than {Interval} ago).")]
     private static partial void LogIngestorDispatchErrorSuppressed(ILogger logger, Exception exception, Guid instanceId, string frameType, string moduleId, Guid moduleInstanceId, TimeSpan interval);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the pool of plugin instance {ModuleInstanceId} has a host this replica can reach.")]
+    private static partial void LogOwnerReachCheckFailed(ILogger logger, Exception exception, Guid moduleInstanceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not tell whether the owner of workload {InstanceId} is stopped.")]
     private static partial void LogOwnerStoppedCheckFailed(ILogger logger, Exception exception, Guid instanceId);

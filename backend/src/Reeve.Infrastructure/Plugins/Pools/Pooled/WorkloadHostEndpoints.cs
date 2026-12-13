@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints) : IPoolHostEndpoints
+internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints, IPoolHostRule poolHostRule, Func<PluginRegistry> registry) : IPoolHostEndpoints
 {
     public void Register(PoolSession session, PoolReplicaId replicaId)
     {
@@ -41,11 +41,16 @@ internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints) : IPoolHost
         return new WorkloadAwaitResponse(result.Outcome, response);
     }
 
-    private static async Task<WorkloadOwnershipResponse> OwnershipAsync(PooledBinding binding, WorkloadsOwnershipRequest request, CancellationToken cancellationToken)
+    private async Task<WorkloadOwnershipResponse> OwnershipAsync(PooledBinding binding, WorkloadsOwnershipRequest request, CancellationToken cancellationToken)
     {
         var ownership = await HostEndpoints.Facade<IWorkloadCommandSender>(binding).GetSessionOwnershipAsync(request.WorkloadId, cancellationToken).ConfigureAwait(false);
-        return new WorkloadOwnershipResponse(ownership);
+        return new WorkloadOwnershipResponse(HeldByTheOneCopy(binding, ownership));
     }
+
+    private WorkloadSessionOwnership HeldByTheOneCopy(PooledBinding binding, WorkloadSessionOwnership ownership) =>
+        ownership == WorkloadSessionOwnership.Remote && poolHostRule.SingleCopyFor(registry().Find(binding.PluginTypeId))
+            ? WorkloadSessionOwnership.Local
+            : ownership;
 
     private static async Task<WorkloadEndpointResponse> EndpointAsync(PooledBinding binding, WorkloadsEndpointRequest request, CancellationToken cancellationToken)
     {

@@ -14,7 +14,7 @@ These mistakes compile and fail silently or break the protocol.
 | Marking a permission `required: true` | It blocks the install when the code is not granted at first setup. It is not a hint. | Mark it required only if the plugin cannot start without it. |
 | Deriving the sensitive-field set from the static schema | A config-flow plugin's static schema is typically empty, so every secret is written to the settings store in plaintext. | Union the sensitive set from the per-step field declarations. |
 | Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. | Read through the host and hold nothing. |
-| Causing an effect from an observation observer | The observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. | Apply state only and leave effects to the ingestor. See [adapter frames on every replica](#adapter-frames-on-every-replica). |
+| Causing an effect from an observation observer | Where a plugin has more than one copy, the observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. | Apply state only and leave effects to the ingestor. See [adapter frames on every replica](#adapter-frames-on-every-replica). |
 | Opening a long-lived connection without a lease | Every replica opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
 | Reading a `null` lease as final | The replica is not serving yet or is fenced, or a peer owns the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
 | Timestamping a broadcast reading with the replica's clock | Each replica passes a different time for one message, so every replica stores its own telemetry row and a DeltaUsage meter bills it once per replica. | Pass the device's clock, or the receipt time only where one replica hears each message. Otherwise leave it null. |
@@ -160,7 +160,8 @@ that connection: like any raw socket it passes neither the host list nor the add
 `mqtt.outbound` is refused as an unknown code. The WASM lane has no MQTT, so such a plugin is a native plugin.
 
 The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
-the instance id and the connection's role), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
+the instance id and the connection's role; for a plugin that has one copy `ReplicaId` is the id of the backend that hosts its pool and changes
+when the pool moves, and an id derived from it stays unique because there is one copy), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
 connection that publishes a retained status topic with a will is opened only by the replica that holds the
 instance's connection-ownership lease, so one replica's dropped link does not mark the topic offline for all.
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
@@ -480,6 +481,7 @@ The framework stamps every write with its own clock, so you do not have to order
 
 **State feed.**
 - Each handler you subscribe to the device-state or typed-state feed of `IDeviceReadAccess` gets its own queue of 256 snapshots and runs off the host's ingest path, one snapshot at a time, each device source's in order. When a handler falls behind and its queue is full, a newer snapshot of a device source replaces the one of that source still queued, so the handler loses only intermediate states, never a source's latest. The host logs a warning about it at most once a minute. The queue is bounded by count, not by size, and past 256 it holds at most one snapshot per device source. The token a handler receives is cancelled when its subscription is released. A plugin subscribed to both feeds gets no ordering between them.
+- On a cluster, the feeds of a plugin that has one copy (a pooled plugin in a pool that connects, see [adapter frames on every replica](#adapter-frames-on-every-replica)) carry the states every backend ingests, not only those of the backend that hosts its pool. The typed feed does not deliver a state older than one it has already delivered for that source, except just after a source moves between backends: a state from another backend can then arrive after a newer local one, and the source's next change corrects it. The plain feed has no version, so a state can arrive more than once and out of order, and the last value your handler got can be older than the stored one until the source's next change: read the current state through `IDeviceReadAccess` when order matters. A state published while Redis was interrupted is lost, and the source's next change corrects it. A new subscription sees the states other backends ingest after one or two status intervals, and the first states of a device that is new to the fleet reach it only once the backend hosting the pool has applied the device. See [the state feed of a plugin with one copy](../operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy).
 - The typed snapshot pushed to consumers of the state feed is a flat camelCase property map whose key names are a frozen contract: `state` for gang index 0 and `state_l{index+1}` beyond it, following the Zigbee2MQTT convention. Nothing type-checks them, so a rename breaks every consumer silently. Unmapped properties fill the gaps, re-typed to their declared JSON value kind and never overwriting a key a typed arm already set.
 
 ### Reporting camera motion
@@ -768,6 +770,17 @@ of one adapter session reach your plugin one after the other, in the order the a
 them, while each call honours its token. A call ends after 30 s (see [limits of a pooled
 instance](#limits-of-a-pooled-instance)).
 
+A plugin that runs in a pool that connects (every pool but the default pool the backend launches itself) on a clustered
+installation has one copy, and no other replica holds one. For it observation replication is off: the host replicates no
+frames and never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local` while any backend holds the session, and
+`GetSessionOwnershipAsync` answers `Local` and never `Remote`. The ingestors of that plugin receive the telemetry, discovery and data frames of
+every session of its workloads, whichever backend holds the session: a backend that does not host the pool forwards each
+frame to the host as one call, the frames of one session arrive in the order the session sent them, and a frame that cannot be forwarded
+is dropped and never retried. The frames of two sessions of one workload (the adapter reconnected to another backend) are not ordered against
+each other, and the new session's snapshot re-asserts. When the pool's process is replaced, each backend that holds a session
+of the instance asks it to reconnect once its table shows the new incarnation, so the snapshot reaches the new copy one or two status intervals after the start.
+The rest of this section applies to a plugin that runs in more than one copy.
+
 Every other replica's copy of your plugin hears nothing. If your plugin builds state from those frames (a registry of devices, an attribute cache, the key a peer announced), the other replicas' copies do not have it. Observation replication hands them the frames you ask for. It runs when `Workloads:ObservationReplication:Enabled` is true. When unset, it follows `Coordination:Clustered`.
 
 ### Opting in: `IAdapterObservationConsumer`
@@ -865,7 +878,7 @@ Fetch it with `TryGet<IWorkloadObservationView>()`. It comes with `workloads.com
 
 | Availability | Meaning |
 |---|---|
-| `Local` | This replica holds the session, so your own state is the owner's. `Complete` is the owner's completeness. |
+| `Local` | This replica holds the session, so your own state is the owner's. `Complete` is the owner's completeness. A plugin that has one copy on a cluster reads `Local` while any backend holds the session. |
 | `Replicated` | State arrives through replication. `Complete`, `BehindOwner` and `OwnerPaused` say how far to trust it. It stays `Replicated` while the adapter is offline. |
 | `Unavailable` | Nothing is replicated to this replica: one replica, replication off, a failed Redis read, an owner not replicating, or a plugin version mismatch. Behave exactly as a non-owner did without replication. |
 

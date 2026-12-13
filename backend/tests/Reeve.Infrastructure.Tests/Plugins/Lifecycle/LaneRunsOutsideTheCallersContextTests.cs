@@ -26,7 +26,7 @@ public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManage
 {
     private readonly string _database = "lane_context_" + Guid.NewGuid().ToString("N");
     private readonly FakeGenerationStore _store = new();
-    private readonly AmbientScopes _scopes = new();
+    private readonly AmbientClusterScopes _scopes = new();
     private readonly PluginGenerationGuard _guard;
 
     public LaneRunsOutsideTheCallersContextTests() =>
@@ -190,44 +190,5 @@ public sealed class LaneRunsOutsideTheCallersContextTests : PluginInstanceManage
             lock (Turns) Turns.Add(PluginRollAmbientTurn.Current);
             return IPluginReloadGuard.None.BeginAsync(instanceId, cancellationToken);
         }
-    }
-
-    private sealed class AmbientScopes : IClusterScopeAccessor
-    {
-        private static readonly AsyncLocal<AmbientScope?> Ambient = new();
-
-        public IClusterScope? Current => Ambient.Value;
-
-        public IClusterScopeHandle BeginUnitOfWork() => Begin(ClusterScopeKind.UnitOfWork);
-
-        public IClusterScopeHandle BeginBackground() => Begin(ClusterScopeKind.Background);
-
-        private static AmbientScope Begin(ClusterScopeKind kind)
-        {
-            var scope = new AmbientScope(kind, Ambient.Value);
-            Ambient.Value = scope;
-            return scope;
-        }
-
-        internal sealed class AmbientScope(ClusterScopeKind kind, AmbientScope? parent) : IClusterScope, IClusterScopeHandle
-        {
-            public ClusterScopeKind Kind => kind;
-            public IReadOnlyList<long> Seqs => [];
-            public bool CommitRefused => false;
-            public bool AcknowledgedAtCommit => false;
-            public IGeneration? PinnedGeneration { get; set; }
-            public IReadOnlyCollection<DbTransaction> OpenTransactions => [];
-            public IClusterScope Scope => this;
-            public void Dispose() => Ambient.Value = parent;
-        }
-    }
-
-    private sealed class PinningGenerations(FakeGenerationStore store, AmbientScopes scopes) : IClusterGenerations
-    {
-        public IGeneration? Current => store.Current;
-
-        public IGeneration? TryPin() => scopes.Current is AmbientScopes.AmbientScope scope
-            ? scope.PinnedGeneration ??= store.TryPin()
-            : throw new InvalidOperationException("TryPin needs a live scope");
     }
 }

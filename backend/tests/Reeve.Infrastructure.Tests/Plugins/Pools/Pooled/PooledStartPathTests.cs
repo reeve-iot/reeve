@@ -1418,8 +1418,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var written = File.GetLastWriteTimeUtc(assemblyPath);
         var content = await File.ReadAllBytesAsync(assemblyPath);
         content[^1] ^= 0xFF;
-        await File.WriteAllBytesAsync(assemblyPath, content);
-        File.SetLastWriteTimeUtc(assemblyPath, written);
+        await ReplaceFileAsync(assemblyPath, content, written);
 
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
@@ -1439,8 +1438,7 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         var written = File.GetLastWriteTimeUtc(assemblyPath);
         var content = await File.ReadAllBytesAsync(assemblyPath);
         content[^1] ^= 0xFF;
-        await File.WriteAllBytesAsync(assemblyPath, content);
-        File.SetLastWriteTimeUtc(assemblyPath, written.AddSeconds(5));
+        await ReplaceFileAsync(assemblyPath, content, written.AddSeconds(5));
 
         RequireOk(await manager.StartInstanceWithResultAsync(_instanceId, CancellationToken.None));
 
@@ -1468,6 +1466,14 @@ public sealed class PooledStartPathTests : PooledManagerTestBase, IAsyncLifetime
         computations.Should().ContainSingle().Which.Should().Be(Path.GetFullPath(assemblyPath));
         manager.GetLoadedAssemblySha(assemblyPath).Should().Be(await hashes.OfAsync(assemblyPath, CancellationToken.None));
         computations.Should().HaveCount(1);
+    }
+
+    private static async Task ReplaceFileAsync(string path, byte[] content, DateTime lastWriteUtc)
+    {
+        var staged = path + ".replacement";
+        await File.WriteAllBytesAsync(staged, content);
+        File.SetLastWriteTimeUtc(staged, lastWriteUtc);
+        File.Move(staged, path, overwrite: true);
     }
 
     private PluginInstanceManager ManagerListing(Microsoft.Extensions.Logging.ILogger<PluginInstanceManager>? logger = null)

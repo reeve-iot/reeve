@@ -475,7 +475,7 @@ public sealed class WorkloadObservationCatchUpTests
             sessions.GetLocalityAsync(Instance, Arg.Any<CancellationToken>()).Returns(_ => LocalityAsync());
             View = new WorkloadObservationView(Plugin, repository, new ObservationViewServices(
                 ObservationReplicationTestMode.Create(true), sessions, () => Views, store, LocalSessions, Time,
-                NullLogger.Instance));
+                NullLogger.Instance, _ => false));
         }
 
         public ObservedTimeProvider Time { get; } = new();

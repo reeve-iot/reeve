@@ -71,6 +71,8 @@ public interface IPluginInstanceManager
 
     bool HasRemoteInstanceOf(string pluginTypeId) => false;
 
+    bool IsSingleCopy(Guid instanceId) => false;
+
     PluginIncarnation? GetPluginIncarnation(Guid instanceId);
 
     Reeve.PluginAbstractions.Repairs.IRepairFlowFactory? GetRepairFlowFactory(Guid instanceId);
