@@ -48,6 +48,7 @@ internal sealed class RemotePlugins(
         {
             if (built.TryGetValue(entry.InstanceId, out var held) && held.Key == entry.Key)
             {
+                held.ReadBuild(entry);
                 return held;
             }
 

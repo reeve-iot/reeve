@@ -9,7 +9,8 @@ public sealed class LocalHostedPools(
     IPoolPresence presence,
     PoolLaunches launches,
     IPoolPlacements placements,
-    IPluginInstanceManager manager)
+    IPluginInstanceManager manager,
+    IPluginAssemblyChangeStore changes)
 {
     public IReadOnlyList<HostedPoolStatus> Current()
     {
@@ -48,6 +49,7 @@ public sealed class LocalHostedPools(
         }
 
         var facts = pooled.Facts;
+        var assemblyPath = manager.GetHealthSnapshot(instanceId).AssemblyPath;
         return new HostedInstanceStatus(
             instanceId,
             incarnation.Number,
@@ -57,6 +59,8 @@ public sealed class LocalHostedPools(
             facts.OnboardingKind,
             facts.OnboardingDisplayName,
             facts.PluginVersion,
-            manager.IsPermissionGranted(instanceId, PluginPermissions.HttpEndpoints));
+            manager.IsPermissionGranted(instanceId, PluginPermissions.HttpEndpoints),
+            assemblyPath is null ? null : manager.GetLoadedAssemblySha(assemblyPath),
+            assemblyPath is null ? null : changes.GetPendingSha(assemblyPath));
     }
 }

@@ -514,6 +514,35 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         await FluentActions.Awaiting(() => sender.Service.GetReloadPreviewAsync(actor, instanceId, stop.Token).WaitAsync(Guard)).Should().ThrowAsync<OperationCanceledException>();
     }
 
+    private async Task<PluginInstanceResponse> InstanceAtSenderAsync()
+    {
+        sender.Manager.GetHealthSnapshot(instanceId).Returns(
+            new PluginRuntimeHealthSnapshot(PluginHealthStatus.Unknown, "Instance is not running.", null, 0, null, null, null));
+        return await sender.Service.GetInstanceAsync(actor, instanceId, CancellationToken.None).WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task The_instance_page_of_an_instance_a_pool_elsewhere_runs_shows_the_build_the_host_reported_and_an_update_when_they_differ()
+    {
+        remote.ReadBuild(rig.Entry with { LoadedSha = "aaa", PendingSha = "bbb" });
+
+        var response = await InstanceAtSenderAsync();
+
+        (response.LoadedAssemblySha256, response.PendingAssemblySha256, response.UpdateAvailable).Should().Be(("aaa", "bbb", true));
+    }
+
+    [Fact]
+    public async Task The_instance_page_shows_no_update_when_the_host_reported_the_same_build_or_none()
+    {
+        remote.ReadBuild(rig.Entry with { LoadedSha = "aaa", PendingSha = "aaa" });
+        var same = await InstanceAtSenderAsync();
+
+        remote.ReadBuild(rig.Entry);
+        var none = await InstanceAtSenderAsync();
+
+        (same.UpdateAvailable, none.LoadedAssemblySha256, none.PendingAssemblySha256, none.UpdateAvailable).Should().Be((false, null, null, false));
+    }
+
     private sealed class Side : IDisposable
     {
         private readonly ReeveDbContext db = new(new DbContextOptionsBuilder<ReeveDbContext>()

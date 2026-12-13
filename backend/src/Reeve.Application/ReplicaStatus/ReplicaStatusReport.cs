@@ -15,7 +15,9 @@ public sealed record HostedInstanceStatus(
     string? OnboardingKind = null,
     string? OnboardingDisplayName = null,
     string? PluginVersion = null,
-    bool? HttpEndpoints = null);
+    bool? HttpEndpoints = null,
+    string? LoadedSha = null,
+    string? PendingSha = null);
 
 public sealed record HostedPoolStatus(
     string PoolId, Guid PoolReplicaId, DateTimeOffset SinceUtc, string Build, IReadOnlyList<HostedInstanceStatus> Instances);

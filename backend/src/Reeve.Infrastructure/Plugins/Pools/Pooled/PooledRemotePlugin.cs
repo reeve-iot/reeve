@@ -9,6 +9,8 @@ internal sealed class PooledRemotePlugin : PooledInstance
 {
     private readonly PooledExposure exposure;
     private readonly PoolForwardFunnel funnel;
+    private volatile string? loadedSha;
+    private volatile string? pendingSha;
 
     public PooledRemotePlugin(
         RemoteEntry entry,
@@ -34,6 +36,7 @@ internal sealed class PooledRemotePlugin : PooledInstance
             new RemoteMenu(HasMenu(entry.Contracts), menuInterval))
     {
         Key = entry.Key;
+        ReadBuild(entry);
         poolId = entry.PoolId;
         funnel = new PoolForwardFunnel(forward, entry, forget);
         exposure = PooledExposure.BuildRemote(
@@ -44,6 +47,14 @@ internal sealed class PooledRemotePlugin : PooledInstance
     }
 
     public RemoteKey Key { get; }
+
+    public (string? LoadedSha, string? PendingSha) Build => (loadedSha, pendingSha);
+
+    internal void ReadBuild(RemoteEntry entry)
+    {
+        loadedSha = entry.LoadedSha;
+        pendingSha = entry.PendingSha;
+    }
 
     public override PoolReplicaId? BoundReplica => null;
 

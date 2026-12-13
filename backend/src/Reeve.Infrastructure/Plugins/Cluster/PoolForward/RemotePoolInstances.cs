@@ -144,7 +144,9 @@ internal sealed partial class RemotePoolInstances(
                 instance.OnboardingKind,
                 instance.OnboardingDisplayName,
                 instance.PluginVersion,
-                endpoints)
+                endpoints,
+                instance.LoadedSha,
+                instance.PendingSha)
             : null;
 
     private void LogUnreadable(Exception exception)

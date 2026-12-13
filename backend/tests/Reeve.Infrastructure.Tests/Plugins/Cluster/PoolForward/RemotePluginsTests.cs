@@ -79,6 +79,20 @@ public sealed class RemotePluginsTests
     }
 
     [Fact]
+    public async Task The_build_the_host_reports_follows_each_refresh_on_the_same_object_and_is_unknown_where_the_entry_has_none()
+    {
+        var id = Guid.NewGuid();
+        await HostedAsync("reeve-1", hostProcess, poolReplica, Instance(id: id, typeId: RemotePluginRig.TypeId));
+        var held = (PooledRemotePlugin)plugins.Find(id)!.Plugin;
+        held.Build.Should().Be((null, null));
+
+        await HostedAsync("reeve-1", hostProcess, poolReplica, Instance(id: id, typeId: RemotePluginRig.TypeId, loadedSha: "aaa", pendingSha: "bbb"));
+
+        plugins.Find(id)!.Plugin.Should().BeSameAs(held);
+        held.Build.Should().Be(("aaa", "bbb"));
+    }
+
+    [Fact]
     public async Task An_entry_of_a_type_without_a_pooled_factory_is_skipped()
     {
         var instance = Instance(typeId: "another-type");

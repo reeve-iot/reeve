@@ -1642,6 +1642,16 @@ public sealed partial class PluginManagementService(
     private async Task<ComposedPluginHealth> ReadHealthAsync(PluginInstance instance, CancellationToken ct) =>
         (await pluginHealthView.ReadAsync([instance], ct))[instance.Id];
 
+    private (string? LoadedSha, string? PendingSha) BuildOf(Guid instanceId, string? assemblyPath)
+    {
+        if (assemblyPath is not null)
+        {
+            return (pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
+        }
+
+        return pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote ? remote.Build : (null, null);
+    }
+
     private PluginInstanceResponse MapInstanceResponse(
         PluginInstance instance,
         IReadOnlyDictionary<string, string> config,
@@ -1653,9 +1663,7 @@ public sealed partial class PluginManagementService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
 
         var snapshot = pluginInstanceManager.GetHealthSnapshot(instance.Id);
-        var assemblyPath = snapshot.AssemblyPath;
-        var loadedSha = assemblyPath is not null ? pluginInstanceManager.GetLoadedAssemblySha(assemblyPath) : null;
-        var pendingSha = assemblyPath is not null ? assemblyChangeStore.GetPendingSha(assemblyPath) : null;
+        var (loadedSha, pendingSha) = BuildOf(instance.Id, snapshot.AssemblyPath);
         var updateAvailable = loadedSha is not null && pendingSha is not null &&
                               !string.Equals(loadedSha, pendingSha, StringComparison.OrdinalIgnoreCase);
 

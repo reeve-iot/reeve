@@ -21,14 +21,16 @@ public sealed class HostedInstanceStatusTests
     private readonly IPoolPresence presence = Substitute.For<IPoolPresence>();
     private readonly IPoolPlacements placements = Substitute.For<IPoolPlacements>();
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
+    private readonly IPluginAssemblyChangeStore changes = Substitute.For<IPluginAssemblyChangeStore>();
 
-    private HostedInstanceStatus Listed(Guid instanceId, IReevePlugin plugin, long incarnation = 5)
+    private HostedInstanceStatus Listed(Guid instanceId, IReevePlugin plugin, long incarnation = 5, string? assemblyPath = null)
     {
         presence.Live().Returns([new PoolPresence(
             new PoolReplica("garage", PoolReplicaId.New(), 4242, Substitute.For<IPoolCaller>(), CancellationToken.None), Start, true)]);
         placements.RunningPools().Returns(new Dictionary<Guid, string> { [instanceId] = "garage" });
         manager.GetPluginIncarnation(instanceId).Returns(new PluginIncarnation(plugin, incarnation));
-        return new LocalHostedPools(presence, TestPoolLaunches.Child(), placements, manager).Current().Single().Instances.Single();
+        manager.GetHealthSnapshot(instanceId).Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, assemblyPath, null));
+        return new LocalHostedPools(presence, TestPoolLaunches.Child(), placements, manager, changes).Current().Single().Instances.Single();
     }
 
     [Fact]
@@ -46,6 +48,37 @@ public sealed class HostedInstanceStatusTests
         listed.Should().BeEquivalentTo(new HostedInstanceStatus(
             instanceId, 5, "pool-fixture", [InstanceContracts.Input, InstanceContracts.Onboarding, InstanceContracts.Views], "Provider", "kind", "Display", "1.2.3", true),
             options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public void The_loaded_and_pending_build_of_the_assembly_the_instance_runs_from_are_listed_with_it()
+    {
+        var instanceId = Guid.NewGuid();
+        var pooled = Substitute.For<IPooledInstance>();
+        pooled.Contracts.Returns(new HashSet<string>());
+        pooled.Facts.Returns(new InstanceFacts(null, null, null, null, null, null));
+        manager.GetPluginTypeId(instanceId).Returns("pool-fixture");
+        manager.GetLoadedAssemblySha("/plugins/a.dll").Returns("loaded-sha");
+        changes.GetPendingSha("/plugins/a.dll").Returns("pending-sha");
+
+        var listed = Listed(instanceId, pooled, assemblyPath: "/plugins/a.dll");
+
+        (listed.LoadedSha, listed.PendingSha).Should().Be(("loaded-sha", "pending-sha"));
+    }
+
+    [Fact]
+    public void An_instance_without_an_assembly_path_lists_no_build_and_reads_neither_store()
+    {
+        var instanceId = Guid.NewGuid();
+        var pooled = Substitute.For<IPooledInstance>();
+        pooled.Contracts.Returns(new HashSet<string>());
+        pooled.Facts.Returns(new InstanceFacts(null, null, null, null, null, null));
+        manager.GetPluginTypeId(instanceId).Returns("pool-fixture");
+
+        var listed = Listed(instanceId, pooled);
+
+        (listed.LoadedSha, listed.PendingSha).Should().Be((null, null));
+        manager.DidNotReceiveWithAnyArgs().GetLoadedAssemblySha(default!);
     }
 
     [Fact]
@@ -73,7 +106,7 @@ public sealed class HostedInstanceStatusTests
     [Fact]
     public void The_members_survive_the_status_section_and_a_section_without_them_still_reads()
     {
-        var instance = new HostedInstanceStatus(Guid.NewGuid(), 4, "pool-fixture", [InstanceContracts.Input], null, null, null, "1.0", false);
+        var instance = new HostedInstanceStatus(Guid.NewGuid(), 4, "pool-fixture", [InstanceContracts.Input], null, null, null, "1.0", false, "loaded-sha", "pending-sha");
         var legacy = new HostedInstanceStatus(Guid.NewGuid(), 2);
         var pool = new HostedPoolStatus("garage", Guid.NewGuid(), Start, "build-1", [instance, legacy]);
         var values = new ReeveStatusValues

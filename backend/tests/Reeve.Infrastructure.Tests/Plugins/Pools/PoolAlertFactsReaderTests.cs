@@ -124,7 +124,7 @@ public sealed class PoolAlertFactsReaderTests : IDisposable
             [NativeTypeId] = Substitute.For<IPluginFactory>(),
         };
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
-        var local = new LocalHostedPools(directory, launches, Substitute.For<IPoolPlacements>(), Substitute.For<IPluginInstanceManager>());
+        var local = new LocalHostedPools(directory, launches, Substitute.For<IPoolPlacements>(), Substitute.For<IPluginInstanceManager>(), Substitute.For<IPluginAssemblyChangeStore>());
         return new PoolAlertFactsReader(
             services.GetRequiredService<IServiceScopeFactory>(), () => registry, assignments, launches, () => local,
             startedHost ? StartedHosts.StartedNow(time) : StartedHosts.NotStarted(time));

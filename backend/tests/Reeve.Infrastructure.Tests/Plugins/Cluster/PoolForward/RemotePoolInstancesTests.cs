@@ -53,7 +53,7 @@ public sealed class RemotePoolInstancesTests
     {
         var instance = Instance(
             contracts: [InstanceContracts.Input, InstanceContracts.HttpEndpoint], httpEndpoints: false,
-            discovery: "Fixture.Provider", onboardingKind: "fixture", onboardingName: "Fixture", version: "1.2.3");
+            discovery: "Fixture.Provider", onboardingKind: "fixture", onboardingName: "Fixture", version: "1.2.3", loadedSha: "aaa", pendingSha: "bbb");
         var replica = Guid.NewGuid();
         Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, instance)));
         var cache = Cache();
@@ -67,6 +67,7 @@ public sealed class RemotePoolInstancesTests
         entry.Host.Should().Be(new Reeve.Application.Abstractions.ReplicaProcess("reeve-1", hostProcess));
         entry.Incarnation.Should().Be(3);
         entry.Contracts.Should().BeEquivalentTo(InstanceContracts.Input, InstanceContracts.HttpEndpoint);
+        (entry.LoadedSha, entry.PendingSha).Should().Be(("aaa", "bbb"));
         (entry.DiscoveryProviderType, entry.OnboardingKind, entry.OnboardingDisplayName, entry.PluginVersion, entry.HttpEndpoints).Should()
             .Be(("Fixture.Provider", "fixture", "Fixture", "1.2.3", false));
         cache.Entries().Should().ContainSingle();

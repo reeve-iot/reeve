@@ -18,8 +18,10 @@ internal static class RemoteRoster
         string? discovery = null,
         string? onboardingKind = null,
         string? onboardingName = null,
-        string? version = null) =>
-        new(id ?? Guid.NewGuid(), incarnation, typeId, contracts ?? [Reeve.PluginHost.Protocol.Plugins.InstanceContracts.Input], discovery, onboardingKind, onboardingName, version, httpEndpoints);
+        string? version = null,
+        string? loadedSha = null,
+        string? pendingSha = null) =>
+        new(id ?? Guid.NewGuid(), incarnation, typeId, contracts ?? [Reeve.PluginHost.Protocol.Plugins.InstanceContracts.Input], discovery, onboardingKind, onboardingName, version, httpEndpoints, loadedSha, pendingSha);
 
     public static HostedPoolStatus Pool(string poolId, Guid? replica = null, DateTimeOffset? since = null, params HostedInstanceStatus[] instances) =>
         new(poolId, replica ?? Guid.NewGuid(), since ?? Now.AddMinutes(-5), "build-1", instances);
