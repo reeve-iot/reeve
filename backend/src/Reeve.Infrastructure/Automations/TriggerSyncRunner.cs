@@ -58,9 +58,8 @@ public sealed partial class TriggerSyncRunner(
     internal const int ArmAlertSettledPassesBetweenReads = 10;
     private readonly ConcurrentDictionary<Guid, ArmFailureOwner> _armFailureOwners = new();
     private readonly ConcurrentDictionary<Guid, byte> _triggersWaitingForPool = new();
-    private HashSet<Guid>? _failingAtLastAlertPass;
-    private bool _armAlertsSettled;
-    private int _armAlertSettledSkips;
+    private readonly ArmAlertPass _leaderAlertPass = new();
+    private readonly ArmAlertPass _hostAlertPass = new();
     private readonly ConcurrentDictionary<Guid, TriggerStartAttempt> _pendingStarts = new();
     internal event Action<Guid>? PendingStartCleared;
     public IReadOnlyDictionary<Guid, TriggerArmFailure> ArmFailures =>
@@ -158,22 +157,21 @@ public sealed partial class TriggerSyncRunner(
                 logger.LogError(ex, "Trigger sync cycle failed (loop: {Loop}).", loop);
             }
 
-            if (loop == TriggerLoop.Leader && synced)
-            {
-                if (!await TryReconcileArmAlertsAsync(cancellationToken))
-                    return;
-            }
+            if (synced && !await TryReconcileArmAlertsAsync(loop, cancellationToken))
+                return;
 
             if (!await TryWaitForNextCycleAsync(requests, served, backstop, cancellationToken))
                 return;
         }
     }
 
-    private async Task<bool> TryReconcileArmAlertsAsync(CancellationToken cancellationToken)
+    private async Task<bool> TryReconcileArmAlertsAsync(TriggerLoop loop, CancellationToken cancellationToken)
     {
         try
         {
-            await ReconcileArmAlertsAsync(cancellationToken);
+            await (loop == TriggerLoop.Leader
+                ? ReconcileArmAlertsAsync(cancellationToken)
+                : ReconcileHostArmAlertsAsync(cancellationToken));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -222,12 +220,7 @@ public sealed partial class TriggerSyncRunner(
                          .Where(entry => TriggerLanes.Stops(loop, entry.Value.Lane))
                          .Select(entry => entry.Key).ToArray())
                 ClearArmFailure(triggerId);
-            if (loop == TriggerLoop.Leader)
-            {
-                _failingAtLastAlertPass = null;
-                _armAlertsSettled = false;
-                _armAlertSettledSkips = 0;
-            }
+            (loop == TriggerLoop.Leader ? _leaderAlertPass : _hostAlertPass).Reset();
 
             var ids = _armedLanes
                 .Where(entry => TriggerLanes.Stops(loop, entry.Value))
@@ -1008,29 +1001,65 @@ public sealed partial class TriggerSyncRunner(
             LogTriggerStillWaitsForPool(logger, trigger.Id, poolId, absence);
     }
 
-    internal async Task ReconcileArmAlertsAsync(CancellationToken cancellationToken)
+    internal Task ReconcileArmAlertsAsync(CancellationToken cancellationToken) =>
+        ReconcileArmAlertsAsync(
+            _leaderAlertPass,
+            lane => lane != TriggerLane.Host,
+            (alerts, failing, token) => alerts.ReconcileAsync(failing, token),
+            cancellationToken);
+
+    internal Task ReconcileHostArmAlertsAsync(CancellationToken cancellationToken) =>
+        lanes.IsClustered
+            ? ReconcileArmAlertsAsync(
+                _hostAlertPass,
+                lane => lane == TriggerLane.Host,
+                (alerts, failing, token) => alerts.ReconcilePooledAsync(failing, lanes.HostsPool, token),
+                cancellationToken)
+            : Task.CompletedTask;
+
+    private async Task ReconcileArmAlertsAsync(
+        ArmAlertPass pass,
+        Func<TriggerLane, bool> inScope,
+        Func<TriggerArmAlerts, IReadOnlyCollection<UnarmedTrigger>, CancellationToken, Task<bool>> reconcile,
+        CancellationToken cancellationToken)
     {
-        var previous = _failingAtLastAlertPass;
+        var previous = pass.FailingAtLastPass;
         var oldEnough = _timeProvider.GetUtcNow() - ArmAlertMinimumAge;
         var failing = new List<UnarmedTrigger>();
         foreach (var (triggerId, failure) in _armFailures)
         {
-            if (_armFailureOwners.TryGetValue(triggerId, out var owner))
+            if (_armFailureOwners.TryGetValue(triggerId, out var owner) && inScope(owner.Lane))
                 failing.Add(new UnarmedTrigger(triggerId, owner.AutomationId, owner.TriggerTypeId, failure,
-                    previous?.Contains(triggerId) == true && owner.FirstFailedAtUtc <= oldEnough));
+                    previous?.Contains(triggerId) == true && owner.FirstFailedAtUtc <= oldEnough, owner.PoolId));
         }
-        _failingAtLastAlertPass = failing.Select(trigger => trigger.TriggerId).ToHashSet();
+        pass.FailingAtLastPass = failing.Select(trigger => trigger.TriggerId).ToHashSet();
 
-        if (failing.Count == 0 && previous is { Count: 0 } && _armAlertsSettled
-            && ++_armAlertSettledSkips < ArmAlertSettledPassesBetweenReads)
+        if (failing.Count == 0 && previous is { Count: 0 } && pass.Settled
+            && ++pass.SettledSkips < ArmAlertSettledPassesBetweenReads)
             return;
 
-        _armAlertsSettled = false;
-        _armAlertSettledSkips = 0;
+        pass.Settled = false;
+        pass.SettledSkips = 0;
         await using var scope = scopeFactory.CreateAsyncScope();
-        var applied = await scope.ServiceProvider.GetRequiredService<TriggerArmAlerts>()
-            .ReconcileAsync(failing, cancellationToken).ConfigureAwait(false);
-        _armAlertsSettled = applied && failing.Count == 0;
+        var applied = await reconcile(scope.ServiceProvider.GetRequiredService<TriggerArmAlerts>(), failing, cancellationToken)
+            .ConfigureAwait(false);
+        pass.Settled = applied && failing.Count == 0;
+    }
+
+    private sealed class ArmAlertPass
+    {
+        public HashSet<Guid>? FailingAtLastPass { get; set; }
+
+        public bool Settled { get; set; }
+
+        public int SettledSkips { get; set; }
+
+        public void Reset()
+        {
+            FailingAtLastPass = null;
+            Settled = false;
+            SettledSkips = 0;
+        }
     }
 
     private sealed record ArmFailureOwner(

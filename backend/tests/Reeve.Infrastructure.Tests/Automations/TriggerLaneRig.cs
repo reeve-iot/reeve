@@ -4,12 +4,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Bootstrap;
 using Reeve.Application.Workflows;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Automations.Triggers;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Configuration;
+using Reeve.Infrastructure.Tests.Plugins.Repairs;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Automations;
 using Reeve.Tests.Shared;
@@ -27,17 +29,23 @@ internal sealed class TriggerLaneRig
     public const string PoolId = "side";
 
     private readonly FixedSource source = new();
+    private readonly string poolId;
 
-    public TriggerLaneRig(bool clustered = true, ILogger<TriggerSyncRunner>? runnerLog = null, IServiceScopeFactory? scopes = null)
+    public TriggerLaneRig(
+        bool clustered = true,
+        ILogger<TriggerSyncRunner>? runnerLog = null,
+        InMemoryAlertStore? alerts = null,
+        string poolId = PoolId)
     {
-        Assignments.Assign(PooledOwnerId, PoolId);
+        this.poolId = poolId;
+        Assignments.Assign(PooledOwnerId, poolId);
         Factories = new Dictionary<string, CountingTriggerFactory>(StringComparer.OrdinalIgnoreCase)
         {
             [PooledTypeId] = new(PooledTypeId),
             [LeaderTypeId] = new(LeaderTypeId),
             [FeedTypeId] = new(FeedTypeId),
         };
-        var scopeFactory = scopes ?? Substitute.For<IServiceScopeFactory>();
+        var scopeFactory = alerts is null ? Substitute.For<IServiceScopeFactory>() : ScopesOver(alerts);
         Runner = new TriggerSyncRunner(
             scopeFactory, new TriggerPluginRegistry([.. Factories.Values], []),
             Substitute.For<IWorkflowEngine>(), Reloader, new SafeModeState(false, null),
@@ -84,14 +92,14 @@ internal sealed class TriggerLaneRig
 
     public void PoolBecomesSingleCopyHostedHere()
     {
-        Rule.SingleCopyHeldHere(PoolId);
-        Rule.HostedHere(PoolId);
+        Rule.SingleCopyHeldHere(poolId);
+        Rule.HostedHere(poolId);
     }
 
     public void PoolBecomesSingleCopyHostedElsewhere()
     {
-        Rule.SingleCopyHeldHere(PoolId);
-        Rule.HostedElsewhere(PoolId);
+        Rule.SingleCopyHeldHere(poolId);
+        Rule.HostedElsewhere(poolId);
     }
 
     public Task PassAsync(TriggerLoop loop) => Runner.RunCycleAsync(CancellationToken.None, loop).WaitAsync(TimeSpan.FromSeconds(10));
@@ -105,6 +113,31 @@ internal sealed class TriggerLaneRig
                 await PassAsync(loop);
             }
         }
+    }
+
+    public void AgeFailures() => Time.Advance(TriggerSyncRunner.ArmAlertMinimumAge);
+
+    public Task ReconcileLeaderAlertsAsync() =>
+        Runner.ReconcileArmAlertsAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+    public Task ReconcileHostAlertsAsync() =>
+        Runner.ReconcileHostArmAlertsAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+    private IServiceScopeFactory ScopesOver(InMemoryAlertStore alerts)
+    {
+        var facts = Substitute.For<ITriggerArmAlertFacts>();
+        facts.ReadAutomationNamesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<Guid>>().ToDictionary(id => id, _ => "Porch light"));
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(_ => Time.GetUtcNow());
+        var provider = Substitute.For<IServiceProvider>();
+        provider.GetService(typeof(TriggerArmAlerts)).Returns(_ =>
+            new TriggerArmAlerts(facts, alerts, alerts, clock, NullLogger<TriggerArmAlerts>.Instance));
+        var scope = Substitute.For<IServiceScope>();
+        scope.ServiceProvider.Returns(provider);
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        scopeFactory.CreateScope().Returns(scope);
+        return scopeFactory;
     }
 
     private static string? DeclaredOwnerOf(string triggerTypeId) =>
