@@ -45,6 +45,7 @@ public sealed class PluginGrantCrossReplicaApiTests : IAsyncLifetime
         var (adminId, _) = await origin.SeedTestUserWithPasswordAsync(
             $"xreplica-grants-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, "XReplicaGrants!123");
         TestAuthHandler.UserId = adminId;
+        await origin.SeedDefaultPoolAsync();
     }
 
     public async ValueTask DisposeAsync()

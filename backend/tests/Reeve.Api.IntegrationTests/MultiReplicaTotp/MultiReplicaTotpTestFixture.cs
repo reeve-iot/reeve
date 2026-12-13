@@ -415,4 +415,9 @@ public sealed class TotpReplicaApiFactory : WebApplicationFactory<Program>
         return (userId, userName);
     }
 
+    public async Task SeedDefaultPoolAsync()
+    {
+        using var scope = Services.CreateScope();
+        await PoolSeeding.SeedDefaultPoolAsync(scope.ServiceProvider);
+    }
 }
