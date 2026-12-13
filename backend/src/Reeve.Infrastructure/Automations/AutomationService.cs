@@ -604,6 +604,9 @@ public sealed class AutomationService(
         if (string.IsNullOrWhiteSpace(webhookId))
             return;
 
+        if (webhookId != webhookId.Trim())
+            throw new ArgumentException("A webhook identifier cannot start or end with whitespace.", nameof(configurationJson));
+
         var otherUsersWebhookConfigs = await db.AutomationTriggers
             .Where(t => t.TriggerTypeId == WebhookTriggerTypeId
                         && t.Automation.CreatedByUserId != userId
@@ -617,12 +620,6 @@ public sealed class AutomationService(
         await ForgetUnownedWebhookHistoryAsync(webhookId, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Invocation history is stored under the bare webhook id and lists every header and the body of each call, so it
-    /// belongs to whoever owned the id when the calls arrived. When the id is claimed while no trigger holds it (its owner
-    /// deleted the trigger, the automation or the account), that history is a previous owner's and is deleted before the
-    /// new owner can list or replay it. Re-saving a trigger of the user who already holds the id keeps it.
-    /// </summary>
     private async Task ForgetUnownedWebhookHistoryAsync(string webhookId, CancellationToken cancellationToken)
     {
         var heldConfigs = await db.AutomationTriggers

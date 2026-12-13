@@ -10,6 +10,16 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- **Webhook invocation history starts empty.** Each stored call of a webhook now carries the user whose trigger held the
+  id when it arrived, and the history, the replay and the counters on the Webhooks page cover only that user's calls.
+  The migration deletes every stored call that carries no owner, so after the upgrade every webhook shows no history and
+  a count of 0. During a rolling upgrade a replica that is not yet upgraded still stores calls without an owner. They are
+  never shown, and they stay until the id is claimed again or you delete them once the rollout is complete:
+  `DELETE FROM automations.webhook_invocations WHERE "OwnerUserId" IS NULL;`.
+- **A webhook id with leading or trailing whitespace is refused when a trigger is saved**, with the message "A webhook
+  identifier cannot start or end with whitespace." and the form flags it. Triggers already stored with such an id keep
+  firing under the id as stored, but saving such a trigger again is refused until the id is changed
+  (the URL of the webhook changes with it).
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
   that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the
