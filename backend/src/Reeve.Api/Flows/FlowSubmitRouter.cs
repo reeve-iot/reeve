@@ -27,6 +27,9 @@ public sealed partial class FlowSubmitRouter(
 
     internal const int RetryAfterSeconds = 1;
 
+    private const string SubmitNoAnswerText =
+        "The server running this flow did not finish the step in time. It may still complete; check before trying again.";
+
     private static readonly JsonSerializerOptions EnvelopeOptions = new(JsonSerializerDefaults.Web);
 
     public bool IsFenced => !eligibility.IsEligible;
@@ -56,23 +59,8 @@ public sealed partial class FlowSubmitRouter(
                 placement.SubmitTimeout + ForwardingSlack,
                 TakeBudget,
                 cancellationToken);
-            switch (outcome)
-            {
-                case ReplicaRelayOutcome.Answered answered:
-                    return ToResult(answered.Reply);
-                case ReplicaRelayOutcome.NotTaken:
-                    logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} did not take a forwarded submit: it was busy, or not reached in time.",
-                        LogValue.Safe(envelope.FlowId), owner.ReplicaId);
-                    return OwnerBusy();
-                case ReplicaRelayOutcome.NoAnswer:
-                    logger.LogWarning("Flow {FlowId}: its owner {ReplicaId} took a forwarded submit and did not answer in time.",
-                        LogValue.Safe(envelope.FlowId), owner.ReplicaId);
-                    return ErrorResult(StatusCodes.Status504GatewayTimeout, ConfigFlowErrorCodes.FlowOwnerNoAnswer,
-                        "The server running this flow did not finish the step in time. It may still complete; check before trying again.");
-                case ReplicaRelayOutcome.Failed:
-                    return ErrorResult(StatusCodes.Status500InternalServerError, errorCode: null,
-                        "The server running this flow could not complete the step. Please try again.");
-            }
+            if (Forwarded(outcome, owner, $"Flow {LogValue.Safe(envelope.FlowId)}", "submit", SubmitNoAnswerText) is { } forwarded)
+                return forwarded;
         }
 
         if (relay.IsStopping)
@@ -84,6 +72,28 @@ public sealed partial class FlowSubmitRouter(
         if (relay.IsStopping)
             return StoppingHere(envelope.FlowId);
         return IsFenced ? FencedHere(envelope.FlowId) : await runHere(cancellationToken);
+    }
+
+    private IActionResult? Forwarded(ReplicaRelayOutcome outcome, ReplicaProcess owner, string subject, string call, string noAnswerText)
+    {
+        switch (outcome)
+        {
+            case ReplicaRelayOutcome.Answered answered:
+                return ToResult(answered.Reply);
+            case ReplicaRelayOutcome.NotTaken:
+                logger.LogWarning("{Subject}: its owner {ReplicaId} did not take a forwarded {Call}: it was busy, or not reached in time.",
+                    subject, owner.ReplicaId, call);
+                return OwnerBusy();
+            case ReplicaRelayOutcome.NoAnswer:
+                logger.LogWarning("{Subject}: its owner {ReplicaId} took a forwarded {Call} and did not answer in time.",
+                    subject, owner.ReplicaId, call);
+                return ErrorResult(StatusCodes.Status504GatewayTimeout, ConfigFlowErrorCodes.FlowOwnerNoAnswer, noAnswerText);
+            case ReplicaRelayOutcome.Failed:
+                return ErrorResult(StatusCodes.Status500InternalServerError, errorCode: null,
+                    "The server running this flow could not complete the step. Please try again.");
+            default:
+                return null;
+        }
     }
 
     public string ToReply(ObjectResult result)
