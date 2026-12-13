@@ -36,7 +36,6 @@ internal sealed class SourceHealthLedger(DeviceIngestViewCache ingestViewCache, 
                 resolution.LogicalDeviceId,
                 resolution.DeviceSourceId,
                 health,
-                now,
                 cancellationToken);
 
             _lastKnownHealth[deviceSourceId] = (health, now);

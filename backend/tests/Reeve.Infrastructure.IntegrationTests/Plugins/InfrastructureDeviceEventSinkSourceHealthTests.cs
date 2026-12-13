@@ -138,7 +138,7 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
         using (var scope = provider.GetRequiredService<IServiceScopeFactory>().CreateScope())
         {
             var runtime = scope.ServiceProvider.GetRequiredService<PluginDeviceRuntimeService>();
-            await runtime.ReassertSourceHealthAsync(deviceId, GetSourceId(db, deviceId), ContractSourceHealth.Offline, clock.UtcNow);
+            await runtime.RecordSourceHealthAsync(deviceId, GetSourceId(db, deviceId), ContractSourceHealth.Offline, clock.UtcNow);
         }
 
         clock.UtcNow = clock.UtcNow.AddSeconds(2);
@@ -311,9 +311,10 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
         IPluginDeviceRuntimeService inner, ConcurrentBag<ContractSourceHealth> healthCalls) : IPluginDeviceRuntimeService
     {
         public Task NotifyRehomedAsync(
-            Guid oldDeviceId, Guid targetDeviceId, Action<Func<CancellationToken, Task>>? deferPush = null,
+            Guid oldDeviceId, Guid targetDeviceId, DeviceAvailability? oldPreviousAvailability = null,
+            DeviceAvailability? targetPreviousAvailability = null, Action<Func<CancellationToken, Task>>? deferPush = null,
             CancellationToken cancellationToken = default) =>
-            inner.NotifyRehomedAsync(oldDeviceId, targetDeviceId, deferPush, cancellationToken);
+            inner.NotifyRehomedAsync(oldDeviceId, targetDeviceId, oldPreviousAvailability, targetPreviousAvailability, deferPush, cancellationToken);
 
         public Task<PluginDeviceRuntimeResolution> SyncDiscoveredDeviceAsync(
             PluginDeviceRuntimeDiscoveryRequest request,
@@ -338,7 +339,7 @@ public sealed class InfrastructureDeviceEventSinkSourceHealthTests
 
         public Task<int> ReassertSourceHealthAsync(
             Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health,
-            DateTimeOffset timestamp, CancellationToken cancellationToken = default) =>
-            inner.ReassertSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, cancellationToken);
+            CancellationToken cancellationToken = default) =>
+            inner.ReassertSourceHealthAsync(logicalDeviceId, sourceId, health, cancellationToken);
     }
 }

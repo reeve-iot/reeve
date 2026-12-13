@@ -395,44 +395,38 @@ public sealed partial class PluginDeviceRuntimeService : IPluginDeviceRuntimeSer
         Guid logicalDeviceId,
         Guid sourceId,
         ContractSourceHealth health,
-        DateTimeOffset timestamp,
         CancellationToken cancellationToken = default)
     {
         var domainHealth = (DomainSourceHealth)health;
 
-        var sourceUpdated = await dbContext.DeviceSources
-            .Where(s => s.Id == sourceId
+        var drifted = await dbContext.DeviceSources
+            .AsNoTracking()
+            .AnyAsync(s => s.Id == sourceId
                 && EF.Property<Guid?>(s, "LogicalDeviceId") == logicalDeviceId
-                && (s.Health != domainHealth || s.OfflineByHost))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(p => p.Health, domainHealth)
-                .SetProperty(p => p.OfflineByHost, false)
-                .SetProperty(p => p.LastSeenAtUtc, timestamp),
+                && (s.Health != domainHealth || s.OfflineByHost),
                 cancellationToken);
 
-        if (sourceUpdated > 0)
-        {
-            await dbContext.LogicalDevices
-                .Where(d => d.Id == logicalDeviceId && d.UpdatedAtUtc < timestamp)
-                .ExecuteUpdateAsync(d => d.SetProperty(p => p.UpdatedAtUtc, timestamp), cancellationToken);
-
-            ingestViews.InvalidateAfterCommit(dbContext, logicalDeviceId);
-        }
-
-        return sourceUpdated;
+        return drifted ? 1 : 0;
     }
 
     public async Task NotifyRehomedAsync(
         Guid oldDeviceId,
         Guid targetDeviceId,
+        DeviceAvailability? oldPreviousAvailability = null,
+        DeviceAvailability? targetPreviousAvailability = null,
         Action<Func<CancellationToken, Task>>? deferPush = null,
         CancellationToken cancellationToken = default)
     {
-        foreach (var id in new[] { oldDeviceId, targetDeviceId }.Distinct())
+        var previousById = new Dictionary<Guid, DeviceAvailability?>
+        {
+            [oldDeviceId] = oldPreviousAvailability,
+            [targetDeviceId] = targetPreviousAvailability,
+        };
+        foreach (var (id, previous) in previousById)
         {
             var aggregate = await dbContext.LogicalDevices.Include(device => device.Sources)
                 .ThenInclude(source => source.CurrentState).SingleOrDefaultAsync(device => device.Id == id, cancellationToken);
-            if (aggregate is not null) await NotifyChangedAsync(aggregate, null, deferPush, cancellationToken);
+            if (aggregate is not null) await NotifyChangedAsync(aggregate, previous, deferPush, cancellationToken);
         }
     }
 

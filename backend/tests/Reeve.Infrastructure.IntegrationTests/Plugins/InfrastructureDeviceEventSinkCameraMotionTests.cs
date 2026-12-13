@@ -386,9 +386,10 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
         Func<Func<Task>?> beforeHealthWrite) : IPluginDeviceRuntimeService
     {
         public Task NotifyRehomedAsync(
-            Guid oldDeviceId, Guid targetDeviceId, Action<Func<CancellationToken, Task>>? deferPush = null,
+            Guid oldDeviceId, Guid targetDeviceId, DeviceAvailability? oldPreviousAvailability = null,
+            DeviceAvailability? targetPreviousAvailability = null, Action<Func<CancellationToken, Task>>? deferPush = null,
             CancellationToken cancellationToken = default) =>
-            inner.NotifyRehomedAsync(oldDeviceId, targetDeviceId, deferPush, cancellationToken);
+            inner.NotifyRehomedAsync(oldDeviceId, targetDeviceId, oldPreviousAvailability, targetPreviousAvailability, deferPush, cancellationToken);
 
         public Task<PluginDeviceRuntimeResolution> SyncDiscoveredDeviceAsync(
             PluginDeviceRuntimeDiscoveryRequest request, IReadOnlyCollection<ContractDeviceCapabilityDto> capabilities, ContractSourceHealth health,
@@ -417,8 +418,8 @@ public sealed class InfrastructureDeviceEventSinkCameraMotionTests
         }
 
         public Task<int> ReassertSourceHealthAsync(
-            Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health, DateTimeOffset timestamp, CancellationToken cancellationToken = default) =>
-            inner.ReassertSourceHealthAsync(logicalDeviceId, sourceId, health, timestamp, cancellationToken);
+            Guid logicalDeviceId, Guid sourceId, ContractSourceHealth health, CancellationToken cancellationToken = default) =>
+            inner.ReassertSourceHealthAsync(logicalDeviceId, sourceId, health, cancellationToken);
     }
 
     private sealed class Harness : IAsyncDisposable

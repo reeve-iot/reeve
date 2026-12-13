@@ -136,7 +136,7 @@ public sealed class PluginInstanceOutageTests
         using (var scope = provider.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<IPluginDeviceRuntimeService>()
-                .ReassertSourceHealthAsync(_alone, aloneSource, ContractSourceHealth.Offline, _clock.UtcNow);
+                .RecordSourceHealthAsync(_alone, aloneSource, ContractSourceHealth.Offline, _clock.UtcNow);
         }
         await WithOutageAsync(provider, outage => outage.LiftAsync(_instance, CancellationToken.None));
 

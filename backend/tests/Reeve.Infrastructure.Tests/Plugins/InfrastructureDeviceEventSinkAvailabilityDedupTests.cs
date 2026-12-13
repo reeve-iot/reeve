@@ -76,7 +76,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         await using var fixture = await CreateFixtureAsync();
         fixture.Runtime.ReassertSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
-            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(1);
+            Arg.Any<CancellationToken>()).Returns(1);
 
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
         await PushesSentAsync(fixture);
@@ -92,7 +92,7 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
         await fixture.Runtime.Received(1).ReassertSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
-            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            Arg.Any<CancellationToken>());
         await PushesSentAsync(fixture);
 
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: false, CancellationToken.None);
@@ -113,20 +113,20 @@ public sealed class InfrastructureDeviceEventSinkAvailabilityDedupTests
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
         await fixture.Runtime.DidNotReceive().ReassertSourceHealthAsync(
             Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ContractSourceHealth>(),
-            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            Arg.Any<CancellationToken>());
         await PushesSentAsync(fixture);
 
         fixture.Clock.UtcNow += TimeSpan.FromMinutes(4) + TimeSpan.FromSeconds(20);
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
         await fixture.Runtime.DidNotReceive().ReassertSourceHealthAsync(
             Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<ContractSourceHealth>(),
-            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            Arg.Any<CancellationToken>());
 
         fixture.Clock.UtcNow += TimeSpan.FromSeconds(10);
         await fixture.Sink.DeviceAvailabilityChangedAsync(fixture.SourceKey, online: true, CancellationToken.None);
         await fixture.Runtime.Received(1).ReassertSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
-            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            Arg.Any<CancellationToken>());
         await fixture.Runtime.Received(1).RecordSourceHealthAsync(
             fixture.LogicalDeviceId, fixture.SourceId, ContractSourceHealth.Online,
             Arg.Any<DateTimeOffset?>(), Arg.Any<Action<Func<CancellationToken, Task>>?>(), Arg.Any<CancellationToken>());

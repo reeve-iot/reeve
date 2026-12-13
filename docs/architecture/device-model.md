@@ -66,7 +66,8 @@ A state report from a running owner records the source Online, clears the mark a
 availability, sends the same availability change as a driver's availability report, so open browsers and phones leave
 the Offline reading without a refetch. The outage's own writes send theirs when they commit. The runtime service sends
 the availability change with the device change, once, when a health write moves the availability it read before the
-write; a source re-asserted by the five-minute conditional write sends none.
+write. A rehome of one source sends it for the old device and for a target it returns to when the move changed their
+availability; a collapse sends none.
 
 - **Session plugins.** For a plugin whose workload declares `health.mode: adapter-session`, the presence sweep marks the
   sources once the session has read absent on every tick for 180 s (`InstallFenceMaxHoldSeconds` + 30 s +
