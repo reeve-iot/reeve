@@ -18,6 +18,16 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         }
 
         var written = WriteInputs(inputs, context);
+        return await ExecuteHereAsync(host, inputs, written, context, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyDictionary<string, object?>> ExecuteHereAsync(
+        PooledBlockHostServices host,
+        IReadOnlyDictionary<string, object?> inputs,
+        Dictionary<string, JsonElement> written,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
         PooledScope scope;
         try
         {
