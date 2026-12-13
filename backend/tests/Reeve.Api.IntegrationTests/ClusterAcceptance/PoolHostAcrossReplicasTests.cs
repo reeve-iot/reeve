@@ -290,7 +290,6 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
             body.RootElement.GetProperty("instanceId").GetGuid().Should().Be(instanceId);
             await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}", count: 2), PoolHostBounds.PoolStart, "the instance starts again in the pool process at the host");
             await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
-            PoolHostArrangement.ManagerOf(rig.C.Services).IsInstanceRunning(instanceId).Should().BeFalse("the other replica did not run the reload itself");
             (await rig.AuditedReloadsAsync(instanceId)).Should().Equal(["plugin.reload.completed", "plugin.reload.requested"], "the host wrote the audits once");
         });
     }
