@@ -63,6 +63,19 @@ public sealed class PoolHostRuleSelectedFactoryTests : PooledManagerTestBase, IA
     }
 
     [Fact]
+    public void A_sweep_skips_an_instance_of_a_type_placed_in_a_pool_another_replica_hosts_although_this_replica_loaded_no_factory_for_it()
+    {
+        InstallPoolFixture();
+        SetConfig();
+        rig.Assignments.Assign(FixtureTypeId, PoolIds.Default);
+        rule.HostedElsewhere(PoolIds.Default);
+        manager = NewManager(poolHostRule: rule, pooledTypes: Types());
+        _records.MarkBootFinished();
+
+        manager.SelectInstancesNeedingRecovery([(_instanceId, FixtureTypeId)]).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_reload_into_a_pool_the_rule_holds_for_skips_the_proxy_judgement_and_does_not_refuse()
     {
         await using var parts = await Egress.PooledEgressParts.StartAsync(
