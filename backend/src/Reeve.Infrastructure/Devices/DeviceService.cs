@@ -1676,6 +1676,7 @@ public sealed class DeviceService(
 
     private static bool IsAdapterTimeout(Exception exception, CancellationToken cancellationToken) =>
         exception is TimeoutException
+        || exception is PooledPluginCallException { Code: PoolForwardCodes.Failed }
         || (exception is TaskCanceledException { InnerException: TimeoutException } && !cancellationToken.IsCancellationRequested);
 
     private static bool IsInfrastructureFault(Exception exception) =>

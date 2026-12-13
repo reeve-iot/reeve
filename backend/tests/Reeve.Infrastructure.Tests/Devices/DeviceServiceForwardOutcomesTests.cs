@@ -145,14 +145,25 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
     }
 
     [Fact]
-    public async Task A_forward_that_failed_is_recorded_as_a_failed_command_like_a_local_pool_failure()
+    public async Task A_forward_that_failed_is_a_timed_out_command_because_it_may_have_run()
     {
         await SeedAsync();
         RawFails(new PooledPluginCallException("forward_failed", "the relay failed"));
 
-        var response = await SetRawAsync();
+        await FluentActions.Awaiting(SetRawAsync).Should().ThrowAsync<DeviceCommandTimeoutException>();
 
-        response.Status.Should().Be(CommandExecutionStatus.Failed.ToString());
+        (await db.DeviceCommandLogs.AsNoTracking().SingleAsync()).Status.Should().Be(CommandExecutionStatus.TimedOut);
+    }
+
+    [Fact]
+    public async Task A_canonical_command_whose_forward_failed_is_a_timed_out_command_because_it_may_have_run()
+    {
+        await SeedAsync();
+        CanonicalFails(new PooledPluginCallException("forward_failed", "the relay failed"));
+
+        await FluentActions.Awaiting(SendCanonicalAsync).Should().ThrowAsync<DeviceCommandTimeoutException>();
+
+        (await db.DeviceCommandLogs.AsNoTracking().SingleAsync()).Status.Should().Be(CommandExecutionStatus.TimedOut);
     }
 
     [Fact]

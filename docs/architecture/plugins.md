@@ -4101,7 +4101,8 @@ gateway.
   `not_pool_host`: 400 with the code for a device command, a resync and a test notification, 503 for a plugin's HTTP
   endpoint (413 for `forward_too_large`), 409 with the code for a reload, and "not available" for a peer call.
   `forward_failed` and an unconfirmed forward (a timeout, "forward unconfirmed") are answered as a failure or a timeout of a
-  local pool call is at that entry point. A reload the host refuses as a local reload refuses (not found, being deleted,
+  local pool call is at that entry point, except that a device command ending in `forward_failed` is recorded as timed out
+  and answers 504 like an unconfirmed forward, because it may have run. A reload the host refuses as a local reload refuses (not found, being deleted,
   forbidden, not running) is answered as that local reload is: 404, 409, 403 and 409 without the code. A forwarded device command that
   carries an idempotency key replays safely; one without a key, an actor's command, may have run, like the other
   unconfirmed forwards.
