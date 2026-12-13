@@ -38,15 +38,14 @@ it. The child is the developer's run and the test rigs; the chart and the Compos
 | | A child process of the backend | A Deployment of the chart | A service of the Compose stack (`docker-compose.yml`) |
 |---|---|---|---|
 | Container, files | The backend's: the image, its `/tmp`, the plugins volume and every volume and secret the backend mounts | Its own container, with a Secret volume that holds the pool token only, an `emptyDir` for the plugin files and an `emptyDir` for `/tmp`; none of the backend's volumes | Its own container: the token secret, a volume for the plugin files and a `tmpfs` for `/tmp` |
-| Processes and environment | The backend's `/proc`: its process list and its environment, with the user the backend runs as | Its own `/proc`, in a pod of its own. Its environment is its own, the chart's and `defaultPool.extraEnv`, and none of `backend.extraEnv` | Its own, as the Deployment |
-| Memory | The memory limit of the backend's container | Its own container's resources (`defaultPool.resources`, by default a request and no limit) | Its own limit of 1G |
-| Network | The backend's, loopback included | The network namespace of its own pod (the node's with `defaultPool.hostNetwork`), not the backend's loopback: what the cluster's network lets a pod reach, the database and Redis included unless a network policy of your own stops it | The stack's default network: the backend and every other service of it, the database and Redis included by network, whose passwords only the backend mounts |
+| Processes and environment | The backend's `/proc`: its process list and its environment, with the user the backend runs as | Its own `/proc`, in a pod of its own. Its environment is its own, the chart's and the `extraEnv` of its entry of `pools`, and none of `backend.extraEnv` | Its own, as the Deployment |
+| Memory | The memory limit of the backend's container | Its own container's resources (the `resources` of its entry of `pools`, by default a request and no limit) | Its own limit of 1G |
+| Network | The backend's, loopback included | The network namespace of its own pod (the node's with `hostNetwork` on its entry of `pools`), not the backend's loopback: what the cluster's network lets a pod reach, the database and Redis included unless a network policy of your own stops it | The stack's default network: the backend and every other service of it, the database and Redis included by network, whose passwords only the backend mounts |
 | IPC namespace, user id | The backend's | Its own pod's namespace, and the user id of the backend's security context | Its own IPC namespace; the image's user, the same as the backend's |
 | ServiceAccount token | Reads the backend's, which the backend container mounts | None: the pod mounts no token | Not applicable |
 
-A pool that is a Deployment or a service connects as every pool that connects does: it holds the token of the pool
-`default`, and what its plugins reach through the session is what [a pool token allows](#who-holds-a-pool-token-and-what-it-allows).
-A clustered install runs the same one default pool ([the default pool](../../operations/helm-values.md#the-default-pool)).
+A pool that is a Deployment or a service connects as every pool that connects does: it holds the token of its pool, and what its plugins reach through the session is what [a pool token allows](#who-holds-a-pool-token-and-what-it-allows).
+A clustered install runs the same pools ([the chart's plugin pools](../../operations/helm-values.md#plugin-pools)).
 In safe mode the pool gateway answers 503 and the pool keeps dialling ([the route and the order of its
 refusals](../plugins.md#the-route-and-the-order-of-its-refusals)). None of the three is a boundary between the plugin
 types of the pool: they share its process.

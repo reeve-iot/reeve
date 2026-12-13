@@ -20,40 +20,43 @@ Upgrading:
   lower `ClusterMutex:TimeToLive`. The refusal holds for every host, also one whose only pool is the launched default
   pool.
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
-  that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
+  that the Ingress sends a plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the
-  backend through the frontend's nginx, one hop more. [The chart settings](docs/operations/helm-values.md#extra-plugin-pools)
+  backend through the frontend's nginx, one hop more. [The chart settings](docs/operations/helm-values.md#plugin-pools)
   describe the pools the chart runs.
-- **The chart runs the default pool as a Deployment.** The Deployment `<fullname>-pool-default` has one replica and the
-  `Recreate` strategy and connects to the backend Service as every pool that connects; the backend launches no pool, on
-  one replica or on several. The chart no longer has a child process per replica or a `defaultPool.mode`.
-  [The default pool](docs/operations/helm-values.md#the-default-pool) has the rules; what changes for an install that
-  moves to it:
-  - The upgrade restarts the backend pods and creates the Deployment and the Secret `<fullname>-default-pool-token`,
-    which holds the generated token. The pool requests 100m CPU and 256Mi of memory, has no memory limit
-    (`defaultPool.resources`) and has a `/tmp` of its own capped at 1Gi.
-  - `defaultPool.mode` is gone: a values file that sets it fails the render, so remove it.
-  - With `argocd.enabled` the render is refused until `defaultPool.tokenSource` is set. A token from `existingSecret`
-    or `externalSecret` is read once at start: after a rotation, restart the backend pods and the pool Deployment.
-    `helm template`, `helm install --dry-run` and `helm diff` without access to the cluster show a new generated token on
-    every run, because the chart reads the kept one from the cluster.
+- **The chart runs the pools you list in `pools`, and plugins run only in a pool.** Each entry of `pools` is the id of
+  a pool created in the panel and its token, and renders a Deployment `<fullname>-pool-<id>` of one replica with the
+  `Recreate` strategy that connects to the backend Service as every pool that connects; the backend launches no pool, on
+  one replica or on several. `pools` is empty by default and the chart then runs no pool: plugins cannot be installed
+  until a pool runs, and the chart has no setting for the default pool, which the panel chooses.
+  [The chart's plugin pools](docs/operations/helm-values.md#plugin-pools) have the rules; what changes for an install
+  that runs plugins today:
+  - Create the pool in Settings > Plugins > Pools, put its id and token in `pools` and run `helm upgrade`, then make it
+    the default in the panel. The upgrade restarts the backend pods and creates one Deployment, and one Secret
+    `<fullname>-pool-<id>-token` for an entry with a `token`, per entry. A pool requests 100m CPU and 256Mi of memory
+    and has no memory limit unless its entry sets `resources`, and has a `/tmp` of its own capped at 1Gi.
+  - A token from an `existingSecret` is read once at start: after a rotation, restart that pool's Deployment.
+  - A network policy of your own has to admit the pods with the component `plugin-pool` to the backend pods on 8080 and
+    on `backend.poolEgressProxy.port` (default 1080), because every native plugin runs in a pool pod; without that rule
+    every native plugin reads as not connected.
   - The render is refused while `backend.extraEnv` holds a `Plugins__Pools__Default__*` or
-    `Plugins__Pools__EgressProxy__*` name, which the chart sets itself: move the settings to `defaultPool` and
+    `Plugins__Pools__EgressProxy__*` name, which the chart sets itself: set the proxy port with
     `backend.poolEgressProxy`.
-  - The pool gets none of the backend's environment. What a child received from it (`DOTNET_*`, `TZ`, `LANG`, `LC_ALL`,
-    `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`) no longer reaches the default pool: set what plugins need in
-    `defaultPool.extraEnv`.
+  - A pool gets none of the backend's environment. What a child process received from it (`DOTNET_*`, `TZ`, `LANG`,
+    `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`) reaches a pool only through the `extraEnv` of its entry.
   - Every backend pod listens for the pools' proxy on every address and advertises its own pod address, so the proxy is
-    reachable at the pod's address also with no extra pool; the backend Service no longer carries a proxy port.
-  - A clustered backend runs one default pool and the chart's `pools` render on any number of replicas.
-    `defaultPool` and every entry of `pools` take `hostNetwork`, `nodeSelector`, `tolerations` and `affinity`.
-  - The default pool is a pool that connects, and it is reported as every pool that connects is
-    ([plugin pools](docs/operations/plugin-pools.md#what-not-connected-means)): a start of a plugin type of the default
-    pool no longer waits 20 seconds for the pool but fails at once while the pool is away, a workflow block fails at
-    once with the retryable `plugin-pool-lost`, the triggers of its types stay unarmed until it is back, the Pools tab
-    says "Connected" and "Not connected", and after a backend start the alert and the health cause wait 50 seconds
-    for it. The backend no longer logs `Pool default replica … ended` or `Pool default: <line>`: the pool's output is
-    in the log of the `<fullname>-pool-default` pod, and `PluginPoolRestarting` counts lost sessions.
+    reachable at the pod's address also with no pool; the backend Service does not carry a proxy port. The proxy
+    listens on `0.0.0.0` only, so an IPv6-only cluster cannot reach it.
+  - A clustered backend runs the same pools, and every entry takes `hostNetwork`, `nodeSelector`, `tolerations` and
+    `affinity`; Pod Security `baseline` and `restricted` refuse `hostNetwork`, so the namespace of a pool with it must
+    admit it.
+  - A pool is a pool that connects, and it is reported as every pool that connects is
+    ([plugin pools](docs/operations/plugin-pools.md#what-not-connected-means)): a start of a plugin type of a pool
+    fails at once while the pool is away, a workflow block fails at once with the retryable `plugin-pool-lost`, the
+    triggers of its types stay unarmed until it is back, the Pools tab says "Connected" and "Not connected", and after
+    a backend start the alert and the health cause wait 50 seconds for it. The backend writes no `Pool default replica
+    … ended` or `Pool default: <line>` for it: the pool's output is in the log of its own pod, and
+    `PluginPoolRestarting` counts lost sessions.
 - **Every plugin pool is created in the panel, and a native plugin runs only in the pool it is placed in.** The default
   Compose stack runs no pool: `docker-compose.yml` has no `default-pool` service and no `default-pool-token` secret, and
   the pool is the service `plugin-pool` of `docker-compose.plugin-pool.yml`. The backend reads no pool token from its
@@ -186,11 +189,11 @@ Upgrading:
   confirms from the host's health, and the instance page shows an update for such an instance from the host's status
   report. The pool list answers 503 (`pool_hosts_unreadable`) while the replicas that host the pools cannot be read. Both
   ends have to run the same build, so a deployment that spans builds is a full stop for these calls.
-- **The default pool as a Deployment.** On Kubernetes the chart runs the default pool as a Deployment of its own,
-  connected as every pool that connects, so that a plugin of the default pool no longer shares the backend's container,
-  files, `/proc`, memory limit, environment or ServiceAccount token. The pod mounts no ServiceAccount token. The
-  container's own loop starts the pool process again after each exit. The settings are `defaultPool.tokenSource`,
-  `defaultPool.extraEnv`, `defaultPool.resources` and the placement values; what a plugin shares with the backend is in
+- **Plugin pools as Deployments.** On Kubernetes the chart runs each pool of `pools` as a Deployment of its own,
+  connected as every pool that connects, so that a plugin no longer shares the backend's container, files, `/proc`,
+  memory limit, environment or ServiceAccount token. The pod mounts no ServiceAccount token. The container's own loop
+  starts the pool process again after each exit. An entry sets `token` or `existingSecret`, and may set `extraEnv`,
+  `resources` and the placement values; what a plugin shares with the backend is in
   [plugin trust](docs/architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 - **The plugin pool as a Compose service.** `deploy/docker-compose.plugin-pool.yml` runs a pool as the service
   `plugin-pool`, on the stack's default network, with the backend's egress proxy section and a stop order that ends the

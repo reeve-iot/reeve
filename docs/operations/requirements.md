@@ -83,11 +83,12 @@ The Compose stack's limits are a working starting point for a typical installati
 | Matter bridge | 512 MiB |
 | Media plane, go2rtc remux | 512 MiB each |
 
-The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in the default
+The chart requests 250m CPU and 512 MiB for each backend replica, limited to 1 CPU and 1 GiB. Plugins run in a
 pool. As a child process of the backend, in the same container (the developer's run), their memory counts against that
-limit. In the chart's default pool, a Deployment of its own, they run in a container that requests 100m CPU and 256 MiB
-and has no limit (`defaultPool.resources`), so the backend and the pool request 350m CPU and 768 MiB between them; the
-Compose service has a memory limit of its own. An [extra pool](plugin-pools.md) has the limit of its own container too; an
+limit. In a pool the chart runs, a Deployment of its own, they run in a container that by default requests 100m CPU and
+256 MiB and has no limit (the `resources` of its entry of `pools`), so the backend and one pool request 350m CPU and
+768 MiB between them; the Compose service has a memory limit of its own. A [pool](plugin-pools.md) has the limit of its
+own container too; an
 install or update holds its new artifact beside what is already resident. Raise the limit of the container the pool runs
 in with the number of plugins. In one measurement of the child process with 17 plugin types installed and 15 instances
 running, none of them attached to a real device, the pool process held about 160 MiB, flat over two hours, and the

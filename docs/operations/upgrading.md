@@ -137,13 +137,13 @@ accepts and what it stores:
 
 ### The ingress sends the pool gateway to the backend
 
-The chart's Ingress sends `/ws/pools`, the gateway an [extra plugin pool](plugin-pools.md) connects to, to the backend
+The chart's Ingress sends `/ws/pools`, the gateway a [plugin pool](plugin-pools.md) connects to, to the backend
 with the one-hour timeouts of `/hubs` and `/ws/workloads`, and its default paths and `values.example.yaml` list it. An
 install whose values carry their own `ingress.hosts[].paths` has a copy of the old list, which does not: add `/ws/pools`
 with the path type `Prefix` beside `/ws/workloads`. Without it the path goes to the frontend Service, so a pool's
 connection still reaches the backend through the frontend's nginx, which proxies `/ws/pools/` with the long timeouts,
 but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
-that runs no extra pool needs nothing.
+that runs no pool needs nothing.
 
 ### Pools are created in the panel
 
@@ -163,7 +163,10 @@ With no pool, installing and updating a plugin from a repository is refused (`no
 native install names its pool (`install_pool_required`). A plugin type stays in the pool it was placed in whichever pool
 is the default later ([plugin pools](plugin-pools.md#a-type-that-is-in-no-pool)).
 
-The chart's part of the move, the Deployment of the pool, is in [the chart's plugin pools](helm-values.md#extra-plugin-pools).
+The chart's part of the move, the Deployment of the pool, is in [the chart's plugin pools](helm-values.md#plugin-pools).
+A network policy of your own has to admit the pods with the component `plugin-pool` to the backend pods on 8080 and on
+`backend.poolEgressProxy.port` (default 1080), because every native plugin runs in a pool pod; without that rule every
+native plugin reads as not connected ([Network policy](deployment.md#network-policy)).
 For Compose, take `docker-compose.default-pool.yml` out of `-f` and `COMPOSE_FILE` if you still name it: the file does not
 exist.
 
@@ -225,8 +228,8 @@ In this page `<fullname>` is the release name, or `<release>-reeve` when the rel
 The StatefulSet renders `updateStrategy: RollingUpdate`. Apply the new chart version, or set the image tag, and the
 controller replaces the pods from the highest ordinal down, one at a time. It replaces the next pod only after the new
 one is ready. Readiness is the cluster library's serving state, so the new replica has joined and been admitted by then.
-The pool Deployments have no probe, so a pool that is away does not hold the roll ([the default
-pool](helm-values.md#the-default-pool)).
+The roll waits on the readiness of the backend pods only: a pool pod is not part of it
+([plugin pools](helm-values.md#plugin-pools)).
 
 ```bash
 helm upgrade <release> oci://ghcr.io/reeve-iot/charts/reeve --version <version> -f values.yaml
@@ -245,13 +248,12 @@ The PodDisruptionBudget is rendered when `replicaCount` is above 1 (`podDisrupti
 
 ### The pools of the chart
 
-An image change replaces the pool Deployments (`<fullname>-pool-default` and `<fullname>-pool-<id>`) while the backends
+An image change replaces the pool Deployments (`<fullname>-pool-<id>`) while the backends
 roll, because every pool runs the backend's image and tag. The chart orders nothing between them. A pool of the new build
 is refused with `build_mismatch` and dials again until the first backend of the new build serves, and a pool is admitted
-from then on; a type that runs in a pool is unavailable on the replicas of the other build until the roll ends. No pool
-holds the roll, because the pods have no probe. With a token in an `existingSecret` or an `externalSecret` the chart sees
-no change: after a rotation run `kubectl rollout restart deployment/<fullname>-pool-default` (or `-pool-<id>`), and
-restart the backend pods for the default pool's token.
+from then on; a type that runs in a pool is unavailable on the replicas of the other build until the roll ends. The roll
+waits on backend readiness only, so no pool holds it. With a token in an `existingSecret` the chart sees no change: after
+a rotation run `kubectl rollout restart deployment/<fullname>-pool-<id>`.
 
 ### GitOps (Argo CD)
 

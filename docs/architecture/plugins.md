@@ -774,7 +774,7 @@ pool `default` one pool that connects, hosted by one replica, where `Child` laun
 fleet has the same value, which nothing checks. Whether the backend launches a pool
 is asked of `PoolLaunches`, and of nothing else. A pool process that connects ends whenever its session ends, so what
 starts it again is the container's own: the chart's pools run a loop that does it
-([the chart's pools](../operations/helm-values.md#extra-plugin-pools)), and the Compose service has a restart policy. What
+([the chart's pools](../operations/helm-values.md#plugin-pools)), and the Compose service has a restart policy. What
 a plugin of a pool shares with the backend in each way to run it is in [plugin
 trust](security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 

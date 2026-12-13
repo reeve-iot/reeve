@@ -94,7 +94,7 @@ connects](../architecture/plugins.md#a-pool-that-connects-from-outside) that is 
 instances, the same alert (after a backend start, once [the first-dial window](plugin-pools.md#what-not-connected-means)
 has passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus
 rules do not see a pool that never connected, since it has no lost session and no error count; the alert
-`plugin.pool_not_connected` and the health cause `Pool` do. The chart's default pool, a Deployment of its own, and
+`plugin.pool_not_connected` and the health cause `Pool` do. The pools the chart runs, one Deployment each, and
 the `plugin-pool` service of `docker-compose.plugin-pool.yml` are pools that connect: these are their signals, and the backend
 writes no `Pool default replica … ended` and no `Pool default: <line>` for them. A pool that is away does not change the
 backend pod's readiness on Kubernetes.
@@ -284,7 +284,7 @@ reaches the exporters up to five seconds after the plugin records it.
 - **The pool's own warnings.** A pool process the backend launches writes them to its output, and the backend logs each
   line of that output at Information as `Pool default: <line>`, with the pool's level and category in the line. The
   output of a pool that connects is not in the backend's log: it is in the log of the pool's own container, which for
-  the default pool the chart runs is the pod of the Deployment `<fullname>-pool-default`, and for the pool
+  a pool the chart runs is the pod of the Deployment `<fullname>-pool-<id>`, and for the pool
   `docker-compose.plugin-pool.yml` runs the `plugin-pool` service. An installation
   that keeps Warning and above sees none of them, only the backend's warning above; to read the cause, keep Information
   for the pool supervisor (see [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:

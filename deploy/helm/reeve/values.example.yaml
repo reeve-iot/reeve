@@ -98,3 +98,11 @@ cors:
 
 metrics:
   prometheusEnabled: false
+
+# Plugin pools the chart runs: one entry per pool created in the panel (Settings > Plugins > Pools), with the token the
+# panel showed. With none, plugins cannot be installed.
+# pools:
+#   - id: main
+#     existingSecret:
+#       name: reeve-pool-main
+#       key: token

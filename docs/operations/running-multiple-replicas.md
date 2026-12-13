@@ -764,7 +764,7 @@ pools](plugin-pools.md#settings-of-the-pool)). The plugin pool overlay ties only
 pool after `backend`, and `backend2` and `backend3` may stop after it.
 The chart renders its pools as Deployments of one replica that dial the backend Service, with any
 number of backend replicas, and sets `Plugins__Pools__Default__Launch` to `None` and the egress proxy section, advertised
-as the pod's own address, on every backend pod ([the chart's pools](helm-values.md#extra-plugin-pools)).
+as the pod's own address, on every backend pod ([the chart's pools](helm-values.md#plugin-pools)).
 
 ## The Docker workload provider
 
