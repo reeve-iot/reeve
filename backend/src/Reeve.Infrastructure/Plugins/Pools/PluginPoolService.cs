@@ -176,7 +176,8 @@ public sealed class PluginPoolService(
             .ToHashSet(StringComparer.Ordinal);
         var held = assigned
             .Where(assignment => installations.Contains(PluginTypeState.Fold(assignment.PluginTypeId))
-                || pluginRegistry.FindRegistered(assignment.PluginTypeId) is not null)
+                || pluginRegistry.FindRegistered(assignment.PluginTypeId) is not null
+                || pluginRegistry.IsInstanceless(assignment.PluginTypeId))
             .ToList();
         return (held, assigned.Except(held).ToList());
     }

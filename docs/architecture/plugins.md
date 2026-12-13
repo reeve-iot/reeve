@@ -1941,9 +1941,11 @@ row another request moved or removed is detected at the save. The request that l
 nothing it did is kept. A save that finds the pool deleted answers `pool_unknown`. The deletion of a pool that loses
 to an assignment answers `pool_has_types` with the types read again, and the session of the pool is not closed.
 
-The row stays with the type's last instance: a placement changes only by an assignment, by the uninstall of the type, and
-by the deletion of the pool, which removes the rows of types that are not installed in the save that deletes it. The
-uninstall removes the row in the save that removes the type's grants and consent, as a tracked remove, because a bulk
+The row stays with the type's last instance: a placement changes only by an assignment in the panel, by the placement an
+install or an update carries, by the reconciliation of `Managed:Pools`, by the uninstall of the type, and by the deletion
+of the pool. The deletion refuses a pool that holds an installed type, a type with a registered factory and a type that
+declares parts and no factory (the notion `Managed:Pools` applies); it removes the rows of the other types in the save
+that deletes the pool. The uninstall removes the row in the save that removes the type's grants and consent, as a tracked remove, because a bulk
 delete would write no change-log entry. A move that overtook the uninstall wins: the uninstall answers the 409 of a lost
 race and removes nothing, which needs an uninstall inside the verification of a move and is rare. An assignment whose
 type is uninstalled between the request's check and its save leaves a row for a type that is not installed; it holds no

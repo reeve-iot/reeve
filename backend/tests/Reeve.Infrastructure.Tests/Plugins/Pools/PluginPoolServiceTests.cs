@@ -1059,6 +1059,35 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_refuses_a_pool_that_holds_a_bundled_type_that_declares_parts_and_no_factory()
+    {
+        registry.MarkInstanceless(PartsTypeId, "1.0.0");
+        partsPlacement.Declaring(PartsTypeId, "1.0.0");
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(PartsTypeId, "edge", Now));
+        await db.SaveChangesAsync();
+
+        var refused = await RefusedAsync(() => Sut().DeleteAsync(actor, "edge"));
+
+        refused.Code.Should().Be(PoolRequestRefusals.PoolHasTypesCode);
+        refused.Message.Should().Contain(PartsTypeId);
+        (await db.PluginPools.CountAsync(pool => pool.Id == "edge")).Should().Be(1);
+        (await db.PluginPoolAssignments.CountAsync()).Should().Be(1);
+        sessions.Closes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Delete_still_clears_the_row_of_a_type_that_is_neither_installed_nor_loaded()
+    {
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment("acme-gone", "edge", Now));
+        await db.SaveChangesAsync();
+
+        await Sut().DeleteAsync(actor, "edge").WaitAsync(HangGuard);
+
+        await AssertNoPoolRowAsync("edge");
+        (await db.PluginPoolAssignments.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Delete_removes_the_row_and_closes_the_session()
     {
         await Sut().DeleteAsync(actor, "edge").WaitAsync(HangGuard);
