@@ -19,7 +19,7 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261212124902_AddPluginPoolRequiredProcesses";
+    public override string LastMigrationId => "20261213090000_AddPluginPoolDefault";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2781,6 +2781,12 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at_utc");
 
+                b.Property<bool>("IsDefault")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("is_default");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasColumnType("text")
@@ -2798,6 +2804,11 @@ partial class ReeveDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("token_hash");
 
                 b.HasKey("Id");
+
+                b.HasIndex("IsDefault")
+                    .IsUnique()
+                    .HasDatabaseName("ux_plugin_pools_single_default")
+                    .HasFilter("is_default");
 
                 b.ToTable("plugin_pools", "integration");
             });

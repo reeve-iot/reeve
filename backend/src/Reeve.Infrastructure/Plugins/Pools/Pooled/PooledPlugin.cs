@@ -89,8 +89,8 @@ internal class PooledPlugin : PooledInstance
         this.loggerFactory = loggerFactory;
         this.handles = handles;
         this.egress = egress;
-        funnel = new PooledSessionFunnel(calls, RunningOn, () => PoolForFailures);
-        health = new PooledHealth(ReadHealthAsync, () => calls.Failures.PoolNotRunningText(PoolForFailures), timeProvider);
+        funnel = new PooledSessionFunnel(calls, RunningOn, () => PoolForFailures, pluginTypeId);
+        health = new PooledHealth(ReadHealthAsync, () => calls.Failures.PoolNotRunningText(PoolForFailures, pluginTypeId), timeProvider);
     }
 
     public override PoolReplicaId? BoundReplica => live?.Binding.ReplicaId;
@@ -192,12 +192,17 @@ internal class PooledPlugin : PooledInstance
         IPooledTypeVerification verification,
         PluginAssemblyHashes hashes,
         string pluginTypeId,
-        string poolId,
+        string? poolId,
         string? version,
         string assemblyPath,
         PluginDeclaration declared,
         CancellationToken cancellationToken)
     {
+        if (poolId is null)
+        {
+            throw PooledCallFailures.TypeUnplaced(pluginTypeId);
+        }
+
         var running = launches.Connects(poolId)
             ? replicas.TryGetLocal(poolId) ?? throw PooledCallFailures.PoolNotConnectedForStart(pluginTypeId, poolId)
             : await WaitForDefaultPoolAsync(replicas, timeProvider, pluginTypeId, poolId, cancellationToken).ConfigureAwait(false);
@@ -292,7 +297,7 @@ internal class PooledPlugin : PooledInstance
 
         return calls.IsPublished(current.ReplicaId)
             ? health.Read()
-            : new PluginHealthReport(PluginHealthStatus.Faulted, calls.Failures.PoolNotRunningText(PoolForFailures), timeProvider.GetUtcNow());
+            : new PluginHealthReport(PluginHealthStatus.Faulted, calls.Failures.PoolNotRunningText(PoolForFailures, pluginTypeId), timeProvider.GetUtcNow());
     }
 
     private Task<TResponse> InvokeAsync<TRequest, TResponse>(
@@ -342,7 +347,7 @@ internal class PooledPlugin : PooledInstance
 
     private async Task<PluginHealthReport> ReadHealthAsync() =>
         await calls.CallAsync(
-            ((started ? startedBinding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, calls.Failures.PoolNotRunningText(PoolForFailures))).ReplicaId,
+            ((started ? startedBinding : null) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, calls.Failures.PoolNotRunningText(PoolForFailures, pluginTypeId))).ReplicaId,
             LifecycleTargets.Health,
             new InstanceRef(InstanceId),
             PoolPluginJson.Default.InstanceRef,

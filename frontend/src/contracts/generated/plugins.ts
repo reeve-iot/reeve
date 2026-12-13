@@ -151,6 +151,7 @@ export const installPluginFromRepositoryRequestSchema = z.object({
   deploymentParameters: z.record(z.string(), z.string().nullable()).nullable().optional(),
   adoptDeclaredResourceWorkloadIds: z.array(z.string()).nullable().optional(),
   instanceId: guidSchema.nullable().optional(),
+  poolId: z.string().max(63).nullable().optional(),
 })
 export type InstallPluginFromRepositoryRequest = z.infer<typeof installPluginFromRepositoryRequestSchema>
 
@@ -712,6 +713,7 @@ export const pluginPoolResponseSchema = z.object({
   types: z.array(pluginPoolTypeResponseSchema).nullable().default([]),
   requiredProcesses: z.number().int().default(1),
   hostReplicaId: z.string().nullable().default(null),
+  isDefault: z.boolean().default(false),
 })
 export type PluginPoolResponse = z.infer<typeof pluginPoolResponseSchema>
 
@@ -844,6 +846,7 @@ export const pluginTypeResponseSchema = z.object({
   requestedHosts: z.array(z.string()).nullable().default([]),
   requiresConsent: z.boolean().default(true),
   poolId: z.string().nullable().default(null),
+  runsInPool: z.boolean().default(false),
 })
 export type PluginTypeResponse = z.infer<typeof pluginTypeResponseSchema>
 

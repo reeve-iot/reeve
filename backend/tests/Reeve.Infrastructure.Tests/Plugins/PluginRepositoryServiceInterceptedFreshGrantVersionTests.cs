@@ -83,6 +83,7 @@ public sealed class PluginRepositoryServiceInterceptedFreshGrantVersionTests : I
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         db = new ReeveDbContext(options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-fresh-grant-version-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

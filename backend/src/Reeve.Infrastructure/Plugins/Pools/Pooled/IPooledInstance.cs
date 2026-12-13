@@ -10,7 +10,9 @@ internal interface IPooledInstance : IReevePlugin
 
     PoolReplicaId? BoundReplica { get; }
 
-    string PoolForFailures { get; }
+    string? PoolForFailures { get; }
+
+    string PluginTypeId { get; }
 
     PoolFailures Failures { get; }
 

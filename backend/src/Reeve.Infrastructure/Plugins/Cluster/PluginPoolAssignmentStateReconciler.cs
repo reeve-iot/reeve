@@ -13,11 +13,12 @@ public sealed class PluginPoolAssignmentStateReconciler(ReconcileDbContextFactor
     {
         await using var db = dbFactory.Create(context);
         var assignments = await db.PluginPoolAssignments.ToListAsync(cancellationToken).ConfigureAwait(false);
-        return ResultOf(PluginPoolAssignmentState.Build(assignments, context.Previous as PluginPoolAssignmentState));
+        var previous = context.Previous as PluginPoolAssignmentState;
+        return ResultOf(PluginPoolAssignmentState.Build(assignments, previous), previous);
     }
 
-    internal ReconcileResult ResultOf(PluginPoolAssignmentState state) => new(state)
+    internal ReconcileResult ResultOf(PluginPoolAssignmentState state, PluginPoolAssignmentState? previous = null) => new(state)
     {
-        Deferred = (_, superseded) => services.GetRequiredService<IPluginPoolAssignmentConvergence>().RunAsync(superseded),
+        Deferred = (_, superseded) => services.GetRequiredService<IPluginPoolAssignmentConvergence>().RunAsync(superseded, state.PlacedSince(previous)),
     };
 }

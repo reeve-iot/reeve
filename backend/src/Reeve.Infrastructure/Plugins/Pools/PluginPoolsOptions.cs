@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost.Protocol;
 
@@ -46,10 +46,6 @@ public sealed class DefaultPoolOptions
 
     public string? HostPath { get; set; }
 
-    public string? Token { get; set; }
-
-    public int RequiredProcesses { get; set; } = PluginPool.DefaultRequiredProcesses;
-
     public TimeSpan StartTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     public TimeSpan RestartDelay { get; set; } = TimeSpan.FromSeconds(1);
@@ -64,8 +60,14 @@ public sealed class DefaultPoolOptions
         Path.GetFullPath(HostPath ?? Path.Combine(AppContext.BaseDirectory, HostFileName));
 }
 
-internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPoolsOptions>
+internal sealed class PluginPoolsOptionsValidator(IConfiguration configuration) : IValidateOptions<PluginPoolsOptions>
 {
+    internal const string LeftoverDefaultSettingsText =
+        "Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read: every plugin pool, the default one included, "
+        + "is created in Settings > Plugins > Pools, and which pool is the default is chosen there. "
+        + "Remove these settings (and Plugins__Pools__Default__Token_FILE) and start again. "
+        + "Then create a pool, make it the default, run its process with the token the panel shows, and assign the native plugin types the start lists.";
+
     private const string KeyPrefix = PluginPoolsOptions.SectionName + ":Default:";
     private const string EgressKeyPrefix = PluginPoolsOptions.SectionName + ":EgressProxy:";
     private const int MaxHostLength = 253;
@@ -74,6 +76,11 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
     {
         var pool = options.Default;
         var failures = new List<string>();
+        if (HasLeftoverDefaultSettings())
+        {
+            failures.Add(LeftoverDefaultSettingsText);
+        }
+
         if (options.HeartbeatSeconds is < 1 or > 30)
         {
             failures.Add($"{PluginPoolsOptions.SectionName}:{nameof(PluginPoolsOptions.HeartbeatSeconds)} must be between 1 and 30 seconds.");
@@ -83,18 +90,9 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
         {
             failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.Launch)} must be Child or None.");
         }
-        else if (pool.Launch == DefaultPoolLaunch.None)
-        {
-            ValidateConnectingToken(failures, pool.Token);
-        }
-        else
+        else if (pool.Launch == DefaultPoolLaunch.Child)
         {
             ValidateLaunchedPool(failures, pool);
-        }
-
-        if (!PluginPool.IsRequiredProcesses(pool.RequiredProcesses))
-        {
-            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.RequiredProcesses)} must be 0 or 1. {PluginPool.RequiredProcessesRuleText}");
         }
 
         ValidateEgressProxy(failures, options.EgressProxy);
@@ -102,25 +100,11 @@ internal sealed class PluginPoolsOptionsValidator : IValidateOptions<PluginPools
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 
-    private static void ValidateConnectingToken(List<string> failures, string? token)
-    {
-        if (token is null)
-        {
-            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.Token)} is required while {KeyPrefix}{nameof(DefaultPoolOptions.Launch)} is None: set it to the token of the pool that connects as the default pool, or set {KeyPrefix}{nameof(DefaultPoolOptions.Launch)} to Child.");
-        }
-        else if (!PoolTokens.TryParse(token))
-        {
-            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.Token)} is not a pool token: it is {PoolTokens.Prefix} followed by 43 URL-safe base64 characters.");
-        }
-    }
+    private bool HasLeftoverDefaultSettings() =>
+        configuration[KeyPrefix + "Token"] is not null || configuration[KeyPrefix + "RequiredProcesses"] is not null;
 
     private static void ValidateLaunchedPool(List<string> failures, DefaultPoolOptions pool)
     {
-        if (pool.Token is not null)
-        {
-            failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.Token)} is set but {KeyPrefix}{nameof(DefaultPoolOptions.Launch)} is Child, so the backend launches the default pool and no pool connects as it: remove the token, or set {KeyPrefix}{nameof(DefaultPoolOptions.Launch)} to None.");
-        }
-
         if (pool.HostPath is not null && string.IsNullOrWhiteSpace(pool.HostPath))
         {
             failures.Add($"{KeyPrefix}{nameof(DefaultPoolOptions.HostPath)} must not be empty. Leave it unset to use the Reeve.PluginHost.dll beside the backend.");

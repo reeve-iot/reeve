@@ -589,8 +589,12 @@ it flags the instance for re-authorisation (`plugin.oauth.reauth_required`) or c
 | `invalid_declaration` | The manifest's `declared` section cannot be read or fails the checks the backend runs on a plugin factory: it is not valid for this build's schema, a list or text is over its bound, the plugin is a WASM plugin, or a described value is refused (an unknown permission, a duplicate configuration field, hosts without the host-scoped permission). A trigger type or alert subscriber the backend refuses (a text over its bound, a name declared twice) is refused under the same reason. The detail names the member or the check that failed (for a trigger type or alert subscriber: the part and the check, never a declared value). The install is refused and audited (422); a sync skips the release. |
 | `signature_required` | Signatures are required and the artifact is unsigned or failed verification. |
 | `rate_limited` | The upstream provider returned a rate-limit response outside the retry budget. |
+| `no_plugin_pool` | No plugin pool exists. Every install and update, a WASM plugin's included, is refused until a pool exists. |
+| `install_pool_required` | A native type with no placement was installed while no pool is the default and the request named none. |
+| `install_pool_differs` | The request named a pool other than the one the native type already runs in. |
+| `install_pool_unknown` | The pool the request named does not exist. |
 
-The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `fleet_size_unset` and `instance_deleted` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
+The reason also sets the HTTP status of an install. `release_not_found` and `repository_not_found` answer 404. `install_in_progress`, `host_builds_mixed`, `fleet_size_unset`, `instance_deleted`, `no_plugin_pool`, `install_pool_required` and `install_pool_differs` answer 409. `instance_not_named` answers 400. `host_membership_unconfirmed` and `artifact_store_migrating` answer 503. Every other reason answers 422. A manual repository sync answers 404 for `repository_not_found`, 409 for `install_in_progress`, 503 for `replica_not_serving` and 422 otherwise.
 
 ## What an operator will meet
 

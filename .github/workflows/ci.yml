@@ -653,6 +653,7 @@ jobs:
               - *workflows
               - 'deploy/docker-compose*.yml'
               - 'deploy/.env.example'
+              - 'deploy/balancer/**'
               - 'deploy/scripts/**'
             sonar:
               - *dotnet

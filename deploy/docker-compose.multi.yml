@@ -101,6 +101,10 @@ services:
       CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
       Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
+      Plugins__Pools__Default__Launch: None
+      Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
+      Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
+      Plugins__Pools__EgressProxy__AdvertisedHost: backend2
       Coordination__Clustered: 'true'
       Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
       Workloads__ObservationReplication__ReaderMode: Polling
@@ -120,6 +124,7 @@ services:
       redis:
         condition: service_healthy
     image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never
   backend3:
     secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
@@ -161,6 +166,10 @@ services:
       CameraMotion__PtzQuietSeconds: ${CAMERAMOTION__PTZQUIETSECONDS:-10}
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
       Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
+      Plugins__Pools__Default__Launch: None
+      Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
+      Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
+      Plugins__Pools__EgressProxy__AdvertisedHost: backend3
       Coordination__Clustered: 'true'
       Workloads__ObservationReplication__Enabled: ${WORKLOADS_OBSERVATION_ENABLED:-true}
       Workloads__ObservationReplication__ReaderMode: Polling
@@ -180,6 +189,7 @@ services:
       redis:
         condition: service_healthy
     image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never
 
 volumes:
   reeve-plugins-2:

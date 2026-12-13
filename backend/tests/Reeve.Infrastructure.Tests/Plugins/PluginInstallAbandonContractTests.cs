@@ -63,6 +63,7 @@ public sealed class PluginInstallAbandonContractTests : IAsyncDisposable
             });
 
         using var seed = NewDb();
+        TestPoolRows.AddDefault(seed);
         SystemAdministratorSeed.Add(seed);
         seed.PluginRepositories.Add(new PluginRepository(
             repoId, $"{OciHost}/reeve-common-plugins/{PluginTypeId}", "Zigbee2MQTT", null, true,

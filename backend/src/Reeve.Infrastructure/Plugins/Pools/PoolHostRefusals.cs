@@ -23,7 +23,7 @@ public sealed class PoolHostRefusals(
 
     public async Task<PoolHostRefusal?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken) =>
         rule.HeldPoolOf(registry().Find(pluginTypeId)) is { } poolId
-            ? await RefuseAsync($"The plugin type '{pluginTypeId}'", poolId, cancellationToken).ConfigureAwait(false)
+            ? await ForPooledTypeAsync(pluginTypeId, poolId, cancellationToken).ConfigureAwait(false)
             : null;
 
     public async Task<PoolHostRefusal?> ForPooledTypeAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>

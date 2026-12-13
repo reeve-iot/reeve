@@ -23,7 +23,7 @@ using Reeve.PluginAbstractions;
 namespace Reeve.Api.IntegrationTests;
 
 [Collection("IntegrationTests")]
-public sealed class PluginRepositoriesApiTests : IDisposable
+public sealed partial class PluginRepositoriesApiTests : IDisposable
 {
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;

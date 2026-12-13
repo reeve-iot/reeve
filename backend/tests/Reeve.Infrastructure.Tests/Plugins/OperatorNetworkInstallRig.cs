@@ -67,6 +67,7 @@ internal sealed class OperatorNetworkInstallRig : IDisposable
 
     public void SeedRelease(string manifestJson)
     {
+        TestPoolRows.AddDefault(db);
         db.PluginRepositories.Add(new PluginRepository(
             RepositoryId, $"{OciHost}/reeve-plugin-{PluginTypeId}", "My Plugin", null, true,
             PluginRepositoryProvider.Oci, ActorId, DateTimeOffset.UnixEpoch));

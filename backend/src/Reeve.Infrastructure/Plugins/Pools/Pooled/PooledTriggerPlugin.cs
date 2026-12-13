@@ -34,7 +34,7 @@ internal sealed class PooledTriggerPlugin(
             throw new InvalidOperationException("The trigger was started already.");
         }
 
-        var poolId = PoolOf();
+        var poolId = PoolOf() ?? throw PooledCallFailures.TypeUnplaced(owner.PluginTypeId);
         if (services.Replicas.TryGetLocal(poolId) is null)
         {
             if (await services.Refusals.ForPooledTypeAsync(owner.PluginTypeId, poolId, cancellationToken).ConfigureAwait(false) is { } refusal)
@@ -145,9 +145,15 @@ internal sealed class PooledTriggerPlugin(
             ? triggerId
             : throw new InvalidOperationException("The trigger configuration carries no trigger id.");
 
-    private string PoolOf() => services.Assignments.PoolOf(owner.PluginTypeId);
+    private string? PoolOf() => services.Assignments.PoolOf(owner.PluginTypeId);
 
-    private void AwaitReplica() => services.Arms.AwaitReplica(PoolOf());
+    private void AwaitReplica()
+    {
+        if (PoolOf() is { } poolId)
+        {
+            services.Arms.AwaitReplica(poolId);
+        }
+    }
 
     private void OnEnded()
     {

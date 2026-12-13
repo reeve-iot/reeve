@@ -361,7 +361,7 @@ internal sealed partial class PooledPluginFlows(
     }
 
     private static TResult LostOrThrow<TResult>(PooledPluginFactory type, Func<TResult>? onLoss) =>
-        onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool) : onLoss();
+        onLoss is null ? throw type.Failures.PoolNotRunning(type.AssignedPool, type.PluginTypeId) : onLoss();
 
     private async Task CloseInBackgroundAsync(PooledScope scope)
     {

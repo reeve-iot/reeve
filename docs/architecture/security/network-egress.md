@@ -174,8 +174,8 @@ asked.
 Each replica runs one proxy, started with the host, with up to two listeners. The loopback listener is always there. It
 listens on `127.0.0.1` on a port the system chooses and serves a pool the backend launches, whose process shares the
 backend's loopback; with `Plugins:Pools:Default:Launch` at `None` it starts and serves no pool, because the default pool
-then connects through the network listener (the chart sets the section for its sidecar, to the loopback address unless
-it runs extra pools too, and the Compose overlay sets it to the backend on the pools' network). The network listener
+then connects through the network listener (the chart sets the section on every backend pod, listening on every address and
+advertised as the pod's own address, and the Compose files set it to the service name of each backend). The network listener
 exists only when the section `Plugins:Pools:EgressProxy` is set and the host is not in safe mode. It listens on the
 configured address and port and serves the [pools that connect](../plugins.md#a-pool-that-connects-from-outside). Both
 speak SOCKS5 `CONNECT` only and have the same limits, but each has its own pending-handshake places and its own
@@ -214,9 +214,10 @@ an IP address literal of at most 253 characters, and a bracketed IPv6 literal su
 invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
 bind that fails stops the start of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port`, the address and the socket error, and counts as a failed boot toward safe mode. A
-clustered host refuses the section at start, because it offers no egress proxy address to the pools that connect from
-outside: a type whose effective grant includes `http.outbound` cannot be assigned to such a pool, nor started in one, on a
-clustered host (`egress_proxy_not_configured`). The options are read once, so a change needs a restart.
+clustered host takes the section on every replica, each advertising its own address: a binding's credentials are valid
+on the replica that supervises the binding only, so a pool is told the address of the replica that hosts it. A host
+without the section refuses a type whose effective grant includes `http.outbound` in such a pool
+(`egress_proxy_not_configured`). The options are read once, so a change needs a restart.
 
 A connection is judged in this order, and the first failure ends it:
 

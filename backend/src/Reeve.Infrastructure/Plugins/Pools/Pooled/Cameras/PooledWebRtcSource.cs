@@ -31,7 +31,7 @@ internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBindi
         var binding = currentBinding();
         if (binding is null || binding.Ended.IsCancellationRequested)
         {
-            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId);
         }
 
         var pooledSink = new PooledSignalSink(sink, binding, owner.TimeProvider, sinkLogger);
@@ -45,11 +45,11 @@ internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBindi
         }
         catch (PoolCallException exception) when (exception.Code == PluginCallCodes.InstanceUnknown)
         {
-            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId);
         }
         catch (PoolCallException exception)
         {
-            throw owner.Failures.Map(exception, owner.PoolForFailures);
+            throw owner.Failures.Map(exception, owner.PoolForFailures, owner.PluginTypeId);
         }
 
         WebRtcOpenAnswer answer;
@@ -84,7 +84,7 @@ internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBindi
         {
             await handles.CloseAsync(binding, sessionId).ConfigureAwait(false);
             CloseInBackground(sessionId);
-            throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
+            throw owner.Failures.PoolNotRunning(owner.PoolForFailures, owner.PluginTypeId);
         }
 
         return CameraWebRtcOpening.Open(new PooledWebRtcSession(owner, binding, sessionId, handles, sessionLogger));

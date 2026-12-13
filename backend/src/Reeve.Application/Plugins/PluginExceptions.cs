@@ -51,6 +51,14 @@ public class PluginInstallFailedException(string reason, string message, Excepti
 
     public const string HostBuildsMixedReason = "host_builds_mixed";
 
+    public const string NoPluginPoolReason = "no_plugin_pool";
+
+    public const string InstallPoolRequiredReason = "install_pool_required";
+
+    public const string InstallPoolDiffersReason = "install_pool_differs";
+
+    public const string InstallPoolUnknownReason = "install_pool_unknown";
+
     public const string HostMembershipUnconfirmedReason = "host_membership_unconfirmed";
 
     public const string FleetSizeUnsetReason = "fleet_size_unset";

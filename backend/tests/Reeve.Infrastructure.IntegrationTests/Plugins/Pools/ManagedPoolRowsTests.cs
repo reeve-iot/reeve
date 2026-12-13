@@ -41,10 +41,19 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
     private static PoolConfig Pool(string id, string name, string token, params string[] types) =>
         new(id, name, new DeclaredPoolToken(token), types);
 
+    private static readonly IReadOnlySet<string> LoadedTypes = new HashSet<string>(StringComparer.Ordinal);
+
     private static PoolsConfig Declare(params PoolConfig[] pools) => new(pools);
 
-    private Task<IReadOnlyList<(string Type, string? Key)>> ApplyAsync(PoolsConfig config) =>
-        world.CapturedAsync(db => new ManagedPoolsApplier(db, clock, lines).ApplyAsync(config));
+    private Task<IReadOnlyList<(string Type, string? Key)>> ApplyAsync(PoolsConfig config, IReadOnlySet<string>? loaded = null) =>
+        world.CapturedAsync(db => new ManagedPoolsApplier(db, clock, lines).ApplyAsync(config, loaded ?? LoadedTypes));
+
+    private async Task<List<string>> DefaultsAsync()
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        return await db.PluginPools.AsNoTracking().Where(pool => pool.IsDefault).Select(pool => pool.Id).ToListAsync();
+    }
 
     private async Task<List<(string Id, string Name)>> PoolsAsync()
     {
@@ -135,6 +144,69 @@ public sealed class ManagedPoolRowsTests(ClusterCaptureWorld world) : IClassFixt
         await ApplyAsync(Declare(Pool("garage", "Garage", TokenA, "acme-lock")));
 
         (await PoolsAsync()).Select(pool => pool.Id).Should().Equal("garage");
+        (await AssignmentsAsync()).Should().Equal(("acme-lock", "garage"));
+    }
+
+    [Fact]
+    public async Task An_undeclared_pool_holding_an_installed_type_refuses_the_start_and_writes_nothing()
+    {
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA, "acme-lock"), Pool("attic", "Attic", TokenB)));
+        var loaded = new HashSet<string>(StringComparer.Ordinal) { "acme-lock" };
+        var auditBefore = await AuditCountsAsync();
+
+        var refused = await FluentActions.Awaiting(() => ApplyAsync(Declare(Pool("attic", "Attic", TokenB)), loaded))
+            .Should().ThrowAsync<ManagedPoolsRefusedException>();
+
+        refused.Which.Message.Should().Be(
+            "Managed:Pools no longer declares the pool 'garage', which holds the plugin types acme-lock. Declare the pool again, or list those types under a declared pool, and start again.");
+        (await PoolsAsync()).Select(pool => pool.Id).Should().Equal("attic", "garage");
+        (await AssignmentsAsync()).Should().Equal(("acme-lock", "garage"));
+        (await AuditCountsAsync()).Should().Equal(auditBefore);
+    }
+
+    [Fact]
+    public async Task An_undeclared_pool_whose_type_the_declaration_moves_is_removed_without_a_refusal()
+    {
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA, "acme-lock")));
+        var loaded = new HashSet<string>(StringComparer.Ordinal) { "acme-lock" };
+
+        await ApplyAsync(Declare(Pool("shed", "Shed", TokenB, "acme-lock")), loaded);
+
+        (await PoolsAsync()).Select(pool => pool.Id).Should().Equal("shed");
+        (await AssignmentsAsync()).Should().Equal(("acme-lock", "shed"));
+    }
+
+    [Fact]
+    public async Task The_declared_default_is_applied_and_audited_without_an_actor()
+    {
+        var before = await AuditIdsAsync();
+
+        var entries = await ApplyAsync(Declare(Pool("garage", "Garage", TokenA), Pool("attic", "Attic", TokenB) with { IsDefault = true }));
+
+        (await DefaultsAsync()).Should().Equal("attic");
+        var added = await AuditMetadataAddedAfterAsync(before, PluginPoolService.DefaultSetAuditEvent);
+        added.Should().ContainSingle().Which.Should().Contain("attic");
+    }
+
+    [Fact]
+    public async Task A_default_that_is_no_longer_declared_is_cleared_and_a_moved_default_leaves_one_default()
+    {
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA) with { IsDefault = true }, Pool("attic", "Attic", TokenB)));
+
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA), Pool("attic", "Attic", TokenB) with { IsDefault = true }));
+        (await DefaultsAsync()).Should().Equal("attic");
+
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA), Pool("attic", "Attic", TokenB)));
+        (await DefaultsAsync()).Should().BeEmpty("a declaration without a default leaves no default");
+    }
+
+    [Fact]
+    public async Task A_type_that_is_no_longer_listed_keeps_its_placement()
+    {
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA, "acme-lock")));
+
+        await ApplyAsync(Declare(Pool("garage", "Garage", TokenA)));
+
         (await AssignmentsAsync()).Should().Equal(("acme-lock", "garage"));
     }
 

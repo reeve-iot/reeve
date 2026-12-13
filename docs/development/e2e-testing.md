@@ -130,7 +130,12 @@ npm run e2e:debug             # step-through
 `up.sh` exists because two things must happen before compose starts. The virtual-devices plugin artifact and its
 simulator image are mirrored into a local registry, and that mirror is the tier's device source. The remaining
 bind-mounted plugin binary is fetched. Skipping either leaves a stack that reports every container healthy and fails
-every device-bound spec in setup. `up.sh` then waits for `/api/auth/login-options` to answer.
+every device-bound spec in setup. `up.sh` then waits for `/api/auth/login-options` to answer, seeds the row of the pool `default` through the test-only
+endpoint `POST /api/test/plugins/pools/default` (the row holds the hash of the stack's pool token, is the default pool
+and holds every native type the backend loaded), and waits for the healthcheck of the `default-pool` service, which is the
+file the pool writes once the backend has accepted its session. Every native plugin type runs in that pool, and a start
+fails at once while it is away. A reset of the database keeps the pool rows and their placements, and `resetDatabase` of
+the specs calls the seed endpoint after every reset, so a reset of every table gets the pool back.
 
 Stop the stack with `docker compose -f deploy/docker-compose.e2e.yml down`, and read the backend's log with the same
 file and `logs backend`.
@@ -276,12 +281,15 @@ harness compares against are in `frontend/e2e/visual/mockups/`. Runs are bounded
 ## Host roll harness
 
 `tools/roll-harness/roll.py` rolls the three-replica stack (`deploy/docker-compose.yml`, `docker-compose.multi.yml`
-and `docker-compose.roll.yml`) from an old release to the candidate, one replica at a time, and runs six checks on
-every step. No CI job runs it. A contributor starts it by hand before changing anything that has to survive a rolling
+and `docker-compose.roll.yml`) from an old release to the candidate, one replica at a time, and runs seven checks on
+every step. The stack's `plugin-pool` service runs the old build until the first replacement of each leg and is then
+recreated on the leg's target build before any backend, because a pool of a new build is refused `build_mismatch` and
+dials again until the first backend of its build serves. No CI job runs it. A contributor starts it by hand before changing anything that has to survive a rolling
 upgrade. It takes about 35 minutes forwards only and 55 as a round trip.
 
-**Running it.** It needs Docker with Compose and Buildx, `oras`, a full clone with the release tags, and the WASM
-fixtures under `backend/tests/Fixtures/wasm/`. `BACKEND_IMAGE` is the registry path of the
+**Running it.** It needs Docker with Compose and Buildx, `oras`, the .NET SDK, a full clone with the release tags, and the WASM
+fixtures under `backend/tests/Fixtures/wasm/`. The native fixture is `HelloWorldPlugin`, published by the harness and
+declared with `reeve-plugindev`, which `dotnet tool install` fetches from NuGet. `BACKEND_IMAGE` is the registry path of the
 backend image without a tag, `ghcr.io/reeve-iot/reeve-backend` for the published releases. The old side is pulled as
 `BACKEND_IMAGE:<version>`, the release's version without the `v`, and `--check-image` refuses when that reference is not
 in the registry. The harness reads Redis inside the Redis container with the password of the stack's secret, never from
@@ -324,11 +332,17 @@ polls for an absence.
 | 4 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
 | 5 | parameter encryption | a fresh sentinel written to a workload parameter is absent from the stored rows and `enc:v1:` is present (a direct read) |
 | 6 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |
+| 7 | native type in the default pool | on every replica that runs the build of the pool, `GET /api/plugins/pools` shows the pool that is the default connected with that build and an instance of the native fixture type running in it. A replica of the other build is not asked, because a native type is unavailable there while the builds are mixed |
 
 The driver exits 1 when a check fails and 2 on an infrastructure fault or an incomplete step. A check that did not run
 is a failure.
 
-The fixtures are offline. A `registry:2` service serves WASM plugins: a switch endpoint (`switch-endpoint.wasm`) and
+The harness has not run a roll with pools: 1.4.0 is a full-stop release, so the driver finds mode `none` and starts no
+stack, and no earlier release has a pool that connects. The first roll with pools is the one between 1.4.0 and the
+release after it. The self-test (`roll.py --self-test`, run by CI) covers what needs no stack: the pool's token file,
+the environment that carries the pool's image and token to Compose, and the command that recreates the pool alone.
+
+The WASM fixtures are offline. A `registry:2` service serves WASM plugins: a switch endpoint (`switch-endpoint.wasm`) and
 three copies of the peer-service module that declare a deployment. Two copies are updated by check 4, and the third
 is never updated, so check 5's parameter write is not refused by a pending update. The only simulated input is a
 `POST` of `ON` or `OFF` to the switch endpoint, which reports the switch through `device-emit-*`. The

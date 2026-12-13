@@ -17,7 +17,7 @@ permission, consent and install pipeline.
 
 | Lane | Runtime | Boundary | For |
 |---|---|---|---|
-| `native` | A .NET assembly in a collectible assembly load context in the pool process of its type (the default pool unless the type is assigned to another pool; a child of the backend, or a pool that connects when `Plugins:Pools:Default:Launch` is `None`) | None: full trust, as the pool process's operating-system user (the backend's for a pool the backend launches, its operator's for a pool that connects) | Arbitrary .NET libraries, native SDKs, raw sockets |
+| `native` | A .NET assembly in a collectible assembly load context in the pool process of its type (the pool the type is placed in; the backend's own child process in the developer's run, or a pool that connects when `Plugins:Pools:Default:Launch` is `None`) | None: full trust, as the pool process's operating-system user (the backend's for a pool the backend launches, its operator's for a pool that connects) | Arbitrary .NET libraries, native SDKs, raw sockets |
 | `wasm` | A WebAssembly module in an embedded runtime (Extism over Wasmtime) | A capability sandbox | Community and less-trusted code |
 
 The backend loads no plugin assembly: it builds a native plugin's types, blocks, triggers and alert subscribers from
@@ -66,8 +66,8 @@ because only the server loads the factory and a manifest may declare no schema. 
 an update is never filled, because it replaces a configuration the client already holds. The server fills the default
 because every client would otherwise need the same fix. Deleting the last instance of an installed type keeps its grant
 and recorded consent; the type's uninstall removes them, and the type's pool assignment with them. A bundled type,
-which has no installation record and is never uninstalled, loses its grant and its pool assignment with its last
-instance.
+which has no installation record and is never uninstalled, loses its grant with its last instance and keeps its pool
+assignment: a placement is removed only by an uninstall.
 
 Deployment parameters are the caller's alone: an instance added without parameters resolves the author's defaults. The
 install's parameters are not copied onto the grant, because every writer of the consent and the rows would have to keep
@@ -496,12 +496,11 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The feature `plugin-pools` is managed by the declaration | `feature_managed`, 409 | Nothing is written and nothing stops; the capability switch and the permission are not asked |
 | The request | The capability `plugin-install` is switched off | The refusal of the capability switch | Nothing is written and nothing stops; the permission is not asked. Rotating a pool's token and deleting a pool do not check the capability |
 | The request | The caller lacks the permission `integrations.manage` | The refusal of the permission | Nothing is written and nothing stops |
-| The request | The pool is `default`, the type has a row of `plugin_pool_assignments`, and the type was uninstalled, has neither a state entry nor a registration, or is installed and not offered by this replica | The row is removed and the request is answered, 204; the type is looked up and, when it is absent or not offered, not verified | The audit `plugin.pool.assigned` names the pool the row named and `default`. Nothing is verified and nothing stops. It is the way out of a row left by an uninstall race, and it frees the row's pool for deletion; without a row the next two rows apply |
 | The request | The type was uninstalled, or has neither a state entry nor a registration | The type is not found, 404 | Nothing is written and nothing stops |
 | The request | The type is installed, and this replica does not hold it registered at the installed version | `type_not_offered`, 409; the text names the installed version and sends the operator to the type's registration record and its instances; the route does not read the cause | Nothing is written and nothing stops |
 | The request | The type is not a native type that runs in a pool | `type_not_pooled`, 409 | Nothing is written and nothing stops |
-| The request | The pool is not `default` and has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
-| The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
+| The request | The pool has no row of `plugin_pools` | `pool_unknown`, 404 | Nothing is written and nothing stops |
+| The request | The assignment already names the pool | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops. A type with no row is assigned like any other: the pool verifies it and the save writes the row, which starts the type's waiting instances on every replica |
 | The request | The host is clustered, the pool connects (`PoolLaunches.Connects`) and this replica holds no session of it (`IPoolHostRule`) | The request is forwarded to the replica that hosts the pool (`pool.assign` of [the type forward](cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts)). The host runs the grace and egress checks of the two rows that follow, the verification and the write under the acting user and answers with its own refusals, each with its own status. `not_pool_host`, 409, before the grace and egress checks and only when the host table is not known, names no host for the pool, or names a host that has no process or is this replica; the text names the pool and the type, and says that the pool is hosted by a replica it names, that no replica hosts it now, or that its host is not known now (`PoolHostRefusals.AssignmentRefusal`). The host answers `not_pool_host` itself when it lost the pool's session between the forward and the verification | The forwarding replica writes nothing, verifies nothing and writes no audit entry; the host does all three, so the request is answered as on a backend that is not clustered. The grace of the type's current pool is read by the host from its own sessions and the forwarding replica does not read its own, so a move made while another backend holds that grace can run the instance in two processes for at most one grace (30 seconds with the default heartbeat), which shows as a short double device connection that the grace ends |
 | The request | The pool the type is assigned to connects from outside and its session ended less than one grace ago ([the grace](#one-session-per-pool-the-slot-and-the-grace)), the stretch in which the gateway answers `pool_already_connected` | `pool_in_grace`, 409; the text names the pool, says its instances are freed one grace (30 seconds with the default heartbeat) after its session ended and tells the operator to try again then | Nothing is written and nothing stops. The old process may still hold the instance until the backend frees it, and a start in the target pool before that would run the instance twice |
 | The request | The pool connects (`PoolLaunches.Connects`), the host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
@@ -755,10 +754,10 @@ backend log at Information.
 ## The default pool process
 
 The backend starts one child process, `Reeve.PluginHost`, and keeps it running, unless `Plugins:Pools:Default:Launch` is
-`None` (below), which is how the Helm chart runs the default pool by default and how the Compose overlay
-`docker-compose.default-pool.yml` runs it. The process is the default pool: the pool whose id is `default`, in which a
-native plugin type runs unless it is assigned to another pool ([pools and the assignment of a
-type](#pools-and-the-assignment-of-a-type)). A pool that an operator runs as a process of its own and that connects with
+`None` (below), which is how the Helm chart and the Compose files run their pools. Neither shipped deployment launches
+it; the developer's `dotnet run` and the test rigs do. The process serves the pool id `default`, and a native plugin type
+runs in it only when a row places it in the pool `default` ([pools and the assignment of a
+type](#pools-and-the-assignment-of-a-type)); `default` is an ordinary id, and its pool has a row like every other. A pool that an operator runs as a process of its own and that connects with
 a token is described in [a pool that connects from outside](#a-pool-that-connects-from-outside); this section and those
 below describe what the backend does with the process it launches, and say where a rule holds for every pool. The
 backend loads no native plugin assembly. A WASM type runs as the rest of this page describes. Each replica starts its
@@ -771,19 +770,18 @@ replicas of any pool id, answers `null` for an id nothing published and lets a w
 publishes the default pool's replica in it and retires the default pool when the supervisor stops, which cancels the
 waits for it.
 
-`Plugins:Pools:Default:Launch` chooses between two ways to have a default pool: `Child`, the default, launches the
+`Plugins:Pools:Default:Launch` chooses between two ways to run a pool: `Child`, the default, launches the
 process described here, and `None` launches nothing. With `None` the supervisor ends its run at once: it asks the
-launcher for nothing, counts no restart and does not retire the default pool, so a wait for the default pool stays
-pending until a replica of it is published, as for any pool that connects. A pool process that connects as the pool
-`default` with the token of `Plugins:Pools:Default:Token` is then the default pool. The default pool never has a row, so
-that token is the one credential no row holds; the backend refuses the start when it equals the token of a pool with a
-row, and a declared pool whose token equals it is refused. On a clustered host `None` makes the default pool one pool that
-connects, hosted by one replica, where `Child` launches one per replica; every replica of a fleet has the same value,
-which nothing checks. A change of the token needs a restart of the backend. Whether the backend launches a pool
+launcher for nothing, counts no restart and does not retire the pool `default`, so a wait for it stays pending until a
+replica of it is published, as for any pool that connects. Every pool then connects with a token whose hash a row holds,
+the pool `default` included: the backend reads no pool token from its configuration, and it refuses the start while
+`Plugins:Pools:Default:Token` or `Plugins:Pools:Default:RequiredProcesses` is set. On a clustered host `None` makes the
+pool `default` one pool that connects, hosted by one replica, where `Child` launches one per replica; every replica of a
+fleet has the same value, which nothing checks. Whether the backend launches a pool
 is asked of `PoolLaunches`, and of nothing else. A pool process that connects ends whenever its session ends, so what
-starts it again is the container's own: the chart's sidecar runs a loop that does it
-([the default pool](../operations/helm-values.md#the-default-pool)), and the Compose service has a restart policy. What
-a plugin of the default pool shares with the backend in each way to run it is in [plugin
+starts it again is the container's own: the chart's pools run a loop that does it
+([the chart's pools](../operations/helm-values.md#extra-plugin-pools)), and the Compose service has a restart policy. What
+a plugin of a pool shares with the backend in each way to run it is in [plugin
 trust](security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 
 One class, `PoolSessionHost`, holds what happens to a session once the pool has been accepted, whoever launched the
@@ -1870,8 +1868,7 @@ mistakes and are not a boundary.
 
 The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them, in
 either kind of pool. In a pool the backend launches they isolate a binding only from other local processes. In a pool
-that connects they cross the network between the pool and the proxy in clear (inside the pod for the default pool as a
-sidecar, on the loopback address unless the chart runs extra pools as well) and protect one binding and its allowlist,
+that connects they cross the network between the pool and the proxy in clear (on the pod network for a pool of the chart, which dials the backend pod's address) and protect one binding and its allowlist,
 not the backend. That hop carries in clear, besides the credentials, every destination host name and port and the whole
 request and answer of a plain-HTTP target, and TLS on `REEVE_POOL_URL` does not cover its port. A type runs in the pool
 it is assigned to ([pools and the assignment of a type][pool-assignment]), and every type of one pool shares that
@@ -1887,26 +1884,34 @@ limitations][pool-egress-limits] for the consequences for egress.
 
 ### Pools and the assignment of a type
 
-A pool is a pool process the backend talks to. With `Plugins:Pools:Default:Launch` at `Child` the backend launches one,
-the default pool, whose id is `default`; the default pool has no row, whoever launches it. Every other pool connects
-from outside ([a pool that connects from outside](#a-pool-that-connects-from-outside)) and has a row in
-`integration.plugin_pools`: its id (a DNS label: 1 to 63 characters of lowercase letters, digits and hyphens, beginning
-and ending with a letter or digit; `default` is reserved), its name, the hash of its token, its creation time and its
-required process count (`required_processes`, 0 or 1, 1 by default, which the alert reads: [a pool no replica hosts, on a
-clustered host](#a-pool-no-replica-hosts-on-a-clustered-host)). The
-entity `PluginPool` is where the backend's rule on the shape of an id lives; the pool process checks its own `--pool`
-argument at its own edge.
+A pool is a pool process the backend talks to, and every pool has a row in `integration.plugin_pools`: its id (a DNS label:
+1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit; `default` is an
+id like any other), its name, the hash of its token, its creation time, its required process count (`required_processes`,
+0 or 1, 1 by default, which the alert reads: [a pool no replica hosts, on a clustered host](#a-pool-no-replica-hosts-on-a-clustered-host))
+and its default flag (`is_default`). A partial unique index, `ux_plugin_pools_single_default`, allows at most one row with
+the flag, so there is one default pool or none. With `Plugins:Pools:Default:Launch` at `Child` the backend launches one
+process that serves the id `default`; every other pool, and `default` with `None`, connects from outside ([a pool that
+connects from outside](#a-pool-that-connects-from-outside)). The entity `PluginPool` is where the backend's rule on the
+shape of an id lives; the pool process checks its own `--pool` argument at its own edge.
 
-The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id
-and the id of a pool that has a row, which a foreign key keeps (a pool with an assignment cannot be deleted). A type
-with no row runs in the default pool, and a row never names the default pool, so that "no row" is the one representation
-of it. `IPoolAssignments.PoolOf` answers the pool of a type: the row's pool, or `default` for a type with no row, and
-`default` for every type before the first generation exists. It reads the `plugin_pool_assignment` generation the way
-the generation guard reads the grants, so a replica answers from the assignments it has applied. The assignment is
-captured for the cluster by its type id. A pool row is captured too, as the change-log type `plugin_pool` keyed by the
-pool id as stored; its captured columns are the id and the token hash, so a rename and a change of the required process
-count capture nothing, because no replica keeps a pool's name or count. The `plugin_pool` generation holds the token hash of every pool row by pool id, and it is rebuilt
-whole from the table, which has a few rows.
+The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id and the id of a pool,
+which a foreign key keeps (a pool with an assignment cannot be deleted). A type is **placed** when it has a row and runs
+only in that pool. A type with no row is **unplaced** and does not run: `IPoolAssignments.PoolOf` answers `null` for it,
+and answers `null` for every type before the first generation exists. The pool's start path refuses an unplaced type
+with `plugin_type_unplaced`, whose text the instance's health shows (`Faulted`), and the start failure records no
+back-off, as for a missing pool. An install of a native type with no row writes the row in the save that records the
+installation, into the pool the request names or else the default pool, and refuses with `install_pool_required` when
+it names none and no pool is the default; an update of a placed type writes nothing, so a type keeps its pool whatever the
+default becomes. With no pool row at all every install and update from a repository is refused with `no_plugin_pool`;
+a WASM install ignores the pool choice. The reader of `PoolOf` is the `plugin_pool_assignment` generation, as the generation guard
+reads the grants, so a replica answers from the assignments it has applied; when a generation places a type that the
+previous generation had none for, the assignment convergence asks the instance manager to start that type's waiting
+instances, with no restart. The assignment is captured for the cluster by its type id. A pool row is captured too, as the
+change-log type `plugin_pool` keyed by the pool id as stored; its captured columns are the id and the token hash, so a
+rename, a change of the required process count and a change of the default flag capture nothing, because no replica keeps
+a pool's name, count or default flag in memory: the install reads the flag from the database. The `plugin_pool` generation
+holds the token hash of every pool row by pool id, and it is rebuilt whole from the table, which has a few rows. The
+gateway admits every session by the hash of its token in that table, so a rotation closes the session of any pool.
 
 #### Creating, rotating and deleting a pool
 
@@ -1917,12 +1922,11 @@ refusals each answers are described with the pool that connects from outside
 #### Moving a type
 
 The request that assigns a type is `IPluginPoolService.AssignAsync` (`PluginPoolService`), which `PluginPoolsController`
-reaches with `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, no body, answered 204; `{id}` may be `default`, which
-moves the type back. A repeated request is answered 204 again. It refuses before it writes: [a move
+reaches with `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, no body, answered 204; a type with no row is assigned the
+same way. A repeated request is answered 204 again. It refuses before it writes: [a move
 reports](#a-move-reports) lists each refusal in the order of the checks. The one verification it waits for is the type's
 verification in the target pool, bounded by the verification's own deadline (a describe, 30 s). The row and the audit
-entry `plugin.pool.assigned` (the type, the pool it left and the pool it entered) are written in one save, a row being
-removed when the pool is `default`. On a clustered host a replica that holds no session of the target pool, when the pool
+entry `plugin.pool.assigned` (the type, the pool it left, null for an unplaced type, and the pool it entered) are written in one save. On a clustered host a replica that holds no session of the target pool, when the pool
 connects, forwards the request to the host of the pool (`pool.assign` of the type forward, bounded by 90 s), which runs the
 checks that follow, the verification and the write under the acting user and never forwards again, because the
 verification needs the pool's own session. `not_pool_host` is what the request answers only when no host is known or the
@@ -1935,7 +1939,7 @@ every replica runs the build that admits pools ([a clustered host and its pools]
 
 A move to a pool that connects from outside lists the type's build before the describe, so a build that this host cannot
 list, or whose list is larger than 768 KiB, fails the request with `plugin_files_unreadable` and no row is written ([the
-file list of a build](#the-file-list-of-a-build)). A move to `default` lists nothing. After the move the first scope the
+file list of a build](#the-file-list-of-a-build)). A move to a pool the backend launches lists nothing. After the move the first scope the
 pool opens for the type checks the whole fetched build under the type host's lock, which delays the opens of other types
 for the time of one hash. The check covers every listed file and every file present in the build's directory ([plugin
 files in a pool that connects from outside](#plugin-files-in-a-pool-that-connects-from-outside); [known
@@ -1947,15 +1951,20 @@ row another request moved or removed is detected at the save. The request that l
 nothing it did is kept. A save that finds the pool deleted answers `pool_unknown`. The deletion of a pool that loses
 to an assignment answers `pool_has_types` with the types read again, and the session of the pool is not closed.
 
-The row is removed with the type's last instance when the type does not stay installed, in the save that removes its
-grants and its consent, and by the full uninstall. Both removals are tracked removes, because a bulk delete would write
-no change-log entry. A move that overtook either of them wins: the uninstall answers the 409 of a lost race and removes
-nothing, and the removal with the last instance fails its save, so the instance stays `Deleting` and the operator
-repeats the deletion. Both need an uninstall inside the verification of a move, which is rare. An assignment whose type
-is uninstalled between the request's check and its save leaves a row for a type that is not installed, and nothing
-detects it; the pool cannot be deleted until the operator moves the type to `default`: that move looks the type up and,
-when it is not installed or not offered, removes its row and answers as a successful move. The assignment to any other
-pool, and the uninstall, of a type that is not installed answer not found.
+The row stays with the type's last instance: a placement changes only by an assignment in the panel, by the placement an
+install or an update carries, by the reconciliation of `Managed:Pools`, by the uninstall of the type, and by the deletion
+of the pool. The deletion refuses a pool that holds an installed type, a type with a registered factory and a type that
+declares parts and no factory (the notion `Managed:Pools` applies); it removes the rows of the other types in the save
+that deletes the pool. The uninstall removes the row in the save that removes the type's grants and consent, as a tracked remove, because a bulk
+delete would write no change-log entry. A move that overtook the uninstall wins: the uninstall answers the 409 of a lost
+race and removes nothing, which needs an uninstall inside the verification of a move and is rare. An assignment whose
+type is uninstalled between the request's check and its save leaves a row for a type that is not installed; it holds no
+pool, because the deletion of the pool removes it. The assignment of a type that is not installed, and the uninstall,
+answer not found.
+
+A native type that declares workflow blocks, trigger types or alert subscribers and no factory has no instance and is
+placed like any other: the assignment verifies its build in the pool, the list of unplaced types names it with no
+instances, and its parts stop answering `plugin_type_unplaced` once the row is applied.
 
 A change of the assignment moves what runs in the old pool. The deferred work of the `plugin_pool_assignment`
 generation runs `PluginPoolAssignmentConvergence`, shaped as the grant's: safe mode applies nothing, it waits for the
@@ -3716,7 +3725,7 @@ after ([the order at a backend stop](#the-order-at-a-backend-stop)).
 
 ## A pool that connects from outside
 
-A pool other than `default`, and the default pool when `Plugins:Pools:Default:Launch` is `None`, is a pool process that
+A pool that the backend does not launch, which is every pool when `Plugins:Pools:Default:Launch` is `None`, is a pool process that
 an operator runs, in a container of its own, and that connects to the backend with a token ([the operator's
 guide](../operations/plugin-pools.md)). The backend neither launches, supervises nor kills it. Whether a pool is
 launched by the backend or connects from outside is asked of `PoolLaunches.Connects`, and of nothing else; it decides
@@ -3740,8 +3749,8 @@ decides after it, in this order:
 | The host began to stop | 503 | nothing | HTTP 503 |
 | The pool gateway's handshake limiter has no permit for the source | 429 | Warning each time the source passes its limit, none for the refusals that follow: the pool and the source | HTTP 429 |
 | No bearer in the `Authorization` header | 401, "Missing pool gateway credential." | Warning: the pool | HTTP 401 |
-| A token that does not parse, or whose hash matches no pool; for `default`, whose hash is not that of `Plugins:Pools:Default:Token` | 401, "Invalid pool gateway credential." | Warning: the pool | HTTP 401 |
-| The token of another pool, at the route of a pool with a row; a row's token at `default` is not valid, and reads as the row above | 401, the same text | Warning: the pool and the pool the token belongs to | HTTP 401 |
+| A token that does not parse, or whose hash matches no pool, whatever the route's pool id | 401, "Invalid pool gateway credential." | Warning: the pool | HTTP 401 |
+| The token of another pool, at the route of a pool with a row | 401, the same text | Warning: the pool and the pool the token belongs to | HTTP 401 |
 | The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
 | The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
 | The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control, line and paragraph separator and format characters removed, cut to 128 characters) and the backend's build | the code, and in the connect mode both builds |
@@ -3777,12 +3786,9 @@ carries none. Creating a pool and rotating its token are the only answers that h
 nothing stores or lists it afterwards. No token and no hash of one is written to a log, an exception, an audit entry,
 a trace or a metric tag, and the class that carries a generated token does not print it.
 
-The default pool has no row. When `Launch` is `None` the gateway does not read the table for `default`: it compares the
-hash of the presented token with the hash of `Plugins:Pools:Default:Token` in constant time (`PoolTokens.Same`) and
-refuses a mismatch with the same 401 and a Warning that names the pool `default`. That token is the operator's to
-change, by changing the secret ([the default pool process](../operations/configuration.md#the-default-pool-process) says
-what a change needs); there is no rotation for it. It admits only the route `default`: the configured token dialled at
-the route of a pool with a row is refused as a token that matches no pool.
+Every pool has a row, the pool `default` included, and the gateway admits a session only by the hash of its token in
+`plugin_pools`: it reads no token from the backend's configuration, and a token dialled at the route of another pool is
+refused as a token that matches no pool. A pool's token is changed by a rotation only.
 
 A rotation replaces the hash and a deletion removes the row; each commits and then closes the pool's session on the
 replica that served the request (`IExternalPoolSessions.CloseAsync`). The commit comes first: the gateway takes the close stamp before it reads the
@@ -3803,8 +3809,8 @@ no longer the one the session was admitted with. The `plugin_pool` reconciler ru
 `IExternalPoolSessions.CloseRevokedAsync` as its deferred step with the hashes of the generation it built, and a pass
 that a newer generation superseded does nothing. Each session keeps the hash its dial matched, and the pass compares
 against that hash and not against a previous generation, so a pass that changed nothing for a pool closes nothing. A
-session of the pool `default`, which has no row, is never closed this way, and a slot in its grace is left alone, as
-`CloseAsync` leaves it. A session that is admitted and not yet live is closed too and its replica is never published.
+session is compared whatever its pool is, so a rotation or a deletion closes the session of the pool `default` too, and a
+slot in its grace is left alone, as `CloseAsync` leaves it. A session that is admitted and not yet live is closed too and its replica is never published.
 The reasons are those of the request ("its token was rotated" for another hash, "the pool was deleted" for no row),
 the close stamp advances for each pool closed, and the shutdown is sent under `ShutdownBound` after the slots were
 picked, with no lock held.
@@ -3919,7 +3925,7 @@ none: the backend reads them as plain lines and logs each with its own time.
 
 | Variable | Meaning |
 |---|---|
-| `REEVE_POOL_ID` | The id of the pool: a DNS label, 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit; `default` is the default pool, which connects only when the backend runs with `Plugins:Pools:Default:Launch` set to `None` |
+| `REEVE_POOL_ID` | The id of the pool: a DNS label, 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit; `default` is an id like any other and connects only when the backend runs with `Plugins:Pools:Default:Launch` set to `None` |
 | `REEVE_POOL_URL` | The absolute URL of the backend, with the scheme `ws`, `wss`, `http` or `https`; the last two are dialled as `ws` and `wss`, below the URL's own path |
 | `REEVE_POOL_TOKEN` | The pool's token |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token; it is read once and one trailing newline is stripped |
@@ -4007,20 +4013,28 @@ list needs the permission only. The codes and texts of a refused request live in
 
 | Request and route | Answer | What it does | Refusals |
 | --- | --- | --- | --- |
-| `CreateAsync`, `POST api/plugins/pools` with `{ id, name, requiredProcesses }` | 201, the pool and its `token` (`PluginPoolCreatedResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id, the name and the required process count, 1 when the request names none) in one save | `pool_id_invalid`, `pool_reserved`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_exists` |
-| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses }` | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) in one save; a request for the count the pool has writes nothing. The count is not part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown` (also for `default`, whose count is `Plugins:Pools:Default:RequiredProcesses`), `pool_required_processes_invalid`, and `feature_managed` for a declared pool |
+| `CreateAsync`, `POST api/plugins/pools` with `{ id, name, requiredProcesses }` | 201, the pool and its `token` (`PluginPoolCreatedResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | stores the row with the hash of a generated token and the audit entry `plugin.pool.created` (the id, the name and the required process count, 1 when the request names none) in one save | `pool_id_invalid`, `pool_name_invalid` (blank, over 100 characters after trimming, or holding a control or invisible formatting character), `pool_required_processes_invalid` (a count other than 0 or 1), `pool_exists` |
+| `UpdateAsync`, `PATCH api/plugins/pools/{id}` with `{ requiredProcesses }` | 204 | sets the pool's required process count and writes `plugin.pool.required-processes-changed` (the pool, the count it had and the count it has) in one save; a request for the count the pool has writes nothing. The count is not part of any state a replica holds, so the write appends no change entry and its answer waits for no replica | `pool_unknown`, `pool_required_processes_invalid`, and `feature_managed` for a declared pool |
 | `RotateTokenAsync`, `POST api/plugins/pools/{id}/token` | 200, the new `token` (`PluginPoolTokenResponse`); `202 write_unconfirmed` without the `token` when the wait for the replicas runs out | replaces the hash and writes `plugin.pool.token-rotated` in one save, then closes the pool's session | `pool_unknown` |
-| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | removes the row and writes `plugin.pool.deleted` in one save, then closes the pool's session | `pool_unknown`, `pool_has_types` (the type ids sorted, ten named and the count of the rest) |
-| `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers `default` first and then the rows by id, with the presence of each pool from `IPoolPresence`, its required process count and the types it holds; on a clustered host also the host that [the host table](#which-replica-hosts-a-pool) names | none |
+| `DeleteAsync`, `DELETE api/plugins/pools/{id}` | 204, or `202 write_unconfirmed` when the wait for the replicas runs out | removes the row, and the rows of its types that are neither installed nor loaded by this host (a type that declares parts and no factory is loaded), and writes `plugin.pool.deleted` (with `wasDefault`) in one save, then closes the pool's session. The default pool may be deleted and then no pool is the default | `pool_unknown`, `pool_has_types` (the installed types it holds, sorted, ten named and the count of the rest) |
+| `ListAsync`, `GET api/plugins/pools` | 200, the list (`PluginPoolResponse`) | answers the rows by id, each with `isDefault`, with the presence of each pool from `IPoolPresence`, its required process count and the types it holds; on a clustered host also the host that [the host table](#which-replica-hosts-a-pool) names | none |
 
-The default pool has no row, so whatever `Launch` is, rotating or deleting `default` answers `pool_unknown` and creating
-a pool with that id answers `pool_reserved`.
+Three more routes complete the pool API. `POST api/plugins/pools/{id}/default` makes the pool the default: in one
+transaction it clears the flag of the current default and sets the pool's, writes `plugin.pool.default-set` (the pool and
+the one it replaced), answers 204 and answers a repeat 204 without writing; a second change that loses on the unique index
+answers 409 `pool_default_changed`. Two concurrent requests for the same pool both succeed and each writes its audit
+entry; the flag ends the same. A change whose target or previous default is deleted meanwhile answers `pool_unknown`
+naming the pool that is gone. `DELETE api/plugins/pools/{id}/default` clears the flag and writes
+`plugin.pool.default-cleared`. Setting needs the capability `PluginInstall` and the permission, clearing the permission
+only; both answer `pool_unknown` as 404 and `feature_managed` as 409 while `Managed:Pools` is present.
+`GET api/plugins/pools/unplaced` answers the native types this host offers that have no assignment row, each with its
+instances (`PluginPoolTypeResponse`); it needs the permission only.
 
 The assignment of a type, `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, has no body and no contract record and is
 described under [moving a type](#moving-a-type). The records are in `Reeve.Api.Contracts`. A refused request is answered
 with the refusal's code as `errorCode` and its text as the detail: `pool_unknown` is 404; `pool_id_invalid`,
-`pool_name_invalid`, `pool_reserved` and `pool_required_processes_invalid` are 400;
-`pool_exists` and `pool_has_types` are 409. A blank or missing `id` or `name` reaches the service
+`pool_name_invalid` and `pool_required_processes_invalid` are 400;
+`pool_exists`, `pool_has_types` and `pool_default_changed` are 409. A blank or missing `id` or `name` reaches the service
 and is refused as `pool_id_invalid` or `pool_name_invalid`; a code the controller does not map is answered as a 500.
 The request bounds its strings at the transport, an `id` at 256 and a `name` at 200 characters, to guard against
 absurd input; a value over them is answered 400 by the framework, without an `errorCode`, before the capability check. The domain's rules stay in the service, which also answers an id of 64 to 256 characters
@@ -4039,8 +4053,7 @@ and the types it holds. `Build` is the backend's build, which a connected pool s
 handshake ([both sides are one build](#both-sides-are-one-build)); `ReplicaId` is the pool process's own id; `Since` is
 the time the pool connected, or the time its last session ended, and is absent only for a pool that has not connected
 since the backend started. `Types` holds the pooled types the list of plugin types answers (a `PooledPluginFactory` of
-the registry whose state offers the type) whose assignment row names the pool, the default pool holding every such type
-with no row, and each row whose type is not such a type (not offered, or offered and not pooled), with no display name
+the registry whose state offers the type) whose assignment row names the pool, and each row whose type is not such a type (not offered, or offered and not pooled), with no display name
 and no instances, so that the list names every type the request of an assignment checks. The assignment is read from the
 rows and not from the applied state, so the list shows a move the moment its request has written it, where a type's card
 may still name the old pool until the reconcile. Each type lists its instances with `RunningPoolId`, the pool the
@@ -4110,11 +4123,10 @@ for a pool the backend launches, "Connected" and "Not connected" for a pool that
 
 For a pool that connects to a clustered backend the reconciler asks `ClusterPoolAbsence`, one rule in the application
 layer that the alert job and the health view share. Its inputs are the roster's reports and `IPoolAlertFacts`
-(`PoolAlertFactsReader`): for each pool that connects, the pool's id, the creation of its row (the default pool has no
-row), its required process count and the number of enabled instances of the types assigned to it, and the pools this
+(`PoolAlertFactsReader`): for each pool that connects, the pool's id, the creation of its row, its required process count and the number of enabled instances of the types assigned to it, and the pools this
 replica hosts itself, the start of this process and `PooledPlugin.FirstDialWindow`. A pool is away when no counted
 report lists it in `HostedPools`, this replica does not host it, and the first-dial window has passed, counted from the
-later of this process's start and the pool row's creation (the default pool: this process's start). The reports are
+later of this process's start and the pool row's creation (a pool with no row of its own in the report: this process's start). The reports are
 those of the members whose state is `joining` or `active` and whose lease is valid, as for the host table, and this
 replica's own report is never read: its sessions are. The alert is raised for every such pool whose required process
 count is 1, whether or not an instance waits for it, and cleared, under the rule that clears `plugin.load_fault` (no silent replica, faults known), at the first pass in which a counted
@@ -4253,14 +4265,12 @@ gateway.
   view only where this replica holds every pool that connects; otherwise the list is refused with 503 and the code
   `pool_hosts_unreadable`, because the local view would show a pool another replica hosts as not connected. A pool the
   backend launches has no host.
-- **Network egress.** `ExtraPoolsBootCheck` refuses a clustered host that sets `Plugins:Pools:EgressProxy` ("This host is
-  clustered and Plugins:Pools:EgressProxy is set. A clustered host does not offer the egress proxy to the pools that
-  connect from outside, so a type that uses network egress could not run in one: remove the Plugins:Pools:EgressProxy
-  section, or unset Coordination:Clustered."), so the boot fails as a boot failure does: it counts toward safe mode, and ends the
-  process with exit code 75 when the watchdog is on, and is thrown from the host's start otherwise. A clustered host
-  offers the proxy to no pool, so a type whose effective grant includes `http.outbound` cannot be assigned to a pool that
-  connects, and its instances cannot start in one: both are refused with `egress_proxy_not_configured`. The check that a default token
-  is not the token of a pool with a row runs on a clustered host too.
+- **Network egress.** A clustered host takes `Plugins:Pools:EgressProxy` like any other, and each replica advertises
+  its own address, because a binding's credentials are held in the memory of the replica that supervises the binding and
+  are valid on its listener only. A pool is told the address of the replica that hosts it, and after a host move the
+  address of the new host. A type whose effective grant includes `http.outbound` therefore runs in a pool that
+  connects on a clustered host. A replica without the section refuses the assignment of such a type to a pool that
+  connects, and its instances cannot start in one, with `egress_proxy_not_configured`.
 - **One `Launch` for the fleet.** `Plugins:Pools:Default:Launch` has to be the same on every replica: replicas that
   disagree would run the default pool in both ways, and nothing detects it. It is changed only once every replica runs
   the build that accepts the value.
@@ -4277,17 +4287,18 @@ gateway.
 
 With the section `Managed:Pools` present at start, the feature `plugin-pools` is managed and the declaration is the
 whole wanted state. Each entry of `Pools` has an `Id`, an optional `Name` (the id when absent), a token as `Token`,
-`Token_FILE` or `Token_REF`, and `Types`, the plugin type ids the pool runs. The validation names an entry by its index
-and never prints a token: it refuses an id that is not a pool id or is `default`, a repeated id, a name outside the
+`Token_FILE` or `Token_REF`, `Types`, the plugin type ids the pool runs, and `Default`, which marks the pool new installs go to. The validation names an entry by its index
+and never prints a token: it refuses an id that is not a pool id, a repeated id, a second entry with `Default: true`, a name outside the
 rule of the create request, a missing or repeated token source, a token that is not a pool token, two pools with one
 token, a blank type id or one longer than 256 characters, a type id that is not lower case or has surrounding whitespace, a
 type declared twice (under two pools or twice under one), and a `RequiredProcesses` other than 0 or 1. The token is made by the operator: `rpt_` and 43 characters of the
 URL-safe base64 alphabet.
 
-After `ExtraPoolsBootCheck`, `ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` equal to the
-declaration in one save: a declared pool gets its row with its name and the hash of its token, a pool that is not
-declared is removed with its assignments, a type has one assignment row under the pool that declares it and none
-otherwise. It reads both tables and writes its one save inside a transaction that first takes the transaction-scoped
+`ManagedPoolsApplier` makes `plugin_pools` and `plugin_pool_assignments` match the declaration: a declared pool gets its
+row with its name, the hash of its token and its default flag, a pool that is not declared is removed with the rows of
+its types that are not installed, a type that a pool declares gets its assignment row under that pool, and a type that is
+no longer listed keeps its row. A pool that is not declared and holds an installed type refuses the start
+(`ManagedPoolsRefusedException`, naming the pool and its types) and nothing is written. It reads both tables and writes its one save inside a transaction that first takes the transaction-scoped
 advisory lock named `managed-pools-apply`, so two hosts that start at once apply one after the other and the second
 reads what the first wrote. It writes the audit events of a create, a token rotation, a deletion, an assignment and a
 rename (`plugin.pool.renamed`) and a change of the required process count (`plugin.pool.required-processes-changed`) with no
@@ -4451,15 +4462,15 @@ use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend 
 ### What an external pool does not do
 
 - The backend does not run the pool: the operator's container runtime starts it, and its restart policy has to restart
-  it on every exit code. The image starts no init process for its container; the Compose overlay sets `init: true` and
+  it on every exit code. The image starts no init process for its container; the Compose services set `init: true` and
   the chart's pod shares its process namespace for the reaping
   ([plugin pools](../operations/plugin-pools.md)).
 - No readiness or liveness check of the backend reads a pool, and there is no metric beside `reeve_pool_restarts_total`, no dashboard
   and no route for one pool. The pool's name has no request that changes it, the list is not paged, an issue with the
   cause `Pool` carries no pool id (the Pools tab shows every pool with its state), and `Managed:Pools` is not applied
   while the backend runs.
-- A clustered host's boot check reads the egress proxy section and the default token only; it neither reads the stored
-  pools nor refuses `Launch` at `None`.
+- A clustered host's boot check reads the egress proxy section only; it neither reads the stored pools nor refuses
+  `Launch` at `None`.
 
 ## Flows
 

@@ -6,13 +6,13 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 public static class PoolRequestRefusals
 {
     public const string PoolIdInvalidCode = "pool_id_invalid";
-    public const string PoolReservedCode = "pool_reserved";
     public const string PoolNameInvalidCode = "pool_name_invalid";
     public const string RequiredProcessesInvalidCode = "pool_required_processes_invalid";
     public const string PoolExistsCode = "pool_exists";
     public const string PoolUnknownCode = "pool_unknown";
     public const string PoolHasTypesCode = "pool_has_types";
     public const string PoolHostsUnreadableCode = "pool_hosts_unreadable";
+    public const string PoolDefaultChangedCode = "pool_default_changed";
 
     public const int NameMaxLength = 100;
 
@@ -21,9 +21,6 @@ public static class PoolRequestRefusals
 
     public static PluginPoolRefusedException PoolIdInvalid() =>
         new(PoolIdInvalidCode, PluginPool.ShapeText);
-
-    public static PluginPoolRefusedException PoolReserved() =>
-        new(PoolReservedCode, $"The pool id '{PoolIds.Default}' is reserved for the default pool.");
 
     public static PluginPoolRefusedException PoolNameInvalid() =>
         new(PoolNameInvalidCode, PoolNameRuleText);
@@ -37,6 +34,9 @@ public static class PoolRequestRefusals
     public static PluginPoolRefusedException PoolUnknown(string poolId) =>
         new(PoolUnknownCode, $"The pool '{poolId}' does not exist.");
 
+    public static PluginPoolRefusedException PoolDefaultChanged() =>
+        new(PoolDefaultChangedCode, "Another change of the default pool committed first. Reload the pools and try again.");
+
     public static PluginPoolRefusedException PoolHostsUnreadable() =>
         new(PoolHostsUnreadableCode, "The replicas that host the plugin pools cannot be read now, so this replica cannot say which pools are connected. Try again in a moment.");
 
@@ -45,6 +45,6 @@ public static class PoolRequestRefusals
         var named = string.Join(", ", sortedTypeIds.Take(NamedTypesMax));
         var rest = sortedTypeIds.Count - NamedTypesMax;
         var list = rest > 0 ? $"{named} and {rest} more" : named;
-        return new(PoolHasTypesCode, $"The pool '{poolId}' still has plugin types assigned: {list}.");
+        return new(PoolHasTypesCode, $"The pool '{poolId}' still holds the installed plugin types {list}. Move them to another pool in Settings > Plugins > Pools, or uninstall them, before deleting it.");
     }
 }

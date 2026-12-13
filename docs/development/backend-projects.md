@@ -109,6 +109,13 @@ registration. A new options type gets a row there.
 `backend/tests/Fixtures/` holds small plugin projects that the plugin-host tests load. `Reeve.TestInfrastructure`
 is the shared test harness.
 
+A test that installs a plugin or runs a native type needs a pool, because an install is refused while no pool exists and a
+native type that is in no pool does not run. `Reeve.Api.IntegrationTests` seeds the pool `default`, makes it the default
+and places the native types the factory knows in `Support/PoolSeeding.cs`, which `ReeveApiFactory.ResetDatabaseAsync`
+calls after every reset. The unit tests that install into an in-memory database call `TestPoolRows.AddDefault(db)`
+and the integration tests of `Reeve.Infrastructure.IntegrationTests` add the pool rows they need. A test of the refusal
+without a pool deletes the pool rows first.
+
 Run the cluster acceptance tests alone with `--filter FullyQualifiedName~Reeve.Api.IntegrationTests.ClusterAcceptance.`.
 Each acceptance scenario carries a `History` trait, for example `--filter History=Failover`.
 

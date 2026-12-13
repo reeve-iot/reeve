@@ -11,8 +11,7 @@ this page covers installation and the settings that need explaining.
 ## Prerequisites
 
 - Kubernetes 1.30 or newer (the chart's `kubeVersion`) and Helm 3.8 or newer. The backend pod uses the native
-  `preStop` sleep action, which needs 1.30, and runs the default pool as a native sidecar container, which is enabled by
-  default since 1.29.
+  `preStop` sleep action, which needs 1.30.
 - A PostgreSQL 18 database with the TimescaleDB extension (the Community edition, not `-oss`). The chart deploys no
   database. By default it connects to a CloudNativePG cluster named `reeve-db` in the release namespace: the
   read-write Service `reeve-db-rw` and the application Secret `reeve-db-app`, from which it reads host, port, database
@@ -189,27 +188,26 @@ values most installs set:
 | `secrets.*`, `database.password.*` | Where the signing keys and the passwords come from |
 | `replicaCount`, `coordination.clustered` | More than one backend replica |
 | `persistence.plugins.mode` | Where installed plugins are stored |
-| `defaultPool.*` | Where the default pool runs (a sidecar of the backend pod or a child of the backend), its token, environment and resources |
+| `defaultPool.*` | The default pool's token, environment, resources and placement |
 | `pools`, `backend.poolEgressProxy.port` | Extra plugin pools the chart runs, and the port of the proxy the pools that connect use |
 
 ## The default pool
 
-The default pool, where every plugin type runs unless it is assigned elsewhere, runs as a container of its own in the
-backend pod: a native sidecar that connects to the backend as every pool that connects, so the plugins do not share
-the backend container, its files, its processes or its ServiceAccount token. The pod sets
+The default pool, where every plugin type runs unless it is assigned elsewhere, runs as a Deployment of its own,
+`<fullname>-pool-default`, with one replica: a pool that connects to the backend Service as every pool that connects, so
+the plugins do not share the backend container, its files, its processes or its ServiceAccount token. The backend
+launches no pool, whatever the number of replicas. The pod mounts no ServiceAccount token: the backend pod sets
 `automountServiceAccountToken: false` and only the backend container mounts the token, the CA bundle and the namespace
-at `/var/run/secrets/kubernetes.io/serviceaccount`. The sidecar's container runs a loop that starts the pool program
-again when it ends (the pool program ends with every session it has), and mounts a token Secret, an `emptyDir` for the
-plugin files and one for `/tmp`, and nothing of the backend's.
+at `/var/run/secrets/kubernetes.io/serviceaccount`. The container runs a loop that starts the pool program again when it
+ends (the pool program ends with every session it has), and mounts a token Secret, an `emptyDir` for the plugin files
+and one for `/tmp`, and nothing of the backend's. The pod has no probe.
 
-`defaultPool.mode` is empty by default, which means `sidecar`, or `child` for a clustered backend (`replicaCount` above 1
-or `coordination.clustered`), where the backend launches its own pool on every replica. `child` leaves the
-pool to the backend, which launches it as a process of its own container; `sidecar` with a clustered backend is refused. `defaultPool.tokenSource`
-holds the token the backend and the sidecar share (`value`, `existingSecret` or `externalSecret`; with none the chart
-generates one and keeps it in `<fullname>-default-pool-token`, which `argocd.enabled` refuses, so set a source or
-`child`). `defaultPool.extraEnv` is the sidecar's environment, where `DOTNET_*` settings go, and `defaultPool.resources`
-its resources. The chart refuses a `Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` entry in
-`backend.extraEnv` while the default pool is a sidecar. The details are in
+`defaultPool.tokenSource` holds the token the backend and the pool share (`value`, `existingSecret` or `externalSecret`;
+with none the chart generates one and keeps it in `<fullname>-default-pool-token`, which `argocd.enabled` refuses, so an
+Argo CD install always sets a source). `defaultPool.extraEnv` is the pool's environment, where `DOTNET_*` settings go, and
+`defaultPool.resources` its resources. `defaultPool.hostNetwork`, `nodeSelector`, `tolerations` and `affinity` place the
+pod. There is no `defaultPool.mode`: a value for it fails the render. The chart
+refuses a `Plugins__Pools__Default__*` or `Plugins__Pools__EgressProxy__*` entry in `backend.extraEnv`. The details are in
 [Helm chart settings](../../../docs/operations/helm-values.md#the-default-pool).
 
 ## Extra plugin pools
@@ -230,14 +228,16 @@ pools:
 An entry is the pool's `id` and exactly one of `token` (the chart keeps it in the Secret `<fullname>-pool-<id>-token`; a
 new value restarts the pool's pod) and `existingSecret` (the name and the key of a Secret you made; after a rotation
 update it and run `kubectl rollout restart deployment/<fullname>-pool-<id>`). The chart renders one Deployment per entry
-that runs the backend's own image and tag, and does not declare the pool to the backend. It refuses to render an id that
+that runs the backend's own image and tag, with the loop of the default pool's container and no probe, and does not
+declare the pool to the backend. An entry may also set `resources`, `hostNetwork`, `nodeSelector`, `tolerations` and
+`affinity`. It refuses to render an id that
 is not a pool id (1 to 63 lowercase letters, digits and hyphens, beginning and ending with a letter or digit), makes a
-name of more than 63 characters with the release's name, or is `default` (the default pool is run by `defaultPool`), a duplicate id, both or neither of `token` and
-`existingSecret`, a clustered backend, and a `backend.poolEgressProxy.port` (default 1080) that equals 8080 or
-`service.backend.port`. With `pools` set the backend offers that port as the proxy the pools reach the network through,
-and the backend Service carries it. The chart creates no network policy; the hops one of yours has to keep are in
-[Network policy](../../../docs/operations/deployment.md#network-policy). The
-pod's readiness and the details are in [Helm chart settings](../../../docs/operations/helm-values.md#extra-plugin-pools).
+name of more than 63 characters with the release's name, or is `default` (the default pool is run by `defaultPool`), a duplicate id, and both or neither of `token` and
+`existingSecret`. Pools render with any number of backend replicas. Every backend pod offers `backend.poolEgressProxy.port`
+(default 1080, never 8080) on every address as the proxy the pools reach the network through, advertised as its own pod
+address; the backend Service does not carry it. The chart creates no network policy; the hops one of yours has to keep are in
+[Network policy](../../../docs/operations/deployment.md#network-policy). The details are in
+[Helm chart settings](../../../docs/operations/helm-values.md#extra-plugin-pools).
 
 ## Updating
 

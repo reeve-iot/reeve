@@ -168,7 +168,7 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
 
     internal void Withdraw(PooledTypeRefusal refusal)
     {
-        if (assignments.PoolOf(refusal.PluginTypeId) != refusal.PoolId)
+        if (!string.Equals(assignments.PoolOf(refusal.PluginTypeId), refusal.PoolId, StringComparison.Ordinal))
         {
             return;
         }
@@ -191,6 +191,14 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         lock (sync)
         {
             return [.. current.Values.Select(owner => owner.AssemblyPath)];
+        }
+    }
+
+    internal IReadOnlyList<PooledPartsOwner> Owners()
+    {
+        lock (sync)
+        {
+            return [.. current.Values];
         }
     }
 

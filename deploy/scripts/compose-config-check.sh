@@ -122,85 +122,151 @@ case $pool_refusal in
     ;;
 esac
 
-printf 'Checking the plugin pool overlay runs the backend image on a network of its own, under any project name\n'
+POOL_COMMON='
+import json, sys
+config = json.load(sys.stdin)
+services = config["services"]
+built = config["name"] + "-backend"
+pool_tokens = {"default_pool_token", "plugin_pool_token"}
+
+
+def only_default_network(name):
+    if set(services[name].get("networks") or {"default": None}) != {"default"}:
+        sys.exit("%s is on networks other than default: %r" % (name, list(services[name]["networks"])))
+
+
+def backend_serves_its_pool(name, advertised, waits_for=None):
+    backend = services[name]
+    environment = backend["environment"]
+    if environment["Plugins__Pools__Default__Launch"] != "None":
+        sys.exit("%s still launches the default pool" % name)
+    if any(key.startswith("Plugins__Pools__Default__Token") for key in environment):
+        sys.exit("%s is given a default pool token, which the backend refuses at start" % name)
+    if pool_tokens & {secret["source"] for secret in backend["secrets"]}:
+        sys.exit("%s mounts a pool token: the panel shows every pool token, and the backend reads none" % name)
+    section = {key: environment.get("Plugins__Pools__EgressProxy__" + key) for key in ("ListenAddress", "Port", "AdvertisedHost")}
+    if section != {"ListenAddress": "0.0.0.0", "Port": "1080", "AdvertisedHost": advertised}:
+        sys.exit("%s does not advertise its own egress proxy: %r" % (name, section))
+    waits = sorted((backend.get("depends_on") or {}).keys() & {"default-pool", "plugin-pool"})
+    if waits != ([waits_for] if waits_for else []):
+        sys.exit("%s waits for the pools %r, not %r" % (name, waits, waits_for))
+    only_default_network(name)
+    if any(port.get("target") != 8080 for port in backend.get("ports", [])):
+        sys.exit("%s publishes a port besides its HTTP port" % name)
+'
+
+printf 'Checking the base stack runs no plugin pool and the backend holds no pool token\n'
+docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml config --format json \
+  | python3 -c "${POOL_COMMON}"'
+if {"default-pool", "plugin-pool"} & set(services):
+    sys.exit("the base stack runs a pool: %r" % sorted(services))
+if "plugin-pools" in config.get("networks", {}):
+    sys.exit("the stack still has a network of its own for the pools")
+if pool_tokens & set(config.get("secrets", {})):
+    sys.exit("the base stack declares a pool token secret: %r" % sorted(config["secrets"]))
+backend_serves_its_pool("backend", "backend")
+'
+
+printf 'Checking the plugin pool overlay runs the backend image on the default network and the backend waits for it on stop\n'
 docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
   -f docker-compose.plugin-pool.yml config --format json \
-  | python3 -c '
-import json, sys
-config = json.load(sys.stdin)
-services = config["services"]
+  | python3 -c "${POOL_COMMON}"'
 pool = services["plugin-pool"]
-built = config["name"] + "-backend"
 if "build" not in services["backend"] or pool.get("image") != built:
     sys.exit("the pool does not run the image the base backend builds (%r): %r" % (built, pool.get("image")))
-if list(pool["networks"]) != ["plugin-pools"]:
-    sys.exit("the pool is on networks other than plugin-pools: %r" % list(pool["networks"]))
-if not config["networks"]["plugin-pools"].get("internal"):
-    sys.exit("the plugin-pools network is not internal")
-if sorted(services["backend"]["networks"]) != ["default", "plugin-pools"]:
-    sys.exit("the backend is not on both default and plugin-pools: %r" % list(services["backend"]["networks"]))
-if any(port.get("target") != 8080 for port in services["backend"].get("ports", [])):
-    sys.exit("the backend publishes a port besides its HTTP port")
+if pool.get("pull_policy") != "never":
+    sys.exit("the pool may pull an image that only the backend build produces")
+only_default_network("plugin-pool")
+backend_serves_its_pool("backend", "backend", "plugin-pool")
+if pool.get("depends_on"):
+    sys.exit("the plugin pool depends on a service, which makes a cycle with the backend")
+if [secret["source"] for secret in pool["secrets"]] != ["plugin_pool_token"]:
+    sys.exit("the plugin pool holds more than its own token")
+if pool["environment"]["REEVE_POOL_URL"] != "http://backend:8080":
+    sys.exit("the plugin pool does not dial the backend: %r" % pool["environment"]["REEVE_POOL_URL"])
 '
 
-printf 'Checking the default pool overlay needs no REEVE_POOL_ID and runs the backend image as the pool that connects as default\n'
-env -u REEVE_POOL_ID docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
-  -f docker-compose.default-pool.yml config --format json \
+printf 'Checking every multi-replica backend has the pool token and its own egress address, and the pools dial the balancer when told to\n'
+docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml -f docker-compose.multi.yml \
+  config --format json \
+  | python3 -c "${POOL_COMMON}"'
+if {"default-pool", "plugin-pool"} & set(services):
+    sys.exit("the multi-replica stack runs a pool: %r" % sorted(services))
+for name in ("backend", "backend2", "backend3"):
+    backend_serves_its_pool(name, name)
+for name in ("backend2", "backend3"):
+    if services[name].get("image") != built or services[name].get("pull_policy") != "never":
+        sys.exit("%s does not run the built image without pulling: %r" % (name, services[name].get("image")))
+'
+printf 'Checking a plugin pool beside several backends follows REEVE_POOL_GATEWAY_URL and only the first backend waits for it\n'
+REEVE_POOL_GATEWAY_URL=http://balancer:8080 docker compose --env-file .env.example -p reeve-config-probe \
+  -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml config --format json \
   | python3 -c '
 import json, sys
-config = json.load(sys.stdin)
-services = config["services"]
-backend = services["backend"]
-pool = services["default-pool"]
-built = config["name"] + "-backend"
-if "build" not in backend or pool.get("image") != built:
-    sys.exit("the default pool does not run the image the base backend builds (%r): %r" % (built, pool.get("image")))
-if list(pool["networks"]) != ["plugin-pools"]:
-    sys.exit("the default pool is on networks other than plugin-pools: %r" % list(pool["networks"]))
-if not config["networks"]["plugin-pools"].get("internal"):
-    sys.exit("the plugin-pools network is not internal")
-if sorted(backend["networks"]) != ["default", "plugin-pools"]:
-    sys.exit("the backend is not on both default and plugin-pools: %r" % list(backend["networks"]))
-if any(port.get("target") != 8080 for port in backend.get("ports", [])):
-    sys.exit("the backend publishes a port besides its HTTP port")
+services = json.load(sys.stdin)["services"]
+pool = services["plugin-pool"]
+if pool["environment"]["REEVE_POOL_URL"] != "http://balancer:8080":
+    sys.exit("the plugin pool does not follow REEVE_POOL_GATEWAY_URL: %r" % pool["environment"]["REEVE_POOL_URL"])
+if pool.get("depends_on"):
+    sys.exit("the plugin pool depends on a service")
+waiting = sorted(name for name, service in services.items() if "plugin-pool" in (service.get("depends_on") or {}))
+if waiting != ["backend"]:
+    sys.exit("the services that depend on the plugin pool are %r, not backend alone" % waiting)
+'
+
+printf 'Checking the e2e stack runs the default pool as a connecting service with a restart policy and a readiness healthcheck\n'
+DOCKER_GID=4242 docker compose --env-file .env.example -f docker-compose.e2e.yml config --format json \
+  | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+backend, pool = services["backend"], services["default-pool"]
 if backend["environment"]["Plugins__Pools__Default__Launch"] != "None":
-    sys.exit("the backend still launches the default pool")
-token_file = "/run/secrets/default_pool_token"
-if backend["environment"]["Plugins__Pools__Default__Token_FILE"] != token_file:
-    sys.exit("the backend does not read the default pool token from its secret file")
+    sys.exit("the e2e backend still launches the default pool")
 if "Plugins__Pools__Default__Token" in backend["environment"]:
-    sys.exit("the backend holds the default pool token in a value")
-if pool["environment"]["REEVE_POOL_ID"] != "default" or pool["environment"]["REEVE_POOL_TOKEN_FILE"] != token_file:
-    sys.exit("the default pool does not connect as default with the same token file: %r" % pool["environment"])
-if "REEVE_POOL_TOKEN" in pool["environment"]:
-    sys.exit("the default pool holds its token in a value")
-for name, service in (("backend", backend), ("default-pool", pool)):
-    if "default_pool_token" not in [secret["source"] for secret in service["secrets"]]:
-        sys.exit("%s does not mount the default pool token" % name)
-if not pool.get("read_only") or pool.get("cap_drop") != ["ALL"]:
-    sys.exit("the default pool is not read-only without capabilities")
+    sys.exit("the e2e backend is given a default pool token, which it refuses at start")
+if backend["environment"]["E2E__PoolToken"] != pool["environment"]["REEVE_POOL_TOKEN"]:
+    sys.exit("the e2e backend and the e2e pool hold different tokens")
+if backend["environment"]["Plugins__Pools__EgressProxy__AdvertisedHost"] != "backend":
+    sys.exit("the e2e backend does not advertise its egress proxy")
+if pool["image"] != backend["image"] or pool.get("pull_policy") != "never":
+    sys.exit("the e2e pool does not run the e2e backend image without pulling")
+if pool["environment"]["REEVE_POOL_ID"] != "default" or pool["environment"]["REEVE_POOL_URL"] != "http://backend:8080":
+    sys.exit("the e2e pool does not connect as default to the backend")
+if pool.get("restart") != "unless-stopped" or not pool.get("init") or not pool["deploy"]["resources"]["limits"]["memory"]:
+    sys.exit("the e2e pool lacks its restart policy, init or a memory limit")
+if not pool.get("read_only") or pool.get("cap_drop") != ["ALL"] or "no-new-privileges:true" not in pool.get("security_opt", []):
+    sys.exit("the e2e pool is not read-only without capabilities and privilege gain")
+if pool["tmpfs"] != ["/tmp"] or "/var/lib/reeve" not in [volume["target"] for volume in pool["volumes"]]:
+    sys.exit("the e2e pool lacks its tmpfs or its files volume")
+ready = pool["environment"]["REEVE_POOL_READY_FILE"]
+if pool["healthcheck"]["test"][-1] != "test -f " + ready:
+    sys.exit("the e2e pool healthcheck does not read the readiness file: %r" % pool["healthcheck"]["test"])
+if "default-pool" not in backend["depends_on"] or pool.get("depends_on"):
+    sys.exit("the e2e backend does not depend on the pool alone")
 '
 
-printf 'Checking the default pool overlay and the plugin pool overlay combine, with one egress proxy section\n'
-docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
-  -f docker-compose.default-pool.yml -f docker-compose.plugin-pool.yml config --format json \
+printf 'Checking the roll stack runs the pool from the harness image and token file and dials the balancer\n'
+ROLL_IMAGE_1=a ROLL_IMAGE_2=a ROLL_IMAGE_3=a ROLL_POOL_IMAGE=roll-pool-image ROLL_POOL_TOKEN_FILE=/tmp/roll-pool-token \
+  REEVE_POOL_GATEWAY_URL=http://balancer:8080 ROLL_SECRET_POSTGRES_PASSWORD=x ROLL_SECRET_JWT_SIGNING_KEY=x \
+  ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD=x ROLL_SECRET_OIDC_STATE_SIGNING_KEY=x ROLL_SECRET_REDIS_PASSWORD=x \
+  ROLL_SECRET_CLUSTER_ASK_KEY=x docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
+  -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml -f docker-compose.roll.yml config --format json \
   | python3 -c '
 import json, sys
 config = json.load(sys.stdin)
-services = config["services"]
-if not {"default-pool", "plugin-pool"} <= set(services):
-    sys.exit("the combined overlays lack a pool service: %r" % sorted(services))
-if sorted(services["backend"]["networks"]) != ["default", "plugin-pools"]:
-    sys.exit("the backend is not on both default and plugin-pools: %r" % list(services["backend"]["networks"]))
-held = {name: sorted(secret["source"] for secret in services[name]["secrets"])
-        for name in ("backend", "default-pool", "plugin-pool")}
-if "default_pool_token" not in held["backend"] or "plugin_pool_token" in held["backend"]:
-    sys.exit("the combined backend does not hold exactly the default pool token: %r" % held["backend"])
-if held["default-pool"] != ["default_pool_token"] or held["plugin-pool"] != ["plugin_pool_token"]:
-    sys.exit("a pool holds a token that is not its own: %r" % held)
-if services["plugin-pool"]["environment"]["REEVE_POOL_ID"] != "probe-pool":
-    sys.exit("the plugin pool lost its id")
+pool = config["services"]["plugin-pool"]
+if pool["image"] != "roll-pool-image" or pool.get("pull_policy") != "never":
+    sys.exit("the roll pool does not run the harness image without pulling: %r" % pool["image"])
+if config["secrets"]["plugin_pool_token"].get("file") != "/tmp/roll-pool-token":
+    sys.exit("the roll pool token is not the harness file: %r" % config["secrets"]["plugin_pool_token"])
+if pool["environment"]["REEVE_POOL_URL"] != "http://balancer:8080":
+    sys.exit("the roll pool does not dial the balancer: %r" % pool["environment"]["REEVE_POOL_URL"])
 '
+
+printf 'Checking the docker workloads overlay keeps the pool off the docker socket and the workloads network\n'
+DOCKER_GID=4242 docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.docker-workloads.yml \
+  -f docker-compose.plugin-pool.yml --profile '*' config --format json \
+  | python3 -c "$DOCKER_SOCKET_CHECK" absent 'Docker workloads overlay' plugin-pool
 
 check 'Default' \
   -f docker-compose.yml
@@ -216,12 +282,10 @@ check 'Matter DAC key overlay' \
   -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml -f docker-compose.matter-dac-key-secrets.yml
 check 'Plugin pool' \
   -f docker-compose.yml -f docker-compose.plugin-pool.yml
-check 'Default pool' \
-  -f docker-compose.yml -f docker-compose.default-pool.yml
-check 'Default pool with a plugin pool' \
-  -f docker-compose.yml -f docker-compose.default-pool.yml -f docker-compose.plugin-pool.yml
 check 'Multi-replica' \
   -f docker-compose.yml -f docker-compose.multi.yml
+check 'Multi-replica with a plugin pool' \
+  -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml
 check 'Profiles' \
   -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml \
   -f docker-compose.media-plane-secrets.yml
@@ -269,12 +333,10 @@ check_values 'Matter DAC key overlay' \
   -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml -f docker-compose.matter-dac-key-secrets.yml
 check_values 'Plugin pool' \
   -f docker-compose.yml -f docker-compose.plugin-pool.yml
-check_values 'Default pool' \
-  -f docker-compose.yml -f docker-compose.default-pool.yml
-check_values 'Default pool with a plugin pool' \
-  -f docker-compose.yml -f docker-compose.default-pool.yml -f docker-compose.plugin-pool.yml
 check_values 'Multi-replica' \
   -f docker-compose.yml -f docker-compose.multi.yml
+check_values 'Multi-replica with a plugin pool' \
+  -f docker-compose.yml -f docker-compose.multi.yml -f docker-compose.plugin-pool.yml
 check_values 'Profiles' \
   -f docker-compose.yml -f docker-compose.matter-bridge-secrets.yml \
   -f docker-compose.media-plane-secrets.yml

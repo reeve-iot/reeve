@@ -102,7 +102,7 @@ internal sealed class PooledPartsRig : IDisposable
 
     public ControllableReplicas Replicas { get; } = new();
 
-    public FixedPoolAssignments Assignments { get; } = new();
+    public FixedPoolAssignments Assignments { get; } = FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds);
 
     public FakeTimeProvider Time { get; } = new();
 
@@ -148,7 +148,7 @@ internal sealed class PooledPartsRig : IDisposable
         IPluginAssemblyPaths paths, WorkflowBlockRegistry blocks, NativeBootLedger ledger, PluginRuntimeRecords records, Reeve.Infrastructure.Plugins.Repairs.IAlertSubscriberSlots slots) =>
         new(
             paths, TestTypeRegistry.Create(), blocks, new TriggerPluginRegistry([], []), new AutomationTriggerReloader(), ledger, records,
-            new SafeModeState(false, null), InertTriggerServices.Create(), new FixedPoolAssignments(), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
+            new SafeModeState(false, null), InertTriggerServices.Create(), FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds), slots, new PluginTypeActivationGate(), NullLogger<PooledPartsRegistrar>.Instance, []);
 
     public PooledPartsRegistrar Registrar(IReadOnlyList<PooledPartsOwner>? bootOwners = null, bool safeMode = false) =>
         new(

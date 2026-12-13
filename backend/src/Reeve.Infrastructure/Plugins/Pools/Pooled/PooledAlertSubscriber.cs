@@ -204,7 +204,12 @@ internal sealed partial class PooledAlertSubscriber(
             Retire(ended);
         }
 
-        var poolId = assignments.PoolOf(owner.PluginTypeId);
+        if (assignments.PoolOf(owner.PluginTypeId) is not { } poolId)
+        {
+            LogNotPlaced(logger, owner.PluginTypeId, subscriberType, alert.Code);
+            return null;
+        }
+
         if (queued.Forwarded && replicas().TryGetLocal(poolId) is null)
         {
             LogForwardedNotHeld(logger, owner.PluginTypeId, subscriberType, alert.Code, poolId);
@@ -333,6 +338,9 @@ internal sealed partial class PooledAlertSubscriber(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The alert of the issue {IssueCode} for the subscriber {Subscriber} of the plugin type {PluginTypeId} was forwarded here, but the pool '{PoolId}' is not hosted by this backend right now (it may be restarting); it is dropped and not forwarded again.")]
     private static partial void LogForwardedNotHeld(ILogger logger, string pluginTypeId, string subscriber, string issueCode, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The plugin type {PluginTypeId} is not assigned to a pool, so the alert of the issue {IssueCode} for its subscriber {Subscriber} is dropped.")]
+    private static partial void LogNotPlaced(ILogger logger, string pluginTypeId, string subscriber, string issueCode);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The alert of the issue {IssueCode} for the subscriber {Subscriber} was not delivered: {Refusal}")]
     private static partial void LogNotPoolHost(ILogger logger, string subscriber, string issueCode, string refusal);

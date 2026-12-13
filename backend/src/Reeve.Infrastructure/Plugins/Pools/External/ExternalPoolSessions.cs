@@ -19,11 +19,11 @@ public interface IExternalPoolSessions
 
     Task AcceptAsync(
         string poolId,
-        string? tokenHash,
+        string tokenHash,
         long closeStamp,
         Stream socket,
         CancellationToken aborted,
-        Func<CancellationToken, Task<string?>>? currentTokenHash,
+        Func<CancellationToken, Task<string?>> currentTokenHash,
         Func<Task>? handshakeAccepted = null);
 
     Task<bool> CloseAsync(string poolId, string reason);
@@ -63,11 +63,11 @@ internal sealed partial class ExternalPoolSessions(
         ByToken,
     }
 
-    private sealed class Slot(string poolId, string? tokenHash)
+    private sealed class Slot(string poolId, string tokenHash)
     {
         internal string PoolId { get; } = poolId;
 
-        internal string? TokenHash { get; } = tokenHash;
+        internal string TokenHash { get; } = tokenHash;
 
         internal CancellationTokenSource Close { get; } = new();
 
@@ -129,18 +129,15 @@ internal sealed partial class ExternalPoolSessions(
 
     public async Task AcceptAsync(
         string poolId,
-        string? tokenHash,
+        string tokenHash,
         long closeStamp,
         Stream socket,
         CancellationToken aborted,
-        Func<CancellationToken, Task<string?>>? currentTokenHash,
+        Func<CancellationToken, Task<string?>> currentTokenHash,
         Func<Task>? handshakeAccepted = null)
     {
-        if (tokenHash is not null)
-        {
-            ArgumentNullException.ThrowIfNull(currentTokenHash);
-        }
-
+        ArgumentNullException.ThrowIfNull(tokenHash);
+        ArgumentNullException.ThrowIfNull(currentTokenHash);
         var slot = new Slot(poolId, tokenHash);
 
         PoolHandshakeResult result;
@@ -215,13 +212,8 @@ internal sealed partial class ExternalPoolSessions(
     }
 
     private async Task<(bool Proceed, string? Revoked)> ReadRevocationAsync(
-        Slot slot, Func<CancellationToken, Task<string?>>? currentTokenHash, CancellationToken aborted)
+        Slot slot, Func<CancellationToken, Task<string?>> currentTokenHash, CancellationToken aborted)
     {
-        if (currentTokenHash is null || slot.TokenHash is null)
-        {
-            return (true, null);
-        }
-
         try
         {
             return (true, RevokedReason(slot.TokenHash, await currentTokenHash(aborted).ConfigureAwait(false)));
@@ -337,7 +329,7 @@ internal sealed partial class ExternalPoolSessions(
 
             foreach (var slot in slots.Values)
             {
-                if (slot.Phase == Phase.Grace || slot.TokenHash is null)
+                if (slot.Phase == Phase.Grace)
                 {
                     continue;
                 }

@@ -255,7 +255,7 @@ public sealed partial class PluginInstanceManager(
             if (exit.Result is CallResult.Ok)
                 recoveryBackoff.Reset(instanceId);
             else if (exit.Result is CallResult.Failed
-                && (exit.Failure?.SourceException is not { } failure || !Pools.Pooled.PooledCallFailures.MetNoPool(failure)))
+                && (exit.Failure?.SourceException is not { } failure || !Pools.Pooled.PooledCallFailures.WaitsForPool(failure)))
                 recoveryBackoff.RecordFailure(instanceId, op.ReadRevision, pluginsOptions.Value.InstanceSweepInterval, systemClock.UtcNow);
             return exit;
         }
@@ -1177,6 +1177,9 @@ public sealed partial class PluginInstanceManager(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) waits for the pool {PoolId}, which is {Absence}.")]
     internal static partial void LogStartWaitsForPool(ILogger logger, Guid instanceId, string pluginTypeId, string poolId, string absence);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {InstanceId} ({PluginTypeId}) waits for its plugin type to be assigned to a pool.")]
+    internal static partial void LogStartWaitsForPlacement(ILogger logger, Guid instanceId, string pluginTypeId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Recovery start for plugin instance {InstanceId} met no pool; the next sweep retries it.")]
     internal static partial void LogRecoveryStartMetNoPool(ILogger logger, Exception exception, Guid instanceId);

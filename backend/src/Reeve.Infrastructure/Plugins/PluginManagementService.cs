@@ -152,7 +152,8 @@ public sealed partial class PluginManagementService(
                 RequestedDeviceTypes: requested.DeviceTypeNames.ToArray(),
                 RequestedHosts: requested.Hosts.ToArray(),
                 RequiresConsent: RequiresConsent(grants, grantRepositoryId, factory.PluginTypeId),
-                PoolId: (factory as PooledPluginFactory)?.AssignedPool));
+                PoolId: (factory as PooledPluginFactory)?.AssignedPool,
+                RunsInPool: factory is PooledPluginFactory));
         }
         return responses;
     }
@@ -945,12 +946,6 @@ public sealed partial class PluginManagementService(
                 dbContext.PluginGrants.RemoveRange(grants);
 
             await consentStore.RemoveAsync(instance.PluginTypeId, afterTeardown);
-
-            var poolAssignments = await dbContext.PluginPoolAssignments
-                .Where(a => a.PluginTypeId == instance.PluginTypeId)
-                .ToListAsync(afterTeardown);
-            if (poolAssignments.Count > 0)
-                dbContext.PluginPoolAssignments.RemoveRange(poolAssignments);
         }
 
         await dbContext.SaveChangesAsync(afterTeardown);

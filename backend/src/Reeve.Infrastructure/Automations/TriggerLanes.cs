@@ -33,7 +33,7 @@ public sealed class TriggerLanes(
             return new TriggerPlacement(TriggerLane.Feed, null);
         }
 
-        if (declaredTriggerOwnerOf(triggerTypeId) is { } owner && assignments.PoolOf(owner) is var poolId && rule.SingleCopy(poolId))
+        if (declaredTriggerOwnerOf(triggerTypeId) is { } owner && assignments.PoolOf(owner) is { } poolId && rule.SingleCopy(poolId))
         {
             return new TriggerPlacement(TriggerLane.Host, poolId);
         }

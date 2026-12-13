@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Configuration;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginHost.Instances;
@@ -28,7 +29,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain(hostFile).And.Contain("Plugins:Pools:Default:HostPath");
@@ -40,7 +41,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         File.WriteAllBytes(hostFile, []);
         var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Succeeded.Should().BeTrue();
     }
@@ -73,42 +74,47 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
         change(options.Default);
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain($"Plugins:Pools:Default:{key}");
     }
 
     [Theory]
-    [InlineData(-1)]
-    [InlineData(2)]
-    public void A_required_process_count_beyond_none_or_one_fails_for_a_launched_and_a_connecting_default(int count)
+    [InlineData("Plugins:Pools:Default:Token")]
+    [InlineData("Plugins:Pools:Default:RequiredProcesses")]
+    public void A_leftover_default_pool_setting_refuses_the_start_and_says_what_to_do(string key)
     {
         File.WriteAllBytes(hostFile, []);
-        var launched = new PluginPoolsOptions { Default = { HostPath = hostFile, RequiredProcesses = count } };
-        var connecting = new PluginPoolsOptions
-        {
-            Default = { Launch = DefaultPoolLaunch.None, Token = PoolTokens.Prefix + new string('a', 43), RequiredProcesses = count },
-        };
+        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
 
-        foreach (var options in new[] { launched, connecting })
-        {
-            var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator((key, "set")).Validate(null, options);
 
-            result.Failed.Should().BeTrue();
-            result.FailureMessage.Should().Contain("Plugins:Pools:Default:RequiredProcesses");
-        }
+        result.Failed.Should().BeTrue();
+        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read")
+            .And.Contain("Settings > Plugins > Pools").And.Contain("Plugins__Pools__Default__Token_FILE");
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public void A_required_process_count_of_none_or_one_is_valid(int count)
+    [InlineData(DefaultPoolLaunch.Child)]
+    [InlineData(DefaultPoolLaunch.None)]
+    public void A_leftover_default_pool_setting_refuses_the_start_whatever_the_launch_is(DefaultPoolLaunch launch)
     {
         File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile, RequiredProcesses = count } };
+        var options = new PluginPoolsOptions { Default = { Launch = launch, HostPath = hostFile } };
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator(("Plugins:Pools:Default:Token", ConnectingToken)).Validate(null, options).Failed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_leftover_default_pool_token_is_never_echoed()
+    {
+        File.WriteAllBytes(hostFile, []);
+        var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
+
+        var result = Validator(("Plugins:Pools:Default:Token", ConnectingToken)).Validate(null, options);
+
+        result.FailureMessage.Should().NotContain(ConnectingToken);
     }
 
     [Theory]
@@ -118,7 +124,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = new PluginPoolsOptions { Default = { HostPath = hostPath } };
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Plugins:Pools:Default:HostPath");
@@ -152,7 +158,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         File.WriteAllBytes(hostFile, []);
         var options = new PluginPoolsOptions { Default = { HostPath = hostFile } };
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
     [Fact]
@@ -160,7 +166,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection(null, null, null);
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
     [Theory]
@@ -172,7 +178,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection(listenAddress, port, advertisedHost);
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
     [Theory]
@@ -187,7 +193,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection(listenAddress, port, advertisedHost);
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         var expectedMissing = alsoMissing is null ? new[] { missing } : new[] { missing, alsoMissing };
@@ -219,7 +225,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection(listenAddress, 9000, "backend");
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:ListenAddress");
@@ -230,7 +236,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection("not-an-address", 9000, "backend");
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.FailureMessage.Should().Contain("such as 0.0.0.0.");
         result.FailureMessage.Should().NotContain("::");
@@ -246,7 +252,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection(listenAddress, 9000, "backend");
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
     [Theory]
@@ -257,7 +263,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection("0.0.0.0", port, "backend");
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:Port");
@@ -273,7 +279,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection("0.0.0.0", 9000, advertisedHost);
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Plugins:Pools:EgressProxy:AdvertisedHost");
@@ -288,7 +294,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         host.Length.Should().Be(length);
         var options = WithSection("0.0.0.0", 9000, host);
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Succeeded.Should().Be(valid);
         if (!valid)
@@ -323,7 +329,7 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     {
         var options = WithSection("0.0.0.0", 9000, advertisedHost);
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
     private static string ConnectingToken => PoolTokens.Prefix + new string('a', 43);
@@ -336,9 +342,9 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     public void A_heartbeat_out_of_range_is_refused_whatever_the_default_pool_launch_is(DefaultPoolLaunch launch, int seconds)
     {
         File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds, Default = { Launch = launch, HostPath = hostFile, Token = launch == DefaultPoolLaunch.None ? ConnectingToken : null } };
+        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds, Default = { Launch = launch, HostPath = hostFile } };
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Plugins:Pools:HeartbeatSeconds must be between 1 and 30 seconds.");
@@ -352,9 +358,9 @@ public sealed class PluginPoolsOptionsTests : IDisposable
     public void A_heartbeat_of_one_to_thirty_seconds_passes_whatever_the_default_pool_launch_is(DefaultPoolLaunch launch, int seconds)
     {
         File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds, Default = { Launch = launch, HostPath = hostFile, Token = launch == DefaultPoolLaunch.None ? ConnectingToken : null } };
+        var options = new PluginPoolsOptions { HeartbeatSeconds = seconds, Default = { Launch = launch, HostPath = hostFile } };
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
     [Theory]
@@ -372,63 +378,30 @@ public sealed class PluginPoolsOptionsTests : IDisposable
         File.WriteAllBytes(hostFile, []);
         var options = new PluginPoolsOptions { Default = { HostPath = hostFile, Launch = (DefaultPoolLaunch)7 } };
 
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
+        var result = Validator().Validate(null, options);
 
         result.Failed.Should().BeTrue();
         result.FailureMessage.Should().Contain("Plugins:Pools:Default:Launch").And.Contain("Child").And.Contain("None");
     }
 
     [Fact]
-    public void With_no_launch_a_missing_host_file_is_not_a_failure_and_the_token_is_enough()
+    public void With_no_launch_a_missing_host_file_is_not_a_failure()
     {
-        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, HostPath = hostFile, Token = ConnectingToken } };
+        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, HostPath = hostFile } };
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
     [Fact]
     public void With_no_launch_the_keys_of_a_launched_pool_are_not_validated()
     {
-        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, Token = ConnectingToken, StartTimeout = TimeSpan.Zero } };
+        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, StartTimeout = TimeSpan.Zero } };
 
-        new PluginPoolsOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
+        Validator().Validate(null, options).Succeeded.Should().BeTrue();
     }
 
-    [Fact]
-    public void With_no_launch_a_missing_token_is_refused_naming_its_key_and_what_to_set()
-    {
-        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None } };
-
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token").And.Contain("Plugins:Pools:Default:Launch");
-    }
-
-    [Theory]
-    [InlineData("rpt_short")]
-    [InlineData("not-a-pool-token-at-all")]
-    public void With_no_launch_a_token_of_the_wrong_shape_is_refused_without_echoing_it(string token)
-    {
-        var options = new PluginPoolsOptions { Default = { Launch = DefaultPoolLaunch.None, Token = token } };
-
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token").And.Contain("rpt_").And.NotContain(token);
-    }
-
-    [Fact]
-    public void With_a_launch_a_token_is_refused_naming_its_key_and_never_echoed()
-    {
-        File.WriteAllBytes(hostFile, []);
-        var options = new PluginPoolsOptions { Default = { HostPath = hostFile, Token = ConnectingToken } };
-
-        var result = new PluginPoolsOptionsValidator().Validate(null, options);
-
-        result.Failed.Should().BeTrue();
-        result.FailureMessage.Should().Contain("Plugins:Pools:Default:Token").And.Contain("Plugins:Pools:Default:Launch").And.NotContain(ConnectingToken);
-    }
+    private static PluginPoolsOptionsValidator Validator(params (string Key, string Value)[] settings) =>
+        new(new ConfigurationBuilder().AddInMemoryCollection(settings.Select(setting => KeyValuePair.Create(setting.Key, (string?)setting.Value))).Build());
 
     public void Dispose()
     {

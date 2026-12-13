@@ -61,7 +61,7 @@ internal sealed class PooledPluginFactory(
 
     internal PoolFailures Failures => calls.Failures;
 
-    internal string AssignedPool => assignments.PoolOf(pluginTypeId);
+    internal string? AssignedPool => assignments.PoolOf(pluginTypeId);
 
     internal Task<bool> WouldRefuseForMissingProxyAddressAsync(string poolId, CancellationToken cancellationToken) =>
         egress.WouldRefuseStartAsync(this, poolId, cancellationToken);

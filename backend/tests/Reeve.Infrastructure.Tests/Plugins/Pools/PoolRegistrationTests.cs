@@ -181,7 +181,7 @@ public sealed class PoolRegistrationTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddInfrastructure(configuration, new StubEnvironment());
-        services.AddPermissivePluginGenerationGuard();
+        services.AddPermissivePluginGenerationGuard(WiredTypeId);
         services.AddClusterCapture(configuration);
         var store = Guid.NewGuid().ToString("N");
         services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));

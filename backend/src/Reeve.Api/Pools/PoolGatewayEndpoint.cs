@@ -96,7 +96,7 @@ public static partial class PoolGatewayEndpoint
                 closeStamp,
                 stream,
                 context.RequestAborted,
-                found.TokenHash is null ? null : cancellationToken => CurrentTokenHashAsync(context, poolId, cancellationToken),
+                cancellationToken => CurrentTokenHashAsync(context, poolId, cancellationToken),
                 () => limiter.ReleaseAsync(source, CancellationToken.None));
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
@@ -104,11 +104,11 @@ public static partial class PoolGatewayEndpoint
         }
     }
 
-    private readonly struct PoolMatch(string poolId, string? tokenHash)
+    private readonly struct PoolMatch(string poolId, string tokenHash)
     {
         internal string PoolId { get; } = poolId;
 
-        internal string? TokenHash { get; } = tokenHash;
+        internal string TokenHash { get; } = tokenHash;
     }
 
     private static async Task<PoolMatch?> FindOwnerAsync(HttpContext context, string poolId, string rawToken)
@@ -116,12 +116,6 @@ public static partial class PoolGatewayEndpoint
         if (!PoolTokens.TryParse(rawToken))
         {
             return null;
-        }
-
-        if (string.Equals(poolId, PluginPool.ReservedId, StringComparison.Ordinal))
-        {
-            var configured = context.RequestServices.GetRequiredService<IOptions<PluginPoolsOptions>>().Value.Default.Token;
-            return configured is not null && PoolTokens.Same(rawToken, configured) ? new PoolMatch(poolId, null) : null;
         }
 
         var hash = PoolTokens.Hash(rawToken);

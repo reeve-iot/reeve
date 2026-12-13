@@ -7,7 +7,14 @@ public sealed class PluginPoolAssignmentState(FrozenDictionary<string, string> p
 {
     public const string AggregateType = "plugin_pool_assignment";
 
+    internal FrozenDictionary<string, string> Pools => pools;
+
     public string? TryPoolOf(string pluginTypeId) => pools.GetValueOrDefault(PluginGrantState.Fold(pluginTypeId));
+
+    public IReadOnlySet<string> PlacedSince(PluginPoolAssignmentState? previous) =>
+        previous is null
+            ? FrozenSet<string>.Empty
+            : pools.Keys.Where(typeId => !previous.Pools.ContainsKey(typeId)).ToFrozenSet(StringComparer.Ordinal);
 
     public static PluginPoolAssignmentState Build(IReadOnlyList<PluginPoolAssignment> assignments, PluginPoolAssignmentState? previous)
     {

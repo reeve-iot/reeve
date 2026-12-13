@@ -35,7 +35,7 @@ reference (`X_REF`):
 
 `Database:Password`, `Redis:Password`, `Authentication:Jwt:SigningKey`, `Authentication:Oidc:StateSigningKey`,
 `BootstrapAdmin:InitialPassword`, `Metrics:BearerToken`, `Plugins:GitHubToken`, `MatterBridge:WorkloadToken`,
-`Plugins:Pools:Default:Token`, `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`, `DataProtection:Kek`
+`Plugins:Pools:Default:Token` (refused at start while set, [see below](#the-default-pool-process)), `Cameras:MediaPlane:Password`, `Cameras:MediaPlane:IngestSecret`, `DataProtection:Kek`
 and `DataProtection:KekPrevious`, the `Token` of every index in `Managed:Indexes:Indexes`, the `ClientSecret` of every
 provider in `Managed:Oidc:Providers` and the `SecretKey` of every provider in `Managed:ObjectStorage:Providers`.
 
@@ -688,7 +688,7 @@ embedded inside a free-text value is not caught.
 
 ### Plugin pools
 
-One setting holds for every pool, the default pool whether the backend launches it or it connects, and every extra pool.
+One setting holds for every pool, the one the backend launches and every pool that connects.
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -696,17 +696,15 @@ One setting holds for every pool, the default pool whether the backend launches 
 
 ### The default pool process
 
-With `Plugins:Pools:Default:Launch` at its default, `Child`, each replica starts one `Reeve.PluginHost` child process
-and restarts it when it dies; see [the default pool process](../architecture/plugins.md#the-default-pool-process). A
-value outside its range, or a missing host file, stops the backend at start with a message that names the key. On Helm
-with `defaultPool.mode=child`, set these through `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`; the sidecar
-is set up as described in [the chart's default pool](helm-values.md#the-default-pool). An extra pool you run yourself is a
+With `Plugins:Pools:Default:Launch` at its default, `Child`, which is the developer's `dotnet run` and no shipped deployment (neither the Compose files nor the Helm chart),
+each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see [the default pool process](../architecture/plugins.md#the-default-pool-process). A
+value outside its range, or a missing host file, stops the backend at start with a message that names the key. The
+chart's pools are set up as described in [the chart's plugin pools](helm-values.md#extra-plugin-pools). A pool you run yourself is a
 container of its own, described in [plugin pools](plugin-pools.md); of these settings only `Plugins:Pools:EgressProxy`
 concerns it.
 
-With `Launch` at `None` the default pool is a pool that connects: the chart's default runs it as a container of the
-backend pod, and `docker-compose.default-pool.yml` runs it as a service of its own ([plugin
-pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own)). What it then shares with the backend is in
+With `Launch` at `None` every pool is a pool that connects, with a token the panel showed: the chart runs it as a Deployment, and `docker-compose.plugin-pool.yml` runs it as the service `plugin-pool` ([plugin
+pools](plugin-pools.md#the-pool-of-the-compose-stack)). What a plugin of such a pool shares with the backend is in
 [plugin trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The
 rest of this section, the environment and the memory limit of the pool process, describes the child the backend
 launches.
@@ -728,7 +726,7 @@ handshake was accepted ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-th
 
 Each replica runs the egress proxy of its pools. A listener on `127.0.0.1` on a free port serves the default pool while
 the backend launches it, because its process shares the backend's network namespace, and cannot be turned off. With
-`Plugins:Pools:Default:Launch` at `None` the default pool is a pool that connects from outside: it dials the network
+`Plugins:Pools:Default:Launch` at `None` every pool connects from outside: it dials the network
 listener, so a plugin of it that holds `http.outbound` needs `Plugins:Pools:EgressProxy`, and the loopback listener
 still starts and serves no pool. A second listener serves the pools that connect from outside and exists only when
 `Plugins:Pools:EgressProxy` is set (below). A failure to bind either listener fails the start of the host. See [egress
@@ -736,9 +734,8 @@ of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-poole
 
 | Setting | Default | Effect |
 |---|---|---|
-| `Plugins:Pools:Default:Launch` | `Child` | `Child` launches the default pool as a child process of the backend. `None` launches nothing: a pool process that connects with the pool id `default` and the token of `Plugins:Pools:Default:Token` is the default pool. Any other value stops the backend at start. On a clustered host (`Coordination:Clustered`) `None` makes the default pool one pool that connects, hosted by one replica, where `Child` launches one per replica: set the same value on every replica and change it only once every replica runs the build that accepts it. In safe mode the gateway is fenced and plugins do not start, so with `None` no pool connects in safe mode |
-| `Plugins:Pools:Default:Token` | unset | A secret setting (`_FILE` and `_REF` work as for the others). Required with `None`, in the form of every pool token (`rpt_` followed by 43 URL-safe base64 characters); refused with `Child`. It must not be the token of a pool you created or declared: the backend refuses the start naming that pool, and a declared pool with this token fails its validation. A changed token needs a restart of the backend and of the pool, which each read it once. With `None` the other `Plugins:Pools:Default:*` keys below are ignored (`HostPath` need not exist) |
-| `Plugins:Pools:Default:RequiredProcesses` | `1` | 0 or 1, checked at start whatever `Launch` is, and in force only while the default pool connects (`Launch` at `None`). 1 raises the alert `plugin.pool_not_connected` while no replica hosts the pool, 0 raises none ([a pool's required process count](plugin-pools.md#a-pools-required-process-count)) |
+| `Plugins:Pools:Default:Launch` | `Child` | `Child` launches one pool process, which serves the id `default`, as a child process of the backend. `None` launches nothing: every pool connects with a token the panel showed. Any other value stops the backend at start |
+| `Plugins:Pools:Default:Token` | not read | Refused at start while set, also as `_FILE` or `_REF`: the backend takes no pool token from configuration. Every pool is created in the panel, which shows its token once, and `Plugins:Pools:Default:RequiredProcesses` is refused in the same way ([upgrading](upgrading.md#pools-are-created-in-the-panel)) |
 | `Plugins:Pools:Default:HostPath` | unset; `Reeve.PluginHost.dll` beside the backend | The pool executable. The file must exist. The image ships it, so leave it unset unless the backend runs from a custom layout |
 | `Plugins:Pools:Default:StartTimeout` | `00:00:30` | How long a launched process may take to say hello before it is killed and counted as a failed start. 1 s to 5 min |
 | `Plugins:Pools:Default:RestartDelay` | `00:00:01` | The wait before the first restart. 100 ms up to `RestartDelayMax` |
@@ -762,7 +759,7 @@ request that assigns such a type to the pool is refused with the same code befor
 under `Managed:Pools` is written without that request, and its starts fail with the code until the section is set and
 the backend restarts), and this holds for a pool placed in the backend's own network namespace too, which needs the
 section with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the network listener is not started and the
-loopback listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it offers no egress proxy address to a pool that connects from outside (a type that holds `http.outbound` cannot run in such a pool there). A password is valid on the listener of its own pool only. The network listener has no
+loopback listener is. A clustered host takes the section on every replica, each advertising its own address. A password is valid on the listener of its own pool only. The network listener has no
 authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only.
 The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
 answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. See the
@@ -1219,7 +1216,8 @@ default may be left out.
 | `ANALYTICS__RAWRETENTIONDAYS`, `ANALYTICS__HOURLYRETENTIONDAYS`, `ANALYTICS__ROUTINGTHRESHOLDDAYS` | `90`, `1825`, `7` | `Analytics__*` | See [history and retention](#history-and-retention) |
 | `CAMERAMOTION__PTZQUIETSECONDS` | `10` | `CameraMotion__PtzQuietSeconds` | |
 | `REEVE_POOL_ID` | none; required by `docker-compose.plugin-pool.yml` | the pool container's `REEVE_POOL_ID` | The id of the extra plugin pool the overlay runs, as created in the panel. The token is never set here: it is the file `secrets/plugin-pool-token` ([plugin pools](plugin-pools.md#run-it-beside-the-backends-compose-stack)) |
-| `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of the backend's egress proxy for the pools of both pool overlays, on the pools' network only. The pool host's own variables (`REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`, `REEVE_POOL_FILES_DIR`) are in [plugin pools](plugin-pools.md#settings-of-the-pool) |
+| `REEVE_POOL_GATEWAY_URL` | `http://backend:8080` | the pools' `REEVE_POOL_URL` | The address the pool of the Compose files dials. With `docker-compose.multi.yml` set it to `http://balancer:8080` so a pool reaches any backend ([running multiple replicas](running-multiple-replicas.md#extra-plugin-pools)) |
+| `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of each backend's egress proxy for the pools, in `docker-compose.yml`, `docker-compose.multi.yml` and so for the pool of `docker-compose.plugin-pool.yml`. The port is published on no host interface. The pool host's own variables (`REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`, `REEVE_POOL_FILES_DIR`) are in [plugin pools](plugin-pools.md#settings-of-the-pool) |
 | `DATABASE__POOL__MAXSIZE` | `20` | `Database__Pool__MaxSize` | Raise with Postgres `max_connections` |
 | `DOCKER_GID` | none; required by `docker-compose.docker-workloads.yml` | the backend's supplementary group | The group owning `/var/run/docker.sock` on the host (`stat -c '%g' /var/run/docker.sock`). Read only by the Docker workloads overlay |
 | `COMPOSE_FILE` | unset | Compose itself | `docker-compose.yml:docker-compose.docker-workloads.yml` keeps the Docker workloads overlay in every later `docker compose` command run in `deploy/` |
@@ -1249,9 +1247,8 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 | `docker-compose.matter-bridge-secrets.yml` | Reads the bridge token from `secrets/matter-bridge-workload-token` instead of `.env`, for both `MatterBridge__WorkloadToken_FILE` and the bridge's `REEVE_WORKLOAD_TOKEN_FILE` |
 | `docker-compose.matter-dac-key-secrets.yml` | Supplies the bridge's production attestation key as `MATTER_DAC_KEY_FILE` |
 | `docker-compose.media-plane-secrets.yml` | Reads the plane password and ingest secret from files (`Cameras__MediaPlane__Password_FILE`, `IngestSecret_FILE`). MediaMTX itself takes no `_FILE` form, so the plane's own copy stays an environment value |
-| `docker-compose.default-pool.yml` | Opt-in. Runs the default pool as the service `default-pool` of the backend's image instead of a child process of the backend: the backend gets `Plugins__Pools__Default__Launch` `None` and the token from `secrets/default-pool-token`, and the service is on the internal network `plugin-pools` that the backend joins, with the backend's egress proxy listening on it (`REEVE_POOL_EGRESS_PORT`, default 1080). Combines with `docker-compose.plugin-pool.yml`. Not for the multi-replica overlay. See [plugin pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) |
-| `docker-compose.plugin-pool.yml` | Opt-in. One extra plugin pool beside the backend, on a network of its own (`plugin-pools`, internal) that the backend joins, with the backend's egress proxy listening on it (`REEVE_POOL_EGRESS_PORT`, default 1080). Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Not for the multi-replica overlay |
-| `docker-compose.multi.yml` | Three backend replicas behind a balancer; see [running multiple replicas](running-multiple-replicas.md) |
+| `docker-compose.plugin-pool.yml` | Opt-in. The plugin pool of the stack (the service `plugin-pool`), beside the backend, on the stack's default network, which the backend waits for when it stops. Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Combines with the multi-replica overlay; set `REEVE_POOL_GATEWAY_URL` then |
+| `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has `Launch` at `None` and its own egress proxy address and holds no pool token; see [running multiple replicas](running-multiple-replicas.md) |
 | `docker-compose.multi.profile-secrets.yml` | The bridge token and media-plane secret files for `backend2` and `backend3` of the multi-replica overlay |
 | `docker-compose.secret-providers.yml` | Declares one Vault or OpenBao provider and moves the start-up secrets to references. AppRole by default; the token method is `Auth__Method=token` with `Auth__Token__File` |
 | `docker-compose.secret-providers-agent.yml` | An OpenBao Agent (`openbao/openbao:2.7.3`) that renders the database password into a tmpfs file the backend reads with `_FILE`, with AppRole credentials and CA setup (`secrets-providers/agent.hcl`, `postgres-password.ctmpl`) |
@@ -1281,7 +1278,6 @@ replaces an existing file. You create the Matter bridge and media-plane files yo
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
 | `secrets/redis-password` | Redis's `requirepass` (fed to the server on stdin, never on its command line) and `Redis__Password_FILE` |
 | `secrets/cluster-ask-key` | `Cluster__Redis__AskAuthenticationKey_FILE`, the key that authenticates requests between replicas |
-| `secrets/default-pool-token` | With the default pool overlay: `Plugins__Pools__Default__Token_FILE` of the backend and `REEVE_POOL_TOKEN_FILE` of the `default-pool` service. The script writes `rpt_` and 43 characters, the form of a pool token |
 | `secrets/matter-bridge-workload-token` | With the bridge secrets overlays |
 | `secrets/cameras-media-plane-password`, `secrets/cameras-media-plane-ingest-secret` | With the media-plane secrets overlays |
 
@@ -1418,7 +1414,7 @@ list item.
 
 | Key | Default | Effect |
 |---|---|---|
-| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits, shared with the pool process while the default pool is a child; the sidecar has `defaultPool.resources` of its own. |
+| `resources.backend.limits.{cpu,memory}` | `1000m`, `1Gi` | Backend limits. The default pool has `defaultPool.resources` of its own, and the pools of `pools` take these by default. |
 | `resources.backend.requests.{cpu,memory}` | `250m`, `512Mi` | Backend requests. |
 | `resources.frontend.limits.{cpu,memory}` | `500m`, `256Mi` | Frontend limits. |
 | `resources.frontend.requests.{cpu,memory}` | `100m`, `128Mi` | Frontend requests. |
@@ -1604,12 +1600,12 @@ unless it speaks PROXY protocol to the controller, and so does a cloud load bala
 | `backend.shutdown.timeoutSeconds` | `199` | `Hosting__ShutdownTimeoutSeconds` (5-600): one budget for the whole stop, spent by hosted services one after another (trigger-run drain, plugin shutdown, the blocked-egress writer, durable-sleep saves). Size it against the plugins and triggers you run. |
 | `backend.shutdown.gracePeriodSeconds` | `214` | The pod's `terminationGracePeriodSeconds` (15-3600, the chart's bound), after which the kubelet kills what is left. Some stops (a trigger plugin's dispose) do not observe the shutdown token, which is what the room between the two is for. |
 | `backend.shutdown.preStopSleepSeconds` | `5` | A native `preStop` sleep (0-60, the chart's bound; 0 renders none) before the backend gets SIGTERM. The native sleep action needs Kubernetes 1.30, the chart's minimum. The endpoint removal and the signal start together and the gateway learns of the removal later, so without it new requests reach a pod that has stopped accepting. The kubelet counts it inside the grace period. |
-| `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool that connects reaches the network through (`Plugins__Pools__EgressProxy__Port`). With the default pool as a sidecar and no `pools` the backend listens on it on `127.0.0.1` and advertises `127.0.0.1`; with `pools` it listens on every address, advertises the backend Service's name (the pod's own address with the sidecar) and the backend Service carries the port under the same number. It must not be 8080 (checked while `pools` is set or the default pool is a sidecar) or, with `pools`, `service.backend.port`. |
-| `defaultPool.mode` | `""` | Where the default pool runs: `sidecar` (a container of the backend pod), `child` (the backend launches it) or empty, which means `sidecar`, or `child` when the backend is clustered. A clustered backend refuses `sidecar`. See [The default pool](helm-values.md#the-default-pool). |
-| `defaultPool.tokenSource` | `null` | The token the backend and the sidecar share (`Plugins__Pools__Default__Token`): `value`, `existingSecret` or `externalSecret`; `file` and `ref` are refused. With none the chart generates `rpt_` and 43 characters into `<fullname>-default-pool-token` and reads them back on every upgrade; under `argocd.enabled` it refuses until a source is set or `defaultPool.mode` is `child`. Used only with the sidecar. |
-| `defaultPool.extraEnv` | `[]` | Environment of the sidecar container (standard `EnvVar` shape), rendered last so it wins. The sidecar gets none of `backend.extraEnv`: a `DOTNET_*` setting goes here. |
-| `defaultPool.resources` | a request of `100m` and `256Mi`, no limit | Resources of the sidecar container; not taken from `resources.backend`. |
-| `pools` | `[]` | Extra plugin pools the chart runs: one Deployment per entry and, for `token`, a Secret. An entry is `id` (the id of a pool created in the panel or in managed configuration) and exactly one of `token` and `existingSecret` (`name` and `key`), and may set `resources`, `nodeSelector`, `tolerations` and `affinity`. A clustered backend refuses `pools`. See [Extra plugin pools](helm-values.md#extra-plugin-pools). |
+| `backend.poolEgressProxy.port` | `1080` | The port of the proxy a pool that connects reaches the network through (`Plugins__Pools__EgressProxy__Port`). Every backend pod listens on it on every address and advertises its own pod address; the backend Service does not carry it. It must not be 8080. |
+| `defaultPool.tokenSource` | `null` | The token the default pool process dials with (`REEVE_POOL_TOKEN_FILE`): `value`, `existingSecret` or `externalSecret`; `file` and `ref` are refused. The backend reads no pool token from its configuration: the pool is admitted by the token of its pool in the panel, which the panel shows once when the pool is created, so set the source to that token and create the pool with the id the Deployment dials. With none the chart generates `rpt_` and 43 characters into `<fullname>-default-pool-token` and reads them back on every upgrade, and no pool of the panel holds that token; under `argocd.enabled` it refuses until a source is set. |
+| `defaultPool.extraEnv` | `[]` | Environment of the default pool container (standard `EnvVar` shape), rendered last so it wins. The pool gets none of `backend.extraEnv`: a `DOTNET_*` setting goes here. |
+| `defaultPool.resources` | a request of `100m` and `256Mi`, no limit | Resources of the default pool container; not taken from `resources.backend`. |
+| `defaultPool.hostNetwork`, `defaultPool.nodeSelector`, `defaultPool.tolerations`, `defaultPool.affinity` | `false`, `{}`, `[]`, `{}` | Placement of the default pool's pod; `hostNetwork` also sets `dnsPolicy: ClusterFirstWithHostNet`. See [The default pool](helm-values.md#the-default-pool). |
+| `pools` | `[]` | Extra plugin pools the chart runs: one Deployment per entry and, for `token`, a Secret. An entry is `id` (the id of a pool created in the panel or in managed configuration) and exactly one of `token` and `existingSecret` (`name` and `key`), and may set `resources`, `hostNetwork`, `nodeSelector`, `tolerations` and `affinity`. Pools render with any number of backend replicas. See [Extra plugin pools](helm-values.md#extra-plugin-pools). |
 
 Both shutdown values are set instead of the platform's 30 s on each side, where a save beginning at the host's
 deadline would land on the kill. The render requires the grace period less the preStop sleep to exceed the timeout
@@ -1788,7 +1784,7 @@ node, so it runs as exactly one instance. It owns no radio. Every `adapters.matt
 
 | Key | Default | Effect |
 |---|---|---|
-| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the render fails without `workloadTokenSource` (with the Matter bridge), `cluster.ask.keySource` and, while the default pool is a sidecar, `defaultPool.tokenSource`. |
+| `argocd.enabled` | `false` | Declares that the chart is rendered by `helm template` (Argo CD), where `lookup` returns nothing and every generated secret would be minted anew on each sync. With it on, the render fails without `workloadTokenSource` (with the Matter bridge), `cluster.ask.keySource` and `defaultPool.tokenSource`. |
 
 ### Render-time validation
 

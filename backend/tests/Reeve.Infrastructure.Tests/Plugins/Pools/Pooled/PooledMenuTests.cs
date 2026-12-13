@@ -322,7 +322,7 @@ public sealed class PooledMenuTests
                 new Dictionary<string, string>(),
                 PoolHostFakes.Create().Host,
                 replicas,
-                new FixedPoolAssignments(),
+                FixedPoolAssignments.Placing("pool-fixture"),
                 new PoolCalls(() => replicas, TestPoolLaunches.Child()),
                 new PooledBindings(),
                 TimeProvider.System,

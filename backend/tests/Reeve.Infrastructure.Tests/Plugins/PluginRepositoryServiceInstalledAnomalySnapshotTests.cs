@@ -58,6 +58,7 @@ public sealed class PluginRepositoryServiceInstalledAnomalySnapshotTests : IDisp
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
+        TestPoolRows.AddDefault(db);
 
         pluginsRoot = Path.Combine(Path.GetTempPath(), "reeve-anomaly-snapshot-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(pluginsRoot);

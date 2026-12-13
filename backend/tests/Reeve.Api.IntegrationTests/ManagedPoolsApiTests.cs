@@ -87,6 +87,19 @@ public sealed class ManagedPoolsApiTests : IDisposable
     }
 
     [Fact]
+    public async Task Setting_or_clearing_the_default_is_refused_while_the_pools_are_managed()
+    {
+        using var managed = factory.WithWebHostBuilder(DeclaredHost);
+        var admin = await AdministratorAsync(managed);
+
+        await AssertFeatureManagedAsync(await admin.PostAsync($"/api/plugins/pools/{poolId}/default", null));
+        await AssertFeatureManagedAsync(await admin.DeleteAsync($"/api/plugins/pools/{poolId}/default"));
+
+        var list = await admin.GetFromJsonAsync<List<PluginPoolResponse>>("/api/plugins/pools");
+        list!.Should().ContainSingle(pool => pool.Id == poolId).Which.IsDefault.Should().BeFalse("the refused request changed no flag");
+    }
+
+    [Fact]
     public async Task A_declared_pool_admits_a_dial_with_its_token()
     {
         await using var managed = factory.WithWebHostBuilder(DeclaredHost);

@@ -7,6 +7,7 @@ using Reeve.Application.Configuration;
 using Reeve.Domain.Entities;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins.Cluster;
 using ApplicationAuditEntry = Reeve.Application.Auditing.AuditEntry;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
@@ -32,26 +33,36 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
             return;
         }
 
+        var boot = services.GetRequiredService<NativePluginBoot>();
+        var loaded = boot.Factories.Keys.Concat(boot.InstancelessPluginTypeIds).ToHashSet(StringComparer.OrdinalIgnoreCase);
         using var scope = services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<ManagedPoolsApplier>().ApplyAsync(config, cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<ManagedPoolsApplier>().ApplyAsync(config, loaded, cancellationToken);
     }
 
-    public async Task ApplyAsync(PoolsConfig config, CancellationToken cancellationToken = default)
+    public async Task ApplyAsync(PoolsConfig config, IReadOnlySet<string> loadedTypeIds, CancellationToken cancellationToken = default)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.AdvisoryXactLockAsync(AdvisoryLockKey.FromHashedText(ApplyLockName), cancellationToken: cancellationToken);
         var now = clock.UtcNow;
         var rows = await db.PluginPools.ToListAsync(cancellationToken);
         var assignments = await db.PluginPoolAssignments.ToListAsync(cancellationToken);
+        var installed = await InstalledTypeIdsAsync(loadedTypeIds, cancellationToken);
         var declared = config.Pools.ToDictionary(pool => pool.Id, StringComparer.Ordinal);
         var wanted = config.Pools
             .SelectMany(pool => pool.Types.Select(type => (Type: type, PoolId: pool.Id)))
             .ToDictionary(item => item.Type, item => item.PoolId, StringComparer.Ordinal);
+        RefuseUndeclaredPoolsHoldingTypes(rows, assignments, declared, wanted, installed);
         var changes = ReconcileAssignments(assignments, wanted, now);
-        changes += RemoveUndeclaredPools(rows, declared);
+        changes += RemoveUndeclaredPools(rows, assignments, declared);
         changes += ReconcilePools(config, rows, now);
+        changes += ClearUndeclaredDefaults(rows, declared);
 
         if (changes > 0)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        if (SetDeclaredDefault(config))
         {
             await db.SaveChangesAsync(cancellationToken);
         }
@@ -59,22 +70,50 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         await transaction.CommitAsync(cancellationToken);
     }
 
+    private async Task<HashSet<string>> InstalledTypeIdsAsync(IReadOnlySet<string> loadedTypeIds, CancellationToken cancellationToken)
+    {
+        var installed = await db.PluginInstallations.AsNoTracking().Select(installation => installation.PluginTypeId).ToListAsync(cancellationToken);
+        var folded = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var typeId in installed.Concat(loadedTypeIds))
+        {
+            folded.Add(PluginTypeState.Fold(typeId));
+        }
+
+        return folded;
+    }
+
+    private static void RefuseUndeclaredPoolsHoldingTypes(
+        List<PluginPool> rows, List<PluginPoolAssignment> assignments, Dictionary<string, PoolConfig> declared,
+        Dictionary<string, string> wanted, HashSet<string> installed)
+    {
+        foreach (var row in rows.Where(row => !declared.ContainsKey(row.Id)).OrderBy(row => row.Id, StringComparer.Ordinal))
+        {
+            var held = assignments
+                .Where(assignment => assignment.PoolId == row.Id
+                    && !wanted.ContainsKey(assignment.PluginTypeId)
+                    && installed.Contains(PluginTypeState.Fold(assignment.PluginTypeId)))
+                .Select(assignment => assignment.PluginTypeId)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+            if (held.Count > 0)
+            {
+                throw new ManagedPoolsRefusedException(
+                    $"Managed:Pools no longer declares the pool '{row.Id}', which holds the plugin types {string.Join(", ", held)}. "
+                    + "Declare the pool again, or list those types under a declared pool, and start again.");
+            }
+        }
+    }
+
     private int ReconcileAssignments(List<PluginPoolAssignment> assignments, Dictionary<string, string> wanted, DateTimeOffset now)
     {
         var changes = 0;
         foreach (var assignment in assignments)
         {
-            if (!wanted.TryGetValue(assignment.PluginTypeId, out var poolId))
-            {
-                db.PluginPoolAssignments.Remove(assignment);
-                RecordAssigned(assignment.PluginTypeId, assignment.PoolId, PoolIds.Default);
-                changes++;
-            }
-            else if (!string.Equals(assignment.PoolId, poolId, StringComparison.Ordinal))
+            if (wanted.TryGetValue(assignment.PluginTypeId, out var target) && !string.Equals(assignment.PoolId, target, StringComparison.Ordinal))
             {
                 var from = assignment.PoolId;
-                assignment.MoveTo(poolId, now);
-                RecordAssigned(assignment.PluginTypeId, from, poolId);
+                assignment.MoveTo(target, now);
+                RecordAssigned(assignment.PluginTypeId, from, target);
                 changes++;
             }
         }
@@ -83,20 +122,28 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         foreach (var (type, poolId) in wanted.Where(item => !assigned.Contains(item.Key)))
         {
             db.PluginPoolAssignments.Add(new PluginPoolAssignment(type, poolId, now));
-            RecordAssigned(type, PoolIds.Default, poolId);
+            RecordAssigned(type, null, poolId);
             changes++;
         }
 
         return changes;
     }
 
-    private int RemoveUndeclaredPools(List<PluginPool> rows, Dictionary<string, PoolConfig> declared)
+    private int RemoveUndeclaredPools(List<PluginPool> rows, List<PluginPoolAssignment> assignments, Dictionary<string, PoolConfig> declared)
     {
         var changes = 0;
-        foreach (var row in rows.Where(row => !declared.ContainsKey(row.Id)))
+        foreach (var row in rows.Where(row => !declared.ContainsKey(row.Id)).ToList())
         {
+            foreach (var left in assignments.Where(assignment => assignment.PoolId == row.Id))
+            {
+                db.PluginPoolAssignments.Remove(left);
+                RecordAssigned(left.PluginTypeId, row.Id, null);
+                changes++;
+            }
+
             db.PluginPools.Remove(row);
-            Audit(PluginPoolService.DeletedAuditEvent, nameof(PluginPool), new { poolId = row.Id, name = row.Name });
+            rows.Remove(row);
+            Audit(PluginPoolService.DeletedAuditEvent, nameof(PluginPool), new { poolId = row.Id, name = row.Name, wasDefault = row.IsDefault });
             LogRemoved(logger, row.Id);
             changes++;
         }
@@ -114,6 +161,39 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         }
 
         return changes;
+    }
+
+    private int ClearUndeclaredDefaults(List<PluginPool> rows, Dictionary<string, PoolConfig> declared)
+    {
+        var changes = 0;
+        foreach (var row in rows.Where(row => row.IsDefault && !declared[row.Id].IsDefault))
+        {
+            row.ClearDefault();
+            Audit(PluginPoolService.DefaultClearedAuditEvent, nameof(PluginPool), new { poolId = row.Id });
+            LogDefaultCleared(logger, row.Id);
+            changes++;
+        }
+
+        return changes;
+    }
+
+    private bool SetDeclaredDefault(PoolsConfig config)
+    {
+        if (config.Pools.FirstOrDefault(pool => pool.IsDefault) is not { } declaredDefault)
+        {
+            return false;
+        }
+
+        var row = db.PluginPools.Local.Single(pool => pool.Id == declaredDefault.Id);
+        if (row.IsDefault)
+        {
+            return false;
+        }
+
+        row.MakeDefault();
+        Audit(PluginPoolService.DefaultSetAuditEvent, nameof(PluginPool), new { poolId = row.Id, fromPoolId = (string?)null });
+        LogDefaultSet(logger, row.Id);
+        return true;
     }
 
     private int CreatePool(PoolConfig pool, DateTimeOffset now)
@@ -160,7 +240,7 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         return changes;
     }
 
-    private void RecordAssigned(string pluginTypeId, string fromPoolId, string toPoolId)
+    private void RecordAssigned(string pluginTypeId, string? fromPoolId, string? toPoolId)
     {
         Audit(
             PluginPoolService.AssignedAuditEvent, nameof(PluginPoolAssignment),
@@ -191,5 +271,13 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
     private static partial void LogRemoved(ILogger logger, string poolId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Managed:Pools assigned the plugin type {PluginTypeId} to the pool {PoolId}.")]
-    private static partial void LogAssigned(ILogger logger, string pluginTypeId, string poolId);
+    private static partial void LogAssigned(ILogger logger, string pluginTypeId, string? poolId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Managed:Pools made the pool {PoolId} the default.")]
+    private static partial void LogDefaultSet(ILogger logger, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Managed:Pools cleared the default flag of the pool {PoolId}.")]
+    private static partial void LogDefaultCleared(ILogger logger, string poolId);
 }
+
+public sealed class ManagedPoolsRefusedException(string message) : InvalidOperationException(message);

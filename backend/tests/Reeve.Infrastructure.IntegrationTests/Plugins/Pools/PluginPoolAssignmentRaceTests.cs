@@ -121,38 +121,6 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
     }
 
     [Fact]
-    public async Task A_move_to_the_default_pool_and_a_move_elsewhere_meet_at_the_write_and_one_is_refused()
-    {
-        var typeId = NewTypeId();
-        var from = await NewPoolAsync();
-        var elsewhere = await NewPoolAsync();
-        PublishPool(PoolIds.Default);
-        PublishPool(elsewhere);
-        await SeedAssignmentAsync(typeId, from);
-        var actor = Guid.NewGuid();
-        using var bothReadTheRow = new Barrier(2);
-
-        var outcomes = await Task.WhenAll(
-            AssignAsync(actor, typeId, PoolIds.Default, new MeetingClock(bothReadTheRow)),
-            AssignAsync(actor, typeId, elsewhere, new MeetingClock(bothReadTheRow))).WaitAsync(HangGuard);
-
-        AssertOneRefusedAsChanged(outcomes);
-        await using var scope = world.Scope();
-        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        var rows = await db.PluginPoolAssignments.AsNoTracking().Where(a => a.PluginTypeId == typeId).ToListAsync();
-        if (outcomes[0] is null)
-        {
-            rows.Should().BeEmpty("the move to the default pool won");
-        }
-        else
-        {
-            rows.Should().ContainSingle().Which.PoolId.Should().Be(elsewhere);
-        }
-
-        (await AssignedAuditsAsync(db, actor)).Should().ContainSingle();
-    }
-
-    [Fact]
     public async Task A_pool_deleted_before_the_assignment_is_written_answers_pool_unknown()
     {
         var typeId = NewTypeId();
@@ -325,7 +293,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
             db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, directory, view,
             DeploymentCapabilities.All, directory, sessions, Substitute.For<IOwnershipCoordinationMode>(),
             Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
-            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance);
+            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance, new FixedPartsPlacement());
     }
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock

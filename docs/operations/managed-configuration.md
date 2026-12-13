@@ -355,18 +355,19 @@ To hand the indexes back, remove the section and restart.
 
 ## Plugin pools
 
-`Managed:Pools` declares the [extra plugin pools](plugin-pools.md) that connect to the backend, the token of each and
-the plugin types each runs. It is read once, when the host starts ([features read at start
+`Managed:Pools` declares the [plugin pools](plugin-pools.md) that connect to the backend, the token of each, the plugin
+types each runs and which pool is the default. It is read once, when the host starts ([features read at start
 only](#features-read-at-start-only)).
 
 `Pools` is a list of:
 
 | Field | Required | Default | Effect |
 |---|---|---|---|
-| `Id` | yes | | A pool id: 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit, unique, and not `default` |
+| `Id` | yes | | A pool id: 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit, unique |
 | `Name` | no | the id | 1 to 100 characters, not blank, with no control or invisible formatting character |
 | `Token`, `Token_FILE`, `Token_REF` | yes, one of them | | The pool's token, in the three [secret forms](#secrets): `rpt_` and 43 URL-safe base64 characters, unique across the list. A file or reference belongs to the pool with that `Id` |
 | `Types` | no | none | Plugin type ids the pool runs, as installed: lower case with no surrounding whitespace. A type is declared once, and an id is at most 256 characters |
+| `Default` | no | false | `true` makes the pool the one a native install chooses when it names none. At most one pool declares it, and with none declared no pool is the default |
 | `RequiredProcesses` | no | 1 | 0 or 1: whether the absence of the pool raises the alert `plugin.pool_not_connected` on a clustered backend ([a pool's required process count](plugin-pools.md#a-pools-required-process-count)). A changed value is written at the next start, with an audit entry |
 
 A token is made by you; [plugin pools](plugin-pools.md#the-token-and-its-rotation) has a command that makes one. The
@@ -376,15 +377,16 @@ example](plugin-pools.md#declaring-pools-in-managed-configuration)). The pool's 
 While `Managed:Pools` is present, the declaration is the whole wanted state:
 
 - At start, after the migrations, the backend makes the pool and assignment tables equal to it: a declared pool has its
-  row with its name and the hash of its token, a pool that is not declared is removed with its assignments, and a type
-  has one assignment row under the pool that declares it and none otherwise. Each row it changes writes an audit entry
+  row with its name and the hash of its token, a pool that is not declared is removed with the rows of its types that are not installed, the default flag is the declared
+  one, and a type that a pool declares has its assignment row under that pool. A type that is no longer listed keeps its row,
+  and a pool that is not declared but holds an installed type refuses the start, naming the pool and the types. Each row it changes writes an audit entry
   with no actor. A declaration that matches the tables writes nothing. A token you replaced ends the session of that
   pool on every running backend, and the pool container reconnects only with the new token. Adding the section with
   fewer pools than the database holds therefore removes the others.
-- Creating, rotating and deleting a pool, changing its required process count and moving a type answer `feature_managed` (409). The list answers, and the tab
-  shows the pools read-only. The assignment row of a type that is uninstalled goes with the type and is written again at
-  the next start; a declared type that is uninstalled and installed again without a restart runs in the default pool
-  until the restart.
+- Creating, rotating and deleting a pool, changing its required process count, making or clearing the default and moving
+  a type answer `feature_managed` (409). The list answers, and the tab shows the pools read-only. An install still places a
+  native type that has no row, because an install is not a write of the pool configuration. The assignment row of a type
+  that is uninstalled goes with the type and is written again at the next start.
 - The rows are written without the checks of the move request: also for a pool that is not connected, for a type this
   host does not offer and, for a type that uses network egress, without `Plugins:Pools:EgressProxy`. Its starts then
   fail with `egress_proxy_not_configured` until you set the section and restart the backend. A refusal of the pool is

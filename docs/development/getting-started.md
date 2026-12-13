@@ -46,6 +46,13 @@ cd deploy && cp .env.example .env
 docker compose up -d     # TimescaleDB, Redis, backend, frontend
 ```
 
+The stack runs no plugin pool, so no native plugin runs yet. Once per database, create a pool in Settings > Plugins >
+Pools, run its process with `docker-compose.plugin-pool.yml` ([plugin
+pools](../operations/plugin-pools.md#run-it-beside-the-backends-compose-stack)), make it the default and assign the native
+types the backend's start lists. In `dotnet run` the backend launches its own pool process, which serves the id
+`default`: create a pool named `default`, make it the default and assign the types; the token is unused while the process
+is launched.
+
 That stack runs plugin workloads on the Manual provider. To have the backend run them on your Docker daemon, add
 `docker-compose.docker-workloads.yml` as [the Docker socket](../operations/deployment.md#the-docker-socket)
 describes. [Deployment](../operations/deployment.md) and [configuration](../operations/configuration.md) describe

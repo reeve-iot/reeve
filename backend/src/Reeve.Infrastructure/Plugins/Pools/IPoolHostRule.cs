@@ -10,10 +10,10 @@ public interface IPoolHostRule
     bool Holds(string poolId);
 
     bool SingleCopyFor(IPluginFactory? factory) =>
-        factory is PooledPluginFactory { AssignedPool: var pool } && SingleCopy(pool);
+        factory is PooledPluginFactory { AssignedPool: { } pool } && SingleCopy(pool);
 
     string? HeldPoolOf(IPluginFactory? factory) =>
-        factory is PooledPluginFactory { AssignedPool: var pool } && Holds(pool) ? pool : null;
+        factory is PooledPluginFactory { AssignedPool: { } pool } && Holds(pool) ? pool : null;
 
     bool HoldsFor(IPluginFactory? factory) => HeldPoolOf(factory) is not null;
 }

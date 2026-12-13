@@ -6,6 +6,19 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 internal static class PooledCallFailures
 {
     public const string EgressProxyNotConfigured = "egress_proxy_not_configured";
+    public const string TypeUnplacedCode = "plugin_type_unplaced";
+
+    public static string TypeUnplacedText(string pluginTypeId) =>
+        $"The plugin type '{pluginTypeId}' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools ({TypeUnplacedCode}).";
+
+    public static PooledPluginCallException TypeUnplaced(string pluginTypeId) =>
+        new(TypeUnplacedCode, TypeUnplacedText(pluginTypeId)) { AwayPoolId = null };
+
+    public static bool MetUnplacedType(Exception exception) =>
+        exception is PooledPluginCallException { Code: TypeUnplacedCode };
+
+    public static bool WaitsForPool(Exception exception) =>
+        MetNoPool(exception) || MetUnplacedType(exception);
 
     public static bool CarriesNoVersion(Exception exception) =>
         exception is PooledPluginCallException { Code: PoolCallCodes.SessionEnded or PluginCallCodes.PoolNotRunning }

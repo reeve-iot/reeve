@@ -8,7 +8,7 @@ repository root:
 ```bash
 cd deploy && cp .env.example .env
 ./scripts/bootstrap-secrets.sh       # signing keys, database and initial admin passwords under deploy/secrets/
-docker compose up -d                 # TimescaleDB, Redis, backend, frontend
+docker compose up -d                 # TimescaleDB, Redis, backend, default pool, frontend
 ```
 
 Reeve ships no MQTT broker. An MQTT plugin connects to one you run.

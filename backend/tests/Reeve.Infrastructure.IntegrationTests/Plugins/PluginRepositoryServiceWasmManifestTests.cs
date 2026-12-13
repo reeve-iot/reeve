@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Tests.Plugins;
 using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text;
@@ -56,6 +57,7 @@ public sealed class PluginRepositoryServiceWasmManifestTests : IDisposable
     public PluginRepositoryServiceWasmManifestTests()
     {
         db = TestDbContextFactory.Create("wasm_manifest_" + Guid.NewGuid().ToString("N")[..16]);
+        TestPoolRows.AddDefault(db);
         authz.EnsurePermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         authz.GetPermissionCodesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())

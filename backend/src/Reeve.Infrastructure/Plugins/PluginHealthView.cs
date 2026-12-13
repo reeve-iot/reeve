@@ -94,6 +94,8 @@ public sealed partial class PluginHealthView(
     private string? PoolNotRunningText(
         PluginInstance instance, Dictionary<Guid, StandingPluginFault>? standingFaults, IReadOnlySet<string>? awayPools)
     {
+        if (poolAbsence.IsUnplaced(instance.PluginTypeId))
+            return PooledCallFailures.TypeUnplacedText(instance.PluginTypeId);
         if (standingFaults is not null)
             return poolAbsence.Of(instance.PluginTypeId, standingFaults.GetValueOrDefault(instance.Id)) is { } absence
                 ? poolFailures.PoolNotRunningHealth(absence.PoolId, absence.Presence)

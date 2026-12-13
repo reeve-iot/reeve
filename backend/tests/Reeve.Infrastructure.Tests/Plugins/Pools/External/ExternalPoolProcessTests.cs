@@ -48,7 +48,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
     private const string NeverLoadedFile = "runtimes/win-x64/native/libsodium.dll";
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(60);
 
-    private readonly FixedPoolAssignments assignments = new();
+    private readonly FixedPoolAssignments assignments = FixedPoolAssignments.Placing(FixtureTypeId, LazyTypeId);
     private readonly TestHostApplicationLifetime lifetime = new();
     private readonly PoolHostFakes host = PoolHostFakes.Create();
     private readonly TimerLog convergenceTime = new();
@@ -457,7 +457,7 @@ public sealed class ExternalPoolProcessTests : PooledManagerTestBase, IAsyncLife
         _records.MarkBootFinished();
         return new(
             container.Services.GetRequiredService<IMisplacedScopes>(), manager, _records, new SafeModeState(false, null),
-            Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime);
+            Options.Create(new PluginsOptions()), convergenceTime, NullLogger<PluginPoolAssignmentConvergence>.Instance, _lifetime, manager);
     }
 
     private PluginInstance Instance() => new(_instanceId, FixtureTypeId, "Instance", true, DateTimeOffset.UtcNow);

@@ -104,7 +104,7 @@ internal sealed class PoolHostArrangement
 
     public Task InstallAsync() => InstallAsync(PluginTypeId);
 
-    public async Task InstallAsync(string typeId)
+    public async Task InstallAsync(string typeId, string? poolId = null)
     {
         var dll = await File.ReadAllBytesAsync(PoolFixtureManifest.DllPath);
         var sha256 = Convert.ToHexString(SHA256.HashData(dll)).ToLowerInvariant();
@@ -130,7 +130,7 @@ internal sealed class PoolHostArrangement
         var install = await Within(
             client.PostAsJsonAsync(
                 $"/api/plugins/repositories/{repositoryId}/install",
-                new InstallPluginFromRepositoryRequest(ReleaseVersion, "Pool fixture", IsEnabled: false, AcknowledgedAnomalies: [AcknowledgedAnomaly])),
+                new InstallPluginFromRepositoryRequest(ReleaseVersion, "Pool fixture", IsEnabled: false, AcknowledgedAnomalies: [AcknowledgedAnomaly], PoolId: poolId)),
             PoolHostBounds.Rest,
             "the install answers");
         install.StatusCode.Should().Be(HttpStatusCode.Created, await install.Content.ReadAsStringAsync());

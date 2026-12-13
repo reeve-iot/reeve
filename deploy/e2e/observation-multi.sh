@@ -6,8 +6,14 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 COMPOSE=(docker compose -p deploy
   -f "${REPO_ROOT}/deploy/docker-compose.yml"
   -f "${REPO_ROOT}/deploy/docker-compose.multi.yml"
+  -f "${REPO_ROOT}/deploy/docker-compose.plugin-pool.yml"
   -f "${REPO_ROOT}/deploy/docker-compose.observation.yml")
 
+export COMPOSE_PROJECT_NAME=deploy
+export REEVE_POOL_GATEWAY_URL=http://backend:8080
+export REEVE_POOL_ID=observation
+POOL_SERVICE="plugin-pool"
+POOL_TOKEN_FILE="${REPO_ROOT}/deploy/secrets/plugin-pool-token"
 REPLICAS=(backend backend2 backend3)
 PORTS=(8080 8081 8082)
 PLUGIN_TYPE_ID="observer-fixture"
@@ -229,8 +235,13 @@ step "building the backend image"
   || { tail -40 "${WORK_DIR}/image-build.log"; fail "the backend image did not build"; }
 
 step "bringing the three replicas up"
+if [[ ! -e "${POOL_TOKEN_FILE}" ]]; then
+  GENERATED_SECRETS+=("${POOL_TOKEN_FILE}")
+  : >"${POOL_TOKEN_FILE}"
+  chmod 0644 "${POOL_TOKEN_FILE}"
+fi
 "${COMPOSE[@]}" up -d --wait timescaledb redis
-"${COMPOSE[@]}" up -d backend backend2 backend3
+"${COMPOSE[@]}" up -d --no-deps registry backend backend2 backend3
 REGISTRY_PORT="$("${COMPOSE[@]}" port registry 5000 | sed 's/.*://')"
 [[ -n "${REGISTRY_PORT}" ]] || fail "registry publishes no port for 5000"
 for i in 0 1 2; do
@@ -269,6 +280,22 @@ for i in 0 1 2; do wait_ready "${REPLICAS[$i]}" "${PORTS[$i]}"; done
 
 step "opening an admin session on replica 1"
 E2E_API_BASE_URL="$(api 0)" "${SCRIPT_DIR}/admin-session.sh" "${JAR}" >/dev/null
+
+step "creating the plugin pool and making it the default"
+call POST 0 /api/plugins/pools "$(jq -nc --arg id "${REEVE_POOL_ID}" '{id: $id, name: "Observation pool"}')"
+expect_status 201 "creating the pool"
+POOL_TOKEN="$(jq -r '.token // empty' <<<"${CALL_BODY}")"
+[[ -n "${POOL_TOKEN}" ]] || fail "the pool answer holds no token"
+printf '%s\n' "${POOL_TOKEN}" >"${POOL_TOKEN_FILE}"
+"${COMPOSE[@]}" up -d --no-deps "${POOL_SERVICE}"
+deadline=$((SECONDS + 180))
+until call GET 0 /api/plugins/pools && [[ "${CALL_STATUS}" == "200" ]] \
+    && [[ "$(jq -r --arg id "${REEVE_POOL_ID}" '[.[] | select(.id == $id and .connected)] | length' <<<"${CALL_BODY}")" == "1" ]]; do
+  (( SECONDS < deadline )) || fail "the pool ${REEVE_POOL_ID} never connected: ${CALL_BODY}"
+  sleep 3
+done
+call POST 0 "/api/plugins/pools/${REEVE_POOL_ID}/default"
+expect_status 204 "making the pool the default"
 
 step "configuring the manual provider and pointing its gateway at the local adapter"
 curl -sf -o /dev/null -b "${JAR}" -X PUT "$(api 0)/api/integrations/workload-orchestrator/providers/manual" \

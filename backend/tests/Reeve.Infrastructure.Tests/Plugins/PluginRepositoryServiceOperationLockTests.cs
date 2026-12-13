@@ -49,6 +49,7 @@ public sealed class PluginRepositoryServiceOperationLockTests : IAsyncDisposable
     public PluginRepositoryServiceOperationLockTests()
     {
         using var seed = NewDb();
+        TestPoolRows.AddDefault(seed);
         var repo = new PluginRepository(
             repoId, Slug, "Matter", null, true, PluginRepositoryProvider.Oci, actorId, DateTimeOffset.UnixEpoch);
         repo.MarkSyncSuccess(PreviousSync);
