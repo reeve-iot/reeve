@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 
 namespace Reeve.Domain.Entities;
@@ -8,10 +9,12 @@ public sealed partial record RepositoryCredentialHost
 
     private const int HttpPort = 80;
 
-    public static readonly IReadOnlySet<string> GitHubFamily = new HashSet<string>(StringComparer.Ordinal)
+    public static readonly IReadOnlySet<string> GitHubFamily = new[]
     {
         "github.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com",
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    public static readonly IReadOnlySet<string> GitHubCredentialRegistries = new[] { "ghcr.io" }.ToFrozenSet(StringComparer.Ordinal);
 
     private RepositoryCredentialHost(string host, int port)
     {
@@ -33,7 +36,7 @@ public sealed partial record RepositoryCredentialHost
     public static bool TryParse(string? value, out RepositoryCredentialHost host)
     {
         host = null!;
-        if (value is null || !Shape().IsMatch(value))
+        if (value is null || Shape().Match(value) is not { Success: true } shape || shape.Length != value.Length)
             return false;
 
         var trimmed = value.Trim(' ');
@@ -65,19 +68,12 @@ public sealed partial record RepositoryCredentialHost
         return true;
     }
 
+    private bool IsGitHubCredentialRegistry => Port == HttpsPort && GitHubCredentialRegistries.Contains(Host);
+
     public bool Covers(RepositoryCredentialHost repository) =>
-        Authority == repository.Authority || (IsGitHubFamily && repository.IsGitHubFamily);
+        Authority == repository.Authority
+        || (IsGitHubFamily && (repository.IsGitHubFamily || repository.IsGitHubCredentialRegistry));
 
     [GeneratedRegex(Reeve.Contracts.RepositoryCredentialHostFormat.Pattern, RegexOptions.CultureInvariant)]
     private static partial Regex Shape();
-}
-
-public sealed class InvalidRepositoryCredentialHostException(string? value)
-    : DomainException(
-        $"'{value}' is not a repository host. Give a host (gitlab.example.org), a host and port "
-        + "(gitlab.example.org:8443) or an http(s) URL with no path (https://gitlab.example.org).")
-{
-    public const string Code = "credential_host_invalid";
-
-    public string Reason => Code;
 }

@@ -42,6 +42,7 @@ public sealed class GitHubPluginProvider(
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(client.BaseAddress!, nextUrl));
             ApplyToken(request, token);
             using var response = await client.SendAsync(request, cancellationToken);
+            RepositoryAuthorization.RefuseWithheldFailure(response, request, token);
             ThrowForFailedPage(response, slug);
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -146,6 +147,7 @@ public sealed class GitHubPluginProvider(
         ApplyToken(req, token);
 
         var response = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, req, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStreamAsync(cancellationToken);
     }
@@ -161,6 +163,7 @@ public sealed class GitHubPluginProvider(
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
         ApplyToken(req, token);
         using var response = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, req, token);
         response.EnsureSuccessStatusCode();
 
         return await ReadCappedManifestAsync(response.Content, cancellationToken);

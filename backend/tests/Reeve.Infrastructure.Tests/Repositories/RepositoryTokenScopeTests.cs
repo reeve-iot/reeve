@@ -269,10 +269,93 @@ public sealed class RepositoryTokenScopeTests
         ScriptedHandler.CarriesToken(handler.Requests.Single(r => r.RequestUri!.AbsolutePath == "/next")).Should().Be(inScope);
     }
 
-    private static ReeveDbContext InMemoryDb() => new(new DbContextOptionsBuilder<ReeveDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString())
-        .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-        .Options);
+    private static ResourceIndexSyncService IndexSync(ReeveDbContext db, HttpMessageHandler handler, string token)
+    {
+        var credentials = Substitute.For<IRepositoryCredentialStore>();
+        credentials.GetTokenAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(token);
+        return new ResourceIndexSyncService(
+            db, new RedirectingClientFactory(handler), credentials,
+            new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions { AllowedHosts = ["raw.githubusercontent.com", "cdn.example.org"] })),
+            materialization: null!, pluginRepositories: null!, blueprintRepositories: null!, widgetRepositories: null!,
+            clock: Substitute.For<ISystemClock>(), logger: NullLogger<ResourceIndexSyncService>.Instance);
+    }
+
+    [Theory]
+    [InlineData("https://raw.githubusercontent.com/acme/next", true)]
+    [InlineData("https://cdn.example.org/blob", false)]
+    public async Task An_index_token_reaches_its_index_authority_and_follows_no_redirect_off_it(string redirectTarget, bool kept)
+    {
+        var handler = new ScriptedHandler(request => request.RequestUri!.AbsolutePath == "/acme/index/main/index.json"
+            ? Redirect(redirectTarget)
+            : Ok("""{"schemaVersion":1,"entries":[]}"""));
+        using var db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
+        var index = new ResourceIndex(Guid.NewGuid(), "idx", "https://raw.githubusercontent.com/acme/index/main/index.json", "main", 0,
+            Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+
+        await IndexSync(db, handler, Token).SyncInternalAsync(index, CancellationToken.None);
+
+        ScriptedHandler.CarriesToken(handler.Requests.First()).Should().BeTrue();
+        var followed = handler.Requests.Single(r => r.RequestUri!.AbsolutePath != "/acme/index/main/index.json");
+        followed.RequestUri!.AbsoluteUri.Should().Be(redirectTarget);
+        ScriptedHandler.CarriesToken(followed).Should().Be(kept);
+    }
+
+    [Theory]
+    [InlineData("https://gitlab.example.com/g/p/-/package_files/1/download", true)]
+    [InlineData("https://gitlab.example.com/g/other/-/package_files/1/download", false)]
+    [InlineData("https://storage.example.com/g/p/blob", false)]
+    public async Task A_plugin_token_built_for_the_re_puller_reaches_only_a_request_inside_the_repository(string assetUrl, bool sent)
+    {
+        var repo = new PluginRepository(Guid.NewGuid(), "gitlab.example.com/g/p", "p", null, true, PluginRepositoryProvider.GitLab,
+            Guid.NewGuid(), DateTimeOffset.UnixEpoch, Guid.NewGuid());
+        var handler = new ScriptedHandler(_ => Ok());
+        var provider = new GitLabPluginProvider(
+            new RedirectingClientFactory(handler), Hosts("gitlab.example.com", "storage.example.com"),
+            Options.Create(new PluginsOptions { MaxReleasesPerRepo = 30 }), NullLogger<GitLabPluginProvider>.Instance);
+
+        await using (await provider.DownloadAssetAsync(assetUrl, PluginArtifactDownloader.TokenFor(repo, Token), CancellationToken.None)) { }
+
+        ScriptedHandler.CarriesToken(handler.Requests.Single()).Should().Be(sent);
+    }
+
+    [Theory]
+    [InlineData("https://api.github.com/repos/acme/plugin/releases/assets/1", true)]
+    [InlineData("https://objects.githubusercontent.com/asset/1", false)]
+    public async Task A_withheld_plugin_token_names_the_withholding_when_the_request_fails(string manifestUrl, bool sent)
+    {
+        var handler = new ScriptedHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var provider = new GitHubPluginProvider(
+            new RedirectingClientFactory(handler), Options.Create(new PluginsOptions()), NullLogger<GitHubPluginProvider>.Instance);
+
+        var download = () => provider.DownloadManifestAsync(manifestUrl, new RepositoryToken("https://github.com/acme/plugin", Token), CancellationToken.None);
+
+        if (sent)
+            (await download.Should().ThrowAsync<HttpRequestException>()).Which.Should().NotBeOfType<RepositoryCredentialWithheldException>();
+        else
+            (await download.Should().ThrowAsync<RepositoryCredentialWithheldException>()).Which.Reason
+                .Should().Be(RepositoryCredentialScope.OutOfScopeReason);
+    }
+
+    [Theory]
+    [InlineData("https://gitlab.example.com/g/p/-/package_files/1/download", true)]
+    [InlineData("https://gitlab.example.com/g/other/-/package_files/1/download", false)]
+    public async Task A_gitlab_plugin_download_refused_for_a_withheld_token_names_the_withholding(string assetUrl, bool sent)
+    {
+        var handler = new ScriptedHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var provider = new GitLabPluginProvider(
+            new RedirectingClientFactory(handler), Hosts("gitlab.example.com"),
+            Options.Create(new PluginsOptions { MaxReleasesPerRepo = 30 }), NullLogger<GitLabPluginProvider>.Instance);
+
+        var download = () => provider.DownloadAssetAsync(assetUrl, new RepositoryToken("https://gitlab.example.com/g/p", Token), CancellationToken.None);
+
+        if (sent)
+            (await download.Should().ThrowAsync<HttpRequestException>()).Which.Should().NotBeOfType<RepositoryCredentialWithheldException>();
+        else
+            (await download.Should().ThrowAsync<RepositoryCredentialWithheldException>()).Which.Reason
+                .Should().Be(RepositoryCredentialScope.OutOfScopeReason);
+    }
 
     [Theory]
     [InlineData("gitlab.example.org", "https://gitlab.example.org/acme/repo", null)]
@@ -282,30 +365,16 @@ public sealed class RepositoryTokenScopeTests
     [InlineData("gitlab.example.org", "https://gitlab.other.org/acme/repo", RepositoryCredentialAttachRefusedException.HostMismatchReason)]
     [InlineData("github.com", "https://github.com.evil.test/acme/repo", RepositoryCredentialAttachRefusedException.HostMismatchReason)]
     [InlineData("github.com", "https://evil-github.com/acme/repo", RepositoryCredentialAttachRefusedException.HostMismatchReason)]
-    [InlineData("github.com", "ghcr.io", RepositoryCredentialAttachRefusedException.HostMismatchReason)]
+    [InlineData("github.com", "ghcr.io", null)]
+    [InlineData("raw.githubusercontent.com", "ghcr.io", null)]
+    [InlineData("ghcr.io", "https://github.com/acme/repo", RepositoryCredentialAttachRefusedException.HostMismatchReason)]
+    [InlineData("github.com", "ghcr.io:5000", RepositoryCredentialAttachRefusedException.HostMismatchReason)]
+    [InlineData("gitlab.example.org", "https://gitlab.example.org:8443/acme/repo", RepositoryCredentialAttachRefusedException.HostMismatchReason)]
+    [InlineData("gitlab.example.org:8443", "https://gitlab.example.org/acme/repo", RepositoryCredentialAttachRefusedException.HostMismatchReason)]
     [InlineData("https://gitlab.example.org/acme", "https://gitlab.example.org/acme/repo", RepositoryCredentialAttachRefusedException.HostUnreadableReason)]
     public void An_attach_is_refused_unless_the_credential_host_covers_the_repository(string storedHost, string repositoryAddress, string? reason)
     {
         RepositoryAuthorization.AttachRefusal(storedHost, repositoryAddress)?.Reason.Should().Be(reason);
         (RepositoryAuthorization.AttachRefusal(storedHost, repositoryAddress) is null).Should().Be(reason is null);
-    }
-
-    [Theory]
-    [InlineData("https://gitlab.example.org/acme/index.json", false)]
-    [InlineData("https://gitlab.other.org/acme/index.json", true)]
-    public async Task Adding_an_index_with_a_credential_for_another_host_is_refused(string indexUrl, bool refused)
-    {
-        using var db = InMemoryDb();
-        var credential = new RepositoryCredential(Guid.NewGuid(), "gitlab.example.org", "label", "encrypted", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-        db.RepositoryCredentials.Add(credential);
-        await db.SaveChangesAsync();
-
-        var add = () => RepositoryAuthorization.EnsureCredentialHostCoversAsync(db, credential.Id, indexUrl, CancellationToken.None);
-
-        if (refused)
-            (await add.Should().ThrowAsync<RepositoryCredentialAttachRefusedException>()).Which.Reason
-                .Should().Be(RepositoryCredentialAttachRefusedException.HostMismatchReason);
-        else
-            await add.Should().NotThrowAsync();
     }
 }

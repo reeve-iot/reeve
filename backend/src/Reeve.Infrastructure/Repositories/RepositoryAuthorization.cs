@@ -98,6 +98,12 @@ public static class RepositoryAuthorization
         throw RepositoryCredentialWithheldException.OutOfScope(repositoryUrl, reached, failure);
     }
 
+    public static void RefuseWithheldFailure(HttpResponseMessage response, HttpRequestMessage request, RepositoryToken? token)
+    {
+        if (token is not null)
+            RefuseWithheldFailure(response, request, token.RepositoryUrl, token.Value);
+    }
+
     public static bool ShouldSendIndexCredentialTo(string? indexUrl, Uri? request) =>
         Uri.TryCreate(indexUrl, UriKind.Absolute, out var index)
         && index.Scheme == Uri.UriSchemeHttps
@@ -150,12 +156,16 @@ public static class RepositoryAuthorization
                 RepositoryCredentialAttachRefusedException.HostMismatchReason,
                 $"The credential is stored for {credential.Authority}, and '{repositoryAddress}' names no host it can be matched against.");
 
-        return credential.Covers(repository)
-            ? null
-            : new RepositoryCredentialAttachRefusedException(
-                RepositoryCredentialAttachRefusedException.HostMismatchReason,
-                $"The credential is stored for {credential.Authority}, and the repository is on {repository.Authority}. "
-                + $"Attach a credential stored for {repository.Authority}.");
+        if (credential.Covers(repository))
+            return null;
+
+        var portOnly = credential.Host == repository.Host
+            ? $" The host matches but the port does not: a credential matches the port as well, so store the token again as a new credential for {repository.Authority}."
+            : string.Empty;
+        return new RepositoryCredentialAttachRefusedException(
+            RepositoryCredentialAttachRefusedException.HostMismatchReason,
+            $"The credential is stored for {credential.Authority}, and the repository is on {repository.Authority}. "
+            + $"Attach a credential stored for {repository.Authority}.{portOnly}");
     }
 
     private static bool SameAuthority(Uri expected, Uri actual) =>

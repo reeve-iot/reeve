@@ -47,6 +47,8 @@ public sealed class RepositoryCredentialHostTests
     [InlineData("gitlab.example.org:08443")]
     [InlineData("[::1]")]
     [InlineData("gitlab.example.org gitlab.com")]
+    [InlineData("github.com\n")]
+    [InlineData("\ngithub.com")]
     public void A_value_that_is_not_a_host_is_refused(string value)
     {
         RepositoryCredentialHost.TryParse(value, out _).Should().BeFalse();
@@ -71,7 +73,11 @@ public sealed class RepositoryCredentialHostTests
     [InlineData("github.com", "https://evil-github.com/acme/repo", false)]
     [InlineData("github.com.evil.test", "https://github.com/acme/repo", false)]
     [InlineData("github.com:8443", "https://raw.githubusercontent.com/acme/repo", false)]
-    [InlineData("github.com", "https://ghcr.io/acme/plugin", false)]
+    [InlineData("github.com", "https://ghcr.io/acme/plugin", true)]
+    [InlineData("raw.githubusercontent.com", "https://ghcr.io/acme/plugin", true)]
+    [InlineData("ghcr.io", "https://github.com/acme/repo", false)]
+    [InlineData("github.com", "https://ghcr.io:5000/acme/plugin", false)]
+    [InlineData("github.com", "https://registry.example.org/acme/plugin", false)]
     public void A_credential_covers_only_a_repository_on_its_own_authority_or_the_github_family(
         string credentialHost, string repositoryUrl, bool covered)
     {

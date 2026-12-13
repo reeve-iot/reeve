@@ -115,9 +115,9 @@ internal sealed class ResourceIndexService(
 
         if (!string.IsNullOrWhiteSpace(request.Url))
             ValidateIndexUrl(request.Url);
-        if (credentialId is not null && (credentialId != index.CredentialId || !string.IsNullOrWhiteSpace(request.Url)))
-            await RepositoryAuthorization.EnsureCredentialHostCoversAsync(
-                db, credentialId, string.IsNullOrWhiteSpace(request.Url) ? index.Url : request.Url, cancellationToken);
+        var resultingUrl = string.IsNullOrWhiteSpace(request.Url) ? index.Url : request.Url;
+        if (credentialId is not null && (credentialId != index.CredentialId || !string.Equals(resultingUrl, index.Url, StringComparison.Ordinal)))
+            await RepositoryAuthorization.EnsureCredentialHostCoversAsync(db, credentialId, resultingUrl, cancellationToken);
 
         index.UpdateSettings(
             string.IsNullOrWhiteSpace(request.Name) ? index.Name : request.Name,

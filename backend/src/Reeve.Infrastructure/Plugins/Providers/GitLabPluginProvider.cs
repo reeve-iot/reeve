@@ -58,6 +58,7 @@ public sealed class GitLabPluginProvider(
         using var request = new HttpRequestMessage(HttpMethod.Get, apiUrl);
         ApplyToken(request, token);
         using var response = await client.SendAsync(request, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token);
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -117,6 +118,7 @@ public sealed class GitLabPluginProvider(
         var request = new HttpRequestMessage(HttpMethod.Get, assetUrl);
         ApplyToken(request, token);
         var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStreamAsync(cancellationToken);
     }
@@ -130,6 +132,7 @@ public sealed class GitLabPluginProvider(
         using var request = new HttpRequestMessage(HttpMethod.Get, manifestUrl);
         ApplyToken(request, token);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token);
         response.EnsureSuccessStatusCode();
 
         return await GitHubPluginProvider.ReadCappedManifestAsync(response.Content, cancellationToken);
