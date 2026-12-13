@@ -225,9 +225,7 @@ Upgrading:
   the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
   session less than 30 seconds ago with the default heartbeat), `egress_proxy_not_configured`, `verification_refused`,
   `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and, on a clustered backend where no replica
-  hosts the pool or its host is not known, `not_pool_host`. A move to `default`
-  looks the type up and, when it is not installed or not offered, removes the type's row, when it has one; it is the
-  way to free a pool of such a row.
+  hosts the pool or its host is not known, `not_pool_host`.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
   before its old copy stops (the build refused by this host, by its manifest or by the pool's verification,
   `egress_proxy_not_configured`, or a target pool that is not connected, which the move retries until it connects)
@@ -268,11 +266,11 @@ Upgrading:
 - The system status response carries `sdkVersion`, the status page shows it beside the application version, and the
   install dialog shows the plugin's minimum Reeve SDK beside the SDK this Reeve provides.
 - **The backend can launch no default pool.** `Plugins:Pools:Default:Launch` is `Child` by default, which changes
-  nothing. With `None` the backend starts no child process, and a pool process that connects with the pool id
-  `default` and the token of `Plugins:Pools:Default:Token` is the default pool. That pool has no row, so the Pools tab
-  shows no New token and no Delete for it, and its token changes with the secret and a restart of the backend and the
-  pool. On a clustered backend `None` makes the default pool one pool that connects, hosted by one replica: set
-  `Launch` to the same value on every replica and change it only after a roll has finished.
+  nothing. With `None` the backend starts no child process, and the pool `default` is a pool of the panel like every
+  other: it has a row, its token is the one the panel shows when it is created, and a pool process that connects
+  with that token and the pool id `default` serves it. On a clustered backend `None` makes the default pool one pool
+  that connects, hosted by one replica: set `Launch` to the same value on every replica and change it only after a
+  roll has finished.
   [Configuration](docs/operations/configuration.md#the-default-pool-process)
   lists the settings and [plugin pools](docs/operations/plugin-pools.md) describes the pool that connects.
 

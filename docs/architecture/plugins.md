@@ -1926,8 +1926,9 @@ reaches with `PUT api/plugins/pools/{id}/types/{pluginTypeId}`, no body, answere
 same way. A repeated request is answered 204 again. It refuses before it writes: [a move
 reports](#a-move-reports) lists each refusal in the order of the checks. The one verification it waits for is the type's
 verification in the target pool, bounded by the verification's own deadline (a describe, 30 s). The row and the audit
-entry `plugin.pool.assigned` (the type, the pool it left, null for an unplaced type, and the pool it entered) are written in one save. On a clustered host a replica that holds no session of the target pool, when the pool
-connects, forwards the request to the host of the pool (`pool.assign` of the type forward, bounded by 90 s), which runs the
+entry `plugin.pool.assigned` (the type, the pool it left, null for an unplaced type, and the pool it entered) are
+written in one save. On a clustered host a replica that holds no session of the target pool, when the pool connects,
+forwards the request to the host of the pool (`pool.assign` of the type forward, bounded by 90 s), which runs the
 checks that follow, the verification and the write under the acting user and never forwards again, because the
 verification needs the pool's own session. `not_pool_host` is what the request answers only when no host is known or the
 host lost the pool's session meanwhile. A move to the pool the backend launches is verified by the local pool as on a
@@ -2743,8 +2744,10 @@ A block of a type whose pool another backend hosts reveals through a callback to
 ### A block of a type whose pool another backend hosts
 
 A backend that does not host the pool of a block's type forwards the execution to the backend that does. In
-`ExecuteAsync`, after the inputs are written, the proxy asks `IPoolHostRule` whether the type is pooled and its pool is
-hosted elsewhere, and `IRemotePlugins.HostOf` which process hosts that pool. When both answer, the execution is the
+`ExecuteAsync`, after the inputs are written, the proxy asks `IPoolHostRule` (by the type id, through the pool the type
+is placed in, so a type that has blocks and no plugin instances is forwarded as a pooled type is) whether the pool of
+the type is hosted elsewhere, and `IRemotePlugins.HostOf` which process hosts that pool. A type that is placed in no
+pool has no host to forward to. When both answer, the execution is the
 operation `block.execute` of the relay kind `plugin.pool-type-forward`, with the `BlockExecuteRequest` as its body
 ([the forward](cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts)). Inputs are written, and outputs are read
 with the port types of the run, at the forwarding backend, as for a local execute. Where the rule holds and no host is
