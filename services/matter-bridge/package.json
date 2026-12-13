@@ -20,8 +20,8 @@
     "notices": "node scripts/generate-third-party-notices.mjs"
   },
   "dependencies": {
-    "@matter/main": "0.18.1",
-    "@matter/nodejs": "0.18.1",
+    "@matter/main": "0.18.2",
+    "@matter/nodejs": "0.18.2",
     "@reeve-iot/workload-client": "1.6.0",
     "node-datachannel": "0.33.7",
     "ws": "^8.18.0"
