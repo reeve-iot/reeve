@@ -98,6 +98,20 @@ public sealed class PooledAlertForwardTests
     }
 
     [Fact]
+    public async Task An_alert_that_was_forwarded_here_is_not_forwarded_again_when_this_backend_no_longer_holds_the_pool_and_is_dropped_with_one_warning_naming_the_pool()
+    {
+        var (rig, forward, subscriber) = await StartAsync();
+        await using var _ = rig;
+
+        subscriber.TryQueue(PooledAlertRig.Alert("front-door"), forwarded: true).Should().Be(AlertQueueResult.Queued);
+        await rig.Log.WhenLoggedAsync(LogLevel.Warning).WaitAsync(Wait);
+
+        rig.Log.At(LogLevel.Warning).Should().ContainSingle().Which.Should().Contain(PoolIds.Default).And.Contain("front-door");
+        forward.Sent.Should().BeEmpty();
+        rig.Scopes.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_pool_with_no_known_host_is_answered_with_the_refusal_as_before_and_nothing_is_forwarded()
     {
         var (rig, forward, subscriber) = await StartAsync(hostKnown: false);

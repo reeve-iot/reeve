@@ -17,6 +17,8 @@ internal enum AlertQueueResult
     Retired,
 }
 
+internal sealed record QueuedAlert(RepairsIssueRaisedEvent Alert, bool Forwarded);
+
 internal sealed partial class PooledAlertSubscriber(
     PooledPartsOwner owner,
     string subscriberType,
@@ -33,7 +35,7 @@ internal sealed partial class PooledAlertSubscriber(
 
     public static readonly TimeSpan DeliveryBound = PoolDeadlines.Call;
 
-    private readonly Channel<RepairsIssueRaisedEvent> queue = Channel.CreateBounded<RepairsIssueRaisedEvent>(
+    private readonly Channel<QueuedAlert> queue = Channel.CreateBounded<QueuedAlert>(
         new BoundedChannelOptions(MaxQueued) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
 
     private readonly CancellationTokenSource stopping = new();
@@ -45,7 +47,7 @@ internal sealed partial class PooledAlertSubscriber(
 
     public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct)
     {
-        if (TryQueue(alert) == AlertQueueResult.Full)
+        if (TryQueue(alert, forwarded: false) == AlertQueueResult.Full)
         {
             LogQueueFull(logger, owner.PluginTypeId, subscriberType, alert.Code);
         }
@@ -53,14 +55,14 @@ internal sealed partial class PooledAlertSubscriber(
         return Task.CompletedTask;
     }
 
-    internal AlertQueueResult TryQueue(RepairsIssueRaisedEvent alert)
+    internal AlertQueueResult TryQueue(RepairsIssueRaisedEvent alert, bool forwarded)
     {
         if (Volatile.Read(ref disposed) != 0)
         {
             return AlertQueueResult.Retired;
         }
 
-        if (!queue.Writer.TryWrite(alert))
+        if (!queue.Writer.TryWrite(new QueuedAlert(alert, forwarded)))
         {
             return Volatile.Read(ref disposed) == 0 ? AlertQueueResult.Full : AlertQueueResult.Retired;
         }
@@ -142,10 +144,10 @@ internal sealed partial class PooledAlertSubscriber(
         {
             while (await queue.Reader.WaitToReadAsync(token).ConfigureAwait(false))
             {
-                while (queue.Reader.TryRead(out var alert))
+                while (queue.Reader.TryRead(out var queued))
                 {
                     token.ThrowIfCancellationRequested();
-                    await DeliverAsync(alert, token).ConfigureAwait(false);
+                    await DeliverAsync(queued, token).ConfigureAwait(false);
                 }
             }
         }
@@ -154,15 +156,16 @@ internal sealed partial class PooledAlertSubscriber(
         }
     }
 
-    private async Task DeliverAsync(RepairsIssueRaisedEvent alert, CancellationToken token)
+    private async Task DeliverAsync(QueuedAlert queued, CancellationToken token)
     {
+        var alert = queued.Alert;
         var step = "open";
         try
         {
             var current = scope is { IsRunning: true } running ? running : null;
             if (current is null)
             {
-                current = await OpenAsync(alert, token).ConfigureAwait(false);
+                current = await OpenAsync(queued, token).ConfigureAwait(false);
                 if (current is null)
                 {
                     return;
@@ -192,8 +195,9 @@ internal sealed partial class PooledAlertSubscriber(
         }
     }
 
-    private async Task<PooledScope?> OpenAsync(RepairsIssueRaisedEvent alert, CancellationToken token)
+    private async Task<PooledScope?> OpenAsync(QueuedAlert queued, CancellationToken token)
     {
+        var alert = queued.Alert;
         if (scope is { } ended)
         {
             scope = null;
@@ -201,6 +205,12 @@ internal sealed partial class PooledAlertSubscriber(
         }
 
         var poolId = assignments.PoolOf(owner.PluginTypeId);
+        if (queued.Forwarded && replicas().TryGetLocal(poolId) is null)
+        {
+            LogForwardedNotHeld(logger, owner.PluginTypeId, subscriberType, alert.Code, poolId);
+            return null;
+        }
+
         if (replicas().TryGetLocal(poolId) is null && await IsHostedElsewhereAsync(alert, poolId, token).ConfigureAwait(false))
         {
             return null;
@@ -320,6 +330,9 @@ internal sealed partial class PooledAlertSubscriber(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The pool '{PoolId}' published no replica within the delivery bound; the alert of the issue {IssueCode} for the subscriber {Subscriber} of the plugin type {PluginTypeId} is dropped.")]
     private static partial void LogNoReplica(ILogger logger, string pluginTypeId, string subscriber, string issueCode, string poolId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The alert of the issue {IssueCode} for the subscriber {Subscriber} of the plugin type {PluginTypeId} was forwarded here, but this backend no longer holds the pool '{PoolId}'; it is dropped and not forwarded again.")]
+    private static partial void LogForwardedNotHeld(ILogger logger, string pluginTypeId, string subscriber, string issueCode, string poolId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The alert of the issue {IssueCode} for the subscriber {Subscriber} was not delivered: {Refusal}")]
     private static partial void LogNotPoolHost(ILogger logger, string subscriber, string issueCode, string refusal);

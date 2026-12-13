@@ -232,7 +232,7 @@ internal sealed class SystemAlertBus(
 
         try
         {
-            return subscriber.TryQueue(alert) switch
+            return subscriber.TryQueue(alert, forwarded: true) switch
             {
                 AlertQueueResult.Queued => AlertEnqueueResult.Queued,
                 AlertQueueResult.Full => AlertEnqueueResult.Full,
