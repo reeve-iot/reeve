@@ -21,8 +21,8 @@ public sealed class SafeRedirectHandler : DelegatingHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (request.Options.TryGetValue(DestinationAllowedKey, out var destinations)
-            && !destinations.IsAllowed(request.RequestUri!))
+        request.Options.TryGetValue(DestinationAllowedKey, out var destinations);
+        if (destinations is not null && !destinations.IsAllowed(request.RequestUri!))
             throw new EgressDestinationRefusedException(null, request.RequestUri!, destinations.PolicyName);
 
         var response = await base.SendAsync(request, cancellationToken);
@@ -30,24 +30,13 @@ public sealed class SafeRedirectHandler : DelegatingHandler
         if (request.Method != HttpMethod.Get)
             return response;
 
-
         for (var hop = 0; hop < MaxRedirects && IsRedirect(response.StatusCode); hop++)
         {
-            var location = response.Headers.Location;
-            if (location is null)
+            var target = FollowableTarget(request, response);
+            if (target is null)
                 return response;
 
-            var target = location.IsAbsoluteUri ? location : new Uri(request.RequestUri!, location);
-            if (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps)
-                return response;
-            if (request.RequestUri!.Scheme == Uri.UriSchemeHttps && target.Scheme == Uri.UriSchemeHttp)
-                return response;
-
-            if (destinations is not null && !destinations.IsAllowed(target))
-            {
-                response.Dispose();
-                throw new EgressDestinationRefusedException(request.RequestUri, target, destinations.PolicyName);
-            }
+            RefuseDisallowedHop(request, response, target, destinations);
 
             var next = BuildRedirectRequest(request, target);
             if (destinations is not null)
@@ -65,6 +54,30 @@ public sealed class SafeRedirectHandler : DelegatingHandler
         }
 
         return response;
+    }
+
+    private static Uri? FollowableTarget(HttpRequestMessage request, HttpResponseMessage response)
+    {
+        var location = response.Headers.Location;
+        if (location is null)
+            return null;
+
+        var target = location.IsAbsoluteUri ? location : new Uri(request.RequestUri!, location);
+        if (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps)
+            return null;
+        if (request.RequestUri!.Scheme == Uri.UriSchemeHttps && target.Scheme == Uri.UriSchemeHttp)
+            return null;
+        return target;
+    }
+
+    private static void RefuseDisallowedHop(
+        HttpRequestMessage request, HttpResponseMessage response, Uri target, EgressDestinationPolicy? destinations)
+    {
+        if (destinations is null || destinations.IsAllowed(target))
+            return;
+
+        response.Dispose();
+        throw new EgressDestinationRefusedException(request.RequestUri, target, destinations.PolicyName);
     }
 
     private static HttpRequestMessage BuildRedirectRequest(HttpRequestMessage request, Uri target)

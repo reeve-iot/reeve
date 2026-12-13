@@ -3,7 +3,9 @@ import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
+import { http, HttpResponse } from 'msw'
 import { renderApp } from '../../test/render'
+import { server } from '../../test/server'
 import type { ResourceIndex } from '../../contracts/generated/dashboards'
 
 const indexesFixture: ResourceIndex[] = [
@@ -88,15 +90,24 @@ describe('ResourceIndexesPage', () => {
     ['gitlab_example.org', false],
     ['gitlab.example.org:70000', false],
   ])('validates the credential host %s like the server (valid: %s)', async (host, valid) => {
-    vi.spyOn(apiClient.resourceIndexes, 'getIndexes').mockResolvedValue([])
-    vi.spyOn(apiClient.repositoryCredentials, 'list').mockResolvedValue([])
-    const createSpy = vi.spyOn(apiClient.repositoryCredentials, 'create').mockResolvedValue({
-      id: 'cred-3',
-      host: 'gitlab.example.org',
-      label: 'GL token',
-      createdByUserId: '22222222-2222-4222-8222-222222222222',
-      createdAtUtc: '2026-05-01T00:00:00Z',
-    })
+    const created: unknown[] = []
+    server.use(
+      http.get('/api/resource-indexes', () => HttpResponse.json([])),
+      http.get('/api/repository-credentials', () => HttpResponse.json([])),
+      http.post('/api/repository-credentials', async ({ request }) => {
+        created.push(await request.json())
+        return HttpResponse.json(
+          {
+            id: '33333333-3333-4333-8333-333333333333',
+            host: 'gitlab.example.org',
+            label: 'GL token',
+            createdByUserId: '22222222-2222-4222-8222-222222222222',
+            createdAtUtc: '2026-05-01T00:00:00Z',
+          },
+          { status: 201 },
+        )
+      }),
+    )
 
     const user = setupUser()
     await renderApp({ path: '/app/admin/resource-indexes' })
@@ -112,11 +123,11 @@ describe('ResourceIndexesPage', () => {
       expect(screen.queryByText(/Enter a host, a host and port/i)).not.toBeInTheDocument()
       expect(add).toBeEnabled()
       await user.click(add)
-      await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ host })))
+      await waitFor(() => expect(created).toEqual([expect.objectContaining({ host })]))
     } else {
       expect(screen.getByText(/Enter a host, a host and port/i)).toBeInTheDocument()
       expect(add).toBeDisabled()
-      expect(createSpy).not.toHaveBeenCalled()
+      expect(created).toEqual([])
     }
   })
 
