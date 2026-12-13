@@ -9,6 +9,13 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
+internal enum AlertQueueResult
+{
+    Queued,
+    Full,
+    Retired,
+}
+
 internal sealed partial class PooledAlertSubscriber(
     PooledPartsOwner owner,
     string subscriberType,
@@ -36,23 +43,28 @@ internal sealed partial class PooledAlertSubscriber(
 
     public Task OnAlertRaisedAsync(RepairsIssueRaisedEvent alert, CancellationToken ct)
     {
+        if (TryQueue(alert) == AlertQueueResult.Full)
+        {
+            LogQueueFull(logger, owner.PluginTypeId, subscriberType, alert.Code);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    internal AlertQueueResult TryQueue(RepairsIssueRaisedEvent alert)
+    {
         if (Volatile.Read(ref disposed) != 0)
         {
-            return Task.CompletedTask;
+            return AlertQueueResult.Retired;
         }
 
         if (!queue.Writer.TryWrite(alert))
         {
-            if (Volatile.Read(ref disposed) == 0)
-            {
-                LogQueueFull(logger, owner.PluginTypeId, subscriberType, alert.Code);
-            }
-
-            return Task.CompletedTask;
+            return Volatile.Read(ref disposed) == 0 ? AlertQueueResult.Full : AlertQueueResult.Retired;
         }
 
         StartPump();
-        return Task.CompletedTask;
+        return AlertQueueResult.Queued;
     }
 
     public async ValueTask DisposeAsync()
