@@ -46,8 +46,7 @@ public sealed class PoolHostRefusals(
             $"The plugin type '{pluginTypeId}' cannot be assigned to the pool '{poolId}' by this replica: {where}. This replica cannot reach it ({PoolHostRefusal.Code}).");
     }
 
-    private string? CommittedTypeOf(Guid instanceId) =>
-        generations.Current?.Get<PluginInstanceState>(PluginInstanceConvergence.AggregateType).KeyState(instanceId).PluginTypeId;
+    private string? CommittedTypeOf(Guid instanceId) => CommittedPluginTypes.Of(generations, instanceId);
 
     private async Task<PoolHostRefusal> RefuseAsync(string subject, string poolId, CancellationToken cancellationToken)
     {
