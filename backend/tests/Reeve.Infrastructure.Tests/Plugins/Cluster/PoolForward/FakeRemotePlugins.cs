@@ -15,4 +15,8 @@ internal sealed class FakeRemotePlugins : IRemotePlugins
     public List<RemotePlugin> Extra { get; } = [];
 
     public IReadOnlyList<RemotePlugin> All() => [.. held.Values, .. Extra];
+
+    public Dictionary<string, (Reeve.Application.Abstractions.ReplicaProcess Host, Guid PoolReplicaId)> Hosts { get; } = [];
+
+    public (Reeve.Application.Abstractions.ReplicaProcess Host, Guid PoolReplicaId)? HostOf(string poolId) => Hosts.TryGetValue(poolId, out var host) ? host : null;
 }

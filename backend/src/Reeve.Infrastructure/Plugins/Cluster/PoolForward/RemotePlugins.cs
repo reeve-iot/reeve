@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Reeve.Application.Abstractions;
 using Reeve.Cluster;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
@@ -18,6 +19,8 @@ internal sealed class RemotePlugins(
 
     public RemotePlugin? Find(Guid instanceId) =>
         instances.EntryOf(instanceId) is { } entry ? Of(entry) : null;
+
+    public (ReplicaProcess Host, Guid PoolReplicaId)? HostOf(string poolId) => instances.HostOf(poolId);
 
     public IReadOnlyList<RemotePlugin> All()
     {

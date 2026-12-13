@@ -143,6 +143,63 @@ public sealed class RemotePoolInstancesTests
     }
 
     [Fact]
+    public async Task The_host_of_a_pool_is_its_process_and_pool_replica_even_when_the_pool_runs_no_instance()
+    {
+        var replica = Guid.NewGuid();
+        Reads(Report("reeve-1", hostProcess, Pool("garage", replica)));
+        var cache = Cache();
+
+        await cache.RefreshAsync(default);
+
+        cache.HostOf("garage").Should().Be((new Reeve.Application.Abstractions.ReplicaProcess("reeve-1", hostProcess), replica));
+        cache.Entries().Should().BeEmpty();
+        cache.HostOf("cellar").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_host_of_a_pool_is_not_known_once_the_table_is_older_than_the_stale_age()
+    {
+        Reads(Report("reeve-1", hostProcess, Pool("garage")));
+        var cache = Cache();
+        await cache.RefreshAsync(default);
+        Fails();
+
+        time.Advance(ReplicaRosterReader.ReportStaleAfter);
+        await cache.RefreshAsync(default);
+        cache.HostOf("garage").Should().NotBeNull();
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await cache.RefreshAsync(default);
+        cache.HostOf("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_pool_whose_host_report_names_no_process_has_no_host()
+    {
+        Reads(Report("reeve-1", null, Pool("garage")));
+        var cache = Cache();
+
+        await cache.RefreshAsync(default);
+
+        cache.HostOf("garage").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_host_of_a_pool_changes_with_the_next_read()
+    {
+        var other = Guid.NewGuid();
+        var replica = Guid.NewGuid();
+        Reads(Report("reeve-1", hostProcess, Pool("garage")));
+        var cache = Cache();
+        await cache.RefreshAsync(default);
+
+        Reads(Report("reeve-2", other, Pool("garage", replica)));
+        await cache.RefreshAsync(default);
+
+        cache.HostOf("garage").Should().Be((new Reeve.Application.Abstractions.ReplicaProcess("reeve-2", other), replica));
+    }
+
+    [Fact]
     public async Task The_table_is_known_after_a_read_until_it_is_older_than_the_stale_age_and_is_not_known_before_the_first_read_or_after_it()
     {
         Reads(Report("reeve-1", hostProcess, Pool("garage", null, null, Instance())));
