@@ -44,16 +44,34 @@ public sealed class TriggerArmAlerts(
 
     private sealed record Desired(AlertFingerprint Fingerprint, string Message, int Count, string Name, string Reasons);
 
-    public async Task<bool> ReconcileAsync(IReadOnlyCollection<UnarmedTrigger> failing, CancellationToken cancellationToken)
+    private sealed record AlertShape(
+        string Kind,
+        Func<UnarmedTrigger, IReadOnlyDictionary<string, string?>> KeyOf,
+        Func<OpenAlertRef, bool> OwnsOpen);
+
+    private static readonly AlertShape UnarmedShape = new(
+        Kind,
+        trigger => new Dictionary<string, string?> { ["automationId"] = trigger.AutomationId.ToString("D") },
+        _ => true);
+
+    public Task<bool> ReconcileAsync(IReadOnlyCollection<UnarmedTrigger> failing, CancellationToken cancellationToken) =>
+        ReconcileAsync(UnarmedShape, failing, cancellationToken);
+
+    private async Task<bool> ReconcileAsync(
+        AlertShape shape, IReadOnlyCollection<UnarmedTrigger> failing, CancellationToken cancellationToken)
     {
-        var kind = AlertKindCatalog.All[Kind];
-        var open = (await openAlerts.ListOpenAsync([Kind], cancellationToken).ConfigureAwait(false))
+        var kind = AlertKindCatalog.All[shape.Kind];
+        var open = (await openAlerts.ListOpenAsync([shape.Kind], cancellationToken).ConfigureAwait(false))
+            .Where(shape.OwnsOpen)
             .ToDictionary(item => item.Fingerprint, StringComparer.Ordinal);
 
-        var byAutomation = failing.GroupBy(trigger => trigger.AutomationId).ToList();
-        var stillFailing = byAutomation.Select(group => FingerprintOf(kind, group.Key).Hash).ToHashSet(StringComparer.Ordinal);
-        var persistent = byAutomation
-            .Select(group => (AutomationId: group.Key, Triggers: group.Where(trigger => trigger.Persistent).ToList()))
+        var byAlert = failing
+            .GroupBy(trigger => FingerprintOf(kind, shape.KeyOf(trigger)))
+            .Select(group => (Fingerprint: group.Key, AutomationId: group.First().AutomationId, Triggers: group.ToList()))
+            .ToList();
+        var stillFailing = byAlert.Select(group => group.Fingerprint.Hash).ToHashSet(StringComparer.Ordinal);
+        var persistent = byAlert
+            .Select(group => (group.Fingerprint, group.AutomationId, Triggers: group.Triggers.Where(trigger => trigger.Persistent).ToList()))
             .Where(group => group.Triggers.Count > 0)
             .ToList();
 
@@ -61,8 +79,8 @@ public sealed class TriggerArmAlerts(
         if (persistent.Count > 0)
         {
             var names = await facts.ReadAutomationNamesAsync(
-                persistent.Select(group => group.AutomationId).ToArray(), cancellationToken).ConfigureAwait(false);
-            foreach (var (automationId, triggers) in persistent)
+                persistent.Select(group => group.AutomationId).Distinct().ToArray(), cancellationToken).ConfigureAwait(false);
+            foreach (var (fingerprint, automationId, triggers) in persistent)
             {
                 if (!names.TryGetValue(automationId, out var name)) continue;
                 var reasons = string.Join("; ", triggers
@@ -70,7 +88,7 @@ public sealed class TriggerArmAlerts(
                 var count = triggers.Count.ToString(CultureInfo.InvariantCulture);
                 var message = AlertMessages.Fill(kind.MessageTemplate,
                     new Dictionary<string, string> { ["name"] = name, ["n"] = count, ["reasons"] = reasons });
-                desired.Add(new Desired(FingerprintOf(kind, automationId), message, triggers.Count, name, reasons));
+                desired.Add(new Desired(fingerprint, message, triggers.Count, name, reasons));
             }
         }
 
@@ -107,8 +125,8 @@ public sealed class TriggerArmAlerts(
         return applied;
     }
 
-    private static AlertFingerprint FingerprintOf(AlertKindDefinition kind, Guid automationId) =>
-        AlertFingerprint.Create(kind, new Dictionary<string, string?> { ["automationId"] = automationId.ToString("D") });
+    private static AlertFingerprint FingerprintOf(AlertKindDefinition kind, IReadOnlyDictionary<string, string?> key) =>
+        AlertFingerprint.Create(kind, key);
 
     private static string Describe(UnarmedTrigger trigger) => trigger.Failure.Reason switch
     {
