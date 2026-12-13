@@ -50,6 +50,8 @@ export function WebhookTriggerForm({
     onChange(json)
   }
 
+  const webhookIdHasEdgeWhitespace = webhookId !== webhookId.trim()
+
   const webhookUrl = webhookId
     ? resolveApiUrl(`/api/automations/triggers/webhook/${webhookId}`)
     : 'URL will be generated when webhook ID is set'
@@ -73,7 +75,12 @@ export function WebhookTriggerForm({
         onChange={(e) => handleWebhookIdChange(e.target.value)}
         disabled={disabled}
         size="small"
-        helperText="A unique identifier for this webhook. Use this ID in your webhook URL."
+        error={webhookIdHasEdgeWhitespace}
+        helperText={
+          webhookIdHasEdgeWhitespace
+            ? 'A webhook identifier cannot start or end with whitespace.'
+            : 'A unique identifier for this webhook. Use this ID in your webhook URL.'
+        }
         fullWidth
       />
 

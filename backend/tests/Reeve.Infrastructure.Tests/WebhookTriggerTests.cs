@@ -515,53 +515,53 @@ public sealed class WebhookTriggerTests : IDisposable
         invocations.Select(i => i.SourceIp).Should().BeEquivalentTo(["10.0.0.1", "10.0.0.2"]);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ManagementHistory_KeepsExactWebhookIdsAndExcludesLegacyRows(bool registeredLocally)
-    {
-        const string plainId = "webhook";
-        const string paddedId = " webhook ";
-        var (_, plainAutomationId, _) = await SeedWebhookTriggerAsync(plainId);
-        var (_, paddedAutomationId, _) = await SeedWebhookTriggerAsync(paddedId, secret: "padded-secret");
-        var plainOwner = (await _dbContext.Automations.SingleAsync(a => a.Id == plainAutomationId)).CreatedByUserId;
-        var paddedOwner = (await _dbContext.Automations.SingleAsync(a => a.Id == paddedAutomationId)).CreatedByUserId;
-        var management = new WebhookManagementService(
-            _dbContext, _sut, Substitute.For<IHttpContextAccessor>(),
-            Options.Create(new ApplicationOptions()), NullLogger<WebhookManagementService>.Instance);
-
-        var legacyRow = new WebhookInvocation(Guid.NewGuid(), paddedOwner, plainId, DateTimeOffset.UtcNow,
-            null, "legacy body", null, 202, null);
-        var otherOwnerRow = new WebhookInvocation(Guid.NewGuid(), paddedOwner, plainId, DateTimeOffset.UtcNow,
-            null, "previous owner's body", null, 202, null);
-        _dbContext.WebhookInvocations.AddRange(legacyRow, otherOwnerRow);
-        _dbContext.Entry(legacyRow).Property(x => x.OwnerUserId).CurrentValue = null;
-        await _dbContext.SaveChangesAsync();
-
-        if (registeredLocally)
-            _sut.RegisterWebhook(paddedId, paddedOwner, "padded-secret", _ => Task.CompletedTask);
-
-        var invocationId = await _sut.TriggerWebhookAsync(paddedId, "padded-secret", "padded body", null, "192.0.2.1");
-
-        invocationId.Should().NotBeNull();
-        (await management.GetInvocationsAsync(plainOwner, plainId)).Should().BeEmpty();
-        (await management.GetWebhooksAsync(plainOwner)).Should().ContainSingle().Which.TotalInvocations.Should().Be(0);
-        (await management.ReplayInvocationAsync(plainOwner, plainId, legacyRow.Id)).Should().BeFalse();
-        (await management.ReplayInvocationAsync(plainOwner, plainId, otherOwnerRow.Id)).Should().BeFalse();
-        (await management.GetInvocationsAsync(paddedOwner, paddedId)).Should().ContainSingle().Which.BodyJson.Should().Be("padded body");
-        (await management.GetWebhooksAsync(paddedOwner)).Should().ContainSingle().Which.TotalInvocations.Should().Be(1);
-        (await management.ReplayInvocationAsync(paddedOwner, paddedId, invocationId!.Value)).Should().BeTrue();
-    }
-
     [Fact]
     public async Task ReplayInvocationAsync_RejectsDispatchWhenRegisteredOwnerHasChanged()
     {
         const string webhookId = "reassigned-webhook";
-        _sut.RegisterWebhook(webhookId, _ownerId, null, _ => Task.CompletedTask);
+        var calls = 0;
+        _sut.RegisterWebhook(webhookId, _ownerId, null, _ => { Interlocked.Increment(ref calls); return Task.CompletedTask; });
         var invocationId = await _sut.TriggerWebhookAsync(webhookId, null, null, null, null);
-        _sut.RegisterWebhook(webhookId, Guid.NewGuid(), "new-secret", _ => Task.CompletedTask);
+        await WaitUntilAsync(() => Volatile.Read(ref calls) == 1);
 
-        (await _sut.ReplayInvocationAsync(_ownerId, webhookId, invocationId!.Value)).Should().BeFalse();
+        (await _sut.ReplayInvocationAsync(_ownerId, webhookId, invocationId!.Value)).Should().BeTrue();
+        await WaitUntilAsync(() => Volatile.Read(ref calls) == 2);
+
+        _sut.RegisterWebhook(webhookId, Guid.NewGuid(), "new-secret", _ => { Interlocked.Increment(ref calls); return Task.CompletedTask; });
+
+        (await _sut.ReplayInvocationAsync(_ownerId, webhookId, invocationId.Value)).Should().BeFalse();
+        await Spin.UntilAsync(() => _sut.BackgroundRunsForTests == 0, because: "the webhook's background hand-off never ended");
+        Volatile.Read(ref calls).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ReplayInvocationAsync_ResolvedFromStore_DispatchesOnlyForTheTriggersOwner()
+    {
+        var webhookId = "stored-webhook-" + Guid.NewGuid();
+        var (workflowId, automationId, triggerId) = await SeedWebhookTriggerAsync(webhookId);
+        StubEngineRun(workflowId, automationId, triggerId);
+        var storedOwner = (await _dbContext.Automations.SingleAsync(a => a.Id == automationId)).CreatedByUserId;
+        var formerOwner = Guid.NewGuid();
+        var formerOwnersCall = new WebhookInvocation(Guid.NewGuid(), formerOwner, webhookId, DateTimeOffset.UtcNow,
+            null, "former owner's body", null, 202, null);
+        var storedOwnersCall = new WebhookInvocation(Guid.NewGuid(), storedOwner, webhookId, DateTimeOffset.UtcNow,
+            null, "stored owner's body", null, 202, null);
+        _dbContext.WebhookInvocations.AddRange(formerOwnersCall, storedOwnersCall);
+        await _dbContext.SaveChangesAsync();
+
+        (await _sut.ReplayInvocationAsync(formerOwner, webhookId, formerOwnersCall.Id)).Should().BeFalse();
+        await Spin.UntilAsync(() => _sut.BackgroundRunsForTests == 0, because: "the webhook's background hand-off never ended");
+        await _dispatcher.RunsFinishedAsync();
+        await _workflowEngine.DidNotReceiveWithAnyArgs().ExecuteAsync(
+            default, null, null, null, null, null, CancellationToken.None);
+
+        (await _sut.ReplayInvocationAsync(storedOwner, webhookId, storedOwnersCall.Id)).Should().BeTrue();
+        await Spin.UntilAsync(() => _sut.BackgroundRunsForTests == 0, because: "the webhook's background hand-off never ended");
+        await _dispatcher.RunsFinishedAsync();
+        await _workflowEngine.Received(1).ExecuteAsync(
+            workflowId, Arg.Any<ReeveWorkflow.Abstractions.WorkflowFire?>(),
+            Arg.Any<IReadOnlyDictionary<string, object?>?>(), Arg.Any<Guid?>(), Arg.Any<int?>(), Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

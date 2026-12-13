@@ -604,6 +604,9 @@ public sealed class AutomationService(
         if (string.IsNullOrWhiteSpace(webhookId))
             return;
 
+        if (webhookId != webhookId.Trim())
+            throw new ArgumentException("A webhook identifier cannot start or end with whitespace.", nameof(configurationJson));
+
         var otherUsersWebhookConfigs = await db.AutomationTriggers
             .Where(t => t.TriggerTypeId == WebhookTriggerTypeId
                         && t.Automation.CreatedByUserId != userId
@@ -617,10 +620,6 @@ public sealed class AutomationService(
         await ForgetUnownedWebhookHistoryAsync(webhookId, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Clear history when an unheld id is claimed, including when a previous owner claims it again.
-    /// Re-saving a trigger of the user who already holds the id keeps that user's history.
-    /// </summary>
     private async Task ForgetUnownedWebhookHistoryAsync(string webhookId, CancellationToken cancellationToken)
     {
         var heldConfigs = await db.AutomationTriggers

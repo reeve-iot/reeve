@@ -401,7 +401,6 @@ public sealed class WebhookInvocation
 
     public string WebhookId { get; private set; } = null!;
 
-    // Legacy rows have no trustworthy owner and must never be served.
     public Guid? OwnerUserId { get; private set; }
 
     public DateTimeOffset Timestamp { get; private set; }

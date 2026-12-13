@@ -11,13 +11,14 @@ public partial class _20261213151240_BindWebhookInvocationOwner : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        // Old rows may have been stored under another owner's ID. Leave them unassigned.
         migrationBuilder.AddColumn<Guid>(
             name: "OwnerUserId",
             schema: "automations",
             table: "webhook_invocations",
             type: "uuid",
             nullable: true);
+
+        migrationBuilder.Sql("""DELETE FROM automations.webhook_invocations WHERE "OwnerUserId" IS NULL;""");
     }
 
     /// <inheritdoc />

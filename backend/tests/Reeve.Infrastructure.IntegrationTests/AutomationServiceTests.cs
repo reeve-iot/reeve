@@ -1310,6 +1310,31 @@ public sealed class AutomationServiceTests
     }
 
     [Theory]
+    [InlineData(" wh-padded")]
+    [InlineData("wh-padded ")]
+    [InlineData("\twh-padded\n")]
+    public async Task AddTriggerAsync_refuses_a_webhook_id_with_surrounding_whitespace_and_accepts_the_trimmed_id(string paddedId)
+    {
+        var factory = Substitute.For<ITriggerPluginFactory>();
+        factory.TriggerTypeId.Returns("Webhook");
+        factory.ConfigurationSchema.Returns(new[]
+        {
+            new PluginConfigField("webhookId", "Webhook ID", PluginConfigFieldType.Text, true, false, null, null),
+        });
+        var (service, db, _) = CreateService(nameof(AddTriggerAsync_refuses_a_webhook_id_with_surrounding_whitespace_and_accepts_the_trimmed_id) + paddedId.GetHashCode(), [factory]);
+        var userId = Guid.NewGuid();
+        var (_, automation) = await SeedAutomationAsync(db, userId);
+
+        var padded = async () => await service.AddTriggerAsync(userId, automation.Id,
+            new CreateAutomationTriggerRequest("Webhook", System.Text.Json.JsonSerializer.Serialize(new { webhookId = paddedId })));
+        var trimmed = async () => await service.AddTriggerAsync(userId, automation.Id,
+            new CreateAutomationTriggerRequest("Webhook", System.Text.Json.JsonSerializer.Serialize(new { webhookId = paddedId.Trim() })));
+
+        await padded.Should().ThrowAsync<ArgumentException>().WithMessage("*whitespace*");
+        await trimmed.Should().NotThrowAsync();
+    }
+
+    [Theory]
     [InlineData("@@@@")]
     [InlineData("99 99 99 99 99")]
     [InlineData("not a cron")]
