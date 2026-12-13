@@ -505,8 +505,10 @@ session ended may be admitted by another replica, which then is the host.
   (instances of a type the caller lists as peers are listed from every replica), and the reload of an instance by the REST
   route (the host runs the reload, writes its audit entries and answers with its own replica id; the reload dialogue then
   confirms from the fleet health that names that replica, whichever replica serves the page, and shows the loaded and
-  pending build of the host or says it cannot read them). A reload the sender stops waiting for after 120 seconds still
-  finishes at the host. The refresh of an OAuth token, which a replica other than the host's performs for the
+  pending build of the host or says it cannot read them). A reload the sender stops waiting for after 90 seconds still
+  finishes at the host; a proxy of your own in front of the backend has to allow more than 90 seconds on the reload route,
+  or the person sees the proxy's 504 while the host finishes. The dialogue confirms from the host's latest report, which can
+  be up to one status interval old. The refresh of an OAuth token, which a replica other than the host's performs for the
   instance, reads the client's refresh context from the host. Each snapshot or stream request at another replica holds one of the host's 64
   request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
   viewer replica's. Still refused with `not_pool_host`, and a

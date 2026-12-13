@@ -4014,8 +4014,9 @@ the assembly it runs from (two SHA-256 values read from the host's memory, as th
 host knows none). An instance without the type id, the contracts or the grant flag comes from an older report and is
 skipped by the readers, and one without the builds reads as not known. The facts are carried as the
 instance reports them, each at most 2,048 characters, and the section has no cap of its own. For ASCII text, one instance with typical
-facts takes about 310 bytes of the section's JSON (about 430 with the two builds), one with every contract and every fact short about 660, and the worst
-case, a type id and four facts of the full length, about 10.8 thousand; a character the JSON writer escapes (a non-ASCII
+facts takes about 300 bytes of the section's JSON without a build, about 360 with the loaded build (the usual case) and
+about 420 with both; one with every contract and every fact short about 650, 710 and 780, and the worst case, a type id and
+four facts of the full length, about 10.9 thousand and, with both builds, 11.0 thousand; a character the JSON writer escapes (a non-ASCII
 character, or one of `<>&'+`) takes up to six bytes. Every report of this
 build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does
 not say. A pool in the grace after its session ended is not listed, nor is the default pool the backend launches
