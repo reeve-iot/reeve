@@ -27,12 +27,14 @@ internal static class RemoteRoster
     public static ReplicaStatusReport Report(string replicaId, Guid? processId, params HostedPoolStatus[] pools) =>
         new(replicaId, "7.5.0", Now.AddHours(-1), false, null, true, [], [], true, [], null, null, Now, [], processId, HostedPools: pools);
 
-    public static ReplicaRoster Of(params ReplicaStatusReport[] hosts) =>
+    public static ReplicaRoster Of(params ReplicaStatusReport[] hosts) => Of([], hosts);
+
+    public static ReplicaRoster Of(string[] membersWithoutReport, params ReplicaStatusReport[] hosts) =>
         ReplicaRoster.Compose(
             Self,
             true,
             [],
-            [.. hosts.Select(report => new ReplicaMember(report.ReplicaId, "7.5.0", Now)), new ReplicaMember(Self, "7.5.0", Now)],
+            [.. hosts.Select(report => new ReplicaMember(report.ReplicaId, "7.5.0", Now)), .. membersWithoutReport.Select(id => new ReplicaMember(id, "7.5.0", Now)), new ReplicaMember(Self, "7.5.0", Now)],
             hosts.ToDictionary(report => report.ReplicaId, StringComparer.Ordinal),
             Now,
             TimeSpan.FromMinutes(10),

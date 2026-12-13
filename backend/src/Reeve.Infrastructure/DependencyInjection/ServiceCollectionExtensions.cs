@@ -733,6 +733,8 @@ public static class ServiceCollectionExtensions
             sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardRelayHandler>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolForward, Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardSender>();
+        services.AddSingleton<Func<IEnumerable<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>>>(sp =>
+            () => sp.GetServices<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePoolInstances>();
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemotePoolInstances>());
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>(sp =>

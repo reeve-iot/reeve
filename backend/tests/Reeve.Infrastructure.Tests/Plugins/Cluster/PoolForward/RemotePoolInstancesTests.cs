@@ -27,8 +27,22 @@ public sealed class RemotePoolInstancesTests
 
     public RemotePoolInstancesTests() => coordination.IsClustered.Returns(true);
 
+    private readonly List<IRemoteRefreshObserver> observers = [];
+
     private RemotePoolInstances Cache() =>
-        new(roster, Options.Create(new ClusterOptions { StatusReportInterval = Interval }), coordination, time, NullLogger<RemotePoolInstances>.Instance);
+        new(roster, Options.Create(new ClusterOptions { StatusReportInterval = Interval }), coordination, time, () => observers, NullLogger<RemotePoolInstances>.Instance);
+
+    private sealed class RecordingObserver : IRemoteRefreshObserver
+    {
+        public List<RemoteRefresh> Refreshes { get; } = [];
+
+        public void OnRefreshed(RemoteRefresh refresh) => Refreshes.Add(refresh);
+    }
+
+    private sealed class ThrowingObserver : IRemoteRefreshObserver
+    {
+        public void OnRefreshed(RemoteRefresh refresh) => throw new InvalidOperationException("the observer failed");
+    }
 
     private void Reads(params ReplicaStatusReport[] hosts) => roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(Of(hosts)));
 
@@ -229,5 +243,65 @@ public sealed class RemotePoolInstancesTests
         await cache.StopAsync(default);
 
         roster.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_refresh_hands_the_observers_the_processes_of_the_running_members_and_the_host_process_of_each_pool()
+    {
+        var other = Guid.NewGuid();
+        Reads(
+            Report("reeve-1", hostProcess, Pool("garage", null, null, Instance())),
+            Report("reeve-2", other, Pool("cellar")));
+        var observer = new RecordingObserver();
+        observers.Add(observer);
+
+        await Cache().RefreshAsync(default);
+
+        var refresh = observer.Refreshes.Should().ContainSingle().Which;
+        refresh.RunningProcesses.Should().BeEquivalentTo([hostProcess, other]);
+        refresh.PoolHostProcesses.Should().BeEquivalentTo(new Dictionary<string, Guid> { ["garage"] = hostProcess, ["cellar"] = other });
+    }
+
+    [Fact]
+    public async Task A_running_member_without_a_fresh_report_or_without_a_process_id_is_not_among_the_running_processes()
+    {
+        roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(Of(
+            ["reeve-silent"],
+            Report("reeve-1", hostProcess, Pool("garage", null, null, Instance())),
+            Report("reeve-old", null, Pool("cellar")))));
+        var observer = new RecordingObserver();
+        observers.Add(observer);
+
+        await Cache().RefreshAsync(default);
+
+        observer.Refreshes.Single().RunningProcesses.Should().BeEquivalentTo([hostProcess]);
+    }
+
+    [Fact]
+    public async Task A_refresh_that_fails_to_read_the_roster_notifies_no_observer()
+    {
+        Fails();
+        var observer = new RecordingObserver();
+        observers.Add(observer);
+
+        await Cache().RefreshAsync(default);
+
+        observer.Refreshes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_observer_that_throws_neither_stops_the_other_observers_nor_the_table()
+    {
+        var instance = Instance();
+        Reads(Report("reeve-1", hostProcess, Pool("garage", null, null, instance)));
+        var after = new RecordingObserver();
+        observers.Add(new ThrowingObserver());
+        observers.Add(after);
+        var cache = Cache();
+
+        await cache.RefreshAsync(default);
+
+        after.Refreshes.Should().ContainSingle();
+        cache.EntryOf(instance.InstanceId).Should().NotBeNull();
     }
 }
