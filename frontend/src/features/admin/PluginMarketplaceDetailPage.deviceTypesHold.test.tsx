@@ -1,7 +1,7 @@
-import { cleanup, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import type {
   AutoUpdateSubscription,
@@ -63,8 +63,14 @@ async function renderHeld(anomalies: PluginUpdateAnomaly[]) {
 }
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  server.use(
+    http.get(`/api/plugins/marketplace/${repoId}`, () => HttpResponse.json(detail)),
+    http.get('/api/plugins/types/acme.lights/auto-update', () => HttpResponse.json(heldWith([{ code: 'device_types_need_choice', severity: 'warning', previous: 'none', candidate: 'all' }]))),
+  )
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}` },
+    (wait) => screen.findByTestId('pending-approval-alert', {}, wait),
+  )
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — an update held for a device-type choice', () => {

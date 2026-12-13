@@ -1,9 +1,9 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type { ResourceIndex } from '../../contracts/generated/dashboards'
 
 const indexesFixture: ResourceIndex[] = [
@@ -22,8 +22,10 @@ const indexesFixture: ResourceIndex[] = [
 ]
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/admin/resource-indexes' })
-  cleanup()
+  vi.spyOn(apiClient.resourceIndexes, 'getIndexes').mockResolvedValue(indexesFixture)
+  vi.spyOn(apiClient.repositoryCredentials, 'list').mockResolvedValue([])
+  await warmUpRoute({ path: '/app/admin/resource-indexes' }, (wait) => screen.findByText('Acme Library', {}, wait))
+  vi.restoreAllMocks()
 })
 
 afterEach(() => {

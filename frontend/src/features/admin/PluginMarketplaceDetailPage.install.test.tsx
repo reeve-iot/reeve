@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type { PluginMarketplaceDetail, PluginPermissionsResponse } from '../../contracts/generated/plugins'
 
 const repoId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -69,8 +69,13 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+  vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}?install=1` },
+    (wait) => screen.findByTestId('no-plugin-pool-notice', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage without a plugin pool', () => {

@@ -1,10 +1,10 @@
-import { screen, cleanup } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { buildUser } from '../../test/fixtures'
 import type { ViewMode } from './viewMode'
@@ -32,8 +32,10 @@ const operator = () =>
   ])
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/scenes' })
-  cleanup()
+  seedViewMode('basic')
+  vi.spyOn(apiClient.scenes, 'list').mockResolvedValue([] as never)
+  await warmUpRoute({ path: '/app/scenes', user: operator() }, (wait) => screen.findByText('No scenes yet', {}, wait))
+  vi.restoreAllMocks()
 })
 
 afterEach(() => {

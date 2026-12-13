@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type {
   AutoUpdateSubscription,
   PluginMarketplaceDetail,
@@ -86,8 +86,18 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture({
+    installedInstances: [
+      { pluginInstanceId: instanceId, displayName: 'Older', isEnabled: true, currentVersion: '1.0.0' },
+    ],
+  }))
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
+  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}` },
+    (wait) => screen.findAllByTestId('user-update-btn', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — non-deployment update feedback', () => {

@@ -1,8 +1,8 @@
-import { screen, waitFor, cleanup } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type { WebhookInvocationResponse, WebhookResponse } from '../../contracts/generated/automations'
 
 const webhooksFixture: WebhookResponse[] = [
@@ -38,8 +38,9 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/automations/webhooks' })
-  cleanup()
+  vi.spyOn(apiClient.automations.webhooks, 'list').mockResolvedValue(webhooksFixture)
+  await warmUpRoute({ path: '/app/automations/webhooks' }, (wait) => screen.findByText('Door Sensor Automation', {}, wait))
+  vi.restoreAllMocks()
 })
 
 describe('WebhooksPage', () => {

@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { buildUser } from '../../test/fixtures'
 import type { PluginMarketplaceDetail } from '../../contracts/generated/plugins'
 import type { WorkloadConsentRenewalResponse } from '../../contracts/generated/workloads'
@@ -98,8 +98,10 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+  vi.spyOn(apiClient.workloads.consentRenewal, 'get').mockResolvedValue(uncovered)
+  await warmUpRoute({ path, user: approver }, (wait) => screen.findByTestId('workload-consent-renewal-review', {}, wait))
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage workload consent renewal', () => {

@@ -1,10 +1,10 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildPluginInstance, buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { alertPage, statusResponse, wireAlert, wireBox } from '../../test/systemFixtures'
 import { gatewayDetail, HALT_ID, INSTANCE_A, INTENT_ID, WORKLOAD_A, wireRoll, wireVolume, wireWorkload, workloadsDetail } from '../../test/systemTabFixtures'
@@ -14,18 +14,30 @@ const OPERATOR = ['integrations.manage', 'workloads.approve']
 const ROLL_BASE = `/api/workloads/updates/${INTENT_ID}/roll`
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedAdvancedHost()
+  serveRollAlerts([])
+  serveStatus([
+    wireBox('plugins', 'Ok', '14 instances healthy', { faults: [], waitingForSecrets: [] }),
+    wireBox('workloads', 'Ok', '1 workloads · 1 volumes', workloadsDetail()),
+    wireBox('gateway', 'Ok', '1 live sessions · 0 recent handshake failures', gatewayDetail()),
+    wireBox('version', 'Ok', '5.4.1 on every replica'),
+  ])
+  await warmUpRoute(
+    { path: '/app/system/plugins', user: buildUser(OPERATOR, ['Operator']) },
+    async (wait) => within(await screen.findByTestId('box-plugins', {}, wait)).findByText(/14 instances healthy/, {}, wait),
+  )
 })
 
-beforeEach(() => {
+function seedAdvancedHost() {
   useViewModeStore.setState({ mode: 'advanced' })
   queryClient.clear()
   server.use(
     http.get('/api/users/me/preferences', () => HttpResponse.json({ favoriteDeviceIds: [], customProperties: { viewMode: 'advanced' } })),
     http.get('/api/plugins/instances', () => HttpResponse.json([buildPluginInstance({ id: INSTANCE_A, displayName: 'Matter hub' })])),
   )
-})
+}
+
+beforeEach(seedAdvancedHost)
 
 afterEach(() => {
   resetViewModeStore()

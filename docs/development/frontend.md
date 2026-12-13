@@ -677,7 +677,8 @@ The update flow has a consent mode and an observe-only progress-watch mode.
 - Drive user interaction through the shared `setupUser()` helper (`src/test/userEvent.ts`), which works under a fake clock. Reach a control that stays disabled until its query loads through `findEnabled()`.
 - A wait the code under test schedules (a backoff, a Retry-After, a poll) runs on fake timers. Prove "nothing happened" by advancing the fake clock past the deadline.
 - Select options render into portals inside hidden trees, so role queries miss them. Query the DOM directly. Set textarea values containing curly or square brackets with a change event, because user-event reads them as keyboard modifiers.
-- `findBy*` and `waitFor` time out after 5000 ms. The shared render helper also waits for the lazy route chunk.
+- `findBy*` and `waitFor` time out after 5000 ms. The shared render helper also waits for the lazy route chunk, which is not the page: a page behind a data query still shows its spinner when `renderApp` returns.
+- A test file that renders a route warms it up once in `beforeAll` with `warmUpRoute(options, ready)` from `src/test/render.tsx`, so that no test pays the cold render of the page inside its 5000 ms wait. The warm-up runs with the mocks the file's first test uses, waits for the content of the page that depends on that data (the element the first test waits for, not the spinner, the shell or a heading that renders without data) for at most 240 s, which is inside the 300 s hook timeout, then cleans up. A warm-up that stops at the route chunk leaves the first test to pay the cold render of the content, which fails on a loaded machine.
 
 ## Failure modes a user will meet
 

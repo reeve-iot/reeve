@@ -1,14 +1,18 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import type { WidgetGalleryInstalled } from '../../../contracts/generated/dashboards'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/widgets/installed' })
-  cleanup()
+  vi.spyOn(apiClient.widgets, 'getInstalled').mockResolvedValue([
+    makeInstalled({ widgetId: 'energy-flow', installedVersion: '1.0.0' }),
+    makeInstalled({ installationId: 'inst-2', widgetId: 'presence-map', installedVersion: '2.1.0' }),
+  ])
+  await warmUpRoute({ path: '/app/widgets/installed' }, (wait) => screen.findByText('energy-flow', {}, wait))
+  vi.restoreAllMocks()
 })
 
 afterEach(() => {

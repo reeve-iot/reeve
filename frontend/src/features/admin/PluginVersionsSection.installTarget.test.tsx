@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { apiClient } from '../../lib/api'
 import { useAuthStore } from '../auth/authStore'
 import { buildPluginInstance, buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type { PluginMarketplaceDetail, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 import { driveToDeploy, stubWizardEndpoints } from './__testutils__/wizard'
 
@@ -26,7 +26,17 @@ function detail(o: Partial<PluginMarketplaceDetail> = {}): PluginMarketplaceDeta
 }
 afterEach(() => { vi.restoreAllMocks(); cleanup() })
 beforeEach(() => { useAuthStore.getState().setAuthenticated(buildUser(['integrations.manage', 'workloads.approve'])); stubWizardEndpoints() })
-beforeAll(async () => { await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` }); cleanup() }, 300_000)
+beforeAll(async () => {
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detail({ isInstalled: true, installedVersion: '2.0.0' }))
+  vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseOf('2.0.0'), releaseOf('1.0.0')])
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+  vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}` },
+    (wait) => screen.findByTestId('version-action-2.0.0', {}, wait),
+  )
+  vi.restoreAllMocks()
+}, 300_000)
 
 describe('PluginVersionsSection — the install target while the dialog is open', () => {
     it('aFreshInstallFromTheVersionsTabStaysAnInstallAndAReopenedRollbackIsAnUpdate', async () => {

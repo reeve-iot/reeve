@@ -1,27 +1,34 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { alertPage, statusResponse, wireAlert } from '../../test/systemFixtures'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedAdvancedHost()
+  const alert = wireAlert({ message: 'Bridge unreachable.' })
+  serveList([alert])
+  await warmUpRoute(
+    { path: '/app/system/alerts', user: buildUser(['integrations.manage'], ['Operator']) },
+    (wait) => screen.findByTestId(`alert-item-${alert.id}`, {}, wait),
+  )
 })
 
-beforeEach(() => {
+function seedAdvancedHost() {
   useViewModeStore.setState({ mode: 'advanced' })
   queryClient.clear()
   server.use(
     http.get('/api/users/me/preferences', () => HttpResponse.json({ favoriteDeviceIds: [], customProperties: { viewMode: 'advanced' } })),
     http.get('/api/system/status', () => HttpResponse.json(statusResponse())),
   )
-})
+}
+
+beforeEach(seedAdvancedHost)
 
 afterEach(() => {
   resetViewModeStore()

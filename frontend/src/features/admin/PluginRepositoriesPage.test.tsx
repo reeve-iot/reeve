@@ -1,8 +1,8 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type { PluginRepository } from '../../contracts/generated/plugins'
 import { buildUser } from '../../test/fixtures'
 
@@ -24,8 +24,9 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/admin/plugin-repositories' })
-  cleanup()
+  vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+  await warmUpRoute({ path: '/app/admin/plugin-repositories' }, (wait) => screen.findByText('acme/reeve-foo', {}, wait))
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginRepositoriesPage', () => {

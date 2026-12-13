@@ -1,11 +1,11 @@
-import { screen, waitFor, within, cleanup } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { ApiError } from '../../lib/apiErrors'
 import { blueprintInstallationsFixture, blueprintsFixture } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -13,8 +13,11 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/blueprints' })
-  cleanup()
+  vi.spyOn(apiClient.blueprints, 'listBlueprints').mockResolvedValue(blueprintsFixture)
+  vi.spyOn(apiClient.blueprints, 'getRepositories').mockResolvedValue([])
+  vi.spyOn(apiClient.blueprints, 'listInstallations').mockResolvedValue([])
+  await warmUpRoute({ path: '/app/blueprints' }, (wait) => screen.findAllByRole('button', { name: /details/i }, wait))
+  vi.restoreAllMocks()
 })
 
 const mockDetail = {

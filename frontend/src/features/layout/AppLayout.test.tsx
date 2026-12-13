@@ -9,7 +9,7 @@ import { buildUser } from '../../test/fixtures'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { AppThemeProvider } from '../../lib/theme-provider'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { useAuthStore } from '../auth/authStore'
 import type { ViewMode } from '../viewMode/viewMode'
@@ -28,8 +28,11 @@ import {
 } from './pageTabsConfig'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedViewMode('advanced')
+  await warmUpRoute(
+    { path: '/app/dashboard', user: buildUser(['devices.view', 'scenes.control'], ['Observer']) },
+    (wait) => screen.findByRole('navigation', { name: /primary navigation/i }, wait),
+  )
 })
 
 function seedViewMode(mode: ViewMode) {

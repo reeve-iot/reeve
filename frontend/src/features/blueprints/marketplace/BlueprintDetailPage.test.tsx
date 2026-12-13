@@ -1,15 +1,19 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { WORKFLOW_INPUT_NODE_ID } from '@reeve-iot/workflow-core'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../../lib/api'
 import { queryClient } from '../../../lib/queryClient'
 import { buildUser, blueprintMarketplaceDetailFixture } from '../../../test/fixtures'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/blueprints/marketplace' })
-  cleanup()
+  vi.spyOn(apiClient.blueprints, 'getMarketplaceDetail').mockResolvedValue(blueprintMarketplaceDetailFixture)
+  await warmUpRoute(
+    { path: detailPath, user: userWithBlueprintsPermission },
+    (wait) => screen.findByText('Motion-triggered Lights', {}, wait),
+  )
+  vi.restoreAllMocks()
 })
 
 afterEach(() => {

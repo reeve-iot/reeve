@@ -1,14 +1,16 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { setupUser } from '../../test/userEvent'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { useAuthStore } from './authStore'
 
 beforeAll(async () => {
-  await renderApp({ path: '/change-password', status: 'pending-password-change' })
-  cleanup()
+  await warmUpRoute(
+    { path: '/change-password', status: 'pending-password-change' },
+    (wait) => screen.findByText(/choose your own password/i, {}, wait),
+  )
 })
 
 describe('ChangePasswordPage', () => {

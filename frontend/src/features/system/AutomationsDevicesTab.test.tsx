@@ -1,10 +1,10 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser, testIds } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { alertPage, statusResponse, wireAlert, wireBox } from '../../test/systemFixtures'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
@@ -14,15 +14,22 @@ const AUTOMATION_ID = '55555555-5555-4555-8555-555555555555'
 const DEVICE_ID = '66666666-6666-4666-8666-666666666666'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedAdvancedHost()
+  serveAlerts({})
+  serveStatus([wireBox('automations', 'Ok', 'No items need attention'), wireBox('devices', 'Ok', 'No items need attention')])
+  await warmUpRoute(
+    { path: '/app/system/automations', user: buildUser(OPERATOR, ['Operator']) },
+    async (wait) => within(await screen.findByTestId('box-automations', {}, wait)).findByText('No items need attention', {}, wait),
+  )
 })
 
-beforeEach(() => {
+function seedAdvancedHost() {
   useViewModeStore.setState({ mode: 'advanced' })
   queryClient.clear()
   server.use(http.get('/api/users/me/preferences', () => HttpResponse.json({ favoriteDeviceIds: [], customProperties: { viewMode: 'advanced' } })))
-})
+}
+
+beforeEach(seedAdvancedHost)
 
 afterEach(() => {
   resetViewModeStore()

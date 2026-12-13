@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { buildUser } from '../../test/fixtures'
 import { queryClient } from '../../lib/queryClient'
@@ -175,8 +175,8 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: PATH })
-  cleanup()
+  listPools([defaultPool, connectedPool, awayPool])
+  await warmUpRoute({ path: PATH }, (wait) => screen.findByTestId('pool-garage', {}, wait))
 }, 300_000)
 
 describe('PluginPoolsPage', () => {

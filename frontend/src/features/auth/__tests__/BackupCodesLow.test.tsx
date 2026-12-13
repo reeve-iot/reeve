@@ -1,8 +1,8 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { setupUser } from '../../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { renderApp, renderWithDataRouter } from '../../../test/render'
+import { renderApp, renderWithDataRouter, warmUpRoute } from '../../../test/render'
 import { buildUser } from '../../../test/fixtures'
 import { server } from '../../../test/server'
 import { useAuthStore } from '../authStore'
@@ -10,8 +10,10 @@ import { clearProviderRoundTrip, rememberProviderProof } from '../stepUpProvider
 import { BackupCodesLowPage } from '../BackupCodesLowPage'
 
 beforeAll(async () => {
-  await renderApp({ path: '/login', status: 'anonymous' })
-  cleanup()
+  await warmUpRoute(
+    { path: '/login', status: 'anonymous' },
+    (wait) => screen.findByRole('button', { name: /^sign in$/i }, wait),
+  )
 })
 
 const SETTLE = { timeout: 8000 }

@@ -5,7 +5,7 @@ import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { alertPage, wireAlert } from '../../test/systemFixtures'
 import type { RecoveryReplicaStatus, RecoveryStatusResponse } from '../../contracts/generated/ops'
@@ -49,9 +49,10 @@ function mockRecovery(statusOverrides: Partial<RecoveryStatusResponse> = {}) {
 }
 
 beforeAll(async () => {
-  mockRecovery()
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedViewMode('advanced')
+  mockRecovery({ safeMode: true, reason: 'CLI flag' })
+  await warmUpRoute({ path: '/app/dashboard' }, (wait) => screen.findByTestId('safe-mode-banner', {}, wait))
+  vi.restoreAllMocks()
 })
 
 let criticalAsks = 0

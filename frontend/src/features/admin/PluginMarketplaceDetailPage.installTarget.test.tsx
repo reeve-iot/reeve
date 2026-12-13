@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { apiClient } from '../../lib/api'
 import { useAuthStore } from '../auth/authStore'
 import { buildPluginInstance, buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type {
   PluginMarketplaceDetail,
   PluginMarketplaceInstance,
@@ -150,8 +150,12 @@ beforeEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  stubDetail(installedWithoutInstance(), 'acme-foo')
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}` },
+    (wait) => screen.findByTestId('user-update-btn', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — a version change of an installed type with no instance', () => {

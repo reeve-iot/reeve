@@ -1,16 +1,25 @@
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { testIds } from '../../../test/fixtures'
-import { renderApp } from '../../../test/render'
+import { renderApp, warmUpRoute } from '../../../test/render'
 import { server } from '../../../test/server'
 import { queryClient } from '../../../lib/queryClient'
 import { resetViewModeStore, useViewModeStore } from '../../viewMode/viewModeStore'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/logical-devices' })
-  cleanup()
+  useViewModeStore.setState({ mode: 'advanced' })
+  queryClient.clear()
+  server.use(
+    http.get('/api/users/me/preferences', () =>
+      HttpResponse.json({ favoriteDeviceIds: [], customProperties: { viewMode: 'advanced' } }),
+    ),
+  )
+  await warmUpRoute(
+    { path: `/app/devices/${testIds.logicalKitchenLight}` },
+    (wait) => screen.findByRole('heading', { name: 'Kitchen Light' }, wait),
+  )
 })
 
 afterEach(resetViewModeStore)

@@ -1,9 +1,9 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { buildUser } from '../../test/fixtures'
 import { findingEditorRoute } from '../alerts/findingLinks'
 import type { WorkflowResponse, WorkflowSummaryResponse } from '../../contracts/automationContracts'
@@ -76,8 +76,9 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/workflows' })
-  cleanup()
+  mockListsWithFolders([mockWorkflow], [mockFolder])
+  await warmUpRoute({ path: '/app/workflows' }, (wait) => screen.findByText('Morning Routine', {}, wait))
+  vi.restoreAllMocks()
 })
 
 function mockEmptyLists() {

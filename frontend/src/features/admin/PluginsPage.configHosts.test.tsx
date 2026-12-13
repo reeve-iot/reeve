@@ -1,7 +1,7 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { setupUser } from '../../test/userEvent'
 import type { PluginTypeResponse } from '../../contracts/generated/plugins'
@@ -58,8 +58,12 @@ async function submitThroughConsent(user: ReturnType<typeof setupUser>) {
 }
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/admin/plugins' })
-  cleanup()
+  serveRefusingBackend()
+  const user = setupUser()
+  await warmUpRoute({ path: '/app/admin/plugins' }, async (wait) => {
+    await user.click(await screen.findByRole('tab', { name: /available plugins/i }, wait))
+    await screen.findByRole('button', { name: /add instance/i }, wait)
+  })
 }, 300_000)
 
 describe('PluginsPage refusal of a config host value', () => {

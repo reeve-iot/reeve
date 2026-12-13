@@ -1,8 +1,8 @@
-import { cleanup, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { setupUser } from '../../../../../test/userEvent'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { renderApp } from '../../../../../test/render'
+import { renderApp, warmUpRoute } from '../../../../../test/render'
 import { server } from '../../../../../test/server'
 import type { WorkflowExecutionStateDetailResponse } from '../../../../../contracts/automationContracts'
 
@@ -56,8 +56,7 @@ beforeAll(async () => {
   server.use(
     http.get(`/api/workflows/executions/${TEST_EXECUTION_ID}`, () => HttpResponse.json(runningDetailFixture)),
   )
-  await renderApp({ path: DETAIL_PATH })
-  cleanup()
+  await warmUpRoute({ path: DETAIL_PATH }, (wait) => screen.findByText(TEST_EXECUTION_ID, {}, wait))
 })
 
 describe('ExecutionDetailPage', () => {

@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { renderApp } from '../../test/render'
-import type { PluginMarketplaceDetail, PluginRepositoryRelease } from '../../contracts/generated/plugins'
+import { renderApp, warmUpRoute } from '../../test/render'
+import type { PluginMarketplaceDetail, PluginPermissionsResponse, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 
 const repoId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 
@@ -70,25 +70,46 @@ function detailFixture(overrides: Partial<PluginMarketplaceDetail> = {}): Plugin
   }
 }
 
+function permissionsFixture(): PluginPermissionsResponse {
+  return {
+    repositoryId: repoId,
+    pluginTypeId: 'acme-foo',
+    permissions: [],
+    deviceTypesRequested: [],
+    deviceTypesGranted: [],
+    allDeviceTypesGranted: false,
+    missingRequiredCodes: [],
+    hostsRequested: [],
+    hostsGranted: [],
+    allHostsGranted: false,
+  }
+}
+
+function mockApis(detail = detailFixture()) {
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detail)
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+  vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
+  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(permissionsFixture())
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
   cleanup()
 })
 
 beforeAll(async () => {
-  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
-  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
-  vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  mockApis()
+  vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+  await warmUpRoute({ path: `/app/admin/plugin-marketplace/${repoId}` }, async (wait) => {
+    await screen.findByTestId('version-row-2.8.0', {}, wait)
+    await waitFor(() => expect(screen.getByTestId('version-action-2.10.0')).toBeDisabled(), wait)
+  })
   vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — Versions section without a plugin pool', () => {
   it('withNoPoolInstallIsUnavailable', async () => {
-    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
-    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
-    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
+    mockApis()
     vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
@@ -104,9 +125,7 @@ describe('PluginMarketplaceDetailPage — Versions section without a plugin pool
 
 describe('PluginMarketplaceDetailPage — Versions section with a failed pool list', () => {
   it('aFailedPoolListDisablesTheVersionActions', async () => {
-    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
-    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
-    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
+    mockApis()
     vi.spyOn(apiClient.pluginPools, 'list').mockRejectedValue(new ApiError('Pool hosts unreadable', 503))
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
@@ -119,12 +138,6 @@ describe('PluginMarketplaceDetailPage — Versions section with a failed pool li
 })
 
 describe('PluginMarketplaceDetailPage — Versions section', () => {
-  function mockApis(detail = detailFixture()) {
-    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detail)
-    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
-    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
-  }
-
   it('renders a row per release with status chips + the installed row marked & disabled', async () => {
     mockApis()
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })

@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type {
   AutoUpdateSubscription,
   PluginMarketplaceDetail,
@@ -137,8 +137,13 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture(deploymentManifestJson, 'Z-Wave'))
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(parkedSubscription)
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${repoId}` },
+    (wait) => screen.findByTestId('pending-approval-approve-btn', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — deployment approve routes through the diff dialog', () => {

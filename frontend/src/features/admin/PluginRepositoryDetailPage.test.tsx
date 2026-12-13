@@ -1,11 +1,11 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import type { PluginMarketplaceDetail, PluginRepository, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 
 const repoId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -83,8 +83,15 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(marketplaceDetail({}))
+  vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+  vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+  vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+  await warmUpRoute(
+    { path: `/app/admin/plugin-repositories/${repoId}` },
+    (wait) => screen.findByTestId('release-action-1.2.3', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginRepositoryDetailPage without a plugin pool', () => {

@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,7 +12,7 @@ import {
   triggerTypesFixture,
   workflowsFixture,
 } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { flushPending } from '../../test/settle'
 import { relayDeviceModelFindingsChanged } from '../../lib/deviceFindingsEvents'
@@ -40,8 +40,11 @@ afterEach(() => {
 
 describe('AutomationsPage', () => {
   beforeAll(async () => {
-    await renderApp({ path: '/app/automations' })
-    cleanup()
+    seedAdvanced()
+    vi.spyOn(apiClient.automations, 'list').mockResolvedValue(automationsFixture)
+    vi.spyOn(apiClient.automationFolders, 'list').mockResolvedValue([])
+    await warmUpRoute({ path: '/app/automations' }, (wait) => screen.findByText('Test Automation', {}, wait))
+    vi.restoreAllMocks()
   })
 
   it('lists automations and shows their status', async () => {

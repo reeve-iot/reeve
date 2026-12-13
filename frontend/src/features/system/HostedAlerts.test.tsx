@@ -1,9 +1,9 @@
-import { cleanup, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { filedAlerts, statusResponse, wireAlert, wireBox, wireReplica } from '../../test/systemFixtures'
 import { INSTANCE_A, workloadsDetail } from '../../test/systemTabFixtures'
@@ -12,15 +12,21 @@ import { SYSTEM_TABS, SYSTEM_VIEW_PERMISSIONS } from './systemTabs'
 import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedAdvancedHost()
+  server.use(http.get('/api/system/status', () => HttpResponse.json(statusResponse({ boxes: [wireBox('egress', 'Ok', 'No denials')] }))))
+  await warmUpRoute(
+    { path: '/app/system/security', user: buildUser(ALL_PERMISSIONS, ['Operator']) },
+    (wait) => screen.findByTestId('box-egress', {}, wait),
+  )
 })
 
-beforeEach(() => {
+function seedAdvancedHost() {
   useViewModeStore.setState({ mode: 'advanced' })
   queryClient.clear()
   server.use(http.get('/api/users/me/preferences', () => HttpResponse.json({ favoriteDeviceIds: [], customProperties: { viewMode: 'advanced' } })))
-})
+}
+
+beforeEach(seedAdvancedHost)
 
 afterEach(() => {
   resetViewModeStore()

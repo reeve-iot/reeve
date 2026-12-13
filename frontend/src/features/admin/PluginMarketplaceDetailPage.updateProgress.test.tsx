@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { workloadQueryKeys } from '../workloads/queryKeys'
 import type {
   AutoUpdateSubscription,
@@ -204,8 +204,29 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(
+    detailFixture({
+      repositoryId: WIZARD_REPO_ID,
+      manifestJson: wizardManifestJson,
+      latestVersion: '1.0.0',
+      releases: [{ version: '1.0.0', releasedAtUtc: '2026-05-20T10:00:00Z', changelog: null, installCount: 1 }],
+      installedInstances: [
+        {
+          pluginInstanceId: WIZARD_PLUGIN_INSTANCE_ID,
+          displayName: 'Acme Coordinator',
+          isEnabled: true,
+          currentVersion: '0.9.0',
+        },
+      ],
+    }),
+  )
+  vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(cleanSubscription)
+  vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions())
+  await warmUpRoute(
+    { path: `/app/admin/plugin-marketplace/${WIZARD_REPO_ID}` },
+    (wait) => screen.findByTestId('user-update-btn', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('PluginMarketplaceDetailPage — update/install progress wiring', () => {

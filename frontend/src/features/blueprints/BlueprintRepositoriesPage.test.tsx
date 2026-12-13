@@ -1,16 +1,17 @@
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { blueprintRepositoriesFixture } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { buildUser } from '../../test/fixtures'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/admin/blueprints/repositories' })
-  cleanup()
+  vi.spyOn(apiClient.blueprints, 'getRepositories').mockResolvedValue(blueprintRepositoriesFixture)
+  await warmUpRoute({ path: '/app/admin/blueprints/repositories' }, (wait) => screen.findByText('Official Blueprints', {}, wait))
+  vi.restoreAllMocks()
 })
 
 afterEach(() => {

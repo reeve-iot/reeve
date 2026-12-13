@@ -1,10 +1,12 @@
-import { screen, cleanup } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard', status: 'anonymous' })
-  cleanup()
+  await warmUpRoute(
+    { path: '/login', status: 'anonymous', user: null },
+    (wait) => screen.findByRole('button', { name: /^sign in$/i }, wait),
+  )
 })
 
 describe('PublicOnlyRoute', () => {

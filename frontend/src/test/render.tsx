@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render as rtlRender, waitFor, type RenderOptions } from '@testing-library/react'
+import { cleanup, render as rtlRender, waitFor, type RenderOptions } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, MemoryRouter } from 'react-router-dom'
 import type { CurrentUser } from '../contracts/generated/identity'
 import { LAZY_ROUTE_LOADING_TESTID } from '../app/lazyRouteLoading'
@@ -66,7 +66,7 @@ export function renderWithDataRouter(ui: React.ReactElement, { path = '/' }: { p
   )
 }
 
-interface RenderAppOptions {
+export interface RenderAppOptions {
   path?: string
   user?: CurrentUser | null
   status?: 'anonymous' | 'pending-password-change' | 'authenticated'
@@ -101,4 +101,15 @@ export async function renderApp(options: RenderAppOptions = {}) {
   await waitForLazyRouteChunk(result.container)
 
   return { router, ...result }
+}
+
+const WARM_UP_WAIT = { timeout: 240_000 } as const
+
+export async function warmUpRoute(
+  options: RenderAppOptions,
+  ready: (wait: typeof WARM_UP_WAIT) => Promise<unknown>,
+) {
+  await renderApp(options)
+  await ready(WARM_UP_WAIT)
+  cleanup()
 }

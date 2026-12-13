@@ -1,10 +1,10 @@
-import { cleanup, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { queryClient } from '../../lib/queryClient'
 import { buildUser } from '../../test/fixtures'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 import { alertPage, statusResponse, wireAlert, wireBox } from '../../test/systemFixtures'
 import { wireCertificate } from '../../test/systemTabFixtures'
@@ -13,15 +13,21 @@ import { resetViewModeStore, useViewModeStore } from '../viewMode/viewModeStore'
 const ADMIN = ['secrets.bind', 'integrations.manage', 'egress.view']
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/dashboard' })
-  cleanup()
+  seedAdvancedHost()
+  serveStatus([secrets(), keyRing(1), wireBox('egress', 'Ok', 'No items need attention')])
+  await warmUpRoute(
+    { path: '/app/system/security', user: buildUser(ADMIN, ['Operator']) },
+    async (wait) => within(await screen.findByTestId('box-secrets', {}, wait)).findByText('1 of 1 providers healthy', {}, wait),
+  )
 })
 
-beforeEach(() => {
+function seedAdvancedHost() {
   useViewModeStore.setState({ mode: 'advanced' })
   queryClient.clear()
   server.use(http.get('/api/users/me/preferences', () => HttpResponse.json({ favoriteDeviceIds: [], customProperties: { viewMode: 'advanced' } })))
-})
+}
+
+beforeEach(seedAdvancedHost)
 
 afterEach(() => {
   resetViewModeStore()

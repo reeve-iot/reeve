@@ -1,16 +1,11 @@
-import { screen, cleanup, waitForElementToBeRemoved } from '@testing-library/react'
+import { screen, waitForElementToBeRemoved } from '@testing-library/react'
 import { setupUser } from '../../test/userEvent'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 
 afterEach(() => {
   vi.restoreAllMocks()
-})
-
-beforeAll(async () => {
-  await renderApp({ path: '/app/utility/tariffs' })
-  cleanup()
 })
 
 describe('TariffPlansPage', () => {
@@ -24,6 +19,15 @@ describe('TariffPlansPage', () => {
       updatedAtUtc: new Date().toISOString(),
     },
   ]
+
+  beforeAll(async () => {
+    vi.spyOn(apiClient.utility.tariffs, 'list').mockResolvedValue(mockPlans)
+    await warmUpRoute({ path: '/app/utility/tariffs' }, async (wait) => {
+      await screen.findByText('Standard Tariff', {}, wait)
+      await screen.findByRole('button', { name: /create plan/i }, wait)
+    })
+    vi.restoreAllMocks()
+  })
 
   it('reopens the create dialog blank after a cancelled draft', async () => {
     const user = setupUser()

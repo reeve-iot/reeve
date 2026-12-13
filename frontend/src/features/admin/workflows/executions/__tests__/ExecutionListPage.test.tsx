@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { render, renderApp } from '../../../../../test/render'
+import { render, renderApp, warmUpRoute } from '../../../../../test/render'
 import { server } from '../../../../../test/server'
 import { buildUser } from '../../../../../test/fixtures'
 import { useAuthStore } from '../../../../auth/authStore'
@@ -53,8 +53,10 @@ beforeAll(async () => {
   server.use(
     http.get('/api/workflows/executions', () => HttpResponse.json([])),
   )
-  await renderApp({ path: '/app/admin/workflows/executions' })
-  cleanup()
+  await warmUpRoute(
+    { path: '/app/admin/workflows/executions' },
+    (wait) => screen.findByText(/operational state/i, {}, wait),
+  )
 })
 
 describe('ExecutionListPage', () => {

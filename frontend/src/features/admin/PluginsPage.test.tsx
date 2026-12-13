@@ -1,11 +1,11 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
 import { queryKeys } from '../../lib/queryKeys'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { buildPluginInstance } from '../../test/fixtures'
 import { server } from '../../test/server'
 import type { PluginInstanceResponse, PluginTypeResponse } from '../../contracts/generated/plugins'
@@ -134,8 +134,10 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/admin/plugins' })
-  cleanup()
+  vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([pluginTypeFixture])
+  vi.spyOn(apiClient.plugins, 'getInstances').mockResolvedValue([pluginInstanceFixture])
+  await warmUpRoute({ path: '/app/admin/plugins' }, (wait) => screen.findByText('My Zigbee Bridge', {}, wait))
+  vi.restoreAllMocks()
 })
 
 describe('PluginsPage', () => {

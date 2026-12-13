@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
-import { renderApp } from '../../test/render'
+import { renderApp, warmUpRoute } from '../../test/render'
 import { useDebouncedSearchInput } from './useDebouncedSearchInput'
 import { MarketplaceCard } from './PluginMarketplacePage'
 import { useAuthStore } from '../auth/authStore'
@@ -40,8 +40,12 @@ afterEach(() => {
 })
 
 beforeAll(async () => {
-  await renderApp({ path: '/app/admin/plugin-marketplace' })
-  cleanup()
+  vi.spyOn(apiClient.pluginMarketplace, 'search').mockResolvedValue(searchResponseFixture)
+  await warmUpRoute(
+    { path: '/app/admin/plugin-marketplace' },
+    (wait) => screen.findByTestId('marketplace-card-acme/reeve-foo', {}, wait),
+  )
+  vi.restoreAllMocks()
 }, 300_000)
 
 describe('useDebouncedSearchInput', () => {
