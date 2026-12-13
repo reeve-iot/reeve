@@ -481,7 +481,7 @@ The targets the host forwards are the instance calls of a running plugin: device
 sinks, peer calls, views, the menu, diagnostics, source removal, discovery, onboarding, the HTTP endpoint, the camera
 reads and the camera's WebRTC, the start and end of an action, and the telemetry, discovery and data frames of an adapter
 session that terminates at another backend. Lifecycle calls, health, observation, checkpoints and drain are not forwarded,
-and neither is anything at type level. The host replays the call through the pool
+and neither is anything at type level, which has [its own forward](#a-call-for-a-type-of-a-pool-another-backend-hosts). The host replays the call through the pool
 session with the caller's own deadline, and a cancelled ask cancels the pool call. The open, the send and the close of a
 camera's WebRTC session are the exception: the host runs them itself, as it runs them for its own viewers, and the
 signals the plugin raises come back as [callbacks](#a-webrtc-session-for-a-viewer-at-another-backend). Two more targets are
