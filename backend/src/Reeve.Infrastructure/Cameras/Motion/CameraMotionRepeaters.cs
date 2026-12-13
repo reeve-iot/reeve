@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Devices;
+using Reeve.Application.Generations;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Plugins;
 
@@ -52,7 +53,8 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
             {
                 var repeater = new Repeater(sourceId, placement);
                 _bySource[sourceId] = repeater;
-                repeater.Loop = RunAsync(repeater);
+                var timer = new PeriodicTimer(CameraMotionReporting.RepeatEvery, _time);
+                repeater.Loop = UnflowedStart.Run(() => RunAsync(repeater, timer));
             }
             else
             {
@@ -98,11 +100,11 @@ internal sealed class CameraMotionRepeaters : IAsyncDisposable
         foreach (var repeater in all) await repeater.Loop.ConfigureAwait(false);
     }
 
-    private async Task RunAsync(Repeater repeater)
+    private async Task RunAsync(Repeater repeater, PeriodicTimer timer)
     {
         try
         {
-            using var timer = new PeriodicTimer(CameraMotionReporting.RepeatEvery, _time);
+            using var owned = timer;
             while (await timer.WaitForNextTickAsync(repeater.Token).ConfigureAwait(false))
             {
                 if (!await TickAsync(repeater).ConfigureAwait(false)) break;

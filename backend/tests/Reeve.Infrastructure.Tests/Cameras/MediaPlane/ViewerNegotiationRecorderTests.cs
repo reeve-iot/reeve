@@ -107,6 +107,28 @@ public class ViewerNegotiationRecorderTests
     }
 
     [Fact]
+    public async Task A_record_made_inside_a_scope_is_written_outside_that_scope()
+    {
+        var scopes = new AmbientClusterScopes();
+        var scopeAtWrite = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var store = Substitute.For<IViewerNegotiationStore>();
+        store.AddAsync(Arg.Any<ViewerNegotiationRecord>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                scopeAtWrite.TrySetResult(scopes.Current is not null);
+                return Task.CompletedTask;
+            });
+        using var harness = Over(store);
+
+        using (scopes.BeginUnitOfWork())
+        {
+            harness.Recorder.Record(Connected);
+        }
+
+        (await scopeAtWrite.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeFalse();
+    }
+
+    [Fact]
     public void A_failed_session_is_counted_under_pair_none()
     {
         using var harness = Over(Substitute.For<IViewerNegotiationStore>());
