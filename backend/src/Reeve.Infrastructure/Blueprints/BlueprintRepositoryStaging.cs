@@ -33,7 +33,8 @@ internal sealed class BlueprintRepositoryStaging(
     ISystemClock clock,
     IOptions<BlueprintsOptions> options,
     BlueprintCacheBlobs blobs,
-    IServiceScopeFactory scopeFactory)
+    IServiceScopeFactory scopeFactory,
+    RepositoryHostPolicy hostPolicy)
 {
     private int MaxManifestSizeBytes => options.Value.EffectiveMaxManifestSizeBytes;
 
@@ -46,7 +47,7 @@ internal sealed class BlueprintRepositoryStaging(
         {
             var source = new SourceAccess(httpClientFactory.CreateClient("blueprints"), repo, await TokenAsync(repo, cancellationToken));
 
-            var currentSha = await BlueprintRevisionProbe.GetCurrentCommitShaAsync(source.Client, repo, source.Token, cancellationToken);
+            var currentSha = await BlueprintRevisionProbe.GetCurrentCommitShaAsync(source.Client, hostPolicy, repo, source.Token, cancellationToken);
 
             if (await SettleUnchangedAsync(dbContext, repo, currentSha, fetchWhenRevisionUnknown, cancellationToken))
                 return new BlueprintStagingSyncResult(BlueprintStagingSyncOutcome.Unchanged, repo.LastCommitSha);
@@ -104,11 +105,11 @@ internal sealed class BlueprintRepositoryStaging(
         return false;
     }
 
-    private static async Task<JsonElement> ReadManifestBlueprintsAsync(SourceAccess source, CancellationToken cancellationToken)
+    private async Task<JsonElement> ReadManifestBlueprintsAsync(SourceAccess source, CancellationToken cancellationToken)
     {
         var manifestUrl = BlueprintRepositorySource.ManifestUrl(source.Repo);
-        var manifestResponse = await BlueprintRepositorySource.SendAuthorizedGetAsync(
-            source.Client, manifestUrl, source.Repo.Url, source.Token, cancellationToken);
+        using var manifestResponse = await BlueprintRepositorySource.SendAuthorizedGetAsync(
+            source.Client, hostPolicy, manifestUrl, source.Repo.Url, source.Token, cancellationToken);
         manifestResponse.EnsureSuccessStatusCode();
 
         var manifestContent = await manifestResponse.Content.ReadAsStringAsync(cancellationToken);
@@ -140,8 +141,8 @@ internal sealed class BlueprintRepositoryStaging(
             throw new InvalidBlueprintManifestException($"blueprint '{manifestEntry.Id}' is listed more than once");
 
         var fileUrl = BlueprintRepositorySource.FileUrl(source.Repo, manifestEntry.File);
-        var contentResponse = await BlueprintRepositorySource.SendAuthorizedGetAsync(
-            source.Client, fileUrl, source.Repo.Url, source.Token, cancellationToken);
+        using var contentResponse = await BlueprintRepositorySource.SendAuthorizedGetAsync(
+            source.Client, hostPolicy, fileUrl, source.Repo.Url, source.Token, cancellationToken);
         contentResponse.EnsureSuccessStatusCode();
         var contentJson = await contentResponse.Content.ReadAsStringAsync(cancellationToken);
 

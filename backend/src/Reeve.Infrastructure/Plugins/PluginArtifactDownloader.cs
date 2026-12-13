@@ -24,22 +24,28 @@ internal sealed class PluginArtifactDownloader(
         _ => throw new PluginInstallFailedException("unsupported_provider", $"No IPluginProvider is wired for {provider}."),
     };
 
-    private static string RepoBaseUrl(PluginRepository repo)
+    internal static string RepoBaseUrl(PluginRepositoryProvider provider, string slug)
     {
-        if (repo.Provider != PluginRepositoryProvider.GitLab)
-            return $"https://github.com/{repo.Slug}";
+        if (provider != PluginRepositoryProvider.GitLab)
+            return $"https://github.com/{slug}";
 
-        var trimmed = repo.Slug.Trim().Trim('/');
+        var trimmed = slug.Trim().Trim('/');
         var firstSlash = trimmed.IndexOf('/');
         var host = firstSlash > 0 ? trimmed[..firstSlash] : trimmed;
         var path = firstSlash > 0 ? trimmed[(firstSlash + 1)..] : string.Empty;
         return $"https://{host}/{path}";
     }
 
-    internal static string? CredentialFor(PluginRepository repo, string requestUrl, string? token)
-        => Reeve.Infrastructure.Repositories.RepositoryAuthorization.ShouldSendCredentialTo(RepoBaseUrl(repo), requestUrl)
-            ? token
-            : null;
+    internal static Reeve.Application.Repositories.RepositoryToken? TokenFor(PluginRepository repo, string? token)
+        => string.IsNullOrWhiteSpace(token)
+            ? null
+            : new Reeve.Application.Repositories.RepositoryToken(RepoBaseUrl(repo.Provider, repo.Slug), token);
+
+    internal static string CredentialAddress(PluginRepositoryProvider provider, string slug)
+        => provider == PluginRepositoryProvider.Oci
+           && Reeve.Application.Repositories.OciReference.TryParse($"{slug}:latest", out var oci)
+            ? oci.Registry
+            : RepoBaseUrl(provider, slug);
 
     internal static bool IsWasmModule(string path, out string reason)
     {
@@ -134,7 +140,7 @@ internal sealed class PluginArtifactDownloader(
             : new PluginInstallFailedException("asset_too_large", $"Asset exceeds cap of {maxAssetSizeBytes} bytes.");
     }
 
-    internal async Task DownloadAndVerifyAsync(string url, string targetPath, string expectedSha256Lower, IPluginProvider provider, string? token, CancellationToken cancellationToken)
+    internal async Task DownloadAndVerifyAsync(string url, string targetPath, string expectedSha256Lower, IPluginProvider provider, Reeve.Application.Repositories.RepositoryToken? token, CancellationToken cancellationToken)
     {
         await using var network = await provider.DownloadAssetAsync(url, token, cancellationToken);
         await using var file = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);

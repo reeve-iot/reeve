@@ -20,6 +20,27 @@ Upgrading:
   identifier cannot start or end with whitespace." and the form flags it. Triggers already stored with such an id keep
   firing under the id as stored, but saving such a trigger again is refused until the id is changed
   (the URL of the webhook changes with it).
+- **Repository credential hosts are validated.** A new repository credential's host must be a host, a host and port,
+  or an http(s) URL with no path, and it can be attached only to a repository or index on that host and port (the
+  GitHub hosts count as one, and may also be attached to a repository on `ghcr.io`). Existing credentials keep working, and an existing attachment keeps working unless it falls under the plain-http rule in the next item. A stored host that does not
+  parse blocks only a new attach, with `credential_host_unreadable`: store the token again as a new credential with a
+  valid host and attach that one. Editing an index re-checks the attachment only when its credential or URL changes.
+- **Blueprint sync stays on `Repositories:AllowedHosts`.** Every blueprint sync request and redirect hop must go to a
+  host on that list, and a github.com or GitLab repository URL must be on it even with a raw-URL template. A
+  repository whose raw-URL template host, or the host its downloads redirect to, is not on the list fails its next
+  sync with an error naming that host and an entry in the egress block log; add the host to
+  `Repositories:AllowedHosts`.
+- **A repository token is sent to the GitHub hosts only for a repository on a GitHub host.** A blueprint or widget
+  repository on another host (for example `https://git.home/acme/bp`) that uses a raw-URL template pointing at
+  `raw.githubusercontent.com` used to send its token there. Its token now reaches only the repository's own host and
+  port, so such a template is fetched without it and fails with a message that the token was withheld. If the files are
+  private, serve them from the repository's own host. A credential can no longer be attached to a plain-http repository, and a repository
+  already on plain http no longer receives its token. An index child on plain http silently loses the index credential
+  when the index's enabled state changes (a sync reports it as a warning); serve the repository over https.
+- **Private GitLab plugin repositories on a host without "gitlab" in its name work for the manifest and the asset
+  download too.** The token goes only to the repository's own host, port and project, and no longer to the GitHub hosts
+  when a release link points there.
+
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
   that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the

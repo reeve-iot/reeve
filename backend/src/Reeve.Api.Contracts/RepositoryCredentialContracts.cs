@@ -12,9 +12,20 @@ public sealed record RepositoryCredentialDto(
     Guid CreatedByUserId,
     DateTimeOffset CreatedAtUtc);
 
-/// <summary>Stores a PAT for a single host (e.g. <c>github.com</c>, a self-hosted GitLab domain). One
-/// credential can authorize an index plus all the repositories it fans out to.</summary>
+public static class RepositoryCredentialHostFormat
+{
+    private const string Label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+
+    private const string Port = "(?:6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3})";
+
+    private const string HostAndPort = Label + "(?:\\." + Label + ")*(?::" + Port + ")?";
+
+    public const string Pattern = "^ *(?:[Hh][Tt][Tt][Pp][Ss]?://" + HostAndPort + "/?|" + HostAndPort + ") *$";
+}
+
+/// <summary>Stores a PAT for a single host (e.g. <c>github.com</c>, a self-hosted GitLab domain). A credential is
+/// attached only to a repository or index on that host; the GitHub hosts count as one.</summary>
 public sealed record CreateRepositoryCredentialRequest(
-    [Required] [StringLength(253)] [NoControlCharacters] string Host,
+    [Required] [StringLength(253)] [NoControlCharacters] [RegularExpression(RepositoryCredentialHostFormat.Pattern)] string Host,
     [Required] [StringLength(200)] [NoControlCharacters] string Label,
     [Required] [StringLength(512)] string Token);

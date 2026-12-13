@@ -102,9 +102,9 @@ internal sealed partial class PluginArtifactRePuller(
         }
 
         var provider = downloader.ResolveProvider(repo.Provider);
-        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
-        var assetToken = PluginArtifactDownloader.CredentialFor(repo, release.AssetDownloadUrl, token);
-        await downloader.DownloadAndVerifyAsync(release.AssetDownloadUrl, stagedPath, release.Sha256, provider, assetToken, cancellationToken);
+        var token = PluginArtifactDownloader.TokenFor(
+            repo, repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null);
+        await downloader.DownloadAndVerifyAsync(release.AssetDownloadUrl, stagedPath, release.Sha256, provider, token, cancellationToken);
         return null;
     }
 
@@ -447,7 +447,7 @@ internal sealed partial class PluginArtifactRePuller(
 
             await downloader.DownloadAndVerifyAsync(
                 release.AssetDownloadUrl, entryPath, release.Sha256, downloader.ResolveProvider(repo.Provider),
-                PluginArtifactDownloader.CredentialFor(repo, release.AssetDownloadUrl, token), cancellationToken);
+                PluginArtifactDownloader.TokenFor(repo, token), cancellationToken);
             return await File.ReadAllBytesAsync(entryPath, cancellationToken);
         }
         finally

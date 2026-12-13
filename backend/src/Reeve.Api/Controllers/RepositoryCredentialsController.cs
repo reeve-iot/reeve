@@ -37,9 +37,16 @@ public sealed class RepositoryCredentialsController(IRepositoryCredentialStore s
         if (string.IsNullOrWhiteSpace(request.Token))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Token is required."));
 
-        var created = await store.CreateAsync(userId, request.Host.Trim(), request.Label.Trim(), request.Token, cancellationToken: cancellationToken);
-        var dto = ToContract(created);
-        return CreatedAtAction(nameof(List), new { id = dto.Id }, dto);
+        try
+        {
+            var created = await store.CreateAsync(userId, request.Host.Trim(), request.Label.Trim(), request.Token, cancellationToken: cancellationToken);
+            var dto = ToContract(created);
+            return CreatedAtAction(nameof(List), new { id = dto.Id }, dto);
+        }
+        catch (Reeve.Domain.Entities.InvalidRepositoryCredentialHostException ex)
+        {
+            return BadRequest(CreateProblemWithCode(StatusCodes.Status400BadRequest, ex.Reason, ex.Message));
+        }
     }
 
     [HttpDelete("{id:guid}")]

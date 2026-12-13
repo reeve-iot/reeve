@@ -99,8 +99,8 @@ public sealed class GitHubPluginProviderTests
         var provider = new GitHubPluginProvider(factory, Options.Create(new PluginsOptions { MaxReleasesPerRepo = 50 }),
             NullLogger<GitHubPluginProvider>.Instance);
 
-        await provider.ListReleasesAsync("acme/private-plugin", "ghp_repo_token", CancellationToken.None);
-        await provider.DownloadManifestAsync(manifestUrl, "ghp_repo_token", CancellationToken.None);
+        await provider.ListReleasesAsync("acme/private-plugin", new Reeve.Application.Repositories.RepositoryToken("https://github.com/acme/private-plugin", "ghp_repo_token"), CancellationToken.None);
+        await provider.DownloadManifestAsync(manifestUrl, new Reeve.Application.Repositories.RepositoryToken("https://github.com/acme/private-plugin", "ghp_repo_token"), CancellationToken.None);
 
         seen[0].Should().Be((new Uri("https://api.github.com/repos/acme/private-plugin/releases?per_page=30"), "ghp_repo_token"));
         seen[1].Bearer.Should().Be(presented ? "ghp_repo_token" : null);

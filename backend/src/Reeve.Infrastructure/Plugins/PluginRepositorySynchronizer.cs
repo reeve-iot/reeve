@@ -220,7 +220,8 @@ internal sealed partial class PluginRepositorySynchronizer(
         PluginRepository repo, SyncWalk walk, CancellationToken syncLockLost, CancellationToken cancellationToken)
     {
         var provider = downloader.ResolveProvider(repo.Provider);
-        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
+        var token = PluginArtifactDownloader.TokenFor(
+            repo, repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null);
         var releases = await provider.ListReleasesAsync(repo.Slug, token, cancellationToken);
 
         foreach (var release in releases)
@@ -237,7 +238,7 @@ internal sealed partial class PluginRepositorySynchronizer(
     }
 
     private async Task<bool> TryRecordProviderReleaseAsync(
-        PluginRepository repo, Reeve.Application.Plugins.Providers.IPluginProvider provider, string? token, Reeve.Application.Plugins.Providers.ProviderRelease release, SyncWalk walk,
+        PluginRepository repo, Reeve.Application.Plugins.Providers.IPluginProvider provider, Reeve.Application.Repositories.RepositoryToken? token, Reeve.Application.Plugins.Providers.ProviderRelease release, SyncWalk walk,
         CancellationToken cancellationToken)
     {
         var version = release.Version;
@@ -282,13 +283,12 @@ internal sealed partial class PluginRepositorySynchronizer(
     }
 
     private async Task<(string ManifestJson, ManifestDocument Manifest)?> FetchProviderManifestAsync(
-        PluginRepository repo, Reeve.Application.Plugins.Providers.IPluginProvider provider, string? token, Reeve.Application.Plugins.Providers.ProviderRelease release,
+        PluginRepository repo, Reeve.Application.Plugins.Providers.IPluginProvider provider, Reeve.Application.Repositories.RepositoryToken? token, Reeve.Application.Plugins.Providers.ProviderRelease release,
         CancellationToken cancellationToken)
     {
         try
         {
-            var manifestToken = PluginArtifactDownloader.CredentialFor(repo, release.ManifestAssetUrl, token);
-            var manifestJson = await provider.DownloadManifestAsync(release.ManifestAssetUrl, manifestToken, cancellationToken);
+            var manifestJson = await provider.DownloadManifestAsync(release.ManifestAssetUrl, token, cancellationToken);
             PluginManifestSize.Refuse(manifestJson);
             var manifest = PluginReleaseManifest.ParseManifest(manifestJson, logger);
             PluginReleaseManifest.RefuseDeclarationProblem(manifest);

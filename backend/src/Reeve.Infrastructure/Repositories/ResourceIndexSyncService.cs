@@ -124,7 +124,7 @@ internal sealed partial class ResourceIndexSyncService(
             if (index.CredentialId is Guid credentialId && !credentialWithheld)
             {
                 var token = await credentialStore.GetTokenAsync(credentialId, cancellationToken);
-                RepositoryAuthorization.Apply(request, RepositoryAuthorization.ProviderForHost(index.Url), token);
+                RepositoryAuthorization.ApplyToIndexRequest(request, index.Url, token);
             }
 
             using var response = await client.SendAsync(request, cancellationToken);

@@ -65,6 +65,8 @@ internal sealed partial class PluginRepositoryAdministration(
         if (request.CredentialId is Guid credentialId
             && !await db.RepositoryCredentials.AnyAsync(c => c.Id == credentialId, cancellationToken))
             throw new ArgumentException($"Repository credential '{credentialId}' does not exist.");
+        await Reeve.Infrastructure.Repositories.RepositoryAuthorization.EnsureCredentialHostCoversAsync(
+            db, request.CredentialId, PluginArtifactDownloader.CredentialAddress(provider, request.Slug), cancellationToken);
 
         var repo = new PluginRepository(
             Guid.NewGuid(),
