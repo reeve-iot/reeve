@@ -85,6 +85,21 @@ beforeAll(async () => {
   cleanup()
 }, 300_000)
 
+describe('PluginRepositoryDetailPage without a plugin pool', () => {
+  it('withNoPoolInstallIsUnavailable', async () => {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+
+    expect(await screen.findByTestId('no-plugin-pool-notice')).toHaveTextContent('no plugin pool exists')
+    const action = await screen.findByTestId('release-action-1.2.3')
+    await waitFor(() => expect(action).toBeDisabled())
+    expect(action).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
+  })
+})
+
 describe('PluginRepositoryDetailPage', () => {
   it('renders the cached releases for a repository', async () => {
     vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
@@ -127,6 +142,7 @@ describe('PluginRepositoryDetailPage', () => {
       grantedPermissions: [],
       grantedDeviceTypes: [],
       grantedHosts: [],
+      poolId: 'default',
     })
   })
 
@@ -175,6 +191,7 @@ describe('PluginRepositoryDetailPage', () => {
       grantedPermissions: [],
       grantedDeviceTypes: [],
       grantedHosts: [],
+      poolId: 'default',
       acknowledgedAnomalies: ['dll_name_changed'],
     })
   })

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
@@ -14,7 +14,10 @@ import {
   consentProjectionWire,
   orchestratorResponseWire,
 } from '../../test/workloadWire'
-import type { InstallPluginFromRepositoryRequest } from '../../contracts/generated/plugins'
+import type {
+  InstallPluginFromRepositoryRequest,
+  PluginPoolResponse,
+} from '../../contracts/generated/plugins'
 
 const REPO_ID = '11111111-1111-1111-1111-111111111111'
 const PLUGIN_TYPE = 'acme/zwave'
@@ -131,6 +134,41 @@ const baseProps = {
   onClose: vi.fn(),
 }
 
+
+function poolFixture(id: string, isDefault: boolean): PluginPoolResponse {
+  return {
+    id,
+    name: `${id} pool`,
+    connectsFromOutside: true,
+    connected: true,
+    since: '2026-05-20T10:00:00Z',
+    replicaId: null,
+    build: '1.0.0',
+    types: [],
+    requiredProcesses: 1,
+    hostReplicaId: null,
+    isDefault,
+  }
+}
+
+function listPools(pools: PluginPoolResponse[]) {
+  server.use(http.get('/api/plugins/pools', () => HttpResponse.json(pools)))
+}
+
+async function openPoolChoices() {
+  const picker = await screen.findByTestId('pool-picker')
+  fireEvent.mouseDown(within(picker).getByRole('combobox'))
+  return screen.findAllByRole('option')
+}
+
+const WASM_MANIFEST = JSON.stringify({
+  pluginTypeId: 'acme/wasm-widget',
+  version: '1.0.0',
+  displayName: 'Acme Widget',
+  loader: 'wasm',
+  permissions: [],
+})
+
 describe('PluginInstallDialog — non-deployment plugin keeps the single-stage form', () => {
   it('renders the single-stage form (no stepper) and installs with NO workload fields', async () => {
     const bodies = captureInstall()
@@ -142,6 +180,7 @@ describe('PluginInstallDialog — non-deployment plugin keeps the single-stage f
     expect(screen.queryByTestId('wizard-next')).not.toBeInTheDocument()
     expect(screen.queryByText('Prerequisites')).not.toBeInTheDocument()
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
@@ -188,6 +227,115 @@ describe('PluginInstallDialog — deployment plugin renders the wizard', () => {
     expect(next).toBeDisabled()
 
     await userEvent.click(await screen.findByTestId('consent-ack'))
+    await waitFor(() => expect(next).toBeEnabled())
+  })
+})
+
+describe('PluginInstallDialog — the pool a native plugin runs in', () => {
+  it('aNativeInstallPreselectsTheDefaultPool', async () => {
+    listPools([poolFixture('attic', false), poolFixture('main', true)])
+    const bodies = captureInstall()
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={NON_DEPLOYMENT_MANIFEST} />)
+
+    const picker = await screen.findByTestId('pool-picker')
+    await waitFor(() => expect(within(picker).getByRole('combobox')).toHaveTextContent('main pool (main) - default'))
+    const submit = screen.getByTestId('install-submit')
+    await waitFor(() => expect(submit).toBeEnabled())
+    await userEvent.click(submit)
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0].poolId).toBe('main')
+  })
+
+  it('sends the pool the operator picks instead of the default', async () => {
+    listPools([poolFixture('attic', false), poolFixture('main', true)])
+    const bodies = captureInstall()
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={NON_DEPLOYMENT_MANIFEST} />)
+
+    const options = await openPoolChoices()
+    await userEvent.click(options.find((option) => option.textContent?.includes('attic')) as HTMLElement)
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0].poolId).toBe('attic')
+  })
+
+  it('withoutADefaultTheInstallButtonWaitsForAChoice', async () => {
+    listPools([poolFixture('attic', false), poolFixture('cellar', false)])
+    const bodies = captureInstall()
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={NON_DEPLOYMENT_MANIFEST} />)
+
+    const picker = await screen.findByTestId('pool-picker')
+    const submit = screen.getByTestId('install-submit')
+    expect(submit).toBeDisabled()
+    expect(submit).toHaveAttribute('title', 'Choose the pool this plugin type runs in.')
+    expect(within(picker).getByText('Choose the pool this plugin type runs in.')).toBeInTheDocument()
+
+    const options = await openPoolChoices()
+    await userEvent.click(options.find((option) => option.textContent?.includes('cellar')) as HTMLElement)
+    await waitFor(() => expect(submit).toBeEnabled())
+    await userEvent.click(submit)
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0].poolId).toBe('cellar')
+  })
+
+  it('aWasmInstallShowsNoPickerAndSendsNoPool', async () => {
+    listPools([poolFixture('main', true)])
+    const bodies = captureInstall()
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={WASM_MANIFEST} />)
+
+    const submit = await screen.findByTestId('install-submit')
+    await waitFor(() => expect(submit).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(submit)
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0]).not.toHaveProperty('poolId')
+  })
+
+  it('aDeploymentInstallAsksForThePoolAndSendsIt', async () => {
+    listPools([poolFixture('attic', false), poolFixture('main', true)])
+    stubWizardEndpoints()
+    stubRetainedVolumes([])
+    const bodies = captureInstall()
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={deploymentManifest()} />)
+
+    const picker = await screen.findByTestId('pool-picker')
+    await waitFor(() => expect(within(picker).getByRole('combobox')).toHaveTextContent('main pool (main) - default'))
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    for (let step = 0; step < 4; step += 1) {
+      const next = screen.getByTestId('wizard-next')
+      await waitFor(() => expect(next).toBeEnabled())
+      await userEvent.click(next)
+    }
+    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect(bodies[0].poolId).toBe('main')
+  })
+
+  it('aDeploymentInstallWithoutADefaultCannotAdvanceUntilAPoolIsChosen', async () => {
+    listPools([poolFixture('attic', false)])
+    stubWizardEndpoints()
+    stubRetainedVolumes([])
+    captureInstall()
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={deploymentManifest()} />)
+
+    await screen.findByTestId('pool-picker')
+    await userEvent.click(await screen.findByTestId('consent-ack'))
+    const next = screen.getByTestId('wizard-next')
+    expect(next).toBeDisabled()
+
+    const options = await openPoolChoices()
+    await userEvent.click(options[0])
     await waitFor(() => expect(next).toBeEnabled())
   })
 })

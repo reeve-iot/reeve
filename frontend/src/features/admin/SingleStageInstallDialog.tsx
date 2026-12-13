@@ -38,6 +38,8 @@ import { usePluginConfigFields } from './usePluginConfigFields'
 import { getInitialConfig } from './pluginConfigInitial'
 import { UpdateIdentityHeader } from './UpdateIdentityHeader'
 import { SourceSwitchNotice } from './SourceSwitchNotice'
+import { PoolPicker } from './PoolPicker'
+import { usePoolPlacement } from './usePoolPlacement'
 import { confirmationAnomaliesOf, isRequiresConfirmationError, reportInstallOutcome } from './pluginInstallOutcome'
 import {
   manifestConfigSchema,
@@ -249,6 +251,7 @@ export function SingleStageInstallDialog({
   const closeSetupNotice = () => setSetupNotice(null)
   const [instanceFailureReason, setInstanceFailureReason] = useState<string | null>(null)
 
+  const placement = usePoolPlacement(manifest, open)
   const sdkFloor = useMemo(() => manifestSdkFloor(manifest), [manifest])
   const hostStatus = useQuery({
     queryKey: queryKeys.systemStatus,
@@ -317,6 +320,7 @@ export function SingleStageInstallDialog({
       grantedDeviceTypes: grantedTypes,
       grantedHosts: grantedHosts,
       ...(identity.includeConfig ? { config } : {}),
+      ...(placement.poolId !== undefined ? { poolId: placement.poolId } : {}),
       ...(acknowledgedAnomalies !== undefined ? { acknowledgedAnomalies } : {}),
     }
   }
@@ -408,6 +412,7 @@ export function SingleStageInstallDialog({
                 onDisplayNameChange: setDisplayName,
                 onEnabledChange: setIsEnabled,
               })}
+              <PoolPicker placement={placement} disabled={installMutation.isPending} />
               <Box>
                 <Typography variant="subtitle2" color="textSecondary" gutterBottom>
                   Permissions &amp; device access
@@ -462,7 +467,8 @@ export function SingleStageInstallDialog({
             <Button
               variant="contained"
               onClick={handleSubmit}
-              disabled={installMutation.isPending || !version}
+              disabled={installMutation.isPending || !version || placement.blocked}
+              title={placement.blockedTitle}
               data-testid="install-submit"
             >
               {installMutation.isPending ? 'Installing...' : 'Install'}

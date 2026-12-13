@@ -1004,6 +1004,8 @@ export function createDefaultHandlers() {
     }),
 
     http.get('/api/plugins/instances', () => HttpResponse.json([])),
+    http.get('/api/plugins/types', () => HttpResponse.json([])),
+    http.get('/api/plugins/pools/unplaced', () => HttpResponse.json([])),
     http.get('/api/plugins/pools', () =>
       HttpResponse.json([
         {

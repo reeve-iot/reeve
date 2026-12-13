@@ -27,6 +27,8 @@ import { PluginRepositorySigningKeyPanel } from './PluginRepositorySigningKeyPan
 import { deriveVersionAction } from './pluginVersionActions'
 import { Timestamp } from '../../lib/Timestamp'
 import { PageHeader } from '../../components/PageHeader'
+import { NO_PLUGIN_POOL_TEXT, NoPluginPoolNotice } from './NoPluginPoolNotice'
+import { usePluginPoolList } from './usePluginPoolList'
 
 function parseManifest(raw: string): PluginManifest | null {
   try {
@@ -43,6 +45,7 @@ export function PluginRepositoryDetailPage() {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
+  const { noPool } = usePluginPoolList(canManage)
 
   const reposQuery = useQuery({
     queryKey: queryKeys.pluginRepositories,
@@ -128,6 +131,7 @@ export function PluginRepositoryDetailPage() {
       )}
 
       {pluginInstallOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
+      {noPool && <NoPluginPoolNotice sx={{ mb: 2 }} />}
 
       <PluginRepositorySigningKeyPanel
         repo={repo}
@@ -179,8 +183,8 @@ export function PluginRepositoryDetailPage() {
                         size="small"
                         variant="contained"
                         onClick={() => setInstallTarget(release)}
-                        disabled={release.isYanked || action.disabled || !pluginInstallOn}
-                        title={pluginInstallOn ? undefined : CAPABILITY_SWITCHED_OFF_TITLE}
+                        disabled={release.isYanked || action.disabled || !pluginInstallOn || noPool}
+                        title={pluginInstallOn ? (noPool ? NO_PLUGIN_POOL_TEXT : undefined) : CAPABILITY_SWITCHED_OFF_TITLE}
                         data-testid={`release-action-${release.version}`}
                       >
                         {action.label}

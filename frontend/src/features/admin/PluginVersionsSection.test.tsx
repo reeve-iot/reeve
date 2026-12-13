@@ -83,6 +83,24 @@ beforeAll(async () => {
   vi.restoreAllMocks()
 }, 300_000)
 
+describe('PluginMarketplaceDetailPage — Versions section without a plugin pool', () => {
+  it('withNoPoolInstallIsUnavailable', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
+    vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    await screen.findByTestId('version-row-2.8.0')
+    for (const version of ['2.10.0', '2.8.0']) {
+      const action = screen.getByTestId(`version-action-${version}`)
+      await waitFor(() => expect(action).toBeDisabled())
+      expect(action).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
+    }
+  })
+})
+
 describe('PluginMarketplaceDetailPage — Versions section', () => {
   function mockApis(detail = detailFixture()) {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detail)

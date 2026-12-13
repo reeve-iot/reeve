@@ -73,6 +73,39 @@ beforeAll(async () => {
   cleanup()
 }, 300_000)
 
+describe('PluginMarketplaceDetailPage without a plugin pool', () => {
+  it('withNoPoolInstallIsUnavailable', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+    vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
+
+    expect(await screen.findByTestId('no-plugin-pool-notice')).toHaveTextContent('Create a pool in Settings > Plugins > Pools')
+    const installButton = screen.getByRole('button', { name: /^install$/i })
+    expect(installButton).toBeDisabled()
+    expect(installButton).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
+    expect(screen.queryByTestId('install-submit')).not.toBeInTheDocument()
+  })
+
+  it('withNoPoolUpdateIsUnavailableButUninstallStays', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture({
+      isInstalled: true,
+      installedVersion: '1.0.0',
+      installedInstances: [{ pluginInstanceId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', displayName: 'Acme Foo', isEnabled: true, currentVersion: '1.0.0' }],
+    }))
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+    vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    await screen.findByTestId('no-plugin-pool-notice')
+    const update = await screen.findByTestId('user-update-btn')
+    expect(update).toBeDisabled()
+    expect(update).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
+    expect(screen.getByTestId('uninstall-type')).toBeEnabled()
+  })
+})
+
 describe('PluginMarketplaceDetailPage first-time install', () => {
   it('offers a real Install action when the plugin has no installed instances and installs it', async () => {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
@@ -96,6 +129,7 @@ describe('PluginMarketplaceDetailPage first-time install', () => {
       grantedPermissions: ['devices.control'],
       grantedDeviceTypes: ['Climate'],
       grantedHosts: [],
+      poolId: 'default',
     })
   })
 

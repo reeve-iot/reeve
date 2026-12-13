@@ -1,4 +1,4 @@
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
@@ -220,6 +220,33 @@ describe('PluginMarketplacePage', () => {
     await renderApp({ path: '/app/admin/plugin-marketplace' })
 
     expect(await screen.findByText(/no plugins available yet/i)).toBeInTheDocument()
+  })
+})
+
+describe('PluginMarketplacePage without a plugin pool', () => {
+  it('withNoPoolInstallIsUnavailable', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'search').mockResolvedValue(searchResponseFixture)
+    vi.spyOn(apiClient.pluginPools, 'list').mockResolvedValue([])
+
+    await renderApp({ path: '/app/admin/plugin-marketplace' })
+
+    const notice = await screen.findByTestId('no-plugin-pool-notice')
+    expect(notice).toHaveTextContent('Plugins cannot be installed or updated while no plugin pool exists.')
+    expect(within(notice).getByRole('link', { name: /pools tab/i })).toHaveAttribute('href', '/app/admin/plugin-pools')
+    const card = await screen.findByTestId('marketplace-card-acme/reeve-foo')
+    await waitFor(() => expect(within(card).getByRole('button', { name: /^install$/i })).toBeDisabled())
+    expect(within(card).getByRole('button', { name: /^install$/i })).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
+    expect(within(card).getByRole('button', { name: /details/i })).toBeEnabled()
+  })
+
+  it('shows no notice and a usable Install while a pool exists', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'search').mockResolvedValue(searchResponseFixture)
+
+    await renderApp({ path: '/app/admin/plugin-marketplace' })
+
+    const card = await screen.findByTestId('marketplace-card-acme/reeve-foo')
+    expect(within(card).getByRole('button', { name: /^install$/i })).toBeEnabled()
+    expect(screen.queryByTestId('no-plugin-pool-notice')).not.toBeInTheDocument()
   })
 })
 

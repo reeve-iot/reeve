@@ -42,6 +42,8 @@ import { getInitialConfig } from './pluginConfigInitial'
 import { computeUpdatePrefillParameters, computeUpdatePrefillProvider } from './pluginUpdatePrefill'
 import { useUpdateDiff } from './useUpdateDiff'
 import { adoptableWorkloads } from './resourceAdoption'
+import { PoolPicker } from './PoolPicker'
+import { usePoolPlacement } from './usePoolPlacement'
 import { UpdateIdentityHeader } from './UpdateIdentityHeader'
 import { SourceSwitchNotice } from './SourceSwitchNotice'
 import {
@@ -310,6 +312,7 @@ export function WorkloadInstallWizard({
   const requestedHosts = useMemo(() => manifestRequestedHosts(manifest), [manifest])
   const configFields = useMemo(() => manifestConfigSchema(manifest), [manifest])
   const labelFields = usePluginConfigFields(manifest?.pluginTypeId, manifest, requestedHosts)
+  const placement = usePoolPlacement(manifest, open)
 
   const target: WorkloadWizardTarget = useMemo(
     () => ({
@@ -488,7 +491,8 @@ export function WorkloadInstallWizard({
       adoptDeclaredResourceWorkloadIds: adoptedResourceWorkloadIds.filter((id) =>
         adoptableResourceWorkloads.some((w) => w.workloadId === id)),
     })
-    return isUpdate && updateForInstanceId ? { ...request, instanceId: updateForInstanceId } : request
+    const placed = placement.poolId !== undefined ? { ...request, poolId: placement.poolId } : request
+    return isUpdate && updateForInstanceId ? { ...placed, instanceId: updateForInstanceId } : placed
   }
 
   function isCurrentRun(runSeedKey: string | null): boolean {
@@ -573,7 +577,7 @@ export function WorkloadInstallWizard({
   const deployBusy = installMutation.isPending || createInstanceMutation.isPending
   const sendsConfig = installIdentity().includeConfig || createsFirstInstance
   const configHostInvalid = sendsConfig && Object.keys(configHostFieldErrors(requestedHosts, config)).length > 0
-  const canAdvance = stepValidity.canAdvance && !updateParamsGated && !diffPending && !deployBusy
+  const canAdvance = stepValidity.canAdvance && !updateParamsGated && !diffPending && !deployBusy && !placement.blocked
 
   function holdForConfigErrors(): boolean {
     if (!configHostInvalid) return false
@@ -808,6 +812,7 @@ export function WorkloadInstallWizard({
               onDeploy={() => deploy()}
               onRetry={retryDeploy}
               consentInherited={consentInherited}
+              deployBlockedReason={placement.blockedTitle}
             />
           </Stack>
         )
@@ -824,6 +829,11 @@ export function WorkloadInstallWizard({
           {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
           {diffPending ? renderUpdateDiffGate() : (
             <>
+              {placement.applies && (
+                <Box sx={{ pt: 1, pb: 2 }}>
+                  <PoolPicker placement={placement} disabled={deployBusy || installCommitted} />
+                </Box>
+              )}
               <Stepper activeStep={activeStepIndex} sx={{ pt: 1, pb: 3 }}>
                 {steps.map((id) => (
                   <Step key={id}>

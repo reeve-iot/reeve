@@ -1,7 +1,9 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { server } from '../../test/server'
 import { AppThemeProvider } from '../../lib/theme-provider'
 import { apiClient } from '../../lib/api'
 import { useAuthStore } from '../auth/authStore'
@@ -86,6 +88,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
       .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
     renderUpdate()
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
@@ -97,6 +100,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
       .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
     renderUpdate()
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
@@ -110,10 +114,46 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
 
     await userEvent.clear(screen.getByLabelText(/Endpoint/))
     await userEvent.type(screen.getByLabelText(/Endpoint/), 'http://edited')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
     expect(install.mock.calls[0][1].config).toMatchObject({ endpoint: 'http://edited' })
+  })
+
+  it('anUpdateShowsThePoolReadOnly', async () => {
+    server.use(http.get('/api/plugins/types', () => HttpResponse.json([
+      { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: 'garage', runsInPool: true },
+    ])))
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    renderUpdate()
+
+    const readOnly = await screen.findByTestId('pool-picker-readonly')
+    expect(readOnly).toHaveTextContent('Runs in the pool garage')
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
+  it('anUpdateOfATypeThatIsNotAssignedAsksForThePool', async () => {
+    server.use(http.get('/api/plugins/types', () => HttpResponse.json([
+      { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: null, runsInPool: true },
+    ])))
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    renderUpdate()
+
+    await screen.findByTestId('pool-picker')
+    expect(screen.queryByTestId('pool-picker-readonly')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).toMatchObject({ poolId: 'default' })
   })
 
   it('keeps the identity fields for a FRESH install', () => {
@@ -148,6 +188,7 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
       />,
     )
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())

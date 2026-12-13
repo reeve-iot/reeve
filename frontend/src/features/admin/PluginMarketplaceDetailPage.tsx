@@ -53,6 +53,9 @@ import { pluginSignatureChip, pluginSignatureChipHref } from './pluginSignatureC
 import { PluginAdditionalAsksDialog } from './PluginAdditionalAsksDialog'
 import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
 import { PluginInstallDialog } from './PluginInstallDialog'
+import { NO_PLUGIN_POOL_TEXT, NoPluginPoolNotice } from './NoPluginPoolNotice'
+import { usePluginPoolList } from './usePluginPoolList'
+import { usePoolPlacement } from './usePoolPlacement'
 import { PluginUninstallDialog } from './PluginUninstallDialog'
 import { PluginReplicaOutcomesPanel } from './PluginReplicaOutcomesPanel'
 import { pluginRunsPath } from './workflows/executions/pluginRuns'
@@ -222,6 +225,7 @@ interface InstalledPanelContext {
   canManage: boolean
   canViewRuns: boolean
   changeTitle: string | undefined
+  updateBlockedTitle: string | undefined
   autoOpenUpdate: (instanceId: string | null) => boolean
   onUpdateDialogClosed: () => void
   onUninstall: (pluginTypeId: string) => void
@@ -251,6 +255,7 @@ function renderInstalledPanel(detail: PluginMarketplaceDetail, context: Installe
                       autoUpdateMode={detail.autoUpdateMode}
                       installedVersion={detail.installedVersion ?? null}
                       canManage={context.canChange}
+                      updateBlockedTitle={context.updateBlockedTitle}
                       latestVersion={detail.latestVersion}
                       latestManifest={latestManifest}
                       latestManifestJson={detail.manifestJson}
@@ -305,7 +310,10 @@ export function PluginMarketplaceDetailPage() {
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const canChange = canManage && pluginInstallOn
+  const { noPool } = usePluginPoolList(canManage)
+  const canInstall = canChange && !noPool
   const changeTitle = changeTitleOf(canManage, pluginInstallOn)
+  const installTitle = canChange && noPool ? NO_PLUGIN_POOL_TEXT : changeTitle
   const canViewRuns = permissions.includes('audit.view')
 
   const detailQuery = useQuery({
@@ -334,13 +342,13 @@ export function PluginMarketplaceDetailPage() {
   const manifestTypeId = pluginTypeIdOf(detail.manifestJson)
   const installedTypeId = notInstalled ? null : manifestTypeId
   const hasInstances = detail.installedInstances.length > 0
-  const autoInstall = isAutoInstallRequested(searchParams, canChange && notInstalled, dismissedFor !== repositoryId)
+  const autoInstall = isAutoInstallRequested(searchParams, canInstall && notInstalled, dismissedFor !== repositoryId)
   if (autoInstall && installSessionFor !== repositoryId) {
     setInstallSessionFor(repositoryId)
   }
   const installOpen = manualInstallFor === repositoryId || autoInstall || installSessionFor === repositoryId
 
-  const autoUpdate = searchParams.get('update') === '1' && canChange && !notInstalled
+  const autoUpdate = searchParams.get('update') === '1' && canInstall && !notInstalled
   if (autoUpdate && updateSessionFor !== repositoryId) {
     setUpdateSessionFor(repositoryId)
   }
@@ -357,6 +365,7 @@ export function PluginMarketplaceDetailPage() {
         ← Back to marketplace
       </Link>
       {pluginInstallOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
+      {noPool && <NoPluginPoolNotice sx={{ mb: 2 }} />}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ alignItems: 'flex-start' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ mb: 1 }}>
@@ -392,9 +401,9 @@ export function PluginMarketplaceDetailPage() {
             ? renderInstallPanel({
                 switchFrom,
                 latestVersion: detail.latestVersion,
-                canChange,
+                canChange: canInstall,
                 canManage,
-                changeTitle,
+                changeTitle: installTitle,
                 onInstall: () => setManualInstallFor(repositoryId),
               })
             : renderInstalledPanel(detail, {
@@ -406,6 +415,7 @@ export function PluginMarketplaceDetailPage() {
                 canManage,
                 canViewRuns,
                 changeTitle,
+                updateBlockedTitle: noPool ? NO_PLUGIN_POOL_TEXT : undefined,
                 autoOpenUpdate: (instanceId) =>
                   updateSessionFor === repositoryId && instanceId === firstInstanceId,
                 onUpdateDialogClosed: () => {
@@ -583,6 +593,7 @@ interface InstalledInstanceRowProps {
   autoUpdateMode: string
   installedVersion: string | null
   canManage: boolean
+  updateBlockedTitle?: string
   latestVersion: string
   latestManifest: PluginManifest | null
   latestManifestJson: string | null
@@ -656,7 +667,7 @@ function renderUpdateOutcomeAlerts(props: UpdateOutcomeAlertsProps) {
   )
 }
 
-export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, autoUpdateMode, installedVersion, canManage, latestVersion, latestManifest, latestManifestJson, deploymentBearing = false, autoOpenUpdate = false, onUpdateDialogClosed }: InstalledInstanceRowProps) {
+export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, autoUpdateMode, installedVersion, canManage, updateBlockedTitle, latestVersion, latestManifest, latestManifestJson, deploymentBearing = false, autoOpenUpdate = false, onUpdateDialogClosed }: InstalledInstanceRowProps) {
   const initialMode = (autoUpdateMode ?? 'None') as PluginAutoUpdateMode
   const [mode, setMode] = useState<PluginAutoUpdateMode>(initialMode)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
@@ -715,14 +726,17 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
       setDeepLinkHighlight(true)
     }
   }
+  const updateAvailable = isPluginUpdateAvailable(installedVersion, latestVersion)
+  const placement = usePoolPlacement(latestManifest, canManage && updateAvailable)
+  const updateViaDialog = deploymentBearing || placement.unplaced
   const updateButtonRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
-    if (!deepLinkFocusPending) return
+    if (!deepLinkFocusPending || placement.typesPending) return
     updateButtonRef.current?.focus()
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot request consumed; see above
     setDeepLinkFocusPending(false)
     onUpdateDialogClosed?.()
-  }, [deepLinkFocusPending, onUpdateDialogClosed])
+  }, [deepLinkFocusPending, placement.typesPending, onUpdateDialogClosed])
   const [installRestartSnackbarOpen, setInstallRestartSnackbarOpen] = useState(false)
   const [updateAnomalies, setUpdateAnomalies] = useState<PluginUpdateAnomaly[] | null>(null)
   const [updateDoneVersion, setUpdateDoneVersion] = useState<string | null>(null)
@@ -730,7 +744,6 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
   const [hostUpgradeReason, setHostUpgradeReason] = useState<string | null>(null)
   const [artifactRejectedReason, setArtifactRejectedReason] = useState<string | null>(null)
   const lastGrantRef = useRef<{ grantedCodes: string[]; grantedDeviceTypes: string[]; grantedHosts: string[] } | null>(null)
-  const updateAvailable = isPluginUpdateAvailable(installedVersion, latestVersion)
   const updateMutation = useMutation({
     mutationFn: (vars: {
       granted: { grantedCodes: string[]; grantedDeviceTypes: string[]; grantedHosts: string[] }
@@ -890,12 +903,13 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
             ref={updateButtonRef}
             size="small"
             variant={deepLinkHighlight ? 'contained' : 'outlined'}
-            disabled={!canManage || updateMutation.isPending}
+            disabled={!canManage || updateMutation.isPending || updateBlockedTitle !== undefined || placement.typesPending}
+            title={updateBlockedTitle}
             data-testid="user-update-btn"
             onBlur={() => setDeepLinkHighlight(false)}
             onClick={() => {
               setDeepLinkHighlight(false)
-              if (deploymentBearing) {
+              if (updateViaDialog) {
                 setUpdateConsentOpen(true)
                 return
               }
@@ -942,7 +956,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
         configFields={configFields}
       />
 
-      {deploymentBearing && (
+      {updateViaDialog && (
         <PluginInstallDialog
           open={updateConsentOpen}
           seedKey={`update-${instance?.pluginInstanceId ?? pluginTypeId}-${latestVersion}`}

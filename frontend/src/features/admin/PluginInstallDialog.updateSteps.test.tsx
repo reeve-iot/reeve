@@ -421,7 +421,7 @@ describe('a clean update does not re-ask for privileges already approved', () =>
     renderWizardUpdate()
 
     await screen.findByTestId('workload-deploy-button')
-    await userEvent.click(screen.getByTestId('deploy-consent-review-toggle'))
+    await userEvent.click(await screen.findByTestId('deploy-consent-review-toggle'))
 
     expect(await screen.findByTestId('privilege-runAsRoot')).toHaveAttribute('data-severity', 'danger')
     expect(screen.queryByTestId('deploy-consent-ack')).not.toBeInTheDocument()
