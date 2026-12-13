@@ -3,8 +3,9 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Reeve.Api.IntegrationTests.ClusterAcceptance;
+using Reeve.Cluster;
 using Reeve.Contracts;
 using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
@@ -23,6 +24,9 @@ public sealed class WorkflowExecutionHistoryRetentionTests
 {
     private const int RetentionDays = 90;
 
+    private static readonly TimeSpan ServingBound = TimeSpan.FromMinutes(3);
+
+    private readonly RecordingLogger<ReeveWorkflow.History.WorkflowExecutionHistoryRetentionService> log = new();
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
 
@@ -46,6 +50,7 @@ public sealed class WorkflowExecutionHistoryRetentionTests
         (await CountStepsAsync(expired)).Should().Be(1, "the run's node step must exist before the sweep");
 
         await BuildService().RunSweepTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await CountLogsAsync(expired)).Should().Be(0, "a finished run past the window must be deleted");
         (await CountEntriesAsync(expired)).Should().Be(0, "the cascade must take the log entries with it");
@@ -63,6 +68,7 @@ public sealed class WorkflowExecutionHistoryRetentionTests
             completedAt: factory.Clock.UtcNow.AddDays(-(RetentionDays - 1)));
 
         await BuildService().RunSweepTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await CountLogsAsync(recent)).Should().Be(1, "a run inside the retention window is still history the user can read");
     }
@@ -77,6 +83,7 @@ public sealed class WorkflowExecutionHistoryRetentionTests
             completedAt: null, startedAt: factory.Clock.UtcNow.AddDays(-(RetentionDays * 3)));
 
         await BuildService().RunSweepTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await CountLogsAsync(stillRunning)).Should().Be(1, "deleting an in-flight run would strand the engine");
     }
@@ -100,6 +107,7 @@ public sealed class WorkflowExecutionHistoryRetentionTests
         }
 
         await BuildService().RunSweepTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         using var verifyScope = factory.Services.CreateScope();
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ReeveDbContext>();
@@ -119,12 +127,14 @@ public sealed class WorkflowExecutionHistoryRetentionTests
             completedAt: factory.Clock.UtcNow.AddDays(-(RetentionDays - 1)));
 
         await BuildService().RunSweepTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
         (await CountLogsAsync(run)).Should().Be(1, "the run has not aged out at the current instant");
 
         try
         {
             factory.Clock.UtcNow = factory.Clock.UtcNow.AddDays(2);
             await BuildService().RunSweepTickAsync(CancellationToken.None);
+            log.ShouldHaveLoggedNoWarningsOrErrors();
 
             (await CountLogsAsync(run)).Should()
                 .Be(0, "the cutoff must be derived from ISystemClock, not from ambient wall-clock time");
@@ -140,6 +150,7 @@ public sealed class WorkflowExecutionHistoryRetentionTests
     {
         var (workflowId, versionId) = await CreateWorkflowAsync();
         var run = Guid.NewGuid();
+        var control = Guid.NewGuid();
 
         var registered = factory.Services.GetServices<IHostedService>()
             .OfType<ReeveWorkflow.History.WorkflowExecutionHistoryRetentionService>()
@@ -150,9 +161,14 @@ public sealed class WorkflowExecutionHistoryRetentionTests
             factory.Clock.UtcNow = DateTimeOffset.UtcNow.AddYears(-5);
             await SeedRunAsync(run, workflowId, versionId, WorkflowExecutionStatus.Succeeded,
                 completedAt: factory.Clock.UtcNow.AddDays(-1));
+            await SeedRunAsync(control, workflowId, versionId, WorkflowExecutionStatus.Succeeded,
+                completedAt: factory.Clock.UtcNow.AddDays(-(RetentionDays + 1)));
+            await ReplicaPhases.WaitForPhaseAsync(factory.Services, ReplicaPhase.Serving, ServingBound);
 
             await registered.RunSweepTickAsync(CancellationToken.None);
 
+            (await CountLogsAsync(control)).Should()
+                .Be(0, "the registered sweep must have run and deleted the expired control run");
             (await CountLogsAsync(run)).Should()
                 .Be(1, "the registered sweep must read the clock Reeve owns, not TimeProvider.System");
         }
@@ -173,8 +189,8 @@ public sealed class WorkflowExecutionHistoryRetentionTests
                 }
             }),
             factory.Services.GetRequiredService<ReeveWorkflowClock>(),
-            factory.Services.GetRequiredService<IWorkflowLeaderGate>(),
-            NullLogger<ReeveWorkflow.History.WorkflowExecutionHistoryRetentionService>.Instance);
+            new SingleReplicaLeaderGate(),
+            log);
 
     private async Task<(Guid WorkflowId, Guid VersionId)> CreateWorkflowAsync()
     {

@@ -2,7 +2,6 @@ using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Automations.Seams;
@@ -19,6 +18,7 @@ public sealed class WorkflowVersionRetentionTests
 {
     private const int RetentionDays = 365;
 
+    private readonly RecordingLogger<ReeveWorkflow.History.WorkflowVersionRetentionService> log = new();
     private readonly ReeveApiFactory factory;
     private readonly HttpClient client;
 
@@ -36,6 +36,7 @@ public sealed class WorkflowVersionRetentionTests
         var aged = await SeedVersionAsync(workflowId, 2, factory.Clock.UtcNow.AddDays(-(RetentionDays + 1)));
 
         await BuildService().RunCleanupTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await ExistsAsync(aged)).Should().BeFalse("a superseded version past the window is what the sweep is for");
     }
@@ -47,6 +48,7 @@ public sealed class WorkflowVersionRetentionTests
         var recent = await SeedVersionAsync(workflowId, 2, factory.Clock.UtcNow.AddDays(-(RetentionDays - 1)));
 
         await BuildService().RunCleanupTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await ExistsAsync(recent)).Should().BeTrue("a version inside the window is still one a rollback can reach");
     }
@@ -59,6 +61,7 @@ public sealed class WorkflowVersionRetentionTests
         await SeedRunAsync(workflowId, aged);
 
         await BuildService().RunCleanupTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await ExistsAsync(aged)).Should().BeTrue("a run still points at this version");
         (await RunCountAsync(workflowId)).Should().Be(1, "the run must survive its version surviving");
@@ -72,6 +75,7 @@ public sealed class WorkflowVersionRetentionTests
         await AgeVersionAsync(current, factory.Clock.UtcNow.AddDays(-(RetentionDays * 3)));
 
         await BuildService().RunCleanupTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await ExistsAsync(current)).Should().BeTrue("deleting the current version would leave a workflow that cannot run");
     }
@@ -88,6 +92,7 @@ public sealed class WorkflowVersionRetentionTests
         }
 
         await BuildService(maxVersionsPerWorkflow: 3).RunCleanupTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await ExistsAsync(seeded[4])).Should().BeTrue("version 6 is one of the newest three");
         (await ExistsAsync(seeded[3])).Should().BeTrue("version 5 is one of the newest three");
@@ -109,6 +114,7 @@ public sealed class WorkflowVersionRetentionTests
         var current = await CurrentVersionIdAsync(workflowId);
 
         await BuildService(maxVersionsPerWorkflow).RunCleanupTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await ExistsAsync(current)).Should().BeTrue("the current version is never a candidate whatever the count says");
         (await ExistsAsync(newest)).Should().BeTrue("a count below the range clamps to one kept version, not none");
@@ -126,6 +132,7 @@ public sealed class WorkflowVersionRetentionTests
         var current = await CurrentVersionIdAsync(workflowId);
 
         await BuildService(retentionDays: retentionDays).RunCleanupTickAsync(CancellationToken.None);
+        log.ShouldHaveLoggedNoWarningsOrErrors();
 
         (await ExistsAsync(current)).Should().BeTrue("the current version is never a candidate whatever the window says");
         (await ExistsAsync(fresh)).Should().BeTrue("an hour-old version has not aged out of any window the range allows");
@@ -144,8 +151,8 @@ public sealed class WorkflowVersionRetentionTests
                 }
             }),
             factory.Services.GetRequiredService<ReeveWorkflowClock>(),
-            factory.Services.GetRequiredService<IWorkflowLeaderGate>(),
-            NullLogger<ReeveWorkflow.History.WorkflowVersionRetentionService>.Instance);
+            new SingleReplicaLeaderGate(),
+            log);
 
     private async Task<Guid> CreateWorkflowAsync()
     {
