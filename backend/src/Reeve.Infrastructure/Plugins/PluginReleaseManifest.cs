@@ -137,6 +137,18 @@ internal static partial class PluginReleaseManifest
                 Reeve.PluginPackaging.PluginManifestReasons.DeclarationMissingProblem(manifest.PluginTypeId, manifest.Version));
     }
 
+    internal static bool IsWasm(string manifestJson)
+    {
+        try
+        {
+            return ParseManifest(manifestJson).Loader == Reeve.PluginAbstractions.PluginLoaderKind.Wasm;
+        }
+        catch (PluginInstallFailedException)
+        {
+            return false;
+        }
+    }
+
     internal static bool IsUndeclaredNative(string manifestJson)
     {
         try

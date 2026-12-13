@@ -47,6 +47,7 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         var rows = await db.PluginPools.ToListAsync(cancellationToken);
         var assignments = await db.PluginPoolAssignments.ToListAsync(cancellationToken);
         var installed = await InstalledTypeIdsAsync(loadedTypeIds, cancellationToken);
+        ManagedWasmPlacements.Refuse(config, await InstalledManifestsAsync(cancellationToken));
         var declared = config.Pools.ToDictionary(pool => pool.Id, StringComparer.Ordinal);
         var wanted = config.Pools
             .SelectMany(pool => pool.Types.Select(type => (Type: type, PoolId: pool.Id)))
@@ -68,6 +69,14 @@ public sealed partial class ManagedPoolsApplier(ReeveDbContext db, ISystemClock 
         }
 
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task<List<(string PluginTypeId, string? ManifestJson)>> InstalledManifestsAsync(CancellationToken cancellationToken)
+    {
+        var rows = await db.PluginInstallations.AsNoTracking()
+            .Select(installation => new { installation.PluginTypeId, installation.ArtifactManifestJson })
+            .ToListAsync(cancellationToken);
+        return rows.Select(row => (row.PluginTypeId, row.ArtifactManifestJson)).ToList();
     }
 
     private async Task<HashSet<string>> InstalledTypeIdsAsync(IReadOnlySet<string> loadedTypeIds, CancellationToken cancellationToken)

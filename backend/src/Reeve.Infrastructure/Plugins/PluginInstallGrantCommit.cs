@@ -29,6 +29,10 @@ internal sealed class PluginInstallGrantCommit(
         {
             db.PluginPoolAssignments.Add(new PluginPoolAssignment(attempt.Manifest.PluginTypeId, placementPoolId, clock.UtcNow));
         }
+        else if (attempt.IsWasm)
+        {
+            await ReleaseWasmPlacementAsync(attempt.Manifest.PluginTypeId, attempt.ActorUserId, cancellationToken);
+        }
 
         try
         {
@@ -59,6 +63,18 @@ internal sealed class PluginInstallGrantCommit(
         }
 
         return committed;
+    }
+
+    private async Task ReleaseWasmPlacementAsync(string pluginTypeId, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        var placed = await db.PluginPoolAssignments.Where(assignment => assignment.PluginTypeId == pluginTypeId).ToListAsync(cancellationToken);
+        foreach (var assignment in placed)
+        {
+            db.PluginPoolAssignments.Remove(assignment);
+            db.AuditEntries.Add(Auditing.AuditWriter.Entity(
+                new Reeve.Application.Auditing.AuditEntry(actorUserId, Pools.PluginPoolService.AssignedAuditEvent, nameof(PluginPoolAssignment), null,
+                    new { pluginTypeId, fromPoolId = assignment.PoolId, toPoolId = (string?)null }), clock.UtcNow));
+        }
     }
 
     public async Task AnnounceAsync(PluginInstallAttempt attempt, CancellationToken cancellationToken)

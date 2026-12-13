@@ -80,4 +80,37 @@ public sealed class WasmHotInstallNotificationSinkTests
         await harness.Manager.StopAllAsync(CancellationToken.None);
         harness.Dispose();
     }
+
+    [Fact]
+    public async Task A_wasm_install_releases_a_placement_a_managed_declaration_wrote_for_the_type_and_audits_it()
+    {
+        File.Exists(FixturePath).Should().BeTrue();
+        var wasmBytes = await File.ReadAllBytesAsync(FixturePath);
+        var sha = Convert.ToHexString(SHA256.HashData(wasmBytes)).ToLowerInvariant();
+        var harness = await WasmHotInstallHarness.CreateAsync(
+            nameof(A_wasm_install_releases_a_placement_a_managed_declaration_wrote_for_the_type_and_audits_it), wasmBytes);
+        var poolId = await harness.Db.PluginPools.Where(pool => pool.IsDefault).Select(pool => pool.Id).SingleAsync(CancellationToken.None);
+        harness.Db.PluginPoolAssignments.Add(new Reeve.Domain.Entities.PluginPoolAssignment(PluginTypeId, poolId, DateTimeOffset.UtcNow));
+        await harness.Db.SaveChangesAsync(CancellationToken.None);
+        var (repoId, version) = await harness.SeedWasmReleaseAsync(
+            PluginTypeId, "notification-webhook.wasm", sha,
+            requestedCodes: new[] { PluginPermissions.HttpOutbound }, requestedHosts: new[] { "*" });
+        var instanceId = await harness.SeedInstanceAsync(
+            PluginTypeId, "Placed",
+            config: new Dictionary<string, string> { ["url"] = "https://hooks.reeve.test/notify" });
+
+        await harness.RepositoryService.InstallAsync(
+            harness.AdminUserId, repoId,
+            new InstallPluginFromRepositoryRequest(version, "Placed", IsEnabled: true,
+                AcknowledgedAnomalies: new[] { "unsigned_install" }, InstanceId: instanceId),
+            cancellationToken: CancellationToken.None);
+
+        (await harness.Db.PluginPoolAssignments.AsNoTracking().CountAsync(assignment => assignment.PluginTypeId == PluginTypeId))
+            .Should().Be(0);
+        (await harness.Db.AuditEntries.AsNoTracking().CountAsync(entry => entry.EventType == "plugin.pool.assigned"))
+            .Should().Be(1);
+
+        await harness.Manager.StopAllAsync(CancellationToken.None);
+        harness.Dispose();
+    }
 }
