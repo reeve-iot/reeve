@@ -31,6 +31,8 @@ internal sealed class PublisherRig : IAsyncDisposable
 
     public PublisherRig()
     {
+        State = new InfrastructureDeviceStateFeed(NullLogger<InfrastructureDeviceStateFeed>.Instance);
+        Typed = new InfrastructureTypedDeviceStateFeed(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(true);
         Remote = new RemotePoolInstances(
@@ -42,9 +44,9 @@ internal sealed class PublisherRig : IAsyncDisposable
 
     public FakeTimeProvider Time { get; } = new(Now);
 
-    public InfrastructureDeviceStateFeed State { get; } = new(NullLogger<InfrastructureDeviceStateFeed>.Instance);
+    public InfrastructureDeviceStateFeed State { get; }
 
-    public InfrastructureTypedDeviceStateFeed Typed { get; } = new(NullLogger<InfrastructureTypedDeviceStateFeed>.Instance);
+    public InfrastructureTypedDeviceStateFeed Typed { get; }
 
     public PublishingBus Bus { get; } = new();
 

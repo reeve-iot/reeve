@@ -773,7 +773,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackSessions>());
         services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolCallbackRelayHandler>();
-        services.AddSingleton<ISubFacadeWiring, DefaultSubFacadeWiring>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.Feeds.PooledFeedStateReceiver>();
+        services.AddSingleton<ISubFacadeWiring>(sp => ActivatorUtilities.CreateInstance<DefaultSubFacadeWiring>(
+            sp, (Func<PluginRegistry>)(() => sp.GetRequiredService<PluginRegistry>())));
         services.AddSingleton<IPluginGrantStore, EfPluginGrantStore>();
         services.AddSingleton<IPluginSystemUserResolver, SystemAdminUserResolver>();
         services.AddSingleton<IPluginHostServicesFactory>(sp =>

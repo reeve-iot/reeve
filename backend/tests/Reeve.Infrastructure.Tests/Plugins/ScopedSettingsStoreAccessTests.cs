@@ -258,7 +258,10 @@ public sealed class ScopedSettingsStoreAccessTests
             NSubstitute.Substitute.For<Reeve.Infrastructure.Workloads.Gateway.IWorkloadSessionRegistry>(),
             NSubstitute.Substitute.For<Reeve.Infrastructure.Workloads.Gateway.Observation.IWorkloadObservationViews>(),
             new OpenEgressAlerts(),
-            Microsoft.Extensions.Options.Options.Create(new PluginEgressOptions()));
+            Microsoft.Extensions.Options.Options.Create(new PluginEgressOptions()),
+            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Receiver(),
+            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Rule(),
+            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Registry());
     }
 
     [Fact]
