@@ -191,8 +191,11 @@ public sealed class PluginPoolDefaultTests(ClusterCaptureWorld world) : IClassFi
             (await DefaultsAsync(first, second)).Should().Equal(second);
             await using var scope = world.Scope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            (await db.AuditEntries.AsNoTracking()
-                .CountAsync(entry => entry.EventType == PluginPoolService.DefaultSetAuditEvent && entry.MetadataJson != null && entry.MetadataJson.Contains(first) && entry.MetadataJson.Contains(second)))
+            var defaultSetEntries = await db.AuditEntries.AsNoTracking()
+                .Where(entry => entry.EventType == PluginPoolService.DefaultSetAuditEvent)
+                .ToListAsync();
+            defaultSetEntries
+                .Count(entry => entry.MetadataJson != null && entry.MetadataJson.Contains(first) && entry.MetadataJson.Contains(second))
                 .Should().Be(0);
         }
         finally
