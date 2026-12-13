@@ -162,8 +162,11 @@ Upgrading:
   request or answer that does not fit, and "not available" for a peer call); a forward that is not confirmed ends in a
   timeout and may have run. A forwarded call carries less than the same call at the host, because it travels inside the
   cluster relay's 1 MiB, and costs more time, so a caller's own time limit runs out earlier. The relay carries the OAuth
-  client secret only inside its sealed envelope. Both ends have to run the same build, so a deployment that spans
-  builds is a full stop for these calls.
+  client secret only inside its sealed envelope. A forwarded reload is waited for 120 seconds and finishes at the host even
+  when the wait ends; the reload dialogue shows the host's loaded and pending build (or says it cannot read them) and
+  confirms from the host's health, and the instance page shows an update for such an instance from the host's status
+  report. The pool list answers 503 (`pool_hosts_unreadable`) while the replicas that host the pools cannot be read. Both
+  ends have to run the same build, so a deployment that spans builds is a full stop for these calls.
 - **The default pool as a sidecar.** On Kubernetes the chart runs the default pool as a native sidecar container of the
   backend pod, connected as every pool that connects, so that a plugin of the default pool no longer shares the
   backend's container, files, `/proc`, memory limit, environment or ServiceAccount token. Only the backend container
