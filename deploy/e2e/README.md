@@ -129,8 +129,10 @@ The full suite runs every night, on a pull request or a push to `main` that chan
 ## The three-replica observation run
 
 `deploy/e2e/observation-multi.sh` proves workload observation replication end to end on `deploy/docker-compose.yml`,
-`deploy/docker-compose.multi.yml` and `deploy/docker-compose.observation.yml`: three backends over one PostgreSQL and
-one Redis, and a registry for the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
+`deploy/docker-compose.multi.yml`, `deploy/docker-compose.plugin-pool.yml` and `deploy/docker-compose.observation.yml`:
+three backends over one PostgreSQL and one Redis, a plugin pool and a registry for the fixture. The script creates the
+pool through the API, writes its token to `deploy/secrets/plugin-pool-token`, starts the pool, waits until it is
+connected and makes it the default before it installs the fixture. Observation replication follows `Coordination__Clustered=true`, and the poll
 and checkpoint intervals are shortened. No CI job runs it. Run it by hand.
 
 **It is destructive.** See [What it destroys](#what-it-destroys) before the first run.
