@@ -169,6 +169,44 @@ public sealed class PooledFeedStateReceiverTests : IDisposable
     }
 
     [Fact]
+    public async Task A_local_typed_state_is_not_held_up_while_the_bus_subscription_is_being_released()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var slowReceiver = new PooledFeedStateReceiver(new SlowReleaseBus(releasing, gate.Task), localTyped, NullLogger<PooledFeedStateReceiver>.Instance);
+        Func<TypedDeviceSnapshot, CancellationToken, Task> handler = OnTyped;
+        slowReceiver.Typed.Subscribe(handler);
+
+        var unsubscribe = Task.Run(() => slowReceiver.Typed.Unsubscribe(handler));
+        await releasing.Task;
+        var published = Task.Run(() => LocalTypedAsync("0xlock", Guid.NewGuid(), 1));
+        var finishedFirst = await Task.WhenAny(published, Task.Delay(TimeSpan.FromSeconds(30)));
+        gate.SetResult();
+        await unsubscribe;
+
+        finishedFirst.Should().BeSameAs(published);
+    }
+
+    private sealed class SlowReleaseBus(TaskCompletionSource releasing, Task gate) : IClusterBus
+    {
+        public Task PublishAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<long> PublishCountedAsync<T>(string channel, T payload, CancellationToken cancellationToken = default) => Task.FromResult(0L);
+
+        public IDisposable Subscribe<T>(string channel, Func<T, CancellationToken, Task> handler, Func<CancellationToken, Task>? onReconcile = null) =>
+            new Subscription(releasing, gate);
+
+        private sealed class Subscription(TaskCompletionSource releasing, Task gate) : IDisposable
+        {
+            public void Dispose()
+            {
+                releasing.SetResult();
+                gate.GetAwaiter().GetResult();
+            }
+        }
+    }
+
+    [Fact]
     public async Task A_typed_message_without_a_stamp_cannot_be_ordered_and_is_dropped()
     {
         receiver.Typed.Subscribe(OnTyped);

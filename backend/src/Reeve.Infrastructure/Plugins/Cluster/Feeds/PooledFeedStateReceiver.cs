@@ -13,6 +13,7 @@ internal sealed partial class PooledFeedStateReceiver : IDisposable
     private readonly InfrastructureTypedDeviceStateFeed localTyped;
     private readonly ILogger<PooledFeedStateReceiver> logger;
     private readonly Lock sync = new();
+    private readonly Lock versionSync = new();
     private readonly SemaphoreSlim typedDelivery = new(1, 1);
     private readonly ConcurrentDictionary<Func<DeviceStateSnapshot, CancellationToken, Task>, bool> stateHandlers = new();
     private readonly ConcurrentDictionary<Func<TypedDeviceSnapshot, CancellationToken, Task>, bool> typedHandlers = new();
@@ -112,7 +113,7 @@ internal sealed partial class PooledFeedStateReceiver : IDisposable
 
     private bool Advance(Guid sourceId, long version)
     {
-        lock (sync)
+        lock (versionSync)
         {
             if (versions.TryGetValue(sourceId, out var held) && version <= held)
             {
