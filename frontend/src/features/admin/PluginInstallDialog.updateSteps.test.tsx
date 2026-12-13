@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
@@ -238,6 +238,33 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
 
     await waitFor(() => expect(install).toHaveBeenCalled())
     expect(install.mock.calls[0][1]).toMatchObject({ workloadConsentAcknowledged: true })
+  })
+
+  it('aCleanUpdateOfAnUnplacedTypeCannotDeployBeforeAPoolIsChosen', async () => {
+    server.use(
+      http.get('/api/plugins/types', () => HttpResponse.json([
+        { pluginTypeId: WIZARD_PLUGIN_TYPE, displayName: 'Coordinator', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: null, runsInPool: true },
+      ])),
+      http.get('/api/plugins/pools', () => HttpResponse.json([
+        { id: 'attic', name: 'attic pool', connectsFromOutside: true, connected: true, since: '2026-05-20T10:00:00Z', replicaId: null, build: '1.0.0', types: [], requiredProcesses: 1, hostReplicaId: null, isDefault: false },
+      ])),
+    )
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse() as never)
+    renderWizardUpdate()
+
+    const reason = await screen.findByTestId('deploy-pool-blocking-reason')
+    await waitFor(() => expect(reason).toHaveTextContent('Choose the pool this plugin type runs in.'))
+    expect(screen.getByTestId('workload-deploy-button')).toBeDisabled()
+    expect(install).not.toHaveBeenCalled()
+
+    fireEvent.mouseDown(within(screen.getByTestId('pool-picker')).getByRole('combobox'))
+    await userEvent.click((await screen.findAllByRole('option'))[0])
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    expect(screen.queryByTestId('deploy-pool-blocking-reason')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).toMatchObject({ poolId: 'attic' })
   })
 
   it('shows a loading gate instead of FLASHING the consent step while the diff loads', async () => {

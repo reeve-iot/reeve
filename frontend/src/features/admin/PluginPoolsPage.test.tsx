@@ -792,12 +792,26 @@ describe('PluginPoolsPage default pool', () => {
   })
 
   it('hidesTheNotAssignedSectionWhenEveryTypeIsPlaced', async () => {
-    statefulPools([defaultPool, poolWithTypes])
+    const state = statefulPools([defaultPool, poolWithTypes])
+    let unplaced = [unplacedType]
+    server.use(
+      http.get('/api/plugins/pools/unplaced', () => HttpResponse.json(unplaced)),
+      http.post('/api/plugins/pools/:poolId/default', () => {
+        unplaced = []
+        state.pools = [{ ...defaultPool, isDefault: false }, { ...poolWithTypes, isDefault: true }]
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
 
     await renderApp({ path: PATH })
 
-    await screen.findByTestId('pool-garage')
-    expect(screen.queryByTestId('unplaced-types')).not.toBeInTheDocument()
+    const section = await screen.findByTestId('unplaced-types')
+    expect(within(section).getByText('Matter hub')).toBeInTheDocument()
+    expect(within(screen.getByTestId('pool-garage')).getByText('Zigbee2MQTT')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /make garage pool the default/i }))
+
+    await waitFor(() => expect(screen.queryByTestId('unplaced-types')).not.toBeInTheDocument())
+    expect(within(screen.getByTestId('pool-garage')).getByText('Zigbee2MQTT')).toBeInTheDocument()
   })
 
   it('disablesAssignUnderManagedPools', async () => {
