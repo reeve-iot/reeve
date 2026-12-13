@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
-using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
