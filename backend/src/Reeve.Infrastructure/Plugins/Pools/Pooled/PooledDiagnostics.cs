@@ -4,7 +4,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledDiagnostics(PooledPlugin owner) : IPluginDiagnostics
+internal sealed class PooledDiagnostics(IPooledInstance owner) : IPluginDiagnostics
 {
     public async Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct)
     {

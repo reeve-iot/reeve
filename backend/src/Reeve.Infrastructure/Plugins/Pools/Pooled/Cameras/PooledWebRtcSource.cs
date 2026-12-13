@@ -6,7 +6,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
-internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handles, ILoggerFactory loggerFactory) : ICameraWebRtcSource
+internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBinding?> currentBinding, PooledHandles handles, ILoggerFactory loggerFactory) : ICameraWebRtcSource
 {
     public const int MaxSessionsPerInstance = 48;
 
@@ -21,7 +21,7 @@ internal sealed class PooledWebRtcSource(PooledPlugin owner, PooledHandles handl
         ICameraSignalSink sink,
         CancellationToken cancellationToken = default)
     {
-        var binding = owner.Binding;
+        var binding = currentBinding();
         if (binding is null || binding.Ended.IsCancellationRequested)
         {
             throw owner.Failures.PoolNotRunning(owner.PoolForFailures);

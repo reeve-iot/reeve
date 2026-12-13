@@ -2,4 +2,4 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledOutputPlugin(PooledPlugin owner) : PooledPluginProxy(owner), IOutputPlugin;
+internal sealed class PooledOutputPlugin(IPooledInstance owner) : PooledPluginProxy(owner), IOutputPlugin;

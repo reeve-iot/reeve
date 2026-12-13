@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledViewProvider(PooledPlugin owner) : IPluginViewProvider
+internal sealed class PooledViewProvider(IPooledInstance owner) : IPluginViewProvider
 {
     public IReadOnlyCollection<PluginViewDescriptor> Views =>
         owner.Menu.Read().Views?.Select(view => new PluginViewDescriptor(PoolCallLimits.CutMessage(view.ViewId), PoolCallLimits.CutMessage(view.Label))).ToList() ?? [];

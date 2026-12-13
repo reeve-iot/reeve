@@ -9,7 +9,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledInputPlugin(PooledPlugin owner, IReadOnlySet<string> contracts) : PooledPluginProxy(owner), IInputPlugin
+internal sealed class PooledInputPlugin(IPooledInstance owner, IReadOnlySet<string> contracts) : PooledPluginProxy(owner), IInputPlugin
 {
     public bool SupportsTypedCommands => contracts.Contains(InstanceContracts.InputTypedCommands);
 

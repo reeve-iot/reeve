@@ -3,7 +3,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledNavigationProvider(PooledPlugin owner) : IPluginNavigationProvider
+internal sealed class PooledNavigationProvider(IPooledInstance owner) : IPluginNavigationProvider
 {
     public IReadOnlyCollection<PluginNavEntryDescriptor> NavigationEntries =>
         owner.Menu.Read().Navigation?

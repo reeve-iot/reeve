@@ -3,7 +3,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 
-internal sealed class PooledCameraMediaSource(PooledPlugin owner) : ICameraMediaSource
+internal sealed class PooledCameraMediaSource(IPooledInstance owner) : ICameraMediaSource
 {
     public async ValueTask<CameraMediaOrigin?> GetMediaOriginAsync(string deviceSourceId, CancellationToken cancellationToken = default)
     {

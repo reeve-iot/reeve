@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
 
-internal sealed class PooledObservationConsumer(PooledPlugin owner, InstanceFacts facts) : IAdapterObservationConsumer
+internal sealed class PooledObservationConsumer(IPooledInstance owner, InstanceFacts facts) : IAdapterObservationConsumer
 {
     private readonly IReadOnlySet<string> observedDataKinds = facts.ObservedDataKinds!.ToHashSet(StringComparer.Ordinal);
 

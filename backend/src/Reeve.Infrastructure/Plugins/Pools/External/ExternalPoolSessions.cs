@@ -194,7 +194,7 @@ internal sealed partial class ExternalPoolSessions(
             return;
         }
 
-        var run = RunSessionAsync(slot, result.Hello!, socket, ended);
+        var run = StartSession(slot, result.Hello!, socket, ended);
         await Task.WhenAny(ended.Task, run).ConfigureAwait(false);
     }
 
@@ -564,6 +564,17 @@ internal sealed partial class ExternalPoolSessions(
         }
 
         slot.Finished.TrySetResult();
+    }
+
+    private Task StartSession(Slot slot, PoolHello hello, Stream socket, TaskCompletionSource ended)
+    {
+        if (ExecutionContext.IsFlowSuppressed())
+        {
+            return RunSessionAsync(slot, hello, socket, ended);
+        }
+
+        using var flow = ExecutionContext.SuppressFlow();
+        return RunSessionAsync(slot, hello, socket, ended);
     }
 
     private async Task RunSessionAsync(Slot slot, PoolHello hello, Stream socket, TaskCompletionSource ended)

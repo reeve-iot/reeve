@@ -4,7 +4,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class PooledOnboardingProvider(PooledPlugin owner) : IDeviceOnboardingProvider
+internal sealed class PooledOnboardingProvider(IPooledInstance owner) : IDeviceOnboardingProvider
 {
     public string OnboardingKind => owner.Facts.OnboardingKind!;
 

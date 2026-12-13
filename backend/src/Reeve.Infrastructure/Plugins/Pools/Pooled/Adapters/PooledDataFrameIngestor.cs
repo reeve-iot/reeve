@@ -5,7 +5,7 @@ using Reeve.PluginHost.Protocol.Plugins;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled.Adapters;
 
-internal sealed class PooledDataFrameIngestor(PooledPlugin owner) : IAdapterDataFrameIngestor
+internal sealed class PooledDataFrameIngestor(IPooledInstance owner) : IAdapterDataFrameIngestor
 {
     public async Task IngestAdapterDataFrameAsync(string dataKind, string payloadJson, CancellationToken cancellationToken = default)
     {

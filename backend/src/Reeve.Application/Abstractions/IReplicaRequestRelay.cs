@@ -27,12 +27,21 @@ public interface IReplicaRequestRelay
 
     TimeSpan SendOverhead { get; }
 
+    int MaxPayloadBytes { get; }
+
+    int RequestSize(string kind, string payload, bool processAddressed);
+
+    int AnswerSize(string payload);
+
     Task<IReadOnlyList<string>> ListLivePeersAsync();
 
     Task<ReplicaRelayOutcome> SendAsync(
         ReplicaProcess target, string kind, string payload, TimeSpan answerBudget, CancellationToken cancellationToken);
 
     Task<ReplicaRelayOutcome> SendAsync(
+        ReplicaProcess target, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken);
+
+    Task<ReplicaRelayOutcome> SendWithoutRosterAsync(
         ReplicaProcess target, string kind, string payload, TimeSpan answerBudget, TimeSpan takeBudget, CancellationToken cancellationToken);
 
     Task<ReplicaRelayOutcome> SendToReplicaAsync(
