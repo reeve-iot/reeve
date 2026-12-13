@@ -187,10 +187,8 @@ internal sealed partial class PooledAlertSubscriber(
         }
 
         var poolId = assignments.PoolOf(owner.PluginTypeId);
-        if (replicas().TryGetLocal(poolId) is null
-            && await refusals.ForPooledTypeAsync(owner.PluginTypeId, poolId, token).ConfigureAwait(false) is { } refusal)
+        if (replicas().TryGetLocal(poolId) is null && await IsHostedElsewhereAsync(alert, poolId, token).ConfigureAwait(false))
         {
-            LogNotPoolHost(logger, subscriberType, alert.Code, refusal.Message);
             return null;
         }
 
@@ -203,6 +201,17 @@ internal sealed partial class PooledAlertSubscriber(
         return await scopes.OpenAsync(
             owner.ScopeRequest(PluginExtensionGrantScope.DeriveInstanceId(owner.PluginTypeId), hostServices),
             token).ConfigureAwait(false);
+    }
+
+    private async Task<bool> IsHostedElsewhereAsync(RepairsIssueRaisedEvent alert, string poolId, CancellationToken token)
+    {
+        if (await refusals.ForPooledTypeAsync(owner.PluginTypeId, poolId, token).ConfigureAwait(false) is not { } refusal)
+        {
+            return false;
+        }
+
+        LogNotPoolHost(logger, subscriberType, alert.Code, refusal.Message);
+        return true;
     }
 
     private async Task<bool> WaitForReplicaAsync(string poolId, CancellationToken token)
