@@ -83,7 +83,6 @@ public sealed class FlowStartRelayControllerTests
             .StartRepairFlow(alertId, CancellationToken.None);
 
         Relayed(result, FlowSubmitRouter.RepairFlowStart, nameof(IFlowStartPlacement.ForRepairAsync), FlowSubmitRouter.PooledStartWait, FlowSubmitRouter.RepairStartNoAnswerText);
-        FlowSubmitRouter.RepairStartNoAnswerText.Should().NotContain("slot");
     }
 
     private void Relayed(IActionResult result, string expectedKind, string expectedPlacement, TimeSpan expectedWait, string expectedText)

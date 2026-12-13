@@ -512,12 +512,12 @@ session ended may be admitted by another replica, which then is the host.
   route (the host runs the reload, writes its audit entries and answers with its own replica id; the reload dialogue then
   confirms from the fleet health that names that replica, whichever replica serves the page, and accepts only a report
   the host published after the reload ended, and shows the loaded and pending build of the host or says it cannot read
-  them). A reload the sender stops waiting for after 90 seconds still
-  finishes at the host; a proxy of your own in front of the backend has to allow at least 100 seconds on the reload route,
-  or the person sees the proxy's 504 while the host finishes. The dialogue confirms from a report the host published after the reload
-  ended, so the confirmation can take up to one status interval after the reload ends. The refresh of an OAuth token, which a replica other than the host's performs for the
-  instance, reads the client's refresh context from the host. Each snapshot or stream request at another replica holds one of the host's 64
-  request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
+  them). A reload the sender stops waiting for after 90 seconds still finishes at the host; a proxy of your own in
+  front of the backend has to allow at least 100 seconds on the reload route, or the person sees the proxy's 504 while
+  the host finishes. The confirmation can take up to one status interval after the reload ends. The refresh of an OAuth
+  token, which a replica other than the host's performs for the instance, reads the client's refresh context from the
+  host. Each snapshot or stream request at another replica holds one of the host's 64 request slots for as long as the
+  plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
   viewer replica's. Still refused with `not_pool_host`, and a
   text that names the host replica, "which no replica hosts now" or "whose host is not known now", is what needs the pool's
   own session or the type rather than the instance: the assignment of a type (409), blocks, triggers and alert
