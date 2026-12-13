@@ -138,7 +138,7 @@ A plugin that talks to a broker follows these rules, because every replica loads
   replica that holds the session forwards each telemetry, discovery and data frame to the host of the pool, so that copy receives
   the frames of every session, one call per frame and in order within a session. With observation replication on, a plugin that
   opts in also receives, on every other replica, the frame kinds it lists, through an observer that
-  applies state and nothing else. A pooled plugin on a cluster, in a pool that connects, has one copy and replicates nothing. The ingestor on the owner keeps every effect (device events,
+  applies state and nothing else. That one copy replicates nothing. The ingestor on the owner keeps every effect (device events,
   key-value replies, commands), so a frame is acted on once, never once per replica. Never opt in a
   correlated reply or a frame carrying a secret, such as a key-value store holding fabric credentials
   or camera signalling carrying ICE credentials. A kind not listed never leaves the owner's process. A

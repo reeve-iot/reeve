@@ -460,7 +460,9 @@ never mis-attributed.
   while frames are in flight) it does not, and the new session's snapshot re-asserts. A snapshot of k entries is k calls
   that share the host's 64 inbound slots with every other forwarded request; entries that find them full end
   `forward_not_taken` and are dropped, and the next reconnect re-asserts them. One call is bounded by its own 30 s, well
-  inside the 270 s after which the gateway closes a stalled session. A failed call drops its frame, logs one error per
+  inside the 270 s after which the gateway closes a stalled session. A snapshot is one dispatch: when a hanging host makes
+  its entries each wait their 30 s, the gateway closes the session after the stall bound and the reconnect sends the
+  snapshot again. A failed call drops its frame, logs one error per
   plugin instance every 10 minutes and leaves the session open.
 - A frame for an instance whose pool has no host this replica knows is dropped with a warning that names the pool and says
   no replica hosts it or the host is not known. When another replica hosts the pool but this replica's table does not yet
