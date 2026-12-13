@@ -14,12 +14,20 @@ public sealed partial class PoolFixtureFactory : IConfigFlowFactory, IRepairFlow
         _repairFlows = new Lazy<IReadOnlyCollection<IRepairFlow>>(() => [new FixtureRepairFlow(_flowLog)]);
     }
 
-    public ConfigFlowStep? StartStep => ConfigFlowStep.Form("start", "Start", [new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, null, null)], "Describe");
+    private const string StartStepId = "start";
+
+    public ConfigFlowStep? StartStep => ConfigFlowStep.Form(StartStepId, "Start", [new PluginConfigField("host", "Host", PluginConfigFieldType.Text, true, false, null, null)], "Describe");
 
     public IReadOnlyCollection<IRepairFlow> RepairFlows => _repairFlows.Value;
 
-    public async Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, ConfigFlowContext context, CancellationToken ct) =>
-        await FixtureFlowSteps.RunAsync(
+    public async Task<ConfigFlowResult> SubmitAsync(string stepId, IReadOnlyDictionary<string, object?> answers, ConfigFlowContext context, CancellationToken ct)
+    {
+        if (stepId == StartStepId)
+        {
+            return new ConfigFlowResult.Finish(new Dictionary<string, object?>(answers));
+        }
+
+        return await FixtureFlowSteps.RunAsync(
             stepId,
             answers,
             context.PriorStepAnswers,
@@ -29,6 +37,7 @@ public sealed partial class PoolFixtureFactory : IConfigFlowFactory, IRepairFlow
             context.OAuth,
             ct)
         ?? new ConfigFlowResult.Error($"The fixture has no step {stepId}.");
+    }
 
     public ValueTask OnFlowEndedAsync(string flowId, ConfigFlowEndReason reason, CancellationToken cancellationToken)
     {

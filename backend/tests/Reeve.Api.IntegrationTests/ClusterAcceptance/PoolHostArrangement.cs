@@ -205,6 +205,26 @@ internal sealed class PoolHostArrangement
         return created.Id;
     }
 
+    public void Track(Guid instanceId) => instances.Add(instanceId);
+
+    public Task<HttpResponseMessage> StartConfigFlowAsync(FencedReplica at, string typeId) =>
+        Within(
+            at.Client.PostAsJsonAsync("/api/plugins/config-flow/start", new ConfigFlowStartRequest(typeId)),
+            PoolHostBounds.PoolStart,
+            "the configuration flow start is answered");
+
+    public Task<HttpResponseMessage> StartActionFlowAsync(FencedReplica at, Guid instanceId, string actionId) =>
+        Within(
+            at.Client.PostAsync($"/api/plugins/{instanceId}/actions/{actionId}/start", null),
+            PoolHostBounds.PoolStart,
+            "the action flow start is answered");
+
+    public Task<HttpResponseMessage> SubmitFlowAsync(FencedReplica at, string flowId, string stepId, IReadOnlyDictionary<string, object?> answers) =>
+        Within(
+            at.Client.PostAsJsonAsync($"/api/plugins/config-flow/{flowId}/submit", new ConfigFlowSubmitRequest(stepId, answers)),
+            PoolHostBounds.PoolStart,
+            "the flow step is answered");
+
     public async Task<Guid> SeedDeviceAsync(Guid instanceId)
     {
         var deviceId = await factory.CreateLogicalDeviceAsync("Light", "Pool fixture device", null, instanceId, DeviceSourceId);
