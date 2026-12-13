@@ -34,12 +34,14 @@ public sealed class AutomationTriggerReloader : IAutomationTriggerReloader
 
     public int PendingTypeRestartCount => _typeRestarts.Count;
 
-    public IReadOnlyCollection<string> DrainTypeRestarts()
+    public IReadOnlyCollection<string> DrainTypeRestarts() => DrainTypeRestarts(_ => true);
+
+    public IReadOnlyCollection<string> DrainTypeRestarts(Func<string, bool> takes)
     {
         var drained = new List<string>(_typeRestarts.Count);
         foreach (var key in _typeRestarts.Keys)
         {
-            if (_typeRestarts.TryRemove(key, out _))
+            if (takes(key) && _typeRestarts.TryRemove(key, out _))
             {
                 drained.Add(key);
             }

@@ -264,9 +264,7 @@ public sealed partial class TriggerSyncRunner(
 
     private SyncPlan PlanSync(TriggerSyncInput input, TriggerLoop loop)
     {
-        IReadOnlyCollection<string> forceRestartTypes = loop == TriggerLoop.Leader
-            ? reloader.DrainTypeRestarts()
-            : Array.Empty<string>();
+        var forceRestartTypes = reloader.DrainTypeRestarts(typeId => TriggerLanes.Drains(loop, lanes.LaneOf(typeId)));
         var allActive = input.EnabledTriggers;
 
         IReadOnlyList<TriggerSyncRow> activeTriggers = allActive.Where(t => lanes.Arms(loop, t)).ToList();

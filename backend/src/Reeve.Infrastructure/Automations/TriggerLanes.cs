@@ -56,6 +56,9 @@ public sealed class TriggerLanes(
     public static bool Arms(TriggerLoop loop, TriggerLane lane) =>
         loop == TriggerLoop.Leader ? lane != TriggerLane.Host : lane != TriggerLane.Leader;
 
+    public static bool Drains(TriggerLoop loop, TriggerLane lane) =>
+        loop == TriggerLoop.Leader ? lane != TriggerLane.Host : lane == TriggerLane.Host;
+
     public static bool Stops(TriggerLoop loop, TriggerLane lane) =>
         loop == TriggerLoop.Leader ? lane == TriggerLane.Leader : lane != TriggerLane.Leader;
 }

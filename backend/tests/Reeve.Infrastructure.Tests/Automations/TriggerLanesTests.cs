@@ -71,4 +71,14 @@ public sealed class TriggerLanesTests
     [InlineData(TriggerLoop.EveryReplica, TriggerLane.Leader, false)]
     public void Each_loop_stops_only_the_lanes_that_belong_to_it(TriggerLoop loop, TriggerLane lane, bool stops) =>
         TriggerLanes.Stops(loop, lane).Should().Be(stops);
+
+    [Theory]
+    [InlineData(TriggerLoop.Leader, TriggerLane.Leader, true)]
+    [InlineData(TriggerLoop.Leader, TriggerLane.Feed, true)]
+    [InlineData(TriggerLoop.Leader, TriggerLane.Host, false)]
+    [InlineData(TriggerLoop.EveryReplica, TriggerLane.Host, true)]
+    [InlineData(TriggerLoop.EveryReplica, TriggerLane.Feed, false)]
+    [InlineData(TriggerLoop.EveryReplica, TriggerLane.Leader, false)]
+    public void Each_loop_drains_the_type_restarts_of_its_own_lanes(TriggerLoop loop, TriggerLane lane, bool drains) =>
+        TriggerLanes.Drains(loop, lane).Should().Be(drains);
 }
