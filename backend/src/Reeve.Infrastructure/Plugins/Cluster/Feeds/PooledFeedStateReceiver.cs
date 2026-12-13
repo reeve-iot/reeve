@@ -13,6 +13,7 @@ internal sealed partial class PooledFeedStateReceiver : IDisposable
     private readonly InfrastructureTypedDeviceStateFeed localTyped;
     private readonly ILogger<PooledFeedStateReceiver> logger;
     private readonly Lock sync = new();
+    private readonly SemaphoreSlim typedDelivery = new(1, 1);
     private readonly ConcurrentDictionary<Func<DeviceStateSnapshot, CancellationToken, Task>, bool> stateHandlers = new();
     private readonly ConcurrentDictionary<Func<TypedDeviceSnapshot, CancellationToken, Task>, bool> typedHandlers = new();
     private readonly InfrastructureTypedDeviceStateFeed.CanonicalStateHandler localTypedHandler;
@@ -127,9 +128,25 @@ internal sealed partial class PooledFeedStateReceiver : IDisposable
         message?.Kind switch
         {
             PooledFeedKinds.State => DeliverStateAsync(message, cancellationToken),
-            PooledFeedKinds.Typed when message.Stamp is { } stamp && Advance(stamp.SourceId, stamp.Version) => DeliverTypedAsync(message, cancellationToken),
+            PooledFeedKinds.Typed when message.Stamp is { } stamp => DeliverNewestTypedAsync(message, stamp, cancellationToken),
             _ => Task.CompletedTask,
         };
+
+    private async Task DeliverNewestTypedAsync(PooledFeedStateMessage message, PooledFeedStamp stamp, CancellationToken cancellationToken)
+    {
+        await typedDelivery.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Advance(stamp.SourceId, stamp.Version))
+            {
+                await DeliverTypedAsync(message, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            typedDelivery.Release();
+        }
+    }
 
     private async Task DeliverStateAsync(PooledFeedStateMessage message, CancellationToken cancellationToken)
     {

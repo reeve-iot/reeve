@@ -139,6 +139,36 @@ public sealed class PooledFeedStateReceiverTests : IDisposable
     }
 
     [Fact]
+    public async Task A_typed_state_that_loses_the_race_to_a_newer_one_is_never_delivered_after_it()
+    {
+        var source = Guid.NewGuid();
+        var delivered = new List<string>();
+        var olderEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var olderMayFinish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.Typed.Subscribe(async (snapshot, _) =>
+        {
+            if (snapshot.SourceId == "older")
+            {
+                olderEntered.SetResult();
+                await olderMayFinish.Task;
+            }
+
+            lock (delivered)
+            {
+                delivered.Add(snapshot.SourceId);
+            }
+        });
+
+        var older = bus.DeliverAsync(ClusterChannels.PooledFeedStates, Typed("older", source, 6));
+        await olderEntered.Task;
+        var newer = bus.DeliverAsync(ClusterChannels.PooledFeedStates, Typed("newer", source, 7));
+        olderMayFinish.SetResult();
+        await Task.WhenAll(older, newer);
+
+        delivered.Last().Should().Be("newer");
+    }
+
+    [Fact]
     public async Task A_typed_message_without_a_stamp_cannot_be_ordered_and_is_dropped()
     {
         receiver.Typed.Subscribe(OnTyped);
