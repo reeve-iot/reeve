@@ -290,7 +290,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     [Fact]
     public async Task Any_other_failure_of_the_reload_at_the_host_stays_forward_failed_because_the_reload_may_have_run()
     {
-        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("secret detail of the host")));
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(Task.FromException(new FormatException("secret detail of the host")));
 
         var thrown = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<PooledPluginCallException>();
 
