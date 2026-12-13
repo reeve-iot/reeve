@@ -8,6 +8,7 @@ COMPOSE=(docker compose -p deploy
   -f "${REPO_ROOT}/deploy/docker-compose.multi.yml"
   -f "${REPO_ROOT}/deploy/docker-compose.observation.yml")
 
+export REEVE_POOL_GATEWAY_URL=http://backend:8080
 REPLICAS=(backend backend2 backend3)
 PORTS=(8080 8081 8082)
 PLUGIN_TYPE_ID="observer-fixture"
