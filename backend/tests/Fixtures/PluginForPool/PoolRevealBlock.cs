@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using ReeveWorkflow.Abstractions;
 
 namespace PluginForPool;
@@ -16,6 +18,7 @@ public sealed class PoolRevealBlockFactory() : PoolExecutionBlockFactory(Id)
     public override IReadOnlyCollection<BlockPortDefinition> Outputs =>
     [
         new("Revealed", "Revealed", PortValueType.Of("Map<String,String>"), false),
+        new("RevealedDigest", "Revealed digest", PortValueType.String, false),
     ];
 
     public override IWorkflowBlockPlugin Create() => new PoolRevealBlock();
@@ -36,6 +39,11 @@ public sealed class PoolRevealBlock : IWorkflowBlockPlugin
         }
 
         var revealed = await first;
-        return new Dictionary<string, object?> { ["Revealed"] = revealed.ToDictionary(pair => pair.Key, pair => pair.Value) };
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", revealed.Select(pair => $"{pair.Key}={pair.Value}")))));
+        return new Dictionary<string, object?>
+        {
+            ["Revealed"] = revealed.ToDictionary(pair => pair.Key, pair => pair.Value),
+            ["RevealedDigest"] = digest,
+        };
     }
 }

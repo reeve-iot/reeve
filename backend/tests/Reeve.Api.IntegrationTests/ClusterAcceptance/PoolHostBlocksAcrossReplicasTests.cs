@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
@@ -51,7 +53,10 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
 
             var snapshot = await DebugRunAsync(rig, definition, workflow => ExpectStoredProtectedAsync(rig, workflow));
 
-            snapshot.GetProperty("variablesJson").GetString().Should().Contain(RevealedValue, "the pool at the host asked the replica that runs the workflow, which revealed the stored value");
+            var block = JsonDocument.Parse(snapshot.GetProperty("variablesJson").GetString()!).RootElement.GetProperty("block");
+            var expectedDigest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"Authorization={RevealedValue}")));
+            block.GetProperty("RevealedDigest").GetString().Should().Be(expectedDigest, "the pool at the host asked the replica that runs the workflow, which revealed the stored value");
+            block.GetProperty("Revealed").GetProperty("Authorization").GetString().Should().Be("***", "the snapshot masks a value under a name the secret rule matches");
         });
     }
 
