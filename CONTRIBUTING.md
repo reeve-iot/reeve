@@ -143,6 +143,11 @@ change carries `BREAKING CHANGE:` in the footer.
    something, say so.
 6. Address review by pushing follow-up commits rather than force-pushing over a live discussion.
 
+CodeRabbit reviews a pull request once, when it is opened against `main` or a `release/` branch. Later pushes are
+not reviewed automatically: comment `@coderabbitai review` to review the commits since the last review, or
+`@coderabbitai full review` to review the whole change again. Renovate's pull requests are skipped. Its settings live
+in `.coderabbit.yaml`.
+
 CI runs on every pull request, every push to `main` and every night on the newest `main` through GitHub Actions
 (`ci.yml`): the backend build, unit and integration tests, the end-to-end suite, the mobile unit tests, the protocol
 package tests, the frontend tests and lint, the Matter bridge typecheck and tests, the contracts code-generation
