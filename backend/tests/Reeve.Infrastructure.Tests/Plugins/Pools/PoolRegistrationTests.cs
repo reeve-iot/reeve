@@ -122,6 +122,17 @@ public sealed class PoolRegistrationTests
     }
 
     [Fact]
+    public async Task The_type_forward_host_the_sender_and_the_relay_handler_are_built_from_the_real_registration()
+    {
+        await using var provider = BuildClusterProvider();
+
+        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardHost>().Should().NotBeNull();
+        provider.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeForward>()
+            .Should().BeOfType<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardSender>();
+        ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolTypeForwardRelayHandler>(provider).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task The_workflow_block_facade_scope_is_built_from_the_real_registration_with_the_pool_runtime()
     {
         await using var provider = BuildLeaseProvider();
@@ -212,6 +223,31 @@ public sealed class PoolRegistrationTests
             PoolCallOptions options,
             CancellationToken cancellationToken) =>
             Task.FromResult((TResponse)(object)answer);
+    }
+
+    private static ServiceProvider BuildClusterProvider()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["BootstrapAdmin:InitialPassword"] = "not-a-real-password-just-long-enough",
+            ["ConnectionStrings:PrimaryDatabase"] = "Host=localhost;Database=reeve;Username=u;Password=p",
+            ["REPLICA_ID"] = "test-replica",
+            ["Authentication:Jwt:SigningKey"] = new string('j', 64),
+            ["Authentication:Oidc:StateSigningKey"] = new string('o', 64),
+            ["Redis:ConnectionString"] = "127.0.0.1:1",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddInfrastructure(configuration, new StubEnvironment());
+        services.AddPermissivePluginGenerationGuard();
+        services.AddClusterCapture(configuration);
+        var store = Guid.NewGuid().ToString("N");
+        services.AddScoped(_ => new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(store).Options));
+        services.RemoveAll<IConnectionMultiplexer>();
+        services.AddSingleton(Substitute.For<IConnectionMultiplexer>());
+        services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        return services.BuildServiceProvider();
     }
 
     private static ServiceProvider BuildLeaseProvider(Action<IServiceCollection>? configure = null, string? hostPath = null, IReadOnlyDictionary<string, string?>? settings = null)

@@ -120,10 +120,8 @@ internal sealed class PoolForwardHost(
     private string FailedAnswer(PoolForwardRequest request, PoolCallException ex)
     {
         logger.LogWarning("A forwarded call to pool {PoolId} ended with {Code}.", request.PoolId, ex.Code);
-        return PoolForwardWire.WriteAnswer(
-            new PoolForwardAnswer(PoolForwardWire.Failed, null, ex.Code, PoolCallLimits.CutMessage(ex.Message), ex.Data));
+        return PoolForwardAnswers.Failed(ex);
     }
 
-    private string Fitting(string answer) =>
-        relay.AnswerSize(answer) > relay.MaxPayloadBytes ? PoolForwardWire.Of(PoolForwardCodes.TooLarge) : answer;
+    private string Fitting(string answer) => PoolForwardAnswers.Fitting(relay, answer);
 }
