@@ -1,9 +1,13 @@
+using Reeve.PluginAbstractions;
+using Reeve.Infrastructure.Plugins.Pools.Egress;
+
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledPartsPlacement(
     PooledPartsRegistrar registrar,
     IPooledTypeVerification verification,
-    PluginAssemblyHashes hashes) : IPooledPartsPlacement
+    PluginAssemblyHashes hashes,
+    PoolEgressAccess egress) : IPooledPartsPlacement
 {
     public IReadOnlyList<PooledPartsType> Types() =>
         [.. registrar.Owners().Select(owner => new PooledPartsType(owner.PluginTypeId, owner.Version))];
@@ -16,4 +20,7 @@ internal sealed class PooledPartsPlacement(
             replica, verification, hashes, owner.PluginTypeId, owner.Version, owner.AssemblyPath, owner.Declared, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    public Task<bool> WouldRefuseForMissingProxyAddressAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>
+        egress.WouldRefuseStartAsync(pluginTypeId, new PluginManifestPermissions([], [], [], []), poolId, cancellationToken);
 }

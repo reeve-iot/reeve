@@ -470,7 +470,10 @@ public sealed class PluginPoolService(
             throw PoolAssignmentRefusals.PoolInGrace(current, sessions.Grace);
         }
 
-        if (factory is not null && await factory.WouldRefuseForMissingProxyAddressAsync(poolId, cancellationToken))
+        var refusedForEgress = factory is not null
+            ? await factory.WouldRefuseForMissingProxyAddressAsync(poolId, cancellationToken)
+            : await partsPlacement.WouldRefuseForMissingProxyAddressAsync(typeId, poolId, cancellationToken);
+        if (refusedForEgress)
         {
             throw PoolAssignmentRefusals.EgressProxyNotConfigured(typeId, poolId);
         }

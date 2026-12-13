@@ -1261,6 +1261,41 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_type_that_declares_parts_and_no_factory_is_refused_for_network_egress_when_it_is_granted_and_the_section_is_missing()
+    {
+        await using var parts = await PartsOnlyWithOutboundGrantAsync(section: null);
+        PublishPool("edge");
+
+        var act = () => AssignAsync("edge", pluginTypeId: PartsTypeId);
+
+        (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Code.Should().Be(PoolAssignmentRefusals.EgressProxyNotConfiguredCode);
+        partsPlacement.Verified.Should().BeEmpty();
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_type_that_declares_parts_and_no_factory_with_the_same_grant_is_assigned_when_the_section_is_set()
+    {
+        await using var parts = await PartsOnlyWithOutboundGrantAsync(Section);
+        PublishPool("edge");
+
+        await AssignAsync("edge", pluginTypeId: PartsTypeId);
+
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
+    public async Task A_type_that_declares_parts_and_no_factory_without_the_grant_is_assigned_without_the_section()
+    {
+        await using var parts = await PartsOnlyWithOutboundGrantAsync(section: null, granted: false);
+        PublishPool("edge");
+
+        await AssignAsync("edge", pluginTypeId: PartsTypeId);
+
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).PoolId.Should().Be("edge");
+    }
+
+    [Fact]
     public async Task A_type_that_declares_parts_and_no_factory_is_refused_when_the_installed_version_is_not_the_one_that_declares_them()
     {
         const string PartsOnly = "acme-parts";
@@ -1730,6 +1765,27 @@ public sealed class PluginPoolServiceTests : IDisposable
         PluginDeclarationSchema.Current,
         new PluginFactoryDescriptor("Fixture", "A fixture", PluginCategory.InputOutput, [], [], [PluginPermissions.HttpOutbound], [], [], true),
         new PluginPartsDescriptor([], [], []));
+
+    private const string PartsTypeId = "acme-parts";
+
+    private async Task<PooledEgressParts> PartsOnlyWithOutboundGrantAsync(PoolEgressProxyOptions? section, bool granted = true)
+    {
+        registry.MarkInstanceless(PartsTypeId, "1.0.0");
+        var installation = new PluginInstallation(Guid.NewGuid(), PartsTypeId, "1.0.0", actor, Now);
+        installation.SetArtifactSnapshot(
+            null,
+            """{"pluginTypeId":"acme-parts","version":"1.0.0","displayName":"Parts","dllAssetName":"Parts.dll","sha256":"0000000000000000000000000000000000000000000000000000000000000000","permissions":["http.outbound"],"hosts":["api.example.com"]}""");
+        db.PluginInstallations.Add(installation);
+        await db.SaveChangesAsync();
+        var scopes = new ServiceCollection()
+            .AddDbContext<ReeveDbContext>(options => options.UseInMemoryDatabase(databaseName, databaseRoot))
+            .BuildServiceProvider()
+            .GetRequiredService<IServiceScopeFactory>();
+        var parts = await PooledEgressParts.StartAsync(
+            section, new FixedGrantStore(granted ? [PluginPermissions.HttpOutbound] : []), scopes);
+        partsPlacement.Declaring(PartsTypeId, "1.0.0").WithEgress(parts.Access);
+        return parts;
+    }
 
     private PluginPoolService EgressService(PooledEgressParts parts)
     {
