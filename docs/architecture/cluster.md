@@ -210,6 +210,7 @@ effort, and each channel has a database-authoritative backstop.
 | Gateway presence events | The shared presence store |
 | Session frame nudge (`reauth`) | The next sweep |
 | Device-history sweep requested, observation appended | The owner's or reader's own timer |
+| Pooled feed states (`pooled_feed_states`) | The stored current state the plugin reads through `IDeviceReadAccess`, and the source's next change |
 
 Channel names (including `workload_module_swap_ack`) are wire names. They are append-only and never renamed outside a
 full-stop release ([frozen names](constraints.md#a-frozen-name-is-renamed-only-by-a-full-stop-release)), or a mixed-build

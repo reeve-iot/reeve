@@ -51,6 +51,8 @@ public static class ClusterChannels
 
     public const string TrustedKeysRevalidationRequested = "trusted_keys_revalidation_requested";
 
+    public const string PooledFeedStates = "pooled_feed_states";
+
     public static readonly IReadOnlyList<string> All = new[]
     {
         PluginInstall,
@@ -78,6 +80,7 @@ public static class ClusterChannels
         DeviceHistorySweepRequested,
         MatterBridgeButtonPress,
         TrustedKeysRevalidationRequested,
+        PooledFeedStates,
     };
 }
 
