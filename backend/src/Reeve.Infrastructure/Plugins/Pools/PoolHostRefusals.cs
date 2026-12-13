@@ -39,6 +39,11 @@ public sealed class PoolHostRefusals(
         }
 
         var hosts = await table().ReadAsync(cancellationToken).ConfigureAwait(false);
+        return AssignmentRefusal(pluginTypeId, poolId, hosts);
+    }
+
+    public static PoolHostRefusal AssignmentRefusal(string pluginTypeId, string poolId, PoolHosts hosts)
+    {
         var where = !hosts.Known
             ? "the host of the pool is not known now"
             : hosts.HostOf(poolId) is { } host
