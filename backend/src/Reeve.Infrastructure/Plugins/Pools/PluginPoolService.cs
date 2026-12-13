@@ -370,6 +370,18 @@ public sealed class PluginPoolService(
             throw PoolAssignmentRefusals.PoolInGrace(current, sessions.Grace);
         }
 
+        var replica = await ReachableReplicaAsync(factory, typeId, poolId, cancellationToken);
+
+        await VerifyAsync(factory, replica, typeId, poolId, cancellationToken);
+
+        ApplyAssignment(row, typeId, poolId);
+
+        await SaveAssignmentAsync(actorUserId, typeId, current, poolId, cancellationToken);
+    }
+
+    private async Task<PoolReplica> ReachableReplicaAsync(
+        PooledPluginFactory factory, string typeId, string poolId, CancellationToken cancellationToken)
+    {
         if (await factory.WouldRefuseForMissingProxyAddressAsync(poolId, cancellationToken))
         {
             throw PoolAssignmentRefusals.EgressProxyNotConfigured(typeId, poolId);
@@ -385,11 +397,7 @@ public sealed class PluginPoolService(
             throw PoolAssignmentRefusals.PoolNotConnected(typeId, poolId, failures.Absent(poolId), launches.Connects(poolId));
         }
 
-        await VerifyAsync(factory, replica, typeId, poolId, cancellationToken);
-
-        ApplyAssignment(row, typeId, poolId);
-
-        await SaveAssignmentAsync(actorUserId, typeId, current, poolId, cancellationToken);
+        return replica;
     }
 
     private void ApplyAssignment(PluginPoolAssignment? row, string typeId, string poolId)
