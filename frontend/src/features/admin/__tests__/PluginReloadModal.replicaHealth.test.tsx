@@ -21,12 +21,12 @@ function instance(overrides: Partial<PluginInstanceResponse> = {}): PluginInstan
   })
 }
 
-function serve(polled: Partial<PluginInstanceResponse>, reloadedOn: string = REPLICA_ID, preview: object = { buildKnown: true, loadedSha: 'a'.repeat(64), pendingSha: 'b'.repeat(64) }) {
+function serve(polled: Partial<PluginInstanceResponse>, reloadedOn: string = REPLICA_ID, preview: object = { buildKnown: true, loadedSha: 'a'.repeat(64), pendingSha: 'b'.repeat(64) }, reloadCompletedAtUtc?: string) {
   server.use(
     http.get(`/api/plugins/instances/${INSTANCE_ID}/reload-preview`, () =>
       HttpResponse.json({ ...preview, fromVersion: null, toVersion: null, affectedDevices: [] })),
     http.post(`/api/plugins/instances/${INSTANCE_ID}/reload`, () =>
-      HttpResponse.json({ instanceId: INSTANCE_ID, pluginTypeId: 'reeve.virtual-devices', replicaId: reloadedOn, reloadedAtUtc: '2026-11-06T00:00:00Z', message: 'Reload accepted.' })),
+      HttpResponse.json({ instanceId: INSTANCE_ID, pluginTypeId: 'reeve.virtual-devices', replicaId: reloadedOn, reloadedAtUtc: '2026-11-06T00:00:00Z', message: 'Reload accepted.', ...(reloadCompletedAtUtc ? { reloadCompletedAtUtc } : {}) })),
     http.get(`/api/plugins/instances/${INSTANCE_ID}`, () => HttpResponse.json(instance(polled))),
   )
 }
@@ -107,6 +107,60 @@ describe('PluginReloadModal confirmation', () => {
 
     await waitFor(() => expect(onReloadUnconfirmed).toHaveBeenCalledTimes(1))
     expect(onReloadSuccess).not.toHaveBeenCalled()
+  })
+
+  it('does not confirm from a report the hosting replica published before the reload ended', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    serve(
+      { replicaId: 'reeve-backend-1', healthReplicaId: 'reeve-backend-2', healthStatus: 'Healthy', healthMessage: 'Ready.', reportedAtUtc: '2026-11-06T00:00:05Z' },
+      'reeve-backend-2', undefined, '2026-11-06T00:00:10Z',
+    )
+
+    const { onReloadSuccess, onReloadFailure, onReloadUnconfirmed } = await reload()
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    await waitFor(() => expect(onReloadUnconfirmed).toHaveBeenCalledTimes(1))
+    expect(onReloadSuccess).not.toHaveBeenCalled()
+    expect(onReloadFailure).not.toHaveBeenCalled()
+  })
+
+  it('does not fail the reload on a fault the hosting replica reported before the reload ended', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    serve(
+      { replicaId: 'reeve-backend-1', healthReplicaId: 'reeve-backend-2', healthStatus: 'Faulted', healthMessage: 'The old copy stopped.', reportedAtUtc: '2026-11-06T00:00:05Z' },
+      'reeve-backend-2', undefined, '2026-11-06T00:00:10Z',
+    )
+
+    const { onReloadSuccess, onReloadFailure } = await reload()
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    expect(onReloadFailure).not.toHaveBeenCalled()
+    expect(onReloadSuccess).not.toHaveBeenCalled()
+  })
+
+  it('confirms from a report the hosting replica published after the reload ended', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    serve(
+      { replicaId: 'reeve-backend-1', healthReplicaId: 'reeve-backend-2', healthStatus: 'Healthy', healthMessage: 'Ready.', reportedAtUtc: '2026-11-06T00:00:11Z' },
+      'reeve-backend-2', undefined, '2026-11-06T00:00:10Z',
+    )
+
+    const { onReloadSuccess, onReloadFailure } = await reload()
+
+    await waitFor(() => expect(onReloadSuccess).toHaveBeenCalledTimes(1))
+    expect(onReloadFailure).not.toHaveBeenCalled()
+  })
+
+  it('confirms from the fleet health as before when the report carries no time', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    serve(
+      { replicaId: 'reeve-backend-1', healthReplicaId: 'reeve-backend-2', healthStatus: 'Healthy', healthMessage: 'Ready.', reportedAtUtc: null },
+      'reeve-backend-2', undefined, '2026-11-06T00:00:10Z',
+    )
+
+    const { onReloadSuccess } = await reload()
+
+    await waitFor(() => expect(onReloadSuccess).toHaveBeenCalledTimes(1))
   })
 
   it('shows the build as unknown, not as absent, when the hosting replica could not be asked', async () => {

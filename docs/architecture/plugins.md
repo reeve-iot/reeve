@@ -657,7 +657,7 @@ every replica reports the same verdict at the same moment. It folds three inputs
 3. **Its adapter session**: a session the manifest owes that is absent, and is not explained by a workload
    coming up or paused, is Unhealthy.
 
-`healthReplicaId` names the replica whose report decided it. The serving replica's own live report travels separately in
+`healthReplicaId` names the replica whose report decided it, and `reportedAtUtc` says when that replica published the report (absent when the serving replica read it live). The serving replica's own live report travels separately in
 `replicaHealthStatus` and `replicaHealthMessage`, for a caller confirming an action it took on that replica (the reload
 dialog, the starting poll), which a fleet verdict held down by a workload or a reconnecting session would never satisfy.
 A plugin cannot see its own workload or other replicas, so its own report alone would read Healthy while its workload is

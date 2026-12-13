@@ -436,6 +436,20 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     }
 
     [Fact]
+    public async Task The_reload_answer_carries_the_time_the_host_finished_it_after_the_time_it_began()
+    {
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            host.Clock.UtcNow.Returns(DateTimeOffset.UnixEpoch.AddSeconds(7));
+            return Task.CompletedTask;
+        });
+
+        var response = await ReloadAtSenderAsync();
+
+        (response.ReloadedAtUtc, response.ReloadCompletedAtUtc).Should().Be((DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddSeconds(7)));
+    }
+
+    [Fact]
     public async Task A_second_forwarded_reload_while_the_first_holds_the_instance_stopped_is_refused_not_answered_gone()
     {
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -655,7 +669,7 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         {
             this.instanceId = instanceId;
             RestoreRow(deleting: false);
-            var clock = Substitute.For<ISystemClock>();
+            var clock = Clock;
             clock.UtcNow.Returns(DateTimeOffset.UnixEpoch);
             var identity = Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>();
             identity.ReplicaId.Returns(replicaId);
@@ -696,6 +710,8 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
                 flows: Substitute.For<Reeve.Infrastructure.Plugins.Flows.IPluginFlows>(),
                 poolHostRefusals: Refusals);
         }
+
+        public ISystemClock Clock { get; } = Substitute.For<ISystemClock>();
 
         public FixedPoolHostRefusals Refusals { get; } = FixedPoolHostRefusals.Never();
 

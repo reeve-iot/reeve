@@ -1583,7 +1583,8 @@ public sealed partial class PluginManagementService(
             pluginTypeId,
             replicaId,
             reloadedAtUtc,
-            PluginReloadMessages.MultiReplicaNote);
+            PluginReloadMessages.MultiReplicaNote,
+            systemClock.UtcNow);
     }
 
     public async Task<PluginReloadPreviewResponse> GetReloadPreviewAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
@@ -1711,6 +1712,7 @@ public sealed partial class PluginManagementService(
         {
             ReplicaHealthStatus = snapshot.CurrentHealth.ToString(),
             ReplicaHealthMessage = snapshot.HealthMessage,
+            ReportedAtUtc = health.ReportedAtUtc,
             DeletingSinceUtc = instance.DeletingSinceUtc,
             DeletionCause = instance.DeletionCause,
         };

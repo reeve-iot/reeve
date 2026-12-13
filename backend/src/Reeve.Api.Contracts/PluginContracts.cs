@@ -99,6 +99,11 @@ public sealed record PluginInstanceResponse(
     /// <summary>The message of <see cref="ReplicaHealthStatus"/>.</summary>
     public string? ReplicaHealthMessage { get; init; }
 
+    /// <summary>When the replica named by <see cref="HealthReplicaId"/> published the health this response shows; null
+    /// when the health was read live on the serving replica or no replica is named.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ReportedAtUtc { get; init; }
+
     /// <summary>When a delete of this instance began and has not finished; null for an instance that is not being deleted.
     /// Such an instance is disabled and refuses enabling, reloading and updating until a retried delete removes it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -185,7 +190,8 @@ public sealed record PluginReloadResponse(
     string PluginTypeId,
     string ReplicaId,
     DateTimeOffset ReloadedAtUtc,
-    string Message);
+    string Message,
+    DateTimeOffset? ReloadCompletedAtUtc = null);
 
 /// <summary>Response body for <c>GET /api/plugins/diagnostics/iframe-allowlist</c>: the configured
 /// <c>PluginDiagnostics:IframeAllowlist</c> values (trimmed, emptiness-filtered) that gate the <c>Iframe</c>-kind diagnostics view.</summary>

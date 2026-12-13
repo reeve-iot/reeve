@@ -551,6 +551,7 @@ export const pluginInstanceResponseSchema = z.object({
   secretWaitReason: z.string().nullable().default(null),
   replicaHealthStatus: z.string().nullable().default(null),
   replicaHealthMessage: z.string().nullable().default(null),
+  reportedAtUtc: z.iso.datetime({ offset: true }).nullable().optional().default(null),
   deletingSinceUtc: z.iso.datetime({ offset: true }).nullable().optional().default(null),
   deletionCause: z.string().nullable().optional().default(null),
   configHosts: z.array(pluginInstanceConfigHostSchema).nullable().optional(),
@@ -746,6 +747,7 @@ export const pluginReloadResponseSchema = z.object({
   replicaId: z.string(),
   reloadedAtUtc: z.iso.datetime({ offset: true }),
   message: z.string(),
+  reloadCompletedAtUtc: z.iso.datetime({ offset: true }).nullable().default(null),
 })
 export type PluginReloadResponse = z.infer<typeof pluginReloadResponseSchema>
 

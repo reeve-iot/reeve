@@ -66,7 +66,7 @@ public sealed class PluginHealthViewTests
         var fromPeer = await ReadAsync("backend-1", PluginHealthStatus.Healthy, "Ready; the host reports the simulator session on another replica.");
 
         fromPeer.Should().Be(fromOwner);
-        fromPeer.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready; 132 telemetry frame(s) ingested (last at 11:59:55).", "backend-0"));
+        fromPeer.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready; 132 telemetry frame(s) ingested (last at 11:59:55).", "backend-0", ReportedAtUtc: Now));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class PluginHealthViewTests
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Degraded, "Connecting to MQTT broker.");
 
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-1"));
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-1", ReportedAtUtc: Now));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class PluginHealthViewTests
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
 
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "Assembly load failed.", "backend-1"));
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "Assembly load failed.", "backend-1", ReportedAtUtc: Now));
     }
 
     [Theory]
@@ -107,6 +107,54 @@ public sealed class PluginHealthViewTests
         };
 
         PluginHealthComposition.Pick(reports, sessionOwnerReplicaId: null).ReplicaId.Should().Be(expected);
+    }
+
+    [Fact]
+    public void The_report_time_of_the_picked_replica_travels_with_the_pick()
+    {
+        var reports = new Dictionary<string, PluginInstanceHealthStatus>(StringComparer.Ordinal)
+        {
+            ["a"] = new(Instance.Id, PluginHealthStatus.Healthy.ToString(), null),
+            ["b"] = new(Instance.Id, PluginHealthStatus.Degraded.ToString(), null),
+        };
+        var times = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal) { ["a"] = Now.AddSeconds(-30), ["b"] = Now.AddSeconds(-10) };
+
+        PluginHealthComposition.Pick(reports, sessionOwnerReplicaId: null, times).ReportedAtUtc.Should().Be(Now.AddSeconds(-10));
+        PluginHealthComposition.Pick(reports, sessionOwnerReplicaId: "a", times).ReportedAtUtc.Should().Be(Now.AddSeconds(-30));
+        PluginHealthComposition.Pick(reports, sessionOwnerReplicaId: null).ReportedAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_time_a_peer_published_its_report_travels_with_the_composed_health()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: "backend-1", AdapterSessionReading.Present);
+        published["backend-1"] = new ReplicaStatusReport("backend-1", "8.2.3", Now, false, null, true, [], [], true, [], null, null, Now.AddSeconds(-20), [],
+            PluginHealth: [new PluginInstanceHealthStatus(Instance.Id, PluginHealthStatus.Healthy.ToString(), "Ready.")]);
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Degraded, "Connecting.");
+
+        (health.ReplicaId, health.ReportedAtUtc).Should().Be(("backend-1", Now.AddSeconds(-20)));
+    }
+
+    [Fact]
+    public async Task A_live_read_on_a_replica_that_is_not_clustered_carries_no_report_time()
+    {
+        Session(Workload(WorkloadInstanceState.Healthy), ownerReplica: null, AdapterSessionReading.Present);
+
+        var health = (await View("reeve-0", PluginHealthStatus.Healthy, "Ready.", clustered: false).ReadAsync([Instance], CancellationToken.None))[Instance.Id];
+
+        (health.ReplicaId, health.ReportedAtUtc).Should().Be(("reeve-0", null));
+    }
+
+    [Fact]
+    public async Task A_health_a_workload_decided_names_no_replica_and_carries_no_report_time()
+    {
+        Session(Workload(WorkloadInstanceState.Failed, "Gone."), ownerReplica: null, AdapterSessionReading.Absent);
+        Publish("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
+
+        (health.ReplicaId, health.ReportedAtUtc).Should().Be((null, null));
     }
 
     [Fact]
@@ -149,7 +197,7 @@ public sealed class PluginHealthViewTests
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
 
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-0"));
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-0", ReportedAtUtc: Now));
     }
 
     [Fact]
@@ -162,7 +210,7 @@ public sealed class PluginHealthViewTests
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Healthy, "Ready.");
 
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-0"));
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Healthy, "Ready.", "backend-0", ReportedAtUtc: Now));
     }
 
     [Fact]
@@ -505,7 +553,7 @@ public sealed class PluginHealthViewTests
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Faulted, "The pool process that ran this plugin is not running.");
 
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "The pool process that ran this plugin is not running.", "backend-1"));
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Faulted, "The pool process that ran this plugin is not running.", "backend-1", ReportedAtUtc: Now));
     }
 
     [Fact]
@@ -644,7 +692,7 @@ public sealed class PluginHealthViewTests
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Nothing reported.");
 
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unhealthy, "Broker refused the login.", "backend-1"));
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unhealthy, "Broker refused the login.", "backend-1", ReportedAtUtc: Now));
     }
 
     [Fact]
@@ -659,7 +707,7 @@ public sealed class PluginHealthViewTests
 
         var health = await ReadAsync("backend-0", PluginHealthStatus.Unknown, "Nothing reported.");
 
-        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unhealthy, "Broker refused the login.", "backend-0"));
+        health.Should().Be(new ComposedPluginHealth(PluginHealthStatus.Unhealthy, "Broker refused the login.", "backend-0", ReportedAtUtc: Now));
     }
 
     [Fact]

@@ -504,8 +504,9 @@ session ended may be admitted by another replica, which then is the host.
   ingest and the live WebRTC viewing of it, a peer call from a plugin of any replica to a plugin instance of the pool
   (instances of a type the caller lists as peers are listed from every replica), and the reload of an instance by the REST
   route (the host runs the reload, writes its audit entries and answers with its own replica id; the reload dialogue then
-  confirms from the fleet health that names that replica, whichever replica serves the page, and shows the loaded and
-  pending build of the host or says it cannot read them). A reload the sender stops waiting for after 90 seconds still
+  confirms from the fleet health that names that replica, whichever replica serves the page, and accepts only a report
+  the host published after the reload ended, and shows the loaded and pending build of the host or says it cannot read
+  them). A reload the sender stops waiting for after 90 seconds still
   finishes at the host; a proxy of your own in front of the backend has to allow more than 90 seconds on the reload route,
   or the person sees the proxy's 504 while the host finishes. The dialogue confirms from the host's latest report, which can
   be up to one status interval old. The refresh of an OAuth token, which a replica other than the host's performs for the

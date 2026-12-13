@@ -39,7 +39,16 @@ interface ReloadVerdict {
   message: string | null
 }
 
-function verdictOf(updated: PluginInstanceResponse, reloadReplicaId: string | null): ReloadVerdict | null {
+function predatesReload(reportedAtUtc: string | null | undefined, reloadCompletedAtUtc: string | null): boolean {
+  if (!reportedAtUtc || !reloadCompletedAtUtc) return false
+  return Date.parse(reportedAtUtc) <= Date.parse(reloadCompletedAtUtc)
+}
+
+function verdictOf(
+  updated: PluginInstanceResponse,
+  reloadReplicaId: string | null,
+  reloadCompletedAtUtc: string | null,
+): ReloadVerdict | null {
   if (!reloadReplicaId) return null
   if (updated.replicaId === reloadReplicaId) {
     return {
@@ -48,6 +57,7 @@ function verdictOf(updated: PluginInstanceResponse, reloadReplicaId: string | nu
     }
   }
   if (updated.healthReplicaId === reloadReplicaId) {
+    if (predatesReload(updated.reportedAtUtc, reloadCompletedAtUtc)) return null
     return { status: updated.healthStatus?.toLowerCase() ?? '', message: updated.healthMessage ?? null }
   }
   return null
@@ -71,6 +81,7 @@ export function PluginReloadModal({
   const [pollingSeconds, setPollingSeconds] = useState(0)
   const pollingSecondsRef = useRef(0)
   const reloadReplicaIdRef = useRef<string | null>(null)
+  const reloadCompletedAtUtcRef = useRef<string | null>(null)
   const pollingTerminalRef = useRef(false)
   const pollingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -85,6 +96,7 @@ export function PluginReloadModal({
     mutationFn: () => apiClient.plugins.reloadInstance(instance.id),
     onSuccess: (result) => {
       reloadReplicaIdRef.current = result.replicaId
+      reloadCompletedAtUtcRef.current = result.reloadCompletedAtUtc
       pollingTerminalRef.current = false
       setPollingState('polling')
       pollingSecondsRef.current = 0
@@ -111,7 +123,7 @@ export function PluginReloadModal({
         staleTime: 0,
       }).then((updated) => {
         if (pollingTerminalRef.current) return
-        const verdict = verdictOf(updated, reloadReplicaIdRef.current)
+        const verdict = verdictOf(updated, reloadReplicaIdRef.current, reloadCompletedAtUtcRef.current)
         if (!verdict) {
           if (pollingSecondsRef.current >= MAX_POLL_SECONDS) {
             stopPolling()

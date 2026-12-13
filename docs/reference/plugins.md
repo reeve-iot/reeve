@@ -430,7 +430,7 @@ Two answers travel on every `/api/plugins/instances` response, for two kinds of 
 
 | Field | Means | Read by |
 |---|---|---|
-| `healthStatus`, `healthMessage`, `healthReplicaId` | The fleet's verdict, the same from every replica at the same moment where the published sections are read. `healthReplicaId` names the replica whose own plugin report decided it, null when a workload, the session or the pool did. | SPA plugin card (chip, tooltip, message); System status Plugins box (the same view, server side); System status Devices box (its session-lost fact) |
+| `healthStatus`, `healthMessage`, `healthReplicaId` | The fleet's verdict, the same from every replica at the same moment where the published sections are read. `healthReplicaId` names the replica whose own plugin report decided it, null when a workload, the session or the pool did. `reportedAtUtc` is when that replica published the report, read from the published status, and is absent when the serving replica read its own report live. | SPA plugin card (chip, tooltip, message); System status Plugins box (the same view, server side); System status Devices box (its session-lost fact) |
 | `replicaHealthStatus`, `replicaHealthMessage` (with `replicaId`) | The serving replica's own live `GetHealth` report, to confirm an action taken on that replica. | SPA reload modal (success, failure); SPA starting poll (with the fleet verdict: either `Unknown` keeps it polling) |
 
 The mobile app reads neither. Workload state and the adapter session are shared, so two replicas compute them from the

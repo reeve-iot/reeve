@@ -468,7 +468,12 @@ already reloading at the host, including while the first holds the instance stop
 the incarnation the sender saw: the reload target itself answers, in order, `reload_refused` for an instance already
 reloading, `gone` for one that does not run, then `not-host` and `not-admitted` as for any forwarded call, so a forwarded
 reload is not pinned to an incarnation. The sender throws the matching exception, and a code a nothing-ran outcome gave ends as a
-refused forward. A host that loses the pool while it reloads answers `gone` after it has written the `requested` and
+refused forward. The reload's answer carries `reloadCompletedAtUtc`, taken at the host after the reload returns, besides
+`reloadedAtUtc`, which is taken before the stop. The member is added to an answer that refuses unknown members: the
+host-side reload wire is private, and both ends of a relay are checked by `build_mismatch` first. The reload dialog
+compares the host's `reloadCompletedAtUtc` with the `reportedAtUtc` of the health it reads, and a report published
+before the reload ended neither confirms nor fails it; the filter assumes the replicas' clocks agree to well under the
+dialog's one-second poll. A host that loses the pool while it reloads answers `gone` after it has written the `requested` and
 `failed` audit entries. A Redis outage, a lost optimistic race or a data error at the host ends as a 500 for a forwarded
 reload, where a local reload answers 503, 409 or 400/422.
 
