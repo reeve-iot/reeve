@@ -46,7 +46,7 @@ public sealed class AlertRepairFlowsControllerTests
             new Reeve.Infrastructure.Cluster.ReplicaEligibility(),
             Options.Create(new Microsoft.AspNetCore.Mvc.JsonOptions()),
             NullLogger<FlowSubmitRouter>.Instance);
-        return new AlertRepairFlowsController(query, orchestrator, router)
+        return new AlertRepairFlowsController(query, orchestrator, router, Flows.StartsHere.Instance)
         {
             ControllerContext = new ControllerContext
             {

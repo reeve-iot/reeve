@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Api.Flows;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Contracts;
@@ -13,7 +15,10 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [Route("api/plugins")]
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
-public sealed class PluginActionFlowController(IConfigFlowOrchestrator orchestrator) : ReeveControllerBase
+public sealed class PluginActionFlowController(
+    IConfigFlowOrchestrator orchestrator,
+    IFlowStartPlacement startPlacement,
+    FlowSubmitRouter submitRouter) : ReeveControllerBase
 {
     /// <summary>Start an action flow against a live plugin instance, returning the flow id and the first step
     /// in the same DTO the options-flow start returns.</summary>
@@ -30,7 +35,16 @@ public sealed class PluginActionFlowController(IConfigFlowOrchestrator orchestra
         {
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
-        return await StartHereAsync(orchestrator, userId, instanceId, actionId, HttpContext, cancellationToken);
+        var placement = await startPlacement.ForRunningInstanceAsync(instanceId, cancellationToken);
+        return await submitRouter.StartAsync(
+            FlowSubmitRouter.ConfigFlowStart,
+            placement,
+            new FlowStartEnvelope<ConfigFlowStartCall>(userId, ConfigFlowStartCall.Action(instanceId, actionId), FlowSubmitRouter.PatTokenIdOf(User)),
+            FlowStartJsonContext.Config,
+            FlowSubmitRouter.PooledStartWait,
+            FlowSubmitRouter.StartNoAnswerText,
+            ct => StartHereAsync(orchestrator, userId, instanceId, actionId, HttpContext, ct),
+            cancellationToken);
     }
 
     internal static async Task<ObjectResult> StartHereAsync(

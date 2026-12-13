@@ -1,9 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Reeve.Api.Flows;
+using Reeve.Application.Abstractions;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Api.Controllers;
@@ -13,7 +16,11 @@ namespace Reeve.Api.Controllers;
 [ApiController]
 [Route("api/plugins")]
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
-public sealed class PluginOptionsFlowController(IConfigFlowOrchestrator orchestrator) : ReeveControllerBase
+public sealed class PluginOptionsFlowController(
+    IConfigFlowOrchestrator orchestrator,
+    FlowSubmitRouter submitRouter,
+    IFlowStartPlacement startPlacement,
+    IInstalledPluginTypeResolver typeResolver) : ReeveControllerBase
 {
     /// <summary>Starts an options flow against an existing plugin instance. Returns the flow id and
     /// the first step to display.</summary>
@@ -30,8 +37,16 @@ public sealed class PluginOptionsFlowController(IConfigFlowOrchestrator orchestr
         {
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
-        return PluginConfigFlowController.WithRetryAfter(
-            Response, await StartHereAsync(orchestrator, userId, instanceId, HttpContext, cancellationToken));
+        var placement = await startPlacement.ForInstanceTypeAsync(instanceId, cancellationToken);
+        return PluginConfigFlowController.WithRetryAfter(Response, await submitRouter.StartAsync(
+            FlowSubmitRouter.ConfigFlowStart,
+            placement,
+            new FlowStartEnvelope<ConfigFlowStartCall>(userId, ConfigFlowStartCall.Options(instanceId), FlowSubmitRouter.PatTokenIdOf(User)),
+            FlowStartJsonContext.Config,
+            FlowSubmitRouter.TypeStartWait(typeResolver.CatchUpTimeout),
+            FlowSubmitRouter.StartNoAnswerText,
+            ct => StartHereAsync(orchestrator, userId, instanceId, HttpContext, ct),
+            cancellationToken));
     }
 
     internal static async Task<ObjectResult> StartHereAsync(

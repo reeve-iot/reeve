@@ -110,7 +110,7 @@ public sealed class PluginActionFlowControllerTests
     }
 
     private static PluginActionFlowController CreateController(IConfigFlowOrchestrator orchestrator, ClaimsPrincipal user) =>
-        new(orchestrator)
+        new(orchestrator, Flows.StartsHere.Instance, Flows.FlowRouters.Plain())
         {
             ControllerContext = new ControllerContext
             {

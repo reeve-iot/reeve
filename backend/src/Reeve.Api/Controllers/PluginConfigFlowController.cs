@@ -6,6 +6,7 @@ using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.ConfigFlow;
 using Reeve.Contracts;
 using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Api.Controllers;
@@ -17,7 +18,9 @@ namespace Reeve.Api.Controllers;
 [Authorize(Policy = AuthorizationPolicies.IntegrationsManage)]
 public sealed class PluginConfigFlowController(
     IConfigFlowOrchestrator orchestrator,
-    FlowSubmitRouter submitRouter) : ReeveControllerBase
+    FlowSubmitRouter submitRouter,
+    IFlowStartPlacement startPlacement,
+    IInstalledPluginTypeResolver typeResolver) : ReeveControllerBase
 {
     /// <summary>Starts a config flow for the plugin type, returning the flow id and first step.</summary>
     [HttpPost("start")]
@@ -35,7 +38,16 @@ public sealed class PluginConfigFlowController(
             return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token."));
         }
 
-        return WithRetryAfter(Response, await StartHereAsync(orchestrator, userId, request.PluginTypeId, cancellationToken));
+        var placement = await startPlacement.ForTypeAsync(request.PluginTypeId, cancellationToken);
+        return WithRetryAfter(Response, await submitRouter.StartAsync(
+            FlowSubmitRouter.ConfigFlowStart,
+            placement,
+            new FlowStartEnvelope<ConfigFlowStartCall>(userId, ConfigFlowStartCall.Configuration(request.PluginTypeId), FlowSubmitRouter.PatTokenIdOf(User)),
+            FlowStartJsonContext.Config,
+            FlowSubmitRouter.TypeStartWait(typeResolver.CatchUpTimeout),
+            FlowSubmitRouter.StartNoAnswerText,
+            ct => StartHereAsync(orchestrator, userId, request.PluginTypeId, ct),
+            cancellationToken));
     }
 
     internal static async Task<ObjectResult> StartHereAsync(
@@ -69,7 +81,7 @@ public sealed class PluginConfigFlowController(
             StatusCode = StatusCodes.Status429TooManyRequests,
         };
 
-    internal static ObjectResult WithRetryAfter(HttpResponse response, ObjectResult result)
+    internal static ActionResult WithRetryAfter(HttpResponse response, ActionResult result)
     {
         if (result is TypeNotLoadedResult)
             response.Headers.RetryAfter = PluginsController.PluginTypeNotLoadedRetryAfterSeconds;
