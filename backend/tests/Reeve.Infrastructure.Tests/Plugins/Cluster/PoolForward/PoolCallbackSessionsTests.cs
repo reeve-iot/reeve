@@ -63,7 +63,7 @@ public sealed class PoolCallbackSessionsTests
             return Throws is null ? Answer : throw Throws;
         }
 
-        public Task EndAsync()
+        public Task EndAsync(CancellationToken cancellationToken)
         {
             Ends++;
             ended.TrySetResult();

@@ -167,34 +167,36 @@ internal sealed partial class RemoteWebRtcHostSessions(
 
     private void CloseOutside(Held held)
     {
-        Task task;
-        using (ExecutionContext.SuppressFlow())
-        {
-            task = Task.Run(async () =>
-            {
-                if (held.Close() is { } session)
-                {
-                    await DisposeAsync(session).ConfigureAwait(false);
-                }
-            }, CancellationToken.None);
-        }
-
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
         {
-            closing.Add(task);
+            closing.Add(finished.Task);
         }
 
-        _ = task.ContinueWith(
-            finished =>
+        using (ExecutionContext.SuppressFlow())
+        {
+            _ = Task.Run(() => CloseAsync(held, finished), CancellationToken.None);
+        }
+    }
+
+    private async Task CloseAsync(Held held, TaskCompletionSource finished)
+    {
+        try
+        {
+            if (held.Close() is { } session)
             {
-                lock (gate)
-                {
-                    closing.Remove(finished);
-                }
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
+                await DisposeAsync(session).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            lock (gate)
+            {
+                closing.Remove(finished.Task);
+            }
+
+            finished.SetResult();
+        }
     }
 
     private async Task DisposeAsync(ICameraWebRtcSession session)

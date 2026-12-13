@@ -47,7 +47,6 @@ public sealed class PooledRemotePluginTests
     {
         var plugin = new RemotePluginRig(Everything).Plugin;
 
-        plugin.TryGetCapability<ICameraWebRtcSource>().Should().BeNull();
         plugin.TryGetCapability<ICameraMediaSource>().Should().BeNull();
         plugin.TryGetCapability<ICameraPlaneIngestSource>().Should().BeNull();
         plugin.TryGetCapability<IAdapterTelemetryIngestor>().Should().BeNull();
@@ -73,7 +72,7 @@ public sealed class PooledRemotePluginTests
         var rig = new RemotePluginRig(InstanceContracts.Discovery, InstanceContracts.Onboarding);
         var entry = rig.Entry with { DiscoveryProviderType = "Fixture.Provider", OnboardingKind = "fixture", OnboardingDisplayName = "Fixture", PluginVersion = "1.2.3" };
 
-        var plugin = rig.Factory.CreateRemote(entry, rig.Forward.Sender, rig.Forgotten.Add, RemotePluginRig.Interval);
+        var plugin = rig.Factory.CreateRemote(entry, rig.Forward.Sender, rig.Forgotten.Add, RemotePluginRig.Interval, rig.Sessions);
 
         plugin.Facts.Should().BeEquivalentTo(new InstanceFacts("Fixture.Provider", "fixture", "Fixture", null, null, "1.2.3"));
         ((IPluginVersionFact)plugin).PluginVersion.Should().Be("1.2.3");

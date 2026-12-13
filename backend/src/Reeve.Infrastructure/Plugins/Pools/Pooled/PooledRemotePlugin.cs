@@ -21,7 +21,7 @@ internal sealed class PooledRemotePlugin : PooledInstance
         ILoggerFactory loggerFactory,
         TimeSpan contractBound,
         PooledCallBudgets budgets,
-        PooledHandles handles)
+        PoolCallbackSessions callbacks)
         : base(
             entry.InstanceId,
             entry.PluginTypeId,
@@ -40,8 +40,7 @@ internal sealed class PooledRemotePlugin : PooledInstance
             this,
             entry.Contracts,
             new InstanceFacts(entry.DiscoveryProviderType, entry.OnboardingKind, entry.OnboardingDisplayName, null, null, entry.PluginVersion),
-            handles,
-            loggerFactory);
+            () => new RemoteWebRtcSource(this, entry, callbacks, loggerFactory));
     }
 
     public RemoteKey Key { get; }

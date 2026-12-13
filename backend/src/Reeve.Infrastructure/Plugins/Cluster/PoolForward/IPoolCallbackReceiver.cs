@@ -6,5 +6,5 @@ internal interface IPoolCallbackReceiver
 {
     Task<string?> ReceiveAsync(JsonElement body, CancellationToken cancellationToken);
 
-    Task EndAsync();
+    Task EndAsync(CancellationToken cancellationToken);
 }

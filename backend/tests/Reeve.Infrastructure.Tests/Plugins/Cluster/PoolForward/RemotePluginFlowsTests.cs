@@ -74,7 +74,7 @@ public sealed class RemotePluginFlowsTests
     [MemberData(nameof(NothingRan))]
     public async Task An_action_start_the_host_did_not_run_is_refused_with_the_forward_code(string code)
     {
-        var refusing = rig.Factory.CreateRemote(rig.Entry, new RefusingForward(code), rig.Forgotten.Add, RemotePluginRig.Interval);
+        var refusing = rig.Factory.CreateRemote(rig.Entry, new RefusingForward(code), rig.Forgotten.Add, RemotePluginRig.Interval, rig.Sessions);
         instances.GetPlugin(rig.Forward.InstanceId).Returns(refusing);
 
         var start = () => Flows().ActionStartAsync(rig.Forward.InstanceId, "pair", CancellationToken.None);

@@ -8,6 +8,7 @@ internal sealed class RemotePlugins(
     RemotePoolInstances instances,
     Func<PluginRegistry> registry,
     IPoolForward forward,
+    PoolCallbackSessions callbacks,
     IOptions<ClusterOptions> cluster) : IRemotePlugins
 {
     private readonly Lock gate = new();
@@ -54,7 +55,7 @@ internal sealed class RemotePlugins(
                 return null;
             }
 
-            var created = factory.CreateRemote(entry, forward, instances.Forget, cluster.Value.StatusReportInterval);
+            var created = factory.CreateRemote(entry, forward, instances.Forget, cluster.Value.StatusReportInterval, callbacks);
             built[entry.InstanceId] = created;
             return created;
         }

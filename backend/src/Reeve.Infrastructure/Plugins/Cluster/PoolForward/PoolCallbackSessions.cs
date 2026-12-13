@@ -151,7 +151,7 @@ internal sealed partial class PoolCallbackSessions(
         Task task;
         using (ExecutionContext.SuppressFlow())
         {
-            task = Task.Run(held.Receiver.EndAsync, CancellationToken.None);
+            task = Task.Run(() => EndBoundedAsync(held), CancellationToken.None);
         }
 
         _ = task.ContinueWith(
@@ -159,6 +159,12 @@ internal sealed partial class PoolCallbackSessions(
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+    }
+
+    private async Task EndBoundedAsync(Held held)
+    {
+        using var bound = new CancellationTokenSource(PoolCallbackBudget.DeliveryBound(relay.SendOverhead), time);
+        await held.Receiver.EndAsync(bound.Token).ConfigureAwait(false);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The receiver of a pool callback failed; its session ends.")]

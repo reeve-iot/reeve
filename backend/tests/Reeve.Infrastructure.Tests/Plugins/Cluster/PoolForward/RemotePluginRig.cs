@@ -47,7 +47,12 @@ internal sealed class RemotePluginRig
 
     public List<RemoteKey> Forgotten { get; } = [];
 
-    public PooledRemotePlugin Plugin => Factory.CreateRemote(Entry, Forward.Sender, Forgotten.Add, Interval);
+    private PoolCallbackSessions? sessions;
+
+    public PoolCallbackSessions Sessions => sessions ??= new PoolCallbackSessions(
+        Forward.SenderRelay, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Time, NullLogger<PoolCallbackSessions>.Instance);
+
+    public PooledRemotePlugin Plugin => Factory.CreateRemote(Entry, Forward.Sender, Forgotten.Add, Interval, Sessions);
 
     public static RemoteEntry EntryOf(PoolForwardRig forward, string[] contracts, string? discovery = null, string? version = null, bool httpEndpoints = false) =>
         new(
