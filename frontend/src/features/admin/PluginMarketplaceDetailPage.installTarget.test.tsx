@@ -313,3 +313,32 @@ describe('PluginMarketplaceDetailPage — the install target while the dialog is
     expect(screen.getByTestId('pool-picker')).toBeInTheDocument()
   })
 })
+
+describe('PluginMarketplaceDetailPage — the session of a source switch through the wizard', () => {
+  it('aSourceSwitchKeepsItsTitleAndNoticeAfterTheDetailRefetch', async () => {
+    const switching = detailFixture({
+      manifestJson: deploymentManifestJson,
+      installedFrom: { repositoryId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', slug: 'acme/original', installedVersion: '1.0.0', instances: [installedInstance] },
+    })
+    const detailSpy = vi
+      .spyOn(apiClient.pluginMarketplace, 'detail')
+      .mockResolvedValueOnce(switching)
+      .mockResolvedValue(installedWithoutInstance({ manifestJson: deploymentManifestJson, installedInstances: [installedInstance] }))
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions('zwave'))
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    const { installSpy } = stubInstall('zwave')
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+    await userEvent.click(await screen.findByTestId('switch-source'))
+    await screen.findByTestId('source-switch-notice')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Switch plugin source')
+    await deployThroughTheWizard()
+    await afterTheInstallSettled(installSpy, detailSpy)
+    await screen.findByTestId('user-update-btn')
+
+    expect(screen.getByTestId('source-switch-notice')).toHaveTextContent('acme/original')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Switch plugin source')
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('Install plugin')
+  })
+})

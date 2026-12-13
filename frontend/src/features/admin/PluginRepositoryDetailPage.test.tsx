@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
 import { ApiError } from '../../lib/http'
+import { queryClient } from '../../lib/queryClient'
+import { queryKeys } from '../../lib/queryKeys'
 import { renderApp } from '../../test/render'
 import type { PluginMarketplaceDetail, PluginRepository, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 
@@ -127,6 +129,28 @@ describe('PluginRepositoryDetailPage with an unreadable install state', () => {
     const action = await screen.findByTestId('release-action-1.2.3')
     expect(action).toBeDisabled()
     expect(action).toHaveAttribute('title', 'The install state of this plugin could not be read.')
+  })
+})
+
+describe('PluginRepositoryDetailPage with a failed refetch of a loaded detail', () => {
+  it('aFailedBackgroundRefetchKeepsInstallEnabledWithoutTheUnreadableWarning', async () => {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    const detailSpy = vi
+      .spyOn(apiClient.pluginMarketplace, 'detail')
+      .mockResolvedValueOnce(marketplaceDetail({}))
+      .mockRejectedValue(new ApiError('Detail unavailable', 500))
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+    const action = await screen.findByTestId('release-action-1.2.3')
+    await waitFor(() => expect(action).toBeEnabled())
+
+    await queryClient.invalidateQueries({ queryKey: queryKeys.pluginMarketplaceDetail(repoId) })
+    await waitFor(() => expect(detailSpy.mock.calls.length).toBeGreaterThan(1))
+    await waitFor(() => expect(queryClient.getQueryState(queryKeys.pluginMarketplaceDetail(repoId))?.status).toBe('error'))
+
+    expect(screen.queryByText('The install state of this plugin could not be read.')).not.toBeInTheDocument()
+    expect(screen.getByTestId('release-action-1.2.3')).toBeEnabled()
   })
 })
 

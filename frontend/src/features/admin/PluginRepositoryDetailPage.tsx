@@ -107,7 +107,7 @@ export function PluginRepositoryDetailPage() {
   const installedHere = detail?.isInstalled ? detail : null
   const switchFrom = detail && !detail.isInstalled ? (detail.installedFrom ?? null) : null
   const dialogTarget = detail ? installTargetOf(detail) : null
-  const installStateUnreadable = detailQuery.isError
+  const installStateUnreadable = detailQuery.isError && !detail
   const currentVersion = installedHere ? (installedHere.installedVersion ?? null) : (switchFrom?.installedVersion ?? null)
 
   return (
