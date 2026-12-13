@@ -405,6 +405,33 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_forwarded_reload_of_an_instance_that_is_already_reloading_at_the_host_is_refused_and_a_later_one_runs()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                started.SetResult();
+                await release.Task;
+            }
+        });
+
+        var first = ReloadAtSenderAsync();
+        await started.Task.WaitAsync(Guard);
+        var refused = await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowExactlyAsync<InvalidOperationException>();
+        release.SetResult();
+        await first;
+        await ReloadAtSenderAsync();
+
+        refused.Which.Message.Should().Contain("already being reloaded");
+        calls.Should().Be(2);
+        Actions(host.Audit).Should().Equal("plugin.reload.requested", "plugin.reload.completed", "plugin.reload.requested", "plugin.reload.completed");
+    }
+
+    [Fact]
     public async Task The_stop_of_the_host_cancels_a_reload_that_is_under_way_and_the_failure_is_audited_at_the_host()
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
