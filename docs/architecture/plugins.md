@@ -4067,8 +4067,9 @@ navigation and actions) is fetched by a forward of `plugin.menu` on its first re
 per status interval after; the list is a status interval behind. Diagnostics of a remote instance take the health from
 the roster as the health view does. What only a local run has is left out: the start time and the assembly path are
 absent, and the restart count reads 0. A redescribe on a backend that holds an instance only as a remote object answers not-owner and walks to the
-peers, so the host's own walk runs it. The submit of an action is a type-level call and is answered as a retry with the
-`not_pool_host` text: an action started at another backend stops at its first submit.
+peers, so the host's own walk runs it. The start of an action flow at another backend is relayed to the host, which owns
+the flow ([flows of a pooled type](#flows-of-a-pooled-type)), and every later submit of it reaches the host as a submit of
+any flow does.
 
 ### A clustered host and its pools
 
@@ -4095,7 +4096,8 @@ gateway.
   for an assignment, 503 for a plugin's HTTP endpoint. A call for a running instance does not end there while the table
   names the instance: it is forwarded ([the instances of a pool another backend hosts](#the-instances-of-a-pool-another-backend-hosts)),
   and `not_pool_host` is what a backend answers that has no host, no readable table or no entry for it, and for the type-level
-  calls (the configuration and repair flows, the submit of an action, blocks, triggers, verification and assignment).
+  calls (blocks, triggers, verification and assignment). The starts of the configuration, options, repair and action flows
+  are relayed to the host of the pool and answer `not_pool_host`, 503, only where no host is known.
 - **A forwarded call that ends without a result.** `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
   `forward_not_taken` and `forward_too_large` mean nothing ran, and each entry point answers them as it answers
   `not_pool_host`: 400 with the code for a device command, a resync and a test notification, 503 for a plugin's HTTP
@@ -4408,6 +4410,23 @@ and the declaration of the scope come from that factory. A member keyed by an in
 start, submit and ended calls of an action flow) goes to the pool when the instance's plugin is a pooled plugin. An
 action submit for an instance that is not running answers `NotRunning` without opening a scope, and one whose type has
 no pooled factory in the registry fails with an `InvalidOperationException` that names the type.
+
+**The host of the pool owns the flow.** A flow start for a type or an instance whose pool another backend hosts is
+relayed whole, before anything is written, to the process that hosts the pool, as `configflow.start` (configuration,
+options and action) or `repairflow.start` (repair; [the relay](cluster.md#flow-starts-of-a-pooled-type-run-at-the-host-of-its-pool)).
+The host runs the start with the code it runs for a start of its own, so the flow's state, its owner and its end hook are
+written there, and every later submit, the end and the expiry route to the host as for any flow. The backend that
+received the request decides where the start runs from the host table of the type's pool, or for an action from the
+remote entry of the running instance. Where no host is known the answer is 503 `not_pool_host`. A relay that took the
+start and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: a configuration, options or action flow may have been started
+and then holds one of the user's active flow slots until it expires, and a repair flow may have been started and ends by
+itself 15 minutes after its last use. A start is never retried, and the 504 is not retried by the client either.
+
+**A flow whose owner is no longer the host of its pool.** A flow is not moved. At its next submit, where the pool's host
+is known and is not the flow's owner, the submit ends the flow with an error that says to start it again. Where no host is
+known the submit answers a retry with the refusal's text, as before. The end hook that cannot reach the pool stays a
+warning. An action flow that a race wrote at the backend that received the start (the instance moved between the
+placement and the start) ends the same way at its first submit.
 
 A plugin call is one scope: the backend opens it with the plugin type id, the installed assembly, a subject id and the
 host services of the call, makes the call and closes the scope, whatever the call did. After an answer the close is

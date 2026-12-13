@@ -333,7 +333,9 @@ A start that fails in the new pool, after the old copy stopped, leaves the insta
 failure's text, the list shows no running pool and no move refusal, and it stays down until the cause is removed.
 
 During a move a block, an alert delivery and a flow call in flight in the old pool are cut: a block fails with the
-retryable `plugin-pool-lost`, an alert is dropped and a flow call is answered `Retry`.
+retryable `plugin-pool-lost`, an alert is dropped and a flow call is answered `Retry`. A flow is not moved with its
+type: when the host of its pool is no longer the process that owns the flow, the flow's next step ends it with an error
+that says to start it again, and where no host is known the step answers `Retry` with the text of the refusal.
 
 ## Network egress of a pool
 
@@ -501,7 +503,11 @@ session ended may be admitted by another replica, which then is the host.
   person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
   redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and the
   end of an action, diagnostics, onboarding and notification sinks, and a camera's snapshots, streams, media origin and plane
-  ingest and the live WebRTC viewing of it, a peer call from a plugin of any replica to a plugin instance of the pool
+  ingest and the live WebRTC viewing of it, the start of a configuration, options, repair or action flow (the host of the
+  pool owns the flow and every later step of it goes there; where no host is known the start answers `not_pool_host`,
+  503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have been started and
+  holds one of your active flow slots until it expires, a repair flow ends by itself 15 minutes after its last use),
+  a peer call from a plugin of any replica to a plugin instance of the pool
   (instances of a type the caller lists as peers are listed from every replica), and the reload of an instance by the REST
   route (the host runs the reload, writes its audit entries and answers with its own replica id; the reload dialogue then
   confirms from the fleet health that names that replica, whichever replica serves the page, and accepts only a report
@@ -514,8 +520,7 @@ session ended may be admitted by another replica, which then is the host.
   request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
   viewer replica's. Still refused with `not_pool_host`, and a
   text that names the host replica, "which no replica hosts now" or "whose host is not known now", is what needs the pool's
-  own session or the type rather than the instance: the assignment of a type (409), the configuration and repair flows, the
-  submit of an action (an action started at another replica stops at its first submit), blocks, triggers and alert
+  own session or the type rather than the instance: the assignment of a type (409), blocks, triggers and alert
   subscribers. Send those to the host, or send the request again: another replica of the load balancer may be the host. A
   start that joins a start still pending on a replica that skips it is answered "not started" and waits for the next
   recovery sweep, at most 60 seconds. A type that runs in the pool the backend launches runs on every replica, and a

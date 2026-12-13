@@ -332,7 +332,7 @@ ask ([constraint](constraints.md#a-request-to-another-replica-goes-through-the-r
 
 | Call | Addresses | Used for |
 |---|---|---|
-| `SendAsync` | A process | Flow submits, the flow end hook |
+| `SendAsync` | A process | Flow starts and submits, the flow end hook |
 | `SendWithoutRosterAsync` | A process, no roster read | Pool forwards |
 | `SendToReplicaAsync` | A replica id, no process check | Replica logs, the recovery restart, the redescribe walk, a plugin's holder call |
 | `ListLivePeersAsync` | The running peers | Peer lookups |
@@ -386,6 +386,35 @@ is never forwarded again, and when the owner is gone the receiver adopts the flo
 
 The web application and the companion retry a busy owner for 249 s, which covers the longest stop and the lease of a
 replica killed before it wrote `draining`.
+
+### Flow starts of a pooled type run at the host of its pool
+
+A flow of a plugin type that runs in a pool is owned by the process that hosts the pool. A start that arrives at another
+replica is relayed whole to that process, before anything is written, as `configflow.start` (configuration, options and
+action) or `repairflow.start` (repair), and runs there through the same code the host runs for a start of its own. The
+flow's owner is the host process, so every later submit, the end and the expiry already route to it, and the
+hosting replica needs no forward in its pool calls.
+
+- Where a start runs is decided before it runs: here, at a process, or nowhere. A configuration, options or repair start
+  is placed by the host table of the type's pool. An action start is placed by the remote entry of the running instance.
+  A table that is not known, a host with no process, a host that names this replica while it does not hold the pool, and
+  a pool with no host all place nowhere, and the start answers 503 `not_pool_host`.
+- The caller is rebuilt as a submit's is, the permission set is read again from the database or the token, and the
+  integrations permission (configuration, options, action) or the right to act on the alert's kind (repair) is checked at
+  the host. The sender has already checked both. A fenced host answers `FLOW_OWNER_BUSY`, and a host never relays a start
+  again.
+- The sender waits the type's catch-up timeout plus the 30 s pool call plus a margin of 10 s for a configuration or an
+  options start, and the pool call plus the margin for an action and a repair start. The host has 5 s to take it.
+- A host that did not take the start answers 503 `FLOW_OWNER_BUSY`. A host that took it and did not answer in time gives
+  504 `FLOW_OWNER_NO_ANSWER`: the flow may have been started, and a configuration, options or action flow then holds one
+  of the user's active flow slots until it expires, while a repair flow ends by itself 15 minutes after its last use. A
+  host that failed answers 500, and a host that is gone answers 503 `not_pool_host`. A relayed answer is the host's
+  answer unchanged, except that a 503 for a type that is not loaded carries no `Retry-After` header. Nothing is retried.
+- A start that the sender placed here and a race that then finds the instance at another host can still write an action
+  flow at the sender. Its first submit ends it with the text that says to start it again.
+- A flow whose owner is no longer the host of its pool is not moved. At its next submit, where a host is known and it
+  is not the flow's owner, the answer ends the flow with an error that says to start it again. Where no host is known the
+  submit answers a retry with the refusal's text. The end hook that cannot reach the pool stays a warning.
 
 ### Plugin calls go to the connection-lease holder
 

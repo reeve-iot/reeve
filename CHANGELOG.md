@@ -140,8 +140,8 @@ Upgrading:
   clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a
   person, an automation or another plugin does with a running instance reaches it from every replica (see the next
   entry); what needs the pool's own session or the type rather than the instance is refused on another replica with
-  `not_pool_host`, which names the host: the configuration and repair flows, the submit of an action, blocks, triggers,
-  alert subscribers and the assignment of a type. No pool is created or assigned on a cluster until every replica runs this
+  `not_pool_host`, which names the host: blocks, triggers, alert subscribers and the assignment of a type. The start of
+  a configuration, options, repair or action flow is relayed to the host. No pool is created or assigned on a cluster until every replica runs this
   build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
   pool and shows its token once, rotates and deletes it, lists the plugin types and instances of every pool and moves a
   type to another pool; a type's card shows a chip with its pool when it is not `default`, and the system status links
@@ -258,6 +258,21 @@ Upgrading:
 
 ### Changed
 
+- The start of a configuration, options, repair or action flow of a plugin type whose pool another replica hosts is
+  relayed to the replica that hosts the pool, which then owns the flow, where a replica that does not host the pool
+  answered `not_pool_host` before. Where no host is known the start answers 503 `not_pool_host`, where the type-keyed
+  starts answered 500. A host that took a start and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have
+  been started and holds one of the user's active flow slots until it expires (a repair flow ends by itself 15 minutes
+  after its last use). A flow is not moved with its pool: its next step ends it with an error that says to start it
+  again once another replica hosts the pool. The relay kinds `configflow.start` and `repairflow.start` are new and need
+  no gate; a replica without their handler answers `NotTaken`. See [flows of a pooled
+  type](docs/architecture/cluster.md#flow-starts-of-a-pooled-type-run-at-the-host-of-its-pool).
+- A device command whose forward to the host ended `forward_failed`, and so may have run, is recorded as timed out and
+  answers 504, as an unconfirmed forward does, where it was recorded as failed.
+- The reload dialog confirms a reload that another replica ran only from a health report that replica published after the
+  reload ended. The reload answer carries `reloadCompletedAtUtc`, and a plugin instance carries `reportedAtUtc`, the
+  time the replica named by `healthReplicaId` published its report; the filter assumes the replicas' clocks agree to well
+  under a second.
 - A setting that fails its range or required check is reported as `Redis:SessionLifetimeDays: The field
   SessionLifetimeDays must be between 1 and 365.` where it read `DataAnnotation validation failed for 'RedisOptions'
   members: 'SessionLifetimeDays' with the error: '...'.`; the rules and the wording of each rule are unchanged, and the
@@ -367,6 +382,8 @@ Upgrading:
 
 ### Fixed
 
+- A second reload of a plugin instance whose pool another replica hosts is refused with `reload_refused` while the first
+  reload holds the instance stopped, where it answered `gone`.
 - A plugin instance that starts after its adapter's session was evicted for missed heartbeats, while the socket stayed
   open, asks that socket to reconnect. It no longer waits up to a minute for the orphan check to close it before the
   plugin reports healthy.
