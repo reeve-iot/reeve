@@ -478,8 +478,9 @@ sender. The host answers in this order, and the first that applies ends the chec
 
 The targets the host forwards are the instance calls of a running plugin: device commands and resync, redescribe, notification
 sinks, peer calls, views, the menu, diagnostics, source removal, discovery, onboarding, the HTTP endpoint, the camera
-reads and the camera's WebRTC, and the start and end of an action. Lifecycle calls, health, adapter frames, observation,
-checkpoints and drain are not forwarded, and neither is anything at type level. The host replays the call through the pool
+reads and the camera's WebRTC, the start and end of an action, and the telemetry, discovery and data frames of an adapter
+session that terminates at another backend. Lifecycle calls, health, observation, checkpoints and drain are not forwarded,
+and neither is anything at type level. The host replays the call through the pool
 session with the caller's own deadline, and a cancelled ask cancels the pool call. The open, the send and the close of a
 camera's WebRTC session are the exception: the host runs them itself, as it runs them for its own viewers, and the
 signals the plugin raises come back as [callbacks](#a-webrtc-session-for-a-viewer-at-another-backend). Two more targets are
@@ -537,6 +538,14 @@ frame); a forwarded call is the body inside the forward's JSON inside the relay 
 1 MiB. A plain ASCII body of 512 KiB (the endpoint's own limit) seals to 524,965 bytes. The forward's own JSON is written with relaxed escaping too, so a non-ASCII character costs its UTF-8 bytes and not a six-byte escape. A body of characters that JSON
 escapes takes more: 512 KiB of quotation marks or control characters is over the limit, locally and forwarded. A request that
 does not fit is refused at the sender as `forward_too_large`, and an answer that does not fit, a failure answer included, is answered `forward_too_large`. A JSON null answer from the pool is a `malformed_response` failure, as it is for a call on the host.
+
+An adapter frame forwarded to the host carries less than the same frame that arrives at the host, and the host admits it
+only like any other call: an instance the host does not admit (its pinned generation does not admit it) answers
+`not-admitted`, and a frame that cannot be forwarded is dropped, never retried or buffered. The gateway accepts a message
+of up to 1 MiB. A frame whose payload is plain text forwards up to a payload within about 1 KiB of that limit. A frame
+whose JSON text is mostly quotation marks (a long array of short strings) forwards up to about 400,000 characters, 40 %
+of the limit, because each quotation mark is escaped once in the call and again in the relay envelope. A frame that does
+not fit ends as `forward_too_large` and is dropped with the sink's rate-limited error.
 
 A configuration write a pooled plugin makes during a forwarded call is not acknowledged before the call's answer, as it is not
 for a call on the host ([the rule](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)).

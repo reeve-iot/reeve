@@ -773,8 +773,13 @@ instance](#limits-of-a-pooled-instance)).
 A plugin that runs in a pool that connects (every pool but the default pool the backend launches itself) on a clustered
 installation has one copy, and no other replica holds one. For it observation replication is off: the host replicates no
 frames and never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local` while any backend holds the session, and
-`GetSessionOwnershipAsync` answers `Local` and never `Remote`. The rest of this section applies to a plugin that runs in
-more than one copy.
+`GetSessionOwnershipAsync` answers `Local` and never `Remote`. The ingestors of that plugin receive the telemetry, discovery and data frames of
+every session of its workloads, whichever backend holds the session: a backend that does not host the pool forwards each
+frame to the host as one call, the frames of one session arrive in the order the session sent them, and a frame that cannot be forwarded
+is dropped and never retried. The frames of two sessions of one workload (the adapter reconnected to another backend) are not ordered against
+each other, and the new session's snapshot re-asserts. When the pool's process is replaced, each backend that holds a session
+of the instance asks it to reconnect once its table shows the new incarnation, so the snapshot reaches the new copy one or two status intervals after the start.
+The rest of this section applies to a plugin that runs in more than one copy.
 
 Every other replica's copy of your plugin hears nothing. If your plugin builds state from those frames (a registry of devices, an attribute cache, the key a peer announced), the other replicas' copies do not have it. Observation replication hands them the frames you ask for. It runs when `Workloads:ObservationReplication:Enabled` is true. When unset, it follows `Coordination:Clustered`.
 

@@ -2393,7 +2393,9 @@ at the backend of the viewer.
 `PooledTelemetryIngestor` and `PooledDataFrameIngestor` are built like the other proxies, once per started copy and only
 when `plugin.create` listed `adapter.telemetry` or `adapter.data-frames`. They are what the frame router resolves for a
 pooled instance, so the session sink of the adapter gateway reaches the pool through the two interfaces of the
-plugin. Each member makes one call with the instance's owner and the deadline
+plugin. A remote object of an instance in a pool another backend hosts carries the same two proxies, so the router
+resolves them at a backend that does not host the pool as well, and each call of them is a [forward](cluster.md#a-call-for-a-pooled-instance-goes-to-the-host-of-its-pool)
+to the host. The three targets are forwardable. Each member makes one call with the instance's owner and the deadline
 `PoolDeadlines.Call`, which the caller's own token still precedes:
 
 | Target | Request | Answer | Deadline |
@@ -2416,8 +2418,13 @@ snapshot is one call. A failure is thrown to the sink, which drops the frame and
 and the session stays open: the gateway's bound on a stalled dispatch closes a session only when one envelope's dispatch
 outlasts it, as a snapshot whose frames each wait their 30 s can. A frame that does not fit one pool frame once JSON
 has escaped it (a payload of quotation marks grows sixfold) is refused with `request_too_large`, which is such a
-failure: the frame is dropped and logged. With the instance's binding ended the
-proxies fail with the pool-not-running failure without a call. The proxies never log, print or put into an error a
+failure: the frame is dropped and logged. A forwarded frame fails in the same way when the forward does (`forward_not_taken`,
+`forward_too_large`, `gone`, a timeout or the pool's own code): the sink drops the frame, logs one error per owner every
+ten minutes and goes on with the next frame, and nothing is retried or buffered. A frame for an owner that has no local
+copy and no remote object is dropped with a warning that names why: when no replica hosts the owner's pool, or the host is
+not known now, the warning carries the refusal text (the pool and the missing host); when another replica hosts the pool,
+the instance is not yet in this backend's table and the warning says the instance is not running. With the instance's
+binding ended the proxies fail with the pool-not-running failure without a call. The proxies never log, print or put into an error a
 message or a payload: the request records print the instance id, the data kind and the payload's length.
 
 ### A pooled instance's adapter observation and checkpoints
@@ -4062,13 +4069,16 @@ the roster. A read that fails keeps the last table; the table is "not known" onc
 accessor hands out a remote object. Until then a call forwarded during PostgreSQL trouble may end `forward_not_taken`,
 because the relay itself could not read the member row. The table lags the host by one or two status intervals, so an
 instance that started at the host is not callable from the other backends at once, and one that stopped stays callable
-until the next report; a call for an instance that is gone ends `gone`, and the table forgets that host process, instance
+until the next report. A backend that holds an adapter session of such an instance asks the session to reconnect when its
+table first shows a new incarnation of the instance, so the snapshot of the new session follows the start by one or two
+status intervals; a call for an instance that is gone ends `gone`, and the table forgets that host process, instance
 and incarnation until a report names another one.
 
 A remote object (`PooledRemotePlugin`) is built from one table entry and the pooled factory of the type, and the same
 object answers every lookup while the entry's host process, pool replica and incarnation stay the same; a new host or a new
-incarnation gives a new object. It exposes the capabilities of the entry's contracts, and none of the adapter,
-data-frame, observation, checkpoint or drain capabilities. Its calls go through
+incarnation gives a new object. It exposes the capabilities of the entry's contracts, and none of the observation,
+checkpoint or drain capabilities: the adapter telemetry and data-frame ingestors it exposes forward frames to the host, and
+the observation of a pooled plugin is off. Its calls go through
 the pool forward ([a call for a pooled instance goes to the host of its pool](cluster.md#a-call-for-a-pooled-instance-goes-to-the-host-of-its-pool))
 and are mapped to the same exceptions a local call is, with the pool of the entry named in the texts. It is never in the
 instance manager's running set: `IsInstanceRunning`, `GetRunningInstanceIds`, `GetPluginIncarnation`, `GetLoadedPlugin`
@@ -4080,8 +4090,8 @@ device commands, resync, redescribe, the plugin's HTTP endpoint, views, navigati
 of an action, diagnostics, onboarding, notification sinks and test notifications, the camera's media origin and plane
 ingest, the WebRTC sessions of a viewer, the peer calls of a plugin (a remote instance whose contracts hold peer calls is
 listed with the local ones, each instance id once), the REST reload of an instance (the host runs it, writes its audit
-entries once and answers with its own replica id), and the refresh of an OAuth token, which reads the refresh context
-from the host. A plugin's HTTP endpoint answers 404 at a
+entries once and answers with its own replica id), the telemetry, discovery and data frames of an adapter session that
+another backend holds, and the refresh of an OAuth token, which reads the refresh context from the host. A plugin's HTTP endpoint answers 404 at a
 backend whose table holds an instance of the type without the `HttpEndpoints` grant, as at the host; a type no entry holds
 is refused with `not_pool_host` while the pool is hosted by another backend. The menu of a remote instance (its views,
 navigation and actions) is fetched by a forward of `plugin.menu` on its first read, which answers empty, and at most once

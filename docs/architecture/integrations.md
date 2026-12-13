@@ -133,8 +133,10 @@ A plugin that talks to a broker follows these rules, because every replica loads
   protocol supplies one, or a replayed state fires an automation for something that happened hours
   ago. The freshness check gates *side effects*, not persistence, and fails open on a missing or
   skewed timestamp.
-- State built from adapter frames is observable; effects stay in the ingestor. Only the replica
-  holding an adapter's session receives its frames. With observation replication on, a plugin that
+- State built from adapter frames is observable; effects stay in the ingestor. The replica
+  holding an adapter's session receives its frames. A pooled plugin on a cluster, in a pool that connects, has one copy: the
+  replica that holds the session forwards each telemetry, discovery and data frame to the host of the pool, so that copy receives
+  the frames of every session, one call per frame and in order within a session. With observation replication on, a plugin that
   opts in also receives, on every other replica, the frame kinds it lists, through an observer that
   applies state and nothing else. A pooled plugin on a cluster, in a pool that connects, has one copy and replicates nothing. The ingestor on the owner keeps every effect (device events,
   key-value replies, commands), so a frame is acted on once, never once per replica. Never opt in a

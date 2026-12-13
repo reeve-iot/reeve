@@ -374,7 +374,7 @@ limiter, with IPv6 sources sharing a window per /64. A permit is refunded on suc
 is the host's own (a reload fence, a drain), so a healthy reconnect is never charged.
 
 Inbound frames are de-duplicated and acked before dispatch, so a sink fault does not tear the session
-down. Each frame except a command response is dispatched as one configuration action with its own pin. A frame that arrives while the replica does not serve ends the session, so the adapter reconnects and resyncs; a Matter bridge notification refused in such a window (for example a fabric event) is not replayed by the reconnect. The close is recorded as a transport error and named in the replica's log. A command response still completes its command, and its requester times out as after an aborted socket if the response never arrives. A tagged frame (`dataKind`) whose payload does not bind is logged and dropped.
+down. Each frame except a command response is dispatched as one configuration action with its own pin. A frame that arrives while the replica does not serve ends the session, so the adapter reconnects and resyncs; a Matter bridge notification refused in such a window (for example a fabric event) is not replayed by the reconnect. The close is recorded as a transport error and named in the replica's log. A command response still completes its command, and its requester times out as after an aborted socket if the response never arrives. A tagged frame (`dataKind`) whose payload does not bind is logged and dropped. For a pooled plugin on a cluster the plugin's ingestor runs at the host of its pool, and the frame's call to it is [forwarded](cluster.md#a-call-for-a-pooled-instance-goes-to-the-host-of-its-pool): what the plugin writes while it handles the frame is written at the host, under the host's own handling, and not in the unit of work and the pin of the replica that holds the session. A fenced replica closes its session as for any other frame.
 
 Token expiry closes the session. A sweep first sends a `reauth` frame so the sidecar reconnects with a
 freshly read token instead of the socket dropping.
@@ -391,7 +391,11 @@ The fence is per process, not in Redis, so a replica that dies holding one wedge
 raised before evacuation and lifted only after the swap, because a session registered in between would
 bind to the instance about to be replaced. A wedged socket does not stop the reload. After an instance
 starts, session resync sends a CLOSE frame to each session this replica holds so each sidecar reconnects
-with a full snapshot. How the swap is placed across replicas is on [cluster](cluster.md).
+with a full snapshot. For a pooled plugin the host sends it for the sessions it holds, and every other replica sends it for
+its own sessions when its host table first shows a new incarnation of the instance, one or two status intervals after the start;
+the host cannot ask, because its message would arrive before the other replica's table knows the new incarnation, and the
+re-asserted snapshot would be answered `gone`. The frames that reach a host while a plugin is reloading or restarting there end
+`gone` and are dropped with the sink's rate-limited error, and the resync that follows the start re-asserts them. How the swap is placed across replicas is on [cluster](cluster.md).
 
 ### Presence is shared; the socket is local
 
@@ -450,6 +454,20 @@ never mis-attributed.
 - A discovery candidate is never a device. It goes to the candidate pipeline and never back-pressures.
 - Plugin-specific DATA frames go to the plugin's ingestor uninterpreted. An unclaimed kind is dropped,
   but observably.
+- For a pooled plugin on a cluster, in a pool that connects, the snapshot entries, states, discoveries and data frames of a
+  session at any replica reach the one copy at the host of the pool, each as one forwarded call that is awaited before the
+  next frame is read. The order within a session holds. Across two sessions of one workload (a handover between replicas
+  while frames are in flight) it does not, and the new session's snapshot re-asserts. A snapshot of k entries is k calls
+  that share the host's 64 inbound slots with every other forwarded request; entries that find them full end
+  `forward_not_taken` and are dropped, and the next reconnect re-asserts them. One call is bounded by its own 30 s, well
+  inside the 270 s after which the gateway closes a stalled session. A failed call drops its frame, logs one error per
+  plugin instance every 10 minutes and leaves the session open.
+- A frame for an instance whose pool has no host this replica knows is dropped with a warning that names the pool and says
+  no replica hosts it or the host is not known. When another replica hosts the pool but this replica's table does not yet
+  hold the instance, the warning says the instance is not running.
+- When a pooled instance is deleted, a replica that neither served the delete nor runs a copy keeps its cached owner and
+  sink for the instance until it restarts. No frames arrive for them, because the workloads are torn down before the row
+  is deleted.
 - An undeliverable frame warns once per (session, reason), then logs at Debug. Logs never carry the
   device id or payload, because the adapter controls the device id.
 

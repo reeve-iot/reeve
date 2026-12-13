@@ -390,7 +390,7 @@ With a PostgreSQL standby, the library waits for synchronous replication before 
 | A device's push | Who may receive it is read at broadcast time from the `access` state of the generation the push reads. A revoked or disabled user is out of the audience on every serving replica once the change is acknowledged. A replica that does not serve skips the push. |
 | Replica status reports | See [replica identity and status](#replica-identity-and-status). |
 | The admin hub | Each replica rechecks its tracked admin connections when it applies an access change and every 5 s. With a working database, removal is within one backstop interval. During a database outage, a connection is removed after `RecheckGrace` has elapsed since its last successful check. Checks run one at a time, so with a stalled database removal can take `RecheckGrace` plus one check timeout per tracked admin connection. `AdminPermissionRevalidation:Interval` and `CheckTimeout` must be from 1 ms to about 49.7 days, and `RecheckGrace` may be zero but not negative. |
-| Adapter observations | A sidecar's session terminates on one replica, so only that replica's plugin hears its frames. With observation replication on, the frames a plugin opts into also reach the other replicas through Redis ([observation replication](#observation-replication)). |
+| Adapter observations | A sidecar's session terminates on one replica, so only that replica's plugin hears its frames. With observation replication on, the frames a plugin opts into also reach the other replicas through Redis ([observation replication](#observation-replication)). A pooled plugin on a cluster, in a pool that connects, has one copy and hears the frames of every session: the replica that holds the session forwards them to the pool's host ([adapter frames of a plugin with one copy](#adapter-frames-of-a-plugin-with-one-copy)). |
 
 ### A plugin update reloads one replica at a time
 
@@ -490,6 +490,19 @@ the same amount. An explicit `TotalBudgetBytes` does not vary with membership. U
 share assumes one instance and one replica. A refresh that exceeds `InstanceCountRefreshTimeoutMilliseconds` counts as
 a failed read, logged once per outage, and failed reads keep the last successful count. When replication is disabled,
 calculating the share makes no membership read.
+
+### Adapter frames of a plugin with one copy
+
+A pooled plugin on a cluster, in a pool that connects, runs on the host of its pool only. An adapter session that terminates on another replica reaches it through the forward: each snapshot entry, state, discovery and data frame is one call to the host, awaited before the next frame of the session is read, so the order within one session holds. What this costs and where it stops:
+
+- Order is not kept across two sessions of one workload. When the adapter reconnects to another replica while frames are in flight, the two sessions' frames can interleave, and the new session's snapshot re-asserts the state.
+- A snapshot of k entries is k forwarded calls. They share the host's 64 inbound slots with every other forwarded request, so a mass reconnect, or a mass resync after a host restart, can fill them, and the entries that find them full end `forward_not_taken` and are dropped until the adapter next reconnects.
+- A call is bounded by its own 30 s. The gateway closes a session whose dispatch stalls only after at least 270 s, so one hanging call delays the session but does not close it.
+- A frame forwarded from another replica is written at the host under the host's own handling and not under the sending replica's configuration pin. A replica that is fenced closes its adapter sessions as before.
+- A frame that cannot be forwarded is dropped, the sink logs one error per plugin instance every 10 minutes, and the session stays open. A frame for an instance whose pool has no host the replica knows is dropped with a warning that says the pool has no host.
+- A frame for an instance that is reloading or restarting at the host ends `gone` and is dropped. The replica that holds the session asks it to reconnect when its host table first shows the new incarnation, so the snapshot follows a start by one or two status intervals.
+- A frame the sender and the host cannot fit in the relay's 1 MiB ends `forward_too_large`: a frame that arrives at another replica carries less than one that arrives at the host. See [the size of a forwarded call](../architecture/cluster.md#a-call-for-a-pooled-instance-goes-to-the-host-of-its-pool).
+- When a pooled instance is deleted, a replica that neither served the delete nor runs a copy keeps its cached owner for the workload until it restarts. No frames arrive for it, because the workloads are torn down before the row is deleted.
 
 ### Plugin reloads and replicated sessions
 

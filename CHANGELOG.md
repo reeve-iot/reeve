@@ -154,8 +154,12 @@ Upgrading:
   what is done with a running instance of it: device commands and resync, redescribe, the plugin's HTTP endpoint, views,
   navigation, the action list and the start and end of an action, diagnostics, onboarding, notification sinks and test
   notifications, a camera's media origin, plane ingest and live WebRTC viewing, the peer calls of other plugins, the refresh
-  of a plugin's OAuth token (the owner of the refresh reads the client's refresh context from the host) and the reload of
-  an instance, which the host runs and audits once and answers with its own replica id. A replica names the instances of
+  of a plugin's OAuth token (the owner of the refresh reads the client's refresh context from the host), the reload of
+  an instance, which the host runs and audits once and answers with its own replica id, and the telemetry, discovery and
+  data frames of an adapter session that another replica holds (each frame is one call to the host, in order within the
+  session; a frame that cannot be forwarded is dropped, and a frame for a pool that no replica hosts is dropped with a
+  warning that says so). A replica that holds an adapter session asks it to reconnect when its table first shows a new
+  incarnation of the instance, so the plugin receives the snapshot again after a start. A replica names the instances of
   another replica's pool one or two status intervals after they started. A call that ran nothing is answered with the
   code `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`, `forward_not_taken` or `forward_too_large`
   (400 for a device command, a resync and a test notification, 409 for a reload, 503 for the plugin's endpoint, 413 for a
