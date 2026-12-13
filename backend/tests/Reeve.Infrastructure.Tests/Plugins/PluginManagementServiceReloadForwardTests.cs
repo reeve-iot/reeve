@@ -382,15 +382,18 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         });
         using var askEnded = new CancellationTokenSource();
         Task<string>? hostHandling = null;
+        TimeSpan? waited = null;
         rig.Forward.SenderRelay.SendWithoutRosterAsync(
                 Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
+                waited = call.ArgAt<TimeSpan>(3);
                 hostHandling = rig.Forward.Host.HandleAsync(call.ArgAt<string>(2), askEnded.Token);
                 return Task.FromResult<ReplicaRelayOutcome>(new ReplicaRelayOutcome.NoAnswer());
             });
 
         await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<TimeoutException>();
+        waited.Should().Be(PoolForwardBudget.Reload + rig.Forward.SenderRelay.SendOverhead);
         await started.Task.WaitAsync(Guard);
         await askEnded.CancelAsync();
         rig.Forward.Time.Advance(PoolForwardBudget.Reload + TimeSpan.FromSeconds(1));
@@ -445,7 +448,8 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
         await started.Task.WaitAsync(Guard);
         await host.Stopping.CancelAsync();
 
-        await FluentActions.Awaiting(() => reloading).Should().ThrowAsync<Exception>();
+        var thrown = await FluentActions.Awaiting(() => reloading).Should().ThrowAsync<PooledPluginCallException>();
+        thrown.Which.Code.Should().Be(PoolForwardCodes.Failed);
         Actions(host.Audit).Should().Equal("plugin.reload.requested", "plugin.reload.failed");
     }
 
