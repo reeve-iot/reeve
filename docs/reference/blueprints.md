@@ -45,7 +45,7 @@ A private repository references a stored repository credential. The credential's
 (`https://gitlab.example.org`); it is stored as a lower-case host and port with the default port left out, and any other
 value is refused when the credential is created. A credential is attached to a repository only when its host is the
 repository URL's host and port; github.com, `api.github.com`, `raw.githubusercontent.com` and `codeload.github.com`
-count as one host. An attach that does not match is refused with `credential_host_mismatch`, and a credential whose
+count as one host. A credential for those hosts can also be attached to a repository on `ghcr.io`. An attach that does not match is refused with `credential_host_mismatch`, and a credential whose
 stored host cannot be read is refused with `credential_host_unreadable` until its token is stored again under a valid
 host.
 

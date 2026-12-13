@@ -22,9 +22,9 @@ Upgrading:
   (the URL of the webhook changes with it).
 - **Repository credential hosts are validated.** A new repository credential's host must be a host, a host and port,
   or an http(s) URL with no path, and it can be attached only to a repository or index on that host and port (the
-  GitHub hosts count as one). Existing credentials and their attachments keep working. A stored host that does not
+  GitHub hosts count as one, and may also be attached to a repository on `ghcr.io`). Existing credentials and their attachments keep working. A stored host that does not
   parse blocks only a new attach, with `credential_host_unreadable`: store the token again as a new credential with a
-  valid host and attach that one.
+  valid host and attach that one. Editing an index re-checks the attachment only when its credential or URL changes.
 - **Blueprint sync stays on `Repositories:AllowedHosts`.** Every blueprint sync request and redirect hop must go to a
   host on that list, and a github.com or GitLab repository URL must be on it even with a raw-URL template. A
   repository whose raw-URL template host, or the host its downloads redirect to, is not on the list fails its next

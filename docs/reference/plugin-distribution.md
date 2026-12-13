@@ -90,22 +90,29 @@ indexes themselves are not signed.
 ### Repository credentials
 
 Per-repository access tokens live encrypted in a credential vault. They are never returned by any API
-and never logged. One decision answers, for every request and every redirect hop, whether a token may go to a URL:
+and never logged. One decision answers whether a token may go to a URL, and it is asked for the first request of every
+client:
 
 - a token travels only over https;
 - a GitHub repository's token reaches github.com, `api.github.com`, `raw.githubusercontent.com` and
   `codeload.github.com`;
 - a GitLab repository's token reaches the repository's own host, port and project path;
 - an index token reaches the index URL's own host and port;
-- an OCI token reaches its registry, and the token realm named by an https registry's challenge.
+- an OCI token reaches its https registry, and an https token realm named by the registry's challenge. For a registry
+  on plain http the registry itself never receives the token, and a realm receives it only on the registry's own host
+  or a host on `Repositories:AllowedHosts`.
 
-A redirect hop that the decision refuses is followed without the token. Logs may carry only a short hash prefix as a
-drift fingerprint.
+The clients for blueprints, release widgets, GitLab plugins and indexes do not follow redirects on their own. They ask
+the decision again at every hop and follow a refused hop without the token. The GitHub plugin client and the OCI
+client let the runtime follow redirects, which removes the `Authorization` header on every hop, and neither ever
+sends `PRIVATE-TOKEN`. In every client the token is never sent to a URL outside its scope. Logs may carry only a short
+hash prefix as a drift fingerprint.
 
 A credential's host is validated when it is created (a host, a host and port, or an http(s) URL with no path) and
 stored as a lower-case host and port. Attaching a credential to a repository or an index is refused unless that host
-is the repository's host and port, or the OCI repository's registry; the GitHub hosts count as one. Index children are
-not checked: they inherit the index credential as described above.
+is the repository's host and port, or the OCI repository's registry; the GitHub hosts count as one, and a credential for
+them may also be attached to an OCI repository on `ghcr.io`. Editing an index checks again only when its credential or
+its URL changes. Index children are not checked: they inherit the index credential as described above.
 
 Self-hosted repositories often sit on private addresses. The private-address guard is lifted only for hosts an
 operator has approved by name. The built-in repository host allowlist is `github.com`, `gitlab.com`,

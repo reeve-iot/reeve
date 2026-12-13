@@ -100,6 +100,10 @@ entries, so narrowing the list does not stop them; they still pass the connect-t
 or widget repository or a resource index is checked against the list: while it holds a `Host` entry, the repository's
 host must match one.
 
+An OCI registry reached over plain http never receives a repository token. Its token realm receives one only when the
+realm is https and is on the registry's own host or on `Repositories:AllowedHosts`; a registry on https may name any
+https realm.
+
 Private-host entries **match host only**. A port suffix on such an entry is ignored: naming a host
 opens every port on it. Do not write a port expecting it to narrow the grant.
 
@@ -409,8 +413,10 @@ address check. A C# script block that sets `GuardEgress = false` on its client o
   written to the block log. The repository token is attached through the one repository token decision
   (`RepositoryAuthorization`) that every repository type, index and registry client uses: only over https,
   and only when the request host belongs to the repository's provider: GitHub's API, raw and archive
-  hosts, or a GitLab repository's own host and project path. The same decision runs again at every
-  redirect hop, which drops the token outside that scope. A GitLab repository URL that names no project
+  hosts, or a GitLab repository's own host and project path. The blueprint client does not follow redirects
+  itself: the same decision runs again at each hop, which drops the token outside that scope. The widget,
+  GitLab plugin and index clients behave the same way; the GitHub plugin client and the OCI client let the runtime
+  follow redirects, which removes the `Authorization` header on every hop. A GitLab repository URL that names no project
   path cannot be given a credential. A
   self-hosted GitLab is inferred from the hostname and read through the REST raw-file endpoint with
   `PRIVATE-TOKEN` and `%2F`-encoded paths, because the web raw route redirects token requests to the
