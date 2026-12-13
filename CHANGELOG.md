@@ -385,6 +385,15 @@ Upgrading:
   any backend holds the adapter's session, and `GetSessionOwnershipAsync` answers `Local` instead of `Remote` in that
   case. A plugin in the default pool the backend launches, an in-process plugin and an installation of one backend keep
   today's behaviour.
+- The device-state and typed-state feeds of a pooled plugin in a pool that connects, on a clustered installation, carry the
+  states every backend ingests, not only those of the backend that hosts its pool. Each backend publishes what it ingests on
+  the new bus channel `pooled_feed_states` while the status report of another replica says that a pool holds a feed
+  subscription (`feedSubscribed` on a hosted pool of the `reeve` status section), and the host feeds what it receives to
+  these plugins' feeds only, never to feed-driven triggers or automations. The plain feed can deliver a state more than once
+  and out of order, and a state published during a Redis interruption is lost until the source's next change. During a roll,
+  a backend of an earlier build neither reports nor publishes, so the host misses the states that backend ingests until it
+  runs this build; see [the state feed of a plugin with one copy](docs/operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy).
+  For such a plugin `IPluginHostServices.ReplicaId` is the id of the backend that hosts its pool and changes when the pool moves.
 
 ### Fixed
 

@@ -384,7 +384,7 @@ With a PostgreSQL standby, the library waits for synchronous replication before 
 | Sign-in and second-factor limits | Every attempt counter, challenge and one-time token, and every named rate-limit budget, is counted or consumed in one atomic step in Redis or PostgreSQL, so requests spread across replicas get no more tries than one replica allows. The named budgets and the failed-login gate fail closed while Redis does not answer. The global concurrency cap and the workload handshake limiter are per replica, because they guard that replica's own connection pool and crypto work. |
 | Object-storage backend switch | Decided in the database on every storage call ([object-storage backend switch](#object-storage-backend-switch)). |
 | Plugin object storage | Shared across replicas but last-write-wins with no version precondition. Pair it with a lease when mutual exclusion matters. A filesystem backend makes it per replica. |
-| MQTT client ids of plugins | Must be replica-unique; a plugin derives them from `ReplicaId` ([replica identity](#replica-identity-and-status)). |
+| MQTT client ids of plugins | Must be replica-unique; a plugin derives them from `ReplicaId` ([replica identity](#replica-identity-and-status)). For a plugin that has one copy, `ReplicaId` is the id of the backend that hosts its pool and changes when the pool moves to another backend. An id derived from it stays unique because there is one copy. |
 | Telemetry | No replica is elected to write it ([telemetry de-duplication](#telemetry-de-duplication)). |
 | MQTT ingest | Zigbee2MQTT and Home Assistant MQTT discovery each take one ingest lease per instance: only the holder connects to the broker and ingests, and a command or Resync that reaches another replica is carried by the backend to the holder. A replica without the lease retries every 10 s, and a stopped instance releases it. |
 | A device's push | Who may receive it is read at broadcast time from the `access` state of the generation the push reads. A revoked or disabled user is out of the audience on every serving replica once the change is acknowledged. A replica that does not serve skips the push. |
@@ -414,7 +414,7 @@ The options are in [configuration](workloads-configuration.md#the-plugin-roll).
 
 **Every process needs a replica id**: `REPLICA_ID`, else `Workflow:Engine:ReplicaId`. The host refuses to start without one, or with one too wide for the workflow column. The same id serves workflow rows, recovery, cluster membership and the plugins' `ReplicaId`. A process also draws a process id at start, so a restarted pod that reuses its replica id is a different process. A clustered host refreshes its replica-id claim and withdraws it on a graceful stop, so a second live process under the same id raises the "Replica id conflict" alert and an ordinary restart does not. On a Deployment the chart sets `REPLICA_ID` to the pod name. On a StatefulSet it is the stable pod name.
 
-**MQTT.** The host has no MQTT client. A plugin that talks to a broker opens its own connection and derives its client id from `ReplicaId`, so ids are distinct per replica; the broker disconnects the older of two connections that share an id, so a fixed id across replicas is a permanent reconnect storm.
+**MQTT.** The host has no MQTT client. A plugin that talks to a broker opens its own connection and derives its client id from `ReplicaId`, so ids are distinct per replica; the broker disconnects the older of two connections that share an id, so a fixed id across replicas is a permanent reconnect storm. A plugin that has one copy sees the id of the backend that hosts its pool, which changes when the pool moves, and only one connection carries it at a time.
 
 **Status reports.** Each replica publishes its `reeve` section of the cluster status registry (PostgreSQL, every 3 s) from memory and bounded plugin-health reads. A source not yet observed reads `unknown`, never empty. The report interval is validated: two reports must fit in the roster's 45 s staleness window, and the interval must cover the plugin-health reads. A section older than 45 s, or unreadable, is no report, and the replica reads as silent. The roster always includes the replica answering the operator.
 
@@ -475,7 +475,9 @@ A workload adapter holds one session, on one replica, and that replica's plugin 
 - Every other replica polls the streams of the instances its plugins follow and hands the frames to the plugin's observer, in order. The owner keeps calling the ingestor, and commands, replies and every side effect stay on the owner.
 - Loss is reported, never assumed away. A replica that cannot vouch for its view tells the plugin through a gap, and the plugin falls back to what it does without replication until a checkpoint closes the gap.
 
-A plugin that has one copy replicates nothing. A pooled plugin on a cluster, in a pool that connects, is such a plugin, so no stream is written or read for its adapters on any replica, and no frames are replicated. Its view reads `Local` while any backend holds the session. The default pool the backend launches itself and in-process plugins follow the setting above.
+A plugin that has one copy replicates nothing. A pooled plugin on a cluster, in a pool that connects, is such a plugin, so no stream is written or read for its adapters on any replica, and no frames are replicated. Its view reads `Local` while any backend holds the session. The default pool the backend launches itself and in-process plugins follow the setting above. Its device state feed is the other path that changes for it, and is described in [the state feed of a plugin with one copy](#the-state-feed-of-a-plugin-with-one-copy).
+
+A backend of an earlier build, in a roll, does not report a feed subscription and does not publish the states it ingests. While one runs, the host of a plugin with one copy misses the states that backend ingests. Nothing gates the roll on it, and the feed is complete again once every backend runs this build.
 
 Nothing here engages on a single replica, and correctness does not depend on the numbers below. A budget that is too small makes history shorter and gaps more frequent, but does not make any replica act on wrong state. The options and their defaults are in [configuration](workloads-configuration.md#observation-replication). Every budget and limit is a default an operator may override, and the chart's Redis `maxmemory` is only the chart's default too.
 
@@ -629,6 +631,40 @@ The leader runs a sweep every `InstanceRegistrationSeconds` (60 s). It reconcile
 **A gap in the feature itself is not trusted.** Every replica running the feature extends the liveness key. It lapses after 120 s with no such replica, or when Redis loses it. The sweep then marks every chain as broken once (`reeve_workload_observation_taints_total{source="alive_lost"}`). Turning it off everywhere, or a full outage longer than two minutes, therefore costs one checkpoint round per instance when it comes back. Turning it off on one replica does not, because that replica's sessions are still recorded in the chain, without their frames, and the others report the time as a gap.
 
 The device detail page shows, in Advanced mode, each workload instance's state on the replica that served the page: where its view comes from (the local session, replication, or neither), whether it is complete, how far behind the owner it is, and whether the owner is paused.
+
+## The state feed of a plugin with one copy
+
+A plugin that has one copy (a pooled plugin on a cluster, in a pool that connects) runs at the backend that hosts its
+pool, while devices report to every backend. The device-state and typed-state feeds of `IDeviceReadAccess` therefore carry
+the states every backend ingests, not only the host's. The feed of an in-process plugin, of a plugin in the launched default pool and of an installation of one
+backend carries what that backend ingests.
+
+- **Publishing.** Every backend publishes the plain and the typed state changes it ingests on the cluster-bus channel
+  `pooled_feed_states`, for every plugin, helper, location report and Matter device alike: no type or source is filtered, and the
+  host's scope drops what the plugin may not see. It does so only while the last fresh refresh of the replica status reports
+  says that a pool of another replica holds a feed subscription (`feedSubscribed`, see
+  [which replica hosts a pool](../architecture/plugins.md#which-replica-hosts-a-pool)). A table older than 45 s, a roster that cannot
+  be read and a report without the flag publish nothing, and a single backend never publishes.
+- **Cost.** While any other backend reports a feed subscription, each backend publishes one bus message per ingested state
+  change, and the message reaches every backend that has a feed subscription of a plugin with one copy, which alone listens to the channel.
+  A message is at most 64 KiB less 1 KiB; a larger change is dropped with a Warning that is given once per source until a change of that
+  source fits. A backend holds the latest unpublished change of each source, at most 1,024 sources; a change of a
+  further source is dropped, with a Warning at most once a minute that names how many were dropped.
+- **Receiving.** At the backend that hosts the pool, a state that other backends ingested reaches the feeds of the plugins with
+  one copy only. It never reaches a feed-driven trigger, an automation, the workflow wake or the Matter bridge, so a state fires them once, at the
+  backend that ingested it, and a state received from the bus is never published again.
+- **Order and duplicates.** The typed feed drops a state whose version is not newer than the newest the backend has seen for
+  its source, whether the backend ingested that state or received it. The plain feed carries no version: a state can arrive more than once
+  and out of order, and the last value a handler got can be older than the stored one until the source's next change. A handler reads
+  the stored state through `IDeviceReadAccess` when it needs the current one.
+- **Gaps.** The bus is publish-subscribe. A state published while Redis is interrupted, or before the host subscribed, is lost, and the
+  source's next change corrects it. A new subscription sees the states other backends ingest after one or two status
+  intervals, the time the backends need to learn of it. The first states of a device that is new to the fleet reach a handler only once
+  the host has applied the device.
+
+Everything else a plugin with one copy depends on is already fleet-wide and needs no feed. Client state and push go through the SignalR backplane and
+PostgreSQL. A workflow run parked on a device property is woken by the backend that ingests the change, which scans the parked waits in PostgreSQL. A command the plugin sends to an adapter
+reaches the session at any backend through the durable command rows ([adapter commands](../architecture/cluster.md#adapter-commands-use-durable-rows-plus-lossy-hints)).
 
 ## Read replicas
 

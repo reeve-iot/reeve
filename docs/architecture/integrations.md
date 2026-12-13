@@ -96,7 +96,7 @@ checks the same before the build is installed.
 
 A plugin that talks to a broker follows these rules, because every replica loads it:
 
-- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId`. The broker disconnects the older of
+- Every client id is replica-unique, built from `IPluginHostServices.ReplicaId` (for a plugin that has one copy, the id of the backend that hosts its pool, which changes when the pool moves). The broker disconnects the older of
   two connections sharing an id, so a fixed id across replicas is a permanent reconnect storm
   ([Transport identity is per replica](constraints.md#transport-identity-is-per-replica-and-nothing-may-depend-on-affinity)).
 - A connection that publishes a retained status topic with a will is opened only by the replica holding the

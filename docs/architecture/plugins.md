@@ -4023,7 +4023,11 @@ without the cause.
 ### Which replica hosts a pool
 
 The `reeve` status section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id, the pool
-process's replica id, the time the session was published, the build and the running instances. An instance is its id and
+process's replica id, the time the session was published, the build, the running instances and `feedSubscribed`, whether the pool
+replica holds at least one open device-state or typed-state feed subscription of its instances (a boolean of about 24 bytes per
+pool; a report without it comes from a build that does not say, and reads as no subscription). Other backends publish the states they
+ingest only while a fresh report of another replica says `feedSubscribed`
+([the state feed of a plugin with one copy](../operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy)). An instance is its id and
 its incarnation (a number of this replica's process, read together with the report's `ProcessId`), the plugin type id,
 the contract names it exposes, the facts the other backends need (the discovery provider type, the onboarding kind and
 display name, the plugin's version), whether its granted codes hold `HttpEndpoints`, and the loaded and the pending build of
@@ -4046,7 +4050,7 @@ report of a member whose state is `joining` or `active` and whose lease is valid
 reports for one pool the latest `SinceUtc` wins, equal times going to the lower replica id. This replica is described by
 its own live sessions alone and its own report is never read, so a report that lags behind a session that has ended
 names no host. A roster that cannot be read answers "not known", which callers say instead of "no host". An entry
-carries the host's replica id and process id, the pool process's replica id, the time, the build and the instances.
+carries the host's replica id and process id, the pool process's replica id, the time, the build, the instances and whether the pool holds a feed subscription.
 
 ### The instances of a pool another backend hosts
 

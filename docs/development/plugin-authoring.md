@@ -160,7 +160,8 @@ that connection: like any raw socket it passes neither the host list nor the add
 `mqtt.outbound` is refused as an unknown code. The WASM lane has no MQTT, so such a plugin is a native plugin.
 
 The client carries what the host does not: a client id unique per replica (build it from `IPluginHostServices.ReplicaId`,
-the instance id and the connection's role), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
+the instance id and the connection's role; for a plugin that has one copy `ReplicaId` is the id of the backend that hosts its pool and changes
+when the pool moves, and an id derived from it stays unique because there is one copy), reconnects and resubscription, and TLS checked with `IHostTlsTrust`. A
 connection that publishes a retained status topic with a will is opened only by the replica that holds the
 instance's connection-ownership lease, so one replica's dropped link does not mark the topic offline for all.
 [reeve-common-plugins](https://github.com/reeve-iot/reeve-common-plugins) has three plugins written this way.
@@ -480,6 +481,7 @@ The framework stamps every write with its own clock, so you do not have to order
 
 **State feed.**
 - Each handler you subscribe to the device-state or typed-state feed of `IDeviceReadAccess` gets its own queue of 256 snapshots and runs off the host's ingest path, one snapshot at a time, each device source's in order. When a handler falls behind and its queue is full, a newer snapshot of a device source replaces the one of that source still queued, so the handler loses only intermediate states, never a source's latest. The host logs a warning about it at most once a minute. The queue is bounded by count, not by size, and past 256 it holds at most one snapshot per device source. The token a handler receives is cancelled when its subscription is released. A plugin subscribed to both feeds gets no ordering between them.
+- On a cluster, the feeds of a plugin that has one copy (a pooled plugin in a pool that connects, see [adapter frames on every replica](#adapter-frames-on-every-replica)) carry the states every backend ingests, not only those of the backend that hosts its pool. The typed feed never delivers a state older than one it has already delivered for that source. The plain feed has no version, so a state can arrive more than once and out of order, and the last value your handler got can be older than the stored one until the source's next change: read the current state through `IDeviceReadAccess` when order matters. A state published while Redis was interrupted is lost, and the source's next change corrects it. A new subscription sees the states other backends ingest after one or two status intervals, and the first states of a device that is new to the fleet reach it only once the backend hosting the pool has applied the device. See [the state feed of a plugin with one copy](../operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy).
 - The typed snapshot pushed to consumers of the state feed is a flat camelCase property map whose key names are a frozen contract: `state` for gang index 0 and `state_l{index+1}` beyond it, following the Zigbee2MQTT convention. Nothing type-checks them, so a rename breaks every consumer silently. Unmapped properties fill the gaps, re-typed to their declared JSON value kind and never overwriting a key a typed arm already set.
 
 ### Reporting camera motion
