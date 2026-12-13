@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Reeve.Cluster;
+using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using System.Globalization;
@@ -37,7 +38,12 @@ internal sealed class PoolLeaseMutexOptionsValidator(IOptions<ClusterOptions> cl
 {
     public ValidateOptionsResult Validate(string? name, ClusterMutexOptions options)
     {
-        var validity = options.TimeToLive - cluster.Value.SafetyMargin - options.RenewInterval;
+        if (!cluster.TryRead(out var clusterOptions))
+        {
+            return ValidateOptionsResult.Skip;
+        }
+
+        var validity = options.TimeToLive - clusterOptions.SafetyMargin - options.RenewInterval;
         if (validity >= PoolDeadlines.MinimumLeaseValidity)
         {
             return ValidateOptionsResult.Success;
@@ -55,8 +61,13 @@ internal sealed class PoolGraceMutexOptionsValidator(IOptions<ClusterOptions> cl
 {
     public ValidateOptionsResult Validate(string? name, ClusterMutexOptions options)
     {
-        var grace = pools.Value.SessionGrace();
-        var validity = options.TimeToLive - cluster.Value.SafetyMargin;
+        if (!cluster.TryRead(out var clusterOptions) || !pools.TryRead(out var poolsOptions))
+        {
+            return ValidateOptionsResult.Skip;
+        }
+
+        var grace = poolsOptions.SessionGrace();
+        var validity = options.TimeToLive - clusterOptions.SafetyMargin;
         if (grace > validity)
         {
             return ValidateOptionsResult.Success;

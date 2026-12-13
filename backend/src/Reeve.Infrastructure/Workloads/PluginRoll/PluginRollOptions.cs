@@ -61,11 +61,10 @@ public sealed class PluginRollOptionsValidator(IOptions<HostingOptions> hosting)
                 $"{PluginRollOptions.SectionName}:TurnBudgetSeconds ({options.TurnBudgetSeconds}) must be greater than "
                 + $"TurnLeaseSeconds ({options.TurnLeaseSeconds}): a turn renews its lease until the budget ends it.");
 
-        var shutdown = hosting.Value.ShutdownTimeoutSeconds;
-        if (options.TurnDrainSeconds * 2L > shutdown)
+        if (hosting.TryRead(out var hostingOptions) && options.TurnDrainSeconds * 2L > hostingOptions.ShutdownTimeoutSeconds)
             failures.Add(
                 $"{PluginRollOptions.SectionName}:TurnDrainSeconds ({options.TurnDrainSeconds}) must be at most half of "
-                + $"{HostingOptions.SectionName}:ShutdownTimeoutSeconds ({shutdown}), which every hosted service shares.");
+                + $"{HostingOptions.SectionName}:ShutdownTimeoutSeconds ({hostingOptions.ShutdownTimeoutSeconds}), which every hosted service shares.");
 
         if (options.FleetSize is < 1)
             failures.Add($"{PluginRollOptions.SectionName}:FleetSize must be at least 1 when set (it is {options.FleetSize}).");

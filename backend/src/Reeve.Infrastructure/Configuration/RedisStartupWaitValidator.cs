@@ -8,7 +8,12 @@ public sealed class RedisStartupWaitValidator(IOptions<HostingOptions> hosting) 
 
     public ValidateOptionsResult Validate(string? name, RedisOptions options)
     {
-        var timeout = hosting.Value.StartupTimeoutSeconds;
+        if (!hosting.TryRead(out var hostingOptions))
+        {
+            return ValidateOptionsResult.Skip;
+        }
+
+        var timeout = hostingOptions.StartupTimeoutSeconds;
         return options.StartupWaitSeconds + OverrunSeconds < timeout
             ? ValidateOptionsResult.Success
             : ValidateOptionsResult.Fail(
