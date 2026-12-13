@@ -6,6 +6,8 @@ internal static class PoolForwardTargets
 {
     public const string OAuthRefreshContextRead = "plugin.oauth.refresh-context.read";
 
+    public const string InstanceReload = "plugin.instance.reload";
+
     private static readonly HashSet<string> Forwardable = new(StringComparer.Ordinal)
     {
         InputTargets.Resync,
@@ -34,6 +36,7 @@ internal static class PoolForwardTargets
         FlowTargets.ActionEnded,
         LifecycleTargets.Menu,
         OAuthRefreshContextRead,
+        InstanceReload,
     };
 
     public static bool IsForwardable(string target) => Forwardable.Contains(target);

@@ -39,6 +39,8 @@ public sealed class PluginInstanceForwardRefusedException(string errorCode, stri
     public string ErrorCode { get; } = errorCode;
 }
 
+public sealed class PluginInstanceNotReloadableException(string message) : InvalidOperationException(message);
+
 public sealed class PluginInstanceNotRunningException(Guid instanceId)
     : Exception($"Plugin instance '{instanceId}' is not running.");
 

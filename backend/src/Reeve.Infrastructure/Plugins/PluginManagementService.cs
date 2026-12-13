@@ -31,6 +31,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Application.Secrets;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -1449,6 +1450,42 @@ public sealed partial class PluginManagementService(
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
         RefuseWhileDeleting(instance);
 
+        return pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote
+            ? await ReloadAtHostAsync(remote, actorUserId, instanceId, ct)
+            : await ReloadHereAsync(actorUserId, instance, ct);
+    }
+
+    public async Task<PluginReloadResponse> ReloadInstanceHereAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
+    {
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
+
+        var instance = await RequireManageableInstanceAsync(instanceId, ct);
+        RefuseWhileDeleting(instance);
+
+        return await ReloadHereAsync(actorUserId, instance, ct);
+    }
+
+    private static async Task<PluginReloadResponse> ReloadAtHostAsync(PooledRemotePlugin remote, Guid actorUserId, Guid instanceId, CancellationToken ct)
+    {
+        try
+        {
+            return await remote.CallAsync(
+                PoolForwardTargets.InstanceReload,
+                new InstanceReloadRequest(actorUserId),
+                PoolForwardJsonContext.Default.InstanceReloadRequest,
+                PoolForwardJsonContext.Default.PluginReloadResponse,
+                PoolForwardBudget.Reload,
+                ct);
+        }
+        catch (PooledPluginCallException exception) when (InstanceReloadCodes.IsRefusal(exception))
+        {
+            throw InstanceReloadCodes.Refusal(exception, instanceId);
+        }
+    }
+
+    private async Task<PluginReloadResponse> ReloadHereAsync(Guid actorUserId, PluginInstance instance, CancellationToken ct)
+    {
+        var instanceId = instance.Id;
         var pluginTypeId = instance.PluginTypeId;
         var replicaId = replicaIdentity.ReplicaId;
         var reloadedAtUtc = systemClock.UtcNow;
@@ -1498,7 +1535,7 @@ public sealed partial class PluginManagementService(
                 throw new PluginInstanceNotPoolHostException(refusal.Message);
             }
 
-            throw new InvalidOperationException(
+            throw new PluginInstanceNotReloadableException(
                 instance.IsEnabled
                     ? $"Plugin instance '{instanceId}' is not running on this replica. Check its health for the reason."
                     : $"Plugin instance '{instanceId}' is not running. Enable it before attempting reload.");
@@ -1526,7 +1563,7 @@ public sealed partial class PluginManagementService(
                 instanceId,
                 new { instanceId, reason = $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded." }), ct);
 
-            throw new InvalidOperationException(
+            throw new PluginInstanceNotReloadableException(
                 $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded; nothing was reloaded.");
         }
 

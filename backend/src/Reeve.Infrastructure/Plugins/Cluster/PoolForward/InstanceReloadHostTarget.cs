@@ -1,0 +1,49 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Reeve.Application.Plugins;
+using Reeve.PluginHost.Protocol.Session;
+
+namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+
+internal sealed class InstanceReloadHostTarget(IServiceScopeFactory scopes, Lazy<IPluginInstanceManager> plugins) : IForwardHostTargets
+{
+    public IReadOnlyCollection<string> Targets { get; } = [PoolForwardTargets.InstanceReload];
+
+    public async Task<JsonElement> RunAsync(PoolForwardRequest request, CancellationToken cancellationToken)
+    {
+        var reload = request.Body.Deserialize(PoolForwardJsonContext.Default.InstanceReloadRequest)
+            ?? throw new JsonException("An instance reload carried no request.");
+        if (!plugins.Value.IsInstanceRunning(request.InstanceId))
+        {
+            throw new PoolCallException(PoolForwardCodes.Gone, "The plugin instance does not run on this replica, so nothing was reloaded.");
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<PluginManagementService>();
+        try
+        {
+            var response = await service.ReloadInstanceHereAsync(reload.ActorUserId, request.InstanceId, cancellationToken).ConfigureAwait(false);
+            return JsonSerializer.SerializeToElement(response, PoolForwardJsonContext.Default.PluginReloadResponse);
+        }
+        catch (PluginInstanceNotFoundException exception)
+        {
+            throw new PoolCallException(InstanceReloadCodes.NotFound, exception.Message);
+        }
+        catch (PluginInstanceDeletingException exception)
+        {
+            throw new PoolCallException(InstanceReloadCodes.Deleting, exception.Message);
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new PoolCallException(InstanceReloadCodes.Forbidden, exception.Message);
+        }
+        catch (PluginInstanceNotReloadableException exception)
+        {
+            throw new PoolCallException(InstanceReloadCodes.NotRunning, exception.Message);
+        }
+        catch (PluginInstanceNotPoolHostException exception)
+        {
+            throw new PoolCallException(PoolForwardCodes.Gone, exception.Message);
+        }
+    }
+}
