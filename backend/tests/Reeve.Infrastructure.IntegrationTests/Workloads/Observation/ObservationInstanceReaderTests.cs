@@ -1056,7 +1056,7 @@ public sealed class ObservationInstanceReaderTests(RedisContainerFixture redis) 
         sessions.GetLocalityAsync(Instance, Arg.Any<CancellationToken>()).Returns(WorkloadSessionLocality.Remote);
         var mode = ObservationReplicationTestMode.Create(true);
         return new WorkloadObservationView(Plugin, repository, new ObservationViewServices(mode, sessions,
-            () => readers, Substitute.For<IObservationViewStore>(), _localSessions, _time, NullLogger.Instance));
+            () => readers, Substitute.For<IObservationViewStore>(), _localSessions, _time, NullLogger.Instance, _ => false));
     }
 
     private ObservationInstanceReader Reader(RecordingConsumer consumer, IAdapterObservationCheckpointSource? plugin = null,

@@ -1257,7 +1257,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.RedisObservationStore>(),
                 sp.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.Observation.ObservationLocalSessions>(),
                 sp.GetRequiredService<TimeProvider>(),
-                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationViews>>()));
+                sp.GetRequiredService<ILogger<Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationViews>>(),
+                pluginInstanceId => sp.GetRequiredService<IPluginInstanceManager>().IsSingleCopy(pluginInstanceId)));
         services.AddScoped<Reeve.Application.Workloads.IWorkloadObservationDiagnostics>(sp =>
             new Reeve.Infrastructure.Workloads.Gateway.Observation.WorkloadObservationDiagnostics(
                 sp.GetRequiredService<ReeveDbContext>(),

@@ -160,7 +160,7 @@ public sealed class WorkloadObservationViewTests(RedisContainerFixture redis) : 
         var mode = ObservationReplicationTestMode.Create(true);
         return new WorkloadObservationView(Plugin, repository, new ObservationViewServices(mode, sessions,
             () => h.Service, Store, new ObservationLocalSessions(TimeProvider.System), TimeProvider.System,
-            NullLogger.Instance));
+            NullLogger.Instance, _ => false));
     }
 
     private async Task<WriterHandle> OpenWriterAsync(Guid sessionId)

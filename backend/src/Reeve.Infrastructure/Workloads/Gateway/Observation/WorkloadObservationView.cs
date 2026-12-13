@@ -36,7 +36,8 @@ internal sealed record ObservationViewServices(
     IObservationViewStore Store,
     ObservationLocalSessions LocalSessions,
     TimeProvider Time,
-    ILogger Logger);
+    ILogger Logger,
+    Func<Guid, bool> SingleCopy);
 
 internal sealed class WorkloadObservationViews : IWorkloadObservationViews
 {
@@ -51,12 +52,14 @@ internal sealed class WorkloadObservationViews : IWorkloadObservationViews
         IObservationViewStore store,
         ObservationLocalSessions localSessions,
         TimeProvider time,
-        ILogger<WorkloadObservationViews> logger)
+        ILogger<WorkloadObservationViews> logger,
+        Func<Guid, bool> singleCopy)
     {
         ArgumentNullException.ThrowIfNull(readers);
+        ArgumentNullException.ThrowIfNull(singleCopy);
         _scopeFactory = scopeFactory;
         var resolved = new Lazy<IObservationReaderViews>(readers, LazyThreadSafetyMode.PublicationOnly);
-        _services = new ObservationViewServices(replicationMode, sessions, () => resolved.Value, store, localSessions, time, logger);
+        _services = new ObservationViewServices(replicationMode, sessions, () => resolved.Value, store, localSessions, time, logger, singleCopy);
     }
 
     internal IObservationReplicationMode ReplicationMode => _services.ReplicationMode;
@@ -181,8 +184,9 @@ internal sealed partial class WorkloadObservationView(
     private async ValueTask<(ObservationFreshness Freshness, ObservationReaderView? Reader)> ObserveAsync(Guid instanceId,
         CancellationToken ct)
     {
-        var local = await services.Sessions.GetLocalityAsync(instanceId, ct).ConfigureAwait(false)
-            == WorkloadSessionLocality.Local;
+        var locality = await services.Sessions.GetLocalityAsync(instanceId, ct).ConfigureAwait(false);
+        var local = locality == WorkloadSessionLocality.Local
+            || (locality == WorkloadSessionLocality.Remote && services.SingleCopy(pluginInstanceId));
         if (!services.ReplicationMode.Enabled)
             return (local ? new ObservationFreshness(ObservationAvailability.Local, LocalComplete(instanceId), null, false) : Nothing,
                 null);
