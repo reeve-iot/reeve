@@ -678,6 +678,7 @@ public sealed class DeviceModelLockOrderTests
                 .UseNpgsql(connectionString).AddInterceptors(interceptor).WithIngestViewCaching(sp).WithApplicationServices().Options));
             services.AddSingleton<ISystemClock>(clock);
             services.AddSingleton(Substitute.For<ILogicalDeviceRealtimeNotifier>());
+            services.AddSingleton<Reeve.Application.Devices.IDeviceRealtimeNotifier, Reeve.Infrastructure.Devices.NoOpDeviceRealtimeNotifier>();
             services.AddSingleton(Substitute.For<IDeviceViewerSnapshotProvider>());
             services.AddScoped<IPluginDeviceRuntimeService, PluginDeviceRuntimeService>();
             services.AddSingleton<IDeviceHistorySweepSignal>(new DeviceHistorySweepSignal(TimeProvider.System, new FakeClusterBus()));
