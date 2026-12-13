@@ -90,6 +90,10 @@ export function helmSnippet({ poolId, token, url }: PoolSnippetInput): string {
     'pools:',
     `  - id: ${quoted(poolId)}`,
     `    token: ${quoted(token)}`,
+    '    # Optional: the pool container’s environment, rendered last so it wins.',
+    '    # extraEnv:',
+    '    #   - name: DOTNET_gcServer',
+    '    #     value: "0"',
     '',
   ].join('\n')
 }
