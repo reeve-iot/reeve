@@ -89,7 +89,8 @@ public sealed class RepositoryTokenScopeTests
 
     [Theory]
     [InlineData("https://cdn.example.org/{branch}/{path}", true)]
-    [InlineData("https://raw.githubusercontent.com/acme/bp/{branch}/{path}", false)]
+    [InlineData("https://raw.githubusercontent.com/acme/bp/{branch}/{path}", true)]
+    [InlineData("https://code.example.org/raw/{branch}/{path}", false)]
     public async Task A_revision_probe_whose_withheld_token_fails_the_request_surfaces_the_withholding_and_otherwise_yields_no_revision(
         string template, bool withheld)
     {
@@ -105,6 +106,56 @@ public sealed class RepositoryTokenScopeTests
                 .Should().Be(RepositoryCredentialScope.OutOfScopeReason);
         else
             (await probe()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("https://git.home/acme/bp", "https://raw.githubusercontent.com/acme/bp/main/x.json", false)]
+    [InlineData("https://git.home/acme/bp", "https://api.github.com/repos/acme/bp/commits/main", false)]
+    [InlineData("https://git.home/acme/bp", "https://git.home/raw/acme/bp/main/x.json", true)]
+    [InlineData("https://git.home/acme/bp", "https://git.home:8443/raw/acme/bp/main/x.json", false)]
+    [InlineData("https://git.home/acme/bp", "http://git.home/raw/acme/bp/main/x.json", false)]
+    [InlineData("https://github.com/acme/bp", "https://api.github.com/repos/acme/bp/commits/main", true)]
+    [InlineData("https://github.com/acme/bp", "https://raw.githubusercontent.com/acme/bp/main/x.json", true)]
+    [InlineData("https://github.com/acme/bp", "https://codeload.github.com/acme/bp/zip/main", true)]
+    [InlineData("https://github.com/acme/bp", "https://git.home/acme/bp", false)]
+    public async Task A_blueprint_token_is_sent_to_the_github_family_only_for_a_repository_on_github_and_otherwise_only_to_its_own_authority(
+        string repoUrl, string requestUrl, bool sent)
+    {
+        var handler = new ScriptedHandler(_ => Ok());
+        var hosts = Hosts("git.home", "github.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com");
+
+        using var response = await BlueprintRepositorySource.SendAuthorizedGetAsync(
+            RedirectingClient(handler), hosts, requestUrl, repoUrl, Token, CancellationToken.None);
+
+        ScriptedHandler.CarriesToken(handler.Requests.Single()).Should().Be(sent);
+    }
+
+    [Theory]
+    [InlineData("https://git.home/acme/bp", true)]
+    [InlineData("http://git.home/acme/bp", false)]
+    [InlineData("https://github.com/acme/bp", true)]
+    public void A_credential_is_attachable_only_where_the_request_rule_would_send_it(string repoUrl, bool attachable)
+    {
+        RepositoryAuthorization.CredentialCanBeScopedTo(repoUrl).Should().Be(attachable);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, true)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, false)]
+    public async Task A_failure_outside_the_token_scope_is_called_withheld_only_when_the_status_says_access_was_refused(
+        HttpStatusCode status, bool withheld)
+    {
+        var handler = new ScriptedHandler(_ => new HttpResponseMessage(status));
+        var send = () => BlueprintRepositorySource.SendAuthorizedGetAsync(
+            RedirectingClient(handler), Hosts("cdn.example.org"), "https://cdn.example.org/x.json", "https://github.com/acme/bp",
+            Token, CancellationToken.None);
+
+        if (withheld)
+            await send.Should().ThrowAsync<RepositoryCredentialWithheldException>();
+        else
+            (await send()).StatusCode.Should().Be(status);
     }
 
     [Fact]

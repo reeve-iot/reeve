@@ -94,9 +94,12 @@ and never logged. One decision answers whether a token may go to a URL, and it i
 client:
 
 - a token travels only over https;
-- a GitHub repository's token reaches github.com, `api.github.com`, `raw.githubusercontent.com` and
+- the token of a repository on a GitHub host reaches github.com, `api.github.com`, `raw.githubusercontent.com` and
   `codeload.github.com`;
-- a GitLab repository's token reaches the repository's own host, port and project path;
+- a GitLab repository's token reaches the repository's own host, port and project path. A GitLab plugin repository is
+  GitLab whatever its host is called; a blueprint, widget or index repository is GitLab when its host name contains
+  `gitlab`;
+- the token of a repository on any other host reaches only that host and port;
 - an index token reaches the index URL's own host and port;
 - an OCI token reaches its https registry, and an https token realm named by the registry's challenge. For a registry
   on plain http the registry itself never receives the token, and a realm receives it only on the registry's own host

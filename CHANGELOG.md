@@ -30,6 +30,15 @@ Upgrading:
   repository whose raw-URL template host, or the host its downloads redirect to, is not on the list fails its next
   sync with an error naming that host and an entry in the egress block log; add the host to
   `Repositories:AllowedHosts`.
+- **A repository token is sent to the GitHub hosts only for a repository on a GitHub host.** A blueprint or widget
+  repository on another host (for example `https://git.home/acme/bp`) that uses a raw-URL template pointing at
+  `raw.githubusercontent.com` used to send its token there. Its token now reaches only the repository's own host and
+  port, so such a template is fetched without it and fails with a message that the token was withheld. If the files are
+  private, serve them from the repository's own host. A credential for a plain-http repository on such a host can no
+  longer be attached.
+- **Private GitLab plugin repositories on a host without "gitlab" in its name work for the manifest and the asset
+  download too.** The token goes only to the repository's own host, port and project, and no longer to the GitHub hosts
+  when a release link points there.
 
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
   that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and

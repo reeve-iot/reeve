@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Application.Repositories;
@@ -53,8 +54,10 @@ public static class RepositoryAuthorization
         if (!Uri.TryCreate(repoUrl, UriKind.Absolute, out var repo))
             return false;
 
-        return ProviderForHost(repoUrl) == RepositoryProviderKind.GitHub
-            || (repo.Scheme == Uri.UriSchemeHttps && GitLabProjectPath(repo).Length > 0);
+        if (ProviderForHost(repoUrl) == RepositoryProviderKind.GitLab)
+            return repo.Scheme == Uri.UriSchemeHttps && GitLabProjectPath(repo).Length > 0;
+
+        return IsGitHubFamilyHost(repo) || repo.Scheme == Uri.UriSchemeHttps;
     }
 
     public static string GitLabProjectPathOf(string? repoUrl) =>
@@ -74,9 +77,6 @@ public static class RepositoryAuthorization
             SafeRedirectHandler.CredentialScopeKey, target => ShouldSendCredentialTo(repositoryUrl, provider, target.AbsoluteUri));
         return true;
     }
-
-    public static bool ApplyIfScoped(HttpRequestMessage request, RepositoryToken? token) =>
-        token is not null && ApplyIfScoped(request, token.RepositoryUrl, token.Value);
 
     public static bool ApplyIfScoped(HttpRequestMessage request, RepositoryToken? token, RepositoryProviderKind provider) =>
         token is not null && ApplyIfScoped(request, token.RepositoryUrl, provider, token.Value);
@@ -99,7 +99,7 @@ public static class RepositoryAuthorization
         HttpResponseMessage response, HttpRequestMessage request, string repositoryUrl, RepositoryProviderKind provider,
         string? token)
     {
-        if (string.IsNullOrWhiteSpace(token) || response.IsSuccessStatusCode)
+        if (string.IsNullOrWhiteSpace(token) || response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound))
             return;
 
         var reached = response.RequestMessage?.RequestUri ?? request.RequestUri;
@@ -109,12 +109,6 @@ public static class RepositoryAuthorization
         var failure = $"{(int)response.StatusCode} ({response.ReasonPhrase ?? response.StatusCode.ToString()})";
         response.Dispose();
         throw RepositoryCredentialWithheldException.OutOfScope(repositoryUrl, reached, failure);
-    }
-
-    public static void RefuseWithheldFailure(HttpResponseMessage response, HttpRequestMessage request, RepositoryToken? token)
-    {
-        if (token is not null)
-            RefuseWithheldFailure(response, request, token.RepositoryUrl, token.Value);
     }
 
     public static void RefuseWithheldFailure(
@@ -188,6 +182,9 @@ public static class RepositoryAuthorization
             + $"Attach a credential stored for {repository.Authority}.{portOnly}");
     }
 
+    private static bool IsGitHubFamilyHost(Uri repo) =>
+        GitHubCredentialHosts.Contains(repo.Host, StringComparer.OrdinalIgnoreCase);
+
     private static bool SameAuthority(Uri expected, Uri actual) =>
         string.Equals(expected.IdnHost, actual.IdnHost, StringComparison.OrdinalIgnoreCase) && expected.Port == actual.Port;
 
@@ -201,11 +198,14 @@ public static class RepositoryAuthorization
             || req.Scheme != Uri.UriSchemeHttps)
             return false;
 
-        if (provider == RepositoryProviderKind.GitHub)
+        if (provider == RepositoryProviderKind.GitHub && IsGitHubFamilyHost(repo))
             return GitHubCredentialHosts.Contains(req.Host, StringComparer.OrdinalIgnoreCase);
 
         if (!req.Host.Equals(repo.Host, StringComparison.OrdinalIgnoreCase) || req.Port != repo.Port)
             return false;
+
+        if (provider != RepositoryProviderKind.GitLab)
+            return true;
 
         var projectPath = GitLabProjectPath(repo);
         if (projectPath.Length == 0 || GitLabRedirects.HasDotSegment(req.AbsolutePath))
