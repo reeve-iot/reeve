@@ -10,6 +10,19 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- **Repository credentials are scoped to the authority their host names, for every repository type.** A credential's
+  token is sent only over https to the host and port its `Host` names (a `github.com` scope also covers
+  `api.github.com`, `raw.githubusercontent.com` and `codeload.github.com`). Before upgrading:
+  - Check each credential on the resource indexes page. A credential stored as `gitlab.example.org` does not reach a
+    repository on `gitlab.example.org:8443`; a stored host with a path, a user name or an unknown scheme is refused
+    when its token is read. Delete such a credential, add it again with the repository's host (and port, when it is not
+    443), and assign it to its repositories again.
+  - A child repository of an index inherits the index credential only on the index's authority. A child elsewhere is
+    synced without a token, and a private one needs a credential of its own. The same holds for a declared index token.
+  - An OCI registry over plain http no longer hands a credential to the token server its challenge names.
+  - A blueprint repository whose sync requests or redirects reach a host outside `Repositories:AllowedHosts` stops
+    syncing, and so does a GitHub or GitLab blueprint repository whose own host is outside it. The sync error names
+    the refused host: add it to `Repositories:AllowedHosts` if the source is trusted.
 - An install of the chart with its own `ingress.hosts[].paths` should add `/ws/pools` (path type `Prefix`) to them, so
   that the Ingress sends an extra plugin pool's connection straight to the backend. The chart's default paths and
   `values.example.yaml` list it, a copy of the paths in your values does not; without it the connection reaches the

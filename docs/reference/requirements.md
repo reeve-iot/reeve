@@ -558,8 +558,9 @@ A plugin ships as an OCI artifact or a release asset. It is pulled by digest and
 index lists resources, versions, digests and yanked flags. It takes precedence over standalone registrations and
 may advertise a signing key, which verifies nothing until an operator compares the fingerprint and accepts it. The
 official publisher's key is built in and trusted from first boot. The operator can revoke it. Repository
-credentials are encrypted, never returned by an API, sent only to that repository's hosts and dropped on a
-cross-host redirect. See [Plugin distribution](plugin-distribution.md).
+credentials are encrypted, never returned by an API, and sent only over https to the authority their host names (the
+GitHub hosts form one family), the same rule for every repository type; they are dropped on a redirect to another
+authority. See [Plugin distribution](plugin-distribution.md).
 
 Every plugin declares the minimum Reeve SDK it needs (`minSdkVersion`), and Reeve provides one SDK version. The floor is
 checked at install, reload and cold start: the plugin runs when the SDK is in the same major and at least the floor. By
