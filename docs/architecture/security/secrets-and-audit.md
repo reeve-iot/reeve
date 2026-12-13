@@ -26,7 +26,12 @@ The relay that carries requests between replicas seals every request and answer 
 (`Reeve.ReplicaRequestRelay`) on the same ring. A plugin's OAuth client secret crosses it only in that sealed envelope: the
 replica that owns the token refresh reads the refresh context from the replica that hosts the plugin's pool when they
 differ, and the secret is neither logged nor put into an error text
-([the relay](../cluster.md#requests-between-replicas)).
+([the relay](../cluster.md#requests-between-replicas)). So does the plaintext of a secret input of a workflow block that a
+pool at another backend asks for: when a block of a pooled type runs at the host of its pool for a workflow of another
+backend, the host's pool asks the backend that runs the workflow, which reveals the value from its stored form and answers
+it inside the sealed envelope only. The forwarded block's own request carries the stored form, never the plaintext, and
+the plaintext is neither logged nor put into an error text, nor printed by a record of the forward
+([the block](../plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts)).
 
 Letting the framework own key derivation, initialisation vectors and tag verification means key
 material lives in exactly one place, survives restarts, and is readable by every replica. A

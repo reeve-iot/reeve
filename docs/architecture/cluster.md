@@ -540,6 +540,37 @@ does not fit is refused at the sender as `forward_too_large`, and an answer that
 A configuration write a pooled plugin makes during a forwarded call is not acknowledged before the call's answer, as it is not
 for a call on the host ([the rule](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)).
 
+### A call for a type of a pool another backend hosts
+
+A call that belongs to a plugin type and not to a running instance goes to the host of the type's pool as the member request
+kind `plugin.pool-type-forward`, process-addressed and sent without a roster read. The sender names the host from the pool's
+entry of the same cached roster read that serves the instance forward (`IRemotePlugins.HostOf`), which holds the host's
+process and the pool replica id of its session and applies the same staleness rule: a pool whose host the read does not
+name, or whose read is older than 45 s, has no host for the sender, and a call that finds none ends as `not_pool_host`. The request carries the sender's build, the pool, the pool replica, the plugin type, the operation, the body,
+the caller's deadline at send time and, for a block, the forwarding process and a call id. It is the answer of the instance
+forward that comes back, with the statuses `ok`, `failed`, `refused`, `not-host`, `host_fenced`, `build_mismatch`,
+`forward_too_large` and `unreadable`. The host answers in this order, and the first that applies ends the check:
+`build_mismatch`; `refused` for an operation outside its table; `not-host` when it does not publish that pool replica;
+`host_fenced`; then it runs the operation and answers `ok` with the body, or `failed` with the code, message and data of
+the failure. The operations are `block.execute`, `alert.deliver` and `pool.assign`, which no host runs and every
+host answers `refused`. The host stops an operation at the deadline the forward carried and answers `deadline_exceeded` when it
+does. A `failed` answer is turned back into the failure the pool call would have been, at the sender, by the rules of a local
+call.
+
+The type forward changes nothing of the instance forward: its payloads, its target table and its statuses stay as they are.
+It uses the instance forward's parts: the writer, the exact size of a request and of an answer, the send without a roster
+read, the budget arithmetic (the call's deadline plus the relay's send overhead, the host's take bound the smaller of that
+and 5 s) and the switch over the relay's outcomes. A request nobody took ends `forward_not_taken`, a request taken and never
+answered ends in "forward unconfirmed" and may have run, a request or an answer that does not fit the relay ends as too
+large, and the text says which of the two it was. Nothing is retried. The texts of a type forward name the pool and the
+host, never an instance.
+
+The call runs at the host as a whole, with services the host builds. Nothing of a type scope is split between two backends,
+and the only thing that crosses back during a call is the reveal of a block's secret input, which rides
+`plugin.pool-callback` ([the block](plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts)). The forward holds one
+of the host's 64 inbound slots while it runs, as an instance forward does. Like the other pool forwards, `plugin.pool-type-forward`
+is an ungated Ask kind: a build without its handler answers `NotTaken`, and the sender ends `forward_not_taken`.
+
 ### A WebRTC session for a viewer at another backend
 
 A viewer's signalling socket lives at the backend the viewer reached, and the camera's plugin at the host of its pool. The
@@ -549,7 +580,7 @@ the backend's own replica and process, the source id and the session id. The hos
 for its own viewers, under the id the forwarder chose, and holds it with the forwarder's process. `CanNegotiate` is a plain
 forward of the pool read. A viewer's signal is a forward of the send, and the end of the session a forward of the close; a
 close for a session the host does not hold is answered `failed` with the code `gone` (the status `gone` would make the sender forget the instance) and counts as done.
-A callback holds one of the forwarder's 64 inbound slots until it is answered, as a forward holds one at the host.
+A callback holds one of the forwarder's 64 inbound slots until it is answered, as a forward holds one at the host. The kind also carries the secret reveal of a forwarded block execute, with its own bound: the session is held for the length of the execute with the bound `RevealCallbackBudget` (20 s), and the host waits that plus the relay's send overhead for the answer.
 
 Each signal the plugin raises is sent to the forwarder as the member request kind `plugin.pool-callback`, process-addressed
 and sent without a roster read, one at a time and in the order the plugin raised them: the host's queue of 256 signals per

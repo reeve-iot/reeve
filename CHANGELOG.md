@@ -140,8 +140,8 @@ Upgrading:
   clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a
   person, an automation or another plugin does with a running instance reaches it from every replica (see the next
   entry); what needs the pool's own session or the type rather than the instance is refused on another replica with
-  `not_pool_host`, which names the host: blocks, triggers, alert subscribers and the assignment of a type. The start of
-  a configuration, options, repair or action flow is relayed to the host. No pool is created or assigned on a cluster until every replica runs this
+  `not_pool_host`, which names the host: triggers and the assignment of a type. The start of
+  a configuration, options, repair or action flow, a workflow block and an alert for a subscriber are relayed to the host. No pool is created or assigned on a cluster until every replica runs this
   build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
   pool and shows its token once, rotates and deletes it, lists the plugin types and instances of every pool and moves a
   type to another pool; a type's card shows a chip with its pool when it is not `default`, and the system status links
@@ -267,6 +267,16 @@ Upgrading:
   again once another replica hosts the pool. The relay kinds `configflow.start` and `repairflow.start` are new and need
   no gate; a replica without their handler answers `NotTaken`. See [flows of a pooled
   type](docs/architecture/cluster.md#flow-starts-of-a-pooled-type-run-at-the-host-of-its-pool).
+- A workflow block of a plugin type whose pool another replica hosts runs at the host of the pool, where a replica that does
+  not host the pool failed the node with `plugin-not-pool-host` before, and an alert for a subscriber of such a type is
+  delivered to the subscriber at the host, where it was dropped with a warning. The execution is bounded by five
+  minutes, carries inputs and outputs of what fits the replica relay (1 MiB sealed), and fails with a code of its own
+  when the forward fails; a secret input of the block is revealed by the replica that runs the workflow, over the same
+  relay, and the plaintext crosses it only sealed. The relay kind `plugin.pool-type-forward` is new and needs no gate; a
+  replica without its handler answers `NotTaken`. An alert that more than one replica publishes is delivered once for each
+  publishing replica, and alerts are not kept in order across replicas. See [a block of a type whose pool another backend
+  hosts](docs/architecture/plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts) and [the type
+  forward](docs/architecture/cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts).
 - A device command whose forward to the host ended `forward_failed`, and so may have run, is recorded as timed out and
   answers 504, as an unconfirmed forward does, where it was recorded as failed.
 - The reload dialog confirms a reload that another replica ran only from a health report that replica published after the

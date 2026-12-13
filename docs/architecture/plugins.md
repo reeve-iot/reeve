@@ -1826,7 +1826,7 @@ room or lost its pool. When it is first kept, it is recorded as the type's regis
 logged as an error that names the pool, audited as `plugin.load.rejected` with the type, the pool and the code, and,
 when the refusing pool is the pool the type is assigned to, the pooled parts registrar withdraws the type's workflow
 blocks, trigger types and alert subscribers with the problem as the reason. A refusal in a pool the type is not assigned
-to withdraws nothing: the type serves in its own pool. The withdrawal waits for the type's activation gate in the
+to withdraws nothing: the type serves in its own pool. Where the pool is hosted by another backend, the verification runs at the host only (at the scope open, the start and the assignment): the host withdraws the parts and records the fault, and the other backends keep the parts registered and learn the refusal as the failure of the forwarded call. The withdrawal waits for the type's activation gate in the
 background, so the refused call, which can be a block execution or the open of a scope, never waits for a hot install
 that holds the gate, and it withdraws only while the owner that was refused, identified by its assembly path and
 version, is still the current owner of the type: a reinstall that registered another owner meanwhile keeps its parts.
@@ -2584,7 +2584,7 @@ be retried. Every attempt opens the run's scope for the plugin type, or reuses i
   still loaded, and otherwise loads one from the old path, or for a pool that connects from outside from the old build's
   digest, so the scope runs on the build its run was compiled for, and the context of the new build stays until its last
   scope closes.
-- The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline.
+- The call is `plugin.block.execute` under the owner `type:<id>/blocks`, with the engine's token and no deadline. A backend that does not host the pool forwards the execution instead, with a deadline ([below](#a-block-of-a-type-whose-pool-another-backend-hosts)).
 - The end of the run scope starts the close of its pool scopes and does not wait for them, because the backend never
   blocks on a pool call and a close can take 30 s when a block ignores its cancelled token; the close is observed, and
   the host services of the facade are disposed right after the closes were started. A binding can therefore outlive its
@@ -2694,6 +2694,73 @@ binding, which holds at most 64 open handles (`PooledHandleLimits.MaxPerInstance
 library refusal such as `secret-unresolved` keeps its code and ends the call as `block_failed` of kind `coded`; any
 other fault reaches it as a `HostCallFailedException`.
 
+A block of a type whose pool another backend hosts reveals through a callback to the backend that runs the workflow; [its section](#a-block-of-a-type-whose-pool-another-backend-hosts) describes it.
+
+### A block of a type whose pool another backend hosts
+
+A backend that does not host the pool of a block's type forwards the execution to the backend that does. In
+`ExecuteAsync`, after the inputs are written, the proxy asks `IPoolHostRule` whether the type is pooled and its pool is
+hosted elsewhere, and `IRemotePlugins.HostOf` which process hosts that pool. When both answer, the execution is the
+operation `block.execute` of the relay kind `plugin.pool-type-forward`, with the `BlockExecuteRequest` as its body
+([the forward](cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts)). Inputs are written, and outputs are read
+with the port types of the run, at the forwarding backend, as for a local execute. Where the rule holds and no host is
+known, the execution takes the local path and fails with `plugin-not-pool-host`.
+
+The host runs the operation as a whole with services it builds for that execute, and ends every one of them in a
+`finally`, after success, failure and cancellation: a dependency injection scope, the type's grant facade built as the
+workflow sandbox builds it, a type scope opened, called with `plugin.block.execute` under `type:<id>/blocks` and closed,
+and a reveal handle when the request asks for one. A write the block makes through its facade is a write of the host and
+falls under [the stated exception](constraints.md#a-configuration-write-is-answered-once-every-serving-replica-has-applied-it)
+to the acknowledgement of configuration writes.
+
+What a forwarded execute costs and what it does not carry:
+
+- It is bounded: `ForwardedBlockBudget` is 5 minutes, which the host enforces and the engine's cancellation still cancels at
+  the forwarding backend. A local execute has no deadline. The end of the budget, and an unconfirmed forward, fail the node
+  with `plugin-block-forward-timeout`: the block may have run.
+- It carries less than a local execute. The request and the response each have to fit the replica relay (the sealed
+  envelope, 1 MiB) and not the pool call's frame. The envelope costs about 900 bytes and a character counts as the bytes the
+  JSON writes: 512 KiB of ASCII in one input seals to about 525,000 bytes, and 170 KiB of CJK characters, three bytes each,
+  to about 523,000.
+- It holds one of the host's 64 inbound slots of the relay while it runs, costs two more pool calls (the open and the close
+  of the scope) and one more facade build at the host. The facade that the sandbox of the forwarding backend builds first is
+  built and not used.
+- Nothing is retried by the forward.
+
+The failures of the forward end the node with a code of their own:
+
+| The forward ends with | The node fails with | Ran |
+|---|---|---|
+| `build_mismatch` | `plugin-block-forward-build-mismatch` | nothing |
+| `not-host`, or a host process the relay no longer finds | `plugin-block-forward-not-host` | nothing |
+| `host_fenced` | `plugin-block-forward-host-fenced` | nothing |
+| `forward_not_taken` | `plugin-block-forward-not-taken` | nothing |
+| `forward_refused` | `plugin-block-forward-refused` | nothing |
+| `forward_failed`, a relay failure, an answer that cannot be read | `plugin-block-forward-failed` | may have |
+| the end of the budget, "forward unconfirmed" | `plugin-block-forward-timeout` | may have |
+| a request that does not fit the relay | `plugin-block-input-too-large` | nothing |
+| an answer that does not fit the relay | `block-output-too-large` | the block ran |
+| a failure of the block or of the host's pool call | the row of [the table above](#a-workflow-block-executes-in-a-type-scope) that its code names | |
+
+A refusal of the type's verification is reached at the host only, where the scope opens ([the withdrawal](#the-pool-verifies-a-type-before-its-first-use)
+follows it there). The forwarding backend keeps the type's parts registered and learns the refusal as the failure of the
+forwarded call, a plain failure whose message starts with the code of the refusal. Nothing is broadcast.
+
+**A secret input of a forwarded block.** The forwarding backend holds a callback session keyed by the call id for the
+length of the execute, and the reveal handle the host opens is backed by the callback: `host.block.secret.reveal` at the
+host sends `plugin.pool-callback` to the forwarding process with the input's name. The forwarding backend reveals the
+value it sent through the run's `Secrets`, as a local reveal does, and answers `ok` with a body that holds either the
+plaintext entries (no entries for an input that holds none) or a fault: a code, a message and whether the code is a
+workflow code. The code is the workflow code of a refusing library when it has one, and otherwise the code the pool fault
+of the failure has. The receiver never throws: a refusal reaches the host inside an `ok` answer, and the host rebuilds the
+fault in the shape a local reveal's refusal has and hands it to the pool unchanged, so the pool's reveal ends with the
+same `workflowCode` as it does locally. A value that does not fit the relay is answered as such a fault, without the value.
+The session's bound is the length of one reveal, `RevealCallbackBudget`, 20 s, which is below the pool's 30 s host call; the
+host waits that plus the relay's send overhead for the answer. A reveal that ends late, fails or gets no answer ends the
+callback session, as every pool callback does: that reveal and every later reveal of the same execute fail with the code
+`plugin-block-reveal-unavailable`, and the execute goes on and ends as the plugin decides. A reveal that a library refused
+does not end the session. Plaintext crosses only inside the sealed envelope of the relay ([secrets](security/secrets-and-audit.md#secret-headers-of-workflow-nodes)).
+
 ### What proves the workflow blocks of a pooled type
 
 A contract that crosses the process boundary is proven with the real pool process, the real registrar, the real sandbox
@@ -2714,6 +2781,10 @@ pool only, for the reason given in [a pool that connects from outside](#a-pool-t
 | A node without retry goes through its error policy with the code `plugin-pool-lost` | `Killing_the_pool_mid_execution_sends_a_node_without_retry_through_its_error_policy` |
 | An output over one call fails the node with `block-output-too-large`, the pool serves on and no log line holds the value | `A_block_that_returns_five_megabytes_fails_the_node_and_leaves_the_pool_serving` |
 | A secret input is revealed in the backend, and only when the block asks (through the real sandbox and pool, without a workflow run) | `A_secret_input_is_revealed_only_when_the_block_asks` |
+| A block of a type whose pool another backend hosts is forwarded whole and every outcome of the forward ends the node as its own coded error | `PooledBlockForwardTests` |
+| The host builds, calls and closes the scope and the facade of a forwarded execute after success, failure and cancellation | `ForwardedBlockExecutionTests` |
+| A reveal of a forwarded execute is answered with the plaintext, with a fault inside `ok`, and with no answer, and the next reveal of that execute | `BlockRevealForwardTests`, `RevealCallbackReceiverTests`, `RevealCallbackSenderTests` |
+| A workflow run at a backend that does not host the pool runs a block of the type and gets a secret input revealed | `PoolHostBlocksAcrossReplicasTests` (the integration project) |
 | A new run uses the updated assembly while a running execution finishes on the old one | `An_updated_assembly_serves_new_runs_while_a_running_execution_finishes_on_the_old_code` |
 | A run compiled before an update that removes a port still runs, and a run compiled after it does not compile when a node maps the port | `A_run_compiled_before_an_update_that_removes_a_port_still_runs_on_the_code_it_was_compiled_against`, `A_run_started_after_an_update_that_removes_a_port_does_not_compile_when_a_node_maps_it` |
 | A parked run that is due at a process start resumes after the blocks are registered and is not abandoned | `A_parked_run_is_resumed_once_the_blocks_are_registered` |
@@ -2952,6 +3023,17 @@ is dropped with a Warning. A failed open, activation or delivery drops that aler
 class, the issue code, the failure's code and the exception's type, never the pool's message, which is the subscriber's
 exception text and can quote the alert; the next alert tries again, with a new scope when the activation failed or the
 pool was lost. An ended scope is closed in the background.
+
+A backend that does not host the pool keeps its slots too. When the pump takes an alert while this backend holds no
+session of the pool and `IPoolHostRule` holds, it reads the host of the pool from `IRemotePlugins.HostOf`. Where a host is
+named, the alert is forwarded as `alert.deliver` of the relay kind `plugin.pool-type-forward` with the class name and the
+alert, bounded by `PooledAlertSubscriber.DeliveryBound`, and the host's alert bus puts it into the queue of its slot of the
+same class name and answers once it is queued: `queued`, `full` when that queue holds 64 alerts, or `no-slot` when the host
+has no slot of the name or no current subscriber in it. Anything but `queued`, and every failure of the forward, is dropped
+with a Warning that names the class and the issue code and the outcome, never the message, and nothing is sent again.
+Where no host is named, the alert is dropped with the Warning of the refusal. A forward in flight holds the queue of
+its subscriber behind it for at most the bound, and nothing else limits it. The order of alerts is not kept across
+backends, and an alert that more than one backend publishes is delivered once for each publishing backend.
 
 When the slot's built subscriber is retired, by a replace, a permission rebuild, a withdrawal or the bus's disposal, the
 bus waits for the deliveries in progress on the slot, which for a pooled slot are the enqueues, then awaits the
@@ -4096,7 +4178,8 @@ gateway.
   for an assignment, 503 for a plugin's HTTP endpoint. A call for a running instance does not end there while the table
   names the instance: it is forwarded ([the instances of a pool another backend hosts](#the-instances-of-a-pool-another-backend-hosts)),
   and `not_pool_host` is what a backend answers that has no host, no readable table or no entry for it, and for the type-level
-  calls (blocks, triggers, verification and assignment). The starts of the configuration, options, repair and action flows
+  calls that are not forwarded (triggers, verification and assignment). A block and an alert of a pooled type are forwarded to
+  the host ([blocks](#a-block-of-a-type-whose-pool-another-backend-hosts)) and end as `not_pool_host` only where no host is known. The starts of the configuration, options, repair and action flows
   are relayed to the host of the pool and answer `not_pool_host`, 503, only where no host is known.
 - **A forwarded call that ends without a result.** `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
   `forward_not_taken` and `forward_too_large` mean nothing ran, and each entry point answers them as it answers
