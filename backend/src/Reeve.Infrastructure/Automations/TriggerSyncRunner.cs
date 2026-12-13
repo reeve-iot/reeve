@@ -247,49 +247,8 @@ public sealed partial class TriggerSyncRunner(
             var input = await syncSource.TryReadAsync(cancellationToken);
             if (input is null) return false;
 
-            IReadOnlyCollection<string> forceRestartTypes = includeLeaderOwned
-                ? reloader.DrainTypeRestarts()
-                : Array.Empty<string>();
-            var allActive = input.EnabledTriggers;
-
-            IReadOnlyList<TriggerSyncRow> activeTriggers = includeLeaderOwned
-                ? allActive
-                : allActive.Where(t => IsFeedDrivenTriggerType(t.TriggerTypeId)).ToList();
-            var danglingTriggerIds = WarnOnDanglingDeviceReferences(input.DeviceExists, activeTriggers);
-            if (danglingTriggerIds.Count > 0)
-            {
-                activeTriggers = activeTriggers.Where(t => !danglingTriggerIds.Contains(t.Id)).ToList();
-            }
-
-            var desiredTriggerIds = allActive.Where(t => !danglingTriggerIds.Contains(t.Id))
-                .Select(t => t.Id).ToHashSet();
-            ClearUndesiredArmFailures(desiredTriggerIds);
-
-            if (forceRestartTypes.Count > 0)
-            {
-                await StopForcedRestartsAsync(forceRestartTypes, activeTriggers);
-            }
-
-            if (includeLeaderOwned)
-            {
-                await StopStaleArmsAsync();
-            }
-
-            var activeTriggerIds = activeTriggers.Select(t => t.Id).ToHashSet();
-
-            var toRemove = includeLeaderOwned
-                ? _activeTriggers.Keys.Where(id => !activeTriggerIds.Contains(id)).ToList()
-                : _activeTriggers
-                    .Where(kv => !activeTriggerIds.Contains(kv.Key) && IsFeedDrivenTriggerType(kv.Value.Identity.TriggerTypeId))
-                    .Select(kv => kv.Key)
-                    .ToList();
-            foreach (var triggerId in toRemove)
-            {
-                await StopTriggerAsync(triggerId);
-            }
-
-            await ReconcileActiveTriggersAsync(activeTriggers, cancellationToken);
-
+            var plan = PlanSync(input, includeLeaderOwned);
+            await ApplySyncAsync(plan, includeLeaderOwned, cancellationToken);
             return true;
         }
         finally
@@ -297,6 +256,62 @@ public sealed partial class TriggerSyncRunner(
             _syncLock.Release();
         }
     }
+
+    private SyncPlan PlanSync(TriggerSyncInput input, bool includeLeaderOwned)
+    {
+        IReadOnlyCollection<string> forceRestartTypes = includeLeaderOwned
+            ? reloader.DrainTypeRestarts()
+            : Array.Empty<string>();
+        var allActive = input.EnabledTriggers;
+
+        IReadOnlyList<TriggerSyncRow> activeTriggers = includeLeaderOwned
+            ? allActive
+            : allActive.Where(t => IsFeedDrivenTriggerType(t.TriggerTypeId)).ToList();
+        var danglingTriggerIds = WarnOnDanglingDeviceReferences(input.DeviceExists, activeTriggers);
+        if (danglingTriggerIds.Count > 0)
+        {
+            activeTriggers = activeTriggers.Where(t => !danglingTriggerIds.Contains(t.Id)).ToList();
+        }
+
+        var desiredTriggerIds = allActive.Where(t => !danglingTriggerIds.Contains(t.Id))
+            .Select(t => t.Id).ToHashSet();
+        return new SyncPlan(forceRestartTypes, activeTriggers, desiredTriggerIds);
+    }
+
+    private async Task ApplySyncAsync(SyncPlan plan, bool includeLeaderOwned, CancellationToken cancellationToken)
+    {
+        ClearUndesiredArmFailures(plan.DesiredTriggerIds);
+
+        if (plan.ForceRestartTypes.Count > 0)
+        {
+            await StopForcedRestartsAsync(plan.ForceRestartTypes, plan.ActiveTriggers);
+        }
+
+        if (includeLeaderOwned)
+        {
+            await StopStaleArmsAsync();
+        }
+
+        var activeTriggerIds = plan.ActiveTriggers.Select(t => t.Id).ToHashSet();
+
+        var toRemove = includeLeaderOwned
+            ? _activeTriggers.Keys.Where(id => !activeTriggerIds.Contains(id)).ToList()
+            : _activeTriggers
+                .Where(kv => !activeTriggerIds.Contains(kv.Key) && IsFeedDrivenTriggerType(kv.Value.Identity.TriggerTypeId))
+                .Select(kv => kv.Key)
+                .ToList();
+        foreach (var triggerId in toRemove)
+        {
+            await StopTriggerAsync(triggerId);
+        }
+
+        await ReconcileActiveTriggersAsync(plan.ActiveTriggers, cancellationToken);
+    }
+
+    private sealed record SyncPlan(
+        IReadOnlyCollection<string> ForceRestartTypes,
+        IReadOnlyList<TriggerSyncRow> ActiveTriggers,
+        HashSet<Guid> DesiredTriggerIds);
 
     private void ClearUndesiredArmFailures(HashSet<Guid> desiredTriggerIds)
     {
