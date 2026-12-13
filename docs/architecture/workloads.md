@@ -517,7 +517,7 @@ default pool and an installation of one backend keep the setting's answer.
 The observation view follows from the same fact. For a plugin with one copy it answers `Local` while any backend holds
 the session, and `Unavailable` while none is known to hold it. It cannot know the holes of a session another backend
 holds. The same holds for the admin diagnostics of an instance, which read the view of the owning plugin on whichever
-backend serves the request.
+backend serves the request; a backend that knows no host of the pool reads `Unavailable`.
 
 ### Replication is data, not coordination
 

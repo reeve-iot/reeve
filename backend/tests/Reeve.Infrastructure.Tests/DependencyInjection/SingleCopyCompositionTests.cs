@@ -29,7 +29,8 @@ public sealed class SingleCopyCompositionTests
 
         rule.SingleCopy("garage").Should().Be(clustered);
         rule.SingleCopy(PoolIds.Default).Should().BeFalse("the launched default pool is one process of one backend");
-        provider.GetRequiredService<IWorkloadObservationViews>().Should().BeOfType<WorkloadObservationViews>();
+        var views = provider.GetRequiredService<IWorkloadObservationViews>().Should().BeOfType<WorkloadObservationViews>().Subject;
+        views.SingleCopy(Guid.NewGuid()).Should().BeFalse("the view's question reaches the real manager, which knows no such instance");
     }
 
     private static ServiceProvider Compose(bool clustered)
@@ -56,6 +57,7 @@ public sealed class SingleCopyCompositionTests
         services.RemoveAll<ObservationRedisConnection>();
         services.AddSingleton(new ObservationRedisConnection(Substitute.For<IConnectionMultiplexer>()));
         services.AddSingleton(Substitute.For<IHostApplicationLifetime>());
+        services.AddSingleton<Reeve.Application.Bootstrap.IRecoveryReplicaIdentity>(new Reeve.Application.Bootstrap.RecoveryReplicaIdentity("composition-test"));
         return services.BuildServiceProvider();
     }
 

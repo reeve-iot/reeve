@@ -32,7 +32,7 @@ internal sealed class FixedPoolHostRule : IPoolHostRule
 
     public void HostedHere(string poolId) => hostedElsewhere.TryRemove(poolId, out _);
 
-    public bool SingleCopy(string poolId) => hostedElsewhere.ContainsKey(poolId) || singleCopyHere.ContainsKey(poolId);
+    public bool SingleCopy(string poolId) => singleCopyHere.ContainsKey(poolId);
 
     public bool Holds(string poolId) => hostedElsewhere.ContainsKey(poolId);
 }

@@ -64,6 +64,8 @@ internal sealed class WorkloadObservationViews : IWorkloadObservationViews
 
     internal IObservationReplicationMode ReplicationMode => _services.ReplicationMode;
 
+    internal Func<Guid, bool> SingleCopy => _services.SingleCopy;
+
     public IWorkloadObservationView For(Guid pluginInstanceId) =>
         new WorkloadObservationView(pluginInstanceId, new ScopeResolvingWorkloadInstanceRepository(_scopeFactory), _services);
 }

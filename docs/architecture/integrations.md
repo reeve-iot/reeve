@@ -125,7 +125,7 @@ A plugin that talks to a broker follows these rules, because every replica loads
   adapter's session; individual commands stay available everywhere. If locality cannot be determined,
   sweeping fails **open** (every replica sweeps, wastefully) rather than closed (nobody sweeps, and
   devices never settle). Locality follows shared presence, never a lingering local socket handle. A
-  pooled plugin on a cluster has one copy, which the session counts as its own whenever any backend
+  pooled plugin on a cluster, in a pool that connects, has one copy, which the session counts as its own whenever any backend
   holds it, so that copy sweeps once.
 - A synchronous command await is honest or absent. When the owning socket is not local, return "no
   session" rather than fabricating a client-side timeout for a delivery that never awaited a response.
@@ -136,7 +136,7 @@ A plugin that talks to a broker follows these rules, because every replica loads
 - State built from adapter frames is observable; effects stay in the ingestor. Only the replica
   holding an adapter's session receives its frames. With observation replication on, a plugin that
   opts in also receives, on every other replica, the frame kinds it lists, through an observer that
-  applies state and nothing else. A pooled plugin on a cluster has one copy and replicates nothing. The ingestor on the owner keeps every effect (device events,
+  applies state and nothing else. A pooled plugin on a cluster, in a pool that connects, has one copy and replicates nothing. The ingestor on the owner keeps every effect (device events,
   key-value replies, commands), so a frame is acted on once, never once per replica. Never opt in a
   correlated reply or a frame carrying a secret, such as a key-value store holding fabric credentials
   or camera signalling carrying ICE credentials. A kind not listed never leaves the owner's process. A
