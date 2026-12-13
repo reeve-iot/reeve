@@ -353,12 +353,12 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         await SettleAsync(dispatch, envelope, q, lease, token);
     }
 
-    private async Task SettleAsync(Task dispatch, SessionEnvelope envelope, long q, IDisposable? lease, CancellationToken token)
+    private async Task SettleAsync(Task<bool> dispatch, SessionEnvelope envelope, long q, IDisposable? lease, CancellationToken token)
     {
         var completed = true;
         try
         {
-            await dispatch;
+            completed = await dispatch;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -377,7 +377,7 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         }
     }
 
-    private async Task SettleAbandonedAsync(Task dispatch, SessionEnvelope envelope, long q, IDisposable? lease, CancellationToken token)
+    private async Task SettleAbandonedAsync(Task<bool> dispatch, SessionEnvelope envelope, long q, IDisposable? lease, CancellationToken token)
     {
         try
         {
@@ -395,12 +395,12 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
         LogSinkThrew(logger, level, ex, SessionId, envelope.Type, count);
     }
 
-    private async Task DispatchUnderPinAsync(SessionEnvelope envelope, CancellationToken token)
+    private async Task<bool> DispatchUnderPinAsync(SessionEnvelope envelope, CancellationToken token)
     {
         if (AdapterFrameRouting.Of(envelope.Type, envelope.DataKind) == AdapterFrameRoute.CommandResponse)
         {
             await DispatchFrameAsync(envelope, token);
-            return;
+            return true;
         }
 
         if (!await actions.TryRunAsync(pinned => DispatchFrameAsync(envelope, pinned), token))
@@ -409,7 +409,10 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
                 "Workload session {SessionId} of instance {InstanceId} closes: a {Type} frame arrived while this replica does not serve configuration. The adapter reconnects and resyncs.",
                 SessionId, InstanceId, envelope.Type);
             await CloseAsync("replica not serving", WorkloadSessionDisconnectCause.TransportError, CancellationToken.None);
+            return false;
         }
+
+        return true;
     }
 
     private async Task DispatchFrameAsync(SessionEnvelope envelope, CancellationToken token)

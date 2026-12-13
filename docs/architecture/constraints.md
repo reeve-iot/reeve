@@ -938,7 +938,7 @@ A request reads configuration-derived state through `IConfigView<TState>`, or `I
 - The plugin health view combines the pool assignment with the pool directory's live state, which no pin covers, so it
   reads the assignment through `IPoolAssignments`, which answers the applied generation as the generation guard reads
   it, and not through a view pinned to the request.
-- Work that lives for a long-lived request's lifetime is not that request. A WebSocket's receive and heartbeat loops, and the loops of an object built lazily inside the request (an ingest sink, its push queue, a repeater), start with execution-context flow suppressed, so they carry no request scope and no pin from admission. Each inbound frame of such a socket is one `IConfigActionRunner.TryRunAsync` action.
+- Work that lives for a long-lived request's lifetime is not that request. A WebSocket's receive and heartbeat loops, and the loops of an object built lazily inside the request (an ingest sink, its push queue, a repeater), start with execution-context flow suppressed, so they carry no request scope and no pin from admission. Each inbound frame of such a socket that is dispatched (heartbeat, ack, close and hello frames are handled before dispatch) is one `IConfigActionRunner.TryRunAsync` action, except a command response, which is dispatched outside the runner so that it completes its command while the replica does not serve.
 - `GetInputPlugin` and `GetOutputPlugin` answer the ambient scope's pin, so they do not tell whether an instance runs. Use `IsInstanceRunning`, or the start's own answer (`StartInstanceWithResultAsync`).
 
 ### A configuration write is answered once every serving replica has applied it
