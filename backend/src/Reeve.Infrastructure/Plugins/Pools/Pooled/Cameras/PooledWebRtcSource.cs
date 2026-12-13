@@ -15,11 +15,18 @@ internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBindi
     private readonly ILogger sinkLogger = loggerFactory.CreateLogger<PooledSignalSink>();
     private readonly ILogger sessionLogger = loggerFactory.CreateLogger<PooledWebRtcSession>();
 
-    public async ValueTask<CameraWebRtcOpening> OpenWebRtcSessionAsync(
+    public ValueTask<CameraWebRtcOpening> OpenWebRtcSessionAsync(
         string deviceSourceId,
         CameraWebRtcSessionOptions options,
         ICameraSignalSink sink,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        OpenAsync(deviceSourceId, Guid.NewGuid(), sink, cancellationToken);
+
+    internal async ValueTask<CameraWebRtcOpening> OpenAsync(
+        string deviceSourceId,
+        Guid sessionId,
+        ICameraSignalSink sink,
+        CancellationToken cancellationToken)
     {
         var binding = currentBinding();
         if (binding is null || binding.Ended.IsCancellationRequested)
@@ -27,7 +34,6 @@ internal sealed class PooledWebRtcSource(IPooledInstance owner, Func<PooledBindi
             throw owner.Failures.PoolNotRunning(owner.PoolForFailures);
         }
 
-        var sessionId = Guid.NewGuid();
         var pooledSink = new PooledSignalSink(sink, binding, owner.TimeProvider, sinkLogger);
         try
         {

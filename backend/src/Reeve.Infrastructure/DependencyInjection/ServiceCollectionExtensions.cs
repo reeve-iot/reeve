@@ -729,6 +729,13 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCalls>(
             sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.HolderCalls.PluginHolderCallRelayHandler>();
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>(
+            sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IForwardHostTargets>(sp =>
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
+        services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardHost>(
             sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddHostedService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolForwardRelayHandler>();

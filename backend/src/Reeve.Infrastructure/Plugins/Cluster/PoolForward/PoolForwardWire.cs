@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Reeve.Application.Abstractions;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
@@ -24,6 +25,11 @@ internal sealed record PoolForwardAnswer(
     string? Message,
     IReadOnlyDictionary<string, string>? Data);
 
+internal sealed record RemoteWebRtcOpenRequest(
+    [property: JsonRequired] ReplicaProcess Forwarder,
+    [property: JsonRequired] string SourceId,
+    Guid SessionId);
+
 [JsonSourceGenerationOptions(
     JsonSerializerDefaults.Web,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -31,6 +37,7 @@ internal sealed record PoolForwardAnswer(
     GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(PoolForwardRequest))]
 [JsonSerializable(typeof(PoolForwardAnswer))]
+[JsonSerializable(typeof(RemoteWebRtcOpenRequest))]
 [JsonSerializable(typeof(JsonElement))]
 internal sealed partial class PoolForwardJsonContext : JsonSerializerContext;
 
