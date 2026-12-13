@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Reeve.Application.Repositories;
 using Reeve.Contracts;
+using Reeve.Domain.Entities;
 using Reeve.Domain.Permissions;
 using AppCredentialDto = Reeve.Application.Repositories.RepositoryCredentialDto;
 using CredentialDto = Reeve.Contracts.RepositoryCredentialDto;
@@ -32,12 +33,17 @@ public sealed class RepositoryCredentialsController(IRepositoryCredentialStore s
 
         if (string.IsNullOrWhiteSpace(request.Host))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Host is required."));
+        if (!CredentialScope.TryParse(request.Host, out _))
+        {
+            var refusal = new InvalidCredentialScopeException(request.Host);
+            return BadRequest(CreateProblemWithCode(StatusCodes.Status400BadRequest, refusal.Reason, refusal.Message));
+        }
         if (string.IsNullOrWhiteSpace(request.Label))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Label is required."));
         if (string.IsNullOrWhiteSpace(request.Token))
             return BadRequest(CreateProblem(StatusCodes.Status400BadRequest, "Token is required."));
 
-        var created = await store.CreateAsync(userId, request.Host.Trim(), request.Label.Trim(), request.Token, cancellationToken: cancellationToken);
+        var created = await store.CreateAsync(userId, request.Host, request.Label.Trim(), request.Token, cancellationToken: cancellationToken);
         var dto = ToContract(created);
         return CreatedAtAction(nameof(List), new { id = dto.Id }, dto);
     }

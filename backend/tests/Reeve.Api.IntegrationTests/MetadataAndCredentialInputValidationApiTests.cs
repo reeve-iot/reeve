@@ -80,6 +80,20 @@ public sealed class MetadataAndCredentialInputValidationApiTests : IDisposable
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Theory(DisplayName = "repository credential host that is not a bare authority returns 400")]
+    [InlineData("https://gitlab.example.com/acme")]
+    [InlineData("user@gitlab.example.com")]
+    [InlineData("gitlab.example.com:70000")]
+    public async Task CreateRepositoryCredential_hostWithPathOrUserOrBadPort_returns_400(string host)
+    {
+        await AuthenticateAsAdminAsync("input-cred-scope");
+        var request = new CreateRepositoryCredentialRequest(host, "label", "token");
+
+        var response = await client.PostAsJsonAsync("/api/repository-credentials", request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     [Fact(DisplayName = "valid repository credential still creates (201)")]
     public async Task CreateRepositoryCredential_valid_returns_201()
     {

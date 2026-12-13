@@ -37,7 +37,7 @@ import type {
   ResourceIndex,
   UpdateResourceIndexRequest,
 } from '../../contracts/generated/dashboards'
-import type { RepositoryCredential } from '../../contracts/generated/plugins'
+import { createRepositoryCredentialRequestSchema, type RepositoryCredential } from '../../contracts/generated/plugins'
 import { PageHeader } from '../../components/PageHeader'
 import { ManagedFeatureNotice } from '../../components/ManagedFeatureNotice'
 import { ManagedSection, ManagedSwitch } from '../../components/ManagedSection'
@@ -297,7 +297,8 @@ function AddCredentialDialog({ open, onClose }: { open: boolean; onClose: () => 
     onClose()
   }
 
-  const isValid = host.trim() !== '' && label.trim() !== '' && token !== ''
+  const hostValid = createRepositoryCredentialRequestSchema.shape.host.safeParse(host.trim()).success
+  const isValid = host.trim() !== '' && hostValid && label.trim() !== '' && token !== ''
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
@@ -309,7 +310,8 @@ function AddCredentialDialog({ open, onClose }: { open: boolean; onClose: () => 
             value={host}
             onChange={(e) => setHost(e.target.value)}
             placeholder="github.com"
-            helperText="Host the token authenticates against (e.g. github.com, gitlab.com, gitlab.example.org)."
+            error={host.trim() !== '' && !hostValid}
+            helperText="The token is sent only to this host over https. Enter a host (gitlab.example.org), a host and port (gitlab.example.org:8443) or an https URL with no path. github.com also covers api.github.com, raw.githubusercontent.com and codeload.github.com."
             fullWidth
             required
           />

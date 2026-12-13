@@ -15,7 +15,7 @@ public sealed class RepositoryCredential
         DateTimeOffset createdAtUtc)
     {
         Id = id == Guid.Empty ? throw new ArgumentException("Credential id is required.", nameof(id)) : id;
-        Host = NormalizeHost(host);
+        Host = CredentialScope.Parse(host).Authority;
         Label = NormalizeRequired(label, nameof(label));
         EncryptedToken = NormalizeRequired(encryptedToken, nameof(encryptedToken));
         CreatedByUserId = createdByUserId == Guid.Empty ? throw new ArgumentException("Creator user id is required.", nameof(createdByUserId)) : createdByUserId;
@@ -33,13 +33,6 @@ public sealed class RepositoryCredential
     public Guid CreatedByUserId { get; private set; }
 
     public DateTimeOffset CreatedAtUtc { get; private set; }
-
-    private static string NormalizeHost(string host)
-    {
-        if (string.IsNullOrWhiteSpace(host))
-            throw new ArgumentException("Host is required.", nameof(host));
-        return host.Trim().ToLowerInvariant();
-    }
 
     private static string NormalizeRequired(string value, string paramName)
     {
