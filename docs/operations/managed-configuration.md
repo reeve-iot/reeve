@@ -388,7 +388,10 @@ While `Managed:Pools` is present, the declaration is the whole wanted state:
   native type that has no row, because an install is not a write of the pool configuration. The assignment row of a type
   that is uninstalled goes with the type and is written again at the next start.
 - The rows are written without the checks of the move request: also for a pool that is not connected, for a type this
-  host does not offer and, for a type that uses network egress, without `Plugins:Pools:EgressProxy`. Its starts then
+  host does not offer and, for a type that uses network egress, without `Plugins:Pools:EgressProxy`. A WASM plugin runs in
+  the backend and in no pool, so a declaration that lists an installed WASM type refuses the start, naming the type and its
+  pool: remove the type from `Managed:Pools` and start again. A WASM plugin installed later releases a row that an earlier
+  declaration wrote for its type, with an audit entry, and the next start refuses the declaration until the type is removed from it. Its starts then
   fail with `egress_proxy_not_configured` until you set the section and restart the backend. A refusal of the pool is
   the instance's fault.
 - A host in safe mode validates the declaration and applies nothing; a restart out of safe mode applies it.

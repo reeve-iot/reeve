@@ -1903,7 +1903,8 @@ back-off, as for a missing pool. An install of a native type with no row writes 
 installation, into the pool the request names or else the default pool, and refuses with `install_pool_required` when
 it names none and no pool is the default; an update of a placed type writes nothing, so a type keeps its pool whatever the
 default becomes. With no pool row at all every install and update from a repository is refused with `no_plugin_pool`;
-a WASM install ignores the pool choice. The reader of `PoolOf` is the `plugin_pool_assignment` generation, as the generation guard
+a WASM install ignores the pool choice and releases a placement that `Managed:Pools` wrote for the type, with the audit entry
+`plugin.pool.assigned` and no new placement. The reader of `PoolOf` is the `plugin_pool_assignment` generation, as the generation guard
 reads the grants, so a replica answers from the assignments it has applied; when a generation places a type that the
 previous generation had none for, the assignment convergence asks the instance manager to start that type's waiting
 instances, with no restart. The assignment is captured for the cluster by its type id. A pool row is captured too, as the
@@ -2492,7 +2493,8 @@ and the follow set does not want the instance's workloads. The plugin gets no `p
 `plugin.adapter.gap` or checkpoint call, though `adapter.observation` is still listed and its facts still cross. The
 manager answers the question through the type's assigned pool, for an instance it runs and for one the host table hands
 out, and an in-process instance, an instance of the launched default pool and an installation of one backend are never
-a single copy.
+a single copy. The answer follows the type's placement, so a type placed in a pool that another replica hosts is a single
+copy on a replica that did not load the type too.
 
 Two answers that read where a session is held follow it, and both are decided at the backend, never in the pool.
 `host.observation.freshness` and `host.observation.catch-up` for the owner's workload answer as for a local session,
@@ -4235,8 +4237,12 @@ gateway.
   clustered, the pool connects and this replica holds no session of it) without a fault, a back-off, an overdue mark or a
   "starting" record, the recovery sweep leaves the instance out, and a move into such a pool stops the copy that ran
   here. A start that joined a start still pending on a replica that skips it when the session was admitted is answered
-  `NotStarted` and waits for the next recovery sweep, at most 60 s. Native types of the pool the backend launches, and
-  WASM and in-process types, are never skipped. The host of a pool is read from `IPoolHostTable`, one or two status
+  `NotStarted` and waits for the next recovery sweep, at most 60 s. The rule reads the type's placement, not this
+  replica's registry: a type placed in a pool that another replica hosts is held elsewhere on every other replica even when
+  that replica did not load the type, so its sweep leaves the instance out and no local fault hides the cause, while the
+  host, which holds no such exemption, still tries the start and records the outage when it fails. Native types of the
+  pool the backend launches, and WASM and in-process types, are never skipped; `Managed:Pools` refuses a start that lists a
+  WASM type, so no WASM type is placed. The host of a pool is read from `IPoolHostTable`, one or two status
   intervals behind the host's session ([which replica hosts a pool](#which-replica-hosts-a-pool)).
 - **`not_pool_host`.** The entry points that need the pool's session, or a type-level call, on a replica that does not
   hold it answer the code `not_pool_host`, with the text from `PoolHostRefusals`: "{subject} runs in the pool '{pool}',

@@ -483,6 +483,8 @@ The section, its fields and what a declaration does to the database are in
 - A declared type is written without the checks of the assignment request: also for a pool that is not connected,
   for a type this host does not offer and, for a type with network egress, without `Plugins:Pools:EgressProxy`, whose
   starts then fail with `egress_proxy_not_configured` until you set the section and restart the backend.
+- A declared type must be a native plugin type. A declaration that lists an installed WASM type refuses the start, naming the
+  type and its pool: remove the type from `Managed:Pools` and start again.
 - `Default: true` on one declared pool makes it the default; without one no pool is the default. At most one pool may
   declare it, and while the section is managed the panel's make and clear default are refused as `feature_managed`.
 - `Types` places and moves: a type that is declared under a pool is moved there, and a type that is no longer listed
