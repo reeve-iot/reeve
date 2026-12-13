@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using System.Data.Common;
 using Npgsql;
 using Reeve.Application.Abstractions;
 using Reeve.Domain.Entities;
@@ -97,6 +99,190 @@ public sealed class PluginPoolDefaultTests(ClusterCaptureWorld world) : IClassFi
         finally
         {
             await RemoveAsync(first, second);
+        }
+    }
+
+    [Fact]
+    public async Task A_default_change_that_loses_to_the_delete_of_the_target_names_the_target_as_unknown()
+    {
+        var first = NewPoolId();
+        var second = NewPoolId();
+        try
+        {
+            await AddPoolsAsync([first, second]);
+
+            var refused = await SetDefaultAfterRivalAsync(second, () => DeleteAsync(second));
+
+            refused!.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
+            refused.Message.Should().Contain($"'{second}'");
+            (await DefaultsAsync(first, second)).Should().BeEmpty();
+        }
+        finally
+        {
+            await RemoveAsync(first, second);
+        }
+    }
+
+    [Fact]
+    public async Task A_default_change_whose_previous_default_is_deleted_meanwhile_names_the_previous_default_as_unknown()
+    {
+        var previous = NewPoolId();
+        var target = NewPoolId();
+        try
+        {
+            await AddPoolsAsync([previous, target], defaultId: previous);
+
+            var refused = await SetDefaultAfterRivalAsync(target, () => DeleteAsync(previous));
+
+            refused!.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
+            refused.Message.Should().Contain($"'{previous}'").And.NotContain($"'{target}'");
+            (await DefaultsAsync(previous, target)).Should().BeEmpty();
+        }
+        finally
+        {
+            await RemoveAsync(previous, target);
+        }
+    }
+
+    [Fact]
+    public async Task A_default_clear_that_loses_to_the_delete_of_the_pool_answers_pool_unknown()
+    {
+        var only = NewPoolId();
+        try
+        {
+            await AddPoolsAsync([only], defaultId: only);
+            await using var scope = world.Scope();
+            var options = new DbContextOptionsBuilder<ReeveDbContext>(scope.ServiceProvider.GetRequiredService<DbContextOptions<ReeveDbContext>>())
+                .AddInterceptors(new RivalBeforeFirstSave(() => DeleteAsync(only)))
+                .Options;
+            await using var db = new ReeveDbContext(options);
+            var service = PoolServiceRig.Create(db, new FixedClock());
+
+            var act = () => service.ClearDefaultAsync(Guid.NewGuid(), only);
+
+            (await act.Should().ThrowAsync<Reeve.Application.Plugins.PluginPoolRefusedException>()).Which.Code
+                .Should().Be(PoolRequestRefusals.PoolUnknownCode);
+        }
+        finally
+        {
+            await RemoveAsync(only);
+        }
+    }
+
+    [Fact]
+    public async Task A_pool_that_became_the_default_after_it_was_read_is_a_no_op_and_audits_no_change_from_itself()
+    {
+        var first = NewPoolId();
+        var second = NewPoolId();
+        try
+        {
+            await AddPoolsAsync([first, second]);
+
+            await using (var requestScope = world.Scope())
+            {
+                var options = new DbContextOptionsBuilder<ReeveDbContext>(requestScope.ServiceProvider.GetRequiredService<DbContextOptions<ReeveDbContext>>())
+                    .AddInterceptors(new RivalAfterTransactionStarts(() => MakeDefaultAsync(second)))
+                    .Options;
+                await using var requestDb = new ReeveDbContext(options);
+
+                await PoolServiceRig.Create(requestDb, new FixedClock()).SetDefaultAsync(Guid.NewGuid(), second);
+            }
+
+            (await DefaultsAsync(first, second)).Should().Equal(second);
+            await using var scope = world.Scope();
+            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            (await db.AuditEntries.AsNoTracking()
+                .CountAsync(entry => entry.EventType == PluginPoolService.DefaultSetAuditEvent && entry.MetadataJson.Contains(first) && entry.MetadataJson.Contains(second)))
+                .Should().Be(0);
+        }
+        finally
+        {
+            await RemoveAsync(first, second);
+        }
+    }
+
+    private async Task<Reeve.Application.Plugins.PluginPoolRefusedException?> SetDefaultAfterRivalAsync(
+        string poolId, Func<Task> rival)
+    {
+        await using var scope = world.Scope();
+        var options = new DbContextOptionsBuilder<ReeveDbContext>(scope.ServiceProvider.GetRequiredService<DbContextOptions<ReeveDbContext>>())
+            .AddInterceptors(new RivalBeforeFirstSave(rival))
+            .Options;
+        await using var db = new ReeveDbContext(options);
+        var service = PoolServiceRig.Create(db, new FixedClock());
+        try
+        {
+            await service.SetDefaultAsync(Guid.NewGuid(), poolId);
+            return null;
+        }
+        catch (Reeve.Application.Plugins.PluginPoolRefusedException refused)
+        {
+            return refused;
+        }
+    }
+
+    private async Task AddPoolsAsync(string[] poolIds, string? defaultId = null)
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        foreach (var poolId in poolIds)
+        {
+            var pool = new PluginPool(poolId, poolId, "hash", Moment);
+            if (poolId == defaultId)
+            {
+                pool.MakeDefault();
+            }
+
+            db.PluginPools.Add(pool);
+        }
+
+        await db.SaveChangesAsync();
+    }
+
+    private async Task DeleteAsync(string poolId)
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        await db.PluginPools.Where(pool => pool.Id == poolId).ExecuteDeleteAsync();
+    }
+
+    private async Task MakeDefaultAsync(string poolId)
+    {
+        await using var scope = world.Scope();
+        var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+        await db.PluginPools.Where(pool => pool.IsDefault).ExecuteUpdateAsync(set => set.SetProperty(pool => pool.IsDefault, false));
+        await db.PluginPools.Where(pool => pool.Id == poolId).ExecuteUpdateAsync(set => set.SetProperty(pool => pool.IsDefault, true));
+    }
+
+    private sealed class RivalAfterTransactionStarts(Func<Task> rival) : DbTransactionInterceptor
+    {
+        private int fired;
+
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref fired, 1) == 0)
+            {
+                await rival();
+            }
+
+            return result;
+        }
+    }
+
+    private sealed class RivalBeforeFirstSave(Func<Task> rival) : SaveChangesInterceptor
+    {
+        private int fired;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref fired, 1) == 0)
+            {
+                await rival();
+            }
+
+            return result;
         }
     }
 
