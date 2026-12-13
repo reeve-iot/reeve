@@ -10,7 +10,7 @@
     <PackageVersion Include="AWSSDK.S3" Version="4.1.4.3" />
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB" Version="10.6.0" />
     <PackageVersion Include="CmdScale.EntityFrameworkCore.TimescaleDB.Design" Version="10.6.0" />
-    <PackageVersion Include="CommunityToolkit.Maui" Version="17.0.0" />
+    <PackageVersion Include="CommunityToolkit.Maui" Version="18.0.0" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Corvus.Text.Json.Validator" Version="5.8.14" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
