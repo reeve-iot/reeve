@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Application.Repositories;
+using Reeve.Domain.Entities;
 
 namespace Reeve.Infrastructure.Repositories;
 
@@ -229,7 +230,7 @@ public sealed class OciArtifactClient(
         var cached = tokenCache.TryGet(cacheKey);
 
         var firstRequestToken = cached
-            ?? (string.Equals(oci.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ? token : null);
+            ?? (RegistryScope(oci).Authorizes(new Uri(url, UriKind.Absolute)) ? token : null);
 
         var response = await SendOnceAsync(method, url, firstRequestToken, configure, ct);
         if (response.StatusCode != HttpStatusCode.Unauthorized) return response;
@@ -308,10 +309,10 @@ public sealed class OciArtifactClient(
             return false;
         }
 
-        if (!ChallengeMayReceiveCredential(oci, realmUri))
+        if (!RegistryScope(oci).Authorizes(new Uri($"{oci.Scheme}://{oci.Registry}/", UriKind.Absolute)))
         {
             logger.LogWarning(
-                "OCI challenge from plain-HTTP registry {Registry} names realm host {RealmHost}; refusing to present the registry credential to a host that is neither the registry nor on the repository host allowlist.",
+                "OCI challenge from plain-HTTP registry {Registry} names realm host {RealmHost}; refusing to present the registry credential outside https.",
                 oci.Registry, realmUri.Host);
             return false;
         }
@@ -338,12 +339,8 @@ public sealed class OciArtifactClient(
         return null;
     }
 
-    private bool ChallengeMayReceiveCredential(OciReference oci, Uri realm) =>
-        string.Equals(oci.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-        || hostPolicy.IsHostAllowed(realm.Host)
-        || hostPolicy.IsHostAllowed($"{realm.Host}:{realm.Port}")
-        || (Uri.TryCreate($"{oci.Scheme}://{oci.Registry}", UriKind.Absolute, out var registry)
-            && string.Equals(registry.Host, realm.Host, StringComparison.OrdinalIgnoreCase));
+    private static CredentialScope RegistryScope(OciReference oci) =>
+        CredentialScope.Of(new Uri($"https://{oci.Registry}/", UriKind.Absolute));
 
     private static (string User, string Secret) SplitCredential(string credential)
     {

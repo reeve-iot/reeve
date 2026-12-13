@@ -36,13 +36,18 @@ public sealed class ResourceIndexMaterializationServiceTests : IDisposable
 
     private ResourceIndexMaterializationService Service() => new(
         db,
-        new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions())),
+        new RepositoryHostPolicy(Options.Create(new RepositoryHostPolicyOptions
+        {
+            AllowedHosts = ["github.com", "gitlab.com", "raw.githubusercontent.com", "ghcr.io", "gitlab.example.org"],
+        })),
         new FixedClock(DateTimeOffset.UnixEpoch),
         activeUpdates,
         NullLogger<ResourceIndexMaterializationService>.Instance, storage);
 
     private readonly Reeve.Infrastructure.ObjectStorage.IObjectStorageProvider storage =
         Reeve.Infrastructure.Tests.ObjectStorage.TestObjectStorageHelpers.CreateProvider(new Reeve.Infrastructure.Tests.ObjectStorage.InMemoryObjectStorageBackend());
+
+    private const string GitLabIndexUrl = "https://gitlab.com/acme/index/-/raw/main/index.json";
 
     private async Task<ResourceIndex> SeedIndexAsync(bool enabled = true, Guid? credentialId = null, string? url = null)
     {
@@ -78,7 +83,7 @@ public sealed class ResourceIndexMaterializationServiceTests : IDisposable
         {
             p.OwnerIndexId.Should().Be(index.Id);
             p.OwnerIndexAdopted.Should().BeFalse();
-            p.CredentialId.Should().Be(credId);
+            p.CredentialId.Should().BeNull("the index credential is scoped to the GitHub hosts and ghcr.io is another authority");
             p.Provider.Should().Be(PluginRepositoryProvider.Oci);
         });
         plugins.Select(p => p.Slug).Should().BeEquivalentTo(
@@ -142,7 +147,7 @@ public sealed class ResourceIndexMaterializationServiceTests : IDisposable
         widgets[0].Url.Should().Be("ghcr.io/reeve-iot/reeve-widgets/energy-monitor");
         widgets[0].Provider.Should().Be(WidgetRepositoryProvider.Oci);
         widgets[0].OwnerIndexId.Should().Be(index.Id);
-        widgets[0].CredentialId.Should().Be(credId);
+        widgets[0].CredentialId.Should().BeNull("the index is served from GitHub and the widget registry is another authority");
         result.WidgetRepoIds.Should().ContainSingle().Which.Should().Be(widgets[0].Id);
     }
 
@@ -393,7 +398,7 @@ public sealed class ResourceIndexMaterializationServiceTests : IDisposable
         string type, string source, string repo, bool withCredential, bool carriesCredential)
     {
         var credentialId = withCredential ? Guid.NewGuid() : (Guid?)null;
-        var index = await SeedIndexAsync(credentialId: credentialId);
+        var index = await SeedIndexAsync(credentialId: credentialId, url: GitLabIndexUrl);
         AddEntry(index.Id, type, "entry", source, repo, "main", "1.0.0");
         await db.SaveChangesAsync();
 
@@ -470,14 +475,16 @@ public sealed class ResourceIndexMaterializationServiceTests : IDisposable
     [Fact]
     public async Task Propagating_an_index_credential_withholds_it_from_a_repository_that_cannot_carry_it()
     {
-        var index = await SeedIndexAsync();
+        var index = await SeedIndexAsync(url: GitLabIndexUrl);
         var scoped = new BlueprintRepository(Guid.NewGuid(), "scoped", "https://gitlab.com/acme/blueprints", "main", "/", null, true,
             BlueprintTrustLevel.Community, adminId, DateTimeOffset.UnixEpoch, ownerIndexId: index.Id);
         var bare = new BlueprintRepository(Guid.NewGuid(), "bare", "https://gitlab.com", "main", "/", null, true,
             BlueprintTrustLevel.Community, adminId, DateTimeOffset.UnixEpoch, ownerIndexId: index.Id);
         var plainWidget = new WidgetRepository(Guid.NewGuid(), "plain", "http://gitlab.com/acme/widgets", "main", "/", null, true,
             WidgetTrustLevel.Community, adminId, DateTimeOffset.UnixEpoch, provider: WidgetRepositoryProvider.Release, ownerIndexId: index.Id);
-        db.BlueprintRepositories.AddRange(scoped, bare);
+        var elsewhere = new BlueprintRepository(Guid.NewGuid(), "elsewhere", "https://gitlab.example.org/acme/blueprints", "main", "/", null, true,
+            BlueprintTrustLevel.Community, adminId, DateTimeOffset.UnixEpoch, ownerIndexId: index.Id);
+        db.BlueprintRepositories.AddRange(scoped, bare, elsewhere);
         db.WidgetRepositories.Add(plainWidget);
         var credentialId = Guid.NewGuid();
         index.UpdateSettings(index.Name, index.Priority, credentialId, enabled: true);
@@ -488,6 +495,24 @@ public sealed class ResourceIndexMaterializationServiceTests : IDisposable
         scoped.CredentialId.Should().Be(credentialId);
         bare.CredentialId.Should().BeNull();
         plainWidget.CredentialId.Should().BeNull();
+        elsewhere.CredentialId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("https://gitlab.com/acme/plugin", true)]
+    [InlineData("https://gitlab.example.org/acme/plugin", false)]
+    [InlineData("https://gitlab.com:8443/acme/plugin", false)]
+    public async Task A_child_inherits_the_index_credential_only_on_the_index_authority(string repo, bool inherited)
+    {
+        var credentialId = Guid.NewGuid();
+        var index = await SeedIndexAsync(credentialId: credentialId, url: GitLabIndexUrl);
+        AddEntry(index.Id, "blueprint", "entry", "raw", repo, "main", "1.0.0");
+        await db.SaveChangesAsync();
+
+        var result = await Service().MaterializeAsync(index, default);
+
+        (await db.BlueprintRepositories.SingleAsync()).CredentialId.Should().Be(inherited ? credentialId : null);
+        result.Warnings.Any(w => w.Contains(repo, StringComparison.Ordinal)).Should().Be(!inherited);
     }
 
     [Fact]

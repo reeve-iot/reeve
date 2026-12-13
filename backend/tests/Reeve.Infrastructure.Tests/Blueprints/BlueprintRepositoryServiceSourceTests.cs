@@ -173,8 +173,9 @@ public sealed class BlueprintRepositoryServiceSourceTests : IDisposable
         var repo = await SeedAsync("https://gitlab.other.example/acme/bp",
             rawUrlTemplate: "https://git.example.com/raw/{branch}/{path}");
 
-        await FluentActions.Awaiting(() => SyncAsync(repo))
-            .Should().ThrowAsync<Reeve.Application.Blueprints.InvalidBlueprintRepositoryUrlException>();
+        (await FluentActions.Awaiting(() => SyncAsync(repo))
+            .Should().ThrowAsync<Reeve.Application.Blueprints.InvalidBlueprintRepositoryUrlException>())
+            .Which.Reason.Should().Be(BlueprintRepositorySource.HostNotAllowedReason);
         handler.Requests.Should().BeEmpty();
     }
 

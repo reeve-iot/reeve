@@ -107,7 +107,7 @@ public sealed class ResourceIndexSyncServiceTests : IDisposable
         db.ResourceIndexes.Add(index);
         await db.SaveChangesAsync();
         var credentials = Substitute.For<IRepositoryCredentialStore>();
-        credentials.GetTokenAsync(credentialId, Arg.Any<CancellationToken>()).Returns("glpat-secret");
+        credentials.GetTokenAsync(credentialId, Arg.Any<Uri>(), Arg.Any<CancellationToken>()).Returns(new RepositoryTokenGrant("glpat-secret", null));
         var handler = new RouteHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
         var act = () => Service(handler, credentials).SyncInternalAsync(index, CancellationToken.None);

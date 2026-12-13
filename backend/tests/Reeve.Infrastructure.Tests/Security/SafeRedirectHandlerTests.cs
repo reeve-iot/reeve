@@ -25,21 +25,71 @@ public sealed class SafeRedirectHandlerTests
         return resp;
     }
 
-    [Fact]
-    public async Task A_request_destination_policy_applies_at_every_redirect_hop()
+    private sealed class CapturingRecorder : IBlockedEgressRecorder
     {
-        var stub = new StubHandler(req => req.RequestUri!.AbsolutePath == "/start"
-            ? Redirect("/next")
-            : Redirect("https://other.test/asset"));
-        using var client = new HttpClient(new SafeRedirectHandler { InnerHandler = stub });
+        public List<BlockedEgressSignal> Signals { get; } = new();
+        public void Record(BlockedEgressSignal signal) => Signals.Add(signal);
+    }
+
+    private static RedirectDestinationPolicy OnlyGitLab() =>
+        new(uri => uri.Host == "gitlab.example.com", "the target host is not on Repositories:AllowedHosts.");
+
+    [Theory]
+    [InlineData("https://other.test/asset", true)]
+    [InlineData("https://gitlab.example.com/asset", false)]
+    public async Task A_redirect_the_destination_policy_refuses_fails_by_name_and_reaches_the_block_log(string secondHop, bool refused)
+    {
+        var stub = new StubHandler(req => req.RequestUri!.AbsolutePath switch
+        {
+            "/start" => Redirect("/next"),
+            "/next" => Redirect(secondHop),
+            _ => new HttpResponseMessage(HttpStatusCode.OK),
+        });
+        var recorder = new CapturingRecorder();
+        using var client = new HttpClient(new EgressAttributionHandler("core:blueprints", recorder, new OpenEgressAlerts())
+        {
+            InnerHandler = new SafeRedirectHandler { InnerHandler = stub },
+        });
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://gitlab.example.com/start");
-        request.Options.Set(SafeRedirectHandler.DestinationAllowedKey, uri => uri.Host == "gitlab.example.com");
+        request.Options.Set(SafeRedirectHandler.DestinationPolicyKey, OnlyGitLab());
 
-        using var response = await client.SendAsync(request);
+        var send = () => client.SendAsync(request);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Found);
-        stub.Requests.Select(r => r.RequestUri!.AbsoluteUri).Should().Equal(
-            "https://gitlab.example.com/start", "https://gitlab.example.com/next");
+        if (refused)
+        {
+            var thrown = await send.Should().ThrowAsync<RedirectRefusedException>();
+            thrown.Which.Target.Should().Be(new Uri(secondHop));
+            recorder.Signals.Should().ContainSingle().Which.Should().Match<BlockedEgressSignal>(s =>
+                s.Host == "other.test" && s.Port == 443 && s.Reason == RedirectRefusedException.ReasonCode
+                && s.Subsystem == "core:blueprints");
+            stub.Requests.Select(r => r.RequestUri!.AbsoluteUri).Should().Equal(
+                "https://gitlab.example.com/start", "https://gitlab.example.com/next");
+        }
+        else
+        {
+            (await send()).StatusCode.Should().Be(HttpStatusCode.OK);
+            recorder.Signals.Should().BeEmpty();
+            stub.Requests.Should().HaveCount(3);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://gitlab.example.com/blob", true)]
+    [InlineData("https://gitlab.example.com:8443/blob", false)]
+    [InlineData("https://cdn.example.com/blob", false)]
+    public async Task A_bearer_token_follows_a_redirect_only_on_the_same_authority(string target, bool kept)
+    {
+        var stub = new StubHandler(req => req.RequestUri!.AbsolutePath == "/asset"
+            ? Redirect(target)
+            : new HttpResponseMessage(HttpStatusCode.OK));
+        using var client = new HttpClient(new SafeRedirectHandler { InnerHandler = stub });
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://gitlab.example.com/asset");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "secret");
+
+        (await client.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        stub.Requests.Should().HaveCount(2);
+        (stub.Requests[1].Headers.Authorization is not null).Should().Be(kept);
     }
 
     [Fact]

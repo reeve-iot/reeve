@@ -24,20 +24,13 @@ internal sealed class PluginArtifactDownloader(
         _ => throw new PluginInstallFailedException("unsupported_provider", $"No IPluginProvider is wired for {provider}."),
     };
 
-    private static string RepoBaseUrl(PluginRepository repo)
-    {
-        if (repo.Provider != PluginRepositoryProvider.GitLab)
-            return $"https://github.com/{repo.Slug}";
-
-        var trimmed = repo.Slug.Trim().Trim('/');
-        var firstSlash = trimmed.IndexOf('/');
-        var host = firstSlash > 0 ? trimmed[..firstSlash] : trimmed;
-        var path = firstSlash > 0 ? trimmed[(firstSlash + 1)..] : string.Empty;
-        return $"https://{host}/{path}";
-    }
+    internal static async Task<Reeve.Application.Repositories.RepositoryTokenGrant> GrantAsync(
+        Reeve.Application.Repositories.IRepositoryCredentialStore credentialStore, PluginRepository repo, CancellationToken cancellationToken) =>
+        await Reeve.Infrastructure.Repositories.RepositoryAuthorization.GrantAsync(
+            credentialStore, repo.CredentialId, Reeve.Infrastructure.Repositories.RepositoryLocations.Plugin(repo.Provider, repo.Slug), cancellationToken);
 
     internal static string? CredentialFor(PluginRepository repo, string requestUrl, string? token)
-        => Reeve.Infrastructure.Repositories.RepositoryAuthorization.ShouldSendCredentialTo(RepoBaseUrl(repo), requestUrl)
+        => Reeve.Infrastructure.Repositories.RepositoryAuthorization.ShouldSendCredentialTo(Reeve.Infrastructure.Repositories.RepositoryLocations.Plugin(repo.Provider, repo.Slug), requestUrl)
             ? token
             : null;
 

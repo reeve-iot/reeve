@@ -98,27 +98,38 @@ internal sealed class RepositoryCredentialStore : IRepositoryCredentialStore
             cancellationToken);
     }
 
-    public async Task<string?> GetTokenAsync(Guid credentialId, CancellationToken cancellationToken = default)
+    public async Task<RepositoryTokenGrant> GetTokenAsync(Guid credentialId, Uri destination, CancellationToken cancellationToken = default)
     {
         if (indexes.IsManaged
             && indexes.TryGet()?.Indexes.FirstOrDefault(i => i.CredentialId == credentialId && i.Token is not null) is { Token: { } managedToken } managed)
         {
+            var managedScope = CredentialScope.Of(new Uri(managed.Url, UriKind.Absolute));
+            if (!managedScope.Authorizes(destination))
+                return Withheld(credentialId, managedScope, destination);
             knownSecrets.Register($"managed-index:{managed.Key}", managedToken.Value);
-            return managedToken.Value;
+            return new RepositoryTokenGrant(managedToken.Value, null);
         }
 
-        var encrypted = await db.RepositoryCredentials
+        var row = await db.RepositoryCredentials
             .AsNoTracking()
             .Where(c => c.Id == credentialId)
-            .Select(c => c.EncryptedToken)
+            .Select(c => new { c.Host, c.Label, c.EncryptedToken })
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (encrypted is null)
-            return null;
-        var decryptedToken = protector.Unprotect(encrypted);
+        if (row is null)
+            return RepositoryTokenGrant.None;
+        if (!CredentialScope.TryParse(row.Host, out var scope))
+            throw new RepositoryCredentialHostInvalidException(credentialId, row.Label, row.Host);
+        if (!scope.Authorizes(destination))
+            return Withheld(credentialId, scope, destination);
+
+        var decryptedToken = protector.Unprotect(row.EncryptedToken);
         knownSecrets.Register($"repository-credential:{credentialId:D}", decryptedToken);
-        return decryptedToken;
+        return new RepositoryTokenGrant(decryptedToken, null);
     }
+
+    private static RepositoryTokenGrant Withheld(Guid credentialId, CredentialScope scope, Uri destination) =>
+        new(null, new RepositoryCredentialWithholding(credentialId, scope.Authority, CredentialScope.Describe(destination)));
 
     private static RepositoryCredentialDto ToDto(RepositoryCredential c) =>
         new(c.Id, c.Host, c.Label, c.CreatedByUserId, c.CreatedAtUtc);

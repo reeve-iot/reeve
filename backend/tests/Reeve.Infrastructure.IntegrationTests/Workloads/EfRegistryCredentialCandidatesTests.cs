@@ -47,7 +47,7 @@ public sealed class EfRegistryCredentialCandidatesTests
         db.PluginRepositories.Add(Repo($"{RegistryHost}/reeve/github", CredentialId, provider: PluginRepositoryProvider.GitHub));
         await db.SaveChangesAsync();
         var store = Substitute.For<IRepositoryCredentialStore>();
-        store.GetTokenAsync(CredentialId, Arg.Any<CancellationToken>()).Returns("glpat-super-secret-token");
+        store.GetTokenAsync(CredentialId, Arg.Any<Uri>(), Arg.Any<CancellationToken>()).Returns(new RepositoryTokenGrant("glpat-super-secret-token", null));
         var resolver = new WorkloadImageRegistryCredentialResolver(
             new EfRegistryCredentialCandidates(db), store, NullLogger<WorkloadImageRegistryCredentialResolver>.Instance);
 

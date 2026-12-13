@@ -155,7 +155,7 @@ internal sealed class ResourceIndexMaterializationService(
             }
             var widgetCredential = provider == WidgetRepositoryProvider.Release
                 ? ScopedCredential(index, url, warnings)
-                : index.CredentialId;
+                : InheritedCredential(index, RepositoryLocations.Widget(provider, url), warnings);
             await UpsertWidgetAsync(index, url, provider, displayName, widgetCredential, widgetRepoIds, cancellationToken);
         }
     }
@@ -177,7 +177,7 @@ internal sealed class ResourceIndexMaterializationService(
         foreach (var r in plugins)
         {
             r.SetEnabled(index.Enabled);
-            r.SetCredential(PluginCredential(index, r.Provider));
+            r.SetCredential(InheritedCredential(index, RepositoryLocations.Plugin(r.Provider, r.Slug), warnings: null));
         }
         var blueprints = await db.BlueprintRepositories.Where(r => r.OwnerIndexId == index.Id).ToListAsync(cancellationToken);
         foreach (var r in blueprints)
@@ -191,7 +191,7 @@ internal sealed class ResourceIndexMaterializationService(
             r.SetEnabled(index.Enabled);
             r.SetCredential(r.Provider == WidgetRepositoryProvider.Release
                 ? ScopedCredential(index, r.Url, warnings: null)
-                : index.CredentialId);
+                : InheritedCredential(index, RepositoryLocations.Widget(r.Provider, r.Url), warnings: null));
         }
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -236,7 +236,7 @@ internal sealed class ResourceIndexMaterializationService(
     private async Task UpsertPluginAsync(ResourceIndex index, string slug, PluginRepositoryProvider provider,
         string displayName, List<Guid> touched, CancellationToken cancellationToken)
     {
-        var credential = PluginCredential(index, provider);
+        var credential = InheritedCredential(index, RepositoryLocations.Plugin(provider, slug), warnings: null);
         var existing = await db.PluginRepositories.FirstOrDefaultAsync(r => r.Slug == slug, cancellationToken);
         if (existing == null)
         {
@@ -494,17 +494,21 @@ internal sealed class ResourceIndexMaterializationService(
         return false;
     }
 
-    private static Guid? PluginCredential(ResourceIndex index, PluginRepositoryProvider provider) =>
-        provider != PluginRepositoryProvider.GitHub || RepositoryAuthorization.ShouldSendCredentialTo("https://github.com/", index.Url)
-            ? index.CredentialId
-            : null;
-
     private static Guid? ScopedCredential(ResourceIndex index, string url, List<string>? warnings)
     {
         if (index.CredentialId is null || RepositoryAuthorization.CredentialCanBeScopedTo(url))
-            return index.CredentialId;
+            return InheritedCredential(index, url, warnings);
 
         warnings?.Add($"repository '{url}' is kept without this index's credential. {RepositoryAuthorization.UnscopedCredentialDetail}");
+        return null;
+    }
+
+    private static Guid? InheritedCredential(ResourceIndex index, string url, List<string>? warnings)
+    {
+        if (index.CredentialId is null || RepositoryAuthorization.ShouldSendCredentialTo(index.Url, url))
+            return index.CredentialId;
+
+        warnings?.Add($"repository '{url}' is kept without this index's credential, because the credential is scoped to the index's host and the repository is on another; it is synced without a token.");
         return null;
     }
 

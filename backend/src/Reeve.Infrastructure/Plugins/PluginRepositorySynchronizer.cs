@@ -220,8 +220,9 @@ internal sealed partial class PluginRepositorySynchronizer(
         PluginRepository repo, SyncWalk walk, CancellationToken syncLockLost, CancellationToken cancellationToken)
     {
         var provider = downloader.ResolveProvider(repo.Provider);
-        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
-        var releases = await provider.ListReleasesAsync(repo.Slug, token, cancellationToken);
+        var grant = await PluginArtifactDownloader.GrantAsync(credentialStore, repo, cancellationToken);
+        var token = grant.Token;
+        var releases = await ListWithGrantAsync(grant, () => provider.ListReleasesAsync(repo.Slug, token, cancellationToken));
 
         foreach (var release in releases)
         {
@@ -233,6 +234,18 @@ internal sealed partial class PluginRepositorySynchronizer(
             if (!await TryRecordProviderReleaseAsync(repo, provider, token, release, walk, cancellationToken)) continue;
 
             if (walk.See(version, options.MaxReleasesPerRepo)) break;
+        }
+    }
+
+    private static async Task<T> ListWithGrantAsync<T>(Reeve.Application.Repositories.RepositoryTokenGrant grant, Func<Task<T>> list)
+    {
+        try
+        {
+            return await list();
+        }
+        catch (Exception ex) when (grant.Withheld is { } withholding && ex is not OperationCanceledException)
+        {
+            throw withholding.Refusal(ex);
         }
     }
 
@@ -342,9 +355,10 @@ internal sealed partial class PluginRepositorySynchronizer(
     private async Task SyncOciReleasesAsync(
         PluginRepository repo, SyncWalk walk, CancellationToken syncLockLost, CancellationToken cancellationToken)
     {
-        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
+        var grant = await PluginArtifactDownloader.GrantAsync(credentialStore, repo, cancellationToken);
+        var token = grant.Token;
 
-        var tags = await ociClient.ListTagsAsync(repo.Slug, token, cancellationToken);
+        var tags = await ListWithGrantAsync(grant, () => ociClient.ListTagsAsync(repo.Slug, token, cancellationToken));
         var ordered = tags
             .Select(t => (Tag: t, Parsed: Reeve.PluginPackaging.SemVer.TryParse(t.TrimStart('v', 'V'), out var sv) ? sv : (Reeve.PluginPackaging.SemVer?)null))
             .OrderByDescending(x => x.Parsed.HasValue)

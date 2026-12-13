@@ -45,7 +45,62 @@ public sealed class RepositoryCredentialStoreTests : IDisposable
             capabilities ?? Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.All);
     }
 
+    private static readonly Uri GitLabRepository = new("https://gitlab.com/acme/plugins");
+
+    private static readonly Uri GitHubRepository = new("https://github.com/acme/plugins");
+
     public void Dispose() => db.Dispose();
+
+    [Theory]
+    [InlineData("https://github.com/acme/index.json", "https://github.com/acme/widgets", true)]
+    [InlineData("https://github.com/acme/index.json", "https://raw.githubusercontent.com/acme/widgets/main/x.json", true)]
+    [InlineData("https://github.com/acme/index.json", "https://gitlab.com/acme/widgets", false)]
+    [InlineData("https://github.com/acme/index.json", "https://github.com.evil.test/acme/widgets", false)]
+    public async Task A_declared_index_token_reaches_only_the_index_authority(string indexUrl, string destination, bool sent)
+    {
+        var declared = new DeclaredIndexes(DeclaredIndexes.Index("acme", "test-pat-declared-token-0123456789") with { Url = indexUrl });
+        var credentialId = declared.TryGet()!.Indexes.Single().CredentialId!.Value;
+
+        var grant = await CreateStore(declared).GetTokenAsync(credentialId, new Uri(destination));
+
+        (grant.Token == "test-pat-declared-token-0123456789").Should().Be(sent);
+        (grant.Withheld is not null).Should().Be(!sent);
+    }
+
+    [Theory]
+    [InlineData("gitlab.example.com:8443", "https://gitlab.example.com:8443/acme/bp", true)]
+    [InlineData("gitlab.example.com:8443", "https://gitlab.example.com/acme/bp", false)]
+    [InlineData("https://GitLab.Example.com/", "https://gitlab.example.com/acme/bp", true)]
+    [InlineData("gitlab.example.com", "https://gitlab.other.example/acme/bp", false)]
+    public async Task A_stored_token_is_read_only_for_a_destination_its_scope_covers(string host, string destination, bool sent)
+    {
+        var dto = await store.CreateAsync(Guid.NewGuid(), host, "t", "test-pat-scoped-token-0123456789");
+
+        var grant = await store.GetTokenAsync(dto.Id, new Uri(destination));
+
+        (grant.Token == "test-pat-scoped-token-0123456789").Should().Be(sent);
+        (grant.Withheld?.Scope == dto.Host).Should().Be(!sent);
+    }
+
+    [Theory]
+    [InlineData("https://gitlab.example.com/acme", false)]
+    [InlineData("gitlab example.com", false)]
+    [InlineData("gitlab.example.com", true)]
+    public async Task A_stored_host_that_does_not_parse_is_refused_when_its_token_is_read(string storedHost, bool readable)
+    {
+        var dto = await store.CreateAsync(Guid.NewGuid(), "gitlab.example.com", "Legacy", "test-pat-legacy-token-0123456789");
+        var row = await db.RepositoryCredentials.SingleAsync(c => c.Id == dto.Id);
+        db.Entry(row).Property(c => c.Host).CurrentValue = storedHost;
+        await db.SaveChangesAsync();
+
+        var read = () => store.GetTokenAsync(dto.Id, new Uri("https://gitlab.example.com/acme/bp"));
+
+        if (readable)
+            (await read()).Token.Should().Be("test-pat-legacy-token-0123456789");
+        else
+            (await read.Should().ThrowAsync<RepositoryCredentialHostInvalidException>())
+                .Which.Reason.Should().Be(RepositoryCredentialHostInvalidException.ReasonCode);
+    }
 
     [Fact]
     public async Task A_declared_indexs_credential_resolves_to_its_in_memory_token_and_registers_it_for_redaction()
@@ -55,9 +110,9 @@ public sealed class RepositoryCredentialStoreTests : IDisposable
         var managedStore = CreateStore(declared, secrets);
         var credentialId = declared.TryGet()!.Indexes.Single().CredentialId!.Value;
 
-        var token = await managedStore.GetTokenAsync(credentialId);
+        var token = await managedStore.GetTokenAsync(credentialId, GitHubRepository);
 
-        token.Should().Be("test-pat-declared-token-0123456789");
+        token.Token.Should().Be("test-pat-declared-token-0123456789");
         secrets.Mask("log test-pat-declared-token-0123456789").Should().NotContain("test-pat-declared-token-0123456789");
     }
 
@@ -66,9 +121,9 @@ public sealed class RepositoryCredentialStoreTests : IDisposable
     {
         var declared = new DeclaredIndexes(DeclaredIndexes.Index("acme", "test-pat-declared-token-0123456789"));
 
-        var token = await CreateStore(declared).GetTokenAsync(Guid.NewGuid());
+        var token = await CreateStore(declared).GetTokenAsync(Guid.NewGuid(), GitHubRepository);
 
-        token.Should().BeNull();
+        token.Should().Be(RepositoryTokenGrant.None);
     }
 
     [Fact]
@@ -79,8 +134,8 @@ public sealed class RepositoryCredentialStoreTests : IDisposable
         dto.Host.Should().Be("gitlab.com", "host is normalised to lower-case");
         dto.Label.Should().Be("Acme token");
 
-        var token = await store.GetTokenAsync(dto.Id);
-        token.Should().Be("test-pat-secret-123");
+        var token = await store.GetTokenAsync(dto.Id, GitLabRepository);
+        token.Token.Should().Be("test-pat-secret-123");
     }
 
     [Fact]
@@ -109,7 +164,7 @@ public sealed class RepositoryCredentialStoreTests : IDisposable
         var dto = await store.CreateAsync(Guid.NewGuid(), "gitlab.com", "a", "tok");
         await store.DeleteAsync(Guid.NewGuid(), dto.Id);
 
-        (await store.GetTokenAsync(dto.Id)).Should().BeNull();
+        (await store.GetTokenAsync(dto.Id, GitLabRepository)).Should().Be(RepositoryTokenGrant.None);
     }
 
     [Fact]
@@ -240,9 +295,9 @@ public sealed class RepositoryCredentialStoreTests : IDisposable
         var secrets = new KnownSecretRegistry();
         var reader = CreateStore(secrets: secrets, protection: protection);
 
-        var token = await reader.GetTokenAsync(dto.Id);
+        var token = await reader.GetTokenAsync(dto.Id, GitLabRepository);
 
-        token.Should().Be("test-pat-stored-token-0123456789");
+        token.Token.Should().Be("test-pat-stored-token-0123456789");
         secrets.Mask("log test-pat-stored-token-0123456789").Should().NotContain("test-pat-stored-token-0123456789");
     }
 
@@ -279,6 +334,6 @@ public sealed class RepositoryCredentialStoreTests : IDisposable
         var off = CreateStore(protection: protection, capabilities: Reeve.Infrastructure.Configuration.Managed.DeploymentCapabilities.Off(Reeve.Application.Configuration.CapabilitySwitches.CustomRepositories));
 
         (await off.ListAsync()).Should().ContainSingle().Which.Id.Should().Be(dto.Id);
-        (await off.GetTokenAsync(dto.Id)).Should().Be("tok");
+        (await off.GetTokenAsync(dto.Id, GitLabRepository)).Token.Should().Be("tok");
     }
 }

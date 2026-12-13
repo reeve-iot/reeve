@@ -97,12 +97,12 @@ internal sealed partial class PluginArtifactRePuller(
     {
         if (repo.Provider == PluginRepositoryProvider.Oci)
         {
-            var ociToken = repo.CredentialId is Guid ociCredId ? await credentialStore.GetTokenAsync(ociCredId, cancellationToken) : null;
+            var ociToken = (await PluginArtifactDownloader.GrantAsync(credentialStore, repo, cancellationToken)).Token;
             return await downloader.DownloadOciTarAndExtractAsync(release.AssetDownloadUrl, release.Sha256, ociToken, staging.Directory, stagedPath, PluginReleaseManifest.BuildEntries(manifest), cancellationToken);
         }
 
         var provider = downloader.ResolveProvider(repo.Provider);
-        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
+        var token = (await PluginArtifactDownloader.GrantAsync(credentialStore, repo, cancellationToken)).Token;
         var assetToken = PluginArtifactDownloader.CredentialFor(repo, release.AssetDownloadUrl, token);
         await downloader.DownloadAndVerifyAsync(release.AssetDownloadUrl, stagedPath, release.Sha256, provider, assetToken, cancellationToken);
         return null;
@@ -435,9 +435,7 @@ internal sealed partial class PluginArtifactRePuller(
             if (manifest.Builds is null
                 && !signatureRevalidation.TryEntryPathIn(manifestJson, stagingDir, manifest.ModuleAssetName ?? string.Empty, out entryPath))
                 return null;
-            var token = repo.CredentialId is Guid credentialId
-                ? await credentialStore.GetTokenAsync(credentialId, cancellationToken)
-                : null;
+            var token = (await PluginArtifactDownloader.GrantAsync(credentialStore, repo, cancellationToken)).Token;
 
             if (repo.Provider == PluginRepositoryProvider.Oci)
             {

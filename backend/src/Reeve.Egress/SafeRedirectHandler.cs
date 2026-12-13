@@ -4,8 +4,8 @@ namespace Reeve.Egress;
 
 public sealed class SafeRedirectHandler : DelegatingHandler
 {
-    public static readonly HttpRequestOptionsKey<Func<Uri, bool>> DestinationAllowedKey =
-        new("Reeve.RedirectDestinationAllowed");
+    public static readonly HttpRequestOptionsKey<RedirectDestinationPolicy> DestinationPolicyKey =
+        new("Reeve.RedirectDestinationPolicy");
 
     private const int MaxRedirects = 5;
 
@@ -36,12 +36,15 @@ public sealed class SafeRedirectHandler : DelegatingHandler
             if (request.RequestUri!.Scheme == Uri.UriSchemeHttps && target.Scheme == Uri.UriSchemeHttp)
                 return response;
 
-            if (request.Options.TryGetValue(DestinationAllowedKey, out var isAllowed) && !isAllowed(target))
-                return response;
+            if (request.Options.TryGetValue(DestinationPolicyKey, out var policy) && !policy.IsAllowed(target))
+            {
+                response.Dispose();
+                throw new RedirectRefusedException(request.RequestUri!, target, policy.RefusalReason);
+            }
 
             var next = BuildRedirectRequest(request, target);
-            if (isAllowed is not null)
-                next.Options.Set(DestinationAllowedKey, isAllowed);
+            if (policy is not null)
+                next.Options.Set(DestinationPolicyKey, policy);
 
             response.Dispose();
             request = next;
@@ -85,4 +88,17 @@ public sealed class SafeRedirectHandler : DelegatingHandler
             or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect => true,
         _ => false,
     };
+}
+
+public sealed record RedirectDestinationPolicy(Func<Uri, bool> IsAllowed, string RefusalReason);
+
+public sealed class RedirectRefusedException(Uri from, Uri target, string refusalReason)
+    : HttpRequestException(
+        $"The redirect from {from.Scheme}://{from.Authority} to {target.Scheme}://{target.Authority} was refused: {refusalReason}")
+{
+    public const string ReasonCode = "redirect_destination_refused";
+
+    public Uri From { get; } = from;
+
+    public Uri Target { get; } = target;
 }
