@@ -1,12 +1,14 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Reeve.Application.Plugins;
 using Reeve.Infrastructure.Persistence;
 using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
-internal sealed class InstanceReloadHostTarget(IServiceScopeFactory scopes, Lazy<IPluginInstanceManager> plugins) : IForwardHostTargets
+internal sealed class InstanceReloadHostTarget(
+    IServiceScopeFactory scopes, Lazy<IPluginInstanceManager> plugins, IHostApplicationLifetime lifetime) : IForwardHostTargets
 {
     public IReadOnlyCollection<string> Targets { get; } = [PoolForwardTargets.InstanceReload];
 
@@ -23,7 +25,7 @@ internal sealed class InstanceReloadHostTarget(IServiceScopeFactory scopes, Lazy
         var service = scope.ServiceProvider.GetRequiredService<PluginManagementService>();
         try
         {
-            var response = await service.ReloadInstanceHereAsync(reload.ActorUserId, request.InstanceId, cancellationToken).ConfigureAwait(false);
+            var response = await service.ReloadInstanceHereAsync(reload.ActorUserId, request.InstanceId, lifetime.ApplicationStopping).ConfigureAwait(false);
             return JsonSerializer.SerializeToElement(response, PoolForwardJsonContext.Default.PluginReloadResponse);
         }
         catch (PluginInstanceNotFoundException exception)

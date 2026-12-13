@@ -53,7 +53,9 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
             new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, null, "plugin.test"));
         host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var scopes = new ServiceCollection().AddScoped(_ => host.Service).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        var hostTarget = new InstanceReloadHostTarget(scopes, new Lazy<IPluginInstanceManager>(host.Manager));
+        var lifetime = Substitute.For<Microsoft.Extensions.Hosting.IHostApplicationLifetime>();
+        lifetime.ApplicationStopping.Returns(host.Stopping.Token);
+        var hostTarget = new InstanceReloadHostTarget(scopes, new Lazy<IPluginInstanceManager>(host.Manager), lifetime);
         rig.Forward.HostTargets.RunAsync(Arg.Any<PoolForwardRequest>(), Arg.Any<CancellationToken>())
             .Returns(call => hostTarget.RunAsync(call.Arg<PoolForwardRequest>(), call.Arg<CancellationToken>()));
         rig.Forward.SenderRelay.SendWithoutRosterAsync(
@@ -361,20 +363,61 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     }
 
     [Fact]
-    public async Task A_reload_that_outlasts_the_deadline_the_forward_carried_is_cancelled_at_the_host_and_answered_as_a_timeout()
+    public async Task A_reload_whose_sender_stopped_waiting_still_finishes_at_the_host_and_leaves_the_instance_running()
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(call =>
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reloaded = false;
+        var running = true;
+        host.Manager.IsInstanceRunning(instanceId).Returns(_ => running);
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            running = false;
+            started.SetResult();
+            await release.Task.WaitAsync(call.Arg<CancellationToken>());
+            running = true;
+            reloaded = true;
+        });
+        using var askEnded = new CancellationTokenSource();
+        Task<string>? hostHandling = null;
+        rig.Forward.SenderRelay.SendWithoutRosterAsync(
+                Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                hostHandling = rig.Forward.Host.HandleAsync(call.ArgAt<string>(2), askEnded.Token);
+                return Task.FromResult<ReplicaRelayOutcome>(new ReplicaRelayOutcome.NoAnswer());
+            });
+
+        await FluentActions.Awaiting(() => ReloadAtSenderAsync()).Should().ThrowAsync<TimeoutException>();
+        await started.Task.WaitAsync(Guard);
+        await askEnded.CancelAsync();
+        rig.Forward.Time.Advance(PoolForwardBudget.Reload + TimeSpan.FromSeconds(1));
+        reloaded.Should().BeFalse();
+        release.SetResult();
+        var answer = PoolForwardRig.Answer(await hostHandling!.WaitAsync(Guard));
+
+        answer.Status.Should().Be(PoolForwardWire.Ok);
+        reloaded.Should().BeTrue();
+        host.Manager.IsInstanceRunning(instanceId).Should().BeTrue();
+        Actions(host.Audit).Should().Equal("plugin.reload.requested", "plugin.reload.completed");
+    }
+
+    [Fact]
+    public async Task The_stop_of_the_host_cancels_a_reload_that_is_under_way_and_the_failure_is_audited_at_the_host()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Manager.ReloadPluginInstanceAsync(instanceId, Arg.Any<CancellationToken>()).Returns(async call =>
         {
             started.SetResult();
-            return Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
         });
 
         var reloading = ReloadAtSenderAsync();
         await started.Task.WaitAsync(Guard);
-        rig.Forward.Time.Advance(PoolForwardBudget.Reload);
+        await host.Stopping.CancelAsync();
 
-        await FluentActions.Awaiting(() => reloading).Should().ThrowAsync<TimeoutException>();
+        await FluentActions.Awaiting(() => reloading).Should().ThrowAsync<Exception>();
+        Actions(host.Audit).Should().Equal("plugin.reload.requested", "plugin.reload.failed");
     }
 
     private sealed class Side : IDisposable
@@ -433,6 +476,8 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
 
         public FixedPoolHostRefusals Refusals { get; } = FixedPoolHostRefusals.Never();
 
+        public CancellationTokenSource Stopping { get; } = new();
+
         public IPluginInstanceManager Manager { get; } = Substitute.For<IPluginInstanceManager>();
 
         public IAuditWriter Audit { get; } = Substitute.For<IAuditWriter>();
@@ -460,7 +505,11 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
             }
         }
 
-        public void Dispose() => db.Dispose();
+        public void Dispose()
+        {
+            Stopping.Dispose();
+            db.Dispose();
+        }
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>
