@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Persistence;
 
 namespace Reeve.Infrastructure.Plugins.Pools.External;
@@ -12,13 +11,6 @@ public static class ExtraPoolsBootCheck
     {
         var pools = services.GetRequiredService<IOptions<PluginPoolsOptions>>().Value;
         var launches = services.GetRequiredService<PoolLaunches>();
-        if (services.GetRequiredService<IOwnershipCoordinationMode>().IsClustered && pools.EgressProxy is { IsSet: true })
-        {
-            throw new InvalidOperationException(
-                "This host is clustered and Plugins:Pools:EgressProxy is set. A clustered host does not offer the egress proxy to the pools that connect from outside, "
-                + "so a type that uses network egress could not run in one: remove the Plugins:Pools:EgressProxy section, or unset Coordination:Clustered.");
-        }
-
         if (!launches.LaunchesDefault && pools.Default.Token is { } token)
         {
             await EnforceDefaultTokenAsync(services, token, cancellationToken);
