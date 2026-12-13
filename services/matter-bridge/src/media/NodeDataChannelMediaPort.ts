@@ -55,7 +55,9 @@ export class NodeDataChannelMediaPort implements WebRtcMediaPort {
     session: WebRtcSessionRef,
     egress: WebRtcSignalEgress,
     onEnded?: (reason: number) => void,
+    signal?: AbortSignal,
   ): Promise<WebRtcMediaSession> {
+    signal?.throwIfAborted();
     const peer = this.#backend.createPeer(`reeve-camera-${session.webRtcSessionId}`, {
       iceServers: [],
       enableIceUdpMux: true,
@@ -75,7 +77,11 @@ export class NodeDataChannelMediaPort implements WebRtcMediaPort {
           );
       });
 
-      const handle = await this.#streams.open(session.logicalDeviceId, session.fabricIndex);
+      const handle = await this.#streams.open(session.logicalDeviceId, session.fabricIndex, signal);
+      if (signal?.aborted) {
+        handle.close();
+        signal.throwIfAborted();
+      }
 
       return new NodeDataChannelMediaSession({
         session,

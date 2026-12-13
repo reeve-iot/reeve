@@ -8,7 +8,7 @@ export interface CameraStreamHandle {
 }
 
 export interface CameraStreamPort {
-  open(logicalDeviceId: string, fabricIndex: number): Promise<CameraStreamHandle>;
+  open(logicalDeviceId: string, fabricIndex: number, signal?: AbortSignal): Promise<CameraStreamHandle>;
 }
 
 export interface BackendCameraStreamOptions {
@@ -31,10 +31,12 @@ export class BackendCameraStream implements CameraStreamPort {
     this.#fetch = opts.fetchImpl ?? fetch;
   }
 
-  async open(logicalDeviceId: string, fabricIndex = 0): Promise<CameraStreamHandle> {
+  async open(logicalDeviceId: string, fabricIndex = 0, signal?: AbortSignal): Promise<CameraStreamHandle> {
     const backend = this.#requireBackendUrl();
 
+    signal?.throwIfAborted();
     const ticket = await this.#tickets.request(logicalDeviceId, fabricIndex);
+    signal?.throwIfAborted();
     const url = resolveStreamUrl(backend, ticket.streamPath);
 
     const abort = new AbortController();
@@ -47,7 +49,7 @@ export class BackendCameraStream implements CameraStreamPort {
           [MEDIA_TICKET_HEADER]: ticket.ticket,
           accept: "video/mp4",
         },
-        signal: abort.signal,
+        signal: signal === undefined ? abort.signal : AbortSignal.any([signal, abort.signal]),
       });
     } catch (error) {
       throw new Error(
