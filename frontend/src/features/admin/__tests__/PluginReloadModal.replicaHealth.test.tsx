@@ -125,4 +125,20 @@ describe('PluginReloadModal confirmation', () => {
     expect(screen.queryByText(/No pending SHA/i)).toBeNull()
     expect(screen.queryByText(/Loaded SHA:/i)).toBeNull()
   })
+
+  it('reads a preview from a backend that does not write buildKnown as a known build', async () => {
+    serve({ replicaId: 'reeve-backend-1' }, REPLICA_ID, { loadedSha: 'a'.repeat(64), pendingSha: null })
+    render(
+      <ThemeProvider theme={theme}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+          <MemoryRouter>
+            <PluginReloadModal open instance={instance()} onClose={vi.fn()} onReloadSuccess={vi.fn()} onReloadFailure={vi.fn()} onReloadUnconfirmed={vi.fn()} />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ThemeProvider>,
+    )
+
+    expect(await screen.findByText(/Loaded SHA:/i)).toBeInTheDocument()
+    expect(screen.queryByText(/could not be read from the replica that hosts this instance/i)).toBeNull()
+  })
 })
