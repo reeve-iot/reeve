@@ -5,7 +5,12 @@ namespace Reeve.Infrastructure.Plugins.Pools;
 
 public interface IPoolHostRule
 {
+    bool SingleCopy(string poolId);
+
     bool Holds(string poolId);
+
+    bool SingleCopyFor(IPluginFactory? factory) =>
+        factory is PooledPluginFactory { AssignedPool: var pool } && SingleCopy(pool);
 
     string? HeldPoolOf(IPluginFactory? factory) =>
         factory is PooledPluginFactory { AssignedPool: var pool } && Holds(pool) ? pool : null;

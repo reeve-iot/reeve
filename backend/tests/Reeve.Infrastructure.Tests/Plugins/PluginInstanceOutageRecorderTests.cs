@@ -324,8 +324,6 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
 
         var registry = new PluginRegistry(factories, new DiscoveryMatcherIndex([]));
         var launches = TestPoolLaunches.Of(launch);
-        var absence = new PoolAbsenceRule(
-            registry, assignments, Substitute.For<IPoolPresence>(), TimeProvider.System, StartedHosts.StartedNow(TimeProvider.System), launches);
         _records = new PluginRuntimeRecords(
             registry, new NativeBootLedger(), new SafeModeState(isActive: false, reason: null),
             identity, membership, Substitute.For<ISystemClock>(), lifetime);
@@ -336,7 +334,8 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
         _recorder = new PluginInstanceOutageRecorder(
-            _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination, absence,
+            _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination, registry,
+            new PoolHostRule(coordination, launches, Substitute.For<IPoolReplicas>()),
             NullLogger<PluginInstanceOutageRecorder>.Instance);
     }
 

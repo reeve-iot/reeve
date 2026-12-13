@@ -14,6 +14,8 @@ namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 
 internal sealed class FixedHeldPool(string? held) : IPoolHostRule
 {
+    public bool SingleCopy(string poolId) => held == poolId;
+
     public bool Holds(string poolId) => held == poolId;
 
     public string? HeldPoolOf(IPluginFactory? factory) => held;
