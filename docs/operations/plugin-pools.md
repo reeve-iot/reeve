@@ -155,11 +155,7 @@ The service's output is in its own log (`docker compose logs default-pool`) and 
 is reported as every pool that connects is ([what "not connected" means](#what-not-connected-means)); the stack's
 `restart: unless-stopped` starts the service again after every exit.
 
-A stack installed before this form runs the default pool as a child process of the backend, and its `.env` or
-`COMPOSE_FILE` may name `docker-compose.default-pool.yml`, which no longer exists. Take that file out of `-f` and
-`COMPOSE_FILE`, run `scripts/bootstrap-secrets.sh` again (it keeps every file that exists and adds
-`secrets/default-pool-token`), and start the stack ([upgrading](upgrading.md)). The default pool is a process of its own
-from then on, so every plugin instance restarts once in the new service.
+A stack installed before this form switches over as [upgrading](upgrading.md#the-chart-runs-the-default-pool-as-a-sidecar) says.
 
 ## Run it on another machine of the site
 
@@ -584,6 +580,5 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 [clustered]: running-multiple-replicas.md#extra-plugin-pools
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
 [proxy-limit]: ../architecture/security/known-limitations.md
-[boot-exit]: ../architecture/plugins.md#a-clustered-host-and-its-pools
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds
 [ingress-path]: upgrading.md#the-ingress-sends-the-pool-gateway-to-the-backend

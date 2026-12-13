@@ -49,7 +49,7 @@ Upgrading:
     says "Connected" and "Not connected", and after a backend start the alert and the health cause wait 50 seconds
     for it. The backend no longer logs `Pool default replica … ended` or `Pool default: <line>`: the pool's output is
     in the log of the `default-pool` container, and `PluginPoolRestarting` counts lost sessions.
-- The Compose stack runs the default pool as the service `default-pool` of `docker-compose.yml`, and no shipped form
+- The Compose stack runs the default pool as the service `default-pool` of `docker-compose.yml`, and no longer
   launches it as a child process of the backend. `deploy/docker-compose.default-pool.yml` is gone: take it out of `-f`
   and `COMPOSE_FILE`, and run `scripts/bootstrap-secrets.sh` again, which adds `secrets/default-pool-token` and keeps
   every file that exists. With `docker-compose.multi.yml` set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in
@@ -181,8 +181,7 @@ Upgrading:
   the pool after the backend. `docker-compose.multi.yml` gives every backend the token and its own egress address.
   [Plugin pools](docs/operations/plugin-pools.md#the-default-pool-of-the-compose-stack) describes it.
 - **Egress for pools on a clustered backend.** A clustered backend takes `Plugins:Pools:EgressProxy`, and each replica
-  advertises its own address, so a type with `http.outbound` runs in a pool that connects on a cluster. The start no
-  longer refuses the section on a clustered host.
+  advertises its own address, so a type with `http.outbound` runs in a pool that connects on a cluster.
 - **`REEVE_POOL_READY_FILE`.** A pool that connects keeps this file, when the variable is set, while the backend holds
   its session: the pool deletes it at start, writes it when the handshake was accepted and removes it when the session
   ends. The chart sets it for the pods of its `pools` and gives them a readiness probe on it, so such a pod is ready
@@ -225,10 +224,8 @@ Upgrading:
 - The egress proxy serves the pools that connect from outside. The section `Plugins:Pools:EgressProxy` with
   `ListenAddress`, `Port` and `AdvertisedHost`, all three or none, starts a second listener beside the loopback one,
   and such a pool is told to dial the advertised host and the listen port. A partial or invalid section stops the
-  backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host
-  refuses the section, because it offers no egress proxy address to a pool that connects, so a type that holds
-  `http.outbound` cannot be assigned to or started in such a pool there (`egress_proxy_not_configured`); safe mode does
-  not start the listener. A credential is valid on the listener of its pool
+  backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host takes
+  the section on every replica, each advertising its own address; safe mode does not start the listener. A credential is valid on the listener of its pool
   only. The listener counts its pending handshakes per source address and throttles its refusing Warning
   ([the limits](docs/architecture/security/network-egress.md#limits), [the
   log](docs/architecture/security/network-egress.md#what-the-log-holds)).
@@ -239,7 +236,7 @@ Upgrading:
   reload of an instance of it (which leaves the instance on its previous version, and the install reports no restart
   remedy and no badge) and a configuration, repair or action flow, which answers a retry with the text. A pool placed in
   the backend's own network namespace needs the section too, with a loopback `ListenAddress` and `AdvertisedHost`. The
-  Compose overlay and the chart's `pools` set the section for their pools; a pool on another machine of the site is
+  Compose files and the chart's `pools` set the section for their pools; a pool on another machine of the site is
   wired by the operator, and the hop between a pool and the proxy is not encrypted.
 - A plugin's floor is compared with the Reeve SDK this host provides, not with the application version: a build with
   floor `M` runs on a host that provides SDK `H` when both have the same major and `H` is at least `M`. A refusal

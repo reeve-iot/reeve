@@ -95,7 +95,7 @@ instances, the same alert (after a backend start, once [the first-dial window](p
 has passed; on a clustered backend raised while no replica hosts the pool, whether or not an instance waits for it) and the Warning "Pool … is not connected: its session ended" of the backend's log. The shipped Prometheus
 rules do not see a pool that never connected, since it has no lost session and no error count; the alert
 `plugin.pool_not_connected` and the health cause `Pool` do. The chart's default pool, a sidecar of the backend pod, and
-the `default-pool` service of the Compose overlay are pools that connect: these are their signals, and the backend
+the `default-pool` service of `docker-compose.yml` are pools that connect: these are their signals, and the backend
 writes no `Pool default replica … ended` and no `Pool default: <line>` for them. A pool that is away does not change the
 backend pod's readiness on Kubernetes.
 
@@ -284,7 +284,7 @@ reaches the exporters up to five seconds after the plugin records it.
 - **The pool's own warnings.** A pool process the backend launches writes them to its output, and the backend logs each
   line of that output at Information as `Pool default: <line>`, with the pool's level and category in the line. The
   output of a pool that connects is not in the backend's log: it is in the log of the pool's own container, which for
-  the default pool the chart or the Compose overlay runs is the `default-pool` container or service. An installation
+  the default pool the chart or `docker-compose.yml` runs is the `default-pool` container or service. An installation
   that keeps Warning and above sees none of them, only the backend's warning above; to read the cause, keep Information
   for the pool supervisor (see [troubleshooting plugins](troubleshooting.md#plugins)). The lines are:
   - `The instrument <name> of the meter <meter> is not collected: <reason>.` names an instrument the pool refuses,

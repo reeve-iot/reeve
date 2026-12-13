@@ -750,7 +750,7 @@ backend log at Information.
 
 The backend starts one child process, `Reeve.PluginHost`, and keeps it running, unless `Plugins:Pools:Default:Launch` is
 `None` (below), which is how the Helm chart runs the default pool by default and how `docker-compose.yml` runs it
-(the service `default-pool`). The developer's `dotnet run` is the one form that launches the process. The process is the default pool: the pool whose id is `default`, in which a
+(the service `default-pool`). The Compose files never launch it; the developer's `dotnet run` and the chart's `defaultPool.mode=child` do. The process is the default pool: the pool whose id is `default`, in which a
 native plugin type runs unless it is assigned to another pool ([pools and the assignment of a
 type](#pools-and-the-assignment-of-a-type)). A pool that an operator runs as a process of its own and that connects with
 a token is described in [a pool that connects from outside](#a-pool-that-connects-from-outside); this section and those

@@ -152,8 +152,8 @@ A chart install that is not clustered runs the default pool as a container of th
 install has to look at is in the [changelog](../../CHANGELOG.md): a token source under `argocd.enabled`, pool settings
 that an install put in `backend.extraEnv`, the `DOTNET_*` and locale settings that the child received from the backend's
 environment and the sidecar gets from `defaultPool.extraEnv` only, and the resources of the new container. The Compose
-stack runs the default pool as the service `default-pool` of `docker-compose.yml`, a pool that connects, and no shipped
-form launches it as a child process of the backend any more ([plugin
+stack runs the default pool as the service `default-pool` of `docker-compose.yml`, a pool that connects, and the Compose
+stack no longer launches it as a child process of the backend ([plugin
 pools](plugin-pools.md#the-default-pool-of-the-compose-stack)). Before the first start of that release, take
 `docker-compose.default-pool.yml` out of `-f` and `COMPOSE_FILE`, because the file no longer exists, and run
 `scripts/bootstrap-secrets.sh` again: it keeps every file that exists and adds `secrets/default-pool-token`. A stack
@@ -247,6 +247,9 @@ Compose has no controller, so replace the backends yourself, one at a time. Pass
 The pool services come first. Each runs the image the backend builds, so they are recreated on the new image before any
 backend, and a pool of the new build is refused with `build_mismatch` and dials again until the first backend of the new
 build serves. A type that runs in a pool is then unavailable on the replicas of the other build until the roll ends.
+With `docker-compose.multi.yml` the pools must dial the balancer (`REEVE_POOL_GATEWAY_URL=http://balancer:8080` in
+`deploy/.env`, set before the roll): a pool that dials `backend` only meets the old build there, which refuses it until
+`backend`, the last replica of the loop, is replaced, while the balancer hands it to the first backend of the new build.
 
 ```bash
 docker compose -f … build            # builds the new release from your checkout

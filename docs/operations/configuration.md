@@ -696,7 +696,7 @@ One setting holds for every pool, the default pool whether the backend launches 
 
 ### The default pool process
 
-With `Plugins:Pools:Default:Launch` at its default, `Child`, which is the developer's `dotnet run` and no shipped form,
+With `Plugins:Pools:Default:Launch` at its default, `Child`, which is the developer's `dotnet run` and the Helm chart's `defaultPool.mode=child`, and no Compose file,
 each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see [the default pool process](../architecture/plugins.md#the-default-pool-process). A
 value outside its range, or a missing host file, stops the backend at start with a message that names the key. On Helm
 with `defaultPool.mode=child`, set these through `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`; the sidecar
