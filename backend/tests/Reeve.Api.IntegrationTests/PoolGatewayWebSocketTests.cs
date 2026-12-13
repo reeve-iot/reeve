@@ -68,7 +68,7 @@ public sealed class PoolGatewayWebSocketTests
     }
 
     [Fact]
-    public async Task A_dial_of_an_id_without_a_row_is_refused_with_401_and_one_warning_that_names_only_the_pool()
+    public async Task A_dial_of_an_id_without_a_row_is_refused_with_401_and_one_warning_per_dial_that_names_only_pools()
     {
         var wrong = PoolTokens.Generate().Raw;
         var logs = new CapturedLogEvents();
@@ -83,7 +83,8 @@ public sealed class PoolGatewayWebSocketTests
         withWrong.Should().Contain("401");
         withRow.Should().Contain("401");
         unparsed.Should().Contain("401");
-        logs.Count(LogEventLevel.Warning, "A pool gateway credential for '{PoolId}' is not valid.", "ghost").Should().Be(3);
+        logs.Count(LogEventLevel.Warning, "A pool gateway credential for '{PoolId}' is not valid.", "ghost").Should().Be(2);
+        logs.Count(LogEventLevel.Warning, "The pool gateway credential presented for '{PoolId}' belongs to another pool, '{OwnerPoolId}'.", "ghost", garage).Should().Be(1);
         foreach (var secret in new[] { wrong, garageToken })
         {
             logs.Events.Any(entry => entry.Text.Contains(secret, StringComparison.Ordinal)).Should().BeFalse("no log event holds a token");
