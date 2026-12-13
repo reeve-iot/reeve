@@ -504,7 +504,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The request | The assignment already names the pool, or the type has no row and the pool is `default` | The request is answered, 204 | Nothing is written, nothing is verified and nothing stops |
 | The request | The pool the type is assigned to connects from outside and its session ended less than one grace ago ([the grace](#one-session-per-pool-the-slot-and-the-grace)), the stretch in which the gateway answers `pool_already_connected` | `pool_in_grace`, 409; the text names the pool, says its instances are freed one grace (30 seconds with the default heartbeat) after its session ended and tells the operator to try again then | Nothing is written and nothing stops. The old process may still hold the instance until the backend frees it, and a start in the target pool before that would run the instance twice |
 | The request | The pool connects (`PoolLaunches.Connects`), the host has no egress proxy address (`Plugins:Pools:EgressProxy` is not set), and the type's effective grant holds `http.outbound`: the type's requested permissions limited by the stored grant, resolved without building host services | `egress_proxy_not_configured`, 409; the text names the type and the pool and tells the operator to set the section, restart the backend and try again | Nothing is written and nothing stops; the pool's connection is not looked at |
-| The request | The host is clustered, the pool connects (`PoolLaunches.Connects`) and this replica holds no session of it (`IPoolHostRule`) | `not_pool_host`, 409; the text names the pool and the type, and says that the pool is hosted by a replica it names, that no replica hosts it now, or that its host is not known now (`PoolHostRefusals.ForAssignmentAsync`) | Nothing is written and nothing stops; the request is answered as on a backend that is not clustered by the replica that hosts the pool. `pool_in_grace` is read from this replica's own sessions, so the host's grace is not seen by another replica |
+| The request | The host is clustered, the pool connects (`PoolLaunches.Connects`) and this replica holds no session of it (`IPoolHostRule`) | The request is forwarded to the replica that hosts the pool (`pool.assign` of [the type forward](cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts)). The host runs the checks of the rows that follow, the verification and the write under the acting user and answers with its own refusals, each with its own status. `not_pool_host`, 409, only when the host table is not known, names no host for the pool, or names a host that has no process or is this replica; the text names the pool and the type, and says that the pool is hosted by a replica it names, that no replica hosts it now, or that its host is not known now (`PoolHostRefusals.AssignmentRefusal`). The host answers `not_pool_host` itself when it lost the pool's session between the forward and the verification | The forwarding replica writes nothing, verifies nothing and writes no audit entry; the host does all three, so the request is answered as on a backend that is not clustered. The grace of the type's current pool is read by the host from its own sessions and the forwarding replica does not read its own, so a move made while another backend holds that grace can run the instance in two processes for at most one grace (30 seconds with the default heartbeat), which shows as a short double device connection that the grace ends |
 | The request | The pool has no published replica | `pool_not_connected`, 409; the text says the pool is "not running" for a pool the backend launches and "not connected" for a pool that connects from outside | Nothing is written and nothing stops |
 | The request | The type's assembly cannot be read on this replica, or its build cannot be listed or offered to a pool that connects from outside | Not a refusal of the pool: the request fails with `PluginFilesUnreadableException` (`plugin_files_unreadable`, 409), whose text says what is wrong with the build's files; a text that names a file names it by its path within the build, never a directory of the host | Nothing is written and nothing stops |
 | The request | The pool's verification of the type refuses the build (a verdict) | `verification_refused`, 409, with the verification's problem text, which ends with the pool's name and with the sentence that says what ends the kept refusal | Nothing is written and nothing stops. The refusal is recorded as every refusal of a verification is, each naming the pool: the Error log, the occurrence on the type's registration and the audit `plugin.load.rejected`. It is kept for that pool. The type's blocks, triggers and alert subscribers are not withdrawn, because the type serves in its own pool. The occurrence is keyed by replica, incarnation, subject and version, without the pool, so refusals of one version by two pools show as one occurrence with the summed count and the reason of the pool that refused last; nothing clears the occurrence until the backend's process restarts, and the kept refusal ends when the type is registered again, when it is released, when a later verification of the same file and declaration passes in the same pool, or at the backend's restart; a restart of a pool's process, the default pool's included, clears no refusal |
@@ -522,13 +522,19 @@ reports per running instance. The third block lists what is cut while a type mov
 
 The assignment answers `pool_unknown` as 404 and `type_not_offered`, `type_not_pooled`, `egress_proxy_not_configured`,
 `pool_not_connected`, `not_pool_host`, `pool_in_grace`, `pool_not_answering`, `verification_refused`,
-`assignment_changed` and `feature_managed` as 409, each with the code as `errorCode` and the refusal's text as the detail.
+`assignment_changed`, `feature_managed` and `capability_switched_off` as 409, each with the code as `errorCode` and the
+refusal's text as the detail. A forwarded assignment that the host did not run is answered 503 with the relay's code
+(`not-host`, `host_fenced`, `build_mismatch`, `forward_not_taken`, `forward_refused` or `forward_request_too_large`) and
+its text, which says that nothing ran. One that the host took and did not confirm (`forward_failed`,
+`forward_response_too_large`, the deadline of the forward or an answer that cannot be read) is answered 504
+`assignment_unconfirmed`: it may have been assigned, so the operator reads the pool list before trying again.
 A type that is not found is answered 404, as the permissions of a type are. Files of the type that this host cannot read
 are answered 409 with `errorCode` `plugin_files_unreadable` and the exception's text, which says what is wrong with the
 build's files; a text that names a file names it by its path within the build, never a directory of the host; the
 controller logs that answer at Error. A code the controller does not map is answered as a 500 by the handler.
 
-The texts of the ten refusals of the assignment have one home, `PoolAssignmentRefusals`; every one but
+The texts of the ten refusals of the assignment and of `assignment_unconfirmed`, eleven in all, have one home,
+`PoolAssignmentRefusals`; the texts of the forward codes are the type forward's. Every one of the eleven but
 `pool_in_grace` names the type, and every one but `type_not_offered` the pool. The text of `not_pool_host` is made by
 `PoolHostRefusals`, which makes the texts of every other refusal of that code.
 
@@ -1917,8 +1923,13 @@ reports](#a-move-reports) lists each refusal in the order of the checks. The one
 verification in the target pool, bounded by the verification's own deadline (a describe, 30 s). The row and the audit
 entry `plugin.pool.assigned` (the type, the pool it left and the pool it entered) are written in one save, a row being
 removed when the pool is `default`. On a clustered host a replica that holds no session of the target pool, when the pool
-connects, refuses the request with `not_pool_host` (the verification needs the pool's own session); a move to the pool
-the backend launches is verified by the local pool as on a host that is not clustered. The assignment carries no
+connects, forwards the request to the host of the pool (`pool.assign` of the type forward, bounded by 90 s), which runs the
+checks that follow, the verification and the write under the acting user and never forwards again, because the
+verification needs the pool's own session. `not_pool_host` is what the request answers only when no host is known or the
+host lost the pool's session meanwhile. A move to the pool the backend launches is verified by the local pool as on a
+host that is not clustered and is never forwarded. The host reads the grace of the type's current pool from its own
+sessions; a move made while another backend holds that grace can run the instance in two processes for at most one
+grace, which the grace ends. The assignment carries no
 version check and no window check: the change-log type is additive. No pool is created or assigned on a cluster until
 every replica runs the build that admits pools ([a clustered host and its pools](#a-clustered-host-and-its-pools)).
 
@@ -4186,10 +4197,10 @@ gateway.
   hosted by replica '{replica}'", "which no replica hosts now" or "whose host is not known now", and "This replica cannot
   reach it (not_pool_host)." The assignment of a type has its own wording, with the same code. The status of each entry
   point is the one it answered before: 400 for a device command, a resync and a test notification, 409 for a reload and
-  for an assignment, 503 for a plugin's HTTP endpoint. A call for a running instance does not end there while the table
+  for an assignment (with the forward codes of an assignment as below), 503 for a plugin's HTTP endpoint. A call for a running instance does not end there while the table
   names the instance: it is forwarded ([the instances of a pool another backend hosts](#the-instances-of-a-pool-another-backend-hosts)),
   and `not_pool_host` is what a backend answers that has no host, no readable table or no entry for it, and for the type-level
-  calls that are not forwarded (triggers, verification and assignment). A block and an alert of a pooled type are forwarded to
+  calls that are not forwarded (verification). The assignment of a type is forwarded to the host ([moving a type](#moving-a-type)). A block and an alert of a pooled type are forwarded to
   the host ([blocks](#a-block-of-a-type-whose-pool-another-backend-hosts)) and end as `not_pool_host` only where no host is known. The starts of the configuration, options, repair and action flows
   are relayed to the host of the pool and answer `not_pool_host`, 503, only where no host is known.
 - **A forwarded call that ends without a result.** `gone`, `not-host`, `host_fenced`, `not-admitted`, `build_mismatch`,
@@ -4201,7 +4212,10 @@ gateway.
   and answers 504 like an unconfirmed forward, because it may have run. A reload the host refuses as a local reload refuses (not found, being deleted,
   forbidden, not running) is answered as that local reload is: 404, 409, 403 and 409 without the code. A forwarded device command that
   carries an idempotency key replays safely; one without a key, an actor's command, may have run, like the other
-  unconfirmed forwards.
+  unconfirmed forwards. A forwarded assignment of a type is answered 503 with the code for `not-host`, `host_fenced`,
+  `build_mismatch`, `forward_not_taken`, `forward_refused` and `forward_request_too_large`, and 504
+  `assignment_unconfirmed` for `forward_failed`, `forward_response_too_large`, a timeout and an answer that cannot be read,
+  because the host may have written the assignment.
 - **The pool list.** `HostReplicaId` of the list names the host: this replica when it holds the session, otherwise the
   host that the table names. For a pool that another replica hosts, `Connected`, `Since`, `ReplicaId` and `Build` are the
   host's, and each instance's `RunningPoolId` is what the host reports. A table that cannot be read leaves the local

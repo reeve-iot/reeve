@@ -553,8 +553,9 @@ forward that comes back, with the statuses `ok`, `failed`, `refused`, `not-host`
 `forward_too_large` and `unreadable`. The host answers in this order, and the first that applies ends the check:
 `build_mismatch`; `refused` for an operation outside its table; `not-host` when it does not publish that pool replica;
 `host_fenced`; then it runs the operation and answers `ok` with the body, or `failed` with the code, message and data of
-the failure. The operations are `block.execute`, `alert.deliver` and `pool.assign`, which no host runs and every
-host answers `refused`. The host stops an operation at the deadline the forward carried and answers `deadline_exceeded` when it
+the failure. The operations are `block.execute`, `alert.deliver` and `pool.assign`. The body of `pool.assign` is the acting user's id
+and the caller (`Actor` or `System`) and its answer is an empty object; the host runs the assignment of the type to its
+pool under that user, within 90 s, and never forwards it again. The host stops an operation at the deadline the forward carried and answers `deadline_exceeded` when it
 does. A `failed` answer is turned back into the failure the pool call would have been, at the sender, by the rules of a local
 call.
 

@@ -139,9 +139,9 @@ Upgrading:
   launches, an operator can run pools in containers of their own that connect to the backend with a token. On a
   clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a
   person, an automation or another plugin does with a running instance reaches it from every replica (see the next
-  entry); what needs the pool's own session or the type rather than the instance is refused on another replica with
-  `not_pool_host`, which names the host: triggers and the assignment of a type. The start of
-  a configuration, options, repair or action flow, a workflow block and an alert for a subscriber are relayed to the host. No pool is created or assigned on a cluster until every replica runs this
+  entry). The start of
+  a configuration, options, repair or action flow, a workflow block, an alert for a subscriber and the assignment of a
+  type are relayed to the host. No pool is created or assigned on a cluster until every replica runs this
   build. The new Pools tab of the Plugins pages (`/app/admin/plugin-pools`) creates a
   pool and shows its token once, rotates and deletes it, lists the plugin types and instances of every pool and moves a
   type to another pool; a type's card shows a chip with its pool when it is not `default`, and the system status links
@@ -202,8 +202,8 @@ Upgrading:
   with `pool_unknown`, `type_not_offered` (a type installed at a version this host does not offer, 409; its text names
   the installed version), `type_not_pooled`, `pool_not_connected`, `pool_in_grace` (the type's current pool lost its
   session less than 30 seconds ago with the default heartbeat), `egress_proxy_not_configured`, `verification_refused`,
-  `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and, on a clustered backend for a pool that
-  another replica hosts, `not_pool_host`. A move to `default`
+  `pool_not_answering`, `assignment_changed`, `plugin_files_unreadable` and, on a clustered backend where no replica
+  hosts the pool or its host is not known, `not_pool_host`. A move to `default`
   looks the type up and, when it is not installed or not offered, removes the type's row, when it has one; it is the
   way to free a pool of such a row.
   The instances reload in the new pool and load the installed version of the type; an instance whose move is refused
@@ -285,6 +285,13 @@ Upgrading:
   publishing replica, and alerts are not kept in order across replicas. See [a block of a type whose pool another backend
   hosts](docs/architecture/plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts) and [the type
   forward](docs/architecture/cluster.md#a-call-for-a-type-of-a-pool-another-backend-hosts).
+- The assignment of a type to a pool that another replica hosts is made by that host, under the acting user, where the
+  replica that received the request answered `not_pool_host`. The forward codes that mean nothing ran answer 503 with
+  their own code, and an end the host did not confirm answers 504 `assignment_unconfirmed`: it may have been assigned, so
+  read the pool list before trying again. `capability_switched_off` is answered 409 for an assignment, as
+  `feature_managed` is. A move made while another backend holds the grace of the type's current pool can run an
+  instance in two processes for at most one grace. The relay operation `pool.assign` needs no gate: a replica of
+  another build answers `build_mismatch`. See [moving a type](docs/architecture/plugins.md#moving-a-type).
 - A device command whose forward to the host ended `forward_failed`, and so may have run, is recorded as timed out and
   answers 504, as an unconfirmed forward does, where it was recorded as failed.
 - The reload dialog confirms a reload that another replica ran only from a health report that replica published after the

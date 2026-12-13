@@ -311,12 +311,18 @@ The request is refused before anything changes in these cases, each with a code 
 `pool_not_connected` (the pool has no live session: start it, or try again when the pool the backend launches runs),
 `pool_in_grace` (the pool the type is assigned to lost its session less than one grace ago, 30 seconds with the
 default heartbeat: try again then),
-`not_pool_host` (on a clustered backend, the pool is hosted by another replica or by none: the text names the host,
-and the request is answered once a replica that hosts the pool receives it),
+`not_pool_host` (on a clustered backend, no replica hosts the pool or its host is not known now: a request that reaches
+a replica that does not host the pool is forwarded to the one that does and answered by it; the text names the host
+when one is named but cannot be reached from this replica),
 `type_not_offered`, `type_not_pooled`, `pool_unknown`, `egress_proxy_not_configured` (a type that uses network egress,
 below), `verification_refused`, `pool_not_answering`, `assignment_changed` (another request changed the type at the same
-moment: read the tab and try again), `feature_managed`, and `plugin_files_unreadable` when the
-backend cannot list the type's files. [What each means and what the backend
+moment: read the tab and try again), `feature_managed`, `capability_switched_off`, and `plugin_files_unreadable` when the
+backend cannot list the type's files. When the request was forwarded to the host and the host did not run it
+(`not-host`, `host_fenced`, `build_mismatch`, `forward_not_taken`, `forward_refused`, `forward_request_too_large`), the
+answer is 503 with that code and nothing was assigned: try again. When the host took it and did not confirm,
+`assignment_unconfirmed` (504) says it may have been assigned: read the pool list before you try again. A move made while
+another backend holds the grace of the type's current pool can run an instance in two processes for at most one grace
+(30 seconds with the default heartbeat), a short double connection of its devices. [What each means and what the backend
 does](../architecture/plugins.md#a-move-reports) is in the architecture; [what to
 do](troubleshooting.md#a-pool-or-assignment-refusal) is in troubleshooting.
 
