@@ -32,6 +32,8 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
     private readonly IInputPlugin plugin = Substitute.For<IInputPlugin>();
     private readonly Guid instanceId = Guid.NewGuid();
     private readonly Guid userId = Guid.NewGuid();
+    private readonly OwnedMeterFactory meters = new();
+    private readonly DomainMetrics domainMetrics;
     private Guid deviceId;
 
     public DeviceServiceForwardOutcomesTests()
@@ -39,9 +41,14 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
         manager.GetInputPlugin(instanceId).Returns(plugin);
         manager.GetPluginTypeId(instanceId).Returns("test.plugin");
         plugin.SupportsTypedCommands.Returns(true);
+        domainMetrics = new DomainMetrics(meters);
     }
 
-    public void Dispose() => db.Dispose();
+    public void Dispose()
+    {
+        db.Dispose();
+        meters.Dispose();
+    }
 
     public static TheoryData<string> NothingRan => new()
     {
@@ -53,12 +60,29 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
         public DateTimeOffset UtcNow => now;
     }
 
-    private sealed class NoOpMeterFactory : System.Diagnostics.Metrics.IMeterFactory
+    private sealed class OwnedMeterFactory : System.Diagnostics.Metrics.IMeterFactory
     {
-        public System.Diagnostics.Metrics.Meter Create(System.Diagnostics.Metrics.MeterOptions options) => new(options.Name, options.Version);
+        private readonly List<System.Diagnostics.Metrics.Meter> meters = [];
+
+        public bool Owns(System.Diagnostics.Metrics.Instrument instrument)
+        {
+            lock (meters) return meters.Contains(instrument.Meter);
+        }
+
+        public System.Diagnostics.Metrics.Meter Create(System.Diagnostics.Metrics.MeterOptions options)
+        {
+            var meter = new System.Diagnostics.Metrics.Meter(options.Name, options.Version);
+            lock (meters) meters.Add(meter);
+            return meter;
+        }
 
         public void Dispose()
         {
+            lock (meters)
+            {
+                foreach (var meter in meters)
+                    meter.Dispose();
+            }
         }
     }
 
@@ -67,7 +91,7 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
         var authorization = new AuthorizationService(db, HomeConfigs.Over(db), new FixedClock(Now));
         var accessor = Substitute.For<ICurrentUserAccessor>();
         return new(db, new FixedClock(Now), manager, Substitute.For<IDeviceRealtimeNotifier>(),
-            new DomainMetrics(new NoOpMeterFactory()), Substitute.For<IAuditWriter>(),
+            domainMetrics, Substitute.For<IAuditWriter>(),
             authorizationService: authorization,
             currentUserAccessor: accessor,
             accessContexts: TestAccessContexts.Create(db, new MemoryCache(new MemoryCacheOptions()), authorization, accessor),
@@ -108,12 +132,12 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
             userId, deviceId, new Dictionary<string, JsonElement> { ["vendor.raw_mode"] = value.RootElement.Clone() }, CancellationToken.None, idempotencyKey);
     }
 
-    private static System.Diagnostics.Metrics.MeterListener ListenForCommandResults(List<string> results)
+    private static System.Diagnostics.Metrics.MeterListener ListenForCommandResults(List<string> results, OwnedMeterFactory owner)
     {
         var listener = new System.Diagnostics.Metrics.MeterListener();
         listener.InstrumentPublished = (instrument, meterListener) =>
         {
-            if (instrument.Name == "reeve_device_commands_total")
+            if (instrument.Name == "reeve_device_commands_total" && owner.Owns(instrument))
                 meterListener.EnableMeasurementEvents(instrument);
         };
         listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
@@ -183,7 +207,9 @@ public sealed class DeviceServiceForwardOutcomesTests : IDisposable
         await SeedAsync();
         RawFails(new PooledPluginCallException("forward_failed", "the relay failed"));
         var results = new List<string>();
-        using var listener = ListenForCommandResults(results);
+        using var listener = ListenForCommandResults(results, meters);
+        using var otherMeters = new OwnedMeterFactory();
+        new DomainMetrics(otherMeters).RecordDeviceCommand("another.plugin", "success");
 
         await FluentActions.Awaiting(() => SetRawAsync("k1")).Should().ThrowAsync<DeviceCommandTimeoutException>();
         await FluentActions.Awaiting(() => SetRawAsync("k1")).Should().ThrowAsync<DeviceCommandTimeoutException>();

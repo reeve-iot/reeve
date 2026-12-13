@@ -8,7 +8,7 @@ namespace Reeve.Application.Tests;
 
 public sealed class WorkloadMetricsTests : IDisposable
 {
-    private readonly IMeterFactory meterFactory;
+    private readonly TestMeterFactory meterFactory;
     private readonly WorkloadMetrics metrics;
 
     public WorkloadMetricsTests()
@@ -32,6 +32,17 @@ public sealed class WorkloadMetricsTests : IDisposable
         observed["Healthy"].Should().Be(3);
         observed["Failed"].Should().Be(1);
         observed["Suspended"].Should().Be(2);
+    }
+
+    [Fact]
+    public void Gauge_ignores_the_providers_of_other_metrics_instances()
+    {
+        using var otherFactory = new TestMeterFactory();
+        using var other = new WorkloadMetrics(otherFactory);
+        other.SetCountProvider(() => new Dictionary<WorkloadInstanceState, int> { [WorkloadInstanceState.Failed] = 9 });
+        metrics.SetCountProvider(() => new Dictionary<WorkloadInstanceState, int> { [WorkloadInstanceState.Failed] = 1 });
+
+        CollectByState()["Failed"].Should().Be(1);
     }
 
     [Fact]
@@ -59,13 +70,13 @@ public sealed class WorkloadMetricsTests : IDisposable
         observed.Values.Should().NotBeEmpty().And.OnlyContain(v => v == 0);
     }
 
-    private static Dictionary<string, int> CollectByState()
+    private Dictionary<string, int> CollectByState()
     {
         var result = new Dictionary<string, int>(StringComparer.Ordinal);
         using var listener = new MeterListener();
         listener.InstrumentPublished += (instrument, l) =>
         {
-            if (instrument.Name == WorkloadMetrics.InstancesByStateGauge)
+            if (instrument.Name == WorkloadMetrics.InstancesByStateGauge && meterFactory.Owns(instrument))
             {
                 l.EnableMeasurementEvents(instrument);
             }
@@ -96,6 +107,8 @@ public sealed class WorkloadMetricsTests : IDisposable
     private sealed class TestMeterFactory : IMeterFactory
     {
         private readonly List<Meter> meters = [];
+
+        public bool Owns(Instrument instrument) => meters.Contains(instrument.Meter);
 
         public Meter Create(MeterOptions options)
         {
