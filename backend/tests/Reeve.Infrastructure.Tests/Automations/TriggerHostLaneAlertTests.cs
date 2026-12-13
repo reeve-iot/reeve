@@ -1,6 +1,12 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
+using Reeve.Application.Abstractions;
+using Reeve.Application.Alerts;
 using Reeve.Domain.Alerts;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
 using Reeve.Infrastructure.Tests.Plugins.Repairs;
 using Xunit;
 
@@ -90,6 +96,42 @@ public sealed class TriggerHostLaneAlertTests
         await newHost.ReconcileHostAlertsAsync();
 
         OpenPooled().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pooled_alert_that_cannot_be_raised_or_cleared_is_logged_under_the_pooled_kind()
+    {
+        var log = new RecordingLog<TriggerArmAlerts>();
+        var registry = Substitute.For<IAlertRegistry>();
+        registry.RaiseAsync(Arg.Any<AlertRaiseRequest>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException(new InvalidOperationException("the store is down")));
+        registry.ClearAsync(Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<bool>(new InvalidOperationException("the store is down")));
+        var facts = Substitute.For<ITriggerArmAlertFacts>();
+        var automationId = Guid.NewGuid();
+        facts.ReadAutomationNamesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<Guid, string> { [automationId] = "Porch light" });
+        var clock = Substitute.For<ISystemClock>();
+        clock.UtcNow.Returns(DateTimeOffset.Parse("2026-10-23T00:00:00Z"));
+        var reconciler = new TriggerArmAlerts(facts, registry, alerts, clock, log);
+        var failure = new TriggerArmFailure(TriggerArmFailureReason.TimedOut, null, clock.UtcNow);
+
+        (await reconciler.ReconcilePooledAsync(
+            [new UnarmedTrigger(Guid.NewGuid(), automationId, "acme.pooled-trigger", failure, true, TriggerLaneRig.PoolId)],
+            _ => true, CancellationToken.None)).Should().BeFalse();
+        await alerts.RaiseAsync(new AlertRaiseRequest(
+            AlertFingerprint.Create(AlertKindCatalog.All[TriggerArmAlerts.PooledKind], new Dictionary<string, string?>
+            {
+                ["automationId"] = Guid.NewGuid().ToString("D"),
+                ["poolId"] = TriggerLaneRig.PoolId,
+            }),
+            IssueSeverity.Warning, new AlertPayload("open", null, null, null, null), clock.UtcNow));
+        (await reconciler.ReconcilePooledAsync([], _ => true, CancellationToken.None)).Should().BeFalse();
+
+        var warnings = log.At(LogLevel.Warning);
+        warnings.Should().HaveCount(2);
+        warnings.Should().OnlyContain(line => line.Contains(TriggerArmAlerts.PooledKind));
+        warnings.Should().NotContain(line => line.Contains(TriggerArmAlerts.Kind + " "));
     }
 
     [Fact]
