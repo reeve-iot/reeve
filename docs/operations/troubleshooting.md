@@ -343,6 +343,22 @@ A pool that starts without `REEVE_POOL_ID` says on its standard error that `REEV
 starts without `REEVE_POOL_FILES_DIR` ends with exit code 2 and a text that names it ([the settings of the
 pool](plugin-pools.md#settings-of-the-pool)).
 
+### The backend refuses to start over a pool setting
+
+Three starts are refused before the first migration step, and the log says what to do:
+
+- `Plugins:Pools:Default:Token and Plugins:Pools:Default:RequiredProcesses are not read` names the leftover settings
+  (and `Plugins__Pools__Default__Token_FILE`): remove them, start, then create a pool in the panel, make it the default,
+  run its process with the token the panel shows and assign the native types the start lists
+  ([upgrading](upgrading.md#pools-are-created-in-the-panel)).
+- `Pools:N:Default repeats Pools:M:Default: at most one declared pool is the default` names two `Managed:Pools` entries
+  that both declare `Default: true`.
+- `Managed:Pools no longer declares the pool '<id>', which holds the plugin types a, b` names a pool that the
+  declaration dropped while it holds installed types: declare the pool again, or list the types under a declared pool.
+
+One Warning is logged and nothing is refused: `The native plugin types a, b are not assigned to a pool and do not run`.
+Assign each type in Settings > Plugins > Pools; the instances then start without a restart.
+
 ### A pool or assignment refusal
 
 A refused request answers with a code as `errorCode` and a text as the detail, and the panel shows the text inside the
@@ -357,15 +373,20 @@ dialog that sent the request, which stays open.
 | (no code) | A live camera view at a replica that does not host the pool shows a frozen picture and no end | The host ended the session and the one `End` it sends the viewer's replica was not delivered (its request slots were full or the relay lost it) | Reload the view; the replica learns of the end at the viewer's next signal, or when it sees another host for the pool |
 | `pool_required_processes_invalid` | 400 | The required process count is not 0 or 1 | Send 0 or 1 |
 | `pool_id_invalid` | 400 | The id is not 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a letter or digit | Choose another id |
-| `pool_reserved` | 400 | The id `default` belongs to the default pool | Choose another id |
 | `pool_name_invalid` | 400 | The name is blank, over 100 characters or holds a control or invisible formatting character | Choose another name |
 | `pool_exists` | 409 | A pool has this id | Choose another id, or use the pool that exists |
 | `pool_unknown` | 404 | No pool has this id, or it was deleted meanwhile | Reload the tab |
-| `pool_has_types` | 409 | The pool still holds types, which the text names (ten, and the count of the rest) | Move them to another pool, then delete the pool |
+| `pool_has_types` | 409 | The pool still holds installed plugin types, which the text names (ten, and the count of the rest); the default pool is no exception | Move the types to another pool in Settings > Plugins > Pools, or uninstall them, then delete the pool |
+| `pool_default_changed` | 409 | Another change of the default pool committed first | Reload the pools and make the pool the default again |
+| `no_plugin_pool` | 409 | An install or an update from a repository was refused because no pool exists | Create a pool, run its process and make it the default |
+| `install_pool_required` | 409 | No pool is the default and the install of a native type named no pool | Choose a pool in the install dialog, or make a pool the default |
+| `install_pool_unknown` | 422 | The pool the install named does not exist, or was deleted while the install ran | Choose an existing pool |
+| `install_pool_differs` | 409 | An update named another pool than the one its type runs in | Move the type in the Pools tab; an update keeps its pool |
+| `plugin_type_unplaced` | none (the health text of an instance) | A native type is in no pool, so its instances do not run | Assign the type to a pool in the Pools tab; it starts without a restart |
 | `feature_managed` | 409 | `Managed:Pools` declares the pools | Change the declaration and restart the backend |
 | `type_not_offered` | 409 | The type is installed at a version this host does not offer | The type's registration record and its instances say why |
 | `type_not_pooled` | 409 | The type is not a native type that runs in a pool | Nothing to move |
-| `pool_not_connected` | 409 | The target pool has no live session; the text says the pool is "not running" for the pool the backend launches and "not connected" for a pool that connects | For a pool that connects, the default pool of the chart's Deployment or the Compose service included, start it or wait for its container to start it again, and read its own log, see [a pool does not connect](#a-pool-does-not-connect). For the pool the backend launches, which it launches again, try again when it runs; if it does not, read `Pool default replica … ended`, or `Pool default could not be run.`, in the backend's log |
+| `pool_not_connected` | 409 | The target pool has no live session; the text says the pool is "not running" for the pool the backend launches and "not connected" for a pool that connects | For a pool that connects, the chart's Deployment or the Compose service included, start it or wait for its container to start it again, and read its own log, see [a pool does not connect](#a-pool-does-not-connect). For the pool the backend launches, which it launches again, try again when it runs; if it does not, read `Pool default replica … ended`, or `Pool default could not be run.`, in the backend's log |
 | `pool_in_grace` | 409 | The pool the type is assigned to lost its session less than one grace ago, and the backend frees its instances only after that | Try again after the grace, 30 seconds with the default heartbeat |
 | `egress_proxy_not_configured` | 409 | The type uses network egress, the pool connects from outside and the backend has no `Plugins:Pools:EgressProxy` | See below |
 | `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |

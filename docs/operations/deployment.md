@@ -83,7 +83,7 @@ docker compose up -d
 ```
 
 `bootstrap-secrets.sh` creates the missing files under `deploy/secrets/`, in a directory only its owner can enter,
-and never replaces an existing file. The stack brings up TimescaleDB, Redis, the backend, the default pool
+and never replaces an existing file. The stack brings up TimescaleDB, Redis, the backend
 and the frontend on <http://localhost:5173>, which proxies the API to the backend. The Swagger UI is served
 only by a backend in the Development environment, not by this stack. The default services bind their ports to loopback. The optional `media-plane` profile publishes port 8189 on all interfaces, and the `matter-bridge` profile runs on the host network, so its ports (5540, 5541 and 8090) are on every interface. Set `FRONTEND_BIND` in `.env` to publish
 the frontend on another interface for your reverse proxy. Publish the frontend, never the backend:
@@ -105,7 +105,7 @@ the URLs an operator reaches after the first `docker compose up -d`, exiting non
 become healthy or any check fails. On exit it removes that project with `docker compose down -v`, deleting its
 volumes, unless `--keep` is passed. It never touches a stack started with a plain `docker compose up -d`, but
 that stack's ports must be free while it runs. No CI job runs it: the first `docker compose up` of the base stack, which
-builds the backend image and starts `default-pool` from it without pulling, is rendered by CI and started by hand only.
+builds the backend image, is rendered by CI and started by hand only.
 
 | Request | Expected |
 |---|---|
@@ -183,9 +183,8 @@ secrets:
   send each other through Redis; every backend reads the same file, and the upgrade that introduces it on a running
   multi-replica stack is in [upgrading](upgrading.md#introducing-the-cluster-ask-key). The database password file is
   shared by PostgreSQL and the backend; the backend receives a non-secret connection string plus
-  `Database__Password_FILE`. The script also creates `default-pool-token`, which every backend and the [default
-  pool](plugin-pools.md#the-default-pool-of-the-compose-stack) read. A stack whose `deploy/secrets/` predates the file
-  runs the script again: it keeps every file that exists.
+  `Database__Password_FILE`. The script creates no pool token: the panel shows each pool's token once, and you put it in
+  `secrets/plugin-pool-token` ([plugin pools](plugin-pools.md#the-pool-of-the-compose-stack)).
 - `bootstrap-secrets.sh` keeps `deploy/secrets/` at mode 0700 and the files at 0644, so the non-root
   backend user can read the bind-mounted secrets while other host users cannot enter the directory. It
   corrects the modes of an existing directory without changing contents. `deploy/secrets/` is ignored by
@@ -227,14 +226,14 @@ in [Secrets](secrets.md).
 
 `--profile '*'` enables both.
 
-### The default pool
+### The plugin pool
 
-`docker-compose.yml` runs the default pool as the service `default-pool`, on the stack's default network, and the backend
-waits for it when the stack stops. [Plugin pools](plugin-pools.md#the-default-pool-of-the-compose-stack) says what it
-sets and what the service shares with the backend. With `docker-compose.docker-workloads.yml` the backend joins the
+`docker-compose.yml` runs no pool, and no native plugin runs until you have created a pool in the panel, run its process
+with `docker-compose.plugin-pool.yml`, made it the default and assigned the types. [Plugin
+pools](plugin-pools.md#the-pool-of-the-compose-stack) says what the service sets and what it shares with the backend. With `docker-compose.docker-workloads.yml` the backend joins the
 network `reeve-workloads` and the pool does not.
 
-### An extra plugin pool
+### The plugin pool overlay
 
 `docker-compose.plugin-pool.yml` is an overlay, not a profile: it adds one pool that runs plugin types in a container of
 its own, on the stack's default network. It needs the line

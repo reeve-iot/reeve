@@ -130,9 +130,12 @@ npm run e2e:debug             # step-through
 `up.sh` exists because two things must happen before compose starts. The virtual-devices plugin artifact and its
 simulator image are mirrored into a local registry, and that mirror is the tier's device source. The remaining
 bind-mounted plugin binary is fetched. Skipping either leaves a stack that reports every container healthy and fails
-every device-bound spec in setup. `up.sh` then waits for `/api/auth/login-options` to answer and for the healthcheck of
-the `default-pool` service, which is the file the pool writes once the backend has accepted its session. Every native
-plugin type runs in that pool, and a start fails at once while it is away.
+every device-bound spec in setup. `up.sh` then waits for `/api/auth/login-options` to answer, seeds the row of the pool `default` through the test-only
+endpoint `POST /api/test/plugins/pools/default` (the row holds the hash of the stack's pool token, is the default pool
+and holds every native type the backend loaded), and waits for the healthcheck of the `default-pool` service, which is the
+file the pool writes once the backend has accepted its session. Every native plugin type runs in that pool, and a start
+fails at once while it is away. A reset of the database keeps the pool rows and their placements, and `resetDatabase` of
+the specs calls the seed endpoint after every reset, so a reset of every table gets the pool back.
 
 Stop the stack with `docker compose -f deploy/docker-compose.e2e.yml down`, and read the backend's log with the same
 file and `logs backend`.
@@ -279,7 +282,7 @@ harness compares against are in `frontend/e2e/visual/mockups/`. Runs are bounded
 
 `tools/roll-harness/roll.py` rolls the three-replica stack (`deploy/docker-compose.yml`, `docker-compose.multi.yml`
 and `docker-compose.roll.yml`) from an old release to the candidate, one replica at a time, and runs seven checks on
-every step. The stack's `default-pool` service runs the old build until the first replacement of each leg and is then
+every step. The stack's `plugin-pool` service runs the old build until the first replacement of each leg and is then
 recreated on the leg's target build before any backend, because a pool of a new build is refused `build_mismatch` and
 dials again until the first backend of its build serves. No CI job runs it. A contributor starts it by hand before changing anything that has to survive a rolling
 upgrade. It takes about 35 minutes forwards only and 55 as a round trip.
@@ -329,7 +332,7 @@ polls for an absence.
 | 4 | plugin update | on a mixed step an update of a deployment-bearing plugin answers 409 `host_builds_mixed` on a replica of each build. After the leg's last replacement the same call is accepted |
 | 5 | parameter encryption | a fresh sentinel written to a workload parameter is absent from the stored rows and `enc:v1:` is present (a direct read) |
 | 6 | outsider refused | a candidate process started with `--roll-from-for-testing 99.0.0` exits 76 and records a `[window] ` reason with no consecutive failure and no member row. `/api/system/status` shows the replica as `Refused` with its `refusalReason` |
-| 7 | native type in the default pool | on every replica that runs the build of the pool, `GET /api/plugins/pools` shows the pool `default` connected with that build and an instance of the native fixture type running in it. A replica of the other build is not asked, because a native type is unavailable there while the builds are mixed |
+| 7 | native type in the default pool | on every replica that runs the build of the pool, `GET /api/plugins/pools` shows the pool that is the default connected with that build and an instance of the native fixture type running in it. A replica of the other build is not asked, because a native type is unavailable there while the builds are mixed |
 
 The driver exits 1 when a check fails and 2 on an infrastructure fault or an incomplete step. A check that did not run
 is a failure.

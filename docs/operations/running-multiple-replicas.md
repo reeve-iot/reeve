@@ -739,8 +739,8 @@ admits the session hosts the pool. The pool dials the backend's address, so the 
 second dial of the pool is refused with `pool_hosted_elsewhere` while the first host holds the pool's host slot. A
 clustered host accepts every part of a pool's life:
 
-- A pool can be created, declared in `Managed:Pools` and assigned a type, and a pool that connects can be the default
-  pool (`Plugins:Pools:Default:Launch` at `None`). Set `Launch` to the same value on every replica and change it only
+- A pool can be created, declared in `Managed:Pools` and assigned a type, and every pool connects when
+  `Plugins:Pools:Default:Launch` is `None`. Set `Launch` to the same value on every replica and change it only
   after a roll has finished: nothing detects replicas that disagree.
 - The plugin instances of a pool's types start on the pool's host only. A replica that is not the host forwards a call
   for one of them, such as a device command, a plugin's HTTP endpoint or a view, to the host, and refuses with
@@ -754,17 +754,17 @@ clustered host accepts every part of a pool's life:
   memory of the replica that hosts the pool, so a pool is told the address of its host's listener and no other. A type
   whose effective grant includes `http.outbound` runs in a pool that connects on a clustered host.
 
-The Compose files run the default pool as the service `default-pool` and give `backend`, `backend2` and `backend3` the
-pool token, `Plugins__Pools__Default__Launch` at `None` and an egress proxy section of their own, advertised as the
-service's own name. Set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so every pool, the default pool
-and an extra pool of `docker-compose.plugin-pool.yml`, dials the balancer. The balancer needs no setting for it: it
+The Compose files run no pool in the default stack and give `backend`, `backend2` and `backend3` no pool token,
+`Plugins__Pools__Default__Launch` at `None` and an egress proxy section of their own, advertised as the service's own
+name. Set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so every pool, the pool of
+`docker-compose.plugin-pool.yml` included, dials the balancer. The balancer needs no setting for it: it
 passes `Authorization` and the upgrade, and a refusal such as `pool_hosted_elsewhere` or `build_mismatch` is answered
 inside the accepted WebSocket session, so the pool redials and the balancer picks the next replica. The handshake limit counts each pool under its own address behind this balancer ([plugin
-pools](plugin-pools.md#settings-of-the-pool)). The backends depend on the pool services, so a stop ends the
-pools last; the extra pool's overlay ties only `backend` to the pool, and `backend2` and `backend3` may stop after it.
-The chart renders the default pool and `pools` as Deployments of one replica that dial the backend Service, with any
+pools](plugin-pools.md#settings-of-the-pool)). The plugin pool overlay ties only `backend` to the pool, so a stop ends the
+pool after `backend`, and `backend2` and `backend3` may stop after it.
+The chart renders its pools as Deployments of one replica that dial the backend Service, with any
 number of backend replicas, and sets `Plugins__Pools__Default__Launch` to `None` and the egress proxy section, advertised
-as the pod's own address, on every backend pod ([the default pool](helm-values.md#the-default-pool)).
+as the pod's own address, on every backend pod ([the chart's pools](helm-values.md#extra-plugin-pools)).
 
 ## The Docker workload provider
 

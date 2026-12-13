@@ -126,8 +126,7 @@ additions with their own credential overlays:
 | `docker-compose.media-plane-secrets.yml` | The media plane's `Password` and `IngestSecret` to the backend | `cameras-media-plane-password`, `cameras-media-plane-ingest-secret` |
 | `docker-compose.matter-dac-key-secrets.yml` | The bridge's production DAC key (`MATTER_DAC_KEY_FILE`) | `matter-dac-key` |
 | `docker-compose.multi.profile-secrets.yml` | The same profile credentials to replicas two and three | as above |
-| `docker-compose.yml` | The default pool's token, to every backend (`Plugins__Pools__Default__Token_FILE`) and to the `default-pool` service (`REEVE_POOL_TOKEN_FILE`); `bootstrap-secrets.sh` creates it | `default-pool-token` |
-| `docker-compose.plugin-pool.yml` | An extra plugin pool's token (`REEVE_POOL_TOKEN_FILE`) | `plugin-pool-token` |
+| `docker-compose.plugin-pool.yml` | A plugin pool's token, as the panel showed it (`REEVE_POOL_TOKEN_FILE`); the backend holds no pool token | `plugin-pool-token` |
 
 Create the files with restrictive host permissions. The pool's token file follows the pattern of the other files:
 the directory at mode `0700` and the file at mode `0644`, owned by the operator; on another machine, a directory only

@@ -1,29 +1,35 @@
 # Plugin pools
 
 Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private session.
-The default pool is the pool every plugin type runs in unless you assign the type elsewhere. The backend starts it as a
-child process in the developer's own run, or, with `Plugins:Pools:Default:Launch` at `None`, starts no pool and the default pool is a pool that
-connects, which has no row and takes its token from the backend's configuration
-([configuration](configuration.md#the-default-pool-process)). The Helm chart runs it that way, as a Deployment of its
-own ([the default pool](helm-values.md#the-default-pool)), and the Compose stack runs it as the service `default-pool`
-of `docker-compose.yml` ([below](#the-default-pool-of-the-compose-stack)). Each way has its own answer to what a plugin of the default
-pool shares with the backend: [plugin trust](../architecture/security/plugin-trust.md) states it. An extra pool is a
-pool you run as a container of your own, which connects to the backend with a token. It gives a plugin type a process
-and a container limit of its own, and on another machine hardware of its own. How the session works inside is in [a
-pool that connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
+A pool is a row you create in the panel, or declare in [`Managed:Pools`](#declaring-pools-in-managed-configuration), with
+a token that the panel shows once. You run the pool's process yourself, with that token, as a container of your own: the
+Helm chart runs it as a Deployment ([the chart's plugin pools](helm-values.md#extra-plugin-pools)) and the Compose stack
+as the service `plugin-pool` of `docker-compose.plugin-pool.yml` ([below](#the-pool-of-the-compose-stack)). In the
+developer's own run the backend starts one process as a child ([configuration](configuration.md#the-default-pool-process)),
+which serves the id `default` and takes no token.
 
-An extra pool is meant to run on the network of the site the backend manages, which is at most one complex of
+A plugin type runs in the pool it is **placed** in, and only there. An install of a native type places it in the pool
+the install names, or else in the pool that is the **default**; an update keeps the pool, and a pool that becomes the
+default later moves nothing that is placed already. The default is a switch of one pool in the panel (exactly one pool
+or none), and it is only the pool that new installs choose when they name none. A native type that is in no pool does
+not run until you assign it in the panel ([a type that is in no pool](#a-type-that-is-in-no-pool)). Each way to run a
+pool has its own answer to what a plugin of the pool shares with the backend: [plugin
+trust](../architecture/security/plugin-trust.md) states it. A pool gives a plugin type a process and a container limit of
+its own, and on another machine hardware of its own. How the session works inside is in [a pool that connects from
+outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
+
+A pool is meant to run on the network of the site the backend manages, which is at most one complex of
 buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.
 
-## What an extra pool is, and what it is not
+## What a pool is, and what it is not
 
 - **One backend replica hosts it.** A pool keeps one session with one backend. On a clustered backend
   (`Coordination:Clustered`) that replica is the pool's host: the plugin instances of the pool's types start and run on
   it, and the other replicas forward a call for one of them to the host
   ([what a clustered install does with a pool][clustered]). The pool dials the backend's address, so any replica can
   take the session, and the replicas learn the host from each other's status reports within one or two status
-  intervals. The chart runs the default pool of a clustered install as one Deployment that dials the backend Service
-  ([the default pool](helm-values.md#the-default-pool)), so one replica hosts it.
+  intervals. The chart runs each pool of a clustered install as one Deployment that dials the backend Service
+  ([the chart's pools](helm-values.md#extra-plugin-pools)), so one replica hosts it.
 - **Exactly the backend's build.** The pool runs the backend's own image and tag, started as
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
   ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
@@ -35,7 +41,8 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
   ([what "not connected" means](#what-not-connected-means)). A pool that connects can keep a file for whatever starts
   it to read ([`REEVE_POOL_READY_FILE`](#settings-of-the-pool)); the backend does not read it. The pools of the chart have
   no probe and set no ready file.
-- **The backend does not run it.** The backend neither starts, supervises nor kills an extra pool. Only the container's
+- **The backend does not run it.** The backend neither starts, supervises nor kills a pool (except the child it starts in
+  the developer's own run). Only the container's
   runtime reads its exit codes and restarts it, the container has its own memory limit and environment, and a child
   process a plugin started ends with the container ([what a pool does not get from the backend][not-get]).
 - **It keeps its own copy of the plugin files.** The backend does not share its file system with the pool. It lists
@@ -50,38 +57,54 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
 
 ## Create the pool in the panel
 
-Open Plugins, then the Pools tab (`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`, and
-creating a pool and moving a type need the capability `PluginInstall`; rotating a token and deleting a pool do not
-([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)). It lists the default pool and
-every extra pool with whether it is connected (running, for the pool the backend launches), since when, and the plugin
-types it holds with their instances. On a clustered host a pool that connects shows the replica that hosts it ("Hosted by
-replica ...") with the host's session, build and instances, and no host line when no replica hosts it;
+A fresh install has no pool, and no plugin can be installed or updated from a repository until one exists. Open Plugins,
+then the Pools tab (`/app/admin/plugin-pools`). The tab needs the permission `integrations.manage`, and creating a pool,
+making a pool the default and assigning a type need the capability `PluginInstall`; rotating a token, clearing the
+default and deleting a pool do not ([what a pool request answers](../architecture/plugins.md#what-a-pool-request-answers)).
+It lists every pool with whether it is connected (running, for the pool the backend launches), since when, and the
+plugin types it holds with their instances. On a clustered host a pool that connects shows the replica that hosts it
+("Hosted by replica ...") with the host's session, build and instances, and no host line when no replica hosts it;
 [the pool's alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert) says that no replica hosts
 it. A card shows the host one or two status intervals after the pool connected.
 
-The default pool has no row, so its card has no New token and no Delete, and a request to rotate or delete it or to
-create a pool with its id is refused ([what a pool request
-answers](../architecture/plugins.md#what-a-pool-request-answers)). With `Plugins:Pools:Default:Launch` at `Child` the
-card says the backend runs the pool. With `None` the card does not say so and says instead that the pool's token is
-`Plugins:Pools:Default:Token`; changing it is described under [the default pool
-process](configuration.md#the-default-pool-process).
-
 1. Choose Add pool. The id is 1 to 63 characters of lowercase letters, digits and hyphens that begins and ends with a
-   letter or digit (`default` is reserved) and the name is 1 to 100 characters. The id is what the pool presents when
-   it connects.
+   letter or digit, and the name is 1 to 100 characters. The id is what the pool presents when it connects. `default` is
+   an id like any other.
 2. The panel shows the pool's token once. Copy it before you close the dialog: nothing stores or lists it, and a
    lost token is replaced by [a new one](#the-token-and-its-rotation).
 3. Start the pool by one of the roads the dialog shows: two Compose roads and the Helm values.
+4. Make the pool the default. The default is the pool that a native install chooses when it names none, and there is at
+   most one. Clear it, or make another pool the default, whenever you like: nothing that is placed moves.
+5. Assign the types that are in no pool ([below](#a-type-that-is-in-no-pool)). Each type starts without a restart.
+
+With no pool, installing or updating a plugin from a repository, by hand or automatically, is refused with
+`no_plugin_pool`; uninstalling, the instances and the Pools tab keep working. With pools and no default, a native
+install must name its pool and is refused with `install_pool_required` otherwise; an install of a WASM plugin needs no
+pool choice. A pool that still holds an installed plugin type cannot be deleted: move the types to another pool or
+uninstall them first (`pool_has_types`). The default pool can be deleted, and then no pool is the default.
 
 A request the backend refuses (a repeated id, an id or name that does not fit, a pool that still holds types when you
 delete it) shows the backend's text inside the dialog, which stays open. The tab shows a managed feature read-only
 ([`Managed:Pools`](#declaring-pools-in-managed-configuration)).
 
+## A type that is in no pool
+
+A native type has a pool only when a row says so: the install writes it, and so does an assignment in the panel. A type
+that has no row, which is every bundled native type of an install that was never assigned and any type installed before
+placement existed, is **not in a pool** and does not run. Its instances show the health `Faulted` with the text "The
+plugin type '<type>' is not assigned to a pool, so it does not run. Assign it to a pool in Settings > Plugins > Pools
+(plugin_type_unplaced)", and the start of the backend logs one Warning that names every such type. Nothing starts a
+retry that you would have to wait for: assign the type in the Pools tab ("Not assigned to a pool"), and every
+replica starts its instances as soon as it applies the assignment, without a restart.
+
+A bundled type keeps its pool when its last instance is deleted; only an uninstall removes the row.
+
 ## Run it beside the backend's Compose stack
 
 The overlay `deploy/docker-compose.plugin-pool.yml` adds one pool to the stack. The dialog's first road gives it the
 pool's id and token. Compose refuses the overlay while `REEVE_POOL_ID` is missing from `deploy/.env`, so start the
-stack and create the pool first, write the two values, and only then name the overlay in the command. The overlay
+stack, create the pool in the panel first, write the two values, and only then name the overlay in the command; then make
+the pool the default and assign the types in the panel. The overlay
 adds the pool to the dependencies of the backend, so a stop of the stack ends the pool after the backend.
 
 1. Put the line `REEVE_POOL_ID=<the id>` in `deploy/.env`.
@@ -95,7 +118,8 @@ adds the pool to the dependencies of the backend, so a stop of the stack ends th
    docker compose -f docker-compose.yml -f docker-compose.plugin-pool.yml up -d
    ```
 
-The overlay is written for one pool. With `docker-compose.multi.yml` name it after the multi file and set
+The default stack runs no pool, so a fresh stack runs no native plugin until you have done this once per database. The
+overlay is written for one pool. With `docker-compose.multi.yml` name it after the multi file and set
 `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`, so the pool dials the balancer and any backend can take
 its session ([running multiple replicas][clustered]). Only `backend` waits for the pool when the stack
 stops: `backend2` and `backend3` may stop after it. A second pool beside the stack is a copy of the `plugin-pool` service with its
@@ -126,35 +150,32 @@ whatever the stack's network reaches and is not held to its grant: read the know
 network through the proxy only by its vended client][proxy-limit]. Keeping the pool's network apart from what you want
 kept from it is yours to arrange.
 
-## The default pool of the Compose stack
+## The pool of the Compose stack
 
-`docker-compose.yml` runs the default pool as the service `default-pool`, a pool that connects, and sets
-`Plugins__Pools__Default__Launch` to `None`, the token file and the egress proxy section on the backend. The service runs
-from the image Compose builds for the backend, with the id `default`, and reads the token from the file
-`deploy/secrets/default-pool-token`, which `scripts/bootstrap-secrets.sh` creates with the others (it creates only the
-files that are missing). The token is `rpt_` and 43 characters, as [above](#the-token-and-its-rotation). The service has
-the hardening, the restart policy, the stop grace period and the files volume of the extra pool's overlay, for the same
-reasons ([above](#run-it-beside-the-backends-compose-stack)), a volume of its own, `default-pool-files`, and a memory
-limit of 1G that the backend's does not share. It is on the stack's default network, so it can reach the database and
-Redis by network as every service can; their passwords stay in the backend. With
+`docker-compose.yml` runs no pool and sets `Plugins__Pools__Default__Launch` to `None` and the egress proxy section on the
+backend, which holds no pool token. The pool is the service `plugin-pool` of `docker-compose.plugin-pool.yml`
+([above](#run-it-beside-the-backends-compose-stack)): it runs from the image Compose builds for the backend, with the id
+you created in the panel and the token the panel showed, and has the hardening, the restart policy, the stop grace
+period, the files volume and the memory limit of 1G that the table lists. It is on the stack's default network, so it can
+reach the database and Redis by network as every service can; their passwords stay in the backend. With
 `docker-compose.docker-workloads.yml` the backend joins the network `reeve-workloads` and the pool does not.
 
-The backend depends on the pool, so a stop of the stack ends the pool last, and the pool dials the backend until it
-answers. The `default-pool` service of a stack with `docker-compose.multi.yml` serves every backend: set
-`REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so the pool dials the balancer, which hands its session to
-any backend. Each backend has the token file, the same `Plugins__Pools__Default__Launch` of `None` and its own egress
-proxy address (`backend`, `backend2`, `backend3`). `Launch` is the same on every backend, and a change of it is a full
-stop ([upgrading](upgrading.md#the-full-stop)).
+The backend depends on the pool in the overlay, so a stop of the stack ends the pool last, and the pool dials the backend
+until it answers. With `docker-compose.multi.yml` set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so
+the pool dials the balancer, which hands its session to any backend. Each backend has the same
+`Plugins__Pools__Default__Launch` of `None` and its own egress proxy address (`backend`, `backend2`, `backend3`).
+`Launch` is the same on every backend, and a change of it is a full stop ([upgrading](upgrading.md#the-full-stop)).
 
-What a plugin of the default pool shares with the backend is in [plugin
+What a plugin of a pool shares with the backend is in [plugin
 trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The service
-shares neither the backend's files nor its secrets nor its environment. The token is read once at start by the backend and
-by the service: after a change to the file, recreate both (`docker compose up -d --force-recreate backend default-pool`).
-The service's output is in its own log (`docker compose logs default-pool`) and not in the backend's. A pool that is away
-is reported as every pool that connects is ([what "not connected" means](#what-not-connected-means)); the stack's
-`restart: unless-stopped` starts the service again after every exit.
+shares neither the backend's files nor its secrets nor its environment. The token is read once at start by the pool: after
+a change to the file, recreate it (`docker compose up -d --force-recreate plugin-pool`). The service's output is in its own
+log (`docker compose logs plugin-pool`) and not in the backend's. A pool that is away is reported as every pool that
+connects is ([what "not connected" means](#what-not-connected-means)); the stack's `restart: unless-stopped` starts the
+service again after every exit.
 
-A stack installed before this form switches over as [upgrading](upgrading.md#the-default-pool-is-a-pool-that-connects) says.
+The backend refuses to start while `Plugins:Pools:Default:Token` or `Plugins:Pools:Default:RequiredProcesses` is set;
+[upgrading](upgrading.md#pools-are-created-in-the-panel) lists the steps.
 
 ## Run it on another machine of the site
 
@@ -203,9 +224,9 @@ dial](../architecture/plugins.md#what-the-pool-host-does-in-the-connect-mode)).
 
 | Variable | Meaning |
 |---|---|
-| `REEVE_POOL_ID` | The pool's id, as created. `default` only for the default pool that connects, with `Plugins:Pools:Default:Launch` at `None` |
+| `REEVE_POOL_ID` | The pool's id, as created in the panel |
 | `REEVE_POOL_URL` | The backend's absolute URL. The scheme is `http`, `https`, `ws` or `wss`; `http` and `https` are dialled as `ws` and `wss`, and the path of the URL is kept below the route `/ws/pools/<id>` |
-| `REEVE_POOL_TOKEN` | The token; for `default` the value of `Plugins:Pools:Default:Token`. Set this or `REEVE_POOL_TOKEN_FILE`, never both |
+| `REEVE_POOL_TOKEN` | The token the panel showed. Set this or `REEVE_POOL_TOKEN_FILE`, never both |
 | `REEVE_POOL_TOKEN_FILE` | A file that holds the token, read once, one trailing line break dropped. A missing or empty file is an error: the pool does not wait for a secret that is not mounted yet |
 | `REEVE_POOL_FILES_DIR` | Required. A base directory: the pool keeps the plugin files it fetched in `reeve-pool-files/<pool id>` below it and empties only that directory at each start. It must be absolute, writable for the image's user and allow mapped executables (not `noexec`) |
 | `REEVE_POOL_READY_FILE` | Optional, an absolute path, read by a pool that connects (the pool the backend launches ignores it). The pool deletes the file when it starts, writes it, empty, once the backend has accepted its handshake, and removes it when the session ends, however the session ends; a process that is killed leaves the file, and the next start deletes it before it dials. A file that cannot be written when a session is accepted ends the process with exit code 1. The file says that the handshake was accepted, not that the backend has published the pool's replica, and the backend never reads it. A plugin in the pool runs as the same user and could remove or create it. A path that is not absolute, or a file that cannot be deleted at the start (its directory has to exist), ends the process with exit code 2 and a line that names the variable |
@@ -300,12 +321,14 @@ operator's Reload runs. Two things follow. The dialog states the first; this pag
 - The request for a move does not reset an instance's recovery back-off at once, where an operator's own reload
   does; the move's reload resets it when the old copy stops.
 
-An uninstall of a type, or the removal of the last instance of a type that does not stay installed, returns the type
-to `default`, so after installing it again the move is repeated. A row that an uninstall left behind, which keeps its
-pool from being deleted, is removed by moving the type to `default`; the type need not be installed for that.
+A type keeps the pool it was placed in. The default only places a new install that names no pool, so making another
+pool the default moves nothing, and an update of a placed type writes nothing. A type that is in no pool is assigned the
+same way ([above](#a-type-that-is-in-no-pool)); its instances start without a restart. An uninstall of a type removes its
+row, so installing it again places it anew; deleting the last instance of a type removes nothing. A row that an uninstall
+or a declaration left behind for a type that is not installed goes with the pool when you delete the pool.
 
-A type's card on the Available plugins tab shows a chip with its pool when that is not `default`, which leads to the
-tab.
+A type's card on the Available plugins tab shows a chip with its pool, which leads to the tab, and a warning chip when a
+native type is in no pool.
 
 The request is refused before anything changes in these cases, each with a code and a text the dialog shows:
 `pool_not_connected` (the pool has no live session: start it, or try again when the pool the backend launches runs),
@@ -426,15 +449,15 @@ backend started, and from the moment its session ends.
   once.
 - **A request.** The assignment of a type to a pool that is not connected is refused with `pool_not_connected`. The
   verification of a type, which a start or a use makes, fails with `pool_not_running` and a text that names the pool.
-- **A pool the backend launches.** For the default pool the backend launches, which the supervisor launches again
+- **A pool the backend launches.** For the pool `default` the backend launches in the developer's run, which the supervisor launches again
   within seconds, the box shows the cause `Pool` on an instance that found the pool away when it started, and the pool's
   alert names the pool as it names any pool. An instance whose own call was running when the pool ended is a fault of
   its own ([which instances the pool's alert
   counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and the rule
   `PluginPoolRestarting` reads the restart counter and names a crash loop. The health text, the log line and the refusal
   of an assignment say "not running" for it, and the Pools tab says "Running" and "Not running", where a pool that
-  connects says "Connected" and "Not connected". The default pool with `Launch` at `None`, which is the Compose service
-  and the chart's Deployment, is a pool that connects and follows the rules above.
+  connects says "Connected" and "Not connected". The pool `default` with `Launch` at `None`, like every
+  pool of the Compose stack and the chart, is a pool that connects and follows the rules above.
 
 ## Declaring pools in managed configuration
 
@@ -442,16 +465,20 @@ backend started, and from the moment its session ends.
 The section, its fields and what a declaration does to the database are in
 [managed configuration](managed-configuration.md#plugin-pools). In short:
 
-- The declaration is the whole wanted state, applied once when the backend starts. A pool that is not declared is
-  removed with its assignments, so an operator who adds the section with fewer pools than the database holds loses the
-  others. A change to the section while the backend runs applies at the next restart and raises
+- The declaration is the whole wanted state, applied once when the backend starts. A pool that is not declared and holds
+  no installed type is removed, so an operator who adds the section with fewer pools than the database holds loses the
+  empty ones; one that holds an installed type refuses the start. A change to the section while the backend runs applies at the next restart and raises
   `configuration.pending`; that report exists only for a change in a file of the managed directory
   (`Managed:Directory`), since a declaration in the container's environment changes only by recreating the container,
   which applies it.
 - A declared type is written without the checks of the assignment request: also for a pool that is not connected,
   for a type this host does not offer and, for a type with network egress, without `Plugins:Pools:EgressProxy`, whose
   starts then fail with `egress_proxy_not_configured` until you set the section and restart the backend.
-- A type uninstalled and installed again without a restart of the backend runs in the default pool until the restart.
+- `Default: true` on one declared pool makes it the default; without one no pool is the default. At most one pool may
+  declare it, and while the section is managed the panel's make and clear default are refused as `feature_managed`.
+- `Types` places and moves: a type that is declared under a pool is moved there, and a type that is no longer listed
+  keeps its pool. A declaration that no longer declares a pool which holds an installed type refuses the start, naming the
+  pool and the types: declare the pool again, or list the types under a declared pool.
 - A clustered host applies a declaration as any other host does.
 - The section can come from environment variables, with the token from a file in a Compose stack. The backend then
   needs the secret file mounted:
@@ -545,8 +572,8 @@ session ended may be admitted by another replica, which then is the host.
   the reports. A replica therefore names a host one or two status intervals after the pool connected, and a pool whose
   host stopped is named by no host from the moment its report is no longer counted. While the reports cannot be read a
   refusal says the host is "not known now" and the Pools tab shows what the answering replica itself holds.
-- **The default pool.** `Plugins:Pools:Default:Launch` has to be the same on every replica of the fleet, and a change
-  of it is a full stop: with `None` the default pool is one pool that connects, hosted by one replica, and with `Child`
+- **Launch.** `Plugins:Pools:Default:Launch` has to be the same on every replica of the fleet, and a change
+  of it is a full stop: with `None` the pool `default` is one pool that connects, hosted by one replica, and with `Child`
   every replica launches its own. Nothing detects replicas that disagree. The Compose files and the chart set `None` on every backend.
 - **Network egress.** Every backend takes the egress proxy section and advertises its own address, so a type whose
   effective grant includes `http.outbound` runs in a pool that connects on a clustered backend, through the proxy of the
@@ -558,8 +585,7 @@ session ended may be admitted by another replica, which then is the host.
 
 ## A pool's required process count
 
-A pool row has a required process count, 0 or 1 (1 by default). The default pool's count is
-`Plugins:Pools:Default:RequiredProcesses`, in force while the default pool connects. The count is set when a pool is
+A pool row has a required process count, 0 or 1 (1 by default), and every pool has one, the default included. The count is set when a pool is
 created (`requiredProcesses` in the request, or `RequiredProcesses` of a `Managed:Pools` entry) and changed with
 `PATCH api/plugins/pools/{id}` and the body `{ "requiredProcesses": 0 }`. 1 means that the pool's absence raises
 the alert `plugin.pool_not_connected` on a clustered backend. 0 means that no alert is raised for a pool that is away,

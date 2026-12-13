@@ -145,26 +145,27 @@ connection still reaches the backend through the frontend's nginx, which proxies
 but one hop further and under the ordinary timeouts of the first Ingress object in front of the frontend. An install
 that runs no extra pool needs nothing.
 
-### The default pool is a pool that connects
+### Pools are created in the panel
 
-The chart runs the default pool as the Deployment `<fullname>-pool-default`, and the Compose stack as the service
-`default-pool` of `docker-compose.yml`. Both are pools that connect to the backend as every pool that connects, and
-neither launches the pool as a child process of the backend, on one replica or on several. Only the developer's
-`dotnet run` and the test rigs launch it.
+Every pool is a row of the panel, the default one included, and the backend takes no pool token from its own
+configuration. It refuses to start while `Plugins:Pools:Default:Token` (also as `Plugins__Pools__Default__Token_FILE`) or
+`Plugins:Pools:Default:RequiredProcesses` is set, and says so in the log. An install that ran with those settings:
 
-**Helm.** The upgrade creates the Deployment and the Secret `<fullname>-default-pool-token` and restarts the backend
-pods, which now read the token from that Secret ([the default pool](helm-values.md#the-default-pool)). What an install
-has to look at is in the [changelog](../../CHANGELOG.md): `defaultPool.mode` is gone and a values file that sets it fails
-the render; an Argo CD install always needs `defaultPool.tokenSource`; pool settings that an install put in
-`backend.extraEnv` are refused; the `DOTNET_*` and locale settings that a child received from the backend's environment
-reach the pool from `defaultPool.extraEnv` only; and the pool has resources of its own (`defaultPool.resources`). A
-clustered install runs one default pool Deployment, not a child per replica. The chart's pools render on any number of
-backend replicas.
+1. Remove the settings (and the secret file or Secret that held the token), and remove `default-pool-token` from the
+   Compose secrets you pass. The stack's `default-pool` service is gone from `docker-compose.yml`.
+2. Start the backend. The log lists the native plugin types that are not in a pool, with one Warning. They do not run.
+3. In Settings > Plugins > Pools create a pool, copy its token into the pool's Secret or into
+   `secrets/plugin-pool-token`, run its process (Compose: `docker-compose.plugin-pool.yml` with the id in
+   `REEVE_POOL_ID`; chart: an entry of `pools`) and make the pool the default.
+4. Assign the types the start listed to the pool. Each one starts without a restart.
 
-**Compose.** Before the first start of the release, take `docker-compose.default-pool.yml` out of `-f` and
-`COMPOSE_FILE`, because the file no longer exists, and run `scripts/bootstrap-secrets.sh` again: it keeps every file that
-exists and adds `secrets/default-pool-token`. A stack whose `deploy/secrets/` predates that file does not start without
-it ([plugin pools](plugin-pools.md#the-default-pool-of-the-compose-stack)).
+With no pool, installing and updating a plugin from a repository is refused (`no_plugin_pool`). With pools and no default, a
+native install names its pool (`install_pool_required`). A plugin type stays in the pool it was placed in whichever pool
+is the default later ([plugin pools](plugin-pools.md#a-type-that-is-in-no-pool)).
+
+The chart's part of the move, the Deployment of the pool, is in [the chart's plugin pools](helm-values.md#extra-plugin-pools).
+For Compose, take `docker-compose.default-pool.yml` out of `-f` and `COMPOSE_FILE` if you still name it: the file does not
+exist.
 
 `Plugins:Pools:Default:Launch` has to be equal on every replica, and a change of it is a full stop.
 
@@ -271,7 +272,7 @@ With `docker-compose.multi.yml` the pools must dial the balancer (`REEVE_POOL_GA
 
 ```bash
 docker compose -f … build            # builds the new release from your checkout
-docker compose -f … up -d --no-deps default-pool   # and every extra pool service, such as plugin-pool
+docker compose -f … up -d --no-deps plugin-pool   # and every other pool service you added
 for svc in backend3 backend2 backend; do
   docker compose -f … up -d --no-deps "$svc"
   read -r -p "wait until $svc is active on the Cluster tab, then press Enter " _
@@ -420,7 +421,7 @@ A GitOps application that ignores `.spec.updateStrategy` hides the StatefulSet's
 
 **Compose.** Pass every command the `-f` files the stack runs with.
 1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The pool services and the multi-replica peers run the image `backend` builds and are never pulled.
-2. Stop only the backends and the pools, leaving the database and Redis running: `docker compose -f … stop backend default-pool`, adding `backend2 backend3` with the multi-replica overlay and the extra pool's service with its overlay. The backends depend on the pools, so Compose ends the pools after the backends.
+2. Stop only the backends and the pools, leaving the database and Redis running: `docker compose -f … stop backend plugin-pool`, adding `backend2 backend3` with the multi-replica overlay. The backends depend on the pools, so Compose ends the pools after the backends.
 3. Run `docker compose -f … up -d`, which recreates every service whose image changed, the pools before the backends that depend on them.
 
 ### Shutdown windows

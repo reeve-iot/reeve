@@ -54,12 +54,25 @@ Upgrading:
     says "Connected" and "Not connected", and after a backend start the alert and the health cause wait 50 seconds
     for it. The backend no longer logs `Pool default replica … ended` or `Pool default: <line>`: the pool's output is
     in the log of the `<fullname>-pool-default` pod, and `PluginPoolRestarting` counts lost sessions.
-- The Compose stack runs the default pool as the service `default-pool` of `docker-compose.yml`, and neither it nor the
-  chart launches it as a child process of the backend. `deploy/docker-compose.default-pool.yml` is gone: take it out of `-f`
-  and `COMPOSE_FILE`, and run `scripts/bootstrap-secrets.sh` again, which adds `secrets/default-pool-token` and keeps
-  every file that exists. With `docker-compose.multi.yml` set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in
-  `deploy/.env`. `Plugins:Pools:Default:Launch` has to be equal on every replica, and a change of it is a full stop.
-  The first roll with pools is the one between this release and the next, as this release is a full stop.
+- **Every plugin pool is created in the panel, and a native plugin runs only in the pool it is placed in.** The default
+  Compose stack runs no pool: `docker-compose.yml` has no `default-pool` service and no `default-pool-token` secret, and
+  the pool is the service `plugin-pool` of `docker-compose.plugin-pool.yml`. The backend reads no pool token from its
+  configuration: the pool `default` is an ordinary id, the default pool is a switch of one pool in the panel, and a
+  type keeps the pool it was placed in whatever pool is the default later. `deploy/docker-compose.default-pool.yml` is
+  gone: take it out of `-f` and `COMPOSE_FILE`. With `docker-compose.multi.yml` set
+  `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`. `Plugins:Pools:Default:Launch` has to be equal on every
+  replica, and a change of it is a full stop. The first roll with pools is the one between this release and the next, as
+  this release is a full stop. [Upgrading](docs/operations/upgrading.md#pools-are-created-in-the-panel) has the steps:
+  1. Remove `Plugins:Pools:Default:Token` (and `Plugins__Pools__Default__Token_FILE`) and
+     `Plugins:Pools:Default:RequiredProcesses`; the start is refused while they are set.
+  2. Start. The log lists the native plugin types that are not in a pool, in one Warning. They do not run.
+  3. In Settings > Plugins > Pools create a pool, copy its token into the pool's Secret or `secrets/plugin-pool-token`,
+     run it (Compose: `docker-compose.plugin-pool.yml`; chart: an entry of `pools`) and make it the default.
+  4. Assign the listed types. Each one starts without a restart.
+  5. With no pool, installing and updating plugins from a repository is refused (`no_plugin_pool`); with pools and no
+     default, a native install names its pool (`install_pool_required`). `Managed:Pools` takes `Default: true` on one
+     pool, a type that it no longer lists keeps its pool, and a declaration that drops a pool holding installed types
+     refuses the start.
 - `Workflow:ExecutionHistory:*` enforces the ranges [the configuration reference](docs/operations/configuration.md) lists
   for it: a value outside them (for example `RetentionDays: 0`) refuses the start where it was accepted unchecked. Fix
   such a value before upgrading.
@@ -179,10 +192,10 @@ Upgrading:
   container's own loop starts the pool process again after each exit. The settings are `defaultPool.tokenSource`,
   `defaultPool.extraEnv`, `defaultPool.resources` and the placement values; what a plugin shares with the backend is in
   [plugin trust](docs/architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
-- **The default pool as a Compose service.** `deploy/docker-compose.yml` runs the default pool as the service
-  `default-pool`, on the stack's default network, with the backend's egress proxy section and a stop order that ends
-  the pool after the backend. `docker-compose.multi.yml` gives every backend the token and its own egress address.
-  [Plugin pools](docs/operations/plugin-pools.md#the-default-pool-of-the-compose-stack) describes it.
+- **The plugin pool as a Compose service.** `deploy/docker-compose.plugin-pool.yml` runs a pool as the service
+  `plugin-pool`, on the stack's default network, with the backend's egress proxy section and a stop order that ends the
+  pool after the backend. `docker-compose.multi.yml` gives every backend its own egress address.
+  [Plugin pools](docs/operations/plugin-pools.md#the-pool-of-the-compose-stack) describes it.
 - **Egress for pools on a clustered backend.** A clustered backend takes `Plugins:Pools:EgressProxy`, and each replica
   advertises its own address, so a type with `http.outbound` runs in a pool that connects on a cluster.
 - **`REEVE_POOL_READY_FILE`.** A pool that connects keeps this file, when the variable is set, while the backend holds
