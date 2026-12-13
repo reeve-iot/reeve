@@ -177,7 +177,10 @@ The declaration is the same on every backend that has the plugin installed, so e
 type. A type whose registration was withdrawn at the pool's host after a verification refusal stays in the host lane.
 There, a trigger of it is recorded as not registered, and the pooled alert says so. A manifest that declares a built-in
 or feed id is refused at registration with an error. It is still armed, once, at the pool's host with the built-in
-factory; nothing more is done for a hand-crafted manifest.
+factory; nothing more is done for a hand-crafted manifest. Two plugins that declare one trigger type id are refused the
+same way: the second registration is refused with an error that names the plugin holding the id. The lane lookup reads
+the declaration of one of the two, in no fixed order, so the refused id may be placed by the plugin that lost it; nothing
+more is done for that hand-crafted case.
 
 Two loops run on every replica and share one runner. The leader loop runs only under the `trigger-host` kind and arms the
 leader and feed lanes. The every-replica loop arms the feed lane and the host rows whose pool has a session on this
@@ -194,7 +197,8 @@ types, and the every-replica loop takes those, so a restart of a pooled type res
 the pool.
 
 A pool session published at a replica wakes the every-replica loop, so a host-lane trigger arms when its pool is admitted
-instead of at the next 30 s cycle. A pooled trigger that meets the not-pool-host refusal in a race is logged at
+instead of at the next 30 s cycle. The wake also makes the next pass read the open pooled alerts again, so a pool that
+moved here has its alert cleared on that pass. A pooled trigger that meets the not-pool-host refusal in a race is logged at
 Information and left to the replica that hosts the pool.
 
 An arm failure carries its lane and pool. Each loop clears the failures of its own lanes whose trigger it no longer
@@ -211,8 +215,14 @@ Some failures have no signal:
 - An open pooled alert of a pool that has no host stays open. That includes the alert of a trigger whose type was
   meanwhile assigned elsewhere. It clears when the pool has a host again, or when the automation's trigger is disabled and
   a host passes.
-- A trigger armed twice because a host moved between two passes fires twice. A fire without a fire key is not
-  de-duplicated.
+- An open pooled alert stays open when its pool stops having one session for the whole cluster (a connecting pool
+  becomes a launched pool) or when the backend runs unclustered: no replica hosts the pool then, the trigger arms in the
+  leader lane, and nothing clears the alert. The operator silences it, or restores the earlier pool kind or clustering so
+  that a host passes and clears it.
+- A trigger armed twice because a host moved between two passes fires twice. The same holds while replicas apply
+  different configuration generations: a type reassigned between the launched default pool and a connecting pool is
+  armed at the replica that holds `trigger-host`, which still reads the leader lane, and at the pool's host, which already
+  reads the host lane, until the first applies the generation. A fire without a fire key is not de-duplicated.
 
 Fire de-duplication collapses the feed-driven fan-out, so anything a feed-driven trigger remembers between fires must
 be cluster-wide state ([no in-memory correctness state](constraints.md#no-correctness-critical-state-in-one-replicas-memory)).
