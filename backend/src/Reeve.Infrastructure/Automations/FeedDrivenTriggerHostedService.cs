@@ -18,7 +18,11 @@ public sealed class FeedDrivenTriggerHostedService(
         {
             await Task.Delay(StartupDelay, stoppingToken);
 
-            using var observation = publications.Observe(_ => reloader.RequestSyncHere());
+            using var observation = publications.Observe(_ =>
+            {
+                runner.NotePoolPublished();
+                reloader.RequestSyncHere();
+            });
             await runner.RunSyncLoopAsync(TriggerLoop.EveryReplica, SyncInterval, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

@@ -1015,6 +1015,8 @@ public sealed partial class TriggerSyncRunner(
             (alerts, failing, token) => alerts.ReconcileAsync(failing, token),
             cancellationToken);
 
+    internal void NotePoolPublished() => _hostAlertPass.RequestReread();
+
     internal Task ReconcileHostArmAlertsAsync(CancellationToken cancellationToken) =>
         lanes.IsClustered
             ? ReconcileArmAlertsAsync(
@@ -1030,6 +1032,7 @@ public sealed partial class TriggerSyncRunner(
         Func<TriggerArmAlerts, IReadOnlyCollection<UnarmedTrigger>, CancellationToken, Task<bool>> reconcile,
         CancellationToken cancellationToken)
     {
+        if (pass.TakeRereadRequest()) pass.Settled = false;
         var previous = pass.FailingAtLastPass;
         var oldEnough = _timeProvider.GetUtcNow() - ArmAlertMinimumAge;
         var failing = new List<UnarmedTrigger>();
@@ -1055,6 +1058,12 @@ public sealed partial class TriggerSyncRunner(
 
     private sealed class ArmAlertPass
     {
+        private int _rereadRequested;
+
+        public void RequestReread() => Volatile.Write(ref _rereadRequested, 1);
+
+        public bool TakeRereadRequest() => Interlocked.Exchange(ref _rereadRequested, 0) == 1;
+
         public HashSet<Guid>? FailingAtLastPass { get; set; }
 
         public bool Settled { get; set; }

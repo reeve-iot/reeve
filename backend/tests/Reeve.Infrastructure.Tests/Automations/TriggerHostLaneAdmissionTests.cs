@@ -1,4 +1,7 @@
 using AwesomeAssertions;
+using Reeve.Application.Alerts;
+using Reeve.Domain.Alerts;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Automations;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Repairs;
@@ -33,6 +36,45 @@ public sealed class TriggerHostLaneAdmissionTests
 
         await service.StopAsync(CancellationToken.None);
         rig.Pooled.Started.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_pool_that_moves_here_has_its_open_alert_cleared_on_the_next_pass_though_the_host_alert_pass_had_settled()
+    {
+        var firstRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reads = 0;
+        var alerts = new InMemoryAlertStore();
+        alerts.AfterOpenRead = () =>
+        {
+            if (Interlocked.Increment(ref reads) == 1) firstRead.TrySetResult();
+            else secondRead.TrySetResult();
+        };
+        var automationId = Guid.NewGuid();
+        await alerts.RaiseAsync(new AlertRaiseRequest(
+            AlertFingerprint.Create(AlertKindCatalog.All[TriggerArmAlerts.PooledKind], new Dictionary<string, string?>
+            {
+                ["automationId"] = automationId.ToString("D"),
+                ["poolId"] = TriggerLaneRig.PoolId,
+            }),
+            IssueSeverity.Warning, new AlertPayload("raised by the previous host", null, null, null, null),
+            DateTimeOffset.Parse("2026-10-23T00:00:00Z")));
+        var rig = new TriggerLaneRig(alerts: alerts);
+        rig.PoolBecomesSingleCopyHostedElsewhere();
+        rig.Add(TriggerLaneRig.PooledTypeId, automationId);
+        var publications = new ManualPublications();
+        var service = new FeedDrivenTriggerHostedService(rig.Runner, publications, rig.Reloader) { StartupDelay = TimeSpan.Zero };
+
+        await service.StartAsync(CancellationToken.None);
+        await firstRead.Task.WaitAsync(Guard);
+        alerts.Rows.Should().ContainSingle(row => row.State == AlertState.Open);
+
+        rig.PoolBecomesSingleCopyHostedHere();
+        publications.Publish(TriggerLaneRig.PoolId);
+        await secondRead.Task.WaitAsync(Guard);
+        await service.StopAsync(CancellationToken.None);
+
+        alerts.Rows.Should().OnlyContain(row => row.State != AlertState.Open);
     }
 
     [Fact]
