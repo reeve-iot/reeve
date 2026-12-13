@@ -28,7 +28,8 @@ internal static class PoolStreamsRegistration
             sp.GetRequiredService<IServiceScopeFactory>(),
             pluginTypeId => sp.GetRequiredService<PooledPartsRegistrar>().CurrentOf(pluginTypeId),
             sp.GetRequiredService<IReplicaRequestRelay>(),
-            sp.GetRequiredService<ILoggerFactory>()));
+            sp.GetRequiredService<ILoggerFactory>(),
+            sp.GetRequiredService<IKnownSecretRegistry>()));
         services.AddSingleton<BlockHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<BlockHostEndpoints>());
         services.AddSingleton<StorageHostEndpoints>();

@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginHost.Protocol.Plugins;
@@ -15,7 +16,7 @@ public sealed class ForwardedBlockExecutionTests
     private static readonly TimeSpan HangGuard = PooledBlockRig.HangGuard;
 
     private static ForwardedBlockExecution Operation(PooledBlockRig rig, bool known = true) =>
-        new(rig.ScopeFactory, typeId => known && typeId == ScopeRig.TypeId ? rig.Owner : null, Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>(), NullLoggerFactory.Instance);
+        new(rig.ScopeFactory, typeId => known && typeId == ScopeRig.TypeId ? rig.Owner : null, Substitute.For<Reeve.Application.Abstractions.IReplicaRequestRelay>(), NullLoggerFactory.Instance, new KnownSecretRegistry());
 
     private static PoolTypeForwardRequest Request(string blockTypeId = PooledBlockRig.EchoId) =>
         new(

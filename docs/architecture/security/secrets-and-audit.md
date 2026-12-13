@@ -29,7 +29,9 @@ differ, and the secret is neither logged nor put into an error text
 ([the relay](../cluster.md#requests-between-replicas)). So does the plaintext of a secret input of a workflow block that a
 pool at another backend asks for: when a block of a pooled type runs at the host of its pool for a workflow of another
 backend, the host's pool asks the backend that runs the workflow, which reveals the value from its stored form and answers
-it inside the sealed envelope only. The forwarded block's own request carries the stored form, never the plaintext, and
+it inside the sealed envelope only. The host registers each value it receives in its own known-secret registry under
+`forward:<plugin type>:<block type>:<node>:<input>:<key>` before it hands it to the pool, so a log line of the host
+that quotes the value is masked as for a local reveal. The forwarded block's own request carries the stored form, never the plaintext, and
 the plaintext is neither logged nor put into an error text, nor printed by a record of the forward
 ([the block](../plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts)).
 

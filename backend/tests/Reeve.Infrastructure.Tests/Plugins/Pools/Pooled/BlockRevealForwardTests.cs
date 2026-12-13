@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Observability;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
@@ -24,6 +25,7 @@ public sealed class BlockRevealForwardTests : IAsyncLifetime
 
     private readonly IReplicaRequestRelay hostRelay = Substitute.For<IReplicaRequestRelay>();
     private readonly IReplicaRequestRelay forwarderRelay = Substitute.For<IReplicaRequestRelay>();
+    private readonly KnownSecretRegistry hostSecrets = new();
     private readonly RecordingPoolTypeForward loopback = new();
     private PooledBlockRig host = null!;
     private PooledBlockRig forwarder = null!;
@@ -50,7 +52,7 @@ public sealed class BlockRevealForwardTests : IAsyncLifetime
                     : (ReplicaRelayOutcome)new ReplicaRelayOutcome.Answered(await sessions.HandleAsync(call.ArgAt<string>(2), call.ArgAt<CancellationToken>(5)));
             });
         host = await PooledBlockRig.StartAsync();
-        var operation = new ForwardedBlockExecution(host.ScopeFactory, typeId => typeId == ScopeRig.TypeId ? host.Owner : null, hostRelay, NullLoggerFactory.Instance);
+        var operation = new ForwardedBlockExecution(host.ScopeFactory, typeId => typeId == ScopeRig.TypeId ? host.Owner : null, hostRelay, NullLoggerFactory.Instance, hostSecrets);
         loopback.Answer = (destination, name, body, callId, token) => operation.RunAsync(
             new PoolTypeForwardRequest(
                 Reeve.PluginHost.Protocol.PoolBuild.Current, destination.PoolId, destination.PoolReplicaId, destination.PluginTypeId, name, body, 300_000,
@@ -133,6 +135,24 @@ public sealed class BlockRevealForwardTests : IAsyncLifetime
         answer.GetProperty("values").GetProperty("Authorization").GetString().Should().Be("revealed");
         library.Asked.Should().ContainSingle().Which.Should().Be(("Headers", "stored"));
         forwarder.Scopes.Opened.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_value_revealed_for_a_forwarded_execute_is_masked_in_what_the_host_of_the_pool_logs()
+    {
+        var library = new Library();
+        string? logged = null;
+        host.Scopes.OnExecute = async (request, _, _) =>
+        {
+            var revealed = await HostRevealAsync(request.RevealHandle!.Value);
+            var value = revealed.GetProperty("values").GetProperty("Authorization").GetString()!;
+            logged = hostSecrets.Mask($"the plugin sent {value} and also other-text");
+            return PooledWorkflowBlockPluginTests.Outputs();
+        };
+
+        await RunAsync(library).WaitAsync(HangGuard);
+
+        logged.Should().Be("the plugin sent *** and also other-text");
     }
 
     [Fact]

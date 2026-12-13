@@ -13,7 +13,8 @@ internal sealed class ForwardedBlockExecution(
     IServiceScopeFactory scopes,
     Func<string, PooledPartsOwner?> ownerOf,
     IReplicaRequestRelay relay,
-    ILoggerFactory loggers) : IPoolTypeOperation
+    ILoggerFactory loggers,
+    IKnownSecretRegistry knownSecrets) : IPoolTypeOperation
 {
     public string Name => PoolTypeForwardOperations.BlockExecute;
 
@@ -42,7 +43,7 @@ internal sealed class ForwardedBlockExecution(
     private async Task<JsonElement> CallAsync(
         PooledBlockRuntime runtime, PooledScope scope, BlockExecuteRequest execute, PoolTypeForwardRequest request, CancellationToken cancellationToken)
     {
-        var reveal = execute.RevealHandle is null ? null : OpenReveal(runtime, scope, request);
+        var reveal = execute.RevealHandle is null ? null : OpenReveal(runtime, scope, request, execute);
         try
         {
             var response = await scope.CallAsync(
@@ -64,7 +65,7 @@ internal sealed class ForwardedBlockExecution(
         }
     }
 
-    private RevealLease OpenReveal(PooledBlockRuntime runtime, PooledScope scope, PoolTypeForwardRequest request)
+    private RevealLease OpenReveal(PooledBlockRuntime runtime, PooledScope scope, PoolTypeForwardRequest request, BlockExecuteRequest execute)
     {
         if (request.Forwarder is not { } forwarder || request.CallId == Guid.Empty)
         {
@@ -73,7 +74,7 @@ internal sealed class ForwardedBlockExecution(
 
         var binding = runtime.Bindings.Find(scope.BindingId, scope.ReplicaId) ?? throw new PoolCallException(PoolCallCodes.SessionEnded, "The scope of the forwarded block execute ended before its secret reveal was opened.");
         var sender = new RevealCallbackSender(relay, forwarder, request.CallId, loggers.CreateLogger<RevealCallbackSender>());
-        return new RevealLease(binding, runtime.Handles.Open(binding, new CallbackBlockReveal(sender), closeWhenIdle: false));
+        return new RevealLease(binding, runtime.Handles.Open(binding, new CallbackBlockReveal(sender, knownSecrets, $"forward:{request.PluginTypeId}:{execute.BlockTypeId}:{execute.NodeId}"), closeWhenIdle: false));
     }
 
     private sealed record RevealLease(PooledBinding Binding, Guid Handle);
