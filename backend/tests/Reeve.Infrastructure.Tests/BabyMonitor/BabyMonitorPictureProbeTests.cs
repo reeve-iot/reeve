@@ -96,15 +96,31 @@ public sealed class BabyMonitorPictureProbeTests
         (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
     }
 
-    [Fact]
-    public async Task A_remote_camera_whose_read_failed_after_the_host_ran_it_is_not_taken_for_a_missing_plugin()
+    [Theory]
+    [InlineData("forward-failed")]
+    [InlineData("unconfirmed")]
+    [InlineData("plugin-failure")]
+    public async Task A_remote_camera_whose_origin_read_failed_for_any_reason_is_not_a_pass_and_answers_as_a_plugin_that_is_not_running_here(string failure)
     {
         var camera = new Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward.RemotePluginRig(Reeve.PluginHost.Protocol.Plugins.InstanceContracts.CameraMedia);
-        camera.Forward.PoolFails(new Reeve.PluginHost.Protocol.Session.PoolCallException("plugin_failed", "the camera did not answer"));
+        if (failure == "plugin-failure")
+        {
+            camera.Forward.PoolFails(new Reeve.PluginHost.Protocol.Session.PoolCallException("plugin_failed", "the camera did not answer"));
+        }
+        else
+        {
+            camera.Forward.SenderRelay.SendWithoutRosterAsync(default!, default!, default!, default, default, default)
+                .ReturnsForAnyArgs(Task.FromResult<Reeve.Application.Abstractions.ReplicaRelayOutcome>(failure == "unconfirmed"
+                    ? new Reeve.Application.Abstractions.ReplicaRelayOutcome.NoAnswer()
+                    : new Reeve.Application.Abstractions.ReplicaRelayOutcome.Failed()));
+        }
+
         var rig = new Rig(camera.Plugin);
         rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
 
-        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Ok);
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().BeNull();
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
+        await rig.Opener.DidNotReceiveWithAnyArgs().CanNegotiateAsync(default, default!, default);
     }
 
     [Theory]

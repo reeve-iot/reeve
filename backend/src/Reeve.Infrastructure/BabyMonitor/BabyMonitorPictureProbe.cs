@@ -6,9 +6,6 @@ using Reeve.Application.Bootstrap;
 using Reeve.Infrastructure.Cameras;
 using Reeve.Infrastructure.Configuration;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
-using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cameras;
 
@@ -53,8 +50,7 @@ public sealed partial class BabyMonitorPictureProbe(IServiceScopeFactory scopes,
             return false;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (PooledPluginCallException ex) { return PoolForwardCodes.RanNothing(ex.Code) || ex.Code == PooledCameraReads.OriginLocalCode; }
-        catch (Exception) { return false; }
+        catch (Exception) { return true; }
     }
 
     private async Task<BabyMonitorVerdict?> ProbeInScopeAsync(IServiceProvider services, IReevePlugin plugin, BabyMonitorCameraRoute route, bool withinWarmup, Call abandoned, CancellationToken ct)
