@@ -108,7 +108,7 @@ internal sealed class PluginInstanceReload(
     private async Task<PluginInstanceManager.CallExit?> JudgePooledTargetAsync(
         PooledPluginFactory pooled, string? judgeAt, string? compatibilityWarning)
     {
-        if (owner.PoolHostRule.Holds(pooled.AssignedPool))
+        if (owner.PoolHostRule.HoldsFor(pooled))
             return null;
 
         try

@@ -14,20 +14,14 @@ public sealed class PoolHostRefusals(
     public async Task<PoolHostRefusal?> ForInstanceAsync(Guid instanceId, string? pluginTypeId, CancellationToken cancellationToken)
     {
         var typeId = pluginTypeId ?? CommittedTypeOf(instanceId);
-        if (string.IsNullOrEmpty(typeId) || registry().Find(typeId) is not PooledPluginFactory pooled)
-        {
-            return null;
-        }
-
-        var poolId = pooled.AssignedPool;
-        return rule.Holds(poolId)
-            ? await RefuseAsync($"The plugin instance '{instanceId}'", poolId, cancellationToken).ConfigureAwait(false)
-            : null;
+        return string.IsNullOrEmpty(typeId) || rule.HeldPoolOf(registry().Find(typeId)) is not { } poolId
+            ? null
+            : await RefuseAsync($"The plugin instance '{instanceId}'", poolId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PoolHostRefusal?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken) =>
-        registry().Find(pluginTypeId) is PooledPluginFactory pooled
-            ? await ForPooledTypeAsync(pluginTypeId, pooled.AssignedPool, cancellationToken).ConfigureAwait(false)
+        rule.HeldPoolOf(registry().Find(pluginTypeId)) is { } poolId
+            ? await RefuseAsync($"The plugin type '{pluginTypeId}'", poolId, cancellationToken).ConfigureAwait(false)
             : null;
 
     public async Task<PoolHostRefusal?> ForPooledTypeAsync(string pluginTypeId, string poolId, CancellationToken cancellationToken) =>

@@ -203,10 +203,7 @@ internal sealed class PluginInstanceStartAttempt(
 
     private PluginInstanceManager.CallExit? SkipNotPoolHost()
     {
-        if (factory is not Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled)
-            return null;
-        var poolId = pooled.AssignedPool;
-        if (!owner.PoolHostRule.Holds(poolId))
+        if (owner.PoolHostRule.HeldPoolOf(factory) is not { } poolId)
             return null;
 
         owner.SecretWaits.Clear(instanceId);

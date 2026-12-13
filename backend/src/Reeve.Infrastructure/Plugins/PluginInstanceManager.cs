@@ -243,9 +243,7 @@ public sealed partial class PluginInstanceManager(
             .ToList();
 
     private bool IsHostedElsewhere(Guid instanceId, string pluginTypeId) =>
-        pluginRegistry.Find(pluginTypeId) is Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPluginFactory pooled
-        && poolHostRule.Holds(pooled.AssignedPool)
-        && !faultedPlugins.ContainsKey(instanceId);
+        poolHostRule.HoldsFor(pluginRegistry.Find(pluginTypeId)) && !faultedPlugins.ContainsKey(instanceId);
 
     internal async Task<CallExit> StartInstanceInternalAsync(Guid instanceId, InstanceLane lane, LaneOperation op)
     {

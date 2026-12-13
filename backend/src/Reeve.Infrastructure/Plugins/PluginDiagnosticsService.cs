@@ -138,9 +138,7 @@ public sealed class PluginDiagnosticsService(
     }
 
     private bool PoolIsHostedElsewhere(string pluginTypeId) =>
-        poolHostRule is not null
-        && pluginRegistry.Find(pluginTypeId) is Pools.Pooled.PooledPluginFactory pooled
-        && poolHostRule.Holds(pooled.AssignedPool);
+        poolHostRule is not null && poolHostRule.HoldsFor(pluginRegistry.Find(pluginTypeId));
 
     private async Task<DiagnosticsViewDescriptor?> BuildPluginViewAsync(
         IPluginDiagnosticsView plugin,
