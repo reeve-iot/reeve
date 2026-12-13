@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -70,11 +71,15 @@ public sealed class PluginPoolServiceTests : IDisposable
     private readonly FixedPoolHostRule hostRule = FixedPoolHostRule.Never();
     private readonly IClusterGenerations generations = Substitute.For<IClusterGenerations>();
     private readonly IReplicaIdentity identity = new ReplicaIdentity("reeve-0");
+    private readonly FixedPartsPlacement partsPlacement = new();
+    private readonly string databaseName = $"pool-assign-{Guid.NewGuid():N}";
+    private readonly Microsoft.EntityFrameworkCore.Storage.InMemoryDatabaseRoot databaseRoot = new();
 
     public PluginPoolServiceTests()
     {
         db = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
-            .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
+            .UseInMemoryDatabase(databaseName, databaseRoot)
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
         directory = new PoolReplicaDirectory(NullLogger<PoolReplicaDirectory>.Instance, time);
         sessions = new RecordingSessions(db, poolsOptions);
         clock.UtcNow.Returns(Now);
@@ -546,7 +551,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-assign-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations));
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations), new FixedPartsPlacement());
 
         var act = () => AssignAsync(poolId, service);
 
@@ -1218,6 +1223,115 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_type_that_declares_parts_and_no_factory_is_listed_as_unplaced_until_it_has_a_row_and_then_under_its_pool()
+    {
+        const string PartsOnly = "acme-parts";
+        registry.MarkInstanceless(PartsOnly, "1.0.0");
+        partsPlacement.Declaring(PartsOnly, "1.0.0");
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(TypeId, "edge", Now));
+        await db.SaveChangesAsync();
+
+        var before = await Sut().ListUnplacedAsync(actor).WaitAsync(HangGuard);
+        db.PluginPoolAssignments.Add(new PluginPoolAssignment(PartsOnly, "edge", Now));
+        await db.SaveChangesAsync();
+        var after = await Sut().ListUnplacedAsync(actor).WaitAsync(HangGuard);
+        var placed = await Sut().ListAsync(actor).WaitAsync(HangGuard);
+
+        before.Select(type => type.PluginTypeId).Should().Equal(PartsOnly);
+        before.Single().Instances.Should().BeEmpty();
+        after.Should().BeEmpty();
+        placed.Single().Types.Select(type => type.PluginTypeId).Should().BeEquivalentTo([TypeId, PartsOnly]);
+    }
+
+    [Fact]
+    public async Task A_type_that_declares_parts_and_no_factory_is_assigned_verified_in_the_pool_and_written_as_a_row()
+    {
+        const string PartsOnly = "acme-parts";
+        registry.MarkInstanceless(PartsOnly, "1.0.0");
+        partsPlacement.Declaring(PartsOnly, "1.0.0");
+        var edge = PublishPool("edge");
+
+        await AssignAsync("edge", pluginTypeId: PartsOnly);
+
+        (await db.PluginPoolAssignments.AsNoTracking().SingleAsync()).Should().Match<PluginPoolAssignment>(
+            row => row.PluginTypeId == PartsOnly && row.PoolId == "edge");
+        partsPlacement.Verified.Should().Equal([("edge", PartsOnly)]);
+        edge.PoolId.Should().Be("edge");
+        (await db.AuditEntries.AsNoTracking().SingleAsync()).EventType.Should().Be(PluginPoolService.AssignedAuditEvent);
+    }
+
+    [Fact]
+    public async Task A_type_that_declares_parts_and_no_factory_is_refused_when_the_installed_version_is_not_the_one_that_declares_them()
+    {
+        const string PartsOnly = "acme-parts";
+        registry.MarkInstanceless(PartsOnly, "1.0.0");
+        partsPlacement.Declaring(PartsOnly, "1.0.0");
+        stateView.TryGet().Returns(new PluginTypeState(new Dictionary<string, PluginTypeEntry>
+        {
+            [PartsOnly] = new(PartsOnly, null, "2.0.0", null, null),
+        }.ToFrozenDictionary()));
+        PublishPool("edge");
+
+        var act = () => AssignAsync("edge", pluginTypeId: PartsOnly);
+
+        (await act.Should().ThrowAsync<PoolAssignmentRefusedException>()).Which.Code.Should().Be(PoolAssignmentRefusals.TypeNotOfferedCode);
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_name_that_is_no_type_of_this_host_is_still_not_found_when_other_types_declare_parts()
+    {
+        registry.MarkInstanceless("acme-parts", "1.0.0");
+        partsPlacement.Declaring("acme-parts", "1.0.0");
+        PublishPool("edge");
+
+        var act = () => AssignAsync("edge", pluginTypeId: "acme-nothing");
+
+        await act.Should().ThrowAsync<PluginTypeNotFoundException>();
+        await AssertNothingWrittenAsync();
+    }
+
+    [Fact]
+    public async Task A_default_change_that_loses_to_the_delete_of_the_pool_answers_pool_unknown_and_not_a_generic_conflict()
+    {
+        db.PluginPools.Add(new PluginPool("far", "Far", "hash", Now));
+        await db.SaveChangesAsync();
+        var racing = RacingDeleteOf("far");
+
+        var refused = await RefusedAsync(() => Sut(context: racing).SetDefaultAsync(actor, "far"));
+
+        refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
+    }
+
+    [Fact]
+    public async Task A_default_clear_that_loses_to_the_delete_of_the_pool_answers_pool_unknown_and_not_a_generic_conflict()
+    {
+        (await db.PluginPools.SingleAsync(pool => pool.Id == "edge")).MakeDefault();
+        await db.SaveChangesAsync();
+        var racing = RacingDeleteOf("edge");
+
+        var refused = await RefusedAsync(() => Sut(context: racing).ClearDefaultAsync(actor, "edge"));
+
+        refused.Code.Should().Be(PoolRequestRefusals.PoolUnknownCode);
+    }
+
+    [Fact]
+    public async Task Making_a_pool_the_default_that_became_the_default_after_it_was_read_writes_nothing_and_audits_no_change_from_itself()
+    {
+        db.PluginPools.Add(new PluginPool("far", "Far", "hash", Now));
+        await db.SaveChangesAsync();
+        var stale = SharedContext();
+        await stale.PluginPools.SingleAsync(pool => pool.Id == "far");
+        (await db.PluginPools.SingleAsync(pool => pool.Id == "far")).MakeDefault();
+        await db.SaveChangesAsync();
+
+        await Sut(context: stale).SetDefaultAsync(actor, "far").WaitAsync(HangGuard);
+
+        (await db.PluginPools.AsNoTracking().SingleAsync(pool => pool.IsDefault)).Id.Should().Be("far");
+        (await db.AuditEntries.AsNoTracking().CountAsync()).Should().Be(0, "no change was made, so none is audited, least of all one from the pool to itself");
+    }
+
+    [Fact]
     public async Task A_type_this_host_does_not_offer_is_listed_under_its_pool_without_a_name()
     {
         db.PluginPoolAssignments.Add(new PluginPoolAssignment("acme-ghost", "edge", Now));
@@ -1356,7 +1470,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         var unusable = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
             .UseInMemoryDatabase($"pool-request-{Guid.NewGuid():N}").Options);
         await unusable.DisposeAsync();
-        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations));
+        var service = new PluginPoolService(unusable, authz, clock, registry, directory, stateView, DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations), new FixedPartsPlacement());
 
         await ((Func<Task>)(() => service.CreateAsync(actor, "garage", "Garage"))).Should().ThrowAsync<UnauthorizedAccessException>();
         await ((Func<Task>)(() => service.RotateTokenAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
@@ -1414,6 +1528,44 @@ public sealed class PluginPoolServiceTests : IDisposable
         await ((Func<Task>)(() => off.DeleteAsync(actor, "edge"))).Should().ThrowAsync<UnauthorizedAccessException>();
         sessions.Closes.Should().BeEmpty();
         await AssertNothingWrittenAsync();
+    }
+
+    private ReeveDbContext RacingDeleteOf(string poolId) =>
+        RacingContext(async rival =>
+        {
+            rival.PluginPools.Remove(await rival.PluginPools.SingleAsync(pool => pool.Id == poolId));
+            await rival.SaveChangesAsync();
+        });
+
+    private ReeveDbContext SharedContext() =>
+        new(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(databaseName, databaseRoot)
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options);
+
+    private ReeveDbContext RacingContext(Func<ReeveDbContext, Task> rival) =>
+        new(new DbContextOptionsBuilder<ReeveDbContext>()
+            .UseInMemoryDatabase(databaseName, databaseRoot)
+            .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .AddInterceptors(new RivalBeforeFirstSave(databaseName, databaseRoot, rival))
+            .Options);
+
+    private sealed class RivalBeforeFirstSave(string databaseName, Microsoft.EntityFrameworkCore.Storage.InMemoryDatabaseRoot root, Func<ReeveDbContext, Task> rival) : SaveChangesInterceptor
+    {
+        private int fired;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref fired, 1) == 0)
+            {
+                await using var other = new ReeveDbContext(new DbContextOptionsBuilder<ReeveDbContext>()
+                    .UseInMemoryDatabase(databaseName, root).Options);
+                await rival(other);
+            }
+
+            return result;
+        }
     }
 
     private static async Task<PluginPoolRefusedException> RefusedAsync(Func<Task> request) =>
@@ -1606,8 +1758,8 @@ public sealed class PluginPoolServiceTests : IDisposable
             [TypeId] = new(TypeId, null, version, null, null),
         }.ToFrozenDictionary()));
 
-    private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, PoolLaunches? launches = null) =>
-        new(db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, launches ?? TestPoolLaunches.Child(), new PoolFailures(launches ?? TestPoolLaunches.Child()), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations));
+    private PluginPoolService Sut(IDeploymentCapabilities? capabilities = null, PluginRegistry? registryOverride = null, PoolLaunches? launches = null, ReeveDbContext? context = null) =>
+        new(context ?? db, authz, clock, registryOverride ?? registry, directory, stateView, capabilities ?? DeploymentCapabilities.All, directory, sessions, coordination, placements, poolsConfig, launches ?? TestPoolLaunches.Child(), new PoolFailures(launches ?? TestPoolLaunches.Child()), identity, () => hostTable, () => new PoolHostRefusals(() => registry, hostRule, () => hostTable, generations), partsPlacement);
 
     private (PluginPoolService Service, IPoolCaller Caller) ServiceOverARefusingEdgePool()
     {

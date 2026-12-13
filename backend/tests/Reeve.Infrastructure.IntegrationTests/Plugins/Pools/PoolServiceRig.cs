@@ -29,7 +29,8 @@ internal static class PoolServiceRig
             Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
             new ReplicaIdentity("replica-A"),
             () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(),
-            () => Substitute.For<IPoolHostRefusals>());
+            () => Substitute.For<IPoolHostRefusals>(),
+            new FixedPartsPlacement());
     }
 
     public static PluginRegistry EmptyRegistry() =>

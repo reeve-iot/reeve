@@ -653,6 +653,10 @@ public static class ServiceCollectionExtensions
         });
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsBoot>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledPartsPlacement>(sp => new Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsPlacement(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeVerification>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PluginAssemblyHashes>()));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.Pooled.IPooledTypeRelease, Reeve.Infrastructure.Plugins.Pools.Pooled.PooledTypeRelease>();
         services.AddSingleton<NativeRegistrar>();
         services.AddSingleton<INativePluginTypeRegistrar>(sp => sp.GetRequiredService<NativeRegistrar>());

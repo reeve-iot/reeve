@@ -70,6 +70,7 @@ internal sealed class PluginInstallAdmission(
         await ResolveWorkloadsAsync(attempt, cancellationToken);
         await JudgeSecretBindingsAsync(attempt, cancellationToken);
         await JudgeConsentAsync(attempt, cancellationToken);
+        await RefusePoolAsync(attempt, cancellationToken);
         await EnforceApprovalGateAsync(attempt, cancellationToken);
         await DeriveGrantAsync(attempt, cancellationToken);
         await workloadGates.EnforceNetworkAttachmentGateAsync(
@@ -78,7 +79,6 @@ internal sealed class PluginInstallAdmission(
         await workloadGates.EnforceDeploymentFeasibilityGateAsync(
             actorUserId, attempt.Repo, attempt.Release, attempt.Manifest, isAutoUpdate, cancellationToken);
         await ResolveTargetPathAsync(attempt, cancellationToken);
-        await RefusePoolAsync(attempt, cancellationToken);
         return attempt;
     }
 

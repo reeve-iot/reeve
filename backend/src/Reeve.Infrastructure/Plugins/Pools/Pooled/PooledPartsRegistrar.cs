@@ -194,6 +194,14 @@ internal sealed class PooledPartsRegistrar : IPooledPartsBoot
         }
     }
 
+    internal IReadOnlyList<PooledPartsOwner> Owners()
+    {
+        lock (sync)
+        {
+            return [.. current.Values];
+        }
+    }
+
     internal PooledPartsOwner? CurrentOf(string pluginTypeId)
     {
         lock (sync)
