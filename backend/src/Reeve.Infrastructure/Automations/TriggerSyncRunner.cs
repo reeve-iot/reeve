@@ -988,6 +988,13 @@ public sealed partial class TriggerSyncRunner(
 
     private void LogStartFailure(TriggerSyncRow trigger, Exception exception)
     {
+        if (PooledCallFailures.IsNotPoolHost(exception))
+        {
+            _triggersWaitingForPool.TryRemove(trigger.Id, out _);
+            LogTriggerRefusedByNonHost(logger, trigger.Id, trigger.TriggerTypeId, exception.Message);
+            return;
+        }
+
         if (exception is not PooledPluginCallException { UnsettledPoolId: { } poolId, Absence: { } absence })
         {
             _triggersWaitingForPool.TryRemove(trigger.Id, out _);
@@ -1082,6 +1089,9 @@ public sealed partial class TriggerSyncRunner(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) waits for the pool {PoolId}, which is {Absence}. It is armed when the pool is back.")]
     private static partial void LogTriggerWaitsForPool(ILogger logger, Guid triggerId, string triggerTypeId, string poolId, string absence);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Trigger {TriggerId} ({TriggerTypeId}) was refused: {Refusal} The replica that hosts the pool arms it.")]
+    private static partial void LogTriggerRefusedByNonHost(ILogger logger, Guid triggerId, string triggerTypeId, string refusal);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Trigger {TriggerId} still waits for the pool {PoolId}, which is {Absence}.")]
     private static partial void LogTriggerStillWaitsForPool(ILogger logger, Guid triggerId, string poolId, string absence);
