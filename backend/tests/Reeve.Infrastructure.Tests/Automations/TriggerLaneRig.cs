@@ -20,6 +20,7 @@ namespace Reeve.Infrastructure.Tests.Automations;
 internal sealed class TriggerLaneRig
 {
     public const string PooledTypeId = "acme.pooled-trigger";
+    public const string UnregisteredPooledTypeId = "acme.withdrawn-trigger";
     public const string PooledOwnerId = "acme.pooled";
     public const string LeaderTypeId = "Pulse";
     public const string FeedTypeId = "StateChange";
@@ -107,7 +108,10 @@ internal sealed class TriggerLaneRig
     }
 
     private static string? DeclaredOwnerOf(string triggerTypeId) =>
-        string.Equals(triggerTypeId, PooledTypeId, StringComparison.OrdinalIgnoreCase) ? PooledOwnerId : null;
+        string.Equals(triggerTypeId, PooledTypeId, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(triggerTypeId, UnregisteredPooledTypeId, StringComparison.OrdinalIgnoreCase)
+            ? PooledOwnerId
+            : null;
 
     private sealed class FixedSource : ITriggerSyncSource
     {

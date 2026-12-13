@@ -219,7 +219,7 @@ public sealed partial class TriggerSyncRunner(
         try
         {
             foreach (var triggerId in _armFailureOwners
-                         .Where(entry => TriggerLanes.Stops(loop, lanes.LaneOf(entry.Value.TriggerTypeId)))
+                         .Where(entry => TriggerLanes.Stops(loop, entry.Value.Lane))
                          .Select(entry => entry.Key).ToArray())
                 ClearArmFailure(triggerId);
             if (loop == TriggerLoop.Leader)
@@ -276,9 +276,7 @@ public sealed partial class TriggerSyncRunner(
             activeTriggers = activeTriggers.Where(t => !danglingTriggerIds.Contains(t.Id)).ToList();
         }
 
-        var desiredTriggerIds = allActive.Where(t => !danglingTriggerIds.Contains(t.Id))
-            .Select(t => t.Id).ToHashSet();
-        return new SyncPlan(forceRestartTypes, activeTriggers, desiredTriggerIds, HostLaneRowsHeldHere(loop, allActive));
+        return new SyncPlan(forceRestartTypes, activeTriggers, HostLaneRowsHeldHere(loop, allActive));
     }
 
     private List<TriggerSyncRow> HostLaneRowsHeldHere(TriggerLoop loop, IReadOnlyList<TriggerSyncRow> rows) =>
@@ -288,7 +286,8 @@ public sealed partial class TriggerSyncRunner(
 
     private async Task ApplySyncAsync(SyncPlan plan, TriggerLoop loop, CancellationToken cancellationToken)
     {
-        ClearUndesiredArmFailures(plan.DesiredTriggerIds);
+        var activeTriggerIds = plan.ActiveTriggers.Select(t => t.Id).ToHashSet();
+        ClearUndesiredArmFailures(loop, activeTriggerIds);
 
         if (plan.ForceRestartTypes.Count > 0)
         {
@@ -298,8 +297,6 @@ public sealed partial class TriggerSyncRunner(
         await StopStaleArmsAsync(loop);
 
         AdoptHostLaneArms(plan.HostLaneRows);
-
-        var activeTriggerIds = plan.ActiveTriggers.Select(t => t.Id).ToHashSet();
 
         var toRemove = _armedLanes
             .Where(entry => TriggerLanes.Arms(loop, entry.Value) && !activeTriggerIds.Contains(entry.Key))
@@ -327,14 +324,13 @@ public sealed partial class TriggerSyncRunner(
     private sealed record SyncPlan(
         IReadOnlyCollection<string> ForceRestartTypes,
         IReadOnlyList<TriggerSyncRow> ActiveTriggers,
-        HashSet<Guid> DesiredTriggerIds,
         IReadOnlyList<TriggerSyncRow> HostLaneRows);
 
-    private void ClearUndesiredArmFailures(HashSet<Guid> desiredTriggerIds)
+    private void ClearUndesiredArmFailures(TriggerLoop loop, HashSet<Guid> desiredTriggerIds)
     {
-        foreach (var triggerId in _armFailures.Keys)
+        foreach (var (triggerId, owner) in _armFailureOwners.ToArray())
         {
-            if (!desiredTriggerIds.Contains(triggerId))
+            if (TriggerLanes.Arms(loop, owner.Lane) && !desiredTriggerIds.Contains(triggerId))
                 ClearArmFailure(triggerId);
         }
     }
@@ -978,10 +974,17 @@ public sealed partial class TriggerSyncRunner(
 
     private void SetArmFailure(TriggerSyncRow trigger, TriggerArmFailure failure)
     {
+        var placement = lanes.PlacementOf(trigger.TriggerTypeId);
         _armFailureOwners.AddOrUpdate(
             trigger.Id,
-            _ => new ArmFailureOwner(trigger.TriggerTypeId, trigger.AutomationId, failure.FailedAtUtc),
-            (_, known) => known with { TriggerTypeId = trigger.TriggerTypeId, AutomationId = trigger.AutomationId });
+            _ => new ArmFailureOwner(trigger.TriggerTypeId, trigger.AutomationId, failure.FailedAtUtc, placement.Lane, placement.PoolId),
+            (_, known) => known with
+            {
+                TriggerTypeId = trigger.TriggerTypeId,
+                AutomationId = trigger.AutomationId,
+                Lane = placement.Lane,
+                PoolId = placement.PoolId,
+            });
         _armFailures[trigger.Id] = failure;
     }
 
@@ -1032,7 +1035,8 @@ public sealed partial class TriggerSyncRunner(
         _armAlertsSettled = applied && failing.Count == 0;
     }
 
-    private sealed record ArmFailureOwner(string TriggerTypeId, Guid AutomationId, DateTimeOffset FirstFailedAtUtc);
+    private sealed record ArmFailureOwner(
+        string TriggerTypeId, Guid AutomationId, DateTimeOffset FirstFailedAtUtc, TriggerLane Lane, string? PoolId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Skipping trigger {TriggerId}; its previous start is still pending.")]
     private static partial void LogStartStillPending(ILogger logger, Guid triggerId);
