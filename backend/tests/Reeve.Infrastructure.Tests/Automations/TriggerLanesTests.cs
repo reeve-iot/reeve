@@ -51,4 +51,18 @@ public sealed class TriggerLanesTests
 
         lanes.LaneOf(row).Should().Be(TriggerLane.Host);
     }
+
+    [Fact]
+    public void A_trigger_whose_declaring_type_is_unplaced_lies_in_the_leader_lane_until_the_type_is_placed_in_a_single_copy_pool()
+    {
+        var rule = FixedPoolHostRule.Never().SingleCopyHeldHere(TriggerLaneRig.PoolId);
+        var assignments = new FixedPoolAssignments();
+        var lanes = TestTriggerSync.Lanes(rule, assignments, _ => TriggerLaneRig.PooledOwnerId, clustered: true);
+
+        lanes.PlacementOf(TriggerLaneRig.PooledTypeId).Should().Be(new TriggerPlacement(TriggerLane.Leader, null));
+
+        assignments.Assign(TriggerLaneRig.PooledOwnerId, TriggerLaneRig.PoolId);
+
+        lanes.PlacementOf(TriggerLaneRig.PooledTypeId).Should().Be(new TriggerPlacement(TriggerLane.Host, TriggerLaneRig.PoolId));
+    }
 }

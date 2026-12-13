@@ -60,6 +60,28 @@ public sealed class PoolHostBlocksAcrossReplicasTests(ClusterAcceptanceFactory f
         });
     }
 
+    [Fact]
+    public async Task A_workflow_debug_run_at_the_other_replica_with_a_block_of_a_blocks_only_type_placed_in_the_pool_at_the_host_completes()
+    {
+        await RunAsync("pool-host-blocks-only-run", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            var process = rig.StartProcess(rig.BridgeB, pool);
+            await Task.WhenAll(rig.InstallBlocksOnlyAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
+            await rig.AssignAsync(rig.B, pool, PoolFixtureManifest.BlocksOnlyTypeId);
+            await rig.WaitPlacedEverywhereAsync(pool, PoolFixtureManifest.BlocksOnlyTypeId);
+            await Waits.UntilAsync(
+                () => rig.C.Services.GetRequiredService<RemotePoolInstances>().HostOf(pool.Id) is not null,
+                $"replica {rig.C.ReplicaId} reads the host of the pool {pool.Id} from the cluster roster",
+                PoolHostBounds.StatusView(rig.C.Services));
+            var definition = Definition("blocks-only.counting", new { }, new { Count = new { type = "literal", literalValue = 21 } });
+
+            var snapshot = await DebugRunAsync(rig, definition);
+
+            snapshot.GetProperty("nodeId").GetString().Should().Be("after", "the block ran in the pool at the host and the run at the other replica went on past it");
+        });
+    }
+
     private static async Task ExpectStoredProtectedAsync(PoolHostArrangement rig, WorkflowResponse workflow)
     {
         string stored;

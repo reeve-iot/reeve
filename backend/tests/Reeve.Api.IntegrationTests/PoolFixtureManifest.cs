@@ -11,6 +11,24 @@ internal static class PoolFixtureManifest
 
     public const string RemoteTypeId = "pool-fixture-remote";
 
+    public const string BlocksOnlyTypeId = "blocks-only";
+
+    public const string BlocksOnlyDllAssetName = "PluginWithBlocksOnly.dll";
+
+    public static string BlocksOnlyDllPath { get; } = PoolFixtureAssemblies.PathOf("PluginWithBlocksOnly");
+
+    public static string BlocksOnlyJson(string version, string sha256) =>
+        new JsonObject
+        {
+            ["pluginTypeId"] = BlocksOnlyTypeId,
+            ["version"] = version,
+            ["displayName"] = "Blocks only",
+            ["dllAssetName"] = BlocksOnlyDllAssetName,
+            ["minSdkVersion"] = DeclaredManifests.MinSdkVersion,
+            ["sha256"] = sha256,
+            [PluginDeclarationSchema.Member] = DeclaredManifests.Section(BlocksOnlyDllPath, BlocksOnlyTypeId),
+        }.ToJsonString();
+
     public static string DllPath { get; } = PoolFixtureAssemblies.PathOf("PluginForPool");
 
     public static string SectionJson { get; } = DeclaredManifests.Section(DllPath, ExportedTypeId).ToJsonString();

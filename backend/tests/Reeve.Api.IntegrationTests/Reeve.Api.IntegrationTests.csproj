@@ -44,6 +44,7 @@
     <ProjectReference Include="..\..\..\mobile\Reeve.Mobile.Core\Reeve.Mobile.Core.csproj" />
     <ProjectReference Include="..\Fixtures\HelloWorldPlugin\HelloWorldPlugin.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Fixtures\PluginForPool\PluginForPool.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\Fixtures\PluginWithBlocksOnly\PluginWithBlocksOnly.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

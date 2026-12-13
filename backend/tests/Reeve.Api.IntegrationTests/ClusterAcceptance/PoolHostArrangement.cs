@@ -104,9 +104,18 @@ internal sealed class PoolHostArrangement
 
     public Task InstallAsync() => InstallAsync(PluginTypeId);
 
-    public async Task InstallAsync(string typeId, string? poolId = null)
+    public Task InstallAsync(string typeId, string? poolId = null) =>
+        InstallAsync(typeId, poolId, PoolFixtureManifest.DllPath, PoolFixtureManifest.DllAssetName, PoolFixtureManifest.Json);
+
+    public Task InstallBlocksOnlyAsync() =>
+        InstallAsync(
+            PoolFixtureManifest.BlocksOnlyTypeId, null, PoolFixtureManifest.BlocksOnlyDllPath, PoolFixtureManifest.BlocksOnlyDllAssetName,
+            (_, version, sha256) => PoolFixtureManifest.BlocksOnlyJson(version, sha256));
+
+    private async Task InstallAsync(
+        string typeId, string? poolId, string dllPath, string dllAssetName, Func<string, string, string, string> manifestOf)
     {
-        var dll = await File.ReadAllBytesAsync(PoolFixtureManifest.DllPath);
+        var dll = await File.ReadAllBytesAsync(dllPath);
         var sha256 = Convert.ToHexString(SHA256.HashData(dll)).ToLowerInvariant();
         var repositoryId = Guid.NewGuid();
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -118,8 +127,8 @@ internal sealed class PoolHostArrangement
                 TestAuthHandler.UserId, now));
             db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
                 Guid.NewGuid(), repositoryId, ReleaseVersion, now,
-                PoolFixtureManifest.Json(typeId, ReleaseVersion, sha256),
-                $"https://github.com/octocat/{typeId}/releases/download/v{ReleaseVersion}/{PoolFixtureManifest.DllAssetName}",
+                manifestOf(typeId, ReleaseVersion, sha256),
+                $"https://github.com/octocat/{typeId}/releases/download/v{ReleaseVersion}/{dllAssetName}",
                 sha256, isYanked: false, now));
             await db.SaveChangesAsync();
         }
@@ -184,6 +193,14 @@ internal sealed class PoolHostArrangement
             at.Client.PutAsync($"/api/plugins/pools/{pool.Id}/types/{typeId}", null),
             PoolHostBounds.Assign,
             "the type is assigned to the pool");
+
+    public async Task WaitPlacedEverywhereAsync(HostedPool pool, string typeId)
+    {
+        await Task.WhenAll(new[] { factory.Services, B.Services, C.Services }.Select(host => Waits.UntilAsync(
+            () => host.GetRequiredService<IPoolAssignments>().PoolOf(typeId) == pool.Id,
+            $"a replica reads the type {typeId} as placed in {pool.Id}",
+            PoolHostBounds.Convergence)));
+    }
 
     public async Task WaitAssignedEverywhereAsync(HostedPool pool, string typeId = PluginTypeId)
     {
