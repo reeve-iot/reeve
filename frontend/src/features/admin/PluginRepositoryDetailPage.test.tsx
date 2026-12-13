@@ -355,6 +355,55 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
     expect(createSpy).not.toHaveBeenCalled()
   })
 
+  const typeEntry = (poolId: string | null, runsInPool = true) => ({
+    pluginTypeId: 'acme-foo',
+    displayName: 'Acme Foo',
+    description: '',
+    category: 'x',
+    instanceCount: 0,
+    isLoaded: true,
+    loadError: null,
+    configurationSchema: [],
+    poolId,
+    runsInPool,
+  })
+
+  async function installOverATypeWithoutAnInstance() {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(
+      marketplaceDetail({ isInstalled: true, installedVersion: '1.0.0', installedInstances: [] }),
+    )
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue(installResponse)
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+    await userEvent.click(await screen.findByTestId('release-action-1.2.3'))
+    return installSpy
+  }
+
+  it('anInstalledTypeMissingFromTheTypeListShowsNoPickerAndSendsNoPool', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    const installSpy = await installOverATypeWithoutAnInstance()
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
+  it('anInstalledTypeWithoutAnAssignmentOffersThePicker', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([typeEntry(null)])
+    const installSpy = await installOverATypeWithoutAnInstance()
+
+    await screen.findByTestId('pool-picker')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).toMatchObject({ poolId: 'default' })
+  })
+
   it('switches the source of a type installed from another repository onto its instance', async () => {
     vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
     vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])

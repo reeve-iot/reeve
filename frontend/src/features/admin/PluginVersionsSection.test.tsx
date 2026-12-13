@@ -148,6 +148,57 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     expect(within(screen.getByTestId('version-row-2.8.0')).getByTestId('version-action-2.8.0')).toHaveTextContent('Roll back')
   })
 
+  const typeEntry = (poolId: string | null) => ({
+    pluginTypeId: 'acme-foo',
+    displayName: 'Acme Foo',
+    description: '',
+    category: 'x',
+    instanceCount: 0,
+    isLoaded: true,
+    loadError: null,
+    configurationSchema: [],
+    poolId,
+    runsInPool: true,
+  })
+
+  async function rollBackOverATypeWithoutAnInstance() {
+    mockApis(detailFixture({ installedInstances: [] }))
+    const installSpy = vi.spyOn(apiClient.pluginRepositories, 'install').mockResolvedValue({
+      pluginTypeId: 'acme-foo',
+      version: '2.8.0',
+      assemblyPath: '/plugins/.../Reeve.Plugins.AcmeFoo.dll',
+    })
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+    await screen.findByTestId('version-row-2.8.0')
+    await userEvent.click(screen.getByTestId('version-action-2.8.0'))
+    await screen.findByRole('dialog', { name: /Install version 2\.8\.0/i })
+    return installSpy
+  }
+
+  it('anInstalledTypeMissingFromTheTypeListShowsNoPickerAndSendsNoPool', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    const installSpy = await rollBackOverATypeWithoutAnInstance()
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
+  it('anInstalledTypeWithoutAnAssignmentOffersThePicker', async () => {
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([typeEntry(null)])
+    const installSpy = await rollBackOverATypeWithoutAnInstance()
+
+    await screen.findByTestId('pool-picker')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
+    expect(installSpy.mock.calls[0][1]).toMatchObject({ poolId: 'default' })
+  })
+
   it('filters rows by the case-insensitive version search box', async () => {
     mockApis()
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })

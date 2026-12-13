@@ -312,7 +312,7 @@ export function WorkloadInstallWizard({
   const requestedHosts = useMemo(() => manifestRequestedHosts(manifest), [manifest])
   const configFields = useMemo(() => manifestConfigSchema(manifest), [manifest])
   const labelFields = usePluginConfigFields(manifest?.pluginTypeId, manifest, requestedHosts)
-  const placement = usePoolPlacement(manifest, open, !!updateForInstanceId)
+  const placement = usePoolPlacement(manifest, open, !!updateForInstanceId || alreadyInstalled)
 
   const target: WorkloadWizardTarget = useMemo(
     () => ({

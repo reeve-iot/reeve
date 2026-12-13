@@ -145,7 +145,17 @@ describe('PluginMarketplaceDetailPage while the plugin pools load or fail', () =
 
   it('theUpdateDeepLinkWaitsForThePoolsToLoad', async () => {
     let resolvePools: (pools: typeof poolFixture[]) => void = () => {}
-    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(installedFixture())
+    const deploymentManifestJson = JSON.stringify({
+      pluginTypeId: 'acme-foo',
+      version: '2.0.0',
+      displayName: 'Acme Foo',
+      capabilities: ['lights'],
+      deployment: { schemaVersion: 1, workloads: [{ id: 'coordinator' }] },
+    })
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue({
+      ...installedFixture(),
+      manifestJson: deploymentManifestJson,
+    })
     vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
     vi.spyOn(apiClient.pluginPools, 'list').mockReturnValue(new Promise((resolve) => { resolvePools = resolve }) as never)
 
@@ -154,11 +164,11 @@ describe('PluginMarketplaceDetailPage while the plugin pools load or fail', () =
     const update = await screen.findByTestId('user-update-btn')
     expect(update).toBeDisabled()
     expect(screen.getByTestId('uninstall-type')).toBeEnabled()
-    expect(screen.queryByTestId('workload-consent-dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /Update to v2\.0\.0/i })).not.toBeInTheDocument()
 
     await act(async () => { resolvePools([poolFixture]) })
 
-    await waitFor(() => expect(screen.getByTestId('user-update-btn')).toBeEnabled())
+    expect(await screen.findByRole('dialog', { name: /Update to v2\.0\.0/i })).toBeInTheDocument()
   })
 
   it('aFailedPoolListKeepsInstallUnavailableWithAPlainReason', async () => {
