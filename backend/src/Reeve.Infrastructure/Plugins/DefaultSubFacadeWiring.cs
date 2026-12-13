@@ -46,8 +46,7 @@ internal sealed class DefaultSubFacadeWiring(
     OpenEgressAlerts openEgressAlerts,
     IOptions<PluginEgressOptions> egressOptions,
     PooledFeedStateReceiver foreignFeeds,
-    IPoolHostRule poolHostRule,
-    Func<PluginRegistry> registry) : ISubFacadeWiring
+    IPoolHostRule poolHostRule) : ISubFacadeWiring
 {
     private readonly Lazy<IOutputPluginsByType?> _outputPlugins = new(() =>
     {
@@ -132,7 +131,7 @@ internal sealed class DefaultSubFacadeWiring(
                     break;
 
                 case PluginPermissions.DevicesRead:
-                    var singleCopy = poolHostRule.SingleCopyFor(registry().Find(context.PluginTypeId));
+                    var singleCopy = poolHostRule.SingleCopyFor(context.PluginTypeId);
                     var stateFeed = new PluginScopedDeviceStateFeed(
                         instanceId, effectiveDeviceTypes, ownershipIndex,
                         singleCopy ? new MergedDeviceStateFeed(deviceStateFeed, foreignFeeds.State) : deviceStateFeed,

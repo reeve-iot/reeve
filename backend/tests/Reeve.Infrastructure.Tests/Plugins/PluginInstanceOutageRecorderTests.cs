@@ -334,8 +334,8 @@ public sealed class PluginInstanceOutageRecorderTests : IAsyncLifetime
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
         _recorder = new PluginInstanceOutageRecorder(
-            _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination, registry,
-            new PoolHostRule(coordination, launches, Substitute.For<IPoolReplicas>()),
+            _records, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), coordination,
+            new PoolHostRule(coordination, launches, Substitute.For<IPoolReplicas>(), assignments),
             NullLogger<PluginInstanceOutageRecorder>.Instance);
     }
 

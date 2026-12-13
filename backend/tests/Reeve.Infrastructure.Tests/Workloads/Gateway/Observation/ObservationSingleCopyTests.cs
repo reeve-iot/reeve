@@ -36,7 +36,7 @@ public sealed class ObservationSingleCopyTests : PluginInstanceManagerExitTestBa
         coordination.IsClustered.Returns(clustered);
         var manager = NewManager(
             registryFactory: factory ?? rig.Factory, registryTypeId: RemotePluginRig.TypeId,
-            poolHostRule: new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas));
+            poolHostRule: new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas, factory is null ? rig.Assignments : new FixedPoolAssignments()));
         replicas.PublishIn(launchedDefaultPool ? PoolIds.Default : PoolForwardRig.PoolId);
         var consumer = Substitute.For<IAdapterObservationConsumer>();
         consumer.ObservedDataKinds.Returns(new HashSet<string> { "reading" });

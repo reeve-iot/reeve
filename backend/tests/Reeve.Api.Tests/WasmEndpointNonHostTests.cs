@@ -46,12 +46,9 @@ public sealed class WasmEndpointNonHostTests
     [Fact]
     public async Task An_endpoint_of_a_type_that_does_not_run_in_a_pool_is_not_refused_on_a_cluster_whose_default_pool_has_no_local_session()
     {
-        var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase) { [WasmType] = Substitute.For<IPluginFactory>() },
-            new DiscoveryMatcherIndex([]));
         var table = Substitute.For<IPoolHostTable>();
         var refusals = new PoolHostRefusals(
-            () => registry, FixedPoolHostRule.Never().HostedElsewhere(PoolIds.Default), () => table, Substitute.For<IClusterGenerations>(), new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()));
+            FixedPoolHostRule.Never().HostedElsewhere(PoolIds.Default), () => table, Substitute.For<IClusterGenerations>(), new Reeve.Infrastructure.Cluster.ReplicaProcessIdentity(Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>()));
 
         var result = await HandleAsync(WasmType, refusals);
 

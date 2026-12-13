@@ -7,7 +7,7 @@ using Reeve.PluginHost.Protocol.Session;
 
 namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
-internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints, IPoolHostRule poolHostRule, Func<PluginRegistry> registry) : IPoolHostEndpoints
+internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints, IPoolHostRule poolHostRule) : IPoolHostEndpoints
 {
     public void Register(PoolSession session, PoolReplicaId replicaId)
     {
@@ -48,7 +48,7 @@ internal sealed class WorkloadHostEndpoints(HostEndpoints endpoints, IPoolHostRu
     }
 
     private WorkloadSessionOwnership HeldByTheOneCopy(PooledBinding binding, WorkloadSessionOwnership ownership) =>
-        ownership == WorkloadSessionOwnership.Remote && poolHostRule.SingleCopyFor(registry().Find(binding.PluginTypeId))
+        ownership == WorkloadSessionOwnership.Remote && poolHostRule.SingleCopyFor(binding.PluginTypeId)
             ? WorkloadSessionOwnership.Local
             : ownership;
 

@@ -7,7 +7,6 @@ namespace Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 internal sealed class PooledBlockForwarding(
     IPoolHostRule rule,
-    Func<string, IPluginFactory?> factoryOf,
     Func<IRemotePlugins> remote,
     Func<IPoolTypeForward> forward,
     Func<PoolCallbackSessions> callbacks)
@@ -15,7 +14,7 @@ internal sealed class PooledBlockForwarding(
     public static readonly TimeSpan ForwardedBlockBudget = TimeSpan.FromMinutes(5);
 
     public PoolTypeForwardDestination? DestinationOf(string pluginTypeId) =>
-        rule.HeldPoolOf(factoryOf(pluginTypeId)) is { } poolId && remote().HostOf(poolId) is { } host
+        rule.HeldPoolOf(pluginTypeId) is { } poolId && remote().HostOf(poolId) is { } host
             ? new PoolTypeForwardDestination(host.Host, poolId, host.PoolReplicaId, pluginTypeId)
             : null;
 

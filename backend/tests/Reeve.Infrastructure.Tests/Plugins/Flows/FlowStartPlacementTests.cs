@@ -50,7 +50,7 @@ public sealed class FlowStartPlacementTests
         remote = new RemotePoolInstances(
             roster, Options.Create(new ClusterOptions { StatusReportInterval = RemotePluginRig.Interval }), coordination, rig.Time,
             () => [], NullLogger<RemotePoolInstances>.Instance);
-        service = new FlowStartPlacementService(() => rig.Registry, rule, () => table, generations, local, remote, plugins, alerts);
+        service = new FlowStartPlacementService(rule, () => table, generations, local, remote, plugins, alerts);
         plugins.GetPlugin(instanceId).Returns((IReevePlugin?)null);
         Committed(instanceId, RemotePluginRig.TypeId);
     }

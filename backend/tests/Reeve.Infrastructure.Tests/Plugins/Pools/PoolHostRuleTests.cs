@@ -4,7 +4,7 @@ using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
-using Reeve.PluginAbstractions;
+using Reeve.Tests.Shared;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Pools;
@@ -98,22 +98,35 @@ public sealed class PoolHostRuleTests
     }
 
     [Fact]
-    public void A_factory_has_a_single_copy_only_through_the_pool_it_is_assigned_to()
+    public void A_type_has_a_single_copy_only_through_the_pool_it_is_placed_in()
     {
-        var rig = new RemotePluginRig();
-        var rule = RuleOf(clustered: true, DefaultPoolLaunch.Child, new ControllableReplicas());
+        var assignments = new FixedPoolAssignments();
+        var rule = RuleOf(clustered: true, DefaultPoolLaunch.Child, new ControllableReplicas(), assignments);
 
-        rule.SingleCopyFor(rig.Factory).Should().BeTrue();
-        rig.Assignments.Assign(RemotePluginRig.TypeId, PoolIds.Default);
-        rule.SingleCopyFor(rig.Factory).Should().BeFalse("the launched default pool is one process of one backend");
-        rule.SingleCopyFor(Substitute.For<IPluginFactory>()).Should().BeFalse("an in-process type has no pool");
-        rule.SingleCopyFor(null).Should().BeFalse();
+        rule.SingleCopyFor("blocks-only").Should().BeFalse("an unplaced type has no pool");
+        assignments.Assign("blocks-only", Garage);
+        rule.SingleCopyFor("blocks-only").Should().BeTrue();
+        assignments.Assign("blocks-only", PoolIds.Default);
+        rule.SingleCopyFor("blocks-only").Should().BeFalse("the launched default pool is one process of one backend");
     }
 
-    private static IPoolHostRule RuleOf(bool clustered, DefaultPoolLaunch launch, IPoolReplicas replicas)
+    [Fact]
+    public void A_placed_type_is_held_elsewhere_while_this_backend_has_no_session_of_its_pool()
+    {
+        var assignments = new FixedPoolAssignments();
+        assignments.Assign("blocks-only", Garage);
+        var rule = RuleOf(clustered: true, DefaultPoolLaunch.Child, new ControllableReplicas(), assignments);
+
+        rule.HeldPoolOf("blocks-only").Should().Be(Garage);
+        rule.HoldsFor("blocks-only").Should().BeTrue();
+        rule.HeldPoolOf("unplaced").Should().BeNull();
+        rule.HoldsFor("unplaced").Should().BeFalse();
+    }
+
+    private static IPoolHostRule RuleOf(bool clustered, DefaultPoolLaunch launch, IPoolReplicas replicas, IPoolAssignments? assignments = null)
     {
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
-        return new PoolHostRule(coordination, TestPoolLaunches.Of(launch), replicas);
+        return new PoolHostRule(coordination, TestPoolLaunches.Of(launch), replicas, assignments ?? new FixedPoolAssignments());
     }
 }

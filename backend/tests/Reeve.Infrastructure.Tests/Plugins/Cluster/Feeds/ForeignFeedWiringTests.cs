@@ -52,7 +52,7 @@ public sealed class ForeignFeedWiringTests : IAsyncDisposable
         await local.DisposeAsync();
     }
 
-    private IDeviceReadAccess Access(IPoolHostRule rule, PluginRegistry registry, string typeId)
+    private IDeviceReadAccess Access(IPoolHostRule rule, string typeId)
     {
         var services = new ServiceCollection().BuildServiceProvider();
         var ssrfOptions = Options.Create(new SsrfGuardOptions());
@@ -73,8 +73,7 @@ public sealed class ForeignFeedWiringTests : IAsyncDisposable
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions()),
             receiver,
-            rule,
-            () => registry);
+            rule);
         var bag = wiring.Wire(
             [PluginPermissions.DevicesRead], PluginDeviceTypeScope.AllTypes, PluginEgressScope.DenyAll,
             new PluginHostServicesContext(
@@ -93,18 +92,16 @@ public sealed class ForeignFeedWiringTests : IAsyncDisposable
 
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
-        var rule = new PoolHostRule(coordination, TestPoolLaunches.Of(launch), Substitute.For<IPoolReplicas>());
-        return Access(rule, rig.Registry, RemotePluginRig.TypeId);
+        var rule = new PoolHostRule(coordination, TestPoolLaunches.Of(launch), Substitute.For<IPoolReplicas>(), rig.Assignments);
+        return Access(rule, RemotePluginRig.TypeId);
     }
 
     private IDeviceReadAccess InProcessAccess()
     {
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(true);
-        var rule = new PoolHostRule(coordination, TestPoolLaunches.Child(), Substitute.For<IPoolReplicas>());
-        var registry = new PluginRegistry(
-            new Dictionary<string, IPluginFactory> { ["in.process"] = Substitute.For<IPluginFactory>() }, new DiscoveryMatcherIndex([]));
-        return Access(rule, registry, "in.process");
+        var rule = new PoolHostRule(coordination, TestPoolLaunches.Child(), Substitute.For<IPoolReplicas>(), new FixedPoolAssignments());
+        return Access(rule, "in.process");
     }
 
     private Task OnState(DeviceStateSnapshot snapshot, CancellationToken cancellationToken)

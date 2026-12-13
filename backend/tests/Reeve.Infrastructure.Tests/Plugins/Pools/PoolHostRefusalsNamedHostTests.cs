@@ -52,7 +52,7 @@ public sealed class PoolHostRefusalsNamedHostTests
     private async Task<PoolHostRefusal?> ForTypeAsync()
     {
         var registry = new PluginRegistry(new Dictionary<string, IPluginFactory>(StringComparer.OrdinalIgnoreCase), new DiscoveryMatcherIndex([]));
-        return await new PoolHostRefusals(() => registry, rule, () => table, Substitute.For<IClusterGenerations>(), process)
+        return await new PoolHostRefusals(rule, () => table, Substitute.For<IClusterGenerations>(), process)
             .ForPooledTypeAsync(TypeId, Garage, CancellationToken.None).WaitAsync(HangGuard);
     }
 

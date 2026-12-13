@@ -36,7 +36,7 @@ public sealed class ObservationFollowSetRemoteOwnerTests : PluginInstanceManager
         var replicas = new ControllableReplicas();
         var manager = NewManager(
             registryFactory: rig.Factory, registryTypeId: RemotePluginRig.TypeId,
-            poolHostRule: new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas), remotePlugins: () => remotes);
+            poolHostRule: new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas, rig.Assignments), remotePlugins: () => remotes);
         var optIns = Substitute.For<IObservationOptInResolver>();
         var workload = Guid.NewGuid();
         var repository = Substitute.For<IWorkloadInstanceRepository>();

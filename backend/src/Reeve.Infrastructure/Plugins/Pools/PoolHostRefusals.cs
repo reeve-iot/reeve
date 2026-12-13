@@ -7,7 +7,6 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 namespace Reeve.Infrastructure.Plugins.Pools;
 
 public sealed class PoolHostRefusals(
-    Func<PluginRegistry> registry,
     IPoolHostRule rule,
     Func<IPoolHostTable> table,
     IClusterGenerations generations,
@@ -16,13 +15,13 @@ public sealed class PoolHostRefusals(
     public async Task<PoolHostRefusal?> ForInstanceAsync(Guid instanceId, string? pluginTypeId, CancellationToken cancellationToken)
     {
         var typeId = pluginTypeId ?? CommittedTypeOf(instanceId);
-        return string.IsNullOrEmpty(typeId) || rule.HeldPoolOf(registry().Find(typeId)) is not { } poolId
+        return string.IsNullOrEmpty(typeId) || rule.HeldPoolOf(typeId) is not { } poolId
             ? null
             : await RefuseAsync($"The plugin instance '{instanceId}'", poolId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PoolHostRefusal?> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken) =>
-        rule.HeldPoolOf(registry().Find(pluginTypeId)) is { } poolId
+        rule.HeldPoolOf(pluginTypeId) is { } poolId
             ? await ForPooledTypeAsync(pluginTypeId, poolId, cancellationToken).ConfigureAwait(false)
             : null;
 

@@ -341,7 +341,7 @@ public sealed class WorkloadFacadeTests
         inProcess.PluginTypeId.Returns(PooledRig.FixtureTypeId);
         var registry = PooledFactories.EmptyRegistry(TimeProvider.System);
         registry.TryRegister(inProcess, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
-        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true, DefaultPoolLaunch.None), registry: registry);
+        await using var rig = await PooledRig.StartAsync(poolHostRule: RuleOf(clustered: true, DefaultPoolLaunch.None, new FixedPoolAssignments()), registry: registry);
 
         (await OwnershipSeenAsync(rig, WorkloadSessionOwnership.Remote)).Should().Be(WorkloadSessionOwnership.Remote);
     }
@@ -459,11 +459,11 @@ public sealed class WorkloadFacadeTests
 
     private static string ProbeText(Reeve.Tests.Shared.ProbeFile probe) => string.Join(" | ", probe.Lines());
 
-    private static IPoolHostRule RuleOf(bool clustered, DefaultPoolLaunch launch)
+    private static IPoolHostRule RuleOf(bool clustered, DefaultPoolLaunch launch, FixedPoolAssignments? assignments = null)
     {
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
-        return new PoolHostRule(coordination, TestPoolLaunches.Of(launch), Substitute.For<IPoolReplicas>());
+        return new PoolHostRule(coordination, TestPoolLaunches.Of(launch), Substitute.For<IPoolReplicas>(), assignments ?? FixedPoolAssignments.Placing(FixedPoolAssignments.FixtureTypeIds));
     }
 
     private static async Task<WorkloadSessionOwnership> OwnershipSeenAsync(PooledRig rig, WorkloadSessionOwnership answered)

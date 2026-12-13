@@ -18,9 +18,7 @@ internal sealed class FixedHeldPool(string? held) : IPoolHostRule
 
     public bool Holds(string poolId) => held == poolId;
 
-    public string? HeldPoolOf(IPluginFactory? factory) => held;
-
-    public bool HoldsFor(IPluginFactory? factory) => held is not null;
+    public string? PoolOf(string pluginTypeId) => held;
 }
 
 internal sealed class RecordingPoolTypeForward : IPoolTypeForward
@@ -93,7 +91,7 @@ internal static class BlockForwardingDoubles
 
     public static PooledBlockForwarding Over(
         IPoolHostRule rule, FakeRemotePlugins remote, IPoolTypeForward forward, PoolCallbackSessions? callbacks = null) =>
-        new(rule, _ => null, () => remote, () => forward, () => callbacks ?? Sessions(Substitute.For<IReplicaRequestRelay>()));
+        new(rule, () => remote, () => forward, () => callbacks ?? Sessions(Substitute.For<IReplicaRequestRelay>()));
 
     public static PoolCallbackSessions Sessions(IReplicaRequestRelay relay, TimeProvider? time = null)
     {

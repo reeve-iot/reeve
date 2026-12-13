@@ -7,6 +7,7 @@ internal sealed class FixedPoolHostRule : IPoolHostRule
 {
     private readonly ConcurrentDictionary<string, byte> hostedElsewhere = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> singleCopyHere = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> placements = new(StringComparer.OrdinalIgnoreCase);
 
     public static FixedPoolHostRule Never() => new();
 
@@ -30,9 +31,17 @@ internal sealed class FixedPoolHostRule : IPoolHostRule
         return this;
     }
 
+    public FixedPoolHostRule Placing(string pluginTypeId, string poolId)
+    {
+        placements[pluginTypeId] = poolId;
+        return this;
+    }
+
     public void HostedHere(string poolId) => hostedElsewhere.TryRemove(poolId, out _);
 
     public bool SingleCopy(string poolId) => singleCopyHere.ContainsKey(poolId);
 
     public bool Holds(string poolId) => hostedElsewhere.ContainsKey(poolId);
+
+    public string? PoolOf(string pluginTypeId) => placements.GetValueOrDefault(pluginTypeId);
 }

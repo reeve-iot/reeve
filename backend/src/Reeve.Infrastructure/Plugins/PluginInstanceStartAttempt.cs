@@ -203,7 +203,7 @@ internal sealed class PluginInstanceStartAttempt(
 
     private PluginInstanceManager.CallExit? SkipNotPoolHost()
     {
-        if (owner.PoolHostRule.HeldPoolOf(factory) is not { } poolId)
+        if (owner.PoolHostRule.HeldPoolOf(pluginTypeId) is not { } poolId)
             return null;
 
         owner.SecretWaits.Clear(instanceId);

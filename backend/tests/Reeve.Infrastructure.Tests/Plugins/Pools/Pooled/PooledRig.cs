@@ -329,7 +329,7 @@ internal sealed class PooledRig : IAsyncDisposable
             new BaselineHostEndpoints(new HostEndpoints(bindings, backendLog)).Register(pair.A, replicaId);
             new DeviceHostEndpoints(new HostEndpoints(bindings, backendLog)).Register(pair.A, replicaId);
             new DataHostEndpoints(new HostEndpoints(bindings, backendLog), bindings).Register(pair.A, replicaId);
-            new WorkloadHostEndpoints(new HostEndpoints(bindings, backendLog), poolHostRule, registry).Register(pair.A, replicaId);
+            new WorkloadHostEndpoints(new HostEndpoints(bindings, backendLog), poolHostRule).Register(pair.A, replicaId);
             new PeerHostEndpoints(new HostEndpoints(bindings, backendLog)).Register(pair.A, replicaId);
             pair.A.Handle(FeedTargets.Subscribe, PoolFeedJson.Default.FeedSubscribeRequest, PoolProtocolJson.Default.PoolEmpty, (request, _, _) =>
             {

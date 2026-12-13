@@ -76,7 +76,7 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
     {
         InstallAndAssign();
         manager = NewManager(
-            registryFactory: rig.Factory, registryTypeId: FixtureTypeId, pooledTypes: Types(), poolHostRule: ClusteredRuleOver(rig.Replicas));
+            registryFactory: rig.Factory, registryTypeId: FixtureTypeId, pooledTypes: Types(), poolHostRule: ClusteredRuleOver(rig.Replicas, rig.Assignments));
         _records.MarkBootFinished();
         (await manager.RecoverEnabledInstancesAsync(CancellationToken.None).WaitAsync(HangGuard)).Should().Be(0);
         manager.GetHealthSnapshot(_instanceId).FaultedReason.Should().BeNull();
@@ -550,11 +550,11 @@ public sealed class PoolPublishRecoveryTests : PooledManagerTestBase, IAsyncLife
         manager.IsInstanceRunning(_instanceId).Should().BeFalse();
     }
 
-    private static PoolHostRule ClusteredRuleOver(IPoolReplicas replicas)
+    private static PoolHostRule ClusteredRuleOver(IPoolReplicas replicas, IPoolAssignments assignments)
     {
         var coordination = Substitute.For<Reeve.Infrastructure.Cluster.IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(true);
-        return new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas);
+        return new PoolHostRule(coordination, TestPoolLaunches.Child(), replicas, assignments);
     }
 
     private void InstallAndAssign()

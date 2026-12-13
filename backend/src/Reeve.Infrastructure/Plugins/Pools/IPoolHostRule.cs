@@ -1,6 +1,3 @@
-using Reeve.Infrastructure.Plugins.Pools.Pooled;
-using Reeve.PluginAbstractions;
-
 namespace Reeve.Infrastructure.Plugins.Pools;
 
 public interface IPoolHostRule
@@ -9,11 +6,11 @@ public interface IPoolHostRule
 
     bool Holds(string poolId);
 
-    bool SingleCopyFor(IPluginFactory? factory) =>
-        factory is PooledPluginFactory { AssignedPool: { } pool } && SingleCopy(pool);
+    string? PoolOf(string pluginTypeId);
 
-    string? HeldPoolOf(IPluginFactory? factory) =>
-        factory is PooledPluginFactory { AssignedPool: { } pool } && Holds(pool) ? pool : null;
+    bool SingleCopyFor(string pluginTypeId) => PoolOf(pluginTypeId) is { } pool && SingleCopy(pool);
 
-    bool HoldsFor(IPluginFactory? factory) => HeldPoolOf(factory) is not null;
+    string? HeldPoolOf(string pluginTypeId) => PoolOf(pluginTypeId) is { } pool && Holds(pool) ? pool : null;
+
+    bool HoldsFor(string pluginTypeId) => HeldPoolOf(pluginTypeId) is not null;
 }

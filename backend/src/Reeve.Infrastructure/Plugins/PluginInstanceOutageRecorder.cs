@@ -26,7 +26,6 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
         Channel.CreateUnbounded<Change>(new UnboundedChannelOptions { SingleReader = true });
     private readonly IServiceScopeFactory _scopes;
     private readonly bool _clustered;
-    private readonly PluginRegistry _registry;
     private readonly IPoolHostRule _poolHostRule;
     private readonly ILogger<PluginInstanceOutageRecorder> _logger;
 
@@ -34,13 +33,11 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
         PluginRuntimeRecords records,
         IServiceScopeFactory scopes,
         IOwnershipCoordinationMode coordination,
-        PluginRegistry registry,
         IPoolHostRule poolHostRule,
         ILogger<PluginInstanceOutageRecorder> logger)
     {
         _scopes = scopes;
         _clustered = coordination.IsClustered;
-        _registry = registry;
         _poolHostRule = poolHostRule;
         _logger = logger;
         records.InstanceStatusChanged += record =>
@@ -108,7 +105,7 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
     }
 
     private bool RecordsFault(Change change) =>
-        !_clustered || change.PoolLost || _poolHostRule.SingleCopyFor(_registry.Find(change.PluginTypeId));
+        !_clustered || change.PoolLost || _poolHostRule.SingleCopyFor(change.PluginTypeId);
 
     private async Task LiftOnStartAsync(
         IPluginInstanceOutage outage, IAdapterSessionPresence presence, Change change, CancellationToken cancellationToken)

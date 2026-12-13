@@ -10,7 +10,6 @@ using Reeve.Infrastructure.Plugins.Pools.Pooled;
 namespace Reeve.Infrastructure.Plugins.Flows;
 
 internal sealed class FlowStartPlacementService(
-    Func<PluginRegistry> registry,
     IPoolHostRule rule,
     Func<IPoolHostTable> table,
     IClusterGenerations generations,
@@ -25,7 +24,7 @@ internal sealed class FlowStartPlacementService(
 
     public async Task<FlowStartPlacement> ForTypeAsync(string pluginTypeId, CancellationToken cancellationToken)
     {
-        if (rule.HeldPoolOf(registry().Find(pluginTypeId)) is not { } poolId)
+        if (rule.HeldPoolOf(pluginTypeId) is not { } poolId)
         {
             return Here;
         }
@@ -44,7 +43,7 @@ internal sealed class FlowStartPlacementService(
     public Task<FlowStartPlacement> ForRunningInstanceAsync(Guid instanceId, CancellationToken cancellationToken)
     {
         if (CommittedPluginTypes.Of(generations, instanceId) is not { Length: > 0 } typeId
-            || !rule.HoldsFor(registry().Find(typeId))
+            || !rule.HoldsFor(typeId)
             || (plugins.GetPlugin(instanceId) is { } running && running is not PooledRemotePlugin))
         {
             return Task.FromResult(Here);

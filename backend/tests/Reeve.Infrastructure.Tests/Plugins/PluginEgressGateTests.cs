@@ -252,8 +252,7 @@ public sealed class PluginEgressGateTests
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions { MaxResponseContentBufferBytes = 2048 }),
             Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Receiver(),
-            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Rule(),
-            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Registry());
+            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Rule());
         var instanceId = Guid.NewGuid();
 
         var bag = wiring.Wire(

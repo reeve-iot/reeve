@@ -79,8 +79,7 @@ internal static class EndToEndHostServices
             new OpenEgressAlerts(),
             Options.Create(new PluginEgressOptions()),
             Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Receiver(),
-            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Rule(),
-            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Registry());
+            Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds.NoForeignFeeds.Rule());
         return new PluginHostServicesFactory(
             grants,
             scopes,

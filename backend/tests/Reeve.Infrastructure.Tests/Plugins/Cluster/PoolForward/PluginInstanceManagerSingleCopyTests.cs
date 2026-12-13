@@ -19,13 +19,13 @@ public sealed class PluginInstanceManagerSingleCopyTests : PluginInstanceManager
     private readonly ControllableReplicas replicas = new();
     private readonly Guid instanceId = Guid.NewGuid();
 
-    private PluginInstanceManager ManagerOf(bool clustered, DefaultPoolLaunch launch = DefaultPoolLaunch.Child, IPluginFactory? factory = null)
+    private PluginInstanceManager ManagerOf(bool clustered, DefaultPoolLaunch launch = DefaultPoolLaunch.Child, IPluginFactory? factory = null, IPoolAssignments? assignments = null)
     {
         var coordination = Substitute.For<IOwnershipCoordinationMode>();
         coordination.IsClustered.Returns(clustered);
         return NewManager(
             registryFactory: factory ?? rig.Factory, registryTypeId: RemotePluginRig.TypeId,
-            poolHostRule: new PoolHostRule(coordination, TestPoolLaunches.Of(launch), replicas), remotePlugins: () => remotes);
+            poolHostRule: new PoolHostRule(coordination, TestPoolLaunches.Of(launch), replicas, assignments ?? rig.Assignments), remotePlugins: () => remotes);
     }
 
     private void RunsHere(PluginInstanceManager manager)
@@ -77,7 +77,7 @@ public sealed class PluginInstanceManagerSingleCopyTests : PluginInstanceManager
     {
         var factory = Substitute.For<IPluginFactory>();
         factory.PluginTypeId.Returns(RemotePluginRig.TypeId);
-        var manager = ManagerOf(clustered: true, factory: factory);
+        var manager = ManagerOf(clustered: true, factory: factory, assignments: new FixedPoolAssignments());
         RunsHere(manager);
 
         manager.IsSingleCopy(instanceId).Should().BeFalse();

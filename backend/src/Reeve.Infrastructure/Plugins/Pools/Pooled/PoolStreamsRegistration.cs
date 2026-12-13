@@ -19,7 +19,6 @@ internal static class PoolStreamsRegistration
         services.AddSingleton<IPooledBindingCleanup>(sp => sp.GetRequiredService<PooledHandles>());
         services.AddSingleton(sp => new PooledBlockForwarding(
             sp.GetRequiredService<IPoolHostRule>(),
-            pluginTypeId => sp.GetRequiredService<PluginRegistry>().Find(pluginTypeId),
             sp.GetRequiredService<Func<IRemotePlugins>>(),
             sp.GetRequiredService<IPoolTypeForward>,
             sp.GetRequiredService<PoolCallbackSessions>));
