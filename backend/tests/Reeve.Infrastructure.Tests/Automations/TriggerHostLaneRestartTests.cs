@@ -71,4 +71,24 @@ public sealed class TriggerHostLaneRestartTests
         rig.Pooled.Created.Should().Be(0);
         rig.Reloader.PendingTypeRestartCount.Should().Be(0);
     }
+
+    [Fact]
+    public async Task The_every_replica_loop_leaves_the_restart_of_a_feed_type_pending_for_the_leader_loop()
+    {
+        var rig = new TriggerLaneRig();
+        rig.Add(TriggerLaneRig.FeedTypeId);
+        await rig.PassAsync(TriggerLoop.Leader);
+
+        rig.Reloader.RequestTypeRestartHere(TriggerLaneRig.FeedTypeId);
+        await rig.PassAsync(TriggerLoop.EveryReplica);
+
+        rig.Reloader.PendingTypeRestartCount.Should().Be(1);
+        rig.Feed.Stopped.Should().Be(0);
+
+        await rig.PassAsync(TriggerLoop.Leader);
+
+        rig.Reloader.PendingTypeRestartCount.Should().Be(0);
+        rig.Feed.Stopped.Should().Be(1);
+        rig.Feed.Created.Should().Be(2);
+    }
 }
