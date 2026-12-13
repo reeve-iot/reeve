@@ -22,8 +22,12 @@ beforeAll(async () => {
   seedViewMode('advanced')
   await warmUpRoute(
     { path: '/app/admin/egress', user: buildUser(['egress.view', 'egress.manage']) },
-    (wait) => screen.findByRole('tab', { name: /allowlist/i }, wait),
+    (wait) => screen.findByText('api.weather.example', {}, wait),
   )
+})
+
+beforeAll(async () => {
+  seedViewMode('advanced')
   await warmUpRoute(
     { path: '/app/admin/users', user: buildUser(['users.manage', 'roles.manage', 'egress.view']) },
     (wait) => screen.findByRole('link', { name: /network egress/i }, wait),

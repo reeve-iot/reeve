@@ -22,6 +22,11 @@ describe('route error page', () => {
       { path: '/privacy-policy', user: null, status: 'anonymous' },
       (wait) => screen.findByText('Something went wrong', {}, wait),
     )
+    vi.restoreAllMocks()
+  }, 300_000)
+
+  beforeAll(async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     await warmUpRoute(
       { path: '/app/settings/security' },
       (wait) => screen.findByText('This page stopped working. Reload to try again; the rest of the app is not affected.', {}, wait),

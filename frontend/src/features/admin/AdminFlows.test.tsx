@@ -7,9 +7,9 @@ import { renderApp, warmUpRoute } from '../../test/render'
 import { server } from '../../test/server'
 
 describe('admin flows', () => {
-    beforeAll(async () => {
-      await warmUpRoute({ path: '/app/admin/household' }, (wait) => screen.findByText('Kitchen', {}, wait))
-    })
+  beforeAll(async () => {
+    await warmUpRoute({ path: '/app/admin/household' }, (wait) => screen.findByText('Kitchen', {}, wait))
+  })
 
   it('shows a restriction message when household management permissions are missing', async () => {
     await renderApp({
