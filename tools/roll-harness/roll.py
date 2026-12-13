@@ -44,6 +44,7 @@ NATIVE_DLL = "HelloWorldPlugin.dll"
 POOL_SERVICE = "default-pool"
 POOL_TOKEN_FILE = "default-pool-token"
 POOL_ID = "default"
+POOL_GATEWAY_URL = "http://balancer:8080"
 WORKLOAD_TEMPLATE = "workload.json"
 DEVICES_PATH = "/api/devices"
 UNUSED_WORKDIR = "/nonexistent"
@@ -154,7 +155,8 @@ class Stack:
         for name in COMPOSE_FILES:
             base += ["-f", os.path.join(REPO, name)]
         env = dict(os.environ, **self.secret_env, **{f"ROLL_IMAGE_{i + 1}": self.images[REPLICAS[i]] for i in range(3)},
-                   ROLL_POOL_IMAGE=self.pool_image, ROLL_POOL_TOKEN_FILE=self.pool_token_file)
+                   ROLL_POOL_IMAGE=self.pool_image, ROLL_POOL_TOKEN_FILE=self.pool_token_file,
+                   REEVE_POOL_GATEWAY_URL=POOL_GATEWAY_URL)
         env.update(extra_env or {})
         return sh(base + list(args), check=check, input_text=input_text, env=env, timeout=timeout)
 
@@ -282,6 +284,12 @@ def push_plugin(workdir: str, repo: str, version: str, template: str, module: st
     subprocess.run(["oras", "push", "--plain-http", f"registry:5000/{repo}:{version}",
                     "--config", "reeve-plugin.json:application/vnd.reeve.plugin.config.v1+json",
                     "layer.tar:application/vnd.reeve.plugin.layer.v1.tar"], cwd=folder, check=True, capture_output=True, timeout=120)
+
+
+def build_is(build: str, stamp: str) -> bool:
+    if "+roll." in build and "+roll." not in stamp:
+        return False
+    return build == stamp or build.startswith(stamp + ".") or build.startswith(stamp + "+")
 
 
 def sdk_version() -> str:
@@ -607,13 +615,13 @@ class Run:
             return False, "the status page does not carry the refusal reason"
         return True, "exit 76, [window] reason recorded, no consecutive failure, no member row"
 
-    def native_in_default_pool(self, replica: str, core: str) -> bool:
+    def native_in_default_pool(self, replica: str, stamp: str) -> bool:
         status, pools = self.stack.call(replica, "GET", "/api/plugins/pools")
         if status != 200:
             raise RuntimeError(f"/api/plugins/pools answered {status} on {replica}")
         pool = next((p for p in pools if p.get("id") == POOL_ID), None)
-        if pool is None or not pool.get("connected") or str(pool.get("build") or "").split("+")[0] != core:
-            raise RuntimeError(f"the default pool is {pool and {k: pool.get(k) for k in ('connected', 'build')}} on {replica}, not connected as {core}")
+        if pool is None or not pool.get("connected") or not build_is(str(pool.get("build") or ""), stamp):
+            raise RuntimeError(f"the default pool is {pool and {k: pool.get(k) for k in ('connected', 'build')}} on {replica}, not connected as {stamp}")
         running = [i for t in pool.get("types") or [] if t.get("pluginTypeId") == NATIVE_PLUGIN
                    for i in t.get("instances") or [] if i.get("runningPoolId") == POOL_ID]
         if not running:
@@ -621,14 +629,14 @@ class Run:
         return True
 
     def check7(self) -> tuple[bool, str]:
-        core = self.stack.pool_stamp.split("+")[0]
-        serving = [replica for replica, build in self.builds().items() if build.split("+")[0] == core]
+        stamp = self.stack.pool_stamp
+        serving = [replica for replica, build in self.builds().items() if build_is(build, stamp)]
         if not serving:
-            return False, f"no replica runs the build {core} of the default pool"
+            return False, f"no replica runs the build {stamp} of the default pool"
         for replica in serving:
-            until(f"{NATIVE_PLUGIN} running in the default pool of build {core}, seen from {replica}",
-                  lambda r=replica: self.native_in_default_pool(r, core), 180, 5)
-        return True, f"the default pool of build {core} runs the native instance, seen from {', '.join(serving)}"
+            until(f"{NATIVE_PLUGIN} running in the default pool of build {stamp}, seen from {replica}",
+                  lambda r=replica: self.native_in_default_pool(r, stamp), 180, 5)
+        return True, f"the default pool of build {stamp} runs the native instance, seen from {', '.join(serving)}"
 
     def record(self, step: str, number: int, outcome: tuple[bool, str] | tuple[str, str]) -> None:
         verdict = outcome[0] if isinstance(outcome[0], str) else ("pass" if outcome[0] else "fail")
@@ -881,10 +889,21 @@ def self_test_pool_step(failures: list[str]) -> None:
             failures.append(f"the pool is not recreated alone: {command[-5:]!r}")
         if env.get("ROLL_POOL_IMAGE") != "new-image" or env.get("ROLL_POOL_TOKEN_FILE") != stack.pool_token_file:
             failures.append("the pool's image and token file do not reach Compose")
+        if env.get("REEVE_POOL_GATEWAY_URL") != "http://balancer:8080":
+            failures.append("the pool does not dial the balancer, so an old backend would refuse a new-build pool until the last step")
         if env.get("ROLL_IMAGE_1") != "old-image":
             failures.append("replacing the pool changed a replica's image")
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+def self_test_build_stamp(failures: list[str]) -> None:
+    cases = (("1.4.1+roll.3", "1.4.1+roll.3", True), ("1.4.1+roll.3.abc", "1.4.1+roll.3", True), ("1.4.1+roll.3+abc", "1.4.1+roll.3", True),
+             ("1.4.0+abc", "1.4.0", True), ("1.4.0", "1.4.0", True), ("1.4.0+roll.9", "1.4.0", False),
+             ("1.4.1+roll.31", "1.4.1+roll.3", False), ("1.4.01", "1.4.0", False), ("1.4.0", "1.4.1+roll.3", False))
+    for build, stamp, expected in cases:
+        if build_is(build, stamp) != expected:
+            failures.append(f"build {build!r} against stamp {stamp!r} should be {expected}")
 
 
 def self_test() -> int:
@@ -906,6 +925,7 @@ def self_test() -> int:
     self_test_redis_probe(failures)
     self_test_call_ok(failures)
     self_test_pool_step(failures)
+    self_test_build_stamp(failures)
     for version, expected in (("1.0.0", True), ("1.0.1", True), ("1.0.2", False), ("1.1.0-rc.1", False), ("2.0.0+roll.3", False)):
         if accepts_unauthenticated_asks(version) != expected:
             failures.append(f"an old side of {version} should accept unauthenticated Asks: {expected}")

@@ -272,13 +272,35 @@ if pool["image"] != backend["image"] or pool.get("pull_policy") != "never":
     sys.exit("the e2e pool does not run the e2e backend image without pulling")
 if pool["environment"]["REEVE_POOL_ID"] != "default" or pool["environment"]["REEVE_POOL_URL"] != "http://backend:8080":
     sys.exit("the e2e pool does not connect as default to the backend")
-if pool.get("restart") != "unless-stopped" or not pool.get("read_only") or pool.get("cap_drop") != ["ALL"]:
-    sys.exit("the e2e pool lacks its restart policy or the hardening of the shipped pool")
+if pool.get("restart") != "unless-stopped" or not pool.get("init") or not pool["deploy"]["resources"]["limits"]["memory"]:
+    sys.exit("the e2e pool lacks its restart policy, init or a memory limit")
+if not pool.get("read_only") or pool.get("cap_drop") != ["ALL"] or "no-new-privileges:true" not in pool.get("security_opt", []):
+    sys.exit("the e2e pool is not read-only without capabilities and privilege gain")
+if pool["tmpfs"] != ["/tmp"] or "/var/lib/reeve" not in [volume["target"] for volume in pool["volumes"]]:
+    sys.exit("the e2e pool lacks its tmpfs or its files volume")
 ready = pool["environment"]["REEVE_POOL_READY_FILE"]
 if pool["healthcheck"]["test"][-1] != "test -f " + ready:
     sys.exit("the e2e pool healthcheck does not read the readiness file: %r" % pool["healthcheck"]["test"])
 if "default-pool" not in backend["depends_on"] or pool.get("depends_on"):
     sys.exit("the e2e backend does not depend on the pool alone")
+'
+
+printf 'Checking the roll stack runs the pool from the harness image and token file and dials the balancer\n'
+ROLL_IMAGE_1=a ROLL_IMAGE_2=a ROLL_IMAGE_3=a ROLL_POOL_IMAGE=roll-pool-image ROLL_POOL_TOKEN_FILE=/tmp/roll-pool-token \
+  REEVE_POOL_GATEWAY_URL=http://balancer:8080 ROLL_SECRET_POSTGRES_PASSWORD=x ROLL_SECRET_JWT_SIGNING_KEY=x \
+  ROLL_SECRET_BOOTSTRAP_ADMIN_PASSWORD=x ROLL_SECRET_OIDC_STATE_SIGNING_KEY=x ROLL_SECRET_REDIS_PASSWORD=x \
+  ROLL_SECRET_CLUSTER_ASK_KEY=x docker compose --env-file .env.example -p reeve-config-probe -f docker-compose.yml \
+  -f docker-compose.multi.yml -f docker-compose.roll.yml config --format json \
+  | python3 -c '
+import json, sys
+config = json.load(sys.stdin)
+pool = config["services"]["default-pool"]
+if pool["image"] != "roll-pool-image" or pool.get("pull_policy") != "never":
+    sys.exit("the roll pool does not run the harness image without pulling: %r" % pool["image"])
+if config["secrets"]["default_pool_token"].get("file") != "/tmp/roll-pool-token":
+    sys.exit("the roll pool token is not the harness file: %r" % config["secrets"]["default_pool_token"])
+if pool["environment"]["REEVE_POOL_URL"] != "http://balancer:8080":
+    sys.exit("the roll pool does not dial the balancer: %r" % pool["environment"]["REEVE_POOL_URL"])
 '
 
 printf 'Checking the docker workloads overlay keeps the pool off the docker socket and the workloads network\n'
