@@ -43,12 +43,10 @@ public sealed class PooledRemotePluginTests
     }
 
     [Fact]
-    public void A_remote_object_exposes_no_adapter_observation_drain_or_camera_stream_capability_even_when_the_entry_lists_the_contract()
+    public void A_remote_object_exposes_no_adapter_observation_or_drain_capability_even_when_the_entry_lists_the_contract()
     {
         var plugin = new RemotePluginRig(Everything).Plugin;
 
-        plugin.TryGetCapability<ICameraMediaSource>().Should().BeNull();
-        plugin.TryGetCapability<ICameraPlaneIngestSource>().Should().BeNull();
         plugin.TryGetCapability<IAdapterTelemetryIngestor>().Should().BeNull();
         plugin.TryGetCapability<IAdapterDataFrameIngestor>().Should().BeNull();
         plugin.TryGetCapability<IAdapterObservationConsumer>().Should().BeNull();

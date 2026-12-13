@@ -59,8 +59,6 @@ internal sealed class PooledExposure
 
     private static readonly IReadOnlySet<string> NotExposedRemotely = new HashSet<string>(StringComparer.Ordinal)
     {
-        InstanceContracts.CameraMedia,
-        InstanceContracts.CameraPlaneIngest,
         InstanceContracts.AdapterTelemetry,
         InstanceContracts.AdapterDataFrames,
         InstanceContracts.Observation,
@@ -72,14 +70,15 @@ internal sealed class PooledExposure
         IPooledInstance owner, IEnumerable<string> contracts, InstanceFacts facts, Func<ICameraWebRtcSource> webRtc)
     {
         var exposed = contracts.Where(contract => !NotExposedRemotely.Contains(contract)).ToHashSet(StringComparer.Ordinal);
-        return Build(owner, new InstanceCapabilities([.. exposed], facts), exposed, webRtc);
+        return Build(owner, new InstanceCapabilities([.. exposed], facts), exposed, webRtc, remote: true);
     }
 
     public static PooledExposure Build(
         IPooledInstance owner,
         InstanceCapabilities capabilities,
         HashSet<string> contracts,
-        Func<ICameraWebRtcSource> webRtc)
+        Func<ICameraWebRtcSource> webRtc,
+        bool remote = false)
     {
         var facts = new InstanceFacts(
             PoolCallLimits.CutMessage(capabilities.Facts.DiscoveryProviderType),
@@ -106,7 +105,7 @@ internal sealed class PooledExposure
             Onboarding = When(contracts, InstanceContracts.Onboarding, owner, static self => new PooledOnboardingProvider(self)),
             HttpEndpoint = When(contracts, InstanceContracts.HttpEndpoint, owner, static self => new PooledHttpEndpoint(self)),
             WebRtc = contracts.Contains(InstanceContracts.CameraWebRtc) ? webRtc() : null,
-            CameraMedia = When(contracts, InstanceContracts.CameraMedia, owner, static self => new PooledCameraMediaSource(self)),
+            CameraMedia = contracts.Contains(InstanceContracts.CameraMedia) ? new PooledCameraMediaSource(owner, remote) : null,
             PlaneIngest = When(contracts, InstanceContracts.CameraPlaneIngest, owner, static self => new PooledPlaneIngestSource(self)),
             Telemetry = When(contracts, InstanceContracts.AdapterTelemetry, owner, static self => new PooledTelemetryIngestor(self)),
             DataFrames = When(contracts, InstanceContracts.AdapterDataFrames, owner, static self => new PooledDataFrameIngestor(self)),
