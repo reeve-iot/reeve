@@ -78,4 +78,12 @@ public sealed class PoolCallbackWireTests
         (read.Status, read.Body).Should().Be((PoolCallbackStatus.Ok, "text"));
         (bare.Status, bare.Body).Should().Be((PoolCallbackStatus.Fenced, null));
     }
+
+    [Fact]
+    public void An_answer_that_carries_a_plaintext_never_prints_it_and_still_prints_its_status()
+    {
+        var printed = new PoolCallbackAnswer(PoolCallbackStatus.Ok, "plain-value-of-a-secret").ToString();
+
+        printed.Should().NotContain("plain-value-of-a-secret").And.Contain(PoolCallbackStatus.Ok);
+    }
 }

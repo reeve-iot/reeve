@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -12,7 +13,14 @@ internal sealed record PoolCallbackRequest(
 
 internal sealed record PoolCallbackAnswer(
     [property: JsonRequired] string Status,
-    string? Body);
+    string? Body)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Status = ").Append(Status).Append(", Body = ").Append(Body is null ? "null" : "***");
+        return true;
+    }
+}
 
 [JsonSourceGenerationOptions(
     JsonSerializerDefaults.Web,
