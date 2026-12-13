@@ -54,9 +54,12 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
     }
 
     private Exception ForwardFailure(Exception exception, CancellationToken cancellationToken) =>
-        exception is TimeoutException && !cancellationToken.IsCancellationRequested
-            ? PooledBlockFailures.ForwardTimeout(blockTypeId)
-            : Failure(exception, cancellationToken);
+        exception switch
+        {
+            TimeoutException when !cancellationToken.IsCancellationRequested => PooledBlockFailures.ForwardTimeout(blockTypeId),
+            JsonException when !cancellationToken.IsCancellationRequested => PooledBlockFailures.ForwardUnreadable(blockTypeId),
+            _ => Failure(exception, cancellationToken),
+        };
 
     private async Task<IReadOnlyDictionary<string, object?>> ExecuteHereAsync(
         PooledBlockHostServices host,

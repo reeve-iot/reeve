@@ -57,6 +57,11 @@ internal static class PooledBlockFailures
             PooledBlockCodes.ForwardTimeout,
             $"The block '{blockTypeId}' was forwarded to the host of its pool, which did not finish it within {PooledBlockForwarding.ForwardedBlockBudget.TotalMinutes:0} minutes or whose end was not confirmed. The block may have run.");
 
+    public static PooledBlockCodedException ForwardUnreadable(string blockTypeId) =>
+        new(
+            PooledBlockCodes.ForwardFailed,
+            $"The host of the pool answered the forwarded block '{blockTypeId}' with something that is not a block response. The block may have run.");
+
     public static Exception Map(PooledPluginCallException exception, string blockTypeId)
     {
         var message = PoolCallLimits.CutMessage(exception.Message);

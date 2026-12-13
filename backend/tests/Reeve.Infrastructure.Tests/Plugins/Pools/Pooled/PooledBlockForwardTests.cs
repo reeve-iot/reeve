@@ -194,4 +194,18 @@ public sealed class PooledBlockForwardTests
 
         failure.Should().BeOfType<PooledBlockCodedException>().Which.Code.Should().Be(PooledBlockCodes.OutputTypeMismatch);
     }
+
+    [Fact]
+    public async Task An_answer_of_the_host_that_does_not_read_as_a_block_response_fails_with_the_forward_failed_code_and_says_the_block_may_have_run()
+    {
+        var (rig, forward) = await StartAsync();
+        await using var _ = rig;
+        forward.Answer = (_, _, _, _, _) => Task.FromResult(JsonSerializer.SerializeToElement("not a block response"));
+
+        var failure = await FailedAsync(rig);
+
+        var coded = failure.Should().BeOfType<PooledBlockCodedException>().Which;
+        coded.Code.Should().Be(PooledBlockCodes.ForwardFailed);
+        coded.Message.Should().Contain("may have run");
+    }
 }
