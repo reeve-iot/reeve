@@ -15,11 +15,11 @@ internal sealed class FakeAlertSubscriberSlots : IAlertSubscriberSlots
 
     public AlertEnqueueResult Enqueued { get; set; } = AlertEnqueueResult.Queued;
 
-    public List<(string SubscriberName, Reeve.PluginAbstractions.Alerts.RepairsIssueRaisedEvent Alert)> Queued { get; } = [];
+    public List<(string PluginTypeId, string SubscriberName, Reeve.PluginAbstractions.Alerts.RepairsIssueRaisedEvent Alert)> Queued { get; } = [];
 
-    public AlertEnqueueResult TryEnqueue(string subscriberName, Reeve.PluginAbstractions.Alerts.RepairsIssueRaisedEvent alert)
+    public AlertEnqueueResult TryEnqueue(string pluginTypeId, string subscriberName, Reeve.PluginAbstractions.Alerts.RepairsIssueRaisedEvent alert)
     {
-        Queued.Add((subscriberName, alert));
+        Queued.Add((pluginTypeId, subscriberName, alert));
         return Enqueued;
     }
 

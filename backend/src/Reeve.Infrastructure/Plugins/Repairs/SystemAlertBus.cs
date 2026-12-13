@@ -222,9 +222,9 @@ internal sealed class SystemAlertBus(
         }
     }
 
-    public AlertEnqueueResult TryEnqueue(string subscriberName, RepairsIssueRaisedEvent alert)
+    public AlertEnqueueResult TryEnqueue(string pluginTypeId, string subscriberName, RepairsIssueRaisedEvent alert)
     {
-        var slot = _slots.FirstOrDefault(candidate => string.Equals(candidate.Entry.Name, subscriberName, StringComparison.Ordinal));
+        var slot = _slots.FirstOrDefault(candidate => IsOwnedBy(candidate.Entry, pluginTypeId) && string.Equals(candidate.Entry.Name, subscriberName, StringComparison.Ordinal));
         if (slot?.BeginDelivery() is not { Subscriber: PooledAlertSubscriber subscriber })
         {
             return AlertEnqueueResult.NoSlot;

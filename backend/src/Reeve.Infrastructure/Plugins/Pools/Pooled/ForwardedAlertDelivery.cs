@@ -14,7 +14,7 @@ internal sealed class ForwardedAlertDelivery(Func<IAlertSubscriberSlots> slots) 
         var forwarded = PoolTypeForwardWire.ReadAlertRequest(request.Body);
         var delivery = forwarded.Delivery.Deserialize(PoolPluginJson.Default.AlertDeliveryRequest)
             ?? throw new JsonException("A forwarded alert delivery carried no alert.");
-        var outcome = slots().TryEnqueue(forwarded.SubscriberName, delivery.Alert) switch
+        var outcome = slots().TryEnqueue(request.PluginTypeId, forwarded.SubscriberName, delivery.Alert) switch
         {
             AlertEnqueueResult.Queued => PoolTypeAlertOutcomes.Queued,
             AlertEnqueueResult.Full => PoolTypeAlertOutcomes.Full,

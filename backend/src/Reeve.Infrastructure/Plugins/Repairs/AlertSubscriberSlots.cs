@@ -32,7 +32,7 @@ internal interface IAlertSubscriberSlots : IAlertSubscriberWithdrawal
 {
     bool HoldsSlotsOf(string pluginTypeId);
 
-    AlertEnqueueResult TryEnqueue(string subscriberName, RepairsIssueRaisedEvent alert);
+    AlertEnqueueResult TryEnqueue(string pluginTypeId, string subscriberName, RepairsIssueRaisedEvent alert);
 
     Task<AlertSubscriberReplacement> ReplaceOwnedAsync(
         string pluginTypeId, IReadOnlyList<PluginAlertSubscriberType> types, RegistryCommit commit,

@@ -24,7 +24,7 @@ public sealed class ForwardedAlertDeliveryTests
     [InlineData(nameof(AlertEnqueueResult.Queued), PoolTypeAlertOutcomes.Queued)]
     [InlineData(nameof(AlertEnqueueResult.Full), PoolTypeAlertOutcomes.Full)]
     [InlineData(nameof(AlertEnqueueResult.NoSlot), PoolTypeAlertOutcomes.NoSlot)]
-    public async Task The_alert_is_enqueued_by_the_subscriber_name_and_the_outcome_is_the_answer(string result, string outcome)
+    public async Task The_alert_is_enqueued_by_the_plugin_type_and_the_subscriber_name_and_the_outcome_is_the_answer(string result, string outcome)
     {
         slots.Enqueued = Enum.Parse<AlertEnqueueResult>(result);
 
@@ -32,7 +32,7 @@ public sealed class ForwardedAlertDeliveryTests
 
         PoolTypeForwardWire.ReadAlertAnswer(answer).Outcome.Should().Be(outcome);
         var queued = slots.Queued.Should().ContainSingle().Which;
-        (queued.SubscriberName, queued.Alert.Code).Should().Be(("Fixture.Alerts.FixtureSubscriber", "front-door"));
+        (queued.PluginTypeId, queued.SubscriberName, queued.Alert.Code).Should().Be((ScopeRig.TypeId, "Fixture.Alerts.FixtureSubscriber", "front-door"));
     }
 
     [Fact]
