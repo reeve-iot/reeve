@@ -1,3 +1,4 @@
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.PluginHost.Protocol.Frames;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
@@ -13,6 +14,13 @@ internal static class PooledBlockCodes
     public const string InputTooLarge = "plugin-block-input-too-large";
     public const string OutputTooLarge = "block-output-too-large";
     public const string OutputTypeMismatch = "block-output-type-mismatch";
+    public const string ForwardBuildMismatch = "plugin-block-forward-build-mismatch";
+    public const string ForwardNotHost = "plugin-block-forward-not-host";
+    public const string ForwardHostFenced = "plugin-block-forward-host-fenced";
+    public const string ForwardNotTaken = "plugin-block-forward-not-taken";
+    public const string ForwardRefused = "plugin-block-forward-refused";
+    public const string ForwardFailed = "plugin-block-forward-failed";
+    public const string ForwardTimeout = "plugin-block-forward-timeout";
 }
 
 internal sealed class PooledBlockCodedException(string code, string message) : Exception(message), IWorkflowCodedException
@@ -37,6 +45,11 @@ internal static class PooledBlockFailures
 
     public static PooledBlockCodedException OutputTypeMismatch(string blockTypeId, string output) =>
         new(PooledBlockCodes.OutputTypeMismatch, $"The output '{output}' of the block '{blockTypeId}' does not read as its declared port type.");
+
+    public static PooledBlockCodedException ForwardTimeout(string blockTypeId) =>
+        new(
+            PooledBlockCodes.ForwardTimeout,
+            $"The block '{blockTypeId}' was forwarded to the host of its pool, which did not finish it within {PooledBlockForwarding.ForwardedBlockBudget.TotalMinutes:0} minutes or whose end was not confirmed. The block may have run.");
 
     public static Exception Map(PooledPluginCallException exception, string blockTypeId)
     {
@@ -69,6 +82,14 @@ internal static class PooledBlockFailures
             PoolCallCodes.ResponseTooLarge => new PooledBlockCodedException(
                 PooledBlockCodes.OutputTooLarge,
                 $"The outputs of the block '{blockTypeId}' do not fit into one pool call of {PoolFrameCodec.MaxFrameBytes} bytes."),
+            PoolTypeForwardCodes.RequestTooLarge => new PooledBlockCodedException(PooledBlockCodes.InputTooLarge, message),
+            PoolTypeForwardCodes.ResponseTooLarge => new PooledBlockCodedException(PooledBlockCodes.OutputTooLarge, message),
+            PoolForwardCodes.BuildMismatch => new PooledBlockCodedException(PooledBlockCodes.ForwardBuildMismatch, message),
+            PoolForwardCodes.NotHost => new PooledBlockCodedException(PooledBlockCodes.ForwardNotHost, message),
+            PoolForwardCodes.HostFenced => new PooledBlockCodedException(PooledBlockCodes.ForwardHostFenced, message),
+            PoolForwardCodes.NotTaken => new PooledBlockCodedException(PooledBlockCodes.ForwardNotTaken, message),
+            PoolForwardCodes.Refused => new PooledBlockCodedException(PooledBlockCodes.ForwardRefused, message),
+            PoolForwardCodes.Failed => new PooledBlockCodedException(PooledBlockCodes.ForwardFailed, message),
             BlockFaults.OutputNotCarried => new PooledBlockCodedException(
                 PooledBlockCodes.OutputTypeMismatch,
                 $"The output '{Data(exception, BlockFaults.OutputKey) ?? "?"}' of the block '{blockTypeId}' cannot be carried as JSON: {message}"),

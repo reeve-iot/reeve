@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Automations;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds;
 using Reeve.Infrastructure.Plugins.Pools.Pooled.Storage;
@@ -14,7 +15,16 @@ internal static class PoolStreamsRegistration
     {
         services.AddSingleton(sp => new PooledHandles(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<PooledHandles>>()));
         services.AddSingleton<IPooledBindingCleanup>(sp => sp.GetRequiredService<PooledHandles>());
+        services.AddSingleton(sp => new PooledBlockForwarding(
+            sp.GetRequiredService<IPoolHostRule>(),
+            pluginTypeId => sp.GetRequiredService<PluginRegistry>().Find(pluginTypeId),
+            sp.GetRequiredService<Func<IRemotePlugins>>(),
+            sp.GetRequiredService<IPoolTypeForward>));
         services.AddSingleton<PooledBlockRuntime>();
+        services.AddSingleton<IPoolTypeOperation>(sp => new ForwardedBlockExecution(
+            sp.GetRequiredService<IServiceScopeFactory>(),
+            pluginTypeId => sp.GetRequiredService<PooledPartsRegistrar>().CurrentOf(pluginTypeId),
+            sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<BlockHostEndpoints>();
         services.AddSingleton<IPoolHostEndpoints>(sp => sp.GetRequiredService<BlockHostEndpoints>());
         services.AddSingleton<StorageHostEndpoints>();

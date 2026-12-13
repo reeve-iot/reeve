@@ -1,0 +1,61 @@
+using System.Text.Json;
+using Reeve.Application.Abstractions;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
+using Reeve.PluginAbstractions;
+using Reeve.PluginHost.Protocol.Plugins;
+using Reeve.Infrastructure.Tests.Plugins.Cluster.PoolForward;
+
+namespace Reeve.Infrastructure.Tests.Plugins.Pools.Pooled;
+
+internal sealed class FixedHeldPool(string? held) : IPoolHostRule
+{
+    public bool Holds(string poolId) => held == poolId;
+
+    public string? HeldPoolOf(IPluginFactory? factory) => held;
+
+    public bool HoldsFor(IPluginFactory? factory) => held is not null;
+}
+
+internal sealed class RecordingPoolTypeForward : IPoolTypeForward
+{
+    public List<(PoolTypeForwardDestination Destination, string Operation, JsonElement Body, TimeSpan Deadline, Guid? CallId)> Sent { get; } = [];
+
+    public Func<PoolTypeForwardDestination, string, JsonElement, Guid?, CancellationToken, Task<JsonElement>> Answer { get; set; } =
+        (_, _, _, _, _) => Task.FromException<JsonElement>(new InvalidOperationException("The forward double has no answer."));
+
+    public CancellationToken LastToken { get; private set; }
+
+    public Task<JsonElement> ForwardAsync(
+        PoolTypeForwardDestination destination, string operation, JsonElement body, TimeSpan deadline, Guid? callId, CancellationToken cancellationToken)
+    {
+        Sent.Add((destination, operation, body, deadline, callId));
+        LastToken = cancellationToken;
+        return Answer(destination, operation, body, callId, cancellationToken);
+    }
+
+    public void AnswersWith(BlockExecuteResponse response) =>
+        Answer = (_, _, _, _, _) => Task.FromResult(JsonSerializer.SerializeToElement(response, PoolPluginJson.Default.BlockExecuteResponse));
+
+    public void Fails(Exception exception) => Answer = (_, _, _, _, _) => Task.FromException<JsonElement>(exception);
+}
+
+internal static class BlockForwardingDoubles
+{
+    public static readonly ReplicaProcess Host = new("reeve-b", Guid.NewGuid());
+
+    public static readonly Guid PoolReplica = Guid.NewGuid();
+
+    public static PooledBlockForwarding Never() => Over(new FixedHeldPool(null), new FakeRemotePlugins(), new RecordingPoolTypeForward());
+
+    public static PooledBlockForwarding Over(IPoolHostRule rule, FakeRemotePlugins remote, IPoolTypeForward forward) =>
+        new(rule, _ => null, () => remote, () => forward);
+
+    public static FakeRemotePlugins HostedBy(string poolId)
+    {
+        var remote = new FakeRemotePlugins();
+        remote.Hosts[poolId] = (Host, PoolReplica);
+        return remote;
+    }
+}

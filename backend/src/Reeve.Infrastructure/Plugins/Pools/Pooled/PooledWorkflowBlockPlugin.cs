@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Reeve.Contracts.Serialization;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using ReeveWorkflow.Abstractions;
@@ -18,8 +19,38 @@ internal sealed class PooledWorkflowBlockPlugin(PooledPartsOwner owner, string b
         }
 
         var written = WriteInputs(inputs, context);
-        return await ExecuteHereAsync(host, inputs, written, context, cancellationToken).ConfigureAwait(false);
+        var forwarding = host.Scope.Runtime.Forwarding;
+        return forwarding.DestinationOf(owner.PluginTypeId) is { } destination
+            ? await ForwardAsync(forwarding, destination, written, context, cancellationToken).ConfigureAwait(false)
+            : await ExecuteHereAsync(host, inputs, written, context, cancellationToken).ConfigureAwait(false);
     }
+
+    private async Task<IReadOnlyDictionary<string, object?>> ForwardAsync(
+        PooledBlockForwarding forwarding,
+        PoolTypeForwardDestination destination,
+        Dictionary<string, JsonElement> written,
+        WorkflowBlockContext context,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await forwarding.ExecuteAsync(
+                destination,
+                new BlockExecuteRequest(blockTypeId, written, context.NodeId, context.ExecutionId, context.UserId, context.DeclaredOutputs ?? [], null),
+                Guid.NewGuid(),
+                cancellationToken).ConfigureAwait(false);
+            return ReadOutputs(response, context);
+        }
+        catch (Exception exception) when (exception is not (PooledBlockCodedException or PooledBlockException))
+        {
+            throw ForwardFailure(exception, cancellationToken);
+        }
+    }
+
+    private Exception ForwardFailure(Exception exception, CancellationToken cancellationToken) =>
+        exception is TimeoutException && !cancellationToken.IsCancellationRequested
+            ? PooledBlockFailures.ForwardTimeout(blockTypeId)
+            : Failure(exception, cancellationToken);
 
     private async Task<IReadOnlyDictionary<string, object?>> ExecuteHereAsync(
         PooledBlockHostServices host,
