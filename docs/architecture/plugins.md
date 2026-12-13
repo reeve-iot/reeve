@@ -2456,6 +2456,23 @@ answers `capability_missing`, and with the instance's binding ended the proxies 
 without a call. The proxies never log, print or put into an error an observation's payload or a checkpoint: the records
 print the lengths, and an observation prints its other members, none of which is a secret.
 
+An instance has a single copy when the installation is clustered and the pool of its type connects, which every pool
+does but the default pool the backend launches itself (`IPoolHostRule.SingleCopy`: true at the pool's host and at every
+other backend). Observation replication lets several copies see one session, so for a single copy it resolves Off on
+every backend, the host included: the opt-in is Off, the session builds no chain writer, checkpointer or dispatch gate,
+and the follow set does not want the instance's workloads. The plugin gets no `plugin.adapter.observe`,
+`plugin.adapter.gap` or checkpoint call, though `adapter.observation` is still listed and its facts still cross. The
+manager answers the question through the type's assigned pool, for an instance it runs and for one the host table hands
+out, and an in-process instance, an instance of the launched default pool and an installation of one backend are never
+a single copy.
+
+Two answers that read where a session is held follow it, and both are decided at the backend, never in the pool.
+`host.observation.freshness` and `host.observation.catch-up` for the owner's workload answer as for a local session,
+`Local` and complete, whenever any backend holds the session; they say `Unavailable` while no backend is known to hold
+it, and they cannot know the holes of a session another backend holds. `host.workloads.ownership` answers `Local` when
+any backend holds the session and never `Remote`, by the type of the binding; `NoSession`, `Unknown` and `NoTarget` are
+what the sender says, and the launched default pool keeps `Remote`.
+
 ### A pooled instance's drain state
 
 `PooledDrainable` is built like the other proxies, once per started copy and only when `plugin.create` listed

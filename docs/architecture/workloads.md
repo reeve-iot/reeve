@@ -504,6 +504,21 @@ and follows the resolved coordination setting unless `Workloads:ObservationRepli
 otherwise. Which frames a plugin may opt in is on [integrations](integrations.md). Operating it is in
 [running multiple replicas](../operations/running-multiple-replicas.md).
 
+### A plugin with one copy replicates nothing
+
+Replication exists so that several copies of a plugin see one session. A pooled plugin has one copy when the
+installation is clustered and its type's pool connects, which is every pool but the default pool the backend launches
+itself ([plugins](plugins.md#a-pooled-instances-adapter-observation-and-checkpoints)). For such an owner the opt-in
+resolves Off on every backend, the pool's host included: its session appends no frame and builds no checkpointer and no
+dispatch gate, no replica follows its workloads, and the plugin gets no observation, gap notice or checkpoint call. No
+frames are replicated. An in-process plugin, a plugin in the launched
+default pool and an installation of one backend keep the setting's answer.
+
+The observation view follows from the same fact. For a plugin with one copy it answers `Local` while any backend holds
+the session, and `Unavailable` while none is known to hold it. It cannot know the holes of a session another backend
+holds. The same holds for the admin diagnostics of an instance, which read the view of the owning plugin on whichever
+backend serves the request.
+
 ### Replication is data, not coordination
 
 The stream's cursor orders the sessions of an instance and owns nothing. Presence and the durable command

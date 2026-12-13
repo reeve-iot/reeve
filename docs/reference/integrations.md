@@ -150,7 +150,8 @@ See [discovery](discovery.md) for the pipeline and
   session, while individual commands stay available from every replica. If session locality cannot be
   determined, sweeping fails **open** (every replica sweeps, wastefully) rather than closed (nobody
   sweeps and devices never settle). Locality must follow shared presence, never a lingering local
-  socket handle.
+  socket handle. A pooled plugin on a cluster has one copy, which the session counts as its own
+  whenever any backend holds it, so that copy sweeps once.
 - A synchronous command await is honest or absent: when the owning socket is not local, return
   "no session" rather than fabricating a client-side timeout for a delivery that never awaited a
   response.

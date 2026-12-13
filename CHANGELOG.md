@@ -379,6 +379,12 @@ Upgrading:
   and the Warning for an alert that a pooled subscriber dropped because its pool published no replica name the pool.
 - `Reeve.MatterBridge.Protocol` is no longer published to nuget.org. It is the host's wire contract with the Matter
   bridge sidecar, and no plugin references it.
+- A pooled plugin in a pool that connects, on a clustered installation, has one copy, and observation replication is off
+  for it on every backend, the pool's host included: the host replicates no frames for its adapters and calls neither
+  `ObserveAsync`, `OnObservationGapAsync` nor the checkpoint members. Its `IWorkloadObservationView` reads `Local` while
+  any backend holds the adapter's session, and `GetSessionOwnershipAsync` answers `Local` instead of `Remote` in that
+  case. A plugin in the default pool the backend launches, an in-process plugin and an installation of one backend keep
+  today's behaviour.
 
 ### Fixed
 

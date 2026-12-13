@@ -14,7 +14,7 @@ These mistakes compile and fail silently or break the protocol.
 | Marking a permission `required: true` | It blocks the install when the code is not granted at first setup. It is not a hint. | Mark it required only if the plugin cannot start without it. |
 | Deriving the sensitive-field set from the static schema | A config-flow plugin's static schema is typically empty, so every secret is written to the settings store in plaintext. | Union the sensitive set from the per-step field declarations. |
 | Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. | Read through the host and hold nothing. |
-| Causing an effect from an observation observer | The observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. | Apply state only and leave effects to the ingestor. See [adapter frames on every replica](#adapter-frames-on-every-replica). |
+| Causing an effect from an observation observer | Where a plugin has more than one copy, the observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. | Apply state only and leave effects to the ingestor. See [adapter frames on every replica](#adapter-frames-on-every-replica). |
 | Opening a long-lived connection without a lease | Every replica opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
 | Reading a `null` lease as final | The replica is not serving yet or is fenced, or a peer owns the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
 | Timestamping a broadcast reading with the replica's clock | Each replica passes a different time for one message, so every replica stores its own telemetry row and a DeltaUsage meter bills it once per replica. | Pass the device's clock, or the receipt time only where one replica hears each message. Otherwise leave it null. |
@@ -768,6 +768,12 @@ of one adapter session reach your plugin one after the other, in the order the a
 them, while each call honours its token. A call ends after 30 s (see [limits of a pooled
 instance](#limits-of-a-pooled-instance)).
 
+A plugin that runs in a pool that connects (every pool but the default pool the backend launches itself) on a clustered
+installation has one copy, and no other replica holds one. For it observation replication is off: the host replicates no
+frames and never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local` while any backend holds the session, and
+`GetSessionOwnershipAsync` answers `Local` and never `Remote`. The rest of this section applies to a plugin that runs in
+more than one copy.
+
 Every other replica's copy of your plugin hears nothing. If your plugin builds state from those frames (a registry of devices, an attribute cache, the key a peer announced), the other replicas' copies do not have it. Observation replication hands them the frames you ask for. It runs when `Workloads:ObservationReplication:Enabled` is true. When unset, it follows `Coordination:Clustered`.
 
 ### Opting in: `IAdapterObservationConsumer`
@@ -865,7 +871,7 @@ Fetch it with `TryGet<IWorkloadObservationView>()`. It comes with `workloads.com
 
 | Availability | Meaning |
 |---|---|
-| `Local` | This replica holds the session, so your own state is the owner's. `Complete` is the owner's completeness. |
+| `Local` | This replica holds the session, so your own state is the owner's. `Complete` is the owner's completeness. A plugin that has one copy on a cluster reads `Local` while any backend holds the session. |
 | `Replicated` | State arrives through replication. `Complete`, `BehindOwner` and `OwnerPaused` say how far to trust it. It stays `Replicated` while the adapter is offline. |
 | `Unavailable` | Nothing is replicated to this replica: one replica, replication off, a failed Redis read, an owner not replicating, or a plugin version mismatch. Behave exactly as a non-owner did without replication. |
 

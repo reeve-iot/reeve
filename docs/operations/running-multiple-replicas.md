@@ -475,6 +475,8 @@ A workload adapter holds one session, on one replica, and that replica's plugin 
 - Every other replica polls the streams of the instances its plugins follow and hands the frames to the plugin's observer, in order. The owner keeps calling the ingestor, and commands, replies and every side effect stay on the owner.
 - Loss is reported, never assumed away. A replica that cannot vouch for its view tells the plugin through a gap, and the plugin falls back to what it does without replication until a checkpoint closes the gap.
 
+A plugin that has one copy replicates nothing. A pooled plugin on a cluster, in a pool that connects, is such a plugin, so no stream is written or read for its adapters on any replica, and no frames are replicated. Its view reads `Local` while any backend holds the session. The default pool the backend launches itself and in-process plugins follow the setting above.
+
 Nothing here engages on a single replica, and correctness does not depend on the numbers below. A budget that is too small makes history shorter and gaps more frequent, but does not make any replica act on wrong state. The options and their defaults are in [configuration](workloads-configuration.md#observation-replication). Every budget and limit is a default an operator may override, and the chart's Redis `maxmemory` is only the chart's default too.
 
 **Membership and the budget.** The observation budget uses live cluster membership, refreshed in the background once
