@@ -24,6 +24,7 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
     private readonly ReeveDbContext db = new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
     private readonly IPluginHealthView health = Substitute.For<IPluginHealthView>();
+    private readonly Reeve.Tests.Shared.FixedPoolHostRule hostRule = Reeve.Tests.Shared.FixedPoolHostRule.Never().HostedElsewhere(PoolForwardRig.PoolId);
     private readonly Guid instanceId;
 
     public PluginDiagnosticsRemoteTests()
@@ -46,7 +47,8 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
         Options.Create(new PluginsOptions()),
         Substitute.For<IReplicaIdentity>(),
         NullLogger<PluginDiagnosticsService>.Instance,
-        healthView: health);
+        healthView: health,
+        poolHostRule: hostRule);
 
     private void RoutesHealth(PluginHealthStatus status, string? message) =>
         health.ReadAsync(Arg.Any<IReadOnlyCollection<PluginInstance>>(), Arg.Any<CancellationToken>())
