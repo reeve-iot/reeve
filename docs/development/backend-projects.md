@@ -115,6 +115,15 @@ Each acceptance scenario carries a `History` trait, for example `--filter Histor
 The unit-test job and each integration job pass `--blame-hang-timeout 300s --blame-hang-dump-type none`: a test that
 hangs fails the run after five minutes and aborts the rest of its assembly.
 
+The unit-test job builds the unit-test projects once and stops the build servers. It then runs every unit-test project
+except `Reeve.Infrastructure.Tests` in one `dotnet test --no-build` step, and runs `Reeve.Infrastructure.Tests` alone in
+a step of its own, because its test process grows to several gigabytes with coverage and must not share memory with
+another test host. Both steps write TRX results with the prefix `unit`. A failed job uploads them with the blame
+`Sequence_*.xml` files as the artifact `unit-test-records-<arch>`, kept for 7 days, and prints the kernel's
+out-of-memory records and the memory in use. A test process that was killed from outside shows in the log as
+`[FATAL ERROR] Xunit.Sdk.TestPipelineException`; its TRX file carries `Test process crashed with exit code N.`, and
+exit code 137 is SIGKILL.
+
 The unit-test job arms the runtime's crash report for every process of its test step, and writes no dump file. When one
 of them crashes (a fault in native code, an abort, `Environment.FailFast` or an unhandled managed exception), the failed
 job uploads that process's `*.crashreport.json` as the artifact `unit-crash-reports-<arch>`, kept for 7 days. The
