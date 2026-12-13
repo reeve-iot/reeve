@@ -28,6 +28,8 @@ public interface IPluginInstanceManager
 
     bool RemoteTableUnknown => false;
 
+    string? GetLoadedAssemblyPath(Guid instanceId) => null;
+
     IReadOnlyCollection<IDiscoveryProvider> GetDiscoveryProviders();
 
     IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()

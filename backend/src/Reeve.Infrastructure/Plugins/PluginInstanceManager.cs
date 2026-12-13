@@ -1137,6 +1137,9 @@ public sealed partial class PluginInstanceManager(
         }
     }
 
+    public string? GetLoadedAssemblyPath(Guid instanceId) =>
+        runningPlugins.TryGetValue(instanceId, out var entry) && !string.IsNullOrEmpty(entry.AssemblyPath) ? entry.AssemblyPath : null;
+
     public string? GetLoadedAssemblySha(string assemblyPath)
         => loadedAssemblyShas.TryGetValue(assemblyPath, out var sha) ? sha : null;
 

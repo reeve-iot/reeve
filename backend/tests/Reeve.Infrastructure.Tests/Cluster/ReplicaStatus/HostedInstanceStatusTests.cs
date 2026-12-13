@@ -29,7 +29,7 @@ public sealed class HostedInstanceStatusTests
             new PoolReplica("garage", PoolReplicaId.New(), 4242, Substitute.For<IPoolCaller>(), CancellationToken.None), Start, true)]);
         placements.RunningPools().Returns(new Dictionary<Guid, string> { [instanceId] = "garage" });
         manager.GetPluginIncarnation(instanceId).Returns(new PluginIncarnation(plugin, incarnation));
-        manager.GetHealthSnapshot(instanceId).Returns(new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, null, 0, null, assemblyPath, null));
+        manager.GetLoadedAssemblyPath(instanceId).Returns(assemblyPath);
         return new LocalHostedPools(presence, TestPoolLaunches.Child(), placements, manager, changes).Current().Single().Instances.Single();
     }
 
@@ -79,6 +79,7 @@ public sealed class HostedInstanceStatusTests
 
         (listed.LoadedSha, listed.PendingSha).Should().Be((null, null));
         manager.DidNotReceiveWithAnyArgs().GetLoadedAssemblySha(default!);
+        manager.DidNotReceiveWithAnyArgs().GetHealthSnapshot(default);
     }
 
     [Fact]

@@ -1184,7 +1184,7 @@ public sealed class PluginPoolServiceTests : IDisposable
         coordination.IsClustered.Returns(true);
         hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.NotKnown);
 
-        var thrown = await ((Func<Task>)(() => Sut().ListAsync(actor))).Should().ThrowAsync<PluginPoolRefusedException>();
+        var thrown = await ((Func<Task>)(() => Sut().ListAsync(actor).WaitAsync(HangGuard))).Should().ThrowAsync<PluginPoolRefusedException>();
 
         thrown.Which.Code.Should().Be(PoolRequestRefusals.PoolHostsUnreadableCode);
         thrown.Which.Message.Should().Contain("cannot be read");

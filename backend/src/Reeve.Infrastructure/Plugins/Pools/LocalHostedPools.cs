@@ -49,7 +49,7 @@ public sealed class LocalHostedPools(
         }
 
         var facts = pooled.Facts;
-        var assemblyPath = manager.GetHealthSnapshot(instanceId).AssemblyPath;
+        var assemblyPath = manager.GetLoadedAssemblyPath(instanceId);
         return new HostedInstanceStatus(
             instanceId,
             incarnation.Number,
@@ -60,7 +60,7 @@ public sealed class LocalHostedPools(
             facts.OnboardingDisplayName,
             facts.PluginVersion,
             manager.IsPermissionGranted(instanceId, PluginPermissions.HttpEndpoints),
-            assemblyPath is null ? null : manager.GetLoadedAssemblySha(assemblyPath),
-            assemblyPath is null ? null : changes.GetPendingSha(assemblyPath));
+            string.IsNullOrEmpty(assemblyPath) ? null : manager.GetLoadedAssemblySha(assemblyPath),
+            string.IsNullOrEmpty(assemblyPath) ? null : changes.GetPendingSha(assemblyPath));
     }
 }
