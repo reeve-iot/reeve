@@ -180,7 +180,7 @@ internal sealed partial class PoolCallbackSessions(
 
     private async Task EndBoundedAsync(Held held)
     {
-        using var bound = new CancellationTokenSource(PoolCallbackBudget.EndBound, time);
+        using var bound = new CancellationTokenSource(Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.PooledWebRtcSession.CloseBound, time);
         await held.Receiver.EndAsync(bound.Token).ConfigureAwait(false);
     }
 

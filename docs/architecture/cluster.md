@@ -492,8 +492,9 @@ A session ends on either side by one of these, and a session that ended is held 
   is first sent an `End` with the reason `Unknown`), an `End` signal of the plugin (delivered, then closed), a close of the
   forwarder, and a refresh of the host's roster that no longer lists the forwarder's process among the running members. The
   host then closes the session's handle and sends the close to the pool, outside the pump that delivers signals and without
-  waiting for the pool in it, so an ended session never holds one of the instance's 48 sessions. Whenever the host ends a
-  session on its own (any case above but the binding's end and an `End` signal it has already delivered), it first sends
+  waiting for the pool in it. The `End` and the close of the pool session start together, so an ended session releases its
+  handle without waiting for the `End`. Whenever the host ends a
+  session on its own (any case above but an `End` signal of the plugin, delivered or not, which includes the binding's end), it first sends
   the forwarder one `End` through the same kind, once, without a retry; a forwarder that cannot take it is logged at warning
   level. A forwarder that answers `fenced` ends its own session, so its viewer gets the `End`.
 - Forwarder side: a gap, a late delivery or a failing sink, a send the host answers `gone` or `not-host` (or the relay
@@ -506,7 +507,7 @@ What remains: when the one `End` the host sends cannot be delivered (the forward
 loses it), the viewer's picture stops without an end, and the forwarder learns of it at the viewer's next signal or close
 (the host answers `gone`), or when its own refresh names another host process for the pool or none. The callback budget is
 5 s: the forwarder's delivery bound is the budget less the relay's send overhead and has to be positive, and the `End`
-raised for a session that ended late has a bound of its own, 10 s.
+raised for a session that ended late has the close bound of a session, 10 s.
 
 An open that ends without an answer (the sender's timeout, a cancellation, `forward_failed`) may have opened the session,
 so the forwarder follows it with a close for the same session id in the background; one that ran nothing is not followed by

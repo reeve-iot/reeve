@@ -123,6 +123,16 @@ public sealed class BabyMonitorPictureProbeTests
         await rig.Opener.DidNotReceiveWithAnyArgs().CanNegotiateAsync(default, default!, default);
     }
 
+    [Fact]
+    public async Task A_local_camera_whose_origin_read_fails_is_no_longer_a_pass_and_answers_as_a_plugin_that_is_not_running_here()
+    {
+        var rig = new Rig(new FailingMediaPlugin());
+        rig.Origins.ResolveAsync(rig.Instance, rig.Route.ExternalId, Arg.Any<CancellationToken>()).Returns((CameraMediaOrigin?)null);
+
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: true, CancellationToken.None)).Should().BeNull();
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().Be(BabyMonitorVerdict.Failing);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.OK, 3, BabyMonitorVerdict.Ok)]
     [InlineData(HttpStatusCode.ServiceUnavailable, 3, BabyMonitorVerdict.Failing)]
@@ -732,6 +742,12 @@ public sealed class BabyMonitorPictureProbeTests
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public PluginHealthReport GetHealth() => new(PluginHealthStatus.Healthy, null, DateTimeOffset.UtcNow);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FailingMediaPlugin : PlainPlugin, ICameraMediaSource
+    {
+        public ValueTask<CameraMediaOrigin?> GetMediaOriginAsync(string deviceSourceId, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("the camera did not answer");
     }
 
     private sealed class WebRtcPlugin : PlainPlugin, ICameraWebRtcSource

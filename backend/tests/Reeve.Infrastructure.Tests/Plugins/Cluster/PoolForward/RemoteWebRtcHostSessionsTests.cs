@@ -38,6 +38,8 @@ public sealed class RemoteWebRtcHostSessionsTests
         private int inFlight;
         private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
 
+        public required List<string> Warnings { get; init; }
+
         public required PooledRig Pool { get; init; }
 
         public required FakeTimeProvider Time { get; init; }
@@ -66,6 +68,7 @@ public sealed class RemoteWebRtcHostSessionsTests
             var instance = pool.NewInstance([.. given.Select(pair => (pair.Key, pair.Value))]);
             await instance.Plugin.StartAsync(CancellationToken.None).GuardedAsync("the instance to start");
             var time = new FakeTimeProvider();
+            var warnings = new List<string>();
             var relay = Substitute.For<IReplicaRequestRelay>();
             relay.Local.Returns(new ReplicaProcess("host", Guid.NewGuid()));
             relay.MaxPayloadBytes.Returns(1024 * 1024);
@@ -75,11 +78,12 @@ public sealed class RemoteWebRtcHostSessionsTests
             {
                 Pool = pool,
                 Time = time,
+                Warnings = warnings,
                 Instance = instance,
                 Binding = instance.Binding!,
                 Probe = probe,
                 Relay = relay,
-                Sessions = new RemoteWebRtcHostSessions(relay, new Lazy<IPluginInstanceManager>(manager), time, NullLoggerFactory.Instance),
+                Sessions = new RemoteWebRtcHostSessions(relay, new Lazy<IPluginInstanceManager>(manager), time, new CapturingLoggers(warnings)),
             };
             relay.SendWithoutRosterAsync(
                     Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
@@ -249,7 +253,7 @@ public sealed class RemoteWebRtcHostSessionsTests
 
     [Theory]
     [MemberData(nameof(RefusingAnswers))]
-    public async Task A_callback_the_forwarder_does_not_accept_ends_the_session_closes_its_handle_and_the_pool_session_and_sends_nothing_more(string status)
+    public async Task A_callback_the_forwarder_does_not_accept_ends_the_session_closes_its_handle_and_the_pool_session_and_sends_one_end_and_nothing_more(string status)
     {
         await using var rig = await HostRig.StartAsync();
         var sessionId = Guid.NewGuid();
@@ -266,6 +270,11 @@ public sealed class RemoteWebRtcHostSessionsTests
         rig.Handles.Should().Be(0);
         rig.Callbacks.Select(callback => callback.Sequence).Should().Equal(1L, 2L);
         SignalOf(rig.Callbacks[1]).Kind.Should().Be(CameraSignalKind.End);
+        lock (rig.Warnings)
+        {
+            rig.Warnings.Should().NotContain(text => text.Contains("could not be sent the end", StringComparison.Ordinal));
+        }
+
         rig.Pool.Calls.RequestsTo<WebRtcSessionRef>(CameraTargets.Close).Single().SessionId.Should().Be(sessionId);
     }
 
@@ -290,12 +299,36 @@ public sealed class RemoteWebRtcHostSessionsTests
         await rig.OpenAsync(sessionId);
 
         await rig.PluginRaisesAsync(sessionId, Candidate("a"));
-        await rig.WaitForCallbacksAsync(1);
+        await rig.WaitForCallbacksAsync(2);
         await rig.Pool.Calls.WaitForCallAsync(CameraTargets.Close).GuardedAsync("the pool session to be closed");
         await rig.SettleAsync();
 
         rig.Handles.Should().Be(0);
-        rig.Callbacks.Should().NotBeEmpty();
+        rig.Callbacks.Select(callback => callback.Sequence).Should().Equal(1L, 2L);
+        SignalOf(rig.Callbacks[1]).Kind.Should().Be(CameraSignalKind.End);
+        lock (rig.Warnings)
+        {
+            rig.Warnings.Count(text => text.Contains("could not be sent the end", StringComparison.Ordinal)).Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task The_close_in_the_pool_is_not_held_by_an_end_callback_the_forwarder_is_slow_to_answer()
+    {
+        await using var rig = await HostRig.StartAsync();
+        var sessionId = Guid.NewGuid();
+        var slowEnd = new TaskCompletionSource<ReplicaRelayOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.ScriptNext(_ => Task.FromResult<ReplicaRelayOutcome>(new ReplicaRelayOutcome.Answered(PoolCallbackWire.Of(PoolCallbackStatus.UnknownSession))));
+        rig.ScriptNext(_ => slowEnd.Task);
+        await rig.OpenAsync(sessionId);
+
+        await rig.PluginRaisesAsync(sessionId, Candidate("a"));
+        await rig.WaitForCallbacksAsync(2);
+        await rig.Pool.Calls.WaitForCallAsync(CameraTargets.Close).GuardedAsync("the pool session to be closed while the end is still unanswered");
+        slowEnd.SetResult(new ReplicaRelayOutcome.Answered(PoolCallbackWire.Of(PoolCallbackStatus.Ok)));
+        await rig.SettleAsync();
+
+        rig.Handles.Should().Be(0);
     }
 
     [Fact]
@@ -342,7 +375,15 @@ public sealed class RemoteWebRtcHostSessionsTests
         var end = SignalOf(Of(rig, sessionId).Single());
         (end.Kind, end.EndReason).Should().Be((CameraSignalKind.End, CameraEndReason.Unknown));
         rig.Handles.Should().Be(0);
-        (await rig.SendAsync(sessionId, Candidate("late")).Succeeded()).Should().BeFalse();
+        await UntilUnknownAsync(rig, sessionId).GuardedAsync("the host to drop the session after the answer to its end");
+    }
+
+    private static async Task UntilUnknownAsync(HostRig rig, Guid sessionId)
+    {
+        while (await rig.SendAsync(sessionId, Candidate("late")).Succeeded())
+        {
+            await Task.Yield();
+        }
     }
 
     [Fact]
@@ -587,6 +628,38 @@ public sealed class RemoteWebRtcHostSessionsTests
         rig.Sessions.Handles(CameraTargets.Close).Should().BeTrue();
         rig.Sessions.Handles(CameraTargets.CanNegotiate).Should().BeFalse();
         rig.Sessions.Handles(CameraTargets.MediaOrigin).Should().BeFalse();
+    }
+}
+
+internal sealed class CapturingLoggers(List<string> warnings) : Microsoft.Extensions.Logging.ILoggerFactory
+{
+    public void AddProvider(Microsoft.Extensions.Logging.ILoggerProvider provider)
+    {
+    }
+
+    public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new Capture(warnings);
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class Capture(List<string> warnings) : Microsoft.Extensions.Logging.ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == Microsoft.Extensions.Logging.LogLevel.Warning)
+            {
+                lock (warnings)
+                {
+                    warnings.Add(formatter(state, exception));
+                }
+            }
+        }
     }
 }
 

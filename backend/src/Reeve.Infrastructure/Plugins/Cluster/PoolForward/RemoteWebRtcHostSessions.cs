@@ -46,8 +46,7 @@ internal sealed partial class RemoteWebRtcHostSessions(
 
         foreach (var held in ended)
         {
-            held.Sink.MarkOver();
-            CloseOutside(held, notifyForwarder: true);
+            CloseOutside(held, notifyForwarder: held.Sink.MarkOver());
         }
     }
 
@@ -198,15 +197,9 @@ internal sealed partial class RemoteWebRtcHostSessions(
     {
         try
         {
-            if (notifyForwarder)
-            {
-                await held.Sink.SendEndAsync().ConfigureAwait(false);
-            }
-
-            if (held.Close() is { } session)
-            {
-                await DisposeAsync(session).ConfigureAwait(false);
-            }
+            var end = notifyForwarder ? held.Sink.SendEndAsync() : Task.CompletedTask;
+            var close = held.Close() is { } session ? DisposeAsync(session) : Task.CompletedTask;
+            await Task.WhenAll(end, close).ConfigureAwait(false);
         }
         finally
         {
