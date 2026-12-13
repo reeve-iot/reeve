@@ -282,3 +282,34 @@ describe('PluginMarketplaceDetailPage — the install target of an instance and 
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1))
   })
 })
+
+describe('PluginMarketplaceDetailPage — the install target while the dialog is open', () => {
+  it('aFreshWizardInstallStaysAnInstallWhenTheDetailReportsTheTypeInstalledAfterwards', async () => {
+    const created = { ...installedInstance, displayName: 'Z-Wave' }
+    const detailSpy = vi
+      .spyOn(apiClient.pluginMarketplace, 'detail')
+      .mockResolvedValueOnce(detailFixture({ manifestJson: deploymentManifestJson }))
+      .mockResolvedValue(
+        installedWithoutInstance({ manifestJson: deploymentManifestJson, installedInstances: [created] }),
+      )
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+    vi.spyOn(apiClient.pluginPermissions, 'get').mockResolvedValue(emptyPermissions('zwave'))
+    vi.spyOn(apiClient.plugins, 'getTypes').mockResolvedValue([])
+    const { installSpy, createSpy } = stubInstall('zwave')
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
+    await screen.findByLabelText(/instance display name/i)
+    await driveToDeploy()
+    const stepsBefore = document.querySelectorAll('.MuiStepLabel-root').length
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
+    await afterTheInstallSettled(installSpy, detailSpy)
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1))
+    await screen.findByTestId('user-update-btn')
+
+    expect(screen.queryByText(/Updating instance/i)).not.toBeInTheDocument()
+    expect(document.querySelectorAll('.MuiStepLabel-root')).toHaveLength(stepsBefore)
+    expect(stepsBefore).toBeGreaterThan(2)
+    expect(screen.getByTestId('pool-picker')).toBeInTheDocument()
+  })
+})

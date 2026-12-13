@@ -115,6 +115,21 @@ describe('PluginRepositoryDetailPage with a failed pool list', () => {
   })
 })
 
+describe('PluginRepositoryDetailPage with an unreadable install state', () => {
+  it('aFailedMarketplaceDetailDisablesInstallAndSaysWhy', async () => {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockRejectedValue(new ApiError('Detail unavailable', 500))
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The install state of this plugin could not be read.')
+    const action = await screen.findByTestId('release-action-1.2.3')
+    expect(action).toBeDisabled()
+    expect(action).toHaveAttribute('title', 'The install state of this plugin could not be read.')
+  })
+})
+
 describe('PluginRepositoryDetailPage', () => {
   it('renders the cached releases for a repository', async () => {
     vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])

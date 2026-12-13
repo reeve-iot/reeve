@@ -39,6 +39,8 @@ function parseManifest(raw: string): PluginManifest | null {
   }
 }
 
+const INSTALL_STATE_UNREADABLE_TEXT = 'The install state of this plugin could not be read.'
+
 export function PluginRepositoryDetailPage() {
   const navigate = useNavigate()
   const params = useParams<{ id: string }>()
@@ -105,6 +107,7 @@ export function PluginRepositoryDetailPage() {
   const installedHere = detail?.isInstalled ? detail : null
   const switchFrom = detail && !detail.isInstalled ? (detail.installedFrom ?? null) : null
   const dialogTarget = detail ? installTargetOf(detail) : null
+  const installStateUnreadable = detailQuery.isError
   const currentVersion = installedHere ? (installedHere.installedVersion ?? null) : (switchFrom?.installedVersion ?? null)
 
   return (
@@ -128,6 +131,12 @@ export function PluginRepositoryDetailPage() {
         <Alert severity="warning" sx={{ mb: 2 }} role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Last sync had an error</Typography>
           <Typography variant="caption" color="textSecondary">{repo.lastSyncError}</Typography>
+        </Alert>
+      )}
+
+      {installStateUnreadable && (
+        <Alert severity="warning" sx={{ mb: 2 }} role="alert">
+          {INSTALL_STATE_UNREADABLE_TEXT}
         </Alert>
       )}
 
@@ -185,7 +194,11 @@ export function PluginRepositoryDetailPage() {
                         variant="contained"
                         onClick={() => setInstallTarget(release)}
                         disabled={release.isYanked || action.disabled || !pluginInstallOn || poolList.installBlocked || dialogTarget === null}
-                        title={pluginInstallOn ? poolList.installBlockedReason : CAPABILITY_SWITCHED_OFF_TITLE}
+                        title={
+                          pluginInstallOn
+                            ? (installStateUnreadable ? INSTALL_STATE_UNREADABLE_TEXT : poolList.installBlockedReason)
+                            : CAPABILITY_SWITCHED_OFF_TITLE
+                        }
                         data-testid={`release-action-${release.version}`}
                       >
                         {action.label}
