@@ -350,10 +350,13 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
             }
         }
 
-        await SettleAsync(dispatch, envelope, q, lease, token);
+        if (!await SettleAsync(dispatch, envelope, q, lease, token))
+        {
+            await CloseAsync("replica not serving", WorkloadSessionDisconnectCause.TransportError, CancellationToken.None);
+        }
     }
 
-    private async Task SettleAsync(Task<bool> dispatch, SessionEnvelope envelope, long q, IDisposable? lease, CancellationToken token)
+    private async Task<bool> SettleAsync(Task<bool> dispatch, SessionEnvelope envelope, long q, IDisposable? lease, CancellationToken token)
     {
         var completed = true;
         try
@@ -375,6 +378,8 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
             if (completed) observation.Completed(q);
             else observation.Abandoned(q);
         }
+
+        return completed;
     }
 
     private async Task SettleAbandonedAsync(Task<bool> dispatch, SessionEnvelope envelope, long q, IDisposable? lease, CancellationToken token)
@@ -408,7 +413,6 @@ internal sealed partial class WorkloadGatewayConnection : IWorkloadSessionHandle
             logger.LogWarning(
                 "Workload session {SessionId} of instance {InstanceId} closes: a {Type} frame arrived while this replica does not serve configuration. The adapter reconnects and resyncs.",
                 SessionId, InstanceId, envelope.Type);
-            await CloseAsync("replica not serving", WorkloadSessionDisconnectCause.TransportError, CancellationToken.None);
             return false;
         }
 
