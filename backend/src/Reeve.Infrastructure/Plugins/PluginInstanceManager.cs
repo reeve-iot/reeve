@@ -769,6 +769,17 @@ public sealed partial class PluginInstanceManager(
 
     public IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances()
     {
+        var local = LocalPeerCallableInstances();
+        var seen = local.Select(item => item.InstanceId).ToHashSet();
+        var remote = RemoteInstances()
+            .Select(instance => (instance.InstanceId, instance.PluginTypeId, Handler: PluginCapabilities.Of<IPeerCallHandler>(instance.Plugin)))
+            .Where(item => item.Handler is { ExposesPeerCalls: true } && seen.Add(item.InstanceId))
+            .Select(item => (item.InstanceId, item.PluginTypeId, item.Handler!));
+        return [.. local, .. remote];
+    }
+
+    private List<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> LocalPeerCallableInstances()
+    {
         if (!eligibility.IsEligible)
             return [];
         using var view = generationGuard.OpenDispatch();

@@ -213,7 +213,6 @@ public sealed class PluginInstanceManagerRemoteAccessorTests : PluginInstanceMan
         Manager.GetRepairFlowFactory(remoteId).Should().BeNull();
         Manager.GetHealth(remoteId).Status.Should().Be(PluginHealthStatus.Unknown);
         Manager.GetHealthSnapshot(remoteId).PluginTypeId.Should().BeNull();
-        Manager.GetPeerCallableInstances().Should().BeEmpty();
     }
 
     private readonly RefusingGuard refusing = new();
