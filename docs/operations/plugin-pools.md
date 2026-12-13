@@ -507,7 +507,7 @@ session ended may be admitted by another replica, which then is the host.
   confirms from the fleet health that names that replica, whichever replica serves the page, and accepts only a report
   the host published after the reload ended, and shows the loaded and pending build of the host or says it cannot read
   them). A reload the sender stops waiting for after 90 seconds still
-  finishes at the host; a proxy of your own in front of the backend has to allow more than 90 seconds on the reload route,
+  finishes at the host; a proxy of your own in front of the backend has to allow at least 100 seconds on the reload route,
   or the person sees the proxy's 504 while the host finishes. The dialogue confirms from the host's latest report, which can
   be up to one status interval old. The refresh of an OAuth token, which a replica other than the host's performs for the
   instance, reads the client's refresh context from the host. Each snapshot or stream request at another replica holds one of the host's 64

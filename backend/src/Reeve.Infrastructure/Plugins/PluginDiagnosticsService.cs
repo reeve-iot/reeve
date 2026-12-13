@@ -30,8 +30,8 @@ public sealed class PluginDiagnosticsService(
     IReplicaIdentity replicaIdentity,
     ILogger<PluginDiagnosticsService> logger,
     IPluginHealthView healthView,
-    TimeProvider? timeProvider = null,
-    Pools.IPoolHostRule? poolHostRule = null)
+    Pools.IPoolHostRule poolHostRule,
+    TimeProvider? timeProvider = null)
 {
     private const string ErrorKey = "_error";
 
@@ -138,7 +138,7 @@ public sealed class PluginDiagnosticsService(
     }
 
     private bool PoolIsHostedElsewhere(string pluginTypeId) =>
-        poolHostRule is not null && poolHostRule.HoldsFor(pluginRegistry.Find(pluginTypeId));
+        poolHostRule.HoldsFor(pluginRegistry.Find(pluginTypeId));
 
     private async Task<DiagnosticsViewDescriptor?> BuildPluginViewAsync(
         IPluginDiagnosticsView plugin,

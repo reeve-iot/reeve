@@ -32,6 +32,7 @@ public sealed class PluginDiagnosticsCollectorTests
             Substitute.For<Reeve.Infrastructure.Cluster.IReplicaIdentity>(),
             logger,
             Substitute.For<Reeve.Infrastructure.Plugins.IPluginHealthView>(),
+            Reeve.Tests.Shared.FixedPoolHostRule.Never(),
             time);
 
         return (service, logger);
