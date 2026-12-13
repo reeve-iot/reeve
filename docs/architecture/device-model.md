@@ -62,6 +62,12 @@ not Offline as Offline and sets `OfflineByHost` on it. The instance's next succe
 sources to Online. Any health report, discovery or state update from the driver clears the mark first, so the host never
 overwrites what the driver itself reported. A source held over a Degraded comes back Online.
 
+A state report from a running owner records the source Online, clears the mark and, when that changes the device's
+availability, sends the same availability change as a driver's availability report, so open browsers and phones leave
+the Offline reading without a refetch. The outage's own writes send theirs when they commit. The runtime service sends
+the availability change with the device change, once, when a health write moves the availability it read before the
+write; a source re-asserted by the five-minute conditional write sends none.
+
 - **Session plugins.** For a plugin whose workload declares `health.mode: adapter-session`, the presence sweep marks the
   sources once the session has read absent on every tick for 180 s (`InstallFenceMaxHoldSeconds` + 30 s +
   `PresenceSweepSeconds`). It skips any source reported on since that tick's read. A replica that takes the sweep unit over
