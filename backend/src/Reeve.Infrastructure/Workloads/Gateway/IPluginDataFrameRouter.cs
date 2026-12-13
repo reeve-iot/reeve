@@ -16,6 +16,8 @@ public interface IPluginDataFrameRouter
     string? GetPluginVersion(Guid pluginInstanceId);
 
     PluginIncarnation? ResolvePluginIncarnation(Guid pluginInstanceId);
+
+    bool IsSingleCopy(Guid pluginInstanceId) => false;
 }
 
 public sealed class NoPluginDataFrameRouter : IPluginDataFrameRouter

@@ -21,6 +21,8 @@ public sealed class PluginDataFrameRouter(IPluginInstanceManager pluginInstanceM
     public PluginIncarnation? ResolvePluginIncarnation(Guid pluginInstanceId) =>
         pluginInstanceManager.GetPluginIncarnation(pluginInstanceId);
 
+    public bool IsSingleCopy(Guid pluginInstanceId) => pluginInstanceManager.IsSingleCopy(pluginInstanceId);
+
     public string? GetPluginVersion(Guid pluginInstanceId)
     {
         if (pluginInstanceManager.GetLoadedPlugin(pluginInstanceId) is not { } plugin) return null;
