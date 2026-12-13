@@ -271,6 +271,21 @@ internal sealed class PoolHostArrangement
             PoolHostBounds.Rest,
             "the test notification is answered");
 
+    public Task<HttpResponseMessage> ReloadAsync(FencedReplica at, Guid instanceId) =>
+        Within(
+            at.Client.PostAsync($"/api/plugins/instances/{instanceId}/reload", null),
+            PoolHostBounds.PoolStart,
+            "the reload of the instance is answered");
+
+    public async Task<string[]> AuditedReloadsAsync(Guid instanceId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var entries = await scope.ServiceProvider.GetRequiredService<ReeveDbContext>().AuditEntries.AsNoTracking()
+            .Where(entry => entry.EventType.StartsWith("plugin.reload."))
+            .ToListAsync();
+        return [.. entries.Where(entry => entry.MetadataJson?.Contains(instanceId.ToString(), StringComparison.OrdinalIgnoreCase) == true).Select(entry => entry.EventType).Order()];
+    }
+
     public static async Task<string?> RawStateOfAsync(IServiceProvider host, Guid deviceId)
     {
         await using var scope = host.CreateAsyncScope();
