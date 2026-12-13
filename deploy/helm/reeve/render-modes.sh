@@ -3138,6 +3138,19 @@ poolrefuses "(pool-33) extraEnv that is not a list is refused" "pools[0].extraEn
 poolrefuses "(pool-33) extraEnv that is a map is refused" "pools[0].extraEnv must be a list" \
   --set "$K_POOL_ID_EDGE" --set "$K_POOL_TOKEN_PLACEHOLDER" --set 'pools[0].extraEnv.DOTNET_gcServer=0'
 
+po_nv_json="[{\"id\":\"edge\",\"token\":\"$POOL_TOKEN_EDGE\",\"extraEnv\":null},{\"id\":\"lab\",\"token\":\"$POOL_TOKEN_LAB\",\"extraEnv\":[]},{\"id\":\"plain\",\"token\":\"$POOL_TOKEN_EDGE\"}]"
+po_nv_all="$(helm template rel "$CHART" "${SETS[@]}" --set-json "pools=$po_nv_json" 2>&1)"
+po_nv_edge="$(initc "$(doc "$po_nv_all" Deployment 'pool-edge$')" plugin-pool)"
+po_nv_lab="$(initc "$(doc "$po_nv_all" Deployment 'pool-lab$')" plugin-pool)"
+po_nv_plain="$(initc "$(doc "$po_nv_all" Deployment 'pool-plain$')" plugin-pool)"
+if [[ -n "$po_nv_edge" && -n "$po_nv_lab" && -n "$po_nv_plain" ]] \
+  && [[ "$(grep -c '^ *- name: ' <<<"$po_nv_edge")" == "$(grep -c '^ *- name: ' <<<"$po_nv_plain")" ]] \
+  && [[ "$(grep -c '^ *- name: ' <<<"$po_nv_lab")" == "$(grep -c '^ *- name: ' <<<"$po_nv_plain")" ]]; then
+  ok "(pool-33) an entry with extraEnv null or an empty list renders its Deployment with the environment of an entry without it"
+else
+  bad "(pool-33) an entry with extraEnv null or [] must render like an entry that sets no extraEnv"
+fi
+
 po_res_json="[{\"id\":\"edge\",\"token\":\"$POOL_TOKEN_EDGE\",\"resources\":{\"limits\":{\"memory\":\"2Gi\"}}},{\"id\":\"lab\",\"token\":\"$POOL_TOKEN_LAB\"}]"
 po_res="$(helm template rel "$CHART" "${SETS[@]}" --set-json "pools=$po_res_json" --set resources.backend.requests.cpu=3 --set resources.backend.limits.memory=9Gi 2>&1)"
 po_res_edge="$(initc "$(doc "$po_res" Deployment 'pool-edge$')" plugin-pool)"
@@ -3336,9 +3349,9 @@ dp_env_default='[{"name":"Plugins__Pools__Default__Token_FILE","value":"/operato
 dp_env_proxy='[{"name":"plugins__pools__egressproxy__port","value":"3128"}]'
 refuses "(dp-11) backend.extraEnv with a pool setting of the chart is refused, naming backend.poolEgressProxy" "Remove it; backend.poolEgressProxy sets the proxy port" \
   "${SETS[@]}" --set-json "backend.extraEnv=$dp_env_default"
-refuses "(dp-11) backend.extraEnv with a proxy setting is refused in any letter case" "which the chart sets itself" \
+refuses "(dp-11) backend.extraEnv with a proxy setting is refused in any letter case" "a setting the chart owns or the backend refuses" \
   "${SETS[@]}" --set-json "backend.extraEnv=$dp_env_proxy"
-refuses "(dp-11) backend.extraEnv with a proxy setting is refused on a clustered backend too" "which the chart sets itself" \
+refuses "(dp-11) backend.extraEnv with a proxy setting is refused on a clustered backend too" "a setting the chart owns or the backend refuses" \
   "${SETS[@]}" --set replicaCount=2 --set-json "backend.extraEnv=$dp_env_proxy"
 dp_ee_all="$(helm template rel "$CHART" "${SETS[@]}" --set-json 'backend.extraEnv=[{"name":"OPERATOR_BACKEND_ONLY","value":"1"}]' \
   --set 'pools[0].id=default' --set "pools[0].token=$DEFAULT_POOL_TOKEN" \

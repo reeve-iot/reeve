@@ -100,7 +100,7 @@ metrics:
   prometheusEnabled: false
 
 # Plugin pools the chart runs: one entry per pool created in the panel (Settings > Plugins > Pools), with the token the
-# panel showed. With none, plugins cannot be installed.
+# panel showed. With none the chart runs no pool; installing a plugin is refused only while no pool exists in the panel.
 # pools:
 #   - id: main
 #     existingSecret:

@@ -2348,7 +2348,7 @@ and a message names an id only when the id has the shape of a pool id.
 {{- range $i, $entry := .Values.backend.extraEnv -}}
 {{- $name := toString (default "" $entry.name) -}}
 {{- if or (hasPrefix "plugins__pools__default__" (lower $name)) (hasPrefix "plugins__pools__egressproxy__" (lower $name)) -}}
-{{- fail (printf "backend.extraEnv[%d] sets %s, which the chart sets itself: the pools and the backend must agree on them. Remove it; backend.poolEgressProxy sets the proxy port." $i $name) -}}
+{{- fail (printf "backend.extraEnv[%d] sets %s, a setting the chart owns or the backend refuses: the pools and the backend must agree on them. Remove it; backend.poolEgressProxy sets the proxy port." $i $name) -}}
 {{- end -}}
 {{- end -}}
 {{- if .Values.pools -}}

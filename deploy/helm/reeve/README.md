@@ -194,7 +194,8 @@ values most installs set:
 
 A plugin pool runs plugins in a process of its own. Every pool is created in the panel (Settings > Plugins > Pools),
 which shows its token and a Helm snippet and chooses which pool is the default; list it in `pools` and the chart runs
-it. `pools` is empty by default: with no pool plugins cannot be installed.
+it. `pools` is empty by default and the chart then runs no pool. Installing a plugin is refused only while no pool exists in
+the panel, and a pool's plugins run only while a process runs that pool.
 
 ```yaml
 pools:
