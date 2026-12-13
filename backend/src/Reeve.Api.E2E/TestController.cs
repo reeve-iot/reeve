@@ -502,6 +502,13 @@ public sealed class TestController : ControllerBase
         if (request == null)
             return BadRequest(RequestBodyIsRequiredMessage);
 
+        var defaultPoolId = await _dbContext.PluginPools
+            .Where(pool => pool.IsDefault)
+            .Select(pool => pool.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (defaultPoolId is null)
+            return Conflict("There is no default plugin pool to place the seeded type in. Seed it with POST plugins/pools/default first.");
+
         var instance = new Reeve.Domain.Entities.PluginInstance(
             Guid.NewGuid(),
             request.PluginTypeId,
@@ -522,6 +529,11 @@ public sealed class TestController : ControllerBase
         {
             _dbContext.PluginInstallations.Add(new Reeve.Domain.Entities.PluginInstallation(
                 request.RepositoryId, pluginTypeId, request.Version, Guid.Empty, _clock.UtcNow));
+        }
+
+        if (!await _dbContext.PluginPoolAssignments.AnyAsync(row => row.PluginTypeId == pluginTypeId, cancellationToken))
+        {
+            _dbContext.PluginPoolAssignments.Add(new Reeve.Domain.Entities.PluginPoolAssignment(pluginTypeId, defaultPoolId, _clock.UtcNow));
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
