@@ -1386,6 +1386,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Reeve.Infrastructure.Workloads.PluginRoll.IPluginRollCensus>(sp =>
             ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Workloads.PluginRoll.PluginRollCensus>(sp, TimeProvider.System));
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSessionResyncRequester, Reeve.Infrastructure.Workloads.Gateway.WorkloadSessionResyncRequester>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
+            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteStartResync>(
+                sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
 
         services.AddScoped<Reeve.Application.Workloads.IWorkloadSelfConfigService, Reeve.Infrastructure.Workloads.WorkloadSelfConfigService>();
 

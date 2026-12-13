@@ -52,15 +52,22 @@ internal sealed partial class RemotePoolInstances(
 
         var hosts = CountedPoolHosts.Of(read);
         var fresh = new Table(time.GetUtcNow(), EntriesOf(hosts.Values));
+        IReadOnlySet<Guid> started;
         lock (gate)
         {
+            started = StartedSince(table, fresh);
             table = fresh;
             forgotten = [.. forgotten.Where(key => fresh.ById.Values.Any(entry => entry.Key == key))];
         }
 
         LogReadable();
-        Notify(Refreshed(read, hosts));
+        Notify(Refreshed(read, hosts) with { Started = started });
     }
+
+    private static IReadOnlySet<Guid> StartedSince(Table? previous, Table fresh) =>
+        previous is { } held && fresh.ReadAt - held.ReadAt <= ReplicaRosterReader.ReportStaleAfter
+            ? fresh.ById.Values.Where(entry => !held.ById.TryGetValue(entry.InstanceId, out var before) || before.Key != entry.Key).Select(entry => entry.InstanceId).ToHashSet()
+            : fresh.ById.Keys.ToHashSet();
 
     private static RemoteRefresh Refreshed(ReplicaRoster read, Dictionary<string, PoolHost> hosts) =>
         new(
