@@ -222,6 +222,29 @@ internal sealed class SystemAlertBus(
         }
     }
 
+    public AlertEnqueueResult TryEnqueue(string subscriberName, RepairsIssueRaisedEvent alert)
+    {
+        var slot = _slots.FirstOrDefault(candidate => string.Equals(candidate.Entry.Name, subscriberName, StringComparison.Ordinal));
+        if (slot?.BeginDelivery() is not { Subscriber: PooledAlertSubscriber subscriber })
+        {
+            return AlertEnqueueResult.NoSlot;
+        }
+
+        try
+        {
+            return subscriber.TryQueue(alert) switch
+            {
+                AlertQueueResult.Queued => AlertEnqueueResult.Queued,
+                AlertQueueResult.Full => AlertEnqueueResult.Full,
+                _ => AlertEnqueueResult.NoSlot,
+            };
+        }
+        finally
+        {
+            slot.EndDelivery();
+        }
+    }
+
     public bool HoldsSlotsOf(string pluginTypeId) =>
         _slots.Any(slot => IsOwnedBy(slot.Entry, pluginTypeId));
 

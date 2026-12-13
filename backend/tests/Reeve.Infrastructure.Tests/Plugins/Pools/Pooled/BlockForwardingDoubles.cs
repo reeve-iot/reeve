@@ -23,7 +23,35 @@ internal sealed class FixedHeldPool(string? held) : IPoolHostRule
 
 internal sealed class RecordingPoolTypeForward : IPoolTypeForward
 {
-    public List<(PoolTypeForwardDestination Destination, string Operation, JsonElement Body, TimeSpan Deadline, Guid? CallId)> Sent { get; } = [];
+    private readonly List<(int Count, TaskCompletionSource Signal)> waiting = [];
+
+    private readonly List<(PoolTypeForwardDestination Destination, string Operation, JsonElement Body, TimeSpan Deadline, Guid? CallId)> sent = [];
+
+    public IReadOnlyList<(PoolTypeForwardDestination Destination, string Operation, JsonElement Body, TimeSpan Deadline, Guid? CallId)> Sent
+    {
+        get
+        {
+            lock (waiting)
+            {
+                return [.. sent];
+            }
+        }
+    }
+
+    public Task WhenSentAsync(int count)
+    {
+        lock (waiting)
+        {
+            if (sent.Count >= count)
+            {
+                return Task.CompletedTask;
+            }
+
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiting.Add((count, signal));
+            return signal.Task;
+        }
+    }
 
     public Func<PoolTypeForwardDestination, string, JsonElement, Guid?, CancellationToken, Task<JsonElement>> Answer { get; set; } =
         (_, _, _, _, _) => Task.FromException<JsonElement>(new InvalidOperationException("The forward double has no answer."));
@@ -33,7 +61,16 @@ internal sealed class RecordingPoolTypeForward : IPoolTypeForward
     public Task<JsonElement> ForwardAsync(
         PoolTypeForwardDestination destination, string operation, JsonElement body, TimeSpan deadline, Guid? callId, CancellationToken cancellationToken)
     {
-        Sent.Add((destination, operation, body, deadline, callId));
+        lock (waiting)
+        {
+            sent.Add((destination, operation, body, deadline, callId));
+            foreach (var entry in waiting.Where(entry => sent.Count >= entry.Count).ToList())
+            {
+                waiting.Remove(entry);
+                entry.Signal.TrySetResult();
+            }
+        }
+
         LastToken = cancellationToken;
         return Answer(destination, operation, body, callId, cancellationToken);
     }

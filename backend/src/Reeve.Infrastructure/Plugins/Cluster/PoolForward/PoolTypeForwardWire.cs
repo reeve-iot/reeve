@@ -117,4 +117,18 @@ internal static class PoolTypeForwardWire
     public static RevealCallbackAnswer ReadRevealAnswer(string body) =>
         JsonSerializer.Deserialize(body, PoolTypeForwardJsonContext.Default.RevealCallbackAnswer)
             ?? throw new JsonException("A reveal callback answer was empty.");
+
+    public static JsonElement WriteAlertRequest(PoolTypeAlertRequest request) =>
+        JsonSerializer.SerializeToElement(request, PoolTypeForwardJsonContext.Default.PoolTypeAlertRequest);
+
+    public static PoolTypeAlertRequest ReadAlertRequest(JsonElement body) =>
+        body.Deserialize(PoolTypeForwardJsonContext.Default.PoolTypeAlertRequest)
+            ?? throw new JsonException("A forwarded alert delivery carried no request.");
+
+    public static JsonElement WriteAlertAnswer(PoolTypeAlertAnswer answer) =>
+        JsonSerializer.SerializeToElement(answer, PoolTypeForwardJsonContext.Default.PoolTypeAlertAnswer);
+
+    public static PoolTypeAlertAnswer ReadAlertAnswer(JsonElement body) =>
+        body.Deserialize(PoolTypeForwardJsonContext.Default.PoolTypeAlertAnswer)
+            ?? throw new JsonException("A forwarded alert delivery was answered with an empty answer.");
 }
