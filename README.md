@@ -114,7 +114,7 @@ docker compose up -d
 ```
 
 The script creates the missing files under `deploy/secrets/`, in a directory only its owner can enter, and never
-replaces an existing file. The directory is ignored by git. The stack brings up TimescaleDB, Redis, the backend and the
+replaces an existing file. The directory is ignored by git. The stack brings up TimescaleDB, Redis, the backend, the default pool and the
 production frontend build on <http://localhost:5173>, which proxies the API to the backend. The default services bind
 their ports to loopback (the optional `media-plane` profile publishes port 8189 on all interfaces), and the backend
 itself listens on `BACKEND_PORT` (8080). The Swagger UI is served only by a backend running

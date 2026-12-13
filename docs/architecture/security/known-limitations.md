@@ -11,8 +11,8 @@ and [secrets and audit](secrets-and-audit.md).
 ### A native plugin is not contained
 
 A native plugin is a .NET assembly that runs in the pool process of its type: the default pool, which the backend
-launches as a child in its container unless `Plugins:Pools:Default:Launch` is `None` (the chart's default and the
-Compose overlay `docker-compose.default-pool.yml` set it), or a pool that runs in a container of its own, a [pool that
+launches as a child in its container unless `Plugins:Pools:Default:Launch` is `None` (the chart's default and
+`docker-compose.yml` set it), or a pool that runs in a container of its own, a [pool that
 connects](../plugins.md#a-pool-that-connects-from-outside). A pool the backend launches shares the backend's
 operating-system user, files and network. The backend does not launch a pool that connects
 from outside, so it decides none of its user, files or network: they are those its operator gives its container, and the
@@ -129,8 +129,7 @@ Further consequences an operator should know:
   log](network-egress.md#what-the-log-holds)). The network listener has no limit on authentication attempts, since a
   password is 32 random bytes. The places of a pool the backend launches are not affected.
 - The network listener is open to whoever can reach its port. Who can reach the port is the operator's network setting.
-- The network listener is not started in safe mode, and a clustered host refuses the section at start, so no listener
-  is open in either case for a pool that cannot use it.
+- The network listener is not started in safe mode, so no listener is open for a pool that cannot use it.
 - Nothing bounds the total number of relays across bindings: each binding has at most 256, and every relay holds two
   sockets on the backend. An idle relay holds no buffer; a buffer is rented only while a chunk is being copied.
 - The host in a refused admission is whatever the pool names, checked for syntax only, so a pool process can create

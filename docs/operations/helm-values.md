@@ -837,8 +837,8 @@ The chart refuses to render when:
   letter or digit; the chart makes a Kubernetes name from it), makes a name of more than 63 characters with the
   release's name, or is `default` (the default pool is run by `defaultPool`), or two entries have the same id;
 - an entry sets both `token` and `existingSecret`, or neither, or an `existingSecret` without both a name and a key;
-- the backend is clustered (`replicaCount` above 1 or `coordination.clustered`): with `pools` the chart sets
-  `Plugins:Pools:EgressProxy`, which a clustered backend refuses at boot, so run one replica;
+- the backend is clustered (`replicaCount` above 1 or `coordination.clustered`) and `pools` is set, so run one
+  replica;
 - `backend.poolEgressProxy.port` is 8080, the backend's own HTTP port (also without `pools`, while the default pool is a
   sidecar), or equals `service.backend.port`.
 

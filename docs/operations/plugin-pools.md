@@ -5,9 +5,9 @@ The default pool is the pool every plugin type runs in unless you assign the typ
 child process, or, with `Plugins:Pools:Default:Launch` at `None`, starts no pool and the default pool is a pool that
 connects, which has no row and takes its token from the backend's configuration
 ([configuration](configuration.md#the-default-pool-process)). The Helm chart runs it that way by default, as a container
-of its own in the backend pod ([the default pool](helm-values.md#the-default-pool)), and the Compose overlay
-`docker-compose.default-pool.yml` runs it as a service of its own
-([below](#run-the-default-pool-as-a-service-of-its-own)). Each way has its own answer to what a plugin of the default
+of its own in the backend pod ([the default pool](helm-values.md#the-default-pool)), and the Compose stack runs it as
+the service `default-pool` of `docker-compose.yml`
+([below](#the-default-pool-of-the-compose-stack)). Each way has its own answer to what a plugin of the default
 pool shares with the backend: [plugin trust](../architecture/security/plugin-trust.md) states it. An extra pool is a
 pool you run as a container of your own, which connects to the backend with a token. It gives a plugin type a process
 and a container limit of its own, and on another machine hardware of its own. How the session works inside is in [a
@@ -29,8 +29,8 @@ buildings: on the backend's own Compose stack, in its cluster, or on another mac
   `dotnet /app/Reeve.PluginHost.dll`, and the handshake refuses any other build
   ([both sides are one build](../architecture/plugins.md#both-sides-are-one-build)). The build it compares
   does not cover every source of the pool host, so run the released image and not a host you built apart from its
-  backend ([what the build identity covers](../architecture/plugins.md#the-build-identity)). The Compose overlay runs
-  the pool from the very image Compose built for the backend of its stack, which makes the two one build.
+  backend ([what the build identity covers](../architecture/plugins.md#the-build-identity)). The Compose files run
+  the pools from the very image Compose built for the backend of the stack, which makes them one build.
 - **No readiness check.** Nothing in the backend's readiness reads a pool, so a pool that is away leaves the replica
   ready. What shows is the instances' health, the alert `plugin.pool_not_connected` and the Pools tab
   ([what "not connected" means](#what-not-connected-means)). A pool that connects can keep a file for whatever starts
@@ -82,9 +82,8 @@ delete it) shows the backend's text inside the dialog, which stays open. The tab
 
 The overlay `deploy/docker-compose.plugin-pool.yml` adds one pool to the stack. The dialog's first road gives it the
 pool's id and token. Compose refuses the overlay while `REEVE_POOL_ID` is missing from `deploy/.env`, so start the
-stack and create the pool first, write the two values, and only then name the overlay in the command. Adding the
-overlay recreates the backend's container, which gains the pools' network and the proxy settings, so every plugin
-instance restarts once.
+stack and create the pool first, write the two values, and only then name the overlay in the command. The overlay
+adds the pool to the dependencies of the backend, so a stop of the stack ends the pool after the backend.
 
 1. Put the line `REEVE_POOL_ID=<the id>` in `deploy/.env`.
 2. Put the token, alone, in the file `deploy/secrets/plugin-pool-token`. The overlay reads it as a Compose secret
@@ -97,9 +96,10 @@ instance restarts once.
    docker compose -f docker-compose.yml -f docker-compose.plugin-pool.yml up -d
    ```
 
-The overlay is written for one pool and is not combined with `docker-compose.multi.yml`, because a clustered backend
-refuses the overlay's egress proxy section and does not start (a boot failure, which [ends the process with exit code
-75 when the watchdog is on][boot-exit]). A second pool beside the stack is a copy of the `plugin-pool` service with its
+The overlay is written for one pool. With `docker-compose.multi.yml` name it after the multi file and set
+`REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`, so the pool dials the balancer and any backend can take
+its session ([running multiple replicas][clustered]). Only `backend` waits for the pool when the stack
+stops: `backend2` and `backend3` may stop after it. A second pool beside the stack is a copy of the `plugin-pool` service with its
 own id, its own secret file and its own volume: do not follow the dialog for a second pool by editing the first pool's
 `REEVE_POOL_ID` and `deploy/secrets/plugin-pool-token`, which would give the first pool's container the second pool's
 identity.
@@ -114,49 +114,52 @@ What the overlay sets, and why:
 | `stop_grace_period: 30s` | The pool ends the plugins it runs within 15 s of a stop signal or a closed session. Docker's default of 10 s would kill it in the middle of that |
 | `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges` | Nothing a plugin runs can change the image's files or gain privileges |
 | `tmpfs: /tmp` and a volume at `/var/lib/reeve` | The volume is the files directory (`REEVE_POOL_FILES_DIR`). It is mounted at the directory the image made for its user, so the new volume takes that owner, and unlike the `tmpfs` it allows mapped executables, which loading an assembly needs |
-| the network `plugin-pools` | The pool is on a network of its own, declared `internal`, which the backend joins beside the stack's default network. The pool reaches the backend but not the database or Redis, and nothing outside the stack except through the egress proxy |
+| `pull_policy: never` | The image is the one Compose builds for the backend in the same `up`, so the pool never pulls it. A missing image is refused by name |
+| the stack's default network | The pool is on the network of the backend, with no network of its own. It reaches the backend by name, and the database and Redis by network as every service of the stack does; their passwords are mounted into the backend only |
 
-The backend's egress proxy listens on every address of the backend, on the port `REEVE_POOL_EGRESS_PORT` (default
-1080), advertised as `backend`. Its port is published on no host interface, and only the password of a live binding
-admits a dial. The stack's own services on the default network can reach the port as well
-([network egress](#network-egress-of-a-pool)).
+The backend's egress proxy section is in `docker-compose.yml`: it listens on every address of the backend, on the port
+`REEVE_POOL_EGRESS_PORT` (default 1080), advertised as `backend`. Its port is published on no host interface, and only
+the password of a live binding admits a dial. The stack's own services on the default network can reach the port as
+well ([network egress](#network-egress-of-a-pool)).
 
-A plugin of such a pool that needs the network without the proxy, such as a device on the LAN or its own workload
-dialled with its own socket, cannot reach it: the network has no route out. Calls to the workload through the vended
-client still work, because the backend dials them. Remove `internal` or add a network to the `plugin-pool` service if
-you need that, and read first the known limitation [a plugin reaches the network through the proxy only by its vended
-client][proxy-limit].
+A plugin of such a pool that dials its own socket instead of the vended client, such as a device on the LAN, reaches
+whatever the stack's network reaches and is not held to its grant: read the known limitation [a plugin reaches the
+network through the proxy only by its vended client][proxy-limit]. Keeping the pool's network apart from what you want
+kept from it is yours to arrange.
 
-## Run the default pool as a service of its own
+## The default pool of the Compose stack
 
-The overlay `deploy/docker-compose.default-pool.yml` runs the default pool as the service `default-pool`, a pool that
-connects, instead of a child process of the backend's container. Without it the stack keeps the child process. The
-overlay sets `Plugins__Pools__Default__Launch` to `None` and the token file on the backend, runs the service from the
-image Compose built for the backend with the id `default`, and reads the token from the file
+`docker-compose.yml` runs the default pool as the service `default-pool`, a pool that connects, and sets
+`Plugins__Pools__Default__Launch` to `None`, the token file and the egress proxy section on the backend. The service runs
+from the image Compose builds for the backend, with the id `default`, and reads the token from the file
 `deploy/secrets/default-pool-token`, which `scripts/bootstrap-secrets.sh` creates with the others (it creates only the
-files that are missing). The token is `rpt_` and 43 characters, as [above](#the-token-and-its-rotation). Start it from
-`deploy/`:
+files that are missing). The token is `rpt_` and 43 characters, as [above](#the-token-and-its-rotation). The service has
+the hardening, the restart policy, the stop grace period and the files volume of the extra pool's overlay, for the same
+reasons ([above](#run-it-beside-the-backends-compose-stack)), a volume of its own, `default-pool-files`, and a memory
+limit of 1G that the backend's does not share. It is on the stack's default network, so it can reach the database and
+Redis by network as every service can; their passwords stay in the backend. With
+`docker-compose.docker-workloads.yml` the backend joins the network `reeve-workloads` and the pool does not.
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.default-pool.yml up -d
-```
+The backend depends on the pool, so a stop of the stack ends the pool last, and the pool dials the backend until it
+answers. The `default-pool` service of a stack with `docker-compose.multi.yml` serves every backend: set
+`REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so the pool dials the balancer, which hands its session to
+any backend. Each backend has the token file, the same `Plugins__Pools__Default__Launch` of `None` and its own egress
+proxy address (`backend`, `backend2`, `backend3`). `Launch` is the same on every backend, and a change of it is a full
+stop ([upgrading](upgrading.md#the-full-stop)).
 
-Adding the overlay recreates the backend's container, so every plugin instance restarts once, in the new service. The
-service has the hardening, the restart policy, the stop grace period and the files volume of the extra pool's overlay,
-for the same reasons ([above](#run-it-beside-the-backends-compose-stack)), a volume of its own, `default-pool-files`,
-and a memory limit of 1G that the backend's does not share. It is on the internal network `plugin-pools` only, which the
-backend joins. The egress proxy section of the backend is the extra pool's overlay's, so the two overlays combine: use
-both for the default pool and an extra pool. Neither is combined with `docker-compose.multi.yml`, because a clustered
-backend refuses the egress section and does not start.
+What a plugin of the default pool shares with the backend is in [plugin
+trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The service
+shares neither the backend's files nor its secrets nor its environment. The token is read once at start by the backend and
+by the service: after a change to the file, recreate both (`docker compose up -d --force-recreate backend default-pool`).
+The service's output is in its own log (`docker compose logs default-pool`) and not in the backend's. A pool that is away
+is reported as every pool that connects is ([what "not connected" means](#what-not-connected-means)); the stack's
+`restart: unless-stopped` starts the service again after every exit.
 
-What a plugin of the default pool shares with the backend in each mode is in [plugin
-trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). Here the
-service shares neither the backend's files nor its secrets nor its environment, and has no route to the database or
-Redis. The token is read once at start by the backend and by the service: after a change to the file, recreate both
-(`docker compose up -d --force-recreate backend default-pool`). The service's output is in its own log (`docker compose
-logs default-pool`) and not in the backend's. A pool that is away is reported as every pool that connects is ([what "not
-connected" means](#what-not-connected-means)); the stack's `restart: unless-stopped` starts the service again after
-every exit.
+A stack installed before this form runs the default pool as a child process of the backend, and its `.env` or
+`COMPOSE_FILE` may name `docker-compose.default-pool.yml`, which no longer exists. Take that file out of `-f` and
+`COMPOSE_FILE`, run `scripts/bootstrap-secrets.sh` again (it keeps every file that exists and adds
+`secrets/default-pool-token`), and start the stack ([upgrading](upgrading.md)). The default pool is a process of its own
+from then on, so every plugin instance restarts once in the new service.
 
 ## Run it on another machine of the site
 
@@ -184,8 +187,7 @@ dialog prefills with the origin the panel is published at.
 - **The settings are the overlay's.** The snippet carries the same entrypoint, init process, restart policy, stop
   timeout, read-only root, `tmpfs` and files volume, for the same reasons.
 
-The snippet does not join the backend's project. Merged into it, the pool would sit on the stack's default network
-beside the database, which the overlay avoids.
+The snippet does not join the backend's project.
 
 ## Run it with the Helm chart
 
@@ -277,7 +279,10 @@ that tops out at 30 seconds.
   limit and the sign-in lockout count. The list is the operator's setting
   ([forwarded headers](configuration.md#forwarded-headers-and-the-counted-client-address)), and how the networks
   around the deployment are separated is the operator's matter. Pools behind a NAT, or behind a second proxy that is
-  not counted, share one counted address.
+  not counted, share one counted address. Behind the balancer of `docker-compose.multi.yml` each pool is counted under
+  its own address, because the backends trust the balancer's `X-Forwarded-For`; behind a balancer the backends do not
+  trust, the balancer's address is the counted one for every pool behind it. A pool on the stack's default network can
+  also reach a backend directly with a header of its own, and only plugin code written for it does so.
 - **One session per pool.** A second process that presents the same pool's token is refused with
   `pool_already_connected` while the first holds its session, and until the grace of a session that ended has passed.
   Every backend also takes a host slot in its database for each pool that connects, so a session needs the database to
@@ -347,26 +352,26 @@ pool that connects from outside is told the proxy's address by the backend, so t
   that check, and its starts fail with the code until you set the section and restart the backend. An update of such
   a type whose reload is refused for the missing section leaves the instance on its previous version, and the install
   reports no restart remedy and no badge.
-- A clustered host refuses the section at start, because it offers no egress proxy address to a pool that connects
-  (a type that holds `http.outbound` therefore cannot run in such a pool on a clustered host), and in safe mode the
-  listener is not started.
-- The port is published on no host interface. In the Compose overlay the pool is on an internal network of its own and
-  the stack's services can reach the port as well, so only the per-binding password admits a dial. In the chart the
+- A clustered host takes the section like any other. Each backend advertises its own address: a binding's credentials
+  live in the memory of the replica that hosts the pool, so a pool is told the address of its host's listener and no
+  other, and after the pool moves to another host it dials that host's. In safe mode the listener is not started.
+- The port is published on no host interface. In the Compose stack the stack's services can reach the port, so only the
+  per-binding password admits a dial. In the chart the
   port is on the backend Service, open to every pod that reaches that Service, because the chart creates no network
   policy; one of your own can admit the pool pods only (see [Network policy](deployment.md#network-policy)).
 - **The hop between the pool and the proxy is not encrypted.** Besides the binding's credentials, every destination
   host name and port and the whole request and answer of a plain-HTTP target cross it in clear. TLS on
-  `REEVE_POOL_URL` does not cover this port. Keeping that network private is the operator's: the overlay's internal
-  network and a network policy of your own are what do it (known limitation [a plugin reaches the network through the proxy
+  `REEVE_POOL_URL` does not cover this port. Keeping that network private is the operator's: a network of your own and a
+  network policy are what do it (known limitation [a plugin reaches the network through the proxy
   only by its vended client][proxy-limit]).
 - **Whose network a plugin's calls use.** The backend resolves the name and dials the target, so DNS, reach and source
   address are the backend's. Placing a pool beside a device gains nothing for calls made through the proxy.
-- **Another machine of the site.** The section names one address for every pool that connects from outside. The overlay
-  sets it to the backend on the pools' network, and the chart adds the port to the backend Service, which is inside the
-  cluster, so a pool on another machine cannot reach either. For a type with network egress in such a pool, set the
-  three keys on the backend yourself to a listen address and an advertised host that machine reaches, and open the port
-  to the pools' network only, then restart the backend. A pool in the stack and one on another machine that both need
-  the proxy have to share one address both can reach.
+- **Another machine of the site.** The address a pool is told is the advertised host of its host replica. The Compose
+  files set it to the service name of each backend, which only the stack's network resolves, so a pool on another
+  machine cannot reach it. For a type with network egress in such a pool, set the three keys on the backend yourself to
+  a listen address and an advertised host that machine reaches, and open the port to the pools' network only, then
+  restart the backend. A pool in the stack and one on another machine that both need the proxy have to share one
+  address both can reach.
 - **Where the proxy's two Warnings are read.** A request that failed because the pool could not reach the proxy ("the
   egress proxy <host>:<port> cannot be reached") and a connect that timed out ("timed out: the egress proxy ... or the
   target did not answer") are written by the pool host, forwarded to the backend and logged there under the binding's
@@ -433,8 +438,8 @@ backend started, and from the moment its session ends.
   counts](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and the rule
   `PluginPoolRestarting` reads the restart counter and names a crash loop. The health text, the log line and the refusal
   of an assignment say "not running" for it, and the Pools tab says "Running" and "Not running", where a pool that
-  connects says "Connected" and "Not connected". The default pool with `Launch` at `None`, which is the chart's
-  sidecar and the Compose service, is a pool that connects and follows the rules above.
+  connects says "Connected" and "Not connected". The default pool with `Launch` at `None`, which is the Compose service
+  and the chart's sidecar, is a pool that connects and follows the rules above.
 
 ## Declaring pools in managed configuration
 
@@ -474,11 +479,13 @@ The section, its fields and what a declaration does to the database are in
 ## Stops, upgrades and the way back
 
 A stop of the backend sends every pool a shutdown request and ends its session, and the pool ends with exit code 0 and
-starts again with its restart policy (for the chart's sidecar, the loop in its container). A pool dials again with a
+starts again with its restart policy (for the chart's sidecar, the loop in its container). The Compose backends depend
+on the pool services, so a stop of the stack ends the pools last, and with `docker-compose.multi.yml` and
+`docker-compose.plugin-pool.yml` only `backend` is tied to the extra pool. A pool dials again with a
 growing delay until the backend answers, so it comes back after a backend restart without being touched.
 
 The pool and the backend are always the same build. Upgrade the backend and every pool's image together, which the
-chart's sidecar and the overlay's service do by running the backend's own image; a pool of another build is refused with
+chart's sidecar and the Compose services do by running the backend's own image; a pool of another build is refused with
 `build_mismatch` until it runs the backend's. The way back from this release is the backup taken before the upgrade,
 which holds no pool and no assignment ([upgrading](upgrading.md#the-full-stop)).
 
@@ -543,14 +550,13 @@ session ended may be admitted by another replica, which then is the host.
   the reports. A replica therefore names a host one or two status intervals after the pool connected, and a pool whose
   host stopped is named by no host from the moment its report is no longer counted. While the reports cannot be read a
   refusal says the host is "not known now" and the Pools tab shows what the answering replica itself holds.
-- **The default pool.** `Plugins:Pools:Default:Launch` has to be the same on every replica of the fleet, and is
-  changed only once every replica runs the build that accepts it: with `None` the default pool is one pool that
-  connects, hosted by one replica, and with `Child` every replica launches its own. Nothing detects replicas that
-  disagree.
-- **Network egress.** The egress proxy section is refused on a clustered host, so a type whose effective grant includes
-  `http.outbound` cannot be assigned to a pool that connects, nor started in one, on a clustered backend: the assignment
-  and the start are refused with `egress_proxy_not_configured`. The pool the backend
-  launches serves such a type.
+- **The default pool.** `Plugins:Pools:Default:Launch` has to be the same on every replica of the fleet, and a change
+  of it is a full stop: with `None` the default pool is one pool that connects, hosted by one replica, and with `Child`
+  every replica launches its own. Nothing detects replicas that disagree. The Compose files set `None` on every backend.
+- **Network egress.** Every backend takes the egress proxy section and advertises its own address, so a type whose
+  effective grant includes `http.outbound` runs in a pool that connects on a clustered backend, through the proxy of the
+  replica that hosts the pool. A replica without the section refuses the assignment and the start with
+  `egress_proxy_not_configured`.
 - **A pool's outage and its devices.** When the host loses the session of a pool, the instances of its types stop
   there, and the host records an outage for their devices (the sources go Offline); the next start of an instance at the
   replica that admits the pool lifts it, unless the host's queued outage record lands after the lift ([devices](../architecture/device-model.md#a-down-plugin-instance-holds-its-sources-offline)).

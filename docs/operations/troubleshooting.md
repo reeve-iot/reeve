@@ -365,7 +365,7 @@ dialog that sent the request, which stays open.
 | `feature_managed` | 409 | `Managed:Pools` declares the pools | Change the declaration and restart the backend |
 | `type_not_offered` | 409 | The type is installed at a version this host does not offer | The type's registration record and its instances say why |
 | `type_not_pooled` | 409 | The type is not a native type that runs in a pool | Nothing to move |
-| `pool_not_connected` | 409 | The target pool has no live session; the text says the pool is "not running" for the pool the backend launches and "not connected" for a pool that connects | For a pool that connects, the default pool of the chart's sidecar or the Compose overlay included, start it or wait for its container to start it again, and read its own log, see [a pool does not connect](#a-pool-does-not-connect). For the pool the backend launches, which it launches again, try again when it runs; if it does not, read `Pool default replica … ended`, or `Pool default could not be run.`, in the backend's log |
+| `pool_not_connected` | 409 | The target pool has no live session; the text says the pool is "not running" for the pool the backend launches and "not connected" for a pool that connects | For a pool that connects, the default pool of the chart's sidecar or the Compose service included, start it or wait for its container to start it again, and read its own log, see [a pool does not connect](#a-pool-does-not-connect). For the pool the backend launches, which it launches again, try again when it runs; if it does not, read `Pool default replica … ended`, or `Pool default could not be run.`, in the backend's log |
 | `pool_in_grace` | 409 | The pool the type is assigned to lost its session less than one grace ago, and the backend frees its instances only after that | Try again after the grace, 30 seconds with the default heartbeat |
 | `egress_proxy_not_configured` | 409 | The type uses network egress, the pool connects from outside and the backend has no `Plugins:Pools:EgressProxy` | See below |
 | `verification_refused` | 409 | The target pool described the build and refused it; the text ends with the pool's name and "This verdict is kept until the type is installed again or the backend restarts; a restart of the pool does not clear it." | Read the cause in the text ([a native plugin type the backend refuses](#a-native-plugin-type-the-backend-refuses)). When the pool's image was repaired, install the type again at the same version or restart the backend: restarting the pool clears nothing |
@@ -395,7 +395,7 @@ A pool that cannot reach the proxy, though the section is set, shows in the bind
 plugin's category) as "Plugin HTTP … failed (the egress proxy <host>:<port> cannot be reached: …)", or as "timed out:
 the egress proxy … or the target did not answer" for a connect that timed out. Check that the advertised host resolves
 and the port is open from the pool's network ([network egress of a pool](plugin-pools.md#network-egress-of-a-pool)); a
-pool on another machine of the site cannot reach the address the Compose overlay and the chart advertise. A plugin of a
+pool on another machine of the site cannot reach the address the Compose files and the chart advertise. A plugin of a
 pool that connects reports the failure as an `OperationCanceledException` with an inner `TimeoutException` when the
 connect timed out.
 

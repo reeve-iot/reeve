@@ -749,8 +749,8 @@ backend log at Information.
 ## The default pool process
 
 The backend starts one child process, `Reeve.PluginHost`, and keeps it running, unless `Plugins:Pools:Default:Launch` is
-`None` (below), which is how the Helm chart runs the default pool by default and how the Compose overlay
-`docker-compose.default-pool.yml` runs it. The process is the default pool: the pool whose id is `default`, in which a
+`None` (below), which is how the Helm chart runs the default pool by default and how `docker-compose.yml` runs it
+(the service `default-pool`). The developer's `dotnet run` is the one form that launches the process. The process is the default pool: the pool whose id is `default`, in which a
 native plugin type runs unless it is assigned to another pool ([pools and the assignment of a
 type](#pools-and-the-assignment-of-a-type)). A pool that an operator runs as a process of its own and that connects with
 a token is described in [a pool that connects from outside](#a-pool-that-connects-from-outside); this section and those
@@ -4111,14 +4111,13 @@ gateway.
   view only where this replica holds every pool that connects; otherwise the list is refused with 503 and the code
   `pool_hosts_unreadable`, because the local view would show a pool another replica hosts as not connected. A pool the
   backend launches has no host.
-- **Network egress.** `ExtraPoolsBootCheck` refuses a clustered host that sets `Plugins:Pools:EgressProxy` ("This host is
-  clustered and Plugins:Pools:EgressProxy is set. A clustered host does not offer the egress proxy to the pools that
-  connect from outside, so a type that uses network egress could not run in one: remove the Plugins:Pools:EgressProxy
-  section, or unset Coordination:Clustered."), so the boot fails as a boot failure does: it counts toward safe mode, and ends the
-  process with exit code 75 when the watchdog is on, and is thrown from the host's start otherwise. A clustered host
-  offers the proxy to no pool, so a type whose effective grant includes `http.outbound` cannot be assigned to a pool that
-  connects, and its instances cannot start in one: both are refused with `egress_proxy_not_configured`. The check that a default token
-  is not the token of a pool with a row runs on a clustered host too.
+- **Network egress.** A clustered host takes `Plugins:Pools:EgressProxy` like any other, and each replica advertises
+  its own address, because a binding's credentials are held in the memory of the replica that supervises the binding and
+  are valid on its listener only. A pool is told the address of the replica that hosts it, and after a host move the
+  address of the new host. A type whose effective grant includes `http.outbound` therefore runs in a pool that
+  connects on a clustered host. A replica without the section refuses the assignment of such a type to a pool that
+  connects, and its instances cannot start in one, with `egress_proxy_not_configured`. `ExtraPoolsBootCheck` checks that
+  a default token is not the token of a pool with a row, on a clustered host too.
 - **One `Launch` for the fleet.** `Plugins:Pools:Default:Launch` has to be the same on every replica: replicas that
   disagree would run the default pool in both ways, and nothing detects it. It is changed only once every replica runs
   the build that accepts the value.
@@ -4309,7 +4308,7 @@ use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend 
 ### What an external pool does not do
 
 - The backend does not run the pool: the operator's container runtime starts it, and its restart policy has to restart
-  it on every exit code. The image starts no init process for its container; the Compose overlay sets `init: true` and
+  it on every exit code. The image starts no init process for its container; the Compose services set `init: true` and
   the chart's pod shares its process namespace for the reaping
   ([plugin pools](../operations/plugin-pools.md)).
 - No readiness or liveness check of the backend reads a pool, and there is no metric beside `reeve_pool_restarts_total`, no dashboard

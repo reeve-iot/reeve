@@ -43,7 +43,7 @@ database password and the initial admin password), and start the stack:
 ```bash
 cd deploy && cp .env.example .env
 ./scripts/bootstrap-secrets.sh
-docker compose up -d     # TimescaleDB, Redis, backend, frontend
+docker compose up -d     # TimescaleDB, Redis, backend, default pool, frontend
 ```
 
 That stack runs plugin workloads on the Manual provider. To have the backend run them on your Docker daemon, add

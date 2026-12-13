@@ -696,8 +696,8 @@ One setting holds for every pool, the default pool whether the backend launches 
 
 ### The default pool process
 
-With `Plugins:Pools:Default:Launch` at its default, `Child`, each replica starts one `Reeve.PluginHost` child process
-and restarts it when it dies; see [the default pool process](../architecture/plugins.md#the-default-pool-process). A
+With `Plugins:Pools:Default:Launch` at its default, `Child`, which is the developer's `dotnet run` and no shipped form,
+each replica starts one `Reeve.PluginHost` child process and restarts it when it dies; see [the default pool process](../architecture/plugins.md#the-default-pool-process). A
 value outside its range, or a missing host file, stops the backend at start with a message that names the key. On Helm
 with `defaultPool.mode=child`, set these through `backend.extraEnv` as `Plugins__Pools__Default__<Setting>`; the sidecar
 is set up as described in [the chart's default pool](helm-values.md#the-default-pool). An extra pool you run yourself is a
@@ -705,8 +705,8 @@ container of its own, described in [plugin pools](plugin-pools.md); of these set
 concerns it.
 
 With `Launch` at `None` the default pool is a pool that connects: the chart's default runs it as a container of the
-backend pod, and `docker-compose.default-pool.yml` runs it as a service of its own ([plugin
-pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own)). What it then shares with the backend is in
+backend pod, and `docker-compose.yml` runs it as the service `default-pool` ([plugin
+pools](plugin-pools.md#the-default-pool-of-the-compose-stack)). What it then shares with the backend is in
 [plugin trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The
 rest of this section, the environment and the memory limit of the pool process, describes the child the backend
 launches.
@@ -762,7 +762,7 @@ request that assigns such a type to the pool is refused with the same code befor
 under `Managed:Pools` is written without that request, and its starts fail with the code until the section is set and
 the backend restarts), and this holds for a pool placed in the backend's own network namespace too, which needs the
 section with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the network listener is not started and the
-loopback listener is. A clustered host (`Coordination:Clustered`) refuses the section at start, because it offers no egress proxy address to a pool that connects from outside (a type that holds `http.outbound` cannot run in such a pool there). A password is valid on the listener of its own pool only. The network listener has no
+loopback listener is. A clustered host takes the section on every replica, each advertising its own address. A password is valid on the listener of its own pool only. The network listener has no
 authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only.
 The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
 answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. See the
@@ -1219,7 +1219,8 @@ default may be left out.
 | `ANALYTICS__RAWRETENTIONDAYS`, `ANALYTICS__HOURLYRETENTIONDAYS`, `ANALYTICS__ROUTINGTHRESHOLDDAYS` | `90`, `1825`, `7` | `Analytics__*` | See [history and retention](#history-and-retention) |
 | `CAMERAMOTION__PTZQUIETSECONDS` | `10` | `CameraMotion__PtzQuietSeconds` | |
 | `REEVE_POOL_ID` | none; required by `docker-compose.plugin-pool.yml` | the pool container's `REEVE_POOL_ID` | The id of the extra plugin pool the overlay runs, as created in the panel. The token is never set here: it is the file `secrets/plugin-pool-token` ([plugin pools](plugin-pools.md#run-it-beside-the-backends-compose-stack)) |
-| `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of the backend's egress proxy for the pools of both pool overlays, on the pools' network only. The pool host's own variables (`REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`, `REEVE_POOL_FILES_DIR`) are in [plugin pools](plugin-pools.md#settings-of-the-pool) |
+| `REEVE_POOL_GATEWAY_URL` | `http://backend:8080` | the pools' `REEVE_POOL_URL` | The address the default pool and the extra pool of the Compose files dial. With `docker-compose.multi.yml` set it to `http://balancer:8080` so a pool reaches any backend ([running multiple replicas](running-multiple-replicas.md#extra-plugin-pools)) |
+| `REEVE_POOL_EGRESS_PORT` | `1080` | `Plugins__Pools__EgressProxy__Port` | The port of each backend's egress proxy for the pools, in `docker-compose.yml`, `docker-compose.multi.yml` and so for the pool of `docker-compose.plugin-pool.yml`. The port is published on no host interface. The pool host's own variables (`REEVE_POOL_URL`, `REEVE_POOL_TOKEN_FILE`, `REEVE_POOL_FILES_DIR`) are in [plugin pools](plugin-pools.md#settings-of-the-pool) |
 | `DATABASE__POOL__MAXSIZE` | `20` | `Database__Pool__MaxSize` | Raise with Postgres `max_connections` |
 | `DOCKER_GID` | none; required by `docker-compose.docker-workloads.yml` | the backend's supplementary group | The group owning `/var/run/docker.sock` on the host (`stat -c '%g' /var/run/docker.sock`). Read only by the Docker workloads overlay |
 | `COMPOSE_FILE` | unset | Compose itself | `docker-compose.yml:docker-compose.docker-workloads.yml` keeps the Docker workloads overlay in every later `docker compose` command run in `deploy/` |
@@ -1244,14 +1245,13 @@ on port 5433, Redis on 6380 and the test broker fixture on 1884. `deploy/demo.en
 
 | File | Use |
 |---|---|
-| `docker-compose.yml` | The base stack: TimescaleDB, Redis, the backend and the frontend, plus the `matter-bridge` and `media-plane` profiles |
+| `docker-compose.yml` | The base stack: TimescaleDB, Redis, the backend, the default pool (`default-pool`) and the frontend, plus the `matter-bridge` and `media-plane` profiles |
 | `docker-compose.docker-workloads.yml` | Opt-in. Gives the backend the Docker socket, the socket's group (`DOCKER_GID`) and the `reeve-workloads` network, so the Docker workload provider can run sidecars. Root on the host; single backend only. See [the Docker socket](deployment.md#the-docker-socket) |
 | `docker-compose.matter-bridge-secrets.yml` | Reads the bridge token from `secrets/matter-bridge-workload-token` instead of `.env`, for both `MatterBridge__WorkloadToken_FILE` and the bridge's `REEVE_WORKLOAD_TOKEN_FILE` |
 | `docker-compose.matter-dac-key-secrets.yml` | Supplies the bridge's production attestation key as `MATTER_DAC_KEY_FILE` |
 | `docker-compose.media-plane-secrets.yml` | Reads the plane password and ingest secret from files (`Cameras__MediaPlane__Password_FILE`, `IngestSecret_FILE`). MediaMTX itself takes no `_FILE` form, so the plane's own copy stays an environment value |
-| `docker-compose.default-pool.yml` | Opt-in. Runs the default pool as the service `default-pool` of the backend's image instead of a child process of the backend: the backend gets `Plugins__Pools__Default__Launch` `None` and the token from `secrets/default-pool-token`, and the service is on the internal network `plugin-pools` that the backend joins, with the backend's egress proxy listening on it (`REEVE_POOL_EGRESS_PORT`, default 1080). Combines with `docker-compose.plugin-pool.yml`. Not for the multi-replica overlay. See [plugin pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) |
-| `docker-compose.plugin-pool.yml` | Opt-in. One extra plugin pool beside the backend, on a network of its own (`plugin-pools`, internal) that the backend joins, with the backend's egress proxy listening on it (`REEVE_POOL_EGRESS_PORT`, default 1080). Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Not for the multi-replica overlay |
-| `docker-compose.multi.yml` | Three backend replicas behind a balancer; see [running multiple replicas](running-multiple-replicas.md) |
+| `docker-compose.plugin-pool.yml` | Opt-in. One extra plugin pool beside the backend, on the stack's default network, which the backend waits for when it stops. Reads `REEVE_POOL_ID` from `.env` and the pool's token from `secrets/plugin-pool-token`. Combines with the multi-replica overlay; set `REEVE_POOL_GATEWAY_URL` then |
+| `docker-compose.multi.yml` | Three backend replicas behind a balancer. Each has the default pool's token, `Launch` at `None` and its own egress proxy address, and waits for `default-pool`; see [running multiple replicas](running-multiple-replicas.md) |
 | `docker-compose.multi.profile-secrets.yml` | The bridge token and media-plane secret files for `backend2` and `backend3` of the multi-replica overlay |
 | `docker-compose.secret-providers.yml` | Declares one Vault or OpenBao provider and moves the start-up secrets to references. AppRole by default; the token method is `Auth__Method=token` with `Auth__Token__File` |
 | `docker-compose.secret-providers-agent.yml` | An OpenBao Agent (`openbao/openbao:2.7.3`) that renders the database password into a tmpfs file the backend reads with `_FILE`, with AppRole credentials and CA setup (`secrets-providers/agent.hcl`, `postgres-password.ctmpl`) |
@@ -1281,7 +1281,7 @@ replaces an existing file. You create the Matter bridge and media-plane files yo
 | `secrets/oidc-state-signing-key` | `Authentication__Oidc__StateSigningKey_FILE` |
 | `secrets/redis-password` | Redis's `requirepass` (fed to the server on stdin, never on its command line) and `Redis__Password_FILE` |
 | `secrets/cluster-ask-key` | `Cluster__Redis__AskAuthenticationKey_FILE`, the key that authenticates requests between replicas |
-| `secrets/default-pool-token` | With the default pool overlay: `Plugins__Pools__Default__Token_FILE` of the backend and `REEVE_POOL_TOKEN_FILE` of the `default-pool` service. The script writes `rpt_` and 43 characters, the form of a pool token |
+| `secrets/default-pool-token` | `Plugins__Pools__Default__Token_FILE` of every backend and `REEVE_POOL_TOKEN_FILE` of the `default-pool` service. The script writes `rpt_` and 43 characters, the form of a pool token |
 | `secrets/matter-bridge-workload-token` | With the bridge secrets overlays |
 | `secrets/cameras-media-plane-password`, `secrets/cameras-media-plane-ingest-secret` | With the media-plane secrets overlays |
 

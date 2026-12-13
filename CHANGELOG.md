@@ -49,10 +49,12 @@ Upgrading:
     says "Connected" and "Not connected", and after a backend start the alert and the health cause wait 50 seconds
     for it. The backend no longer logs `Pool default replica … ended` or `Pool default: <line>`: the pool's output is
     in the log of the `default-pool` container, and `PluginPoolRestarting` counts lost sessions.
-- A Compose stack is unchanged: the default pool stays a child process of the backend. The new overlay
-  `deploy/docker-compose.default-pool.yml` moves it to a service of its own, with the token in
-  `secrets/default-pool-token`, which `scripts/bootstrap-secrets.sh` now creates; run the script again on an existing
-  stack that uses the overlay.
+- The Compose stack runs the default pool as the service `default-pool` of `docker-compose.yml`, and no shipped form
+  launches it as a child process of the backend. `deploy/docker-compose.default-pool.yml` is gone: take it out of `-f`
+  and `COMPOSE_FILE`, and run `scripts/bootstrap-secrets.sh` again, which adds `secrets/default-pool-token` and keeps
+  every file that exists. With `docker-compose.multi.yml` set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in
+  `deploy/.env`. `Plugins:Pools:Default:Launch` has to be equal on every replica, and a change of it is a full stop.
+  The first roll with pools is the one between this release and the next, as this release is a full stop.
 - `Workflow:ExecutionHistory:*` enforces the ranges [the configuration reference](docs/operations/configuration.md) lists
   for it: a value outside them (for example `RetentionDays: 0`) refuses the start where it was accepted unchecked. Fix
   such a value before upgrading.
@@ -135,8 +137,7 @@ Upgrading:
 - **Rain and freeze readings.** A `Sensor` can report `sensor.rainDetected` and `sensor.freezeDetected`. They show on
   tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
-- **Extra plugin pools.** A pool is a process that runs plugin types. Besides the default pool, which the backend
-  launches, an operator can run pools in containers of their own that connect to the backend with a token. On a
+- **Extra plugin pools.** A pool is a process that runs plugin types. Besides the default pool, an operator can run pools in containers of their own that connect to the backend with a token. On a
   clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a
   person, an automation or another plugin does with a running instance reaches it from every replica (see the next
   entry); what needs the pool's own session or the type rather than the instance is refused on another replica with
@@ -175,17 +176,20 @@ Upgrading:
   settings are `defaultPool.mode`, `defaultPool.tokenSource`, `defaultPool.extraEnv` and `defaultPool.resources`; what a
   plugin shares with the backend in each mode is in [plugin
   trust](docs/architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
-- **The default pool as a Compose service.** `deploy/docker-compose.default-pool.yml` runs the default pool as the
-  service `default-pool` on the internal network `plugin-pools`, with the backend's egress proxy section of the extra
-  pool's overlay, so that both overlays combine. [Plugin
-  pools](docs/operations/plugin-pools.md#run-the-default-pool-as-a-service-of-its-own) describes it.
+- **The default pool as a Compose service.** `deploy/docker-compose.yml` runs the default pool as the service
+  `default-pool`, on the stack's default network, with the backend's egress proxy section and a stop order that ends
+  the pool after the backend. `docker-compose.multi.yml` gives every backend the token and its own egress address.
+  [Plugin pools](docs/operations/plugin-pools.md#the-default-pool-of-the-compose-stack) describes it.
+- **Egress for pools on a clustered backend.** A clustered backend takes `Plugins:Pools:EgressProxy`, and each replica
+  advertises its own address, so a type with `http.outbound` runs in a pool that connects on a cluster. The start no
+  longer refuses the section on a clustered host.
 - **`REEVE_POOL_READY_FILE`.** A pool that connects keeps this file, when the variable is set, while the backend holds
   its session: the pool deletes it at start, writes it when the handshake was accepted and removes it when the session
   ends. The chart sets it for the pods of its `pools` and gives them a readiness probe on it, so such a pod is ready
   while its pool has a session. The backend never reads the file;
   [the variable](docs/operations/plugin-pools.md#settings-of-the-pool) says what it does not prove.
-- **Running a pool.** `deploy/docker-compose.plugin-pool.yml` adds one pool to the Compose stack, on a network of its
-  own (`plugin-pools`, internal) that the backend joins, with `REEVE_POOL_ID` in `.env` and the token in
+- **Running a pool.** `deploy/docker-compose.plugin-pool.yml` adds one pool to the Compose stack, on the stack's
+  default network, with `REEVE_POOL_ID` in `.env` and the token in
   `secrets/plugin-pool-token`; the chart's `pools` list runs one Deployment per pool; the frontend's nginx proxies
   `/ws/pools/` and the chart's Ingress sends `/ws/pools` to the backend; an operator's own reverse proxy has to pass
   WebSocket upgrades on `/ws/pools` ([requirements](docs/operations/requirements.md#network)). The panel's dialog

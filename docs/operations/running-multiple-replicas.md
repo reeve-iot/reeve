@@ -750,17 +750,21 @@ clustered host accepts every part of a pool's life:
   ([a pool on a clustered backend](plugin-pools.md#a-pool-on-a-clustered-backend)).
 - No pool is created or assigned on a cluster until every replica runs this build: an older replica refuses the dial of a
   pool and does not boot with a pool row in the database.
-- The start refuses a host with `Coordination:Clustered` that sets `Plugins:Pools:EgressProxy` (a boot failure that
-  ends the process with exit code 75 when the watchdog is on, as
-  [plugins](../architecture/plugins.md#a-clustered-host-and-its-pools) states), because a clustered host offers no
-  egress proxy address to a pool that connects. A type whose effective grant includes `http.outbound` therefore cannot be
-  assigned to a pool that connects on a clustered host, nor started in one. Remove the section, or unset
-  `Coordination:Clustered`.
+- Every backend takes `Plugins:Pools:EgressProxy` and advertises its own address: a binding's credentials live in the
+  memory of the replica that hosts the pool, so a pool is told the address of its host's listener and no other. A type
+  whose effective grant includes `http.outbound` runs in a pool that connects on a clustered host.
 
-The Compose overlays for a pool (`docker-compose.plugin-pool.yml` and `docker-compose.default-pool.yml`) are not
-combined with `docker-compose.multi.yml`. The chart refuses to render `pools` with `replicaCount` above 1 or
-`coordination.clustered` set, and on a clustered backend `defaultPool.mode` empty means `child` and `sidecar` is
-refused ([the default pool](helm-values.md#the-default-pool)).
+The Compose files run the default pool as the service `default-pool` and give `backend`, `backend2` and `backend3` the
+pool token, `Plugins__Pools__Default__Launch` at `None` and an egress proxy section of their own, advertised as the
+service's own name. Set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so every pool, the default pool
+and an extra pool of `docker-compose.plugin-pool.yml`, dials the balancer. The balancer needs no setting for it: it
+passes `Authorization` and the upgrade, and a refusal such as `pool_hosted_elsewhere` or `build_mismatch` is answered
+inside the accepted WebSocket session, so the pool redials and the balancer picks the next replica. The handshake limit counts each pool under its own address behind this balancer ([plugin
+pools](plugin-pools.md#settings-of-the-pool)). The backends depend on the pool services, so a stop ends the
+pools last; the extra pool's overlay ties only `backend` to the pool, and `backend2` and `backend3` may stop after it.
+The chart refuses to render `pools` with `replicaCount` above 1 or `coordination.clustered` set, and on a clustered
+backend `defaultPool.mode` empty means `child` and `sidecar` is refused ([the default
+pool](helm-values.md#the-default-pool)).
 
 ## The Docker workload provider
 

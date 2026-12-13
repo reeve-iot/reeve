@@ -33,7 +33,8 @@ To check before starting, compare the running version (`/version`, or the Cluste
 - Pin the release with a chart version from the registry, which fixes the chart and its images together, or with an image tag. Do not use `latest`. On a mutable tag with `imagePullPolicy: Always`, a pod re-created during the upgrade pulls whatever the tag points to by then.
 - Check that no plugin update or install is running. While host builds are split, an install or update answers `409 host_builds_mixed`. One already running finishes or halts first ([a plugin update that halts](#a-plugin-update-that-halts)).
 - Plan to update the image of every [extra pool](plugin-pools.md#stops-upgrades-and-the-way-back) together with the
-  backend's.
+  backend's. The Compose pool services run the image the backend builds, and [the Compose roll](#compose) recreates them
+  before the backends.
 - Know which of your plugins have a release built on the Reeve SDK 1.4.0 or later, and what each plugin's publisher has
   released. This release [takes the plugin SDK as packages](#the-plugin-sdk-comes-from-its-own-repository): a plugin
   built before it is refused with `sdk_floor_missing` or `signature_retired` until you update it, and the upgrade is a
@@ -151,8 +152,13 @@ A chart install that is not clustered runs the default pool as a container of th
 install has to look at is in the [changelog](../../CHANGELOG.md): a token source under `argocd.enabled`, pool settings
 that an install put in `backend.extraEnv`, the `DOTNET_*` and locale settings that the child received from the backend's
 environment and the sidecar gets from `defaultPool.extraEnv` only, and the resources of the new container. The Compose
-stack keeps the child process until the overlay `docker-compose.default-pool.yml` is added ([plugin
-pools](plugin-pools.md#run-the-default-pool-as-a-service-of-its-own)).
+stack runs the default pool as the service `default-pool` of `docker-compose.yml`, a pool that connects, and no shipped
+form launches it as a child process of the backend any more ([plugin
+pools](plugin-pools.md#the-default-pool-of-the-compose-stack)). Before the first start of that release, take
+`docker-compose.default-pool.yml` out of `-f` and `COMPOSE_FILE`, because the file no longer exists, and run
+`scripts/bootstrap-secrets.sh` again: it keeps every file that exists and adds `secrets/default-pool-token`. A stack
+whose `deploy/secrets/` predates that file does not start without it. `Plugins:Pools:Default:Launch` has to be equal on
+every replica, and a change of it is a full stop.
 
 ### A clustered install accepts plugin pools
 
@@ -169,8 +175,8 @@ backend](plugin-pools.md#a-pool-on-a-clustered-backend)). Three things follow:
   new host reports, one or two status intervals after the pool connected, and it clears itself.
 
 The migration adds the column `plugin_pools.required_processes`, 1 for every pool; an earlier build of this release
-ignores it. The setting [`Plugins:Pools:EgressProxy`](configuration.md) stays refused on a clustered install, so a type
-that holds `http.outbound` cannot run in a pool that connects there.
+ignores it. A clustered install takes [`Plugins:Pools:EgressProxy`](configuration.md) on every replica, each advertising
+its own address, so a type that holds `http.outbound` runs in a pool that connects there.
 
 ### Migrations that refuse
 
@@ -238,8 +244,13 @@ Pin the next release only once every backend pod runs the previous one and is re
 
 Compose has no controller, so replace the backends yourself, one at a time. Pass the same `-f` files the stack runs with (`docker-compose.yml`, plus `docker-compose.multi.yml` and your overlays).
 
+The pool services come first. Each runs the image the backend builds, so they are recreated on the new image before any
+backend, and a pool of the new build is refused with `build_mismatch` and dials again until the first backend of the new
+build serves. A type that runs in a pool is then unavailable on the replicas of the other build until the roll ends.
+
 ```bash
 docker compose -f … build            # builds the new release from your checkout
+docker compose -f … up -d --no-deps default-pool   # and every extra pool service, such as plugin-pool
 for svc in backend3 backend2 backend; do
   docker compose -f … up -d --no-deps "$svc"
   read -r -p "wait until $svc is active on the Cluster tab, then press Enter " _
@@ -247,7 +258,7 @@ done
 docker compose -f … up -d            # the frontend, the balancer and anything else whose image changed
 ```
 
-`--no-deps` leaves the database and Redis running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
+`--no-deps` leaves the database, Redis and the other services running and replaces only that container. A clean stop takes up to 214 s, so the requests it was serving finish first. No roll with pools has been run: 1.4.0 is a full-stop release and no earlier release has a pool that connects, so the first roll with pools is the one between 1.4.0 and the release after it. Replace the next replica only once the new one is `active`, which means it has joined, passed the start-up window check and serves.
 
 The final `up -d` also replaces the database container when a release moves the pinned TimescaleDB image. The database keeps the extension version it was created with, because the image still carries the libraries of older versions. After a backup, bring it to the image's version with `ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh session:
 
@@ -383,9 +394,9 @@ kubectl patch statefulset/<fullname>-backend --type=json -p '[{"op":"remove","pa
 A GitOps application that ignores `.spec.updateStrategy` hides the StatefulSet's strategy from its diff. A change to `OnDelete` then reaches the cluster only when something else on the StatefulSet syncs. Remove that ignore entry.
 
 **Compose.** Pass every command the `-f` files the stack runs with.
-1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`).
-2. Stop only the backends, leaving the database and Redis running: `docker compose -f … stop backend`, adding `backend2 backend3` with the multi-replica overlay.
-3. Run `docker compose -f … up -d`, which recreates every service whose image changed. The overlay's peers run the image `backend` builds.
+1. Build and pull the release's images (`docker compose -f … build`, then `docker compose -f … pull --ignore-buildable`). The pool services and the multi-replica peers run the image `backend` builds and are never pulled.
+2. Stop only the backends and the pools, leaving the database and Redis running: `docker compose -f … stop backend default-pool`, adding `backend2 backend3` with the multi-replica overlay and the extra pool's service with its overlay. The backends depend on the pools, so Compose ends the pools after the backends.
+3. Run `docker compose -f … up -d`, which recreates every service whose image changed, the pools before the backends that depend on them.
 
 ### Shutdown windows
 
