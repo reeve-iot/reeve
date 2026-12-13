@@ -11,6 +11,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginHost.Protocol.Plugins;
 using Reeve.PluginHost.Protocol.Session;
 using Xunit;
+using Reeve.Tests.Shared;
 
 namespace Reeve.Infrastructure.Tests.Workloads.Gateway;
 
@@ -32,7 +33,7 @@ public sealed class RemoteOwnerFramesTests
         resolver.ResolveTargetAsync(WorkloadInstance, Arg.Any<CancellationToken>()).Returns(new ValueTask<WorkloadIngestionTarget?>(
             new WorkloadIngestionTarget(pipeline, rig.Forward.InstanceId, RemotePluginRig.TypeId, "wl-1")));
         var sink = new DevicePipelineWorkloadSessionSink(
-            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new PluginDataFrameRouter(manager), TimeProvider.System);
+            resolver, Substitute.For<IWorkloadDiscoveryCandidateSink>(), logger, new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never()), TimeProvider.System);
         return (sink, rig);
     }
 

@@ -46,7 +46,7 @@ public sealed class ObservationSingleCopyTests : PluginInstanceManagerExitTestBa
         targets.ResolveTargetAsync(WorkloadInstanceId, Arg.Any<CancellationToken>()).Returns(new ValueTask<WorkloadIngestionTarget?>(
             new WorkloadIngestionTarget(Substitute.For<IDeviceEventSink>(), Owner, "acme/adapter", "wl-1")));
         var resolver = new ObservationOptInResolver(
-            ObservationReplicationTestMode.Create(true), targets, new PluginDataFrameRouter(manager), NullLogger<ObservationOptInResolver>.Instance);
+            ObservationReplicationTestMode.Create(true), targets, new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never()), NullLogger<ObservationOptInResolver>.Instance);
 
         return await resolver.ResolveAsync(WorkloadInstanceId, CancellationToken.None);
     }

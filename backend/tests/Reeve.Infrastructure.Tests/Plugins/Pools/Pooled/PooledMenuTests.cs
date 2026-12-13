@@ -249,7 +249,7 @@ public sealed class PooledMenuTests
         var owner = older.Plugin.InstanceId;
         targets.ResolveTargetAsync(instance, Arg.Any<CancellationToken>()).Returns(_ => new ValueTask<WorkloadIngestionTarget?>(
             new WorkloadIngestionTarget(Substitute.For<IDeviceEventSink>(), owner, "acme/adapter", "wl-1")));
-        var resolver = new ObservationOptInResolver(ObservationReplicationTestMode.Create(true), targets, new PluginDataFrameRouter(manager), NullLogger<ObservationOptInResolver>.Instance);
+        var resolver = new ObservationOptInResolver(ObservationReplicationTestMode.Create(true), targets, new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never()), NullLogger<ObservationOptInResolver>.Instance);
 
         var first = await resolver.ResolveAsync(instance, CancellationToken.None).AsTask().WaitAsync(HangGuard);
         owner = newer.Plugin.InstanceId;

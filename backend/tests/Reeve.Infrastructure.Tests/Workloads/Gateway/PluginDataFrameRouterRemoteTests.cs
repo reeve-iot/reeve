@@ -30,7 +30,7 @@ public sealed class PluginDataFrameRouterRemoteTests : PluginInstanceManagerExit
     private PluginInstanceManager Manager => manager ??= NewManager(
         poolHostRule: FixedPoolHostRule.Never().HostedElsewhere(PoolForwardRig.PoolId), remotePlugins: () => remotes);
 
-    private PluginDataFrameRouter Router => new(Manager);
+    private PluginDataFrameRouter Router => new(Manager, () => FixedPoolHostRefusals.Never());
 
     private void RemoteRuns() =>
         remotes.Add(new RemotePlugin(owner, RemotePluginRig.TypeId, PoolForwardRig.PoolId, false, remotePlugin));

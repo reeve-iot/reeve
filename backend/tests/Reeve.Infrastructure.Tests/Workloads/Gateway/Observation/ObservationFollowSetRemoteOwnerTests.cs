@@ -48,7 +48,7 @@ public sealed class ObservationFollowSetRemoteOwnerTests : PluginInstanceManager
         var options = Options.Create(new WorkloadObservationReplicationOptions());
         var time = TimeProvider.System;
         var followSet = new ObservationFollowSet(
-            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), new PluginDataFrameRouter(manager), optIns,
+            services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), new PluginDataFrameRouter(manager, () => FixedPoolHostRefusals.Never()), optIns,
             new RedisObservationStore(Substitute.For<IConnectionMultiplexer>(), metrics, NullLogger<RedisObservationStore>.Instance),
             new ObservationLocalSessions(time),
             new ObservationDispatchGate(options, time, metrics, NullLogger<ObservationDispatchGate>.Instance),
