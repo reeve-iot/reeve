@@ -64,6 +64,7 @@ describe('PluginVersionsSection — deployment install keeps the wizard open on 
     expect(await screen.findByRole('dialog', { name: /Install version 1\.0\.0/i })).toBeInTheDocument()
 
     await driveToDeploy()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
@@ -155,6 +156,7 @@ describe('PluginVersionsSection — a version change against an installed type m
     expect(screen.queryByLabelText('enable plugin after install')).not.toBeInTheDocument()
 
     await driveToDeploy()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))

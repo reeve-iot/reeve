@@ -119,6 +119,7 @@ describe('PluginMarketplaceDetailPage first-time install', () => {
     const permRow = await screen.findByTestId('perm-row-devices.control')
     expect((permRow.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(true)
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
@@ -139,7 +140,9 @@ describe('PluginMarketplaceDetailPage first-time install', () => {
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
 
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
     expect(installSpy.mock.calls[0][0]).toBe(repoId)
   })
@@ -229,7 +232,9 @@ describe('PluginMarketplaceDetailPage first-time install', () => {
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
 
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
 
     expect(await screen.findByRole('dialog', { name: /Confirm plugin changes/i })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('checkbox', { name: /acknowledge-anomalies/i }))
@@ -246,7 +251,9 @@ describe('PluginMarketplaceDetailPage first-time install', () => {
 
     await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
 
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
 
     expect(await screen.findByTestId('install-requires-restart-snackbar')).toBeInTheDocument()
   })
@@ -285,6 +292,7 @@ describe('PluginMarketplaceDetailPage source switch', () => {
     await userEvent.click(await screen.findByTestId('switch-source'))
     expect(await screen.findByTestId('source-switch-notice')).toHaveTextContent('acme/original')
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))

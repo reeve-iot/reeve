@@ -97,6 +97,7 @@ async function deploy(installOverrides: Record<string, unknown> = {}): Promise<v
   vi.spyOn(apiClient.workloads, 'list').mockResolvedValue({ instances: [], pluginHealth: [] } as never)
   renderWizard()
   await driveToDeploy()
+  await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
   await userEvent.click(screen.getByTestId('workload-deploy-button'))
 }
 
@@ -136,6 +137,7 @@ const surfaces: InstallSurface[] = [
       renderDialog(WITH_PARAMS_MANIFEST)
 
       await userEvent.type(screen.getByRole('textbox', { name: /Device IP/ }), '10.0.0.5')
+      await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
       await userEvent.click(screen.getByTestId('install-submit'))
     },
   },
@@ -201,6 +203,7 @@ describe('single-stage install dialog — the add-an-instance call-to-action', (
     stubInstall()
     renderDialog(NO_PARAMS_MANIFEST)
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
     await screen.findByTestId('install-configure-instance-snackbar')
 
@@ -231,6 +234,7 @@ describe('single-stage install dialog — the add-an-instance call-to-action', (
     )
     const { rerender } = render(dialog(null))
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
     await screen.findByTestId('install-configure-instance-snackbar')
     rerender(dialog('1.0.1'))

@@ -249,6 +249,7 @@ describe('PluginInstallDialog — update mode (deployment wizard)', () => {
     renderWizardUpdate()
 
     await driveToDeploy()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
@@ -271,7 +272,9 @@ describe('PluginInstallDialog — update mode (deployment wizard)', () => {
     await userEvent.clear(endpoint)
     await userEvent.type(endpoint, 'http://edited')
 
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
     expect(install.mock.calls[0][1].config).toMatchObject({ endpoint: 'http://edited' })
@@ -283,6 +286,7 @@ describe('PluginInstallDialog — update mode (deployment wizard)', () => {
     renderWizardUpdate()
 
     await driveToDeploy()
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     expect(await screen.findByTestId('workload-deploy-status')).toBeInTheDocument()

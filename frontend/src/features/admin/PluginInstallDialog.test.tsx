@@ -315,7 +315,9 @@ describe('PluginInstallDialog — the pool a native plugin runs in', () => {
       await waitFor(() => expect(next).toBeEnabled())
       await userEvent.click(next)
     }
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
     expect(bodies[0].poolId).toBe('main')
@@ -397,7 +399,9 @@ describe('PluginInstallDialog — deployment install-request assembly', () => {
 
     await proceedToDeploy()
 
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
     const req = bodies[0]
@@ -433,6 +437,7 @@ describe('PluginInstallDialog — deployment install-request assembly', () => {
 
     qc.clear()
 
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
     await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
@@ -480,7 +485,9 @@ describe('PluginInstallDialog — deployment install-request assembly', () => {
     await userEvent.click(within(cacheCard).getByRole('radio', { name: /restore previous data/i }))
 
     await proceedToDeploy()
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
     const req = bodies[0]
@@ -524,7 +531,9 @@ describe('PluginInstallDialog — deployment install-request assembly', () => {
     await waitFor(() => expect(next).toBeEnabled())
     await userEvent.click(next)
 
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
     await waitFor(() => expect(installCalls).toBe(1))
     await screen.findByTestId('workload-deploy-error')
 
@@ -556,7 +565,9 @@ describe('PluginInstallDialog — deployment install-request assembly', () => {
     await userEvent.click(within(restore).getByRole('radio', { name: /start fresh/i }))
 
     await proceedToDeploy()
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(bodies).toHaveLength(1))
     const req = bodies[0]

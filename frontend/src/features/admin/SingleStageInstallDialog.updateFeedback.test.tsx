@@ -62,6 +62,7 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
       .mockImplementation(() => new Promise((resolve) => { resolveInstall = resolve }))
     renderUpdate(vi.fn())
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     expect(await screen.findByTestId('single-update-running')).toBeInTheDocument()
@@ -76,6 +77,7 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
       .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
     renderUpdate(onClose)
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     const done = await screen.findByTestId('single-update-done')
@@ -102,6 +104,7 @@ describe('SingleStageInstallDialog — update completion feedback', () => {
       />,
     )
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())

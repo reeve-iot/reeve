@@ -266,7 +266,9 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
 
     await screen.findByTestId('version-row-2.8.0')
     await userEvent.click(screen.getByTestId('version-action-2.8.0'))
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
     expect(installSpy.mock.calls[0][0]).toBe(repoId)
@@ -312,7 +314,9 @@ describe('PluginMarketplaceDetailPage — Versions section', () => {
     await screen.findByTestId('version-row-2.8.0')
     expect(screen.getByTestId('version-action-2.8.0')).toHaveTextContent('Roll back')
     await userEvent.click(screen.getByTestId('version-action-2.8.0'))
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
     expect(createSpy).not.toHaveBeenCalled()

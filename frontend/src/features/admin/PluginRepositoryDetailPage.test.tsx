@@ -232,6 +232,7 @@ describe('PluginRepositoryDetailPage', () => {
 
     await userEvent.type(webhookField, 'https://hooks.example.com/abc')
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalled())
@@ -263,6 +264,7 @@ describe('PluginRepositoryDetailPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^install$/i }))
     expect(screen.queryByTestId('install-config-section')).not.toBeInTheDocument()
 
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalled())
@@ -299,6 +301,7 @@ describe('PluginRepositoryDetailPage', () => {
     expect((screen.getByTestId('devtype-row-Climate').querySelector('input') as HTMLInputElement).checked).toBe(true)
 
     await userEvent.click(screen.getByTestId('perm-row-http.outbound').querySelector('input')!)
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalled())
@@ -328,7 +331,9 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
 
     expect(await screen.findByTestId('release-action-1.2.3')).toHaveTextContent('Update')
     await userEvent.click(screen.getByTestId('release-action-1.2.3'))
-    await userEvent.click(await screen.findByTestId('install-submit'))
+    await screen.findByTestId('install-submit')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))
     expect(installSpy.mock.calls[0][1].instanceId).toBe(livingRoom.pluginInstanceId)
@@ -355,6 +360,7 @@ describe('PluginRepositoryDetailPage on an installed plugin type', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /^switch source$/i }))
     expect(await screen.findByTestId('source-switch-notice')).toHaveTextContent('acme/original')
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
     await userEvent.click(screen.getByTestId('install-submit'))
 
     await waitFor(() => expect(installSpy).toHaveBeenCalledTimes(1))

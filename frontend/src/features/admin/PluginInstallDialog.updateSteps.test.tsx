@@ -232,7 +232,9 @@ describe('update wizard — steps driven by the backend privilege diff', () => {
       .mockResolvedValue(installResponse() as never)
     renderWizardUpdate()
 
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
     expect(install.mock.calls[0][1]).toMatchObject({ workloadConsentAcknowledged: true })
@@ -411,7 +413,9 @@ describe('a clean update does not re-ask for privileges already approved', () =>
       .mockResolvedValue(installResponse() as never)
     renderWizardUpdate()
 
-    await userEvent.click(await screen.findByTestId('workload-deploy-button'))
+    await screen.findByTestId('workload-deploy-button')
+    await waitFor(() => expect(screen.getByTestId('workload-deploy-button')).toBeEnabled())
+    await userEvent.click(screen.getByTestId('workload-deploy-button'))
 
     await waitFor(() => expect(install).toHaveBeenCalled())
     expect(install.mock.calls[0][1]).toMatchObject({ workloadConsentAcknowledged: true })
