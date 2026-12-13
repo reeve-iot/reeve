@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Reeve.Application.Plugins;
 using Reeve.Application.Plugins.Providers;
 using Reeve.Application.Repositories;
+using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Repositories;
 
 namespace Reeve.Infrastructure.Plugins.Providers;
@@ -42,7 +43,7 @@ public sealed class GitHubPluginProvider(
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(client.BaseAddress!, nextUrl));
             ApplyToken(request, token);
             using var response = await client.SendAsync(request, cancellationToken);
-            RepositoryAuthorization.RefuseWithheldFailure(response, request, token);
+            RepositoryAuthorization.RefuseWithheldFailure(response, request, token, RepositoryProviderKind.GitHub);
             ThrowForFailedPage(response, slug);
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -147,7 +148,7 @@ public sealed class GitHubPluginProvider(
         ApplyToken(req, token);
 
         var response = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        RepositoryAuthorization.RefuseWithheldFailure(response, req, token);
+        RepositoryAuthorization.RefuseWithheldFailure(response, req, token, RepositoryProviderKind.GitHub);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStreamAsync(cancellationToken);
     }
@@ -163,14 +164,14 @@ public sealed class GitHubPluginProvider(
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
         ApplyToken(req, token);
         using var response = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        RepositoryAuthorization.RefuseWithheldFailure(response, req, token);
+        RepositoryAuthorization.RefuseWithheldFailure(response, req, token, RepositoryProviderKind.GitHub);
         response.EnsureSuccessStatusCode();
 
         return await ReadCappedManifestAsync(response.Content, cancellationToken);
     }
 
     private static void ApplyToken(HttpRequestMessage request, RepositoryToken? token) =>
-        RepositoryAuthorization.ApplyIfScoped(request, token);
+        RepositoryAuthorization.ApplyIfScoped(request, token, RepositoryProviderKind.GitHub);
 
     internal static async Task<string> ReadCappedManifestAsync(HttpContent content, CancellationToken cancellationToken)
     {

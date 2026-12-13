@@ -58,7 +58,7 @@ public sealed class GitLabPluginProvider(
         using var request = new HttpRequestMessage(HttpMethod.Get, apiUrl);
         ApplyToken(request, token);
         using var response = await client.SendAsync(request, cancellationToken);
-        RepositoryAuthorization.RefuseWithheldFailure(response, request, token);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token, RepositoryProviderKind.GitLab);
 
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -118,7 +118,7 @@ public sealed class GitLabPluginProvider(
         var request = new HttpRequestMessage(HttpMethod.Get, assetUrl);
         ApplyToken(request, token);
         var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        RepositoryAuthorization.RefuseWithheldFailure(response, request, token);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token, RepositoryProviderKind.GitLab);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStreamAsync(cancellationToken);
     }
@@ -132,7 +132,7 @@ public sealed class GitLabPluginProvider(
         using var request = new HttpRequestMessage(HttpMethod.Get, manifestUrl);
         ApplyToken(request, token);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        RepositoryAuthorization.RefuseWithheldFailure(response, request, token);
+        RepositoryAuthorization.RefuseWithheldFailure(response, request, token, RepositoryProviderKind.GitLab);
         response.EnsureSuccessStatusCode();
 
         return await GitHubPluginProvider.ReadCappedManifestAsync(response.Content, cancellationToken);
@@ -140,7 +140,7 @@ public sealed class GitLabPluginProvider(
 
     private static void ApplyToken(HttpRequestMessage request, RepositoryToken? token)
     {
-        if (RepositoryAuthorization.ApplyIfScoped(request, token))
+        if (RepositoryAuthorization.ApplyIfScoped(request, token, RepositoryProviderKind.GitLab))
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 

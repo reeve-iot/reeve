@@ -87,6 +87,26 @@ public sealed class RepositoryTokenScopeTests
         handler.CarriedToken(new Uri(requestUrl).Host).Should().Be(sent);
     }
 
+    [Theory]
+    [InlineData("https://cdn.example.org/{branch}/{path}", true)]
+    [InlineData("https://raw.githubusercontent.com/acme/bp/{branch}/{path}", false)]
+    public async Task A_revision_probe_whose_withheld_token_fails_the_request_surfaces_the_withholding_and_otherwise_yields_no_revision(
+        string template, bool withheld)
+    {
+        var handler = new ScriptedHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
+        var repo = new BlueprintRepository(Guid.NewGuid(), "bp", "https://code.example.org/acme/bp", "main", "/", template, true,
+            BlueprintTrustLevel.Community, Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+
+        var probe = () => BlueprintRevisionProbe.GetCurrentCommitShaAsync(
+            new HttpClient(handler), Hosts("code.example.org", "cdn.example.org", "raw.githubusercontent.com"), repo, Token, CancellationToken.None);
+
+        if (withheld)
+            (await probe.Should().ThrowAsync<RepositoryCredentialWithheldException>()).Which.Reason
+                .Should().Be(RepositoryCredentialScope.OutOfScopeReason);
+        else
+            (await probe()).Should().BeNull();
+    }
+
     [Fact]
     public async Task A_blueprint_token_does_not_follow_a_redirect_off_its_scope()
     {
@@ -212,6 +232,50 @@ public sealed class RepositoryTokenScopeTests
         handler.CarriedToken("storage.example.com").Should().BeFalse();
     }
 
+    public enum GitLabPluginCall
+    {
+        ListReleases,
+        DownloadManifest,
+        DownloadAsset,
+    }
+
+    [Theory]
+    [InlineData(GitLabPluginCall.ListReleases, "code.example.org/team/plugin", true)]
+    [InlineData(GitLabPluginCall.ListReleases, "code.example.org/team/other", false)]
+    [InlineData(GitLabPluginCall.ListReleases, "elsewhere.example.net/team/plugin", false)]
+    [InlineData(GitLabPluginCall.DownloadManifest, "https://code.example.org/team/plugin/-/raw/main/reeve-plugin.json", true)]
+    [InlineData(GitLabPluginCall.DownloadManifest, "https://code.example.org/team/other/-/raw/main/reeve-plugin.json", false)]
+    [InlineData(GitLabPluginCall.DownloadManifest, "https://elsewhere.example.net/team/plugin/-/raw/main/reeve-plugin.json", false)]
+    [InlineData(GitLabPluginCall.DownloadAsset, "https://code.example.org/team/plugin/-/package_files/1/download", true)]
+    [InlineData(GitLabPluginCall.DownloadAsset, "https://code.example.org/team/other/-/package_files/1/download", false)]
+    [InlineData(GitLabPluginCall.DownloadAsset, "https://elsewhere.example.net/team/plugin/-/package_files/1/download", false)]
+    public async Task A_self_hosted_gitlab_plugin_token_on_a_host_without_gitlab_in_its_name_reaches_only_its_own_project(
+        GitLabPluginCall call, string target, bool sent)
+    {
+        var handler = new ScriptedHandler(_ => Ok("[]"));
+        var provider = new GitLabPluginProvider(
+            new RedirectingClientFactory(handler), Hosts("code.example.org", "elsewhere.example.net"),
+            Options.Create(new PluginsOptions { MaxReleasesPerRepo = 30 }), NullLogger<GitLabPluginProvider>.Instance);
+        var repo = new PluginRepository(Guid.NewGuid(), "code.example.org/team/plugin", "plugin", null, true, PluginRepositoryProvider.GitLab,
+            Guid.NewGuid(), DateTimeOffset.UnixEpoch, Guid.NewGuid());
+        var token = PluginArtifactDownloader.TokenFor(repo, Token);
+
+        switch (call)
+        {
+            case GitLabPluginCall.ListReleases:
+                await provider.ListReleasesAsync(target, token, CancellationToken.None);
+                break;
+            case GitLabPluginCall.DownloadManifest:
+                await provider.DownloadManifestAsync(target, token, CancellationToken.None);
+                break;
+            default:
+                await using (await provider.DownloadAssetAsync(target, token, CancellationToken.None)) { }
+                break;
+        }
+
+        ScriptedHandler.CarriesToken(handler.Requests.Single()).Should().Be(sent);
+    }
+
     [Theory]
     [InlineData("https://api.github.com/repos/acme/plugin/releases/assets/1", true)]
     [InlineData("https://objects.githubusercontent.com/asset/1", false)]
@@ -248,7 +312,7 @@ public sealed class RepositoryTokenScopeTests
         if (presented)
             (await list()).Should().Equal("1.0.0");
         else
-            await list.Should().ThrowAsync<Exception>();
+            await list.Should().ThrowAsync<OciPullException>();
         ScriptedHandler.CarriesToken(handler.Requests.First(r => r.RequestUri!.AbsolutePath.StartsWith("/v2/", StringComparison.Ordinal))).Should().BeTrue();
         handler.Requests.Where(r => r.RequestUri!.AbsolutePath == "/token").Any(ScriptedHandler.CarriesToken).Should().Be(presented);
     }

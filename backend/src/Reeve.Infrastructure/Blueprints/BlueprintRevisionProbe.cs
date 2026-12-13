@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Reeve.Application.Repositories;
 using Reeve.Domain.Entities;
 using Reeve.Egress;
 using Reeve.Infrastructure.Repositories;
@@ -27,7 +28,7 @@ internal static class BlueprintRevisionProbe
                 return await GitLabShaAsync(client, hostPolicy, repo, uri, token, cancellationToken);
             return await ManifestHashAsync(client, hostPolicy, repo, token, cancellationToken);
         }
-        catch (Exception ex) when (ex is not EgressDestinationRefusedException)
+        catch (Exception ex) when (ex is not EgressDestinationRefusedException and not RepositoryCredentialWithheldException)
         {
             return null;
         }

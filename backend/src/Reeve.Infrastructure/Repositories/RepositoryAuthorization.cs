@@ -60,18 +60,26 @@ public static class RepositoryAuthorization
     public static string GitLabProjectPathOf(string? repoUrl) =>
         Uri.TryCreate(repoUrl, UriKind.Absolute, out var repo) ? Uri.UnescapeDataString(GitLabProjectPath(repo)) : string.Empty;
 
-    public static bool ApplyIfScoped(HttpRequestMessage request, string repositoryUrl, string? token)
+    public static bool ApplyIfScoped(HttpRequestMessage request, string repositoryUrl, string? token) =>
+        ApplyIfScoped(request, repositoryUrl, ProviderForHost(repositoryUrl), token);
+
+    public static bool ApplyIfScoped(
+        HttpRequestMessage request, string repositoryUrl, RepositoryProviderKind provider, string? token)
     {
-        if (string.IsNullOrWhiteSpace(token) || !ShouldSendCredentialTo(repositoryUrl, request.RequestUri?.AbsoluteUri))
+        if (string.IsNullOrWhiteSpace(token) || !ShouldSendCredentialTo(repositoryUrl, provider, request.RequestUri?.AbsoluteUri))
             return false;
 
-        Apply(request, ProviderForHost(repositoryUrl), token);
-        request.Options.Set(SafeRedirectHandler.CredentialScopeKey, target => ShouldSendCredentialTo(repositoryUrl, target.AbsoluteUri));
+        Apply(request, provider, token);
+        request.Options.Set(
+            SafeRedirectHandler.CredentialScopeKey, target => ShouldSendCredentialTo(repositoryUrl, provider, target.AbsoluteUri));
         return true;
     }
 
     public static bool ApplyIfScoped(HttpRequestMessage request, RepositoryToken? token) =>
         token is not null && ApplyIfScoped(request, token.RepositoryUrl, token.Value);
+
+    public static bool ApplyIfScoped(HttpRequestMessage request, RepositoryToken? token, RepositoryProviderKind provider) =>
+        token is not null && ApplyIfScoped(request, token.RepositoryUrl, provider, token.Value);
 
     public static bool ApplyToIndexRequest(HttpRequestMessage request, string indexUrl, string? token)
     {
@@ -84,13 +92,18 @@ public static class RepositoryAuthorization
     }
 
     public static void RefuseWithheldFailure(
-        HttpResponseMessage response, HttpRequestMessage request, string repositoryUrl, string? token)
+        HttpResponseMessage response, HttpRequestMessage request, string repositoryUrl, string? token) =>
+        RefuseWithheldFailure(response, request, repositoryUrl, ProviderForHost(repositoryUrl), token);
+
+    public static void RefuseWithheldFailure(
+        HttpResponseMessage response, HttpRequestMessage request, string repositoryUrl, RepositoryProviderKind provider,
+        string? token)
     {
         if (string.IsNullOrWhiteSpace(token) || response.IsSuccessStatusCode)
             return;
 
         var reached = response.RequestMessage?.RequestUri ?? request.RequestUri;
-        if (reached is null || ShouldSendCredentialTo(repositoryUrl, reached.AbsoluteUri))
+        if (reached is null || ShouldSendCredentialTo(repositoryUrl, provider, reached.AbsoluteUri))
             return;
 
         var failure = $"{(int)response.StatusCode} ({response.ReasonPhrase ?? response.StatusCode.ToString()})";
@@ -102,6 +115,13 @@ public static class RepositoryAuthorization
     {
         if (token is not null)
             RefuseWithheldFailure(response, request, token.RepositoryUrl, token.Value);
+    }
+
+    public static void RefuseWithheldFailure(
+        HttpResponseMessage response, HttpRequestMessage request, RepositoryToken? token, RepositoryProviderKind provider)
+    {
+        if (token is not null)
+            RefuseWithheldFailure(response, request, token.RepositoryUrl, provider, token.Value);
     }
 
     public static bool ShouldSendIndexCredentialTo(string? indexUrl, Uri? request) =>
@@ -171,14 +191,17 @@ public static class RepositoryAuthorization
     private static bool SameAuthority(Uri expected, Uri actual) =>
         string.Equals(expected.IdnHost, actual.IdnHost, StringComparison.OrdinalIgnoreCase) && expected.Port == actual.Port;
 
-    public static bool ShouldSendCredentialTo(string? repoUrl, string? requestUrl)
+    public static bool ShouldSendCredentialTo(string? repoUrl, string? requestUrl) =>
+        ShouldSendCredentialTo(repoUrl, ProviderForHost(repoUrl), requestUrl);
+
+    public static bool ShouldSendCredentialTo(string? repoUrl, RepositoryProviderKind provider, string? requestUrl)
     {
         if (!Uri.TryCreate(repoUrl, UriKind.Absolute, out var repo)
             || !Uri.TryCreate(requestUrl, UriKind.Absolute, out var req)
             || req.Scheme != Uri.UriSchemeHttps)
             return false;
 
-        if (ProviderForHost(repoUrl) == RepositoryProviderKind.GitHub)
+        if (provider == RepositoryProviderKind.GitHub)
             return GitHubCredentialHosts.Contains(req.Host, StringComparer.OrdinalIgnoreCase);
 
         if (!req.Host.Equals(repo.Host, StringComparison.OrdinalIgnoreCase) || req.Port != repo.Port)
