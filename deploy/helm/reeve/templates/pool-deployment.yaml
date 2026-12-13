@@ -1,10 +1,5 @@
-{{- include "reeve.defaultPool.validate" . }}
 {{- include "reeve.pools.validate" . }}
-{{- $defaultChecksum := "" }}
-{{- if eq (include "reeve.secret.mode" (dict "root" . "id" "default-pool-token")) "value" }}
-{{- $defaultChecksum = include "reeve.defaultPool.tokenSecret" . | sha256sum }}
-{{- end }}
-{{- $entries := list (dict "id" "default" "settings" .Values.defaultPool "secretName" (include "reeve.defaultPool.tokenSecretName" .) "secretKey" (include "reeve.defaultPool.tokenSecretKey" .) "checksum" $defaultChecksum "resources" .Values.defaultPool.resources "extraEnv" (.Values.defaultPool.extraEnv | default list)) }}
+{{- $entries := list }}
 {{- range $pool := .Values.pools }}
 {{- $secretName := printf "%s-token" (include "reeve.pools.name" (dict "root" $ "id" $pool.id)) }}
 {{- $secretKey := "token" }}
@@ -16,7 +11,7 @@
 {{- if $pool.token }}
 {{- $checksum = include "reeve.pools.tokenSecret" (dict "root" $ "pool" $pool) | sha256sum }}
 {{- end }}
-{{- $entries = append $entries (dict "id" $pool.id "settings" $pool "secretName" $secretName "secretKey" $secretKey "checksum" $checksum "resources" ($pool.resources | default $.Values.resources.backend) "extraEnv" list) }}
+{{- $entries = append $entries (dict "id" $pool.id "settings" $pool "secretName" $secretName "secretKey" $secretKey "checksum" $checksum "resources" ($pool.resources | default (dict "requests" (dict "cpu" "100m" "memory" "256Mi"))) "extraEnv" ($pool.extraEnv | default list)) }}
 {{- end }}
 {{- range $entry := $entries }}
 {{- $name := include "reeve.pools.name" (dict "root" $ "id" $entry.id) }}

@@ -256,7 +256,7 @@ The backend pod spec — the entire `template:` block shared by the backend Depl
 MUST be invoked with the ROOT context `.` (for `$.Template.BasePath`) and `nindent 2` at the call site.
 */}}
 {{- define "reeve.backend.podSpec" -}}
-{{- $_ := include "reeve.defaultPool.validate" . -}}
+{{- $_ := include "reeve.pools.validate" . -}}
 {{- $_ := include "reeve.secrets.validateSources" . -}}
 {{- $mode := include "reeve.plugins.mode" . -}}
 template:
@@ -859,7 +859,6 @@ template:
 {{- if and (or $askPreviousKeySource.value $askPreviousKeySource.existingSecret $askPreviousKeySource.externalSecret $askPreviousKeySource.file $askPreviousKeySource.ref) (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.previousKeySource only verifies during a rotation and needs a key: remove cluster.ask.allowNoKey." -}}{{- end -}}
 {{- if and .Values.cluster.ask.acceptUnauthenticated (not (include "reeve.secret.mode" (dict "root" . "id" "cluster-ask-key"))) -}}{{- fail "cluster.ask.acceptUnauthenticated only applies while introducing the Ask key: remove cluster.ask.allowNoKey, or the flag." -}}{{- end -}}
 {{- $sources := dict "secrets.jwtSigningKey" .Values.secrets.jwtSigningKey "secrets.bootstrapAdminPassword" .Values.secrets.bootstrapAdminPassword "secrets.oidcStateSigningKey" .Values.secrets.oidcStateSigningKey "dataProtection.kek" .Values.dataProtection.kek "database.password" .Values.database.password $redisPasswordName $redisPasswordSource "metrics.bearerToken" $metricsTokenSource "adapters.matterBridge.workloadToken" $matterTokenSource "adapters.matterBridge.dacKey" $matterDacKeySource "cameras.mediaPlane.auth.password" $mediaPasswordSource "cameras.mediaPlane.ingest.secret" $mediaIngestSource "cluster.ask.keySource" $askKeySource "cluster.ask.previousKeySource" $askPreviousKeySource -}}
-{{- $_ := set $sources "defaultPool.tokenSource" (include "reeve.defaultPool.tokenSource" . | fromYaml) -}}
 {{- range $name, $source := $sources }}
 {{- if and $source.ref (not (has $name (list "database.password" "secrets.jwtSigningKey" "secrets.bootstrapAdminPassword" "secrets.oidcStateSigningKey" "dataProtection.kek" "cluster.ask.keySource" "cluster.ask.previousKeySource"))) -}}{{- fail (printf "%s does not support a ref source; use value, existingSecret, externalSecret, or file." $name) -}}{{- end -}}
 {{- $count := 0 -}}
@@ -924,7 +923,6 @@ Call with (dict "root" $ "id" "<setting id>"); prints one of ref, file, existing
 {{- else if eq .id "media-ingest" }}{{ $s = include "reeve.mediaPlane.ingestSource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-key" }}{{ $s = include "reeve.clusterAsk.keySource" $r | fromYaml }}
 {{- else if eq .id "cluster-ask-previous-key" }}{{ $s = $r.Values.cluster.ask.previousKeySource | default dict }}
-{{- else if eq .id "default-pool-token" }}{{ $s = include "reeve.defaultPool.tokenSource" $r | fromYaml }}
 {{- else }}{{ fail (printf "reeve.secret.mode: unknown secret id %q" .id) }}
 {{- end -}}
 {{- if $s.ref }}{{- if has .id (list "jwt" "bootstrap" "oidc-state" "database-password" "dataprotection-kek" "dataprotection-kek-previous" "cluster-ask-key" "cluster-ask-previous-key") }}ref{{- else }}{{- fail (printf "secret id %q does not support a provider ref." .id) }}{{- end }}
@@ -2307,7 +2305,7 @@ The name of the Deployment of one plugin pool. Input: dict "root" $ "id" <pool i
 {{- end }}
 
 {{/*
-The Secret that holds the token of one extra plugin pool. Input: dict "root" $ "pool" <pool entry>.
+The Secret that holds the token of one plugin pool. Input: dict "root" $ "pool" <pool entry>.
 The pool's Deployment hashes this manifest, so a new token restarts that pool alone.
 */}}
 {{- define "reeve.pools.tokenSecret" -}}
@@ -2338,10 +2336,21 @@ Refuses the proxy port of the backend's own HTTP port.
 {{- end }}
 
 {{/*
-Refuses what the chart cannot render safely for pools. No message holds a token, and a message names an id only when
-the id has the shape of a pool id.
+Refuses what the chart cannot render safely for pools: a defaultPool setting, a proxy port that is the backend's own,
+a backend.extraEnv entry that sets what the chart sets for the pools, and a bad pools entry. No message holds a token,
+and a message names an id only when the id has the shape of a pool id.
 */}}
 {{- define "reeve.pools.validate" -}}
+{{- if hasKey .Values "defaultPool" -}}
+{{- fail "defaultPool is not a setting of this chart: every pool, the default one included, is created in the panel, which also chooses the default. List the pool under pools with the token the panel showed." -}}
+{{- end -}}
+{{- $_ := include "reeve.pools.validateEgressPort" . -}}
+{{- range $i, $entry := .Values.backend.extraEnv -}}
+{{- $name := toString (default "" $entry.name) -}}
+{{- if or (hasPrefix "plugins__pools__default__" (lower $name)) (hasPrefix "plugins__pools__egressproxy__" (lower $name)) -}}
+{{- fail (printf "backend.extraEnv[%d] sets %s, which the chart sets itself: the pools and the backend must agree on them. Remove it; backend.poolEgressProxy sets the proxy port." $i $name) -}}
+{{- end -}}
+{{- end -}}
 {{- if .Values.pools -}}
 {{- if not (kindIs "slice" .Values.pools) -}}
 {{- fail "pools must be a list of entries, each with an id and either token or existingSecret." -}}
@@ -2360,9 +2369,6 @@ the id has the shape of a pool id.
 {{- if gt (len (include "reeve.pools.name" (dict "root" $ "id" $pool.id))) 63 -}}
 {{- fail (printf "pools[%d].id makes a Kubernetes name of more than 63 characters with the release's name. Use a shorter id of the pool or a shorter fullnameOverride." $i) -}}
 {{- end -}}
-{{- if eq $pool.id "default" -}}
-{{- fail (printf "pools[%d].id must not be \"default\": that id is the default pool, which the chart runs from defaultPool. Use the id of a pool created in the panel." $i) -}}
-{{- end -}}
 {{- if hasKey $ids $pool.id -}}
 {{- fail (printf "pools[%d].id %q is listed twice. Every pool has one entry." $i $pool.id) -}}
 {{- end -}}
@@ -2371,6 +2377,9 @@ the id has the shape of a pool id.
 {{- $hasExisting := not (empty $pool.existingSecret) -}}
 {{- if eq $hasToken $hasExisting -}}
 {{- fail (printf "pools entry %q must set exactly one of token and existingSecret, not both and not neither." $pool.id) -}}
+{{- end -}}
+{{- if and (hasKey $pool "extraEnv") (not (kindIs "invalid" $pool.extraEnv)) (not (kindIs "slice" $pool.extraEnv)) -}}
+{{- fail (printf "pools[%d].extraEnv must be a list of environment entries." $i) -}}
 {{- end -}}
 {{- if $hasToken -}}
 {{- if not (kindIs "string" $pool.token) -}}
@@ -2496,93 +2505,4 @@ Input: dict "tokenVolume" "filesVolume" "tmpVolume" <volume names> "secretName" 
 - name: {{ .tmpVolume }}
   emptyDir:
     sizeLimit: 1Gi
-{{- end }}
-
-{{/*
-The token the backend and the default pool share. With no tokenSource the chart generates one once, keeps it in the
-<fullname>-default-pool-token Secret and reads it back on upgrade, memoised on .Values so every template in one render
-sees the same token. Under ArgoCD lookup returns nothing and a new token would be minted on every sync, so the chart
-refuses and asks for a tokenSource instead.
-*/}}
-{{- define "reeve.defaultPool.tokenSource" -}}
-{{- $source := .Values.defaultPool.tokenSource | default dict -}}
-{{- if or $source.file $source.ref -}}
-{{- fail "defaultPool.tokenSource does not support file or ref: the default pool reads its token from a Secret the chart mounts, and it has no provider for a ref and no access to the backend's hostSecretMounts. Use value, existingSecret or externalSecret." -}}
-{{- end -}}
-{{- if or $source.value $source.existingSecret $source.externalSecret -}}
-{{ toYaml $source }}
-{{- else -}}
-{{ toYaml (dict "value" (include "reeve.defaultPool.generatedToken" .)) }}
-{{- end -}}
-{{- end -}}
-
-{{- define "reeve.defaultPool.generatedToken" -}}
-{{- if not (hasKey .Values.defaultPool "generatedToken") -}}
-{{- if .Values.argocd.enabled -}}
-{{- fail "argocd.enabled=true needs defaultPool.tokenSource.\nThe backend and the default pool share a token, and the chart cannot keep a generated one: under ArgoCD `lookup` returns nothing, so a new token would be minted on every sync.\nSet defaultPool.tokenSource to value, existingSecret or externalSecret (a token is rpt_ followed by 43 characters of letters, digits, hyphen and underscore)." -}}
-{{- end -}}
-{{- $existing := lookup "v1" "Secret" .Release.Namespace (include "reeve.defaultPool.generatedSecretName" .) -}}
-{{- $token := "" -}}
-{{- if and $existing $existing.data (index $existing.data "token") -}}
-{{- $token = index $existing.data "token" | b64dec -}}
-{{- else -}}
-{{- $token = printf "rpt_%s" (randAlphaNum 43) -}}
-{{- end -}}
-{{- $_ := set .Values.defaultPool "generatedToken" $token -}}
-{{- end -}}
-{{- .Values.defaultPool.generatedToken -}}
-{{- end -}}
-
-{{- define "reeve.defaultPool.generatedSecretName" -}}
-{{ include "reeve.fullname" . }}-default-pool-token
-{{- end -}}
-
-{{- define "reeve.defaultPool.tokenSecretName" -}}
-{{ include "reeve.secret.name" (dict "root" . "source" (include "reeve.defaultPool.tokenSource" . | fromYaml) "fallback" (include "reeve.defaultPool.generatedSecretName" .) "existingName" "") }}
-{{- end -}}
-
-{{- define "reeve.defaultPool.tokenSecretKey" -}}
-{{ include "reeve.secret.key" (dict "source" (include "reeve.defaultPool.tokenSource" . | fromYaml) "fallback" "token") }}
-{{- end -}}
-
-{{/*
-The Secret the chart makes for a default pool token given as a value or generated. The default pool's Deployment hashes
-this manifest, so a new token restarts the pool.
-*/}}
-{{- define "reeve.defaultPool.tokenSecret" -}}
-apiVersion: v1
-kind: Secret
-metadata:
-  name: {{ include "reeve.defaultPool.tokenSecretName" . }}
-  labels:
-    {{- include "reeve.labels" . | nindent 4 }}
-  {{- if .Values.argocd.enabled }}
-  annotations:
-    "argocd.argoproj.io/sync-wave": "-5"
-  {{- end }}
-type: Opaque
-stringData:
-  {{ include "reeve.defaultPool.tokenSecretKey" . }}: {{ (include "reeve.defaultPool.tokenSource" . | fromYaml).value | quote }}
-{{- end -}}
-
-{{/*
-Refuses what the chart cannot render safely for the default pool: defaultPool.mode, which no longer exists; a name over
-63 characters; a proxy port that is the backend's own; and a backend.extraEnv entry that sets what the chart sets for
-the default pool and so would give the backend a token or proxy address the pool does not have.
-*/}}
-{{- define "reeve.defaultPool.validate" -}}
-{{- if hasKey .Values.defaultPool "mode" -}}
-{{- fail "defaultPool.mode is gone: the default pool always runs as a Deployment of its own that connects to the backend, and the backend launches no pool. Remove defaultPool.mode." -}}
-{{- end -}}
-{{- $_ := include "reeve.defaultPool.tokenSource" . -}}
-{{- $_ := include "reeve.pools.validateEgressPort" . -}}
-{{- if gt (len (include "reeve.pools.name" (dict "root" . "id" "default"))) 63 -}}
-{{- fail "The release's name makes the Kubernetes name of the default pool's Deployment, the full name followed by -pool-default, more than 63 characters. Use a shorter fullnameOverride." -}}
-{{- end -}}
-{{- range $i, $entry := .Values.backend.extraEnv -}}
-{{- $name := toString (default "" $entry.name) -}}
-{{- if or (hasPrefix "plugins__pools__default__" (lower $name)) (hasPrefix "plugins__pools__egressproxy__" (lower $name)) -}}
-{{- fail (printf "backend.extraEnv[%d] sets %s, which the chart sets itself for the default pool: the backend would read a token or a proxy address the pool does not have. Remove it and use defaultPool and backend.poolEgressProxy." $i $name) -}}
-{{- end -}}
-{{- end -}}
 {{- end }}
