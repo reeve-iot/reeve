@@ -37,7 +37,7 @@ import type {
   ResourceIndex,
   UpdateResourceIndexRequest,
 } from '../../contracts/generated/dashboards'
-import type { RepositoryCredential } from '../../contracts/generated/plugins'
+import { createRepositoryCredentialRequestSchema, type RepositoryCredential } from '../../contracts/generated/plugins'
 import { PageHeader } from '../../components/PageHeader'
 import { ManagedFeatureNotice } from '../../components/ManagedFeatureNotice'
 import { ManagedSection, ManagedSwitch } from '../../components/ManagedSection'
@@ -280,9 +280,10 @@ function AddCredentialDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [host, setHost] = useState('')
   const [label, setLabel] = useState('')
   const [token, setToken] = useState('')
+  const request = { host: host.trim(), label: label.trim(), token }
 
   const addMutation = useMutation({
-    mutationFn: () => apiClient.repositoryCredentials.create({ host: host.trim(), label: label.trim(), token }),
+    mutationFn: () => apiClient.repositoryCredentials.create(request),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.repositoryCredentials })
       handleClose()
@@ -297,7 +298,8 @@ function AddCredentialDialog({ open, onClose }: { open: boolean; onClose: () => 
     onClose()
   }
 
-  const isValid = host.trim() !== '' && label.trim() !== '' && token !== ''
+  const hostIsValid = createRepositoryCredentialRequestSchema.shape.host.safeParse(request.host).success
+  const isValid = createRepositoryCredentialRequestSchema.safeParse(request).success
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
@@ -309,7 +311,12 @@ function AddCredentialDialog({ open, onClose }: { open: boolean; onClose: () => 
             value={host}
             onChange={(e) => setHost(e.target.value)}
             placeholder="github.com"
-            helperText="Host the token authenticates against (e.g. github.com, gitlab.com, gitlab.example.org)."
+            error={host.trim() !== '' && !hostIsValid}
+            helperText={
+              host.trim() !== '' && !hostIsValid
+                ? 'Enter a host, a host and port, or an http(s) URL with no path (e.g. gitlab.example.org:8443).'
+                : 'Host of the repositories and indexes this token is for (e.g. github.com, gitlab.example.org:8443). It can be attached only to a repository or index on this host; github.com and its API, raw and codeload hosts count as one.'
+            }
             fullWidth
             required
           />
