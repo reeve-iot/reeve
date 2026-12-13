@@ -62,7 +62,7 @@ internal static class PoolForwardWire
     public static string WriteAnswer(PoolForwardAnswer answer) =>
         Write(answer, PoolForwardJsonContext.Default.PoolForwardAnswer);
 
-    private static string Write<T>(T value, JsonTypeInfo<T> typeInfo)
+    internal static string Write<T>(T value, JsonTypeInfo<T> typeInfo)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
