@@ -259,7 +259,9 @@ it; this is accepted.
 ## The plugin decides how narrow its own surface is
 
 A camera plugin returns a media origin (base URI, per-transport rooted paths and request headers) and the host
-proxies exactly that. The restreamer's own configuration API is never published: it can add stream sources, and
+proxies exactly that. The base URI is the camera's own address, one every backend of a cluster can reach: a backend
+that does not host the plugin's pool reads the origin through the host and dials it itself, so a loopback or link-local
+address, which only the host reaches, is refused there with `camera_origin_local`. The restreamer's own configuration API is never published: it can add stream sources, and
 a source can be an arbitrary command line. Reeve renders no network policy between workloads, so a port on the
 pod network is a port every co-resident workload can reach.
 

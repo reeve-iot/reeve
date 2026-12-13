@@ -2295,6 +2295,16 @@ the failure at warning level and answer as for a camera that declares nothing, s
 is answered 503 and the media plane is not used for that negotiation. Nothing is cached. A null answer of the
 plugin crosses as null.
 
+A backend that does not host the instance's pool reads both through the pool forward, so at such a backend every snapshot
+and stream request is a forward that holds one of the host's 64 inbound slots for as long as the plugin takes, up to 10 s.
+The backend dials the origin itself, so a plugin must return the camera's own address, one that every backend can reach:
+a base address that is loopback (`127.0.0.0/8`, `::1`, `localhost` and `*.localhost`) or link-local (`169.254.0.0/16`,
+`fe80::/10`) can be reached by the host of the pool only, and a remote object refuses it with the failure
+`camera_origin_local` and a text that says so. The resolver answers as for a camera that declares nothing, and the baby
+monitor's picture check answers as for a plugin that does not run here. A backend that hosts the pool takes the address as
+the plugin gave it. A plane ingest the plane pulls (`rtsp`, `rtsps`) is dialled by the plane, and a host-negotiated one is
+pulled from the ingest address of the backend that negotiates it, which then opens the session through its remote source.
+
 The origin crosses as `MediaOriginWire`, which holds every member of `CameraMediaOrigin`: the base URI as its original
 string, the snapshot and stream paths, the headers and the two event path templates. The plane ingest crosses as
 `PlaneIngestWire`: its kind (`PlaneIngestKindWire` has a member for each `CameraPlaneIngestKind`), and for a pull the
@@ -2360,6 +2370,21 @@ the `DisposeAsync` of a session send nothing and do not throw, and an open fails
 without a call. The media plane negotiates a host-negotiated ingest through the same source and keeps the session for as
 long as the ingest runs: that session is a handle like a viewer's, so it counts among the 48 for its whole life, its
 collector receives the `End` (which it ignores once it has the answer), and the plane's later dispose sends nothing.
+
+#### A WebRTC session at a backend that does not host the pool
+
+A remote object whose entry lists `camera.webrtc` exposes a source of its own (`RemoteWebRtcSource`), and the pooled source
+is never built for it. `CanNegotiateAsync` is a forward of the pool read. The open chooses the session id, holds the session
+in the table of this backend's callbacks (`PoolCallbackSessions`) with the host process and the pool, and only then
+forwards `plugin.camera.webrtc.open`, whose body names this backend's replica and process, the source id and the session
+id. The host runs `PooledWebRtcSource` under that id with a sink that calls back, so its handle, its limit of 48 sessions
+and its queue of 256 signals are the ones of a local viewer. The sink sends each signal as a `plugin.pool-callback`, one at
+a time and in order; the single pump of the session awaits each answer, so a slow viewer slows the session and drops
+signals past the queue, as it does at the host. The answer budget of a callback is 5 s (`CallbackAnswerBudget`).
+[The rules of the callback and of each end of a session](cluster.md#a-webrtc-session-for-a-viewer-at-another-backend) are
+in the cluster document. A viewer that sends a signal makes a forward of `plugin.camera.webrtc.send`, and a disposed session
+forwards the close; a failure of either is mapped as a call of a remote object is. The viewer slot and the media plane stay
+at the backend of the viewer.
 
 ### A pooled instance's adapter telemetry and data frames
 
@@ -4015,7 +4040,7 @@ and incarnation until a report names another one.
 A remote object (`PooledRemotePlugin`) is built from one table entry and the pooled factory of the type, and the same
 object answers every lookup while the entry's host process, pool replica and incarnation stay the same; a new host or a new
 incarnation gives a new object. It exposes the capabilities of the entry's contracts, and none of the adapter,
-data-frame, observation, checkpoint, drain, camera media origin, plane ingest or WebRTC capabilities. Its calls go through
+data-frame, observation, checkpoint or drain capabilities. Its calls go through
 the pool forward ([a call for a pooled instance goes to the host of its pool](cluster.md#a-call-for-a-pooled-instance-goes-to-the-host-of-its-pool))
 and are mapped to the same exceptions a local call is, with the pool of the entry named in the texts. It is never in the
 instance manager's running set: `IsInstanceRunning`, `GetRunningInstanceIds`, `GetPluginIncarnation`, `GetLoadedPlugin`
@@ -4024,7 +4049,8 @@ one, and when, is in [the checked accessors](constraints.md#a-running-plugin-is-
 
 What a person, an automation or another plugin does with a running instance works from every backend through the forward:
 device commands, resync, redescribe, the plugin's HTTP endpoint, views, navigation, the action list, the start and the end
-of an action, diagnostics, onboarding, notification sinks and test notifications. A plugin's HTTP endpoint answers 404 at a
+of an action, diagnostics, onboarding, notification sinks and test notifications, the camera's media origin and plane
+ingest, and the WebRTC sessions of a viewer. A plugin's HTTP endpoint answers 404 at a
 backend whose table holds an instance of the type without the `HttpEndpoints` grant, as at the host; a type no entry holds
 is refused with `not_pool_host` while the pool is hosted by another backend. The menu of a remote instance (its views,
 navigation and actions) is fetched by a forward of `plugin.menu` on its first read, which answers empty, and at most once
