@@ -36,7 +36,7 @@ public sealed class TriggerSyncServingTests
             TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
             Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(),
-            PermissivePluginGenerationGuard.Instance, _source, TestTriggerSync.Serving());
+            PermissivePluginGenerationGuard.Instance, _source, TestTriggerSync.Serving(), TestTriggerSync.Lanes());
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class TriggerSyncServingTests
     {
         var runner = Runner();
         using var cts = new CancellationTokenSource();
-        var loop = runner.RunSyncLoopAsync(includeLeaderOwned: true, backstop: TimeSpan.FromMinutes(10), cts.Token);
+        var loop = runner.RunSyncLoopAsync(TriggerLoop.Leader, backstop: TimeSpan.FromMinutes(10), cts.Token);
 
         await _source.Parked.Task.WaitAsync(Patience);
         _pulse.Armed.Should().BeEmpty();

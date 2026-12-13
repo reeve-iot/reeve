@@ -18,7 +18,7 @@ public sealed class TriggerHostOwnedUnit(TriggerSyncRunner runner) : IOwnedUnit
         }
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = _cts.Token;
-        _loop = Task.Run(() => runner.RunSyncLoopAsync(includeLeaderOwned: true, _interval, token), token);
+        _loop = Task.Run(() => runner.RunSyncLoopAsync(TriggerLoop.Leader, _interval, token), token);
         return Task.CompletedTask;
     }
 

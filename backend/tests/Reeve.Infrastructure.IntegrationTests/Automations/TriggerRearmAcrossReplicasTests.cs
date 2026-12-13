@@ -129,7 +129,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
     {
         var replica = await StartReplicaAsync(replicaId);
         var stop = new CancellationTokenSource();
-        var loop = Task.Run(() => replica.Runner.RunSyncLoopAsync(false, TimeSpan.FromSeconds(30), stop.Token));
+        var loop = Task.Run(() => replica.Runner.RunSyncLoopAsync(TriggerLoop.EveryReplica, TimeSpan.FromSeconds(30), stop.Token));
         replica.OnDispose(async () =>
         {
             await stop.CancelAsync();
@@ -152,7 +152,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
             scopes, new TriggerPluginRegistry(factory.PerType, []), engine, reloader, new SafeModeState(false, null),
             NullLogger<TriggerSyncRunner>.Instance, dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         var replica = new TriggerReplica(factory, engine, dispatcher, runner);
         replica.OnDispose(async () =>

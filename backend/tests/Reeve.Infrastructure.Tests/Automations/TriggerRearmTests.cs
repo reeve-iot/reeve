@@ -101,7 +101,7 @@ public sealed class TriggerRearmTests : IAsyncLifetime
             _engine, _reloader, new SafeModeState(false, null), NullLogger<TriggerSyncRunner>.Instance, _dispatcher,
             wakeSource, TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public sealed class TriggerRearmTests : IAsyncLifetime
     public async Task A_sync_request_arms_a_new_trigger_long_before_the_backstop()
     {
         using var stop = new CancellationTokenSource();
-        var loop = Task.Run(() => _runner.RunSyncLoopAsync(true, TimeSpan.FromHours(1), stop.Token));
+        var loop = Task.Run(() => _runner.RunSyncLoopAsync(TriggerLoop.Leader, TimeSpan.FromHours(1), stop.Token));
         await WaitUntilAsync(() => _pulse.Armed.Count == 1, "the first cycle arms the seeded trigger");
 
         _db.AutomationTriggers.Add(new AutomationTrigger(Guid.NewGuid(), _automationId, "Pulse", "{\"n\":2}", true, Now));

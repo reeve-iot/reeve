@@ -1789,6 +1789,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Automations.AutomationTriggerMatchGate>();
         services.AddKeyedSingleton<TimeProvider>("trigger-start", TimeProvider.System);
         services.AddSingleton<Reeve.Infrastructure.Automations.ITriggerSyncSource, Reeve.Infrastructure.Automations.GenerationTriggerSyncSource>();
+        services.AddSingleton(sp => new Reeve.Infrastructure.Automations.TriggerLanes(
+            sp.GetRequiredService<IOwnershipCoordinationMode>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignments>(),
+            triggerTypeId => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledPartsRegistrar>()
+                .DeclaredTriggerOwnerOf(triggerTypeId)));
         services.AddSingleton<Reeve.Infrastructure.Automations.TriggerSyncRunner>();
         services.AddSingleton<Reeve.Infrastructure.Plugins.IArmedTriggerGrants>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Automations.TriggerSyncRunner>());

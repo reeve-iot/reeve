@@ -78,7 +78,7 @@ public sealed class TriggerGrantBackstopTests : IAsyncLifetime
             new SafeModeState(false, null), NullLogger<TriggerSyncRunner>.Instance, _dispatcher,
             TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), new PluginGenerationGuard(_generations, Substitute.For<IClusterScopeAccessor>()), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), new PluginGenerationGuard(_generations, Substitute.For<IClusterScopeAccessor>()), TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         _reconciler = new PluginGrantReconciler(
             NoRunningInstances.Instance, (IArmedTriggerGrants)_runner,
@@ -260,7 +260,7 @@ public sealed class TriggerGrantBackstopTests : IAsyncLifetime
         _store.Codes = [];
         (await _reconciler.ReconcileAsync(_store, CancellationToken.None)).Should().Be(1);
 
-        await _runner.RunCycleAsync(CancellationToken.None, includeLeaderOwned: false);
+        await _runner.RunCycleAsync(CancellationToken.None, TriggerLoop.EveryReplica);
 
         _factory.Created.Should().ContainSingle("the feed lane left the request for the leader lane");
         Armed().Should().ContainSingle().Which.Grant.Effective.Codes.Should()

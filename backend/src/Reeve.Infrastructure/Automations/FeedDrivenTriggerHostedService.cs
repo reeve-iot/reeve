@@ -14,7 +14,7 @@ public sealed class FeedDrivenTriggerHostedService(TriggerSyncRunner runner) : B
         {
             await Task.Delay(StartupDelay, stoppingToken);
 
-            await runner.RunSyncLoopAsync(includeLeaderOwned: false, SyncInterval, stoppingToken);
+            await runner.RunSyncLoopAsync(TriggerLoop.EveryReplica, SyncInterval, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {

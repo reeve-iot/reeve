@@ -272,7 +272,7 @@ public sealed class FireDedupScopeTests : IAsyncDisposable
             dispatcher,
             TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             _dedup,
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
         await runner.RunCycleAsync(CancellationToken.None);
 
         var replica = new Replica(feed, dispatcher, runner, engine);

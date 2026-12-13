@@ -87,7 +87,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(),
             TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 
@@ -101,7 +101,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             _scopeFactory, _triggerRegistry, _workflowEngine, _reloader,
             new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(_scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 
@@ -115,7 +115,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             _scopeFactory, _triggerRegistry, _workflowEngine, _reloader,
             new SafeModeState(true, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(_scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 
@@ -132,7 +132,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             _scopeFactory, _triggerRegistry, _workflowEngine, _reloader,
             new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(_scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 
@@ -159,7 +159,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             _scopeFactory, _triggerRegistry, _workflowEngine, _reloader,
             new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(_scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         var act = async () => await runner.RunCycleAsync(CancellationToken.None);
         await act.Should().NotThrowAsync();
@@ -213,9 +213,9 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             scopeFactory, registry, _workflowEngine, TestTriggerSync.Reloader(),
             new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
-        await runner.RunCycleAsync(CancellationToken.None, includeLeaderOwned: false);
+        await runner.RunCycleAsync(CancellationToken.None, TriggerLoop.EveryReplica);
 
         startedTypes.Should().Contain("StateChange",
             "feed-driven triggers must start on every replica");
@@ -262,7 +262,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             scopeFactory, new TriggerPluginRegistry([deviceEventFactory], []), _workflowEngine,
             TestTriggerSync.Reloader(), new SafeModeState(false, null), logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 
@@ -318,7 +318,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             scopeFactory, new TriggerPluginRegistry([factory], []), _workflowEngine,
             TestTriggerSync.Reloader(), new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
         captured.Should().NotBeNull("the runner must have armed the trigger");
@@ -379,7 +379,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             scopeFactory, new TriggerPluginRegistry([factory], []), _workflowEngine,
             TestTriggerSync.Reloader(), new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
         await captured!.FireAsync(null, null, CancellationToken.None);
@@ -433,7 +433,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             scopeFactory, new TriggerPluginRegistry([factory], []), engine,
             TestTriggerSync.Reloader(), new SafeModeState(false, null), logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 
@@ -509,7 +509,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             TestTriggerSync.Reloader(), new SafeModeState(false, null), new CapturingLogger<TriggerSyncRunner>(),
             _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
         await runner.RunCycleAsync(CancellationToken.None);
 
         var cycle = new SelfReferencing();
@@ -582,7 +582,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             TestTriggerSync.Reloader(), new SafeModeState(false, null), new CapturingLogger<TriggerSyncRunner>(),
             _dispatcher, wakeSource, TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
         await runner.RunCycleAsync(CancellationToken.None);
 
         var cycle = new SelfReferencing();
@@ -648,7 +648,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             TestTriggerSync.Reloader(), new SafeModeState(false, null), new CapturingLogger<TriggerSyncRunner>(),
             _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
         await runner.RunCycleAsync(CancellationToken.None);
 
         await captured!.FireAsync(null, new Dictionary<string, object?> { ["zone"] = "driveway" }, CancellationToken.None);
@@ -799,7 +799,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             scopeFactory, new TriggerPluginRegistry([factory], []), _workflowEngine,
             TestTriggerSync.Reloader(), new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 
@@ -856,7 +856,7 @@ public sealed class TriggerSyncRunnerTests : IAsyncLifetime
             scopeFactory, new TriggerPluginRegistry([factory], []), _workflowEngine,
             TestTriggerSync.Reloader(), new SafeModeState(false, null), _logger, _dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopeFactory),
             TestTriggerSync.PermissiveFireDedup(),
-            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving());
+            Options.Create(new WorkflowOptions()), TimeProvider.System, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopeFactory), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
 
         await runner.RunCycleAsync(CancellationToken.None);
 

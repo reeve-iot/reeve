@@ -491,7 +491,7 @@ public sealed class TriggerFireDispatchTests : IAsyncLifetime
                 Reeve.Tests.Shared.TestTriggerSync.NoRemovedDevices, _owners, NullLogger<AutomationTriggerMatchGate>.Instance),
             fireDedup: dedup ?? _fireDedup,
             workflowOptions: Options.Create(new WorkflowOptions()), TimeProvider.System, eligibility,
-            Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), phase);
+            Reeve.Tests.Shared.PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(_scopeFactory), phase, TestTriggerSync.Lanes());
 
     private static TriggerRunDispatcher NewDispatcher() =>
         new(Options.Create(new TriggerRunOptions { MaxConcurrent = RunSlots, QueueCapacity = 16 }),

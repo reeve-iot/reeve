@@ -127,13 +127,13 @@ internal sealed class PooledLiveParts : IAsyncDisposable
             scopes, TriggerRegistry, Engine, Reloader, new SafeModeState(false, null),
             loggers.CreateLogger<TriggerSyncRunner>(), Dispatcher, TestWakeSource.Over(), TestTriggerSync.Gate(scopes),
             TestTriggerSync.PermissiveFireDedup(), Options.Create(new WorkflowOptions()), StartTime, new ReplicaEligibility(),
-            PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving());
+            PermissivePluginGenerationGuard.Instance, TestTriggerSync.DatabaseSource(scopes), TestTriggerSync.Serving(), TestTriggerSync.Lanes());
     }
 
     public Task SyncAsync() => Runner.RunCycleAsync(CancellationToken.None).WaitAsync(Guard);
 
     public void StartSyncLoop() =>
-        loop ??= Task.Run(() => Runner.RunSyncLoopAsync(true, Backstop, loopStop.Token));
+        loop ??= Task.Run(() => Runner.RunSyncLoopAsync(TriggerLoop.Leader, Backstop, loopStop.Token));
 
     public Task ReconcileAlertsAsync() => Runner.ReconcileArmAlertsAsync(CancellationToken.None).WaitAsync(Guard);
 
