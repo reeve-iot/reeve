@@ -215,7 +215,8 @@ label. The Bluetooth transport is not linked in, so the host needs no Bluetooth 
   open, rotate changes nothing and goes unconfirmed.
 - The base passcode is rotated on full decommission, before re-advertising. Removing the last ecosystem therefore
   resets the bridge's codes, so a code that leaked earlier is dead.
-- Operator fabric removal goes through the fabric manager. Fabrics are retained on shutdown. Commissioning state is
+- Operator fabric removal goes through the fabric manager, which closes the fabric's camera sessions first (see
+  [Cameras](#cameras)). Fabrics are retained on shutdown. Commissioning state is
   recomputed from the fabric table, never from event payloads.
 - Setup passcodes, pairing codes and private keys are never logged. The commissioning code never rides health metadata.
   It is published non-retained, on demand, only while a window is open, and is discarded after rendering.
@@ -310,6 +311,12 @@ two controllers do not double the load.
   operator opens does not grow with viewers.
 - A pull that ends on its own is logged as `media.stream_ended_early`. A pull that fails is logged as
   `media.stream_failed`.
+- Removing a fabric closes every camera session its controllers hold and releases the
+  streams those sessions allocated. The close starts when the fabric begins leaving and finishes before its deletion
+  completes. From then on a controller of that fabric that offers a new session is refused with `UNSUPPORTED_ACCESS`.
+  A session whose camera media is still being opened is refused the same way once the media handle arrives: the handle
+  is closed and the session never becomes active, so deletion does not wait for that open. Sessions of other fabrics
+  are not touched.
 - The bridge image builds node-datachannel from source against the image's OpenSSL 3. The prebuilt platform packages
   statically link an end-of-life OpenSSL 1.1.1 in the DTLS/SRTP path, so the image deletes them, and a failed build
   fails closed.

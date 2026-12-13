@@ -1,7 +1,8 @@
 import { WebRtcTransportProviderServer } from "@matter/main/behaviors/web-rtc-transport-provider";
 import { WebRtcTransportProvider } from "@matter/main/clusters/web-rtc-transport-provider";
 import { WebRtcTransportDefinitions } from "@matter/main/clusters/web-rtc-transport-definitions";
-import { Status, StatusResponseError, StreamUsage } from "@matter/main/types";
+import { FabricIndex, Status, StatusResponseError, StreamUsage } from "@matter/main/types";
+import { FabricManager, type Fabric } from "@matter/protocol";
 
 import { IceCandidateGate } from "../../bridge/IceCandidateGate.js";
 import {
@@ -24,6 +25,7 @@ interface LiveWebRtcSession {
   readonly media: WebRtcMediaSession;
   readonly videoStreamIds: readonly number[];
   readonly autoAllocated: boolean;
+  readonly forgetFabricSession: () => void;
   releaseLedger?: Map<number, number>;
 }
 
@@ -35,6 +37,39 @@ interface EndpointSessions {
 }
 
 const sessionsByEndpoint = new Map<string, EndpointSessions>();
+
+type FabricSession = { fabricIndex: number; revoke(): Promise<void> };
+const fabricSessions = new WeakMap<FabricManager, Set<FabricSession>>();
+const leavingFabrics = new WeakSet<Fabric>();
+const FABRIC_REMOVED_REASON = WebRtcTransportDefinitions.WebRtcEndReason.UserHangup;
+
+export function installCameraFabricCleanup(fabrics: FabricManager): () => void {
+  const pending = new WeakMap<Fabric, Promise<void>>();
+  const revoke = (fabric: Fabric): Promise<void> => {
+    const existing = pending.get(fabric);
+    if (existing !== undefined) return existing;
+    leavingFabrics.add(fabric);
+    const cleanup = Promise.all(
+      [...(fabricSessions.get(fabrics) ?? [])]
+        .filter((session) => session.fabricIndex === fabric.fabricIndex)
+        .map((session) => session.revoke()),
+    ).then(() => {}).catch((error: unknown) => {
+      console.warn("[matter-bridge] bridge.webrtc_fabric_cleanup_failed", {
+        fabricIndex: fabric.fabricIndex,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+    pending.set(fabric, cleanup);
+    return cleanup;
+  };
+  const onLeaving = (fabric: Fabric) => { void revoke(fabric); };
+  fabrics.events.leaving.on(onLeaving);
+  fabrics.events.deleting.on(revoke);
+  return () => {
+    fabrics.events.leaving.off(onLeaving);
+    fabrics.events.deleting.off(revoke);
+  };
+}
 
 const reservedSessionIds = new Set<number>();
 
@@ -62,6 +97,7 @@ function sessionsFor(endpointId: string): EndpointSessions {
 
 function detachSession(entry: EndpointSessions, session: LiveWebRtcSession): void {
   entry.live.delete(session.ref.webRtcSessionId);
+  session.forgetFabricSession();
   session.candidates.drop();
   session.ended.abort();
 }
@@ -135,7 +171,7 @@ export async function closeAllWebRtcSessions(reason = WebRtcTransportDefinitions
 
 export function resetWebRtcSessions(): void {
   for (const entry of sessionsByEndpoint.values()) {
-    for (const session of entry.live.values()) session.ended.abort();
+    for (const session of entry.live.values()) detachSession(entry, session);
   }
   nextSessionIdCounter = 1;
   sessionsByEndpoint.clear();
@@ -341,8 +377,15 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
     peerEndpointId: number,
     requestedVideoStreams: readonly number[],
   ): Promise<LiveWebRtcSession> {
-    const pinned = this.#pinVideoStreams(requestedVideoStreams);
     const identity = peerIdentity(this.context, runtime);
+    const fabrics = this.env.get(FabricManager);
+    const fabricIndex = FabricIndex(identity.fabricIndex);
+    const remote = "session" in this.context;
+    const fabric = fabrics.maybeFor(fabricIndex);
+    if (remote && (fabric === undefined || leavingFabrics.has(fabric))) {
+      throw new StatusResponseError("the camera session's fabric has been removed", Status.UnsupportedAccess);
+    }
+    const pinned = this.#pinVideoStreams(requestedVideoStreams);
     const ref: WebRtcSessionRef = {
       webRtcSessionId,
       logicalDeviceId: runtime.member.reeveDeviceId,
@@ -359,6 +402,25 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
     const candidates = new IceCandidateGate(runtime.requestorSignaller!.forSession(target, ended.signal));
     const egress = candidates.egress;
     let media: WebRtcMediaSession;
+    let registered: LiveWebRtcSession | undefined;
+    let tracked = fabricSessions.get(fabrics);
+    if (tracked === undefined) fabricSessions.set(fabrics, (tracked = new Set()));
+    const fabricSession: FabricSession = {
+      fabricIndex,
+      revoke: async () => {
+        if (registered === undefined) {
+          candidates.drop();
+          ended.abort();
+          return;
+        }
+        const entry = sessionsByEndpoint.get(this.endpoint.id);
+        await this.#teardownSession(registered, FABRIC_REMOVED_REASON);
+        this.#scheduleReconciliation();
+        while (entry?.pendingReconcile !== undefined) await entry.pendingReconcile;
+      },
+    };
+    tracked.add(fabricSession);
+    const forgetFabricSession = () => { tracked.delete(fabricSession); };
     try {
       media = await runtime.webRtcMediaPort!.open(ref, egress, (_reason) => {
         const entry = sessionsByEndpoint.get(this.endpoint.id);
@@ -381,6 +443,11 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
         }
       });
     } catch (error) {
+      forgetFabricSession();
+      candidates.drop();
+      if (ended.signal.aborted) {
+        throw new StatusResponseError("the camera session's fabric has been removed", Status.UnsupportedAccess);
+      }
       console.warn("[matter-bridge] bridge.webrtc_open_failed", {
         endpoint: this.endpoint.id,
         logicalDeviceId: ref.logicalDeviceId,
@@ -388,6 +455,13 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
       });
       ended.abort();
       throw new StatusResponseError("the camera could not open a media session", Status.Failure);
+    }
+    if (ended.signal.aborted || (remote && !fabrics.has(fabricIndex))) {
+      forgetFabricSession();
+      candidates.drop();
+      ended.abort();
+      await media.close(FABRIC_REMOVED_REASON);
+      throw new StatusResponseError("the camera session's fabric has been removed", Status.UnsupportedAccess);
     }
     const session: LiveWebRtcSession = {
       ref,
@@ -398,7 +472,9 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
       media,
       videoStreamIds: pinned.ids,
       autoAllocated: pinned.autoAllocated,
+      forgetFabricSession,
     };
+    registered = session;
     sessionsFor(this.endpoint.id).live.set(webRtcSessionId, session);
     return session;
   }
@@ -487,6 +563,9 @@ export class ReeveWebRtcTransportProviderServer extends WebRtcTransportProviderS
       ));
     let answerSdp: string;
     try {
+      if (!this.#isCurrentSession(session)) {
+        throw new StatusResponseError("the camera session has ended", Status.NotFound);
+      }
       answerSdp = await session.media.acceptOffer(request.sdp);
     } catch (error) {
       if (existing === undefined) {
