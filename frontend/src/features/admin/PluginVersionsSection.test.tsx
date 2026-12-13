@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { apiClient } from '../../lib/api'
+import { ApiError } from '../../lib/http'
 import { renderApp } from '../../test/render'
 import type { PluginMarketplaceDetail, PluginRepositoryRelease } from '../../contracts/generated/plugins'
 
@@ -98,6 +99,22 @@ describe('PluginMarketplaceDetailPage — Versions section without a plugin pool
       await waitFor(() => expect(action).toBeDisabled())
       expect(action).toHaveAttribute('title', expect.stringContaining('no plugin pool exists'))
     }
+  })
+})
+
+describe('PluginMarketplaceDetailPage — Versions section with a failed pool list', () => {
+  it('aFailedPoolListDisablesTheVersionActions', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue(releases)
+    vi.spyOn(apiClient.pluginPools, 'list').mockRejectedValue(new ApiError('Pool hosts unreadable', 503))
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}` })
+
+    await screen.findByTestId('version-row-2.8.0')
+    const action = screen.getByTestId('version-action-2.8.0')
+    await waitFor(() => expect(action).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read')))
+    expect(action).toBeDisabled()
   })
 })
 

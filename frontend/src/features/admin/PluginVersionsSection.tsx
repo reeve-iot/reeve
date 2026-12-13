@@ -32,7 +32,6 @@ import {
 import { Timestamp } from '../../lib/Timestamp'
 import { CAPABILITY_SWITCHED_OFF_TITLE } from '../../components/CapabilitySwitchedOffNotice'
 import { useIsCapabilityOn } from '../auth/authStore'
-import { NO_PLUGIN_POOL_TEXT } from './NoPluginPoolNotice'
 import { usePluginPoolList } from './usePluginPoolList'
 
 interface PluginVersionsSectionProps {
@@ -63,7 +62,7 @@ export function PluginVersionsSection({
   onInstalled,
 }: PluginVersionsSectionProps) {
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
-  const { noPool } = usePluginPoolList(canManage)
+  const poolList = usePluginPoolList(canManage)
   const releasesQuery = useQuery({
     queryKey: queryKeys.pluginRepositoryReleases(repositoryId),
     queryFn: ({ signal }) => apiClient.pluginRepositories.listReleases(repositoryId, signal),
@@ -190,10 +189,10 @@ export function PluginVersionsSection({
                           size="small"
                           variant={action.kind === 'rollback' ? 'outlined' : 'contained'}
                           color={action.kind === 'rollback' ? 'warning' : 'primary'}
-                          disabled={action.disabled || !canManage || noPool}
+                          disabled={action.disabled || !canManage || poolList.installBlocked}
                           onClick={() => handleActionClick(release)}
                           data-testid={`version-action-${release.version}`}
-                          title={canManage ? (noPool ? NO_PLUGIN_POOL_TEXT : undefined) : pluginInstallOn ? 'Requires the integrations.manage permission' : CAPABILITY_SWITCHED_OFF_TITLE}
+                          title={canManage ? poolList.installBlockedReason : pluginInstallOn ? 'Requires the integrations.manage permission' : CAPABILITY_SWITCHED_OFF_TITLE}
                         >
                           {action.label}
                         </Button>

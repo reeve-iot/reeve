@@ -4,10 +4,11 @@ import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import Typography from '@mui/material/Typography'
-import { CHOOSE_POOL_TITLE, type PoolPlacement } from './usePoolPlacement'
+import { type PoolPlacement } from './usePoolPlacement'
 
 export function PoolPicker({ placement, disabled }: { placement: PoolPlacement; disabled?: boolean }) {
   if (!placement.applies) return null
+  if (placement.placedPoolId === null && !placement.needsChoice) return null
   if (placement.placedPoolId !== null) {
     return (
       <Box data-testid="pool-picker-readonly">
@@ -25,7 +26,7 @@ export function PoolPicker({ placement, disabled }: { placement: PoolPlacement; 
           label="Pool"
           value={placement.selectedPoolId}
           onChange={(e) => placement.choose(e.target.value)}
-          title={placement.selectedPoolId === '' ? CHOOSE_POOL_TITLE : undefined}
+          title={placement.blockedTitle}
         >
           {placement.pools.map((pool) => (
             <MenuItem key={pool.id} value={pool.id}>
@@ -35,7 +36,7 @@ export function PoolPicker({ placement, disabled }: { placement: PoolPlacement; 
         </Select>
       </FormControl>
       <Typography variant="caption" color="textSecondary">
-        {placement.selectedPoolId === '' ? CHOOSE_POOL_TITLE : 'The pool this plugin type runs in.'}
+        {placement.blockedTitle ?? 'The pool this plugin type runs in.'}
       </Typography>
     </Box>
   )

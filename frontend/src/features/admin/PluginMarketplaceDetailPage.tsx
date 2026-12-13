@@ -53,7 +53,7 @@ import { pluginSignatureChip, pluginSignatureChipHref } from './pluginSignatureC
 import { PluginAdditionalAsksDialog } from './PluginAdditionalAsksDialog'
 import { PluginInstallAnomalyModal } from './PluginInstallAnomalyModal'
 import { PluginInstallDialog } from './PluginInstallDialog'
-import { NO_PLUGIN_POOL_TEXT, NoPluginPoolNotice } from './NoPluginPoolNotice'
+import { NoPluginPoolNotice } from './NoPluginPoolNotice'
 import { usePluginPoolList } from './usePluginPoolList'
 import { usePoolPlacement } from './usePoolPlacement'
 import { PluginUninstallDialog } from './PluginUninstallDialog'
@@ -310,10 +310,10 @@ export function PluginMarketplaceDetailPage() {
   const canManage = permissions.includes('integrations.manage')
   const pluginInstallOn = useIsCapabilityOn('pluginInstall')
   const canChange = canManage && pluginInstallOn
-  const { noPool } = usePluginPoolList(canManage)
-  const canInstall = canChange && !noPool
+  const poolList = usePluginPoolList(canManage)
+  const canInstall = canChange && !poolList.installBlocked
   const changeTitle = changeTitleOf(canManage, pluginInstallOn)
-  const installTitle = canChange && noPool ? NO_PLUGIN_POOL_TEXT : changeTitle
+  const installTitle = canChange ? (poolList.installBlockedReason ?? changeTitle) : changeTitle
   const canViewRuns = permissions.includes('audit.view')
 
   const detailQuery = useQuery({
@@ -365,7 +365,7 @@ export function PluginMarketplaceDetailPage() {
         ← Back to marketplace
       </Link>
       {pluginInstallOn ? null : <CapabilitySwitchedOffNotice sx={{ mb: 2 }} />}
-      {noPool && <NoPluginPoolNotice sx={{ mb: 2 }} />}
+      {(poolList.noPool || poolList.failed) && <NoPluginPoolNotice sx={{ mb: 2 }} failed={poolList.failed} />}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ alignItems: 'flex-start' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ mb: 1 }}>
@@ -415,7 +415,7 @@ export function PluginMarketplaceDetailPage() {
                 canManage,
                 canViewRuns,
                 changeTitle,
-                updateBlockedTitle: noPool ? NO_PLUGIN_POOL_TEXT : undefined,
+                updateBlockedTitle: poolList.installBlockedReason,
                 autoOpenUpdate: (instanceId) =>
                   updateSessionFor === repositoryId && instanceId === firstInstanceId,
                 onUpdateDialogClosed: () => {
@@ -727,7 +727,7 @@ export function InstalledInstanceRow({ repositoryId, instance, pluginTypeId, aut
     }
   }
   const updateAvailable = isPluginUpdateAvailable(installedVersion, latestVersion)
-  const placement = usePoolPlacement(latestManifest, canManage && updateAvailable)
+  const placement = usePoolPlacement(latestManifest, canManage && updateAvailable, true)
   const updateViaDialog = deploymentBearing || placement.unplaced
   const updateButtonRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {

@@ -270,18 +270,52 @@ describe('PluginInstallDialog — the pool a native plugin runs in', () => {
     wrap(<PluginInstallDialog {...baseProps} manifestJson={NON_DEPLOYMENT_MANIFEST} />)
 
     const picker = await screen.findByTestId('pool-picker')
+    expect(await within(picker).findByText('Choose the pool this plugin type runs in.')).toBeInTheDocument()
     const submit = screen.getByTestId('install-submit')
     expect(submit).toBeDisabled()
     expect(submit).toHaveAttribute('title', 'Choose the pool this plugin type runs in.')
-    expect(within(picker).getByText('Choose the pool this plugin type runs in.')).toBeInTheDocument()
+    expect(within(picker).getByRole('combobox')).not.toHaveTextContent(/attic|cellar/)
+    expect(bodies).toHaveLength(0)
 
     const options = await openPoolChoices()
+    expect(options).toHaveLength(2)
     await userEvent.click(options.find((option) => option.textContent?.includes('cellar')) as HTMLElement)
     await waitFor(() => expect(submit).toBeEnabled())
     await userEvent.click(submit)
 
     await waitFor(() => expect(bodies).toHaveLength(1))
     expect(bodies[0].poolId).toBe('cellar')
+  })
+
+  it('whileThePoolsLoadTheInstallButtonSaysSoAndThenAllowsTheChoice', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    server.use(http.get('/api/plugins/pools', async () => {
+      await gate
+      return HttpResponse.json([poolFixture('main', true)])
+    }))
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={NON_DEPLOYMENT_MANIFEST} />)
+
+    const submit = await screen.findByTestId('install-submit')
+    expect(submit).toBeDisabled()
+    expect(submit).toHaveAttribute('title', 'Reading the plugin pools.')
+    release()
+    await waitFor(() => expect(submit).toBeEnabled())
+    expect(submit).not.toHaveAttribute('title')
+  })
+
+  it('aFailedPoolListBlocksTheInstallWithTheReasonThatPoolsCouldNotBeRead', async () => {
+    server.use(http.get('/api/plugins/pools', () => HttpResponse.json({ error: 'pool_hosts_unreadable' }, { status: 503 })))
+
+    wrap(<PluginInstallDialog {...baseProps} manifestJson={NON_DEPLOYMENT_MANIFEST} />)
+
+    const picker = await screen.findByTestId('pool-picker')
+    expect(await within(picker).findByText(/plugin pools could not be read/)).toBeInTheDocument()
+    const submit = screen.getByTestId('install-submit')
+    expect(submit).toBeDisabled()
+    expect(submit).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read'))
+    expect(within(picker).queryByText('Choose the pool this plugin type runs in.')).not.toBeInTheDocument()
   })
 
   it('aWasmInstallShowsNoPickerAndSendsNoPool', async () => {
@@ -331,10 +365,12 @@ describe('PluginInstallDialog — the pool a native plugin runs in', () => {
 
     wrap(<PluginInstallDialog {...baseProps} manifestJson={deploymentManifest()} />)
 
-    await screen.findByTestId('pool-picker')
+    const picker = await screen.findByTestId('pool-picker')
+    expect(await within(picker).findByText('Choose the pool this plugin type runs in.')).toBeInTheDocument()
     await userEvent.click(await screen.findByTestId('consent-ack'))
     const next = screen.getByTestId('wizard-next')
     expect(next).toBeDisabled()
+    expect(within(picker).getByRole('combobox')).not.toHaveTextContent(/attic|cellar/)
 
     const options = await openPoolChoices()
     await userEvent.click(options[0])

@@ -156,6 +156,36 @@ describe('PluginInstallDialog — update mode (single-stage)', () => {
     expect(install.mock.calls[0][1]).toMatchObject({ poolId: 'default' })
   })
 
+  it('anUpdateOfATypeMissingFromTheTypeListShowsNoPickerAndSendsNoPool', async () => {
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    renderUpdate()
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('pool-picker-readonly')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
+  it('anUpdateOfATypeThatDoesNotRunInAPoolShowsNoPickerAndSendsNoPool', async () => {
+    server.use(http.get('/api/plugins/types', () => HttpResponse.json([
+      { pluginTypeId: 'acme.foo', displayName: 'Foo', description: '', category: 'x', instanceCount: 1, isLoaded: true, loadError: null, configurationSchema: [], poolId: null, runsInPool: false },
+    ])))
+    const install = vi.spyOn(apiClient.pluginRepositories, 'install')
+      .mockResolvedValue({ requiresRestart: false, artifactRejectedReason: null } as never)
+    renderUpdate()
+
+    await waitFor(() => expect(screen.getByTestId('install-submit')).toBeEnabled())
+    expect(screen.queryByTestId('pool-picker')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('install-submit'))
+
+    await waitFor(() => expect(install).toHaveBeenCalled())
+    expect(install.mock.calls[0][1]).not.toHaveProperty('poolId')
+  })
+
   it('keeps the identity fields for a FRESH install', () => {
     wrap(
       <PluginInstallDialog

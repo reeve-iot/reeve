@@ -106,6 +106,91 @@ describe('PluginMarketplaceDetailPage without a plugin pool', () => {
   })
 })
 
+const poolFixture = {
+  id: 'default',
+  name: 'Default pool',
+  connectsFromOutside: false,
+  connected: true,
+  since: '2026-05-20T10:00:00Z',
+  replicaId: null,
+  build: '1.0.0',
+  types: [],
+  requiredProcesses: 1,
+  isDefault: true,
+  hostReplicaId: null,
+}
+
+const installedFixture = () => detailFixture({
+  isInstalled: true,
+  installedVersion: '1.0.0',
+  installedInstances: [{ pluginInstanceId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', displayName: 'Acme Foo', isEnabled: true, currentVersion: '1.0.0' }],
+})
+
+describe('PluginMarketplaceDetailPage while the plugin pools load or fail', () => {
+  it('theInstallDeepLinkWaitsForThePoolsToLoad', async () => {
+    let resolvePools: (pools: typeof poolFixture[]) => void = () => {}
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+    vi.spyOn(apiClient.pluginPools, 'list').mockReturnValue(new Promise((resolve) => { resolvePools = resolve }) as never)
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
+
+    const installButton = await screen.findByRole('button', { name: /^install$/i })
+    expect(installButton).toBeDisabled()
+    expect(screen.queryByTestId('install-submit')).not.toBeInTheDocument()
+
+    await act(async () => { resolvePools([poolFixture]) })
+
+    expect(await screen.findByTestId('install-submit')).toBeInTheDocument()
+  })
+
+  it('theUpdateDeepLinkWaitsForThePoolsToLoad', async () => {
+    let resolvePools: (pools: typeof poolFixture[]) => void = () => {}
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(installedFixture())
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+    vi.spyOn(apiClient.pluginPools, 'list').mockReturnValue(new Promise((resolve) => { resolvePools = resolve }) as never)
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?update=1` })
+
+    const update = await screen.findByTestId('user-update-btn')
+    expect(update).toBeDisabled()
+    expect(screen.getByTestId('uninstall-type')).toBeEnabled()
+    expect(screen.queryByTestId('workload-consent-dialog')).not.toBeInTheDocument()
+
+    await act(async () => { resolvePools([poolFixture]) })
+
+    await waitFor(() => expect(screen.getByTestId('user-update-btn')).toBeEnabled())
+  })
+
+  it('aFailedPoolListKeepsInstallUnavailableWithAPlainReason', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())
+    vi.spyOn(apiClient.pluginPools, 'list').mockRejectedValue(new ApiError('Pool hosts unreadable', 503))
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?install=1` })
+
+    const notice = await screen.findByTestId('no-plugin-pool-notice')
+    expect(notice).toHaveTextContent('plugin pools could not be read')
+    expect(notice).not.toHaveTextContent('Choose the pool')
+    const installButton = screen.getByRole('button', { name: /^install$/i })
+    expect(installButton).toBeDisabled()
+    expect(installButton).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read'))
+    expect(screen.queryByTestId('install-submit')).not.toBeInTheDocument()
+  })
+
+  it('aFailedPoolListKeepsUpdateUnavailableButUninstallStays', async () => {
+    vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(installedFixture())
+    vi.spyOn(apiClient.pluginMarketplace, 'getAutoUpdate').mockResolvedValue(null)
+    vi.spyOn(apiClient.pluginPools, 'list').mockRejectedValue(new ApiError('Pool hosts unreadable', 503))
+
+    await renderApp({ path: `/app/admin/plugin-marketplace/${repoId}?update=1` })
+
+    await screen.findByTestId('no-plugin-pool-notice')
+    const update = await screen.findByTestId('user-update-btn')
+    expect(update).toBeDisabled()
+    expect(update).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read'))
+    expect(screen.getByTestId('uninstall-type')).toBeEnabled()
+  })
+})
+
 describe('PluginMarketplaceDetailPage first-time install', () => {
   it('offers a real Install action when the plugin has no installed instances and installs it', async () => {
     vi.spyOn(apiClient.pluginMarketplace, 'detail').mockResolvedValue(detailFixture())

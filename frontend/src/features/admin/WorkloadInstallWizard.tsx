@@ -312,7 +312,7 @@ export function WorkloadInstallWizard({
   const requestedHosts = useMemo(() => manifestRequestedHosts(manifest), [manifest])
   const configFields = useMemo(() => manifestConfigSchema(manifest), [manifest])
   const labelFields = usePluginConfigFields(manifest?.pluginTypeId, manifest, requestedHosts)
-  const placement = usePoolPlacement(manifest, open)
+  const placement = usePoolPlacement(manifest, open, !!updateForInstanceId)
 
   const target: WorkloadWizardTarget = useMemo(
     () => ({
@@ -829,7 +829,7 @@ export function WorkloadInstallWizard({
           {sourceSwitchFrom && <SourceSwitchNotice fromSlug={sourceSwitchFrom} version={version} />}
           {diffPending ? renderUpdateDiffGate() : (
             <>
-              {placement.applies && (
+              {placement.applies && (placement.needsChoice || placement.placedPoolId !== null) && (
                 <Box sx={{ pt: 1, pb: 2 }}>
                   <PoolPicker placement={placement} disabled={deployBusy || installCommitted} />
                 </Box>

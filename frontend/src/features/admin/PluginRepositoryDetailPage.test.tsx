@@ -100,6 +100,21 @@ describe('PluginRepositoryDetailPage without a plugin pool', () => {
   })
 })
 
+describe('PluginRepositoryDetailPage with a failed pool list', () => {
+  it('aFailedPoolListDisablesInstallWithAPlainReason', async () => {
+    vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
+    vi.spyOn(apiClient.pluginRepositories, 'listReleases').mockResolvedValue([releaseFixture])
+    vi.spyOn(apiClient.pluginPools, 'list').mockRejectedValue(new ApiError('Pool hosts unreadable', 503))
+
+    await renderApp({ path: `/app/admin/plugin-repositories/${repoId}` })
+
+    expect(await screen.findByTestId('no-plugin-pool-notice')).toHaveTextContent('plugin pools could not be read')
+    const action = await screen.findByTestId('release-action-1.2.3')
+    expect(action).toBeDisabled()
+    expect(action).toHaveAttribute('title', expect.stringContaining('plugin pools could not be read'))
+  })
+})
+
 describe('PluginRepositoryDetailPage', () => {
   it('renders the cached releases for a repository', async () => {
     vi.spyOn(apiClient.pluginRepositories, 'list').mockResolvedValue([repoFixture])
