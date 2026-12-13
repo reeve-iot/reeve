@@ -643,8 +643,8 @@ backend carries what that backend ingests.
   `pooled_feed_states`, for every plugin, helper, location report and Matter device alike: no type or source is filtered, and the
   host's scope drops what the plugin may not see. It does so only while the last fresh refresh of the replica status reports
   says that a pool of another replica holds a feed subscription (`feedSubscribed`, see
-  [which replica hosts a pool](../architecture/plugins.md#which-replica-hosts-a-pool)). A table older than 45 s, a roster that cannot
-  be read and a report without the flag publish nothing, and a single backend never publishes.
+  [which replica hosts a pool](../architecture/plugins.md#which-replica-hosts-a-pool)). A report without the flag publishes nothing, publishing stops once the table is older than 45 s, and a single
+  backend never publishes.
 - **Cost.** While any other backend reports a feed subscription, each backend publishes one bus message per ingested state
   change, and the message reaches every backend that has a feed subscription of a plugin with one copy, which alone listens to the channel.
   A message is at most 64 KiB less 1 KiB; a larger change is dropped with a Warning that is given once per source until a change of that

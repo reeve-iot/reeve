@@ -1,7 +1,10 @@
+using System.Text.Json;
 using AwesomeAssertions;
+using Reeve.Contracts.Serialization;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Plugins.Cluster.Feeds;
+using Reeve.PluginAbstractions;
 using Xunit;
 
 namespace Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds;
@@ -254,17 +257,36 @@ public sealed class PooledFeedStatePublisherTests
         rig.Logs.Warnings.Should().HaveCount(2);
     }
 
+    private static string StateJsonOfWireSize(int wireBytes)
+    {
+        var empty = PooledFeedStateMessage.OfState(new DeviceStateSnapshot(PublisherRig.Device, "edge", string.Empty, PublisherRig.Captured, null));
+        var overhead = JsonSerializer.SerializeToUtf8Bytes(empty, JsonSerializerOptionsDefaults.CanonicalWire).Length;
+        return new string('x', wireBytes - overhead);
+    }
+
     [Fact]
-    public async Task A_change_just_inside_the_size_cap_is_published()
+    public async Task A_change_of_exactly_the_size_cap_is_published()
     {
         await using var rig = await PublisherRig.StartAsync();
         await rig.SubscriberReportsAsync(true);
-        var json = new string('x', 60_000);
 
-        await rig.PublishStateAsync("fits", json);
-        await rig.Bus.WaitForSourceAsync("fits");
+        await rig.PublishStateAsync("edge", StateJsonOfWireSize(PooledFeedStatePublisher.MaxPayloadBytes));
+        await rig.Bus.WaitForSourceAsync("edge");
 
         rig.Logs.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_change_one_byte_over_the_size_cap_is_dropped_with_a_warning()
+    {
+        await using var rig = await PublisherRig.StartAsync();
+        await rig.SubscriberReportsAsync(true);
+
+        await rig.PublishStateAsync("edge", StateJsonOfWireSize(PooledFeedStatePublisher.MaxPayloadBytes + 1));
+        await rig.SettledAsync();
+
+        rig.Bus.Real.Should().BeEmpty();
+        rig.Logs.Warnings.Should().ContainSingle();
     }
 
     [Fact]
