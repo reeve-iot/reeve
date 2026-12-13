@@ -14,7 +14,7 @@ public sealed class PoolFixtureRemoteFactory : IPluginFactory
 
     public IReadOnlyList<PluginDiscoveryMatcher> DiscoveryMatchers => [];
 
-    public IReadOnlyList<string> RequestedPermissions => ["devices.read", PluginPermissions.HttpEndpoints];
+    public IReadOnlyList<string> RequestedPermissions => ["devices.read", PluginPermissions.HttpEndpoints, PluginPermissions.WorkloadsCommand];
     public IReadOnlyList<string> RequestedDeviceTypes => ["Camera"];
     public IReadOnlyList<string> RequestedHosts => [];
 
