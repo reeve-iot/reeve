@@ -41,14 +41,15 @@ NATIVE_REPOSITORY = "roll/native"
 NATIVE_PLUGIN = "hello-world"
 NATIVE_FIXTURE = os.path.join(REPO, "backend", "tests", "Fixtures", "HelloWorldPlugin")
 NATIVE_DLL = "HelloWorldPlugin.dll"
-POOL_SERVICE = "default-pool"
-POOL_TOKEN_FILE = "default-pool-token"
-POOL_ID = "default"
+POOL_SERVICE = "plugin-pool"
+POOL_TOKEN_FILE = "plugin-pool-token"
+POOL_ID = "main"
 POOL_GATEWAY_URL = "http://balancer:8080"
 WORKLOAD_TEMPLATE = "workload.json"
 DEVICES_PATH = "/api/devices"
 UNUSED_WORKDIR = "/nonexistent"
-COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.roll.yml"]
+COMPOSE_FILES = ["deploy/docker-compose.yml", "deploy/docker-compose.multi.yml", "deploy/docker-compose.plugin-pool.yml",
+                 "deploy/docker-compose.roll.yml"]
 REPLICAS = ["backend", "backend2", "backend3"]
 REPLICA_IDS = ["reeve-backend", "reeve-backend-2", "reeve-backend-3"]
 TRIGGER_ARM_SECONDS = 35
@@ -156,7 +157,7 @@ class Stack:
             base += ["-f", os.path.join(REPO, name)]
         env = dict(os.environ, **self.secret_env, **{f"ROLL_IMAGE_{i + 1}": self.images[REPLICAS[i]] for i in range(3)},
                    ROLL_POOL_IMAGE=self.pool_image, ROLL_POOL_TOKEN_FILE=self.pool_token_file,
-                   REEVE_POOL_GATEWAY_URL=POOL_GATEWAY_URL)
+                   REEVE_POOL_GATEWAY_URL=POOL_GATEWAY_URL, REEVE_POOL_ID=POOL_ID)
         env.update(extra_env or {})
         return sh(base + list(args), check=check, input_text=input_text, env=env, timeout=timeout)
 
@@ -172,6 +173,19 @@ class Stack:
         with open(self.env_file, "w") as handle:
             handle.write(f"POSTGRES_DB={self.db}\nPOSTGRES_USER=reeve\nPOSTGRES_PORT=\nREDIS_PORT=\n"
                          f"CLUSTER_ACCEPT_UNAUTHENTICATED_ASKS={str(accept_unauthenticated_asks).lower()}\n")
+
+    def create_pool(self) -> None:
+        status, body = self.call("backend", "POST", "/api/plugins/pools", {"id": POOL_ID, "name": "Roll pool"})
+        if status != 201:
+            raise Fault(f"creating the pool {POOL_ID}: {status} {body}")
+        with open(self.pool_token_file, "r+") as handle:
+            handle.seek(0)
+            handle.write(f"{body['token']}\n")
+            handle.truncate()
+        self.compose("up", "-d", "--no-deps", POOL_SERVICE)
+        status, body = self.call("backend", "POST", f"/api/plugins/pools/{POOL_ID}/default")
+        if status != 204:
+            raise Fault(f"making the pool {POOL_ID} the default: {status} {body}")
 
     def psql(self, sql: str) -> str:
         return self.compose("exec", "-T", "timescaledb", "psql", "-At", "-U", "reeve", "-d", self.db, "-c", sql).stdout.strip()
@@ -619,11 +633,11 @@ class Run:
         status, pools = self.stack.call(replica, "GET", "/api/plugins/pools")
         if status != 200:
             raise RuntimeError(f"/api/plugins/pools answered {status} on {replica}")
-        pool = next((p for p in pools if p.get("id") == POOL_ID), None)
+        pool = next((p for p in pools if p.get("isDefault")), None)
         if pool is None or not pool.get("connected") or not build_is(str(pool.get("build") or ""), stamp):
             raise RuntimeError(f"the default pool is {pool and {k: pool.get(k) for k in ('connected', 'build')}} on {replica}, not connected as {stamp}")
         running = [i for t in pool.get("types") or [] if t.get("pluginTypeId") == NATIVE_PLUGIN
-                   for i in t.get("instances") or [] if i.get("runningPoolId") == POOL_ID]
+                   for i in t.get("instances") or [] if i.get("runningPoolId") == pool.get("id")]
         if not running:
             raise RuntimeError(f"no instance of {NATIVE_PLUGIN} runs in the default pool, seen from {replica}")
         return True
@@ -769,7 +783,7 @@ def main(argv: list[str]) -> int:
         stack.prepare(accepts_unauthenticated_asks(pair["old_version"]))
         log(f"old side {pair['old_version']}: AcceptUnauthenticatedAsks={accepts_unauthenticated_asks(pair['old_version'])}")
         stack.compose("up", "-d", "--wait", "timescaledb", "redis", "registry", timeout=900)
-        stack.compose("up", "-d", POOL_SERVICE, *REPLICAS, timeout=900)
+        stack.compose("up", "-d", "--no-deps", *REPLICAS, timeout=900)
         if os.environ.get("ROLL_JOIN_NETWORK", "1") == "1":
             sh([os.path.join(REPO, "deploy", "e2e", "ci-join-network.sh"), f"{args.project}_default"])
         for index, replica in enumerate(REPLICAS):
@@ -777,6 +791,7 @@ def main(argv: list[str]) -> int:
         until("three active members", lambda: sum(1 for v in stack.members().values() if v[0] == "active") >= 3, 180)
         for replica in REPLICAS:
             stack.login(replica)
+        stack.create_pool()
         run.execute(candidate, old_image)
         red = run.write_reports(args.out)
         failed = {n for n, bad in red.items() if bad}

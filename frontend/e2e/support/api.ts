@@ -221,6 +221,7 @@ export async function resetDatabase(
 ) {
   const response = await api.post(`/api/test/reset${options.scope === 'all' ? '?scope=all' : ''}`, { data: {} })
   await expect(response, 'reset database').toBeOK()
+  await seedDefaultPool(api)
   resetRememberedAdminPassword()
 
   if (options.reauthenticate ?? true) {
@@ -231,6 +232,12 @@ export async function resetDatabase(
     }
   }
 
+  return response
+}
+
+export async function seedDefaultPool(api: APIRequestContext) {
+  const response = await api.post('/api/test/plugins/pools/default', { data: {} })
+  await expect(response, 'seed the default pool').toBeOK()
   return response
 }
 

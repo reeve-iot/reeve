@@ -40,7 +40,7 @@ services:
     depends_on:
       registry:
         condition: service_started
-  default-pool:
+  plugin-pool:
     image: ${ROLL_POOL_IMAGE:?set by the harness}
     pull_policy: never
   balancer:
@@ -60,5 +60,5 @@ secrets:
     environment: ROLL_SECRET_REDIS_PASSWORD
   cluster_ask_key: !override
     environment: ROLL_SECRET_CLUSTER_ASK_KEY
-  default_pool_token:
+  plugin_pool_token:
     file: ${ROLL_POOL_TOKEN_FILE:?set by the harness}

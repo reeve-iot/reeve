@@ -32,6 +32,7 @@ test.describe('extra plugin pools', () => {
     api = await newApiContext()
     removeLabelledPoolContainers()
     await resetDatabase(api)
+    await removePoolsOtherThanDefault(api)
     await expect.poll(async () => (await readPools(api)).map((pool) => pool.id)).toEqual([DEFAULT_POOL])
     await expect
       .poll(async () => runningPoolOfPooledType(await readPools(api)), { timeout: POLL_TIMEOUT_MS })
@@ -101,6 +102,20 @@ test.describe('extra plugin pools', () => {
     await expectPooledTypeRunsIn(api, poolId)
   })
 })
+
+async function removePoolsOtherThanDefault(api: APIRequestContext) {
+  for (const pool of await readPools(api)) {
+    if (pool.id === DEFAULT_POOL) {
+      continue
+    }
+    for (const type of pool.types ?? []) {
+      const move = await api.put(`${POOL_API}/${DEFAULT_POOL}/types/${type.pluginTypeId}`)
+      expect(move.ok(), `move ${type.pluginTypeId} to ${DEFAULT_POOL}: ${move.status()}`).toBe(true)
+    }
+    const removal = await api.delete(`${POOL_API}/${pool.id}`)
+    expect(removal.ok(), `delete the pool ${pool.id}: ${removal.status()}`).toBe(true)
+  }
+}
 
 function newPoolId() {
   return `e2e-${randomUUID().slice(0, 8)}`

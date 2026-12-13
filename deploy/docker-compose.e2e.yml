@@ -100,7 +100,7 @@ services:
       - Repositories__PlainHttpRegistries__0=host.docker.internal:${MIRROR_PORT:-5010}
       - Repositories__AllowedHosts__2=host.docker.internal:${MIRROR_PORT:-5010}
       - Plugins__Pools__Default__Launch=None
-      - Plugins__Pools__Default__Token=rpt_e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e
+      - E2E__PoolToken=${E2E_POOL_TOKEN:-rpt_e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e}
       - Plugins__Pools__EgressProxy__ListenAddress=0.0.0.0
       - Plugins__Pools__EgressProxy__Port=1080
       - Plugins__Pools__EgressProxy__AdvertisedHost=backend
@@ -134,7 +134,7 @@ services:
     environment:
       - REEVE_POOL_ID=default
       - REEVE_POOL_URL=http://backend:8080
-      - REEVE_POOL_TOKEN=rpt_e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e
+      - REEVE_POOL_TOKEN=${E2E_POOL_TOKEN:-rpt_e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e}
       - REEVE_POOL_FILES_DIR=/var/lib/reeve
       - REEVE_POOL_READY_FILE=/tmp/reeve-pool-ready
       - XDG_CACHE_HOME=/tmp/.cache

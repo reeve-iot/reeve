@@ -61,7 +61,7 @@ services:
       backend3:
         condition: service_started
   backend2:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key, default_pool_token]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
     stop_grace_period: 214s
     deploy:
@@ -102,7 +102,6 @@ services:
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
       Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
       Plugins__Pools__Default__Launch: None
-      Plugins__Pools__Default__Token_FILE: /run/secrets/default_pool_token
       Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
       Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
       Plugins__Pools__EgressProxy__AdvertisedHost: backend2
@@ -124,12 +123,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      default-pool:
-        condition: service_started
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
   backend3:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key, default_pool_token]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     restart: unless-stopped
     stop_grace_period: 214s
     deploy:
@@ -170,7 +167,6 @@ services:
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
       Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
       Plugins__Pools__Default__Launch: None
-      Plugins__Pools__Default__Token_FILE: /run/secrets/default_pool_token
       Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
       Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
       Plugins__Pools__EgressProxy__AdvertisedHost: backend3
@@ -192,8 +188,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      default-pool:
-        condition: service_started
     image: ${COMPOSE_PROJECT_NAME}-backend
     pull_policy: never
 

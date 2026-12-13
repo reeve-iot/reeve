@@ -61,7 +61,7 @@ services:
       retries: 5
 
   backend:
-    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key, default_pool_token]
+    secrets: [postgres_password, jwt_signing_key, bootstrap_admin_password, oidc_state_signing_key, redis_password, cluster_ask_key]
     build:
       context: ..
       dockerfile: backend/Dockerfile
@@ -131,7 +131,6 @@ services:
       Database__Pool__MaxSize: ${DATABASE__POOL__MAXSIZE:-20}
       Plugins__CustomPluginsDirectory: /var/lib/reeve/plugins
       Plugins__Pools__Default__Launch: None
-      Plugins__Pools__Default__Token_FILE: /run/secrets/default_pool_token
       Plugins__Pools__EgressProxy__ListenAddress: 0.0.0.0
       Plugins__Pools__EgressProxy__Port: ${REEVE_POOL_EGRESS_PORT:-1080}
       Plugins__Pools__EgressProxy__AdvertisedHost: backend
@@ -144,40 +143,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      default-pool:
-        condition: service_started
-
-  default-pool:
-    # The pool runs exactly the image the backend builds: the handshake refuses any other build. The backend's own
-    # build in the same `up` produces the image, so the pool never pulls it.
-    image: ${COMPOSE_PROJECT_NAME}-backend
-    pull_policy: never
-    entrypoint: ["dotnet", "/app/Reeve.PluginHost.dll"]
-    init: true
-    # The pool ends after it lost its session or when the backend asked it to stop, and only a restart connects it
-    # again. `docker compose stop` keeps it down.
-    restart: unless-stopped
-    stop_grace_period: 30s
-    secrets: [default_pool_token]
-    environment:
-      REEVE_POOL_ID: default
-      # With docker-compose.multi.yml set REEVE_POOL_GATEWAY_URL to the balancer, http://balancer:8080.
-      REEVE_POOL_URL: ${REEVE_POOL_GATEWAY_URL:-http://backend:8080}
-      REEVE_POOL_TOKEN_FILE: /run/secrets/default_pool_token
-      REEVE_POOL_FILES_DIR: /var/lib/reeve
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    deploy:
-      resources:
-        limits:
-          memory: 1G
-    tmpfs:
-      - /tmp
-    volumes:
-      # Mounted at the directory the image made for its user. Unlike the tmpfs, the volume allows mapped
-      # executables, which loading an assembly needs.
-      - default-pool-files:/var/lib/reeve
 
   frontend:
     build:
@@ -289,7 +254,6 @@ volumes:
   redis-data:
   matter-bridge-fabric:
   reeve-plugins:
-  default-pool-files:
 
 secrets:
   postgres_password:
@@ -304,5 +268,3 @@ secrets:
     file: ./secrets/redis-password
   cluster_ask_key:
     file: ./secrets/cluster-ask-key
-  default_pool_token:
-    file: ./secrets/default-pool-token

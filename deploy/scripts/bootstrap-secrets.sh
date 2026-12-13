@@ -28,18 +28,10 @@ write_secret() {
   announce_secret "${file}"
 }
 
-write_pool_token() {
-  local file="$1"
-  keep_existing_secret "${file}" && return 0
-  printf 'rpt_%s\n' "$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')" > "${SECRET_DIR}/${file}"
-  announce_secret "${file}"
-}
-
 write_secret postgres-password 32
 write_secret jwt-signing-key 64
 write_secret bootstrap-admin-password 32
 write_secret oidc-state-signing-key 48
 write_secret redis-password 32
 write_secret cluster-ask-key 32
-write_pool_token default-pool-token
 echo "Initial administrator password: ${SECRET_DIR}/bootstrap-admin-password"

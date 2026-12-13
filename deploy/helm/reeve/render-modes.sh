@@ -3127,7 +3127,7 @@ dp_volume() { awk -v n="$2" '$1 == "-" && $2 == "name:" { on = ($3 == n) } /^   
 
 if [[ -n "$dp_dep" ]] && grep -qx '  replicas: 1' <<<"$dp_dep" && grep -qx '    type: Recreate' <<<"$dp_dep" \
   && ! grep -q 'default-pool$' <<<"$dp_init" && ! grep -qx '        - name: default-pool' <<<"$dp_pod" \
-  && ! grep -q 'restartPolicy: Always' <<<"$dp_pod" && [[ "$(grep -c 'name: default-pool-token$' <<<"$dp_pod")" -eq 2 ]]; then
+  && ! grep -q 'restartPolicy: Always' <<<"$dp_pod" && ! grep -q 'default-pool-token' <<<"$dp_pod"; then
   ok "(dp-1) the default pool is a Deployment of one replica with Recreate, and the backend pod holds no container of it"
 else
   bad "(dp-1) the default pool must be the Deployment <fullname>-pool-default, one replica, Recreate, with no container of it in the backend pod"
@@ -3139,26 +3139,24 @@ else
   bad "(dp-1) the default pool must set no probe and no ready file, and a resource request without a limit"
 fi
 if poenv Plugins__Pools__Default__Launch "$dp_main" None \
-  && poenv Plugins__Pools__Default__Token_FILE "$dp_main" '/run/reeve-secrets/default-pool/token' \
-  && [[ "$(dp_mount "$dp_main" default-pool-token)" = "/run/reeve-secrets/default-pool" ]] \
+  && ! grep -q 'Plugins__Pools__Default__Token_FILE' <<<"$dp_main" \
   && poenv REEVE_POOL_TOKEN_FILE "$dp_side" '/run/reeve-secrets/pool/token' \
   && [[ "$(dp_mount "$dp_side" pool-token)" = "/run/reeve-secrets/pool" ]] \
   && poenv REEVE_POOL_ID "$dp_side" default && poenv REEVE_POOL_URL "$dp_side" 'http://rel-reeve-backend\.default\.svc:80' \
   && ! grep -qE 'name: REEVE_POOL_TOKEN$' <<<"$dp_side"; then
-  ok "(dp-2) the backend does not launch the pool and reads the token file, and the pool dials the backend's Service with a token file of its own mount"
+  ok "(dp-2) the backend does not launch the pool and reads no pool token, and the pool dials the backend's Service with a token file of its own mount"
 else
-  bad "(dp-2) the backend must set Launch=None and Token_FILE, and the pool its id, the Service URL and the token file"
+  bad "(dp-2) the backend must set Launch=None and no token file, and the pool its id, the Service URL and the token file"
 fi
 dp_tokvol="$(dp_volume "$dp_vols" default-pool-token)"
 dp_pool_tokvol="$(dp_volume "$(awk '/^      volumes:/ { p = 1 } p' <<<"$dp_dep")" pool-token)"
-if [[ "$(grep -c -- '- key:' <<<"$dp_tokvol")" -eq 1 ]] && grep -qx '                path: token' <<<"$dp_tokvol" \
-  && grep -qxF '            secretName: rel-reeve-default-pool-token' <<<"$dp_tokvol" \
+if empty "$dp_tokvol" && [[ "$(grep -c -- '- key:' <<<"$dp_pool_tokvol")" -eq 1 ]] && grep -qx '                path: token' <<<"$dp_pool_tokvol" \
   && grep -qxF '            secretName: rel-reeve-default-pool-token' <<<"$dp_pool_tokvol" \
   && [[ "$(grep -c '^kind: Secret$' <<<"$(doc "$dp_all" Secret 'default-pool-token$')")" -eq 1 ]] \
   && ! grep -qF "$DEFAULT_POOL_TOKEN" <<<"$dp_pod" && ! grep -qF "$DEFAULT_POOL_TOKEN" <<<"$dp_dep"; then
-  ok "(dp-2) one token Secret: the backend pod and the default pool mount it by one key, and no token is in either Deployment"
+  ok "(dp-2) one token Secret: the default pool mounts it by one key, the backend pod mounts none, and no token is in either Deployment"
 else
-  bad "(dp-2) the backend pod and the default pool must mount the one default pool token Secret by its one key and carry no token"
+  bad "(dp-2) the default pool must mount the one default pool token Secret by its one key, the backend pod none, and neither carries a token"
 fi
 dp_paths="$(awk '/^          volumeMounts:/ { p = 1; next } p && $1 == "mountPath:" { print $2 } p && /^          [a-z]/ { p = 0 }' <<<"$dp_side" | sort | tr '\n' ' ')"
 dp_extra_dep="$(doc "$(helm template rel "$CHART" "${SETS[@]}" --set persistence.plugins.enabled=true --set persistence.plugins.mode=ephemeral \
@@ -3184,11 +3182,10 @@ if [[ "$(grep -c '^kind: Deployment$' <<<"$(doc "$dp_cl" Deployment 'pool-defaul
   && grep -qx '  replicas: 1' <<<"$(doc "$dp_cl2" Deployment 'pool-default$')" \
   && poenv Coordination__Clustered "$(doc "$dp_cl" Deployment "$K_RE_REL_BACKEND")" true \
   && poenv Plugins__Pools__Default__Launch "$(doc "$dp_cl" Deployment "$K_RE_REL_BACKEND")" None \
-  && poenv Plugins__Pools__Default__Token_FILE "$(doc "$dp_cl2" Deployment "$K_RE_REL_BACKEND")" '/run/reeve-secrets/default-pool/token' \
   && ! grep -q 'default-pool$' <<<"$(doc "$dp_cl" Deployment "$K_RE_REL_BACKEND")"; then
-  ok "(dp-5) a clustered backend, by replicas or by coordination.clustered, gets the one default pool Deployment and every replica launches nothing and reads the token file"
+  ok "(dp-5) a clustered backend, by replicas or by coordination.clustered, gets the one default pool Deployment and every replica launches nothing"
 else
-  bad "(dp-5) a clustered backend must render one default pool Deployment at one replica, and backends that launch no pool and read the token file"
+  bad "(dp-5) a clustered backend must render one default pool Deployment at one replica, and backends that launch no pool"
 fi
 
 dp_free=(--set "defaultPool.tokenSource.value=")
@@ -3232,17 +3229,17 @@ fi
 dp_ex="$(helm template rel "$CHART" "${SETS[@]}" "${dp_free[@]}" --set defaultPool.tokenSource.existingSecret.name=operator-pool --set defaultPool.tokenSource.existingSecret.key=pool-token 2>&1)"
 if empty "$(doc "$dp_ex" Secret 'default-pool-token$')" && grep -qxF '            secretName: operator-pool' <<<"$dp_ex" && grep -qxF '              - key: pool-token' <<<"$dp_ex" \
   && grep -qxF '                path: token' <<<"$dp_ex" \
-  && [[ "$(grep -c 'secretName: operator-pool$' <<<"$dp_ex")" -eq 2 ]] \
+  && [[ "$(grep -c 'secretName: operator-pool$' <<<"$dp_ex")" -eq 1 ]] \
   && ! grep -q 'checksum/pool-token' <<<"$(doc "$dp_ex" Deployment 'pool-default$')"; then
-  ok "(dp-8) an existingSecret token renders no Secret and mounts the Secret and key named in the backend pod and the default pool, with no token checksum"
+  ok "(dp-8) an existingSecret token renders no Secret and mounts the Secret and key named in the default pool, with no token checksum"
 else
-  bad "(dp-8) an existingSecret token must render no Secret, mount the Secret and key it names in both pods and carry no token checksum"
+  bad "(dp-8) an existingSecret token must render no Secret, mount the Secret and key it names in the default pool and carry no token checksum"
 fi
 dp_es="$(helm template rel "$CHART" "${SETS[@]}" "${dp_free[@]}" --set defaultPool.tokenSource.externalSecret.storeRef.name=store --set defaultPool.tokenSource.externalSecret.remoteRef.key=reeve/default-pool 2>&1)"
 dp_es_doc="$(doc "$dp_es" ExternalSecret 'default-pool-token$')"
 if [[ -n "$dp_es_doc" ]] && grep -qx '    - secretKey: token' <<<"$dp_es_doc" && grep -qx '    name: rel-reeve-default-pool-token' <<<"$dp_es_doc" \
-  && empty "$(doc "$dp_es" Secret 'default-pool-token$')" && [[ "$(grep -cxF '            secretName: rel-reeve-default-pool-token' <<<"$dp_es")" -eq 2 ]]; then
-  ok "(dp-8) an externalSecret token renders an ExternalSecret into <fullname>-default-pool-token and no Secret, mounted by the backend pod and the default pool"
+  && empty "$(doc "$dp_es" Secret 'default-pool-token$')" && [[ "$(grep -cxF '            secretName: rel-reeve-default-pool-token' <<<"$dp_es")" -eq 1 ]]; then
+  ok "(dp-8) an externalSecret token renders an ExternalSecret into <fullname>-default-pool-token and no Secret, mounted by the default pool"
 else
   bad "(dp-8) an externalSecret token must render an ExternalSecret for <fullname>-default-pool-token and no Secret"
 fi

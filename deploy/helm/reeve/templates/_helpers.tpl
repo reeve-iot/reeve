@@ -490,8 +490,6 @@ template:
           {{- /* Every pool connects, so the backend launches none. */}}
           - name: Plugins__Pools__Default__Launch
             value: "None"
-          - name: Plugins__Pools__Default__Token_FILE
-            value: {{ include "reeve.defaultPool.backendTokenFile" . | quote }}
           {{- /* The proxy the pools reach the network through. A binding's credentials live in the memory of the
                  backend that holds the pool's session, so a pool reaches the proxy of that backend: its pod address. */}}
           - name: Plugins__Pools__EgressProxy__ListenAddress
@@ -678,9 +676,6 @@ template:
           - name: kube-api-access
             mountPath: /var/run/secrets/kubernetes.io/serviceaccount
             readOnly: true
-          - name: default-pool-token
-            mountPath: {{ include "reeve.defaultPool.backendTokenDirectory" . }}
-            readOnly: true
           {{- if and .Values.adapters.matterBridge.enabled (include "reeve.matterBridge.tokenMountNeeded" .) }}
           - name: matter-bridge-token
             mountPath: /run/reeve-secrets/matter-bridge
@@ -736,7 +731,6 @@ template:
                   - path: namespace
                     fieldRef:
                       fieldPath: metadata.namespace
-      {{- include "reeve.defaultPool.volumes" . | nindent 6 }}
       {{- include "reeve.backend.hostSecretVolumes" (dict "root" . "serving" true) | trim | nindent 6 }}
       {{- if include "reeve.managed.mountNeeded" . }}
       - name: managed-config
@@ -2569,21 +2563,6 @@ metadata:
 type: Opaque
 stringData:
   {{ include "reeve.defaultPool.tokenSecretKey" . }}: {{ (include "reeve.defaultPool.tokenSource" . | fromYaml).value | quote }}
-{{- end -}}
-
-{{- define "reeve.defaultPool.backendTokenDirectory" -}}
-/run/reeve-secrets/default-pool
-{{- end -}}
-
-{{- define "reeve.defaultPool.backendTokenFile" -}}
-{{ include "reeve.defaultPool.backendTokenDirectory" . }}/token
-{{- end -}}
-
-{{/*
-The token volume of the backend pod: the token the default pool dials with, which the backend admits it by.
-*/}}
-{{- define "reeve.defaultPool.volumes" -}}
-{{- include "reeve.pool.tokenVolume" (dict "tokenVolume" "default-pool-token" "secretName" (include "reeve.defaultPool.tokenSecretName" .) "secretKey" (include "reeve.defaultPool.tokenSecretKey" .)) -}}
 {{- end -}}
 
 {{/*
