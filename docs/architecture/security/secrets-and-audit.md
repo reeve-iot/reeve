@@ -31,7 +31,9 @@ pool at another backend asks for: when a block of a pooled type runs at the host
 backend, the host's pool asks the backend that runs the workflow, which reveals the value from its stored form and answers
 it inside the sealed envelope only. The host registers each value it receives in its own known-secret registry under
 `forward:<plugin type>:<block type>:<node>:<input>:<key>` before it hands it to the pool, so a log line of the host
-that quotes the value is masked as for a local reveal. The forwarded block's own request carries the stored form, never the plaintext, and
+that quotes the value is masked as for a local reveal. The key holds no workflow, so two workflows that forward a block of
+one type from nodes of the same id share one slot: the later reveal makes its value the current one and the other is kept
+for 24 hours, after which it is no longer masked. The forwarded block's own request carries the stored form, never the plaintext, and
 the plaintext is neither logged nor put into an error text, nor printed by a record of the forward
 ([the block](../plugins.md#a-block-of-a-type-whose-pool-another-backend-hosts)).
 
