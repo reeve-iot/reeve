@@ -500,7 +500,10 @@ session ended may be admitted by another replica, which then is the host.
   only. A replica that is not the host skips the start without a fault, a back-off or an alert, and forwards what a
   person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
   redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and the
-  end of an action, diagnostics, onboarding and notification sinks. Still refused with `not_pool_host`, and a
+  end of an action, diagnostics, onboarding and notification sinks, and a camera's snapshots, streams, media origin and plane
+  ingest and the live WebRTC viewing of it. Each snapshot or stream request at another replica holds one of the host's 64
+  request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
+  viewer replica's. Still refused with `not_pool_host`, and a
   text that names the host replica, "which no replica hosts now" or "whose host is not known now", is what needs the pool's
   own session or the type rather than the instance: the assignment of a type (409), the configuration and repair flows, the
   submit of an action (an action started at another replica stops at its first submit), blocks, triggers and alert

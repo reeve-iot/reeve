@@ -11,7 +11,7 @@ internal sealed partial class RemoteSignalSink(
     IReplicaRequestRelay relay,
     ReplicaProcess forwarder,
     Guid sessionId,
-    Action<Guid> ended,
+    Action<Guid, bool> ended,
     ILogger logger) : ICameraSignalSink
 {
     private long sequence;
@@ -24,36 +24,47 @@ internal sealed partial class RemoteSignalSink(
             return;
         }
 
-        if (!await DeliveredAsync(signal, cancellationToken).ConfigureAwait(false) || signal.Kind == CameraSignalKind.End)
+        var delivered = await DeliveredAsync(signal, cancellationToken).ConfigureAwait(false);
+        if (!delivered || signal.Kind == CameraSignalKind.End)
         {
-            End();
+            End(notifyForwarder: !delivered && signal.Kind != CameraSignalKind.End);
         }
     }
 
-    public void End()
+    public async Task SendEndAsync()
+    {
+        if (!await DeliveredAsync(new CameraSignal(CameraSignalKind.End, EndReason: CameraEndReason.Unknown), CancellationToken.None).ConfigureAwait(false))
+        {
+            LogEndNotTaken(logger, sessionId);
+        }
+    }
+
+    public void End(bool notifyForwarder)
     {
         if (Interlocked.Exchange(ref over, 1) == 0)
         {
-            ended(sessionId);
+            ended(sessionId, notifyForwarder);
         }
     }
 
+    public bool MarkOver() => Interlocked.Exchange(ref over, 1) == 0;
+
     private async Task<bool> DeliveredAsync(CameraSignal signal, CancellationToken cancellationToken)
     {
-        var payload = PoolCallbackWire.WriteRequest(new PoolCallbackRequest(
-            PoolBuild.Current,
-            forwarder.ProcessId,
-            sessionId,
-            ++sequence,
-            JsonSerializer.SerializeToElement(CameraWireMapping.ToWire(signal), PoolPluginJson.Default.SignalWire)));
-        if (relay.RequestSize(PoolCallbackWire.Kind, payload, processAddressed: true) > relay.MaxPayloadBytes)
-        {
-            LogTooLarge(logger, sessionId);
-            return false;
-        }
-
         try
         {
+            var payload = PoolCallbackWire.WriteRequest(new PoolCallbackRequest(
+                PoolBuild.Current,
+                forwarder.ProcessId,
+                sessionId,
+                Interlocked.Increment(ref sequence),
+                JsonSerializer.SerializeToElement(CameraWireMapping.ToWire(signal), PoolPluginJson.Default.SignalWire)));
+            if (relay.RequestSize(PoolCallbackWire.Kind, payload, processAddressed: true) > relay.MaxPayloadBytes)
+            {
+                LogTooLarge(logger, sessionId);
+                return false;
+            }
+
             var outcome = await relay.SendWithoutRosterAsync(
                 forwarder, PoolCallbackWire.Kind, payload, PoolCallbackBudget.CallbackAnswerBudget, PoolCallbackBudget.Take, cancellationToken).ConfigureAwait(false);
             return outcome is ReplicaRelayOutcome.Answered answered && Accepted(answered.Reply);
@@ -86,4 +97,7 @@ internal sealed partial class RemoteSignalSink(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A signal of the WebRTC session {SessionId:N} could not be sent to the replica that holds its viewer; the session ends.")]
     private static partial void LogSendFailed(ILogger logger, Exception exception, Guid sessionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The replica that holds the viewer of the WebRTC session {SessionId:N} did not take the end of the session; the viewer learns of it at its next signal.")]
+    private static partial void LogEndNotTaken(ILogger logger, Guid sessionId);
 }

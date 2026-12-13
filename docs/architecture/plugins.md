@@ -2298,10 +2298,10 @@ plugin crosses as null.
 A backend that does not host the instance's pool reads both through the pool forward, so at such a backend every snapshot
 and stream request is a forward that holds one of the host's 64 inbound slots for as long as the plugin takes, up to 10 s.
 The backend dials the origin itself, so a plugin must return the camera's own address, one that every backend can reach:
-a base address that is loopback (`127.0.0.0/8`, `::1`, `localhost` and `*.localhost`) or link-local (`169.254.0.0/16`,
-`fe80::/10`) can be reached by the host of the pool only, and a remote object refuses it with the failure
+a base address that is loopback (`127.0.0.0/8`, `::1`, `localhost` and `*.localhost`, with or without a trailing dot), unspecified
+(`0.0.0.0`, `::`), link-local (`169.254.0.0/16`, `fe80::/10`) or an IPv4-mapped form of those can be reached by the host of the pool only, and a remote object refuses it with the failure
 `camera_origin_local` and a text that says so. The resolver answers as for a camera that declares nothing, and the baby
-monitor's picture check answers as for a plugin that does not run here. A backend that hosts the pool takes the address as
+monitor's picture check answers as for a plugin that does not run here, and it does so for every failed read of the origin, because no origin came back to vouch for a picture. That check reads the origin a second time when the resolver answered none, so a camera with no origin costs two forwards per check. A backend that hosts the pool takes the address as
 the plugin gave it. A plane ingest the plane pulls (`rtsp`, `rtsps`) is dialled by the plane, and a host-negotiated one is
 pulled from the ingest address of the backend that negotiates it, which then opens the session through its remote source.
 

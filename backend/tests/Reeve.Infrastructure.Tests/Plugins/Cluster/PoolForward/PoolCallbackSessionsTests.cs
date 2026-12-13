@@ -47,6 +47,14 @@ public sealed class PoolCallbackSessionsTests
 
         public int Ends { get; private set; }
 
+        public TaskCompletionSource? EndHold { get; init; }
+
+        private readonly TaskCompletionSource endFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool EndTokenCancelled { get; private set; }
+
+        public Task EndFinished => endFinished.Task;
+
         public Task EndedTask => ended.Task;
 
         public Task Entered => entered.Task;
@@ -63,11 +71,17 @@ public sealed class PoolCallbackSessionsTests
             return Throws is null ? Answer : throw Throws;
         }
 
-        public Task EndAsync(CancellationToken cancellationToken)
+        public async Task EndAsync(CancellationToken cancellationToken)
         {
             Ends++;
             ended.TrySetResult();
-            return Task.CompletedTask;
+            if (EndHold is { } hold)
+            {
+                await hold.Task;
+                EndTokenCancelled = cancellationToken.IsCancellationRequested;
+            }
+
+            endFinished.TrySetResult();
         }
     }
 
@@ -101,6 +115,59 @@ public sealed class PoolCallbackSessionsTests
 
         (await HandleAsync(Callback(1))).Status.Should().Be(PoolCallbackStatus.Fenced);
         receiver.Received.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_fenced_forwarder_ends_the_session_it_holds_so_the_viewer_is_told()
+    {
+        var receiver = Held();
+        eligibility.Fence();
+
+        (await HandleAsync(Callback(1))).Status.Should().Be(PoolCallbackStatus.Fenced);
+        await receiver.EndedTask.WaitAsync(Guard);
+
+        receiver.Ends.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_fenced_answer_to_a_callback_for_another_process_ends_nothing()
+    {
+        var receiver = Held();
+        eligibility.Fence();
+
+        (await HandleAsync(Callback(1, target: Guid.NewGuid()))).Status.Should().Be(PoolCallbackStatus.Fenced);
+
+        receiver.Ends.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_end_after_a_late_delivery_is_not_bound_by_the_delivery_bound_that_has_passed()
+    {
+        var gate = new TaskCompletionSource();
+        var endHold = new TaskCompletionSource();
+        var receiver = Held(new FakeReceiver { Hold = gate, EndHold = endHold });
+        var bound = PoolCallbackBudget.DeliveryBound(SendOverhead);
+
+        var pending = HandleAsync(Callback(1));
+        await receiver.Entered.WaitAsync(Guard);
+        time.Advance(bound);
+        (await pending.WaitAsync(Guard)).Status.Should().Be(PoolCallbackStatus.Late);
+        await receiver.EndedTask.WaitAsync(Guard);
+        time.Advance(bound);
+        endHold.SetResult();
+        await receiver.EndFinished.WaitAsync(Guard);
+
+        receiver.EndTokenCancelled.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_relay_overhead_that_leaves_no_delivery_bound_is_refused_at_construction_with_a_plain_text()
+    {
+        relay.SendOverhead.Returns(PoolCallbackBudget.CallbackAnswerBudget);
+
+        var build = () => new PoolCallbackSessions(relay, eligibility, time, NullLogger<PoolCallbackSessions>.Instance);
+
+        build.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("callback");
     }
 
     [Fact]

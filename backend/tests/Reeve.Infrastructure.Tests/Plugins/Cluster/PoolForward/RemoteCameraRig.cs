@@ -97,7 +97,7 @@ internal sealed class RemoteCameraRig : IAsyncDisposable
         manager.GetPluginIncarnation(Instance.InstanceId).Returns(new PluginIncarnation(Instance.Plugin, Incarnation));
         manager.GetPlugin(Instance.InstanceId).Returns(Instance.Plugin);
         manager.IsPermissionGranted(Instance.InstanceId, Arg.Any<string>()).Returns(true);
-        HostSessions = new RemoteWebRtcHostSessions(HostRelay, new Lazy<IPluginInstanceManager>(manager), NullLoggerFactory.Instance);
+        HostSessions = new RemoteWebRtcHostSessions(HostRelay, new Lazy<IPluginInstanceManager>(manager), Time, NullLoggerFactory.Instance);
         host = new PoolForwardHost(
             HostRelay, new PoolCalls(() => Pool.Replicas, TestPoolLaunches.Child()), new ReplicaEligibility(), new Lazy<IPluginInstanceManager>(manager),
             HostSessions, NullLogger<PoolForwardHost>.Instance);

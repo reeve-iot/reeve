@@ -15,6 +15,8 @@ internal sealed partial class PoolCallbackSessions(
     private readonly Lock gate = new();
     private readonly Dictionary<Guid, Held> sessions = [];
 
+    private readonly TimeSpan deliveryBound = RequiredBound(relay);
+
     public ReplicaProcess Local => relay.Local;
 
     public void Hold(Guid sessionId, Guid hostProcessId, string poolId, IPoolCallbackReceiver receiver)
@@ -77,11 +79,26 @@ internal sealed partial class PoolCallbackSessions(
         if (!string.Equals(request.Build, PoolBuild.Current, StringComparison.Ordinal))
             return (null, PoolCallbackStatus.BuildMismatch);
         if (!eligibility.IsEligible)
-            return (null, PoolCallbackStatus.Fenced);
+            return (EndFenced(request), PoolCallbackStatus.Fenced);
         if (request.ProcessId != relay.Local.ProcessId)
             return (null, PoolCallbackStatus.UnknownSession);
         return Advance(request);
     }
+
+    private Held? EndFenced(PoolCallbackRequest request)
+    {
+        if (request.ProcessId == relay.Local.ProcessId)
+        {
+            End(request.SessionId);
+        }
+
+        return null;
+    }
+
+    private static TimeSpan RequiredBound(IReplicaRequestRelay relay) =>
+        PoolCallbackBudget.DeliveryBound(relay.SendOverhead) is { } bound && bound > TimeSpan.Zero
+            ? bound
+            : throw new InvalidOperationException("The relay's send overhead leaves no time to deliver a pool callback to a viewer: the callback budget has to be longer than the overhead.");
 
     private (Held? Held, string? Refusal) Advance(PoolCallbackRequest request)
     {
@@ -106,7 +123,7 @@ internal sealed partial class PoolCallbackSessions(
 
     private async Task<string> DeliverAsync(Held held, PoolCallbackRequest request, CancellationToken cancellationToken)
     {
-        using var bound = new CancellationTokenSource(PoolCallbackBudget.DeliveryBound(relay.SendOverhead), time);
+        using var bound = new CancellationTokenSource(deliveryBound, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, bound.Token);
         try
         {
@@ -163,7 +180,7 @@ internal sealed partial class PoolCallbackSessions(
 
     private async Task EndBoundedAsync(Held held)
     {
-        using var bound = new CancellationTokenSource(PoolCallbackBudget.DeliveryBound(relay.SendOverhead), time);
+        using var bound = new CancellationTokenSource(PoolCallbackBudget.EndBound, time);
         await held.Receiver.EndAsync(bound.Token).ConfigureAwait(false);
     }
 

@@ -471,7 +471,7 @@ under that id before it forwards the open, because the plugin may raise a signal
 the backend's own replica and process, the source id and the session id. The host opens the session in the pool as it does
 for its own viewers, under the id the forwarder chose, and holds it with the forwarder's process. `CanNegotiate` is a plain
 forward of the pool read. A viewer's signal is a forward of the send, and the end of the session a forward of the close; a
-close for a session the host does not hold answers `gone` and counts as done.
+close for a session the host does not hold is answered `failed` with the code `gone` (the status `gone` would make the sender forget the instance) and counts as done.
 A callback holds one of the forwarder's 64 inbound slots until it is answered, as a forward holds one at the host.
 
 Each signal the plugin raises is sent to the forwarder as the member request kind `plugin.pool-callback`, process-addressed
@@ -492,12 +492,21 @@ A session ends on either side by one of these, and a session that ended is held 
   is first sent an `End` with the reason `Unknown`), an `End` signal of the plugin (delivered, then closed), a close of the
   forwarder, and a refresh of the host's roster that no longer lists the forwarder's process among the running members. The
   host then closes the session's handle and sends the close to the pool, outside the pump that delivers signals and without
-  waiting for the pool in it, so an ended session never holds one of the instance's 48 sessions.
+  waiting for the pool in it, so an ended session never holds one of the instance's 48 sessions. Whenever the host ends a
+  session on its own (any case above but the binding's end and an `End` signal it has already delivered), it first sends
+  the forwarder one `End` through the same kind, once, without a retry; a forwarder that cannot take it is logged at warning
+  level. A forwarder that answers `fenced` ends its own session, so its viewer gets the `End`.
 - Forwarder side: a gap, a late delivery or a failing sink, a send the host answers `gone` or `not-host` (or the relay
   reports `TargetGone`), and a refresh that names another host process for the pool or none. The viewer's sink is sent an
   `End`, the session is dropped from the table, so later callbacks for it answer `unknown-session`, and a close is forwarded
-  to the host in the background; a close that fails is logged at debug level. A table that is only too old to be known
-  ends nothing.
+  to the host in the background; a close that fails is logged at warning level, because one of the instance's 48 session slots
+  then stays held at the host until the plugin's binding ends. A table that is only too old to be known ends nothing.
+
+What remains: when the one `End` the host sends cannot be delivered (the forwarder's 64 inbound slots are full, the relay
+loses it), the viewer's picture stops without an end, and the forwarder learns of it at the viewer's next signal or close
+(the host answers `gone`), or when its own refresh names another host process for the pool or none. The callback budget is
+5 s: the forwarder's delivery bound is the budget less the relay's send overhead and has to be positive, and the `End`
+raised for a session that ended late has a bound of its own, 10 s.
 
 An open that ends without an answer (the sender's timeout, a cancellation, `forward_failed`) may have opened the session,
 so the forwarder follows it with a close for the same session id in the background; one that ran nothing is not followed by

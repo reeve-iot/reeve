@@ -120,14 +120,17 @@ internal sealed partial class RemoteWebRtcSession(
                 PooledWebRtcSession.CloseBound,
                 CancellationToken.None).ConfigureAwait(false);
         }
+        catch (PooledPluginCallException exception) when (exception.Code is PoolForwardCodes.Gone)
+        {
+        }
         catch (Exception exception)
         {
-            LogCloseFailed(logger, exception, owner.InstanceId);
+            LogCloseFailed(logger, exception, owner.InstanceId, sessionId);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Closing a WebRTC session of the plugin instance {InstanceId:N} on the host of its pool failed.")]
-    private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid instanceId);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Closing the WebRTC session {SessionId:N} of the plugin instance {InstanceId:N} on the host of its pool failed; one of the instance's 48 session slots stays held at the host until the plugin's binding ends.")]
+    private static partial void LogCloseFailed(ILogger logger, Exception exception, Guid instanceId, Guid sessionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The viewer of a WebRTC session of the plugin instance {InstanceId:N} failed to take the end of the session.")]
     private static partial void LogViewerFailed(ILogger logger, Exception exception, Guid instanceId);

@@ -15,6 +15,7 @@ namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 internal sealed partial class RemoteWebRtcHostSessions(
     IReplicaRequestRelay relay,
     Lazy<IPluginInstanceManager> plugins,
+    TimeProvider time,
     ILoggerFactory loggerFactory) : IForwardHostTargets, IRemoteRefreshObserver, IHostedService
 {
     private readonly Lock gate = new();
@@ -45,7 +46,8 @@ internal sealed partial class RemoteWebRtcHostSessions(
 
         foreach (var held in ended)
         {
-            CloseOutside(held);
+            held.Sink.MarkOver();
+            CloseOutside(held, notifyForwarder: true);
         }
     }
 
@@ -59,7 +61,14 @@ internal sealed partial class RemoteWebRtcHostSessions(
             pending = [.. closing];
         }
 
-        await Task.WhenAll(pending).WaitAsync(PooledWebRtcSession.CloseBound, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(pending).WaitAsync(PooledWebRtcSession.CloseBound, time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+        {
+            LogClosesLeft(logger, pending.Count(task => !task.IsCompleted));
+        }
     }
 
     private async Task<JsonElement> OpenAsync(PoolForwardRequest request, CancellationToken cancellationToken)
@@ -74,8 +83,13 @@ internal sealed partial class RemoteWebRtcHostSessions(
             throw new PoolCallException(PluginCallCodes.PluginNotSupported, "The plugin instance does not negotiate WebRTC.");
         }
 
-        var held = Add(new Held(open.SessionId, request.InstanceId, open.Forwarder));
+        if (open.SessionId == Guid.Empty)
+        {
+            throw new PoolCallException(PoolCallCodes.MalformedRequest, "A WebRTC open names no session id.");
+        }
+
         var sink = new RemoteSignalSink(relay, open.Forwarder, open.SessionId, Ended, loggerFactory.CreateLogger<RemoteSignalSink>());
+        var held = Add(new Held(open.SessionId, request.InstanceId, open.Forwarder, sink));
         CameraWebRtcOpening opening;
         try
         {
@@ -123,6 +137,7 @@ internal sealed partial class RemoteWebRtcHostSessions(
             ?? throw new JsonException("A WebRTC close carried no request.");
         var held = Find(reference.SessionId, request.InstanceId) ?? throw Unknown();
         Remove(held.SessionId);
+        held.Sink.MarkOver();
         if (held.Close() is { } session)
         {
             await DisposeAsync(session).ConfigureAwait(false);
@@ -157,15 +172,15 @@ internal sealed partial class RemoteWebRtcHostSessions(
         }
     }
 
-    private void Ended(Guid sessionId)
+    private void Ended(Guid sessionId, bool notifyForwarder)
     {
         if (Remove(sessionId) is { } held)
         {
-            CloseOutside(held);
+            CloseOutside(held, notifyForwarder);
         }
     }
 
-    private void CloseOutside(Held held)
+    private void CloseOutside(Held held, bool notifyForwarder)
     {
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
@@ -175,14 +190,19 @@ internal sealed partial class RemoteWebRtcHostSessions(
 
         using (ExecutionContext.SuppressFlow())
         {
-            _ = Task.Run(() => CloseAsync(held, finished), CancellationToken.None);
+            _ = Task.Run(() => CloseAsync(held, notifyForwarder, finished), CancellationToken.None);
         }
     }
 
-    private async Task CloseAsync(Held held, TaskCompletionSource finished)
+    private async Task CloseAsync(Held held, bool notifyForwarder, TaskCompletionSource finished)
     {
         try
         {
+            if (notifyForwarder)
+            {
+                await held.Sink.SendEndAsync().ConfigureAwait(false);
+            }
+
             if (held.Close() is { } session)
             {
                 await DisposeAsync(session).ConfigureAwait(false);
@@ -218,10 +238,13 @@ internal sealed partial class RemoteWebRtcHostSessions(
 
     private static JsonElement Written(WebRtcOpenAnswer answer) => JsonSerializer.SerializeToElement(answer, PoolPluginJson.Default.WebRtcOpenAnswer);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Open} closes of WebRTC sessions were still running when the host stopped waiting for them; the pool ends those sessions with its binding.")]
+    private static partial void LogClosesLeft(ILogger logger, int open);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Closing a WebRTC session for a replica that holds its viewer failed.")]
     private static partial void LogCloseFailed(ILogger logger, Exception exception);
 
-    private sealed class Held(Guid sessionId, Guid instanceId, ReplicaProcess forwarder)
+    private sealed class Held(Guid sessionId, Guid instanceId, ReplicaProcess forwarder, RemoteSignalSink sink)
     {
         private readonly Lock gate = new();
         private ICameraWebRtcSession? session;
@@ -232,6 +255,8 @@ internal sealed partial class RemoteWebRtcHostSessions(
         public Guid InstanceId { get; } = instanceId;
 
         public ReplicaProcess Forwarder { get; } = forwarder;
+
+        public RemoteSignalSink Sink { get; } = sink;
 
         public ICameraWebRtcSession? Session
         {

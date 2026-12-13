@@ -62,6 +62,13 @@ public sealed class RemoteCameraReadsTests
     [InlineData("http://[::1]:1984/")]
     [InlineData("http://169.254.10.20/")]
     [InlineData("http://[fe80::1]/")]
+    [InlineData("http://[::ffff:127.0.0.1]/")]
+    [InlineData("http://[::ffff:169.254.1.2]/")]
+    [InlineData("http://0.0.0.0:1984/")]
+    [InlineData("http://[::]/")]
+    [InlineData("http://localhost.:1984/")]
+    [InlineData("http://LocalHost./")]
+    [InlineData("http://CAMERA.LOCALHOST./")]
     public async Task A_remote_object_refuses_a_loopback_or_link_local_origin_with_a_named_failure(string address)
     {
         var rig = new RemotePluginRig(InstanceContracts.CameraMedia);

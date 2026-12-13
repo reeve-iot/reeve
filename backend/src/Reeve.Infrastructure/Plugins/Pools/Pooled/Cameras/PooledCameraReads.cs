@@ -13,15 +13,17 @@ internal static class PooledCameraReads
 
     public static bool OnlyTheHostReaches(Uri baseUri)
     {
-        var host = baseUri.DnsSafeHost;
+        var host = baseUri.DnsSafeHost.TrimEnd('.');
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        return IPAddress.TryParse(host, out var address)
-            && (IPAddress.IsLoopback(address) || address.IsIPv6LinkLocal || IsIPv4LinkLocal(address));
+        return IPAddress.TryParse(baseUri.DnsSafeHost, out var parsed) && OnlyTheHostReaches(parsed.IsIPv4MappedToIPv6 ? parsed.MapToIPv4() : parsed);
     }
+
+    private static bool OnlyTheHostReaches(IPAddress address) =>
+        IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) || address.IsIPv6LinkLocal || IsIPv4LinkLocal(address);
 
     public static PooledPluginCallException OriginLocal() =>
         new(OriginLocalCode, "The plugin returned a media address that only the replica that hosts its pool can reach (a loopback or link-local address). A camera plugin has to return the camera's own address, one that every replica can reach.");

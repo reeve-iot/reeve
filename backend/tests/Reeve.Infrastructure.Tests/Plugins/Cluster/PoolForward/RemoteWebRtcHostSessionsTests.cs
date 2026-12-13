@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Plugins;
@@ -39,6 +40,8 @@ public sealed class RemoteWebRtcHostSessionsTests
 
         public required PooledRig Pool { get; init; }
 
+        public required FakeTimeProvider Time { get; init; }
+
         public required PooledRig.RigInstance Instance { get; init; }
 
         public required ProbeFile Probe { get; init; }
@@ -62,6 +65,7 @@ public sealed class RemoteWebRtcHostSessionsTests
             given["probe"] = probe.Path;
             var instance = pool.NewInstance([.. given.Select(pair => (pair.Key, pair.Value))]);
             await instance.Plugin.StartAsync(CancellationToken.None).GuardedAsync("the instance to start");
+            var time = new FakeTimeProvider();
             var relay = Substitute.For<IReplicaRequestRelay>();
             relay.Local.Returns(new ReplicaProcess("host", Guid.NewGuid()));
             relay.MaxPayloadBytes.Returns(1024 * 1024);
@@ -70,11 +74,12 @@ public sealed class RemoteWebRtcHostSessionsTests
             var rig = new HostRig
             {
                 Pool = pool,
+                Time = time,
                 Instance = instance,
                 Binding = instance.Binding!,
                 Probe = probe,
                 Relay = relay,
-                Sessions = new RemoteWebRtcHostSessions(relay, new Lazy<IPluginInstanceManager>(manager), NullLoggerFactory.Instance),
+                Sessions = new RemoteWebRtcHostSessions(relay, new Lazy<IPluginInstanceManager>(manager), time, NullLoggerFactory.Instance),
             };
             relay.SendWithoutRosterAsync(
                     Arg.Any<ReplicaProcess>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
@@ -259,7 +264,8 @@ public sealed class RemoteWebRtcHostSessionsTests
 
         await later.Should().ThrowAsync<PoolCallException>();
         rig.Handles.Should().Be(0);
-        rig.Callbacks.Should().ContainSingle();
+        rig.Callbacks.Select(callback => callback.Sequence).Should().Equal(1L, 2L);
+        SignalOf(rig.Callbacks[1]).Kind.Should().Be(CameraSignalKind.End);
         rig.Pool.Calls.RequestsTo<WebRtcSessionRef>(CameraTargets.Close).Single().SessionId.Should().Be(sessionId);
     }
 
@@ -289,6 +295,7 @@ public sealed class RemoteWebRtcHostSessionsTests
         await rig.SettleAsync();
 
         rig.Handles.Should().Be(0);
+        rig.Callbacks.Should().NotBeEmpty();
     }
 
     [Fact]
@@ -398,10 +405,13 @@ public sealed class RemoteWebRtcHostSessionsTests
             CancellationToken.None).GuardedAsync("the second open");
 
         rig.Sessions.OnRefreshed(new RemoteRefresh(new HashSet<Guid> { other.ProcessId }, new Dictionary<string, Guid>()));
+        await rig.WaitForCallbacksAsync(1);
         await rig.Pool.Calls.WaitForCallAsync(CameraTargets.Close).GuardedAsync("the pool session to be closed");
         await rig.SettleAsync();
 
         rig.Handles.Should().Be(1);
+        rig.Callbacks.Should().ContainSingle().Which.SessionId.Should().Be(gone);
+        SignalOf(rig.Callbacks.Single()).Kind.Should().Be(CameraSignalKind.End);
         rig.Pool.Calls.RequestsTo<WebRtcSessionRef>(CameraTargets.Close).Single().SessionId.Should().Be(gone);
         await rig.SendAsync(kept, Candidate("still")).GuardedAsync("a send on the kept session");
     }
@@ -411,14 +421,16 @@ public sealed class RemoteWebRtcHostSessionsTests
     {
         await using var rig = await HostRig.StartAsync();
         var sessionId = Guid.NewGuid();
-        rig.Relay.RequestSize(Arg.Any<string>(), Arg.Any<string>(), true).Returns(1024 * 1024 + 1);
+        rig.Relay.RequestSize(Arg.Any<string>(), Arg.Any<string>(), true).Returns(call => call.ArgAt<string>(1).Contains("Candidate") ? 1024 * 1024 + 1 : 100);
         await rig.OpenAsync(sessionId);
 
         await rig.PluginRaisesAsync(sessionId, Candidate("a"));
+        await rig.WaitForCallbacksAsync(1);
         await rig.Pool.Calls.WaitForCallAsync(CameraTargets.Close).GuardedAsync("the pool session to be closed");
         await rig.SettleAsync();
 
-        rig.Callbacks.Should().BeEmpty();
+        var sent = rig.Callbacks.Single();
+        SignalOf(sent).Kind.Should().Be(CameraSignalKind.End);
         rig.Handles.Should().Be(0);
     }
 
@@ -452,7 +464,7 @@ public sealed class RemoteWebRtcHostSessionsTests
         await using var rig = await HostRig.StartAsync();
         var manager = Substitute.For<IPluginInstanceManager>();
         manager.GetPlugin(rig.Instance.InstanceId).Returns(Substitute.For<Reeve.PluginAbstractions.IReevePlugin>());
-        var sessions = new RemoteWebRtcHostSessions(rig.Relay, new Lazy<IPluginInstanceManager>(manager), NullLoggerFactory.Instance);
+        var sessions = new RemoteWebRtcHostSessions(rig.Relay, new Lazy<IPluginInstanceManager>(manager), TimeProvider.System, NullLoggerFactory.Instance);
         var body = JsonSerializer.SerializeToElement(
             new RemoteWebRtcOpenRequest(Forwarder, "plain", Guid.NewGuid()), PoolForwardJsonContext.Default.RemoteWebRtcOpenRequest);
 
@@ -478,6 +490,90 @@ public sealed class RemoteWebRtcHostSessionsTests
 
         closed.Should().BeTrue();
         answer.Opened.Should().BeFalse();
+        rig.Handles.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_failed_delivery_of_the_end_signal_itself_is_not_followed_by_another_end()
+    {
+        await using var rig = await HostRig.StartAsync();
+        var sessionId = Guid.NewGuid();
+        rig.AnswerAll(PoolCallbackStatus.UnknownSession);
+        await rig.OpenAsync(sessionId);
+
+        rig.Pool.Bindings.Unbind(rig.Binding);
+        await rig.WaitForCallbacksAsync(1);
+        await rig.SettleAsync();
+
+        rig.Callbacks.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_stop_waits_for_the_closes_in_flight_no_longer_than_the_close_bound_and_does_not_throw()
+    {
+        await using var rig = await HostRig.StartAsync();
+        var sessionId = Guid.NewGuid();
+        rig.AnswerAll(PoolCallbackStatus.UnknownSession);
+        var hold = rig.Pool.Calls.HoldCalls(CameraTargets.Close);
+        await rig.OpenAsync(sessionId);
+        await rig.PluginRaisesAsync(sessionId, Candidate("a"));
+        await rig.Pool.Calls.WaitForCallAsync(CameraTargets.Close).GuardedAsync("the close to start");
+
+        var stop = rig.Sessions.StopAsync(CancellationToken.None);
+        stop.IsCompleted.Should().BeFalse();
+        rig.Time.Advance(Reeve.Infrastructure.Plugins.Pools.Pooled.Cameras.PooledWebRtcSession.CloseBound);
+
+        var finished = async () => await stop.GuardedAsync("the stop to give up waiting");
+        await finished.Should().NotThrowAsync();
+        hold.Release();
+        await rig.SettleAsync();
+    }
+
+    [Fact]
+    public async Task A_stop_that_is_cancelled_does_not_throw()
+    {
+        await using var rig = await HostRig.StartAsync();
+        var sessionId = Guid.NewGuid();
+        rig.AnswerAll(PoolCallbackStatus.UnknownSession);
+        var hold = rig.Pool.Calls.HoldCalls(CameraTargets.Close);
+        await rig.OpenAsync(sessionId);
+        await rig.PluginRaisesAsync(sessionId, Candidate("a"));
+        await rig.Pool.Calls.WaitForCallAsync(CameraTargets.Close).GuardedAsync("the close to start");
+        using var cancellation = new CancellationTokenSource();
+
+        var stop = rig.Sessions.StopAsync(cancellation.Token);
+        await cancellation.CancelAsync();
+
+        var finished = async () => await stop.GuardedAsync("the stop to end");
+        await finished.Should().NotThrowAsync();
+        hold.Release();
+        await rig.SettleAsync();
+    }
+
+    [Fact]
+    public async Task An_open_with_an_empty_session_id_is_refused_as_malformed()
+    {
+        await using var rig = await HostRig.StartAsync();
+
+        var open = () => rig.OpenAsync(Guid.Empty);
+
+        (await open.Should().ThrowAsync<PoolCallException>()).Which.Code.Should().Be(PoolCallCodes.MalformedRequest);
+        rig.Handles.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_payload_that_cannot_be_built_ends_the_session_and_does_not_throw_into_the_pump()
+    {
+        await using var rig = await HostRig.StartAsync();
+        var sessionId = Guid.NewGuid();
+        rig.Relay.RequestSize(Arg.Any<string>(), Arg.Any<string>(), true).Returns(_ => throw new InvalidOperationException("sealing failed"));
+        await rig.OpenAsync(sessionId);
+
+        await rig.PluginRaisesAsync(sessionId, Candidate("a"));
+        await rig.Pool.Calls.WaitForCallAsync(CameraTargets.Close).GuardedAsync("the pool session to be closed");
+        await rig.SettleAsync();
+
+        rig.Callbacks.Should().BeEmpty();
         rig.Handles.Should().Be(0);
     }
 

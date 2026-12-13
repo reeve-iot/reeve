@@ -29,6 +29,8 @@ internal sealed class RemotePluginRig
             .Create(TypeId, "1.0.0", "/plugins/pool-fixture/pool-fixture.dll", PooledFactories.MinimalDeclaration);
         Registry.TryRegister(Factory, PluginFactoryOrigin.HotNativeInstall, "1.0.0");
         Entry = EntryOf(Forward, Contracts);
+        Sessions = new PoolCallbackSessions(
+            Forward.SenderRelay, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Time, NullLogger<PoolCallbackSessions>.Instance);
     }
 
     public PoolForwardRig Forward { get; } = new();
@@ -47,10 +49,8 @@ internal sealed class RemotePluginRig
 
     public List<RemoteKey> Forgotten { get; } = [];
 
-    private PoolCallbackSessions? sessions;
 
-    public PoolCallbackSessions Sessions => sessions ??= new PoolCallbackSessions(
-        Forward.SenderRelay, new Reeve.Infrastructure.Cluster.ReplicaEligibility(), Time, NullLogger<PoolCallbackSessions>.Instance);
+    public PoolCallbackSessions Sessions { get; }
 
     public PooledRemotePlugin Plugin => Factory.CreateRemote(Entry, Forward.Sender, Forgotten.Add, Interval, Sessions);
 
