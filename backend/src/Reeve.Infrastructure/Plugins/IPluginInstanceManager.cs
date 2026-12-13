@@ -26,6 +26,8 @@ public interface IPluginInstanceManager
 
     IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances();
 
+    bool RemoteTableUnknown => false;
+
     IReadOnlyCollection<IDiscoveryProvider> GetDiscoveryProviders();
 
     IReadOnlyCollection<IDeviceOnboardingProvider> GetOnboardingProviders()

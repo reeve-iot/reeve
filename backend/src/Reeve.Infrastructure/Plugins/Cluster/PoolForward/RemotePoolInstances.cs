@@ -21,6 +21,8 @@ internal sealed partial class RemotePoolInstances(
     private HashSet<RemoteKey> forgotten = [];
     private bool unreadable;
 
+    public bool IsKnown => !coordination.IsClustered || Current() is not null;
+
     public RemoteEntry? EntryOf(Guid instanceId) =>
         Current() is { } held && held.ById.TryGetValue(instanceId, out var entry) && !IsForgotten(entry.Key) ? entry : null;
 

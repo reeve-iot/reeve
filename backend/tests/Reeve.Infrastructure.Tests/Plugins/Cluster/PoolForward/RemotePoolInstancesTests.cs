@@ -142,6 +142,32 @@ public sealed class RemotePoolInstancesTests
     }
 
     [Fact]
+    public async Task The_table_is_known_after_a_read_until_it_is_older_than_the_stale_age_and_is_not_known_before_the_first_read_or_after_it()
+    {
+        Reads(Report("reeve-1", hostProcess, Pool("garage", null, null, Instance())));
+        var cache = Cache();
+        cache.IsKnown.Should().BeFalse();
+
+        await cache.RefreshAsync(default);
+        cache.IsKnown.Should().BeTrue();
+
+        Fails();
+        await cache.RefreshAsync(default);
+        cache.IsKnown.Should().BeTrue();
+
+        time.Advance(ReplicaRosterReader.ReportStaleAfter + TimeSpan.FromSeconds(1));
+        cache.IsKnown.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Without_a_cluster_the_table_counts_as_known_because_nothing_is_remote()
+    {
+        coordination.IsClustered.Returns(false);
+
+        Cache().IsKnown.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task A_read_that_works_again_makes_the_table_known_again()
     {
         var instance = Instance();
