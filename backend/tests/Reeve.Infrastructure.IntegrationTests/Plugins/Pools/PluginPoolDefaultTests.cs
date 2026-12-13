@@ -243,7 +243,8 @@ public sealed class PluginPoolDefaultTests(ClusterCaptureWorld world) : IClassFi
     {
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        await db.PluginPools.Where(pool => pool.Id == poolId).ExecuteDeleteAsync();
+        db.PluginPools.RemoveRange(await db.PluginPools.Where(pool => pool.Id == poolId).ToListAsync());
+        await db.SaveChangesAsync();
     }
 
     private async Task MakeDefaultAsync(string poolId)
@@ -314,7 +315,8 @@ public sealed class PluginPoolDefaultTests(ClusterCaptureWorld world) : IClassFi
     {
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        await db.PluginPools.Where(pool => poolIds.Contains(pool.Id)).ExecuteDeleteAsync();
+        db.PluginPools.RemoveRange(await db.PluginPools.Where(pool => poolIds.Contains(pool.Id)).ToListAsync());
+        await db.SaveChangesAsync();
     }
 
     private static string NewPoolId() => $"dflt-{Guid.NewGuid():N}"[..20];

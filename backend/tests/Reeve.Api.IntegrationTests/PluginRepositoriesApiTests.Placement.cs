@@ -135,8 +135,9 @@ public sealed partial class PluginRepositoriesApiTests
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        await db.PluginPoolAssignments.ExecuteDeleteAsync();
-        await db.PluginPools.ExecuteDeleteAsync();
+        db.PluginPoolAssignments.RemoveRange(await db.PluginPoolAssignments.ToListAsync());
+        db.PluginPools.RemoveRange(await db.PluginPools.ToListAsync());
+        await db.SaveChangesAsync();
     }
 
     private async Task ClearDefaultAsync()

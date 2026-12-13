@@ -38,8 +38,9 @@ public sealed class UnplacedNativeTypesReportTests(ClusterCaptureWorld world) : 
         {
             await using var scope = world.Scope();
             var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            await db.PluginPoolAssignments.Where(row => row.PluginTypeId == placed).ExecuteDeleteAsync();
-            await db.PluginPools.Where(row => row.Id == poolId).ExecuteDeleteAsync();
+            db.PluginPoolAssignments.RemoveRange(await db.PluginPoolAssignments.Where(row => row.PluginTypeId == placed).ToListAsync());
+            db.PluginPools.RemoveRange(await db.PluginPools.Where(row => row.Id == poolId).ToListAsync());
+            await db.SaveChangesAsync();
         }
     }
 }

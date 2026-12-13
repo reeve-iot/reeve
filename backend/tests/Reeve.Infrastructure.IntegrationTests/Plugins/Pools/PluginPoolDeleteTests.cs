@@ -76,9 +76,10 @@ public sealed class PluginPoolDeleteTests(ClusterCaptureWorld world) : IClassFix
     {
         await using var scope = world.Scope();
         var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-        await db.PluginPoolAssignments.Where(row => row.PluginTypeId == typeId).ExecuteDeleteAsync();
-        await db.PluginInstallations.Where(row => row.PluginTypeId == typeId).ExecuteDeleteAsync();
-        await db.PluginPools.Where(row => row.Id == poolId).ExecuteDeleteAsync();
+        db.PluginPoolAssignments.RemoveRange(await db.PluginPoolAssignments.Where(row => row.PluginTypeId == typeId).ToListAsync());
+        db.PluginInstallations.RemoveRange(await db.PluginInstallations.Where(row => row.PluginTypeId == typeId).ToListAsync());
+        db.PluginPools.RemoveRange(await db.PluginPools.Where(row => row.Id == poolId).ToListAsync());
+        await db.SaveChangesAsync();
     }
 
     private static string NewPoolId() => $"del-{Guid.NewGuid():N}"[..20];
