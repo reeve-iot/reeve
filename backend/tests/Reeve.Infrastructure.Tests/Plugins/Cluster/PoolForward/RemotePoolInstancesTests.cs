@@ -290,6 +290,35 @@ public sealed class RemotePoolInstancesTests
     }
 
     [Fact]
+    public async Task A_refresh_says_a_feed_is_subscribed_when_another_replicas_pool_reports_one()
+    {
+        Reads(
+            Report("reeve-1", hostProcess, Pool("garage", null, null, Instance()) with { FeedSubscribed = true }),
+            Report("reeve-2", Guid.NewGuid(), Pool("cellar")));
+        var observer = new RecordingObserver();
+        observers.Add(observer);
+
+        await Cache().RefreshAsync(default);
+
+        observer.Refreshes.Single().FeedSubscribed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_refresh_says_no_feed_is_subscribed_when_only_this_replicas_own_pools_hold_one_or_the_reports_lack_the_flag()
+    {
+        Reads(
+            Report(Self, Guid.NewGuid(), Pool("attic") with { FeedSubscribed = true }),
+            Report("reeve-1", hostProcess, Pool("garage", null, null, Instance()) with { FeedSubscribed = false }),
+            Report("reeve-2", Guid.NewGuid(), Pool("cellar")));
+        var observer = new RecordingObserver();
+        observers.Add(observer);
+
+        await Cache().RefreshAsync(default);
+
+        observer.Refreshes.Single().FeedSubscribed.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_running_member_without_a_fresh_report_or_without_a_process_id_is_not_among_the_running_processes()
     {
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(Of(

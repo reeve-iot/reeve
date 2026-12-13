@@ -11,7 +11,7 @@ internal static class CountedPoolHosts
         {
             foreach (var pool in counted.Pools)
             {
-                var host = new PoolHost(pool.PoolId, counted.ReplicaId, counted.Report.ProcessId, pool.PoolReplicaId, pool.SinceUtc, pool.Build, pool.Instances);
+                var host = new PoolHost(pool.PoolId, counted.ReplicaId, counted.Report.ProcessId, pool.PoolReplicaId, pool.SinceUtc, pool.Build, pool.Instances, pool.FeedSubscribed ?? false);
                 if (!hosts.TryGetValue(pool.PoolId, out var held) || Later(host, held))
                 {
                     hosts[pool.PoolId] = host;

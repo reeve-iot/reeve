@@ -177,7 +177,18 @@ public static class ServiceCollectionExtensions
         services.AddReeveJob<Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob>(Reeve.Infrastructure.Cluster.ClusterWorkloadAlertJob.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.Anywhere);
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPluginInstanceNames, Reeve.Infrastructure.Plugins.EfPluginInstanceNames>();
         services.AddSingleton<Reeve.Application.ReplicaStatus.IReplicaRosterReader, Reeve.Infrastructure.Cluster.ReplicaStatus.ReplicaRosterReader>();
-        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.LocalHostedPools>();
+        services.AddSingleton(sp =>
+        {
+            var handles = sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.Pooled.PooledHandles>();
+            return new Reeve.Infrastructure.Plugins.Pools.LocalHostedPools(
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolPresence>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PoolLaunches>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolPlacements>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginInstanceManager>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Plugins.IPluginAssemblyChangeStore>(),
+                poolReplica => handles.Holds<Reeve.Infrastructure.Plugins.Pools.Pooled.Feeds.PooledFeedSubscription>(
+                    new Reeve.Infrastructure.Plugins.Pools.PoolReplicaId(poolReplica)));
+        });
         services.AddSingleton<Reeve.Application.ReplicaStatus.IPoolAlertFacts>(sp => new Reeve.Infrastructure.Plugins.Pools.PoolAlertFactsReader(
             sp.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.PluginRegistry>,
