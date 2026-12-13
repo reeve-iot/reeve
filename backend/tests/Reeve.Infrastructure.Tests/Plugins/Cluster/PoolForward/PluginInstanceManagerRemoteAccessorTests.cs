@@ -110,6 +110,16 @@ public sealed class PluginInstanceManagerRemoteAccessorTests : PluginInstanceMan
     }
 
     [Fact]
+    public void The_manager_says_the_remote_table_is_unknown_exactly_while_the_cache_does()
+    {
+        Manager.RemoteTableUnknown.Should().BeFalse();
+
+        remotes.TableKnown = false;
+
+        Manager.RemoteTableUnknown.Should().BeTrue();
+    }
+
+    [Fact]
     public void The_type_of_a_remote_entry_is_known_remote_only_while_the_entry_is_handed_out()
     {
         RemoteRuns();
@@ -213,7 +223,6 @@ public sealed class PluginInstanceManagerRemoteAccessorTests : PluginInstanceMan
         Manager.GetRepairFlowFactory(remoteId).Should().BeNull();
         Manager.GetHealth(remoteId).Status.Should().Be(PluginHealthStatus.Unknown);
         Manager.GetHealthSnapshot(remoteId).PluginTypeId.Should().BeNull();
-        Manager.GetPeerCallableInstances().Should().BeEmpty();
     }
 
     private readonly RefusingGuard refusing = new();

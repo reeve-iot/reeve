@@ -22,6 +22,12 @@ key ring shared by every replica
 | Workflow secret headers | `HttpRequest` node headers, with the workflow id as sub-purpose (below) |
 | Matter bridge media tickets | Short-lived tickets any replica reading the ring can verify; expiry is enforced by the protector |
 
+The relay that carries requests between replicas seals every request and answer with its own purpose
+(`Reeve.ReplicaRequestRelay`) on the same ring. A plugin's OAuth client secret crosses it only in that sealed envelope: the
+replica that owns the token refresh reads the refresh context from the replica that hosts the plugin's pool when they
+differ, and the secret is neither logged nor put into an error text
+([the relay](../cluster.md#requests-between-replicas)).
+
 Letting the framework own key derivation, initialisation vectors and tag verification means key
 material lives in exactly one place, survives restarts, and is readable by every replica. A
 per-process derived key silently produces ciphertext that another replica cannot read.

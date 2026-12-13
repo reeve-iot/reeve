@@ -74,6 +74,9 @@ function DiagnosticsHeader({ payload }: { payload: PluginDiagnosticsResponse }) 
         <HeaderField label="Type" value={payload.pluginTypeId} />
         <HeaderField label="Version" value={payload.version ?? 'unknown'} />
         <HeaderField label="Health" value={payload.currentHealth} />
+        {payload.healthReplicaId ? (
+          <HeaderField label="Health reported by" value={payload.healthReplicaId} />
+        ) : null}
         {payload.faultedReason ? (
           <HeaderField label="Faulted" value={payload.faultedReason} />
         ) : null}

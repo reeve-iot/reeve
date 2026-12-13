@@ -14,7 +14,9 @@ internal sealed record RemoteEntry(
     string? OnboardingKind,
     string? OnboardingDisplayName,
     string? PluginVersion,
-    bool HttpEndpoints)
+    bool HttpEndpoints,
+    string? LoadedSha = null,
+    string? PendingSha = null)
 {
     public PoolForwardDestination Destination => new(Host, PoolId, PoolReplicaId, InstanceId, Incarnation);
 

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Infrastructure.Cluster;
@@ -33,6 +34,7 @@ internal sealed class PoolForwardRig
             relay.AnswerSize(Arg.Any<string>()).Returns(call => Envelope.SealedAnswerSize(call.ArgAt<string>(0)));
         }
 
+        HostTargets.Targets.Returns([CameraTargets.Open, PoolForwardTargets.OAuthRefreshContextRead, PoolForwardTargets.InstanceReload, PoolForwardTargets.ReloadPreviewRead]);
         Plugin.BoundReplica.Returns(ReplicaId);
         Replicas.Find(ReplicaId).Returns(new PoolReplica(PoolId, ReplicaId, 1, Caller, CancellationToken.None));
         Plugins.GetPluginIncarnation(InstanceId).Returns(new PluginIncarnation(Plugin, Incarnation));
@@ -40,7 +42,7 @@ internal sealed class PoolForwardRig
         Plugins.IsPermissionGranted(InstanceId, Arg.Any<string>()).Returns(true);
         Host = new PoolForwardHost(
             HostRelay, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Eligibility, new Lazy<IPluginInstanceManager>(Plugins),
-            HostTargets, NullLogger<PoolForwardHost>.Instance);
+            [HostTargets], Time, NullLogger<PoolForwardHost>.Instance);
         Sender = new PoolForwardSender(SenderRelay);
         Destination = new PoolForwardDestination(HostRelay.Local, PoolId, ReplicaId.Value, InstanceId, Incarnation);
         SenderRelay.SendWithoutRosterAsync(
@@ -50,6 +52,9 @@ internal sealed class PoolForwardRig
     }
 
     public const long Incarnation = 7;
+
+    public PoolForwardHost HostOver(params IForwardHostTargets[] sets) =>
+        new(HostRelay, new PoolCalls(() => Replicas, TestPoolLaunches.Child()), Eligibility, new Lazy<IPluginInstanceManager>(Plugins), sets, Time, NullLogger<PoolForwardHost>.Instance);
 
     public ReplicaRelayEnvelope Envelope { get; }
 
@@ -68,6 +73,8 @@ internal sealed class PoolForwardRig
     public IForwardHostTargets HostTargets { get; } = Substitute.For<IForwardHostTargets>();
 
     public ReplicaEligibility Eligibility { get; } = new();
+
+    public FakeTimeProvider Time { get; } = new(RemoteRoster.Now);
 
     public PoolReplicaId ReplicaId { get; } = PoolReplicaId.New();
 

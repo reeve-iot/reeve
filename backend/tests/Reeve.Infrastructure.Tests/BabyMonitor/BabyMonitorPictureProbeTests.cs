@@ -32,6 +32,16 @@ public sealed class BabyMonitorPictureProbeTests
     }
 
     [Fact]
+    public async Task A_plugin_that_is_absent_while_the_table_of_remote_instances_is_not_known_gives_no_verdict_and_not_failing()
+    {
+        var rig = new Rig();
+        rig.Plugins.GetPlugin(rig.Instance).Returns((IReevePlugin?)null);
+        rig.Plugins.RemoteTableUnknown.Returns(true);
+
+        (await rig.Probe().ProbeAsync(rig.Route, withinWarmup: false, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_plugin_that_is_not_running_in_safe_mode_gives_no_verdict_at_any_time()
     {
         var rig = new Rig();

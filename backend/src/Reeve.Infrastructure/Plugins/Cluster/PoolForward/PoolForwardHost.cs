@@ -15,9 +15,12 @@ internal sealed class PoolForwardHost(
     PoolCalls calls,
     ReplicaEligibility eligibility,
     Lazy<IPluginInstanceManager> plugins,
-    IForwardHostTargets hostTargets,
+    IEnumerable<IForwardHostTargets> hostTargets,
+    TimeProvider time,
     ILogger<PoolForwardHost> logger)
 {
+    private readonly Dictionary<string, IForwardHostTargets> hostTargetsByName = ByName(hostTargets);
+
     public async Task<string> HandleAsync(string payload, CancellationToken cancellationToken)
     {
         PoolForwardRequest request;
@@ -84,8 +87,8 @@ internal sealed class PoolForwardHost(
     }
 
     private Task<JsonElement> RunAsync(PoolForwardRequest request, CancellationToken cancellationToken) =>
-        hostTargets.Handles(request.Target)
-            ? hostTargets.RunAsync(request, cancellationToken)
+        hostTargetsByName.TryGetValue(request.Target, out var hostTarget)
+            ? RunHostTargetAsync(hostTarget, request, cancellationToken)
             : calls.CallAsync(
                 new PoolReplicaId(request.PoolReplicaId),
                 request.Target,
@@ -94,6 +97,37 @@ internal sealed class PoolForwardHost(
                 PoolForwardJsonContext.Default.JsonElement,
                 new PoolCallOptions(TimeSpan.FromMilliseconds(request.DeadlineMilliseconds), Owner: PoolOwners.Instance(request.InstanceId)),
                 cancellationToken);
+
+    private async Task<JsonElement> RunHostTargetAsync(IForwardHostTargets hostTarget, PoolForwardRequest request, CancellationToken cancellationToken)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(request.DeadlineMilliseconds), time);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        try
+        {
+            return await hostTarget.RunAsync(request, bounded.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException("The host did not finish the forwarded call within the deadline the caller carried.");
+        }
+    }
+
+    private static Dictionary<string, IForwardHostTargets> ByName(IEnumerable<IForwardHostTargets> sets)
+    {
+        var byName = new Dictionary<string, IForwardHostTargets>(StringComparer.Ordinal);
+        foreach (var set in sets)
+        {
+            foreach (var target in set.Targets)
+            {
+                if (!byName.TryAdd(target, set))
+                {
+                    throw new InvalidOperationException($"Two sets of host-side forward targets answer '{target}'. Register each host-side target in one set only.");
+                }
+            }
+        }
+
+        return byName;
+    }
 
     private string FailedAnswer(PoolForwardRequest request, PoolCallException ex)
     {

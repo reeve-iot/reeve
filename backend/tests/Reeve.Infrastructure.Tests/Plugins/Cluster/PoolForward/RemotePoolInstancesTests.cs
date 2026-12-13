@@ -53,7 +53,7 @@ public sealed class RemotePoolInstancesTests
     {
         var instance = Instance(
             contracts: [InstanceContracts.Input, InstanceContracts.HttpEndpoint], httpEndpoints: false,
-            discovery: "Fixture.Provider", onboardingKind: "fixture", onboardingName: "Fixture", version: "1.2.3");
+            discovery: "Fixture.Provider", onboardingKind: "fixture", onboardingName: "Fixture", version: "1.2.3", loadedSha: "aaa", pendingSha: "bbb");
         var replica = Guid.NewGuid();
         Reads(Report("reeve-1", hostProcess, Pool("garage", replica, null, instance)));
         var cache = Cache();
@@ -67,6 +67,7 @@ public sealed class RemotePoolInstancesTests
         entry.Host.Should().Be(new Reeve.Application.Abstractions.ReplicaProcess("reeve-1", hostProcess));
         entry.Incarnation.Should().Be(3);
         entry.Contracts.Should().BeEquivalentTo(InstanceContracts.Input, InstanceContracts.HttpEndpoint);
+        (entry.LoadedSha, entry.PendingSha).Should().Be(("aaa", "bbb"));
         (entry.DiscoveryProviderType, entry.OnboardingKind, entry.OnboardingDisplayName, entry.PluginVersion, entry.HttpEndpoints).Should()
             .Be(("Fixture.Provider", "fixture", "Fixture", "1.2.3", false));
         cache.Entries().Should().ContainSingle();
@@ -139,6 +140,32 @@ public sealed class RemotePoolInstancesTests
         await cache.RefreshAsync(default);
         cache.EntryOf(instance.InstanceId).Should().BeNull();
         cache.Entries().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_table_is_known_after_a_read_until_it_is_older_than_the_stale_age_and_is_not_known_before_the_first_read_or_after_it()
+    {
+        Reads(Report("reeve-1", hostProcess, Pool("garage", null, null, Instance())));
+        var cache = Cache();
+        cache.IsKnown.Should().BeFalse();
+
+        await cache.RefreshAsync(default);
+        cache.IsKnown.Should().BeTrue();
+
+        Fails();
+        await cache.RefreshAsync(default);
+        cache.IsKnown.Should().BeTrue();
+
+        time.Advance(ReplicaRosterReader.ReportStaleAfter + TimeSpan.FromSeconds(1));
+        cache.IsKnown.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Without_a_cluster_the_table_counts_as_known_because_nothing_is_remote()
+    {
+        coordination.IsClustered.Returns(false);
+
+        Cache().IsKnown.Should().BeTrue();
     }
 
     [Fact]

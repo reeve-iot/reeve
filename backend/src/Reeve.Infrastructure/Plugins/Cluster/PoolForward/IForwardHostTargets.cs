@@ -4,7 +4,7 @@ namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
 internal interface IForwardHostTargets
 {
-    bool Handles(string target);
+    IReadOnlyCollection<string> Targets { get; }
 
     Task<JsonElement> RunAsync(PoolForwardRequest request, CancellationToken cancellationToken);
 }

@@ -53,6 +53,9 @@ internal sealed class PluginsArea : ContractArea
             .Member<PluginTypeResponse>(nameof(PluginTypeResponse.RequiresConsent))
                 .Default(true, "a backend that does not write it still gets the consent screen; skipping it is the unsafe reading");
 
+        area.Member<PluginReloadPreviewResponse>(nameof(PluginReloadPreviewResponse.BuildKnown))
+                .Default(true, "a backend that does not write it reads the runtime of the replica that served the request, as before");
+
         area.Member<PluginPoolResponse>(nameof(PluginPoolResponse.Types)).DefaultEmpty(MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.RequiredProcesses)).Default(1, MayBeAbsent)
             .Member<PluginPoolResponse>(nameof(PluginPoolResponse.HostReplicaId)).Default(null, MayBeAbsent);

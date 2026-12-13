@@ -4,6 +4,8 @@ namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
 public interface IRemotePlugins
 {
+    bool TableKnown { get; }
+
     RemotePlugin? Find(Guid instanceId);
 
     IReadOnlyList<RemotePlugin> All();

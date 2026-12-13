@@ -731,6 +731,7 @@ export const pluginPoolUpdateRequestSchema = z.object({
 export type PluginPoolUpdateRequest = z.infer<typeof pluginPoolUpdateRequestSchema>
 
 export const pluginReloadPreviewResponseSchema = z.object({
+  buildKnown: z.boolean().default(true),
   loadedSha: z.string().nullable(),
   pendingSha: z.string().nullable(),
   fromVersion: z.string().nullable(),

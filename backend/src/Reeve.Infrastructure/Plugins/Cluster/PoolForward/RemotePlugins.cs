@@ -14,6 +14,8 @@ internal sealed class RemotePlugins(
     private readonly Lock gate = new();
     private readonly Dictionary<Guid, PooledRemotePlugin> built = [];
 
+    public bool TableKnown => instances.IsKnown;
+
     public RemotePlugin? Find(Guid instanceId) =>
         instances.EntryOf(instanceId) is { } entry ? Of(entry) : null;
 
@@ -46,6 +48,7 @@ internal sealed class RemotePlugins(
         {
             if (built.TryGetValue(entry.InstanceId, out var held) && held.Key == entry.Key)
             {
+                held.ReadBuild(entry);
                 return held;
             }
 

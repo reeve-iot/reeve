@@ -65,6 +65,7 @@ function installReloadHandlers(options: { onReloadCalled?: () => void } = {}) {
   server.use(
     http.get(`/api/plugins/instances/${TEST_INSTANCE_ID}/reload-preview`, () =>
       HttpResponse.json({
+        buildKnown: true,
         loadedSha: LOADED_SHA,
         pendingSha: PENDING_SHA,
         fromVersion: null,

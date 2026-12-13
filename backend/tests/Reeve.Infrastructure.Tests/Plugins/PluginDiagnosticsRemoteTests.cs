@@ -24,6 +24,7 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
     private readonly ReeveDbContext db = new(new DbContextOptionsBuilder<ReeveDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
     private readonly IPluginInstanceManager manager = Substitute.For<IPluginInstanceManager>();
     private readonly IPluginHealthView health = Substitute.For<IPluginHealthView>();
+    private readonly Reeve.Tests.Shared.FixedPoolHostRule hostRule = Reeve.Tests.Shared.FixedPoolHostRule.Never().HostedElsewhere(PoolForwardRig.PoolId);
     private readonly Guid instanceId;
 
     public PluginDiagnosticsRemoteTests()
@@ -46,7 +47,8 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
         Options.Create(new PluginsOptions()),
         Substitute.For<IReplicaIdentity>(),
         NullLogger<PluginDiagnosticsService>.Instance,
-        healthView: health);
+        healthView: health,
+        poolHostRule: hostRule);
 
     private void RoutesHealth(PluginHealthStatus status, string? message) =>
         health.ReadAsync(Arg.Any<IReadOnlyCollection<PluginInstance>>(), Arg.Any<CancellationToken>())
@@ -68,7 +70,6 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
         payload.RestartCount.Should().Be(0);
         payload.AssemblyPath.Should().BeNull();
         payload.PluginCustomData.Should().ContainKey("queue").WhoseValue.Should().Be(3L);
-        manager.DidNotReceive().GetHealthSnapshot(instanceId);
     }
 
     [Fact]
@@ -88,6 +89,7 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
     public async Task An_instance_with_a_local_copy_keeps_the_local_snapshot_and_never_asks_the_roster()
     {
         manager.GetLoadedOrRemotePlugin(instanceId).Returns(Substitute.For<IReevePlugin>());
+        manager.IsInstanceRunning(instanceId).Returns(true);
         manager.GetHealthSnapshot(instanceId).Returns(
             new PluginRuntimeHealthSnapshot(PluginHealthStatus.Healthy, null, DateTimeOffset.UnixEpoch, 2, null, "/x.dll", RemotePluginRig.TypeId));
 
@@ -99,14 +101,14 @@ public sealed class PluginDiagnosticsRemoteTests : IDisposable
     }
 
     [Fact]
-    public async Task An_instance_that_runs_nowhere_this_backend_knows_keeps_the_local_snapshot()
+    public async Task An_instance_that_runs_nowhere_this_backend_knows_asks_the_roster_and_keeps_the_local_snapshot_when_it_has_no_answer()
     {
         manager.GetLoadedOrRemotePlugin(instanceId).Returns((IReevePlugin?)null);
 
         var payload = await Service().BuildAsync(Guid.NewGuid(), instanceId, CancellationToken.None);
 
         payload.CurrentHealth.Should().Be(nameof(PluginHealthStatus.Unknown));
-        await health.DidNotReceiveWithAnyArgs().ReadAsync(default!, default);
+        await health.ReceivedWithAnyArgs(1).ReadAsync(default!, default);
     }
 
     [Fact]

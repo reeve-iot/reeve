@@ -19,6 +19,7 @@ public sealed partial class PluginPoolsController(
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<PluginPoolResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<IReadOnlyList<PluginPoolResponse>>> List(CancellationToken cancellationToken)
     {
         try
@@ -156,6 +157,7 @@ public sealed partial class PluginPoolsController(
             PoolRequestRefusals.PoolIdInvalidCode or PoolRequestRefusals.PoolNameInvalidCode
                 or PoolRequestRefusals.PoolReservedCode or PoolRequestRefusals.RequiredProcessesInvalidCode => StatusCodes.Status400BadRequest,
             PoolRequestRefusals.PoolExistsCode or PoolRequestRefusals.PoolHasTypesCode => StatusCodes.Status409Conflict,
+            PoolRequestRefusals.PoolHostsUnreadableCode => StatusCodes.Status503ServiceUnavailable,
             _ => throw new InvalidOperationException($"The refusal code '{exception.Code}' has no status."),
         };
         return StatusCode(status, CreateProblemWithCode(status, exception.Code, exception.Message));

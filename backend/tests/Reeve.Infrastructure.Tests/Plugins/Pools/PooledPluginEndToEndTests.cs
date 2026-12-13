@@ -259,6 +259,7 @@ public abstract class PooledPluginEndToEndTests(PoolTransport transport) : Poole
             new SafeModeState(false, null),
             new OAuthReauthAlert(
                 Substitute.For<Reeve.Infrastructure.Plugins.Repairs.IPluginIssueRegistryFactory>(), scopes, NullLogger<OAuthReauthAlert>.Instance),
+            new Reeve.Infrastructure.Tests.Plugins.OAuth.FakeRemoteOAuthContexts(),
             NullLogger<OAuthClientTokenRefreshRunner>.Instance);
     }
 

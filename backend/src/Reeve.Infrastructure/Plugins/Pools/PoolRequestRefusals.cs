@@ -12,6 +12,7 @@ public static class PoolRequestRefusals
     public const string PoolExistsCode = "pool_exists";
     public const string PoolUnknownCode = "pool_unknown";
     public const string PoolHasTypesCode = "pool_has_types";
+    public const string PoolHostsUnreadableCode = "pool_hosts_unreadable";
 
     public const int NameMaxLength = 100;
 
@@ -35,6 +36,9 @@ public static class PoolRequestRefusals
 
     public static PluginPoolRefusedException PoolUnknown(string poolId) =>
         new(PoolUnknownCode, $"The pool '{poolId}' does not exist.");
+
+    public static PluginPoolRefusedException PoolHostsUnreadable() =>
+        new(PoolHostsUnreadableCode, "The replicas that host the plugin pools cannot be read now, so this replica cannot say which pools are connected. Try again in a moment.");
 
     public static PluginPoolRefusedException PoolHasTypes(string poolId, IReadOnlyList<string> sortedTypeIds)
     {

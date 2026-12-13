@@ -8,6 +8,8 @@ internal sealed class NoRemotePlugins : IRemotePlugins
 
     public static Func<IRemotePlugins> Lookup { get; } = () => Instance;
 
+    public bool TableKnown => true;
+
     public RemotePlugin? Find(Guid instanceId) => null;
 
     public IReadOnlyList<RemotePlugin> All() => [];

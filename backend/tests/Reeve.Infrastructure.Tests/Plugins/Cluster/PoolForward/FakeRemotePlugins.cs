@@ -6,6 +6,8 @@ internal sealed class FakeRemotePlugins : IRemotePlugins
 {
     private readonly Dictionary<Guid, RemotePlugin> held = [];
 
+    public bool TableKnown { get; set; } = true;
+
     public void Add(RemotePlugin remote) => held[remote.InstanceId] = remote;
 
     public RemotePlugin? Find(Guid instanceId) => held.GetValueOrDefault(instanceId);

@@ -733,6 +733,13 @@ public static class ServiceCollectionExtensions
             sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IForwardHostTargets>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IForwardHostTargets, Reeve.Infrastructure.Plugins.Cluster.PoolForward.OAuthRefreshContextHostTarget>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IForwardHostTargets>(sp =>
+            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.ReloadPreviewHostTarget>(
+                sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IForwardHostTargets>(sp =>
+            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.Cluster.PoolForward.InstanceReloadHostTarget>(
+                sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddSingleton<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemoteRefreshObserver>(sp =>
             sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
         services.AddHostedService(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.RemoteWebRtcHostSessions>());
@@ -1696,6 +1703,9 @@ public static class ServiceCollectionExtensions
             })
             .AddEgressAttribution("core:oauth-refresh");
         services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.OAuthReauthAlert>();
+        services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.IRemoteOAuthRefreshContexts>(sp =>
+            ActivatorUtilities.CreateInstance<Reeve.Infrastructure.Plugins.OAuth.RemoteOAuthRefreshContexts>(
+                sp, new Lazy<IPluginInstanceManager>(() => sp.GetRequiredService<IPluginInstanceManager>())));
         services.AddSingleton<Reeve.Infrastructure.Plugins.OAuth.OAuthClientTokenRefreshRunner>();
         services.AddReeveTenureUnit<Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit>(
             Reeve.Infrastructure.Cluster.OwnedUnits.OAuthTokenRefreshOwnedUnit.Key, Reeve.Infrastructure.Cluster.Units.SafeModeCapability.NotInSafeMode);

@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
+using Reeve.Infrastructure.Plugins.Pools.Pooled;
 using Reeve.PluginAbstractions;
 using Xunit;
 
@@ -200,6 +202,53 @@ public sealed class PeerInvokeDispatcherTests
         await Assert.ThrowsAsync<PeerInvokeException>(() => sut.InvokeAsync("spotify", "x"));
         await audit.Received(1).WriteAsync(
             "peer-invoke", "plugin", Arg.Any<Guid?>(), Arg.Any<Guid?>(), Arg.Any<object?>(), Arg.Any<CancellationToken>());
+    }
+
+    private static string OutcomeOf(IPluginAuditSink audit) =>
+        System.Text.Json.JsonSerializer.SerializeToElement(audit.ReceivedCalls().Single().GetArguments()[4]).GetProperty("outcome").GetString()!;
+
+    [Theory]
+    [InlineData(PoolForwardCodes.Gone)]
+    [InlineData(PoolForwardCodes.NotHost)]
+    [InlineData(PoolForwardCodes.HostFenced)]
+    [InlineData(PoolForwardCodes.NotAdmitted)]
+    [InlineData(PoolForwardCodes.BuildMismatch)]
+    [InlineData(PoolForwardCodes.NotTaken)]
+    [InlineData(PoolForwardCodes.TooLarge)]
+    public async Task a_peer_call_that_a_forward_never_ran_is_not_available_and_audited_unavailable(string code)
+    {
+        var peer = (Guid.NewGuid(), "spotify", (IPeerCallHandler)new FuncPeer((_, _) => throw new PooledPluginCallException(code, "nothing ran")));
+        var (sut, _, audit, _) = Build(peer);
+
+        var thrown = await Assert.ThrowsAsync<PeerPluginNotAvailableException>(() => sut.InvokeAsync("spotify", "x"));
+
+        thrown.Message.Should().Contain("nothing ran");
+        OutcomeOf(audit).Should().Be("unavailable");
+    }
+
+    [Theory]
+    [InlineData(PoolForwardCodes.Failed)]
+    [InlineData("plugin_failed")]
+    public async Task a_peer_call_a_forward_may_have_run_is_a_failed_call_and_audited_failed(string code)
+    {
+        var peer = (Guid.NewGuid(), "spotify", (IPeerCallHandler)new FuncPeer((_, _) => throw new PooledPluginCallException(code, "SECRET detail")));
+        var (sut, _, audit, _) = Build(peer);
+
+        var thrown = await Assert.ThrowsAsync<PeerInvokeException>(() => sut.InvokeAsync("spotify", "x"));
+
+        thrown.Message.Should().NotContain("SECRET");
+        OutcomeOf(audit).Should().Be("failed");
+    }
+
+    [Fact]
+    public async Task an_unconfirmed_forward_of_a_peer_call_is_a_failed_call_and_audited_failed()
+    {
+        var peer = (Guid.NewGuid(), "spotify", (IPeerCallHandler)new FuncPeer((_, _) => throw new TimeoutException("forward unconfirmed")));
+        var (sut, _, audit, _) = Build(peer);
+
+        await Assert.ThrowsAsync<PeerInvokeException>(() => sut.InvokeAsync("spotify", "x"));
+
+        OutcomeOf(audit).Should().Be("failed");
     }
 
     [Fact]

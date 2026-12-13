@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Reeve.Application.Abstractions;
+using Reeve.Contracts;
+using Reeve.PluginAbstractions;
 
 namespace Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 
@@ -30,6 +32,19 @@ internal sealed record RemoteWebRtcOpenRequest(
     [property: JsonRequired] string SourceId,
     Guid SessionId);
 
+internal sealed record InstanceReloadRequest(Guid ActorUserId);
+
+internal sealed record ReloadPreviewBuildAnswer(string? LoadedSha, string? PendingSha);
+
+internal sealed record OAuthRefreshContextAnswer(OAuthRefreshContext? Context)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Context = ").Append(Context is null ? "null" : "***");
+        return true;
+    }
+}
+
 [JsonSourceGenerationOptions(
     JsonSerializerDefaults.Web,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -38,6 +53,10 @@ internal sealed record RemoteWebRtcOpenRequest(
 [JsonSerializable(typeof(PoolForwardRequest))]
 [JsonSerializable(typeof(PoolForwardAnswer))]
 [JsonSerializable(typeof(RemoteWebRtcOpenRequest))]
+[JsonSerializable(typeof(OAuthRefreshContextAnswer))]
+[JsonSerializable(typeof(InstanceReloadRequest))]
+[JsonSerializable(typeof(ReloadPreviewBuildAnswer))]
+[JsonSerializable(typeof(PluginReloadResponse))]
 [JsonSerializable(typeof(JsonElement))]
 internal sealed partial class PoolForwardJsonContext : JsonSerializerContext;
 

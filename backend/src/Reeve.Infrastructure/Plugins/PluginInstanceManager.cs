@@ -769,6 +769,16 @@ public sealed partial class PluginInstanceManager(
 
     public IReadOnlyCollection<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> GetPeerCallableInstances()
     {
+        var local = LocalPeerCallableInstances().Select(item => (item.InstanceId, Plugin: (item.PluginTypeId, item.Handler))).ToList();
+        var remote = RemoteInstances()
+            .Select(instance => (instance.InstanceId, Plugin: (instance.PluginTypeId, Handler: PluginCapabilities.Of<IPeerCallHandler>(instance.Plugin))))
+            .Where(item => item.Plugin.Handler is { ExposesPeerCalls: true })
+            .Select(item => (item.InstanceId, Plugin: (item.Plugin.PluginTypeId, Handler: item.Plugin.Handler!)));
+        return [.. WithRemote(local, remote).Select(item => (item.InstanceId, item.Plugin.PluginTypeId, item.Plugin.Handler))];
+    }
+
+    private List<(Guid InstanceId, string PluginTypeId, IPeerCallHandler Handler)> LocalPeerCallableInstances()
+    {
         if (!eligibility.IsEligible)
             return [];
         using var view = generationGuard.OpenDispatch();
@@ -1126,6 +1136,9 @@ public sealed partial class PluginInstanceManager(
             logger.LogWarning("Stopping plugin instances was cancelled; {Count} stop operations were requested.", completions.Length);
         }
     }
+
+    public string? GetLoadedAssemblyPath(Guid instanceId) =>
+        runningPlugins.TryGetValue(instanceId, out var entry) && !string.IsNullOrEmpty(entry.AssemblyPath) ? entry.AssemblyPath : null;
 
     public string? GetLoadedAssemblySha(string assemblyPath)
         => loadedAssemblyShas.TryGetValue(assemblyPath, out var sha) ? sha : null;

@@ -6,6 +6,8 @@ namespace Reeve.Infrastructure.Plugins;
 
 public sealed partial class PluginInstanceManager
 {
+    public bool RemoteTableUnknown => !remotePlugins().TableKnown;
+
     public bool HasRemoteInstanceOf(string pluginTypeId) =>
         RemoteInstances().Any(remote => string.Equals(remote.PluginTypeId, pluginTypeId, StringComparison.Ordinal));
 

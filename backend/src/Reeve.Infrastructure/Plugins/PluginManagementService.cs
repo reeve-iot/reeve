@@ -31,6 +31,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Application.Secrets;
 using Reeve.Application.Generations;
 using Reeve.Infrastructure.Plugins.Cluster;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins;
@@ -1449,6 +1450,42 @@ public sealed partial class PluginManagementService(
         var instance = await RequireManageableInstanceAsync(instanceId, ct);
         RefuseWhileDeleting(instance);
 
+        return pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote
+            ? await ReloadAtHostAsync(remote, actorUserId, instanceId, ct)
+            : await ReloadHereAsync(actorUserId, instance, ct);
+    }
+
+    public async Task<PluginReloadResponse> ReloadInstanceHereAsync(Guid actorUserId, Guid instanceId, CancellationToken ct)
+    {
+        await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
+
+        var instance = await RequireManageableInstanceAsync(instanceId, ct);
+        RefuseWhileDeleting(instance);
+
+        return await ReloadHereAsync(actorUserId, instance, ct);
+    }
+
+    private static async Task<PluginReloadResponse> ReloadAtHostAsync(PooledRemotePlugin remote, Guid actorUserId, Guid instanceId, CancellationToken ct)
+    {
+        try
+        {
+            return await remote.CallAsync(
+                PoolForwardTargets.InstanceReload,
+                new InstanceReloadRequest(actorUserId),
+                PoolForwardJsonContext.Default.InstanceReloadRequest,
+                PoolForwardJsonContext.Default.PluginReloadResponse,
+                PoolForwardBudget.Reload,
+                ct);
+        }
+        catch (PooledPluginCallException exception) when (InstanceReloadCodes.IsRefusal(exception))
+        {
+            throw InstanceReloadCodes.Refusal(exception, instanceId);
+        }
+    }
+
+    private async Task<PluginReloadResponse> ReloadHereAsync(Guid actorUserId, PluginInstance instance, CancellationToken ct)
+    {
+        var instanceId = instance.Id;
         var pluginTypeId = instance.PluginTypeId;
         var replicaId = replicaIdentity.ReplicaId;
         var reloadedAtUtc = systemClock.UtcNow;
@@ -1498,7 +1535,7 @@ public sealed partial class PluginManagementService(
                 throw new PluginInstanceNotPoolHostException(refusal.Message);
             }
 
-            throw new InvalidOperationException(
+            throw new PluginInstanceNotReloadableException(
                 instance.IsEnabled
                     ? $"Plugin instance '{instanceId}' is not running on this replica. Check its health for the reason."
                     : $"Plugin instance '{instanceId}' is not running. Enable it before attempting reload.");
@@ -1526,7 +1563,7 @@ public sealed partial class PluginManagementService(
                 instanceId,
                 new { instanceId, reason = $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded." }), ct);
 
-            throw new InvalidOperationException(
+            throw new PluginInstanceNotReloadableException(
                 $"Plugin instance '{instanceId}' was disabled or removed before it could be reloaded; nothing was reloaded.");
         }
 
@@ -1553,13 +1590,9 @@ public sealed partial class PluginManagementService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        await RequireManageableInstanceAsync(instanceId, ct);
+        var instance = await RequireManageableInstanceAsync(instanceId, ct);
 
-        var snapshot = pluginInstanceManager.GetHealthSnapshot(instanceId);
-        var assemblyPath = snapshot.AssemblyPath;
-
-        var loadedSha = assemblyPath is not null ? pluginInstanceManager.GetLoadedAssemblySha(assemblyPath) : null;
-        var pendingSha = assemblyPath is not null ? assemblyChangeStore.GetPendingSha(assemblyPath) : null;
+        var (buildKnown, loadedSha, pendingSha) = await ReadBuildAsync(instance, ct);
 
         string? fromVersion = null;
         string? toVersion = null;
@@ -1569,7 +1602,47 @@ public sealed partial class PluginManagementService(
             .Select(d => new AffectedDeviceDto(d.Id, d.FriendlyName))
             .ToListAsync(ct);
 
-        return new PluginReloadPreviewResponse(loadedSha, pendingSha, fromVersion, toVersion, affectedDevices);
+        return new PluginReloadPreviewResponse(buildKnown, loadedSha, pendingSha, fromVersion, toVersion, affectedDevices);
+    }
+
+    private async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAsync(PluginInstance instance, CancellationToken ct)
+    {
+        if (pluginInstanceManager.GetPlugin(instance.Id) is PooledRemotePlugin remote)
+        {
+            return await ReadBuildAtHostAsync(remote, instance.Id, ct);
+        }
+
+        var hostedElsewhere = !pluginInstanceManager.IsInstanceRunning(instance.Id)
+            && await poolHostRefusals.ForInstanceAsync(instance.Id, instance.PluginTypeId, ct) is not null;
+        return hostedElsewhere ? (false, null, null) : ReadBuildHere(instance.Id);
+    }
+
+    private (bool BuildKnown, string? LoadedSha, string? PendingSha) ReadBuildHere(Guid instanceId)
+    {
+        var assemblyPath = pluginInstanceManager.GetHealthSnapshot(instanceId).AssemblyPath;
+        return assemblyPath is null
+            ? (true, null, null)
+            : (true, pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
+    }
+
+    private static async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAtHostAsync(
+        PooledRemotePlugin remote, Guid instanceId, CancellationToken ct)
+    {
+        try
+        {
+            var answer = await remote.CallAsync(
+                PoolForwardTargets.ReloadPreviewRead,
+                new Reeve.PluginHost.Protocol.Plugins.InstanceRef(instanceId),
+                Reeve.PluginHost.Protocol.Plugins.PoolPluginJson.Default.InstanceRef,
+                PoolForwardJsonContext.Default.ReloadPreviewBuildAnswer,
+                Reeve.PluginHost.Protocol.PoolDeadlines.Call,
+                ct);
+            return (true, answer.LoadedSha, answer.PendingSha);
+        }
+        catch (Exception exception) when (!(exception is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            return (false, null, null);
+        }
     }
 
     private async Task<PluginInstallation?> FindInstallationAsync(string pluginTypeId, CancellationToken ct)
@@ -1578,6 +1651,16 @@ public sealed partial class PluginManagementService(
 
     private async Task<ComposedPluginHealth> ReadHealthAsync(PluginInstance instance, CancellationToken ct) =>
         (await pluginHealthView.ReadAsync([instance], ct))[instance.Id];
+
+    private (string? LoadedSha, string? PendingSha) BuildOf(Guid instanceId, string? assemblyPath)
+    {
+        if (assemblyPath is not null)
+        {
+            return (pluginInstanceManager.GetLoadedAssemblySha(assemblyPath), assemblyChangeStore.GetPendingSha(assemblyPath));
+        }
+
+        return pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote ? remote.Build : (null, null);
+    }
 
     private PluginInstanceResponse MapInstanceResponse(
         PluginInstance instance,
@@ -1590,9 +1673,7 @@ public sealed partial class PluginManagementService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
 
         var snapshot = pluginInstanceManager.GetHealthSnapshot(instance.Id);
-        var assemblyPath = snapshot.AssemblyPath;
-        var loadedSha = assemblyPath is not null ? pluginInstanceManager.GetLoadedAssemblySha(assemblyPath) : null;
-        var pendingSha = assemblyPath is not null ? assemblyChangeStore.GetPendingSha(assemblyPath) : null;
+        var (loadedSha, pendingSha) = BuildOf(instance.Id, snapshot.AssemblyPath);
         var updateAvailable = loadedSha is not null && pendingSha is not null &&
                               !string.Equals(loadedSha, pendingSha, StringComparison.OrdinalIgnoreCase);
 

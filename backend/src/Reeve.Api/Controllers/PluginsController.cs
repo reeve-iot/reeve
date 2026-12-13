@@ -435,6 +435,10 @@ public sealed class PluginsController(
         {
             return StatusCode(StatusCodes.Status409Conflict, CreateNotPoolHostProblem(StatusCodes.Status409Conflict, exception));
         }
+        catch (PluginInstanceForwardRefusedException exception)
+        {
+            return StatusCode(StatusCodes.Status409Conflict, CreateProblemWithCode(StatusCodes.Status409Conflict, exception.ErrorCode, exception.Message));
+        }
         catch (InvalidOperationException exception) when (!DatabaseContention.IsDatabaseFault(exception))
         {
             return StatusCode(StatusCodes.Status409Conflict, CreateProblem(StatusCodes.Status409Conflict, exception.Message));

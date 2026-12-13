@@ -268,6 +268,33 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
     }
 
     [Fact]
+    public async Task A_reload_requested_at_the_other_replica_reloads_the_instance_at_the_host_and_is_answered_with_the_response_of_the_host()
+    {
+        await RunAsync("pool-host-reload", async rig =>
+        {
+            var pool = await rig.CreatePoolAsync();
+            var process = rig.StartProcess(rig.BridgeB, pool);
+            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
+            await rig.AssignAsync(rig.B, pool);
+            await rig.WaitAssignedEverywhereAsync(pool);
+            var instanceId = await rig.CreateInstanceAsync(enabled: true);
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);
+
+            using var reload = await rig.ReloadAsync(rig.C, instanceId);
+
+            reload.StatusCode.Should().Be(HttpStatusCode.OK, await reload.Content.ReadAsStringAsync());
+            using var body = JsonDocument.Parse(await reload.Content.ReadAsStringAsync());
+            body.RootElement.GetProperty("replicaId").GetString().Should().Be(rig.B.ReplicaId, "the response is the response of the host");
+            body.RootElement.GetProperty("instanceId").GetGuid().Should().Be(instanceId);
+            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}", count: 2), PoolHostBounds.PoolStart, "the instance starts again in the pool process at the host");
+            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
+            (await rig.AuditedReloadsAsync(instanceId)).Should().Equal(["plugin.reload.completed", "plugin.reload.requested"], "the host wrote the audits once");
+        });
+    }
+
+    [Fact]
     public async Task A_pool_process_replaced_at_the_host_gives_the_other_replica_working_calls_again()
     {
         await RunAsync("pool-host-replace", async rig =>

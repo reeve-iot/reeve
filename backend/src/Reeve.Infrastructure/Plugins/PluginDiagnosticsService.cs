@@ -30,7 +30,8 @@ public sealed class PluginDiagnosticsService(
     IReplicaIdentity replicaIdentity,
     ILogger<PluginDiagnosticsService> logger,
     IPluginHealthView healthView,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    Pools.IPoolHostRule? poolHostRule = null)
 {
     private const string ErrorKey = "_error";
 
@@ -66,7 +67,7 @@ public sealed class PluginDiagnosticsService(
         var factory = pluginRegistry.Find(instance.PluginTypeId);
         var schema = factory?.ConfigurationSchema ?? Array.Empty<PluginConfigField>();
         var runningPlugin = pluginInstanceManager.GetLoadedOrRemotePlugin(instanceId);
-        var snapshot = await HealthSnapshotAsync(instance, runningPlugin, cancellationToken).ConfigureAwait(false);
+        var (snapshot, healthReplicaId) = await HealthSnapshotAsync(instance, cancellationToken).ConfigureAwait(false);
 
         var version = factory is Pools.Pooled.PooledPluginFactory
             ? pluginRegistry.FindRegistered(instance.PluginTypeId)?.Version
@@ -111,23 +112,35 @@ public sealed class PluginDiagnosticsService(
             LastDeviceEvents: deviceEvents,
             PluginCustomData: pluginCustomData,
             View: view,
-            ReplicaId: replicaIdentity.ReplicaId);
+            ReplicaId: replicaIdentity.ReplicaId,
+            HealthReplicaId: healthReplicaId);
     }
 
-    private async Task<PluginRuntimeHealthSnapshot> HealthSnapshotAsync(
-        PluginInstance instance, IReevePlugin? running, CancellationToken cancellationToken)
+    private async Task<(PluginRuntimeHealthSnapshot Snapshot, string? HealthReplicaId)> HealthSnapshotAsync(
+        PluginInstance instance, CancellationToken cancellationToken)
     {
-        if (running is not PooledRemotePlugin)
+        var local = pluginInstanceManager.GetHealthSnapshot(instance.Id);
+        if (pluginInstanceManager.IsInstanceRunning(instance.Id) || !PoolIsHostedElsewhere(instance.PluginTypeId))
         {
-            return pluginInstanceManager.GetHealthSnapshot(instance.Id);
+            return (local, null);
         }
 
         var composed = await healthView.ReadAsync([instance], cancellationToken).ConfigureAwait(false);
         return composed.TryGetValue(instance.Id, out var health)
-            ? new PluginRuntimeHealthSnapshot(
-                health.Status, health.Message, null, 0, health.Status == PluginHealthStatus.Faulted ? health.Message : null, null, instance.PluginTypeId)
-            : pluginInstanceManager.GetHealthSnapshot(instance.Id);
+            ? (local with
+            {
+                CurrentHealth = health.Status,
+                HealthMessage = health.Message,
+                FaultedReason = health.Status == PluginHealthStatus.Faulted ? health.Message : null,
+                PluginTypeId = instance.PluginTypeId,
+            }, health.ReplicaId)
+            : (local, null);
     }
+
+    private bool PoolIsHostedElsewhere(string pluginTypeId) =>
+        poolHostRule is not null
+        && pluginRegistry.Find(pluginTypeId) is Pools.Pooled.PooledPluginFactory pooled
+        && poolHostRule.Holds(pooled.AssignedPool);
 
     private async Task<DiagnosticsViewDescriptor?> BuildPluginViewAsync(
         IPluginDiagnosticsView plugin,
@@ -552,7 +565,8 @@ public sealed record PluginDiagnosticsPayload(
     IReadOnlyDictionary<string, object?>? PluginCustomData,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     DiagnosticsViewDescriptor? View,
-    string ReplicaId);
+    string ReplicaId,
+    string? HealthReplicaId = null);
 
 public sealed record PluginDiagnosticsAuditEntry(
     DateTimeOffset TimestampUtc,

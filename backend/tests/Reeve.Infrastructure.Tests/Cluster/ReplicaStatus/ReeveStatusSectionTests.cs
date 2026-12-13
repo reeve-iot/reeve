@@ -62,7 +62,7 @@ public sealed class ReeveStatusSectionTests
         var launches = TestPoolLaunches.Of(launch);
         return new(process, safeMode, plugins, startup, registry, providers, diagnostics, held, configurationErrors, new Reeve.Infrastructure.Configuration.Snapshots.AppliedSnapshotDeclarations([]),
             new PoolAbsenceRule(new PluginRegistry(factories, new DiscoveryMatcherIndex([])), assignments, poolPresence, time, hostStart, launches),
-            new LocalHostedPools(poolPresence, launches, placements, manager));
+            new LocalHostedPools(poolPresence, launches, placements, manager, Substitute.For<IPluginAssemblyChangeStore>()));
     }
 
     [Fact]

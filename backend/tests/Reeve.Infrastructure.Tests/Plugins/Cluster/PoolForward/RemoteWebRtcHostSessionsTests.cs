@@ -375,13 +375,19 @@ public sealed class RemoteWebRtcHostSessionsTests
         var end = SignalOf(Of(rig, sessionId).Single());
         (end.Kind, end.EndReason).Should().Be((CameraSignalKind.End, CameraEndReason.Unknown));
         rig.Handles.Should().Be(0);
-        await UntilUnknownAsync(rig, sessionId).GuardedAsync("the host to drop the session after the answer to its end");
+        await UntilUnknownAsync(rig, sessionId);
     }
 
     private static async Task UntilUnknownAsync(HostRig rig, Guid sessionId)
     {
+        using var guard = new CancellationTokenSource(LeaseCluster.Guard);
         while (await rig.SendAsync(sessionId, Candidate("late")).Succeeded())
         {
+            if (guard.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Waited {LeaseCluster.Guard.TotalSeconds:0} s for the host to drop the session after the answer to its end.");
+            }
+
             await Task.Yield();
         }
     }
@@ -623,11 +629,7 @@ public sealed class RemoteWebRtcHostSessionsTests
     {
         await using var rig = await HostRig.StartAsync();
 
-        rig.Sessions.Handles(CameraTargets.Open).Should().BeTrue();
-        rig.Sessions.Handles(CameraTargets.Send).Should().BeTrue();
-        rig.Sessions.Handles(CameraTargets.Close).Should().BeTrue();
-        rig.Sessions.Handles(CameraTargets.CanNegotiate).Should().BeFalse();
-        rig.Sessions.Handles(CameraTargets.MediaOrigin).Should().BeFalse();
+        rig.Sessions.Targets.Should().BeEquivalentTo([CameraTargets.Open, CameraTargets.Send, CameraTargets.Close]);
     }
 }
 

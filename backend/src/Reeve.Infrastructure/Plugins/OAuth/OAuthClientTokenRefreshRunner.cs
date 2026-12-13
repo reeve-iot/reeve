@@ -23,6 +23,7 @@ public sealed class OAuthClientTokenRefreshRunner(
     IOptions<PluginOAuthOptions> options,
     ISafeModeState safeModeState,
     OAuthReauthAlert reauthAlert,
+    IRemoteOAuthRefreshContexts remoteContexts,
     ILogger<OAuthClientTokenRefreshRunner> logger)
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
@@ -134,7 +135,7 @@ public sealed class OAuthClientTokenRefreshRunner(
         var tokens = tokenStore.Decrypt(record);
         if (tokens.RefreshToken is null) return;
 
-        var refreshContext = GetRefreshContext(pluginInstanceId);
+        var refreshContext = await ReadRefreshContextAsync(pluginInstanceId, cancellationToken);
         if (refreshContext is null)
         {
             logger.LogWarning("No OAuth refresh context known for plugin instance {InstanceId}. Skipping.", pluginInstanceId);
@@ -321,6 +322,9 @@ public sealed class OAuthClientTokenRefreshRunner(
             logger.LogWarning(ex, "Plugin instance {InstanceId} is flagged for re-authorisation but its alert or audit row could not be written; an alert that was not raised is raised on the next pass.", pluginInstanceId);
         }
     }
+
+    private async Task<OAuthRefreshContext?> ReadRefreshContextAsync(Guid pluginInstanceId, CancellationToken cancellationToken) =>
+        GetRefreshContext(pluginInstanceId) ?? await remoteContexts.ReadAsync(pluginInstanceId, cancellationToken);
 
     private static OAuthRefreshContext? GetRefreshContext(Guid pluginInstanceId)
     {

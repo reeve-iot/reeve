@@ -187,6 +187,14 @@ immediately before each refresh request. From the send on, the request, the read
 token run to the end even if the stop begins meanwhile, because the identity provider consumes the old refresh token at the
 send. A pause longer than the member lease between the check and the send can still send one stale request.
 
+The client secret an instance's plugin set lives in the process of the pool's host. When another backend hosts the pool, the
+unit's owner reads the refresh context from the host by a [forward](#requests-between-replicas) of the host-side target
+`plugin.oauth.refresh-context.read` before the `EnsureOwner()` check, with the call deadline (`PoolDeadlines.Call`), and
+continues as it does for a context it holds. Anything but an answer that carries a context ends that pass for that instance
+with the warning "No OAuth refresh context known", never in a refresh failure, so the count that flags an instance for
+re-authorisation does not move: the host is away or not known, the forward was not delivered, it ended unconfirmed, or the
+host holds no context.
+
 ## The hint bus
 
 `IClusterBus` is one Redis pub/sub bus for every cross-replica hint. A broker fault never fails a caller. Publishes are best
@@ -334,7 +342,8 @@ the `matter-bridge-link` unit instead.
 
 **Sealed.** Every request and answer is a format byte followed by JSON sealed with ASP.NET Data Protection (purpose
 `Reeve.ReplicaRequestRelay`, one sub-purpose per direction) on the key ring the replicas share. The library keeps both
-directions in Redis in plain text, and a flow submit carries raw form answers and the user id. A handler's exception and a
+directions in Redis in plain text, and a flow submit carries raw form answers and the user id; an OAuth refresh-context read
+carries the instance's client secret in the answer. A handler's exception and a
 request that does not open answer `failed` with no text, logged on the serving replica. A replica whose key ring differs
 from its peers' can neither serve their requests nor read their answers.
 
@@ -439,9 +448,26 @@ reads and the camera's WebRTC, and the start and end of an action. Lifecycle cal
 checkpoints and drain are not forwarded, and neither is anything at type level. The host replays the call through the pool
 session with the caller's own deadline, and a cancelled ask cancels the pool call. The open, the send and the close of a
 camera's WebRTC session are the exception: the host runs them itself, as it runs them for its own viewers, and the
-signals the plugin raises come back as [callbacks](#a-webrtc-session-for-a-viewer-at-another-backend). A target the host runs
+signals the plugin raises come back as [callbacks](#a-webrtc-session-for-a-viewer-at-another-backend). Two more targets are
+run by the host itself and are not pool calls: `plugin.oauth.refresh-context.read` (the body names the instance; the answer
+is an object that holds the refresh context or none) and `plugin.instance.reload` (the body names the actor; the host runs
+the service's reload of that instance here only, under that user, and answers its response with the host's replica id).
+A third, `plugin.instance.reload-preview.read` (the body names the instance; the answer carries the loaded and the pending
+build the host holds for it), only reads at the host and serves the preview of a reload. A replica that cannot get an
+answer shows the two builds as unknown. Each registers as its own set of host-side targets, a target name two sets answer
+stops the backend at startup, and the host asks a host-side target to stop at the deadline the sender carried and answers
+`deadline_exceeded` when it does; the ask does not guarantee an answer at the deadline, because a target answers when it
+has stopped. The reload is the exception: the host does not stop it at the deadline, and it runs to its end under the
+host's stopping token. A target the host runs
 itself answers every failure as `failed` with the code the sender maps back to the same exception, and an exception it
-cannot name as `forward_failed`.
+cannot name as `forward_failed`. The reload answers `gone` when the instance does not run on the host, and one of five codes
+for the answers a local reload gives: `reload_not_found`, `reload_deleting`, `reload_forbidden`, `reload_not_running`, and
+`reload_refused` for any `InvalidOperationException` that is not a database fault, before or after the stop, with its text,
+which answers 409 exactly as a local reload does; it is also the answer to a second forwarded reload of an instance that is
+already reloading at the host. The sender throws the matching exception, and a code a nothing-ran outcome gave ends as a
+refused forward. A host that loses the pool while it reloads answers `gone` after it has written the `requested` and
+`failed` audit entries. A Redis outage, a lost optimistic race or a data error at the host ends as a 500 for a forwarded
+reload, where a local reload answers 503, 409 or 400/422.
 
 The relay's outcomes end the call at the sender as follows. `TargetGone` or `gone` ends `gone`. A request nobody took ends
 `forward_not_taken`: nothing ran, because the host could not read the request, is stopping, runs another build without
@@ -452,7 +478,16 @@ The answer budget is the call's own deadline plus the relay's send overhead (4 s
 smaller of that and 5 s. A forwarded call costs more time than the same call on the host, so a caller's own timeout, such as alert
 delivery's 30 s, fires earlier than it would locally. The host's 64 inbound slots are shared by every request kind: a forward
 that stays open (a commission, an endpoint request, a view build) holds one, and while all are held the flow submits, holder
-calls, redescribes, recovery restarts and replica logs sent to that host end as not taken.
+calls, redescribes, recovery restarts and replica logs sent to that host end as not taken. A forwarded reload of an instance
+holds one for as long as the host takes to reload the instance. The sender waits `PoolForwardBudget.Reload`, 90 s, for the
+answer and then ends in "forward unconfirmed"; the host finishes the reload anyway and the instance's state shows the result.
+The 90 s is a waiting bound and not a sum of stages, because the wait in the instance's queue and the evacuation of
+sessions are not bounded on the host either. The targets the host runs itself (the WebRTC session, the reload, the OAuth
+read and the reload preview) are not pool calls; the OAuth read and the preview carry the call deadline of 30 s. The wait
+is below the 120 s read timeout of the proxies the product ships; a proxy of the operator's own has to allow more than 90 s
+on the reload route, or the person sees the proxy's 504 while the host finishes the reload. The host takes one forwarded
+reload of an instance at a time: a second one that arrives while the first runs is refused with `reload_refused`, so a
+retry does not hold another inbound slot.
 
 A forwarded call carries less than the same call on the host. A local call may be 1 MiB after one layer of JSON (the pool
 frame); a forwarded call is the body inside the forward's JSON inside the relay envelope, and the sealed result has to fit
@@ -494,7 +529,7 @@ A session ends on either side by one of these, and a session that ended is held 
   host then closes the session's handle and sends the close to the pool, outside the pump that delivers signals and without
   waiting for the pool in it. The `End` and the close of the pool session start together, so an ended session releases its
   handle without waiting for the `End`. Whenever the host ends a
-  session on its own (any case above but an `End` signal of the plugin, delivered or not, which includes the binding's end), it first sends
+  session on its own (any case above but an `End` signal of the plugin, delivered or not, which includes the binding's end), it sends
   the forwarder one `End` through the same kind, once, without a retry; a forwarder that cannot take it is logged at warning
   level. A forwarder that answers `fenced` ends its own session, so its viewer gets the `End`.
 - Forwarder side: a gap, a late delivery or a failing sink, a send the host answers `gone` or `not-host` (or the relay

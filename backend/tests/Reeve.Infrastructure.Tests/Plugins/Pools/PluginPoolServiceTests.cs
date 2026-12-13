@@ -1179,6 +1179,18 @@ public sealed class PluginPoolServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_host_table_that_cannot_be_read_refuses_the_list_when_a_pool_that_connects_is_not_held_here()
+    {
+        coordination.IsClustered.Returns(true);
+        hostTable.ReadAsync(Arg.Any<CancellationToken>()).Returns(PoolHosts.NotKnown);
+
+        var thrown = await ((Func<Task>)(() => Sut().ListAsync(actor).WaitAsync(HangGuard))).Should().ThrowAsync<PluginPoolRefusedException>();
+
+        thrown.Which.Code.Should().Be(PoolRequestRefusals.PoolHostsUnreadableCode);
+        thrown.Which.Message.Should().Contain("cannot be read");
+    }
+
+    [Fact]
     public async Task An_unclustered_host_names_no_host_and_reads_no_host_table()
     {
         PublishPool("edge");
