@@ -271,7 +271,7 @@ internal sealed partial class PooledFeedStatePublisher(
         return false;
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The outbox of device state changes for plugin pools on other replicas is full at {Keys} sources; {Dropped} changes of sources it did not hold were dropped since the last warning, and the next change of each source corrects it.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The outbox of device state changes for plugin pools on other replicas is full at {Keys} pending changes, a plain and a typed change of one source counting separately; {Dropped} changes it did not hold were dropped since the last warning, and the next change of each source corrects it.")]
     private static partial void LogOutboxFull(ILogger logger, long dropped, int keys);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A device state change of device {LogicalDeviceId:N}, source {SourceId}, is larger than the {Cap}-byte limit of the pooled feed channel and was dropped; further oversize changes of that source are not logged until one fits.")]
