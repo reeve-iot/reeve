@@ -527,6 +527,34 @@ public sealed class PluginManagementServiceReloadForwardTests : IDisposable
     }
 
     [Fact]
+    public async Task The_preview_of_an_instance_a_pool_elsewhere_hosts_with_no_remote_object_shows_the_build_as_unknown()
+    {
+        sender.Manager.GetPlugin(instanceId).Returns((IReevePlugin?)null);
+        sender.Manager.IsInstanceRunning(instanceId).Returns(false);
+        sender.Refusals.RefusingEveryInstance("The plugin instance runs in the pool 'garage', whose host is not known now.");
+        sender.Manager.GetHealthSnapshot(instanceId).Returns(
+            new PluginRuntimeHealthSnapshot(PluginHealthStatus.Unknown, null, null, 0, null, null, "plugin.test"));
+
+        var preview = await PreviewAtSenderAsync();
+
+        (preview.BuildKnown, preview.LoadedSha, preview.PendingSha).Should().Be((false, null, null));
+        relayTargets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_preview_of_an_instance_that_is_not_running_and_is_not_hosted_elsewhere_reads_its_own_runtime()
+    {
+        sender.Manager.GetPlugin(instanceId).Returns((IReevePlugin?)null);
+        sender.Manager.IsInstanceRunning(instanceId).Returns(false);
+        sender.Manager.GetHealthSnapshot(instanceId).Returns(
+            new PluginRuntimeHealthSnapshot(PluginHealthStatus.Unknown, null, null, 0, null, null, "plugin.test"));
+
+        var preview = await PreviewAtSenderAsync();
+
+        (preview.BuildKnown, preview.LoadedSha).Should().Be((true, null));
+    }
+
+    [Fact]
     public async Task The_cancellation_of_the_caller_is_not_an_unknown_build()
     {
         using var stop = new CancellationTokenSource();

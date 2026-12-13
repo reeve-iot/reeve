@@ -1590,11 +1590,9 @@ public sealed partial class PluginManagementService(
     {
         await authorizationService.EnsurePermissionAsync(actorUserId, PermissionCodes.IntegrationsManage, ct);
 
-        await RequireManageableInstanceAsync(instanceId, ct);
+        var instance = await RequireManageableInstanceAsync(instanceId, ct);
 
-        var (buildKnown, loadedSha, pendingSha) = pluginInstanceManager.GetPlugin(instanceId) is PooledRemotePlugin remote
-            ? await ReadBuildAtHostAsync(remote, instanceId, ct)
-            : ReadBuildHere(instanceId);
+        var (buildKnown, loadedSha, pendingSha) = await ReadBuildAsync(instance, ct);
 
         string? fromVersion = null;
         string? toVersion = null;
@@ -1605,6 +1603,18 @@ public sealed partial class PluginManagementService(
             .ToListAsync(ct);
 
         return new PluginReloadPreviewResponse(buildKnown, loadedSha, pendingSha, fromVersion, toVersion, affectedDevices);
+    }
+
+    private async Task<(bool BuildKnown, string? LoadedSha, string? PendingSha)> ReadBuildAsync(PluginInstance instance, CancellationToken ct)
+    {
+        if (pluginInstanceManager.GetPlugin(instance.Id) is PooledRemotePlugin remote)
+        {
+            return await ReadBuildAtHostAsync(remote, instance.Id, ct);
+        }
+
+        var hostedElsewhere = !pluginInstanceManager.IsInstanceRunning(instance.Id)
+            && await poolHostRefusals.ForInstanceAsync(instance.Id, instance.PluginTypeId, ct) is not null;
+        return hostedElsewhere ? (false, null, null) : ReadBuildHere(instance.Id);
     }
 
     private (bool BuildKnown, string? LoadedSha, string? PendingSha) ReadBuildHere(Guid instanceId)
