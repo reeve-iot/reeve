@@ -383,11 +383,12 @@ public sealed class WebhookInvocation
     {
     }
 
-    public WebhookInvocation(Guid id, string webhookId, DateTimeOffset timestamp, string? headersJson,
+    public WebhookInvocation(Guid id, Guid ownerUserId, string webhookId, DateTimeOffset timestamp, string? headersJson,
         string? bodyJson, string? sourceIp, int statusCode, Guid? executionLogId)
     {
         Id = id == Guid.Empty ? throw new ArgumentException("Invocation id is required.", nameof(id)) : id;
-        WebhookId = string.IsNullOrWhiteSpace(webhookId) ? throw new ArgumentException("Webhook id is required.", nameof(webhookId)) : webhookId.Trim();
+        WebhookId = string.IsNullOrWhiteSpace(webhookId) ? throw new ArgumentException("Webhook id is required.", nameof(webhookId)) : webhookId;
+        OwnerUserId = ownerUserId == Guid.Empty ? throw new ArgumentException("Owner user id is required.", nameof(ownerUserId)) : ownerUserId;
         Timestamp = timestamp;
         HeadersJson = headersJson;
         BodyJson = bodyJson;
@@ -399,6 +400,9 @@ public sealed class WebhookInvocation
     public Guid Id { get; private set; }
 
     public string WebhookId { get; private set; } = null!;
+
+    // Legacy rows have no trustworthy owner and must never be served.
+    public Guid? OwnerUserId { get; private set; }
 
     public DateTimeOffset Timestamp { get; private set; }
 

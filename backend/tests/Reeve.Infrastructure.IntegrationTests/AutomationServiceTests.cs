@@ -1295,7 +1295,7 @@ public sealed class AutomationServiceTests
         const string config = """{"webhookId":"wh-reused"}""";
         var addA = await service.AddTriggerAsync(userA, autoA.Id, new CreateAutomationTriggerRequest("Webhook", config));
         db.WebhookInvocations.Add(new WebhookInvocation(
-            Guid.NewGuid(), "wh-reused", _clock.UtcNow, """{"Authorization":"Bearer owner-a"}""", "{}", "198.51.100.1", 202, null));
+            Guid.NewGuid(), userA, "wh-reused", _clock.UtcNow, """{"Authorization":"Bearer owner-a"}""", "{}", "198.51.100.1", 202, null));
         await db.SaveChangesAsync();
 
         await service.UpdateTriggerAsync(userA, autoA.Id, addA.Id, new UpdateAutomationTriggerRequest("Webhook", config));

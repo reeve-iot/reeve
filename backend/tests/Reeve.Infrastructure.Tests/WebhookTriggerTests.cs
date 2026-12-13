@@ -33,6 +33,7 @@ namespace Reeve.Infrastructure.Tests;
 
 public sealed class WebhookTriggerTests : IDisposable
 {
+    private readonly Guid _ownerId = Guid.NewGuid();
     private readonly DbContextOptions<ReeveDbContext> _dbOptions;
     private readonly ReeveDbContext _dbContext;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -170,7 +171,7 @@ public sealed class WebhookTriggerTests : IDisposable
         var fired = false;
         var firedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        _sut.RegisterWebhook(webhookId, null, ct =>
+        _sut.RegisterWebhook(webhookId, _ownerId, null, ct =>
         {
             fired = true;
             firedSignal.TrySetResult();
@@ -201,7 +202,7 @@ public sealed class WebhookTriggerTests : IDisposable
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbackStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        _sut.RegisterWebhook(webhookId, null, async ct =>
+        _sut.RegisterWebhook(webhookId, _ownerId, null, async ct =>
         {
             callbackStarted.TrySetResult();
             await gate.Task;
@@ -227,7 +228,7 @@ public sealed class WebhookTriggerTests : IDisposable
         CancellationToken capturedToken = default;
         var captured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        _sut.RegisterWebhook(webhookId, null, ct =>
+        _sut.RegisterWebhook(webhookId, _ownerId, null, ct =>
         {
             capturedToken = ct;
             captured.TrySetResult();
@@ -254,7 +255,7 @@ public sealed class WebhookTriggerTests : IDisposable
         var webhookId = "test-webhook-" + Guid.NewGuid();
         var fired = false;
 
-        _sut.RegisterWebhook(webhookId, "correct-secret", ct =>
+        _sut.RegisterWebhook(webhookId, _ownerId, "correct-secret", ct =>
         {
             fired = true;
             return Task.CompletedTask;
@@ -504,14 +505,63 @@ public sealed class WebhookTriggerTests : IDisposable
     {
         var webhookId = "test-webhook-" + Guid.NewGuid();
 
-        _sut.RegisterWebhook(webhookId, null, _ => Task.CompletedTask);
+        _sut.RegisterWebhook(webhookId, _ownerId, null, _ => Task.CompletedTask);
         await _sut.TriggerWebhookAsync(webhookId, null, null, null, "10.0.0.1");
         await _sut.TriggerWebhookAsync(webhookId, null, null, null, "10.0.0.2");
 
-        var invocations = await _sut.GetInvocationsAsync(webhookId, 50);
+        var invocations = await _sut.GetInvocationsAsync(_ownerId, webhookId, 50);
 
         invocations.Should().HaveCount(2);
         invocations.Select(i => i.SourceIp).Should().BeEquivalentTo(["10.0.0.1", "10.0.0.2"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManagementHistory_KeepsExactWebhookIdsAndExcludesLegacyRows(bool registeredLocally)
+    {
+        const string plainId = "webhook";
+        const string paddedId = " webhook ";
+        var (_, plainAutomationId, _) = await SeedWebhookTriggerAsync(plainId);
+        var (_, paddedAutomationId, _) = await SeedWebhookTriggerAsync(paddedId, secret: "padded-secret");
+        var plainOwner = (await _dbContext.Automations.SingleAsync(a => a.Id == plainAutomationId)).CreatedByUserId;
+        var paddedOwner = (await _dbContext.Automations.SingleAsync(a => a.Id == paddedAutomationId)).CreatedByUserId;
+        var management = new WebhookManagementService(
+            _dbContext, _sut, Substitute.For<IHttpContextAccessor>(),
+            Options.Create(new ApplicationOptions()), NullLogger<WebhookManagementService>.Instance);
+
+        var legacyRow = new WebhookInvocation(Guid.NewGuid(), paddedOwner, plainId, DateTimeOffset.UtcNow,
+            null, "legacy body", null, 202, null);
+        var otherOwnerRow = new WebhookInvocation(Guid.NewGuid(), paddedOwner, plainId, DateTimeOffset.UtcNow,
+            null, "previous owner's body", null, 202, null);
+        _dbContext.WebhookInvocations.AddRange(legacyRow, otherOwnerRow);
+        _dbContext.Entry(legacyRow).Property(x => x.OwnerUserId).CurrentValue = null;
+        await _dbContext.SaveChangesAsync();
+
+        if (registeredLocally)
+            _sut.RegisterWebhook(paddedId, paddedOwner, "padded-secret", _ => Task.CompletedTask);
+
+        var invocationId = await _sut.TriggerWebhookAsync(paddedId, "padded-secret", "padded body", null, "192.0.2.1");
+
+        invocationId.Should().NotBeNull();
+        (await management.GetInvocationsAsync(plainOwner, plainId)).Should().BeEmpty();
+        (await management.GetWebhooksAsync(plainOwner)).Should().ContainSingle().Which.TotalInvocations.Should().Be(0);
+        (await management.ReplayInvocationAsync(plainOwner, plainId, legacyRow.Id)).Should().BeFalse();
+        (await management.ReplayInvocationAsync(plainOwner, plainId, otherOwnerRow.Id)).Should().BeFalse();
+        (await management.GetInvocationsAsync(paddedOwner, paddedId)).Should().ContainSingle().Which.BodyJson.Should().Be("padded body");
+        (await management.GetWebhooksAsync(paddedOwner)).Should().ContainSingle().Which.TotalInvocations.Should().Be(1);
+        (await management.ReplayInvocationAsync(paddedOwner, paddedId, invocationId!.Value)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ReplayInvocationAsync_RejectsDispatchWhenRegisteredOwnerHasChanged()
+    {
+        const string webhookId = "reassigned-webhook";
+        _sut.RegisterWebhook(webhookId, _ownerId, null, _ => Task.CompletedTask);
+        var invocationId = await _sut.TriggerWebhookAsync(webhookId, null, null, null, null);
+        _sut.RegisterWebhook(webhookId, Guid.NewGuid(), "new-secret", _ => Task.CompletedTask);
+
+        (await _sut.ReplayInvocationAsync(_ownerId, webhookId, invocationId!.Value)).Should().BeFalse();
     }
 
     [Fact]
@@ -520,7 +570,7 @@ public sealed class WebhookTriggerTests : IDisposable
         var webhookId = "test-webhook-" + Guid.NewGuid();
         var fireCount = 0;
 
-        _sut.RegisterWebhook(webhookId, null, ct =>
+        _sut.RegisterWebhook(webhookId, _ownerId, null, ct =>
         {
             Interlocked.Increment(ref fireCount);
             return Task.CompletedTask;
@@ -536,7 +586,7 @@ public sealed class WebhookTriggerTests : IDisposable
         invocations.Should().HaveCount(1);
         var originalInvocationId = invocations[0].Id;
 
-        var replayResult = await _sut.ReplayInvocationAsync(originalInvocationId);
+        var replayResult = await _sut.ReplayInvocationAsync(_ownerId, webhookId, originalInvocationId);
 
         replayResult.Should().BeTrue();
         await WaitUntilAsync(() => Volatile.Read(ref fireCount) == 2);
@@ -554,7 +604,7 @@ public sealed class WebhookTriggerTests : IDisposable
         var webhookId = "test-webhook-" + Guid.NewGuid();
         var fireCount = 0;
 
-        _sut.RegisterWebhook(webhookId, "s3cret", _ =>
+        _sut.RegisterWebhook(webhookId, _ownerId, "s3cret", _ =>
         {
             Interlocked.Increment(ref fireCount);
             return Task.CompletedTask;
@@ -563,7 +613,7 @@ public sealed class WebhookTriggerTests : IDisposable
         var originalId = await _sut.TriggerWebhookAsync(webhookId, "s3cret", "{}", null, "192.168.1.1");
         await WaitUntilAsync(() => Volatile.Read(ref fireCount) == 1);
 
-        var replayResult = await _sut.ReplayInvocationAsync(originalId!.Value);
+        var replayResult = await _sut.ReplayInvocationAsync(_ownerId, webhookId, originalId!.Value);
 
         replayResult.Should().BeTrue();
         await WaitUntilAsync(() => Volatile.Read(ref fireCount) == 2);
@@ -596,7 +646,7 @@ public sealed class WebhookTriggerTests : IDisposable
     [Fact]
     public async Task ReplayInvocationAsync_WithNonExistentId_ReturnsFalse()
     {
-        var result = await _sut.ReplayInvocationAsync(Guid.NewGuid());
+        var result = await _sut.ReplayInvocationAsync(_ownerId, "missing", Guid.NewGuid());
 
         result.Should().BeFalse();
     }
@@ -605,7 +655,7 @@ public sealed class WebhookTriggerTests : IDisposable
     public async Task UnregisterWebhook_PreventsSubsequentTriggers()
     {
         var webhookId = "test-webhook-" + Guid.NewGuid();
-        _sut.RegisterWebhook(webhookId, null, _ => Task.CompletedTask);
+        _sut.RegisterWebhook(webhookId, _ownerId, null, _ => Task.CompletedTask);
 
         _sut.UnregisterWebhook(webhookId);
 
@@ -621,8 +671,8 @@ public sealed class WebhookTriggerTests : IDisposable
         var secondFired = false;
         var secondSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        _sut.RegisterWebhook(webhookId, null, _ => { firstFired = true; return Task.CompletedTask; });
-        _sut.RegisterWebhook(webhookId, null, _ => { secondFired = true; secondSignal.TrySetResult(); return Task.CompletedTask; });
+        _sut.RegisterWebhook(webhookId, _ownerId, null, _ => { firstFired = true; return Task.CompletedTask; });
+        _sut.RegisterWebhook(webhookId, _ownerId, null, _ => { secondFired = true; secondSignal.TrySetResult(); return Task.CompletedTask; });
 
         await _sut.TriggerWebhookAsync(webhookId, null, null, null, null);
 

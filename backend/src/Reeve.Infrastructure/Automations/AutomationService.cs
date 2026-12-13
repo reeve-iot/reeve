@@ -618,10 +618,8 @@ public sealed class AutomationService(
     }
 
     /// <summary>
-    /// Invocation history is stored under the bare webhook id and lists every header and the body of each call, so it
-    /// belongs to whoever owned the id when the calls arrived. When the id is claimed while no trigger holds it (its owner
-    /// deleted the trigger, the automation or the account), that history is a previous owner's and is deleted before the
-    /// new owner can list or replay it. Re-saving a trigger of the user who already holds the id keeps it.
+    /// Clear history when an unheld id is claimed, including when a previous owner claims it again.
+    /// Re-saving a trigger of the user who already holds the id keeps that user's history.
     /// </summary>
     private async Task ForgetUnownedWebhookHistoryAsync(string webhookId, CancellationToken cancellationToken)
     {
