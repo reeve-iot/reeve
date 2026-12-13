@@ -27,8 +27,9 @@ Upgrading:
 - **The chart runs the pools you list in `pools`, and plugins run only in a pool.** Each entry of `pools` is the id of
   a pool created in the panel and its token, and renders a Deployment `<fullname>-pool-<id>` of one replica with the
   `Recreate` strategy that connects to the backend Service as every pool that connects; the backend launches no pool, on
-  one replica or on several. `pools` is empty by default and the chart then runs no pool: plugins cannot be installed
-  until a pool runs, and the chart has no setting for the default pool, which the panel chooses.
+  one replica or on several. `pools` is empty by default and the chart then runs no pool. An install or update of a plugin is refused only while no
+  pool exists in the panel, and a pool's plugins run only while a process runs that pool; the chart has no setting for
+  the default pool, which the panel chooses.
   [The chart's plugin pools](docs/operations/helm-values.md#plugin-pools) have the rules; what changes for an install
   that runs plugins today:
   - Create the pool in Settings > Plugins > Pools, put its id and token in `pools` and run `helm upgrade`, then make it
@@ -40,13 +41,13 @@ Upgrading:
     on `backend.poolEgressProxy.port` (default 1080), because every native plugin runs in a pool pod; without that rule
     every native plugin reads as not connected.
   - The render is refused while `backend.extraEnv` holds a `Plugins__Pools__Default__*` or
-    `Plugins__Pools__EgressProxy__*` name, which the chart sets itself: set the proxy port with
+    `Plugins__Pools__EgressProxy__*` name, which the chart owns or the backend refuses: set the proxy port with
     `backend.poolEgressProxy`.
   - A pool gets none of the backend's environment. What a child process received from it (`DOTNET_*`, `TZ`, `LANG`,
     `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`) reaches a pool only through the `extraEnv` of its entry.
   - Every backend pod listens for the pools' proxy on every address and advertises its own pod address, so the proxy is
     reachable at the pod's address also with no pool; the backend Service does not carry a proxy port. The proxy
-    listens on `0.0.0.0` only, so an IPv6-only cluster cannot reach it.
+    listens on `0.0.0.0` only, so a cluster whose pod addresses are IPv6 (IPv6-only, or dual-stack with IPv6 as the primary family) cannot reach it.
   - A clustered backend runs the same pools, and every entry takes `hostNetwork`, `nodeSelector`, `tolerations` and
     `affinity`; Pod Security `baseline` and `restricted` refuse `hostNetwork`, so the namespace of a pool with it must
     admit it.
@@ -128,7 +129,7 @@ Upgrading:
 - **Breaking for chart users: the Helm chart no longer ships any NetworkPolicy.** `networkPolicy.enabled` and the other
   `networkPolicy.*` values are removed, and a render that still sets one is refused with a message saying so. An install
   that set `networkPolicy.enabled` loses the policies the chart rendered (the backend, the media plane, the built-in
-  Redis and the extra plugin pools), so its pods are open to each other and outward until you add policies of your own.
+  Redis and the plugin pools), so its pods are open to each other and outward until you add policies of your own.
   A policy has effect only where the cluster's network plugin enforces NetworkPolicy. [Network
   policy](docs/operations/deployment.md#network-policy) lists who dials whom on which port and gives examples to adapt.
 
@@ -158,7 +159,7 @@ Upgrading:
 - **Rain and freeze readings.** A `Sensor` can report `sensor.rainDetected` and `sensor.freezeDetected`. They show on
   tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
-- **Extra plugin pools.** A pool is a process that runs plugin types. Besides the default pool, an operator can run pools in containers of their own that connect to the backend with a token. On a
+- **Plugin pools that connect.** A pool is a process that runs plugin types. An operator can run pools in containers of their own that connect to the backend with a token. On a
   clustered backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a
   person, an automation or another plugin does with a running instance reaches it from every replica (see the next
   entry); what needs the pool's own session or the type rather than the instance is refused on another replica with

@@ -217,7 +217,7 @@ entry as a Deployment of one replica that runs the backend's image and tag, with
 process namespace in place of an init process, a loop that starts the pool program again, no probe, and 30 seconds to end
 its plugins. The dialog's Helm values show the entry; an entry may also set `extraEnv`, `resources` and the placement of
 the pod. The chart does not declare the pool to the backend, and it does not make a pool the default: choose the default
-in the panel once the pool is connected. With no entry the chart runs no pool, and plugins cannot be installed. The
+in the panel once the pool is connected. With no entry the chart runs no pool. The
 settings and the refusals at render time are in [the chart's plugin pools](helm-values.md#plugin-pools), and the hops a
 network policy of your own has to keep are in [Network policy](deployment.md#network-policy). The pool
 dials the backend Service inside the cluster, on one backend replica or on several.
@@ -510,7 +510,7 @@ The section, its fields and what a declaration does to the database are in
 A stop of the backend sends every pool a shutdown request and ends its session, and the pool ends with exit code 0 and
 starts again with its restart policy (for the chart's pools, the loop in the container). The Compose backends depend
 on the pool services, so a stop of the stack ends the pools last, and with `docker-compose.multi.yml` and
-`docker-compose.plugin-pool.yml` only `backend` is tied to the extra pool. A pool dials again with a
+`docker-compose.plugin-pool.yml` only `backend` is tied to the pool. A pool dials again with a
 growing delay until the backend answers, so it comes back after a backend restart without being touched.
 
 The pool and the backend are always the same build. Upgrade the backend and every pool's image together, which the
@@ -609,7 +609,7 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 |---|---|---|
 | The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
-[clustered]: running-multiple-replicas.md#extra-plugin-pools
+[clustered]: running-multiple-replicas.md#plugin-pools-that-connect
 [not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
 [proxy-limit]: ../architecture/security/known-limitations.md
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds

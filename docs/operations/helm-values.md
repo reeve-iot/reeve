@@ -740,8 +740,9 @@ pools:
       key: token
 ```
 
-`pools` is empty by default and the chart then runs no pool. An install with no pool runs, and plugins cannot be
-installed or updated from a repository until a pool exists and connects. To run the first pool:
+`pools` is empty by default and the chart then runs no pool. Installing or updating a plugin is refused
+(`no_plugin_pool`) only while no pool exists in the panel, whether or not a process runs it; the plugins of a pool run
+only while a process runs that pool, and the chart's entry is one way to run it. To run the first pool:
 
 1. In Settings > Plugins > Pools create the pool and copy the token it shows once.
 2. Add an entry with the pool's id and that token to `pools` and run `helm upgrade`.
@@ -754,7 +755,7 @@ An entry takes:
 | `id` | Required: the id of the pool in the panel. 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit. Any such id is allowed, `default` included. |
 | `token` or `existingSecret` | Exactly one. `token` is the pool's token, kept by the chart in the Secret `<fullname>-pool-<id>-token` (key `token`). `existingSecret` is a `name` and a `key` of a Secret you made. |
 | `extraEnv` | A list of environment entries (the standard `EnvVar` shape) for the pool container, rendered last so it wins. A pool gets none of `backend.extraEnv`, so the settings a plugin host takes from its environment (`DOTNET_*`, `TZ`, `LANG`, `LC_ALL`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HOME`, `TMPDIR`, listed in [the default pool process](configuration.md#the-default-pool-process)) reach it from no other place. |
-| `resources` | The pool container's resources. With none the pool requests 100m CPU and 256Mi of memory and has no limit; they are never taken from `resources.backend`. |
+| `resources` | The pool container's resources. With none, or `{}`, the pool requests 100m CPU and 256Mi of memory and has no limit; they are never taken from `resources.backend`. |
 | `hostNetwork` | `true` runs the pod on the node's network with `dnsPolicy: ClusterFirstWithHostNet`, for a plugin that needs the network the node has. A pod on the host network listens on the node's ports: which ports plugins use, keeping them free and where the pod runs is yours to arrange. The Pod Security levels `baseline` and `restricted` refuse `hostNetwork`, so a namespace that runs such a pool must admit it. |
 | `nodeSelector`, `tolerations`, `affinity` | Where the pod runs. |
 
@@ -805,7 +806,7 @@ The proxy is reachable at the pod's address whether or not `pools` is set. A bin
 the backend that holds the pool's session, so a pool reaches the proxy of that backend and no other. The port is not on
 the backend Service, and the chart ships no network policy: what may reach the pod's port is yours to decide, see
 [Network policy](deployment.md#network-policy). Only the credentials of a live grant admit a dial. The proxy listens on
-`0.0.0.0` only, so a cluster that has IPv6 only advertises a pod address the proxy does not answer on, and a plugin
+`0.0.0.0` only, so a cluster whose pod addresses are IPv6 (IPv6-only, or dual-stack with IPv6 as the primary family) advertises a pod address the proxy does not answer on, and a plugin
 that needs the network through the proxy cannot reach it there.
 
 A plugin that needs the network in a pool reaches it through the proxy of the backend that holds the pool's session. A
