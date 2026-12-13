@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Reeve.Infrastructure.Cluster;
 using Reeve.Infrastructure.Devices;
+using Reeve.Infrastructure.Plugins.Pools;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.Infrastructure.Workloads.Gateway;
 
@@ -25,19 +26,22 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
         Channel.CreateUnbounded<Change>(new UnboundedChannelOptions { SingleReader = true });
     private readonly IServiceScopeFactory _scopes;
     private readonly bool _clustered;
-    private readonly PoolAbsenceRule _poolAbsence;
+    private readonly PluginRegistry _registry;
+    private readonly IPoolHostRule _poolHostRule;
     private readonly ILogger<PluginInstanceOutageRecorder> _logger;
 
     public PluginInstanceOutageRecorder(
         PluginRuntimeRecords records,
         IServiceScopeFactory scopes,
         IOwnershipCoordinationMode coordination,
-        PoolAbsenceRule poolAbsence,
+        PluginRegistry registry,
+        IPoolHostRule poolHostRule,
         ILogger<PluginInstanceOutageRecorder> logger)
     {
         _scopes = scopes;
         _clustered = coordination.IsClustered;
-        _poolAbsence = poolAbsence;
+        _registry = registry;
+        _poolHostRule = poolHostRule;
         _logger = logger;
         records.InstanceStatusChanged += record =>
         {
@@ -104,7 +108,7 @@ public sealed partial class PluginInstanceOutageRecorder : BackgroundService, IP
     }
 
     private bool RecordsFault(Change change) =>
-        !_clustered || change.PoolLost || _poolAbsence.RunsInConnectingPool(change.PluginTypeId);
+        !_clustered || change.PoolLost || _poolHostRule.SingleCopyFor(_registry.Find(change.PluginTypeId));
 
     private async Task LiftOnStartAsync(
         IPluginInstanceOutage outage, IAdapterSessionPresence presence, Change change, CancellationToken cancellationToken)
