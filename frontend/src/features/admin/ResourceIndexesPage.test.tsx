@@ -80,30 +80,6 @@ describe('ResourceIndexesPage', () => {
     })
   })
 
-  it.each([
-    ['https://gitlab.example.org/acme', false],
-    ['user@gitlab.example.org', false],
-    ['gitlab.example.org:8443', true],
-    ['https://gitlab.example.org/', true],
-  ])('accepts the credential host %s only as a bare authority', async (host, accepted) => {
-    vi.spyOn(apiClient.resourceIndexes, 'getIndexes').mockResolvedValue([])
-    vi.spyOn(apiClient.repositoryCredentials, 'list').mockResolvedValue([])
-    const createSpy = vi.spyOn(apiClient.repositoryCredentials, 'create')
-
-    const user = setupUser()
-    await renderApp({ path: '/app/admin/resource-indexes' })
-
-    await user.click(await screen.findByRole('button', { name: /add credential/i }))
-    const hostField = await screen.findByRole('textbox', { name: /host/i })
-    await user.type(hostField, host)
-    await user.type(screen.getByRole('textbox', { name: /label/i }), 'GL token')
-    await user.type(screen.getByLabelText(/token/i), 'glpat-secret')
-
-    expect(screen.getByRole('button', { name: /^add$/i }).hasAttribute('disabled')).toBe(!accepted)
-    expect(hostField.getAttribute('aria-invalid')).toBe(String(!accepted))
-    expect(createSpy).not.toHaveBeenCalled()
-  })
-
   it('opens the Add dialog and submits', async () => {
     vi.spyOn(apiClient.resourceIndexes, 'getIndexes').mockResolvedValue([])
     vi.spyOn(apiClient.repositoryCredentials, 'list').mockResolvedValue([])

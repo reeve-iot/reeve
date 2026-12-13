@@ -215,11 +215,13 @@ public class OciArtifactClientTests
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
 
-        var pull = () => Client(handler, PlainHttpExample).PullArtifactAsync("registry.example.com:5000/acme/spotify:1.0.0", pat);
+        var result = await Client(handler, PlainHttpExample).PullArtifactAsync("registry.example.com:5000/acme/spotify:1.0.0", pat);
 
-        await pull.Should().ThrowAsync<OciPullException>();
+        result.Digest.Should().Be(digest);
         rawPatSeenByRegistry.Should().BeFalse("the raw PAT must never be sent to a plain-HTTP registry");
-        realmBasic.Should().BeNull("a challenge that arrived over plain http gets no credential, even for an https realm");
+        Encoding.UTF8.GetString(Convert.FromBase64String(realmBasic!)).Should().Be($"oauth2:{pat}");
+        handler.Requests.Where(r => r.RequestUri!.Scheme == "http")
+            .Should().NotBeEmpty().And.OnlyContain(r => r.Headers.Authorization == null || r.Headers.Authorization!.Parameter == "jwt");
     }
 
     [Fact]
@@ -251,13 +253,13 @@ public class OciArtifactClientTests
     }
 
     [Theory]
-    [InlineData("https://registry.lan/jwt/auth", false, true)]
-    [InlineData("https://gitlab.com/jwt/auth", false, true)]
-    [InlineData("https://attacker.example/jwt/auth", true, false)]
-    [InlineData("https://registry.lan/jwt/auth", true, false)]
-    [InlineData("https://gitlab.com/jwt/auth", true, false)]
-    [InlineData("https://auth.lan:8443/jwt/auth", true, false)]
-    public async Task Only_a_challenge_over_https_hands_the_credential_to_its_realm_and_asks_it_only_for_pull(string realm, bool plainHttpRegistry, bool presented)
+    [InlineData("https://attacker.example/jwt/auth", false)]
+    [InlineData("https://registry.lan/jwt/auth", true)]
+    [InlineData("https://gitlab.com/jwt/auth", true)]
+    [InlineData("https://auth.lan:8443/jwt/auth", true)]
+    [InlineData("https://auth.lan/jwt/auth", false)]
+    [InlineData("https://token.lan/jwt/auth", true)]
+    public async Task A_plain_http_challenge_gets_the_credential_only_for_an_allowed_realm_and_asks_it_only_for_pull(string realm, bool presented)
     {
         string? realmBasic = null;
         string? realmScope = null;
@@ -290,7 +292,7 @@ public class OciArtifactClientTests
         var client = Client(handler, new RepositoryHostPolicyOptions
         {
             AllowedHosts = ["github.com", "gitlab.com", "auth.lan:8443", "token.lan:443"],
-            PlainHttpRegistries = plainHttpRegistry ? ["registry.lan:5000"] : [],
+            PlainHttpRegistries = ["registry.lan:5000"],
         });
 
         var act = () => client.PullArtifactAsync("registry.lan:5000/ns/p:1.0.0", "glpat-secret");
@@ -304,7 +306,7 @@ public class OciArtifactClientTests
         else
         {
             await act.Should().ThrowAsync<OciPullException>();
-            realmBasic.Should().BeNull("a realm named in a challenge that arrived over plain http must not receive the credential");
+            realmBasic.Should().BeNull("a realm a plain-HTTP challenge names on another host must not receive the credential");
         }
     }
 

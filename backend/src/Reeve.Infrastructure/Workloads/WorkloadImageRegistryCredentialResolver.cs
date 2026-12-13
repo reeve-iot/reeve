@@ -7,7 +7,6 @@ using Reeve.Application.Repositories;
 using Reeve.Contracts.Workloads;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;
-using Reeve.Infrastructure.Repositories;
 
 namespace Reeve.Infrastructure.Workloads;
 
@@ -54,9 +53,7 @@ internal sealed partial class WorkloadImageRegistryCredentialResolver : IWorkloa
                 continue;
             }
 
-            var grant = await credentialStore.GetTokenAsync(
-                candidate.CredentialId, new Uri(RepositoryLocations.OciRegistry(candidate.Slug)), cancellationToken).ConfigureAwait(false);
-            var token = grant.Token;
+            var token = await credentialStore.GetTokenAsync(candidate.CredentialId, cancellationToken).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(token))
             {
                 continue;

@@ -51,9 +51,8 @@ latest version, digest and an optional yanked flag. The built-in official index 
 - Sync is a conditional fetch: unchanged content means no new versions, with no fallback to
   polling every repository. The expensive fan-out belongs in the index's own build, not in every
   installation.
-- One credential attaches to the index. A child repository or registry inherits it only when it is on an authority
-  the credential's scope covers, the index's own; any other child is synced without a token and needs a
-  credential of its own. A token a declared index carries is scoped to the index URL's authority in the same way.
+- One credential attaches to the index and is inherited by its child repositories and by the
+  registry it names; a GitHub plugin repository inherits it only from an index served from GitHub.
 - A deployment may declare the indexes (`Managed:Indexes`, see
   [managed configuration](../operations/managed-configuration.md)): the admin page is then read-only, and the
   marketplaces offer the declared indexes only. An index token given as a file or reference is read at start and follows its index, not its position.
@@ -91,25 +90,9 @@ indexes themselves are not signed.
 ### Repository credentials
 
 Per-repository access tokens live encrypted in a credential vault. They are never returned by any API
-and never logged. Logs may carry only a short hash prefix as a drift fingerprint.
-
-A credential's host is its scope: a lower-case authority, a host name plus a port when the port is not 443. Creating
-a credential accepts a host name (`gitlab.example.org`), a host and port (`gitlab.example.org:8443`) or an http or
-https URL with no path, query or user name (`https://gitlab.example.org/`), and stores the authority it names; anything
-else is refused. One rule decides whether a token is sent, for blueprint, widget and plugin repositories, indexes,
-declared index tokens and the registry fallback for workload images alike:
-
-- The request goes over https, and its authority equals the credential's scope. The port is part of the authority,
-  so `gitlab.example.org` does not cover `gitlab.example.org:8443`.
-- GitHub is one authority family: a scope of `github.com`, `api.github.com`, `raw.githubusercontent.com` or
-  `codeload.github.com` covers all four, on the default port only. No other provider has a family.
-- A redirect to another authority drops the token.
-- An OCI registry receives the credential when the scope equals the registry's authority. The token server that the
-  registry names in a challenge received over https also receives it, if that realm is https. A challenge from a
-  plain-http registry gets no credential.
-- A credential can be assigned only to a repository or index on an authority its scope covers. A stored host
-  that does not parse is refused when its token would be read: the sync fails with an error that names the
-  credential, and the fix is to add it again with a valid host.
+and never logged, travel only over https, attach only to requests whose host belongs to that repository
+(for GitLab, also to its own port and project), and are dropped on a redirect that leaves that scope. An
+index credential is sent only to an https index URL. Logs may carry only a short hash prefix as a drift fingerprint.
 
 Self-hosted repositories often sit on private addresses. The private-address guard is lifted only for hosts an
 operator has approved by name. The built-in repository host allowlist is `github.com`, `gitlab.com`,

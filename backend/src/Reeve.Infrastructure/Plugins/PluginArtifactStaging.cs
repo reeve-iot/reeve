@@ -77,7 +77,7 @@ internal sealed class PluginArtifactStaging(
         PluginInstallAttempt attempt, PluginLayerStaging layerStaging, string stagedPath, CancellationToken cancellationToken)
     {
         var (repo, release) = (attempt.Repo, attempt.Release);
-        var token = (await PluginArtifactDownloader.GrantAsync(credentialStore, repo, cancellationToken)).Token;
+        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
         return await downloader.DownloadOciTarAndExtractAsync(
             release.AssetDownloadUrl, release.Sha256, token, layerStaging.Directory, stagedPath,
             PluginReleaseManifest.BuildEntries(attempt.Manifest), cancellationToken);
@@ -88,7 +88,7 @@ internal sealed class PluginArtifactStaging(
     {
         var (repo, release) = (attempt.Repo, attempt.Release);
         var provider = downloader.ResolveProvider(repo.Provider);
-        var token = (await PluginArtifactDownloader.GrantAsync(credentialStore, repo, cancellationToken)).Token;
+        var token = repo.CredentialId is Guid credId ? await credentialStore.GetTokenAsync(credId, cancellationToken) : null;
         var assetToken = PluginArtifactDownloader.CredentialFor(repo, release.AssetDownloadUrl, token);
         await downloader.DownloadAndVerifyAsync(release.AssetDownloadUrl, stagedPath, release.Sha256, provider, assetToken, cancellationToken);
         return null;

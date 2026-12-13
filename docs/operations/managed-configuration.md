@@ -332,8 +332,7 @@ Remove the section and restart. The providers stored in the database are listed 
 | `Token`, `Token_FILE`, `Token_REF` | no | | The index token, in the three [secret forms](#secrets). A file or reference belongs to the index with that `Key` |
 
 A declared index with the official index URL and no token is read anonymously, like the seeded official index. A
-token on it is scoped to the authority of the index URL: it is sent to the index and to its child repositories on that
-authority, and a child on another authority is synced without it.
+token on it is sent only to the index and its child repositories.
 
 While `Managed:Indexes` is present:
 

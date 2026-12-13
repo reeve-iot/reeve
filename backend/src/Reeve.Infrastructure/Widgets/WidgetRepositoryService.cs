@@ -61,9 +61,9 @@ internal sealed class WidgetRepositoryService(
             trustLevel = WidgetTrustLevel.Community;
 
         if (request.CredentialId is Guid credentialId
-            && await RepositoryAuthorization.CredentialAssignmentRefusalAsync(
-                db, credentialId, RepositoryLocations.Widget(provider, request.Url), cancellationToken) is { } refusal)
-            throw new InvalidWidgetRepositoryUrlException(request.Url, refusal.Reason, refusal.Detail);
+            && !await RepositoryAuthorization.CredentialIsAssignableAsync(db, credentialId, cancellationToken))
+            throw new InvalidWidgetRepositoryUrlException(
+                request.Url, RepositoryAuthorization.UnassignableCredentialReason, RepositoryAuthorization.UnassignableCredentialDetail);
 
         var repo = new WidgetRepository(
             Guid.NewGuid(), request.Name, request.Url,
@@ -639,19 +639,11 @@ internal sealed class WidgetRepositoryService(
     {
         try
         {
-            var grant = await RepositoryAuthorization.GrantAsync(
-                credentialStore, repo.CredentialId, RepositoryLocations.OciRegistry(repo.Url), cancellationToken);
-            var token = grant.Token;
+            var token = repo.CredentialId is Guid credId
+                ? await credentialStore.GetTokenAsync(credId, cancellationToken)
+                : null;
 
-            IReadOnlyList<string> tags;
-            try
-            {
-                tags = await ociClient.ListTagsAsync(repo.Url, token, cancellationToken);
-            }
-            catch (Exception ex) when (grant.Withheld is { } withholding && ex is not OperationCanceledException)
-            {
-                throw withholding.Refusal(ex);
-            }
+            var tags = await ociClient.ListTagsAsync(repo.Url, token, cancellationToken);
             var indexDigests = await IndexNamedDigests.ForOciRepositoryAsync(db, repo.OwnerIndexId, "widget", repo.Url, cancellationToken);
             if (indexDigests.ListingRefusal is { } listingRefusal)
                 throw new InvalidWidgetManifestException(listingRefusal);
@@ -700,20 +692,17 @@ internal sealed class WidgetRepositoryService(
     {
         try
         {
-            var unscoped = repo.CredentialId is not null && !RepositoryAuthorization.CredentialCanBeScopedTo(repo.Url);
-            var grant = unscoped
-                ? RepositoryTokenGrant.None
-                : await RepositoryAuthorization.GrantAsync(credentialStore, repo.CredentialId, repo.Url, cancellationToken);
-            var token = grant.Token;
+            var credentialWithheld = repo.CredentialId is not null && !RepositoryAuthorization.CredentialCanBeScopedTo(repo.Url);
+            var token = repo.CredentialId is Guid credId && !credentialWithheld
+                ? await credentialStore.GetTokenAsync(credId, cancellationToken)
+                : null;
             var client = httpClientFactory.CreateClient("widgets");
 
             var (tag, assetUrl) = await ResolveReleaseAssetAsync(client, repo, token, cancellationToken);
             if (tag == null || assetUrl == null)
             {
-                if (unscoped)
+                if (credentialWithheld)
                     throw new RepositoryCredentialWithheldException(repo.Url);
-                if (grant.Withheld is { } withholding)
-                    throw withholding.Refusal();
                 repo.MarkSyncSuccess(repo.LastCommitSha);
                 return;
             }

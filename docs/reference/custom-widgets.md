@@ -90,9 +90,7 @@ Widgets come only from repositories. There is no URL-paste import and no in-app 
 a dashboard always points at an installation, and a stored widget that names none renders as not set up.
 
 A repository may reference a stored credential for a private source. The token is encrypted at rest, never returned by
-any API, and sent only to https requests on the authority the credential's host names, as
-[repository credentials](plugin-distribution.md#repository-credentials) describes; a redirect to another authority
-drops the header.
+any API, and attached only to requests whose host belongs to that repository; cross-host redirects drop the header.
 
 On sync the bundle is pulled, extracted in memory with path-traversal and decompressed-size guards, and materialised
 into object storage. On install the bundle files, the manifest and the bundle list are copied into the installation, and the installed
@@ -168,5 +166,4 @@ The values shown are the defaults. `GalleryPageSize` accepts 1 to 200 and `Previ
 | A widget cannot be installed and is marked tampered | The bundle bytes do not match the declared checksum, which covers all declared files in declaration order. |
 | A screenshot never appears | It exceeded the per-file size limit at sync time, or the path is not relative to the bundle. |
 
-The credential header of a repository is sent only to the authority the credential's host names. A sync that
-withholds it fails with an error that names that scope and the host the request went to.
+The credential header of a repository is sent only to the provider's own host.

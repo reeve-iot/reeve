@@ -30,15 +30,9 @@ blueprint's own `id`, `author`, `tags`, `version`, `inputs` and `changelog` besi
 name with a `400`, as `schemas/blueprints.schema.json` lists.
 
 Raw URLs resolve for the common hosted-Git layouts, or from a configured template such as
-`https://<host>/raw/{branch}/{path}`. SSH and clone-based clients are not supported. Every request of a sync, and
-every redirect it follows, has to stay on a host in `Repositories:AllowedHosts`; a GitHub or GitLab repository URL
-has to be on that list even when a raw template is given. A refused redirect fails the sync with an error that names
-the target host and is written to the egress block log.
-
-A private repository references a stored [repository credential](plugin-distribution.md#repository-credentials). The
-credential's host is its scope, and its token is sent only to https requests on that authority, so a private
-repository needs a credential whose host is the repository's own host and port. A sync that withholds the token
-fails with an error that names the credential's scope and the host the request went to.
+`https://<host>/raw/{branch}/{path}`. Private repositories, SSH and clone-based clients are not supported. A
+repository may instead reference a stored credential, which is attached only to requests whose host belongs to that
+repository.
 
 ## Install-time placeholders versus runtime expressions
 

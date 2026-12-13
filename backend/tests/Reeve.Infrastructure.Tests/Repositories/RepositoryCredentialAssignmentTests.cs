@@ -91,10 +91,8 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
 
     [Theory]
     [InlineData("GitLab.Example.Org", true)]
-    [InlineData("https://gitlab.example.org/", true)]
-    [InlineData("gitlab.example.org:8443", false)]
     [InlineData("gitlab.com", false)]
-    public async Task A_blueprint_credential_is_assignable_only_inside_its_scope(string host, bool allowed)
+    public async Task A_blueprint_credential_is_assignable_only_to_its_stored_host(string host, bool allowed)
     {
         var credential = new RepositoryCredential(Guid.NewGuid(), host, "GitLab", "encrypted", Actor, DateTimeOffset.UnixEpoch);
         db.RepositoryCredentials.Add(credential);
@@ -107,30 +105,9 @@ public sealed class RepositoryCredentialAssignmentTests : IDisposable
             (await add()).CredentialId.Should().Be(credential.Id);
         else
             (await add.Should().ThrowAsync<InvalidBlueprintRepositoryUrlException>()).Which.Reason
-                .Should().Be(Reeve.Application.Repositories.RepositoryCredentialOutOfScopeException.ReasonCode);
+                .Should().Be(RepositoryAuthorization.UnassignableCredentialReason);
 
         (await db.BlueprintRepositories.AnyAsync()).Should().Be(allowed);
-    }
-
-    [Theory]
-    [InlineData("registry.example.org", true)]
-    [InlineData("registry.example.org:5000", false)]
-    [InlineData("ghcr.io", false)]
-    public async Task A_widget_credential_is_assignable_only_to_the_registry_its_scope_names(string host, bool allowed)
-    {
-        var credential = new RepositoryCredential(Guid.NewGuid(), host, "Registry", "encrypted", Actor, DateTimeOffset.UnixEpoch);
-        db.RepositoryCredentials.Add(credential);
-        await db.SaveChangesAsync();
-
-        var add = () => Widgets().AddRepositoryAsync(Actor,
-            new AddWidgetRepositoryRequest("w", "registry.example.org/acme/widgets", "main", "Community", credential.Id, Provider: "Oci"));
-
-        if (allowed)
-            (await add()).CredentialId.Should().Be(credential.Id);
-        else
-            (await add.Should().ThrowAsync<InvalidWidgetRepositoryUrlException>()).Which.Reason
-                .Should().Be(Reeve.Application.Repositories.RepositoryCredentialOutOfScopeException.ReasonCode);
-        (await db.WidgetRepositories.AnyAsync()).Should().Be(allowed);
     }
 
     [Fact]

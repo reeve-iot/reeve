@@ -12,10 +12,9 @@ public sealed record RepositoryCredentialDto(
     Guid CreatedByUserId,
     DateTimeOffset CreatedAtUtc);
 
-/// <summary>Stores a PAT scoped to one authority: a host name, <c>host:port</c>, or an https URL with no path.
-/// The token is sent only to requests on that authority; a <c>github.com</c> scope also covers GitHub's API,
-/// raw-content and archive hosts.</summary>
+/// <summary>Stores a PAT for a single host (e.g. <c>github.com</c>, a self-hosted GitLab domain). One
+/// credential can authorize an index plus all the repositories it fans out to.</summary>
 public sealed record CreateRepositoryCredentialRequest(
-    [Required] [StringLength(253)] [NoControlCharacters] [RegularExpression(CredentialScopeFormat.Pattern)] string Host,
+    [Required] [StringLength(253)] [NoControlCharacters] string Host,
     [Required] [StringLength(200)] [NoControlCharacters] string Label,
     [Required] [StringLength(512)] string Token);

@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Application.Repositories;
-using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Workloads;
 using Xunit;
 
@@ -50,21 +49,6 @@ public sealed class WorkloadImageRegistryCredentialResolverTests
         store.Reads.Should().BeEmpty("the token is never even read for a non-matching host");
     }
 
-    [Theory]
-    [InlineData("registry.example.com:5000", true)]
-    [InlineData("registry.example.com", false)]
-    [InlineData("other-registry.example.com:5000", false)]
-    public async Task The_fallback_credential_reaches_only_the_registry_its_scope_names(string scope, bool resolved)
-    {
-        var candidates = new[] { new RegistryCredentialCandidate($"{RegistryHost}/reeve/virtual-devices", CredentialId) };
-        var store = new FakeCredentialStore { [CredentialId] = "test-pat-super-secret-token", Scope = CredentialScope.Parse(scope) };
-
-        var credential = await Resolver(candidates, store).ResolveAsync(RegistryHost);
-
-        (credential?.Token == "test-pat-super-secret-token").Should().Be(resolved);
-        (credential is null).Should().Be(!resolved);
-    }
-
     [Fact]
     public async Task Empty_or_missing_token_returns_null()
     {
@@ -102,15 +86,10 @@ public sealed class WorkloadImageRegistryCredentialResolverTests
 
         public string? this[Guid id] { set => tokens[id] = value; }
 
-        public CredentialScope? Scope { get; init; }
-
-        public Task<RepositoryTokenGrant> GetTokenAsync(Guid credentialId, Uri destination, CancellationToken cancellationToken = default)
+        public Task<string?> GetTokenAsync(Guid credentialId, CancellationToken cancellationToken = default)
         {
             Reads.Add(credentialId);
-            if (Scope is { } scope && !scope.Authorizes(destination))
-                return Task.FromResult(new RepositoryTokenGrant(null,
-                    new RepositoryCredentialWithholding(credentialId, scope.Authority, CredentialScope.Describe(destination))));
-            return Task.FromResult(new RepositoryTokenGrant(tokens.TryGetValue(credentialId, out var t) ? t : null, null));
+            return Task.FromResult(tokens.TryGetValue(credentialId, out var t) ? t : null);
         }
 
         public Task<RepositoryCredentialDto> CreateAsync(Guid userId, string host, string label, string plaintextToken, Reeve.Application.Configuration.CapabilityCaller caller = Reeve.Application.Configuration.CapabilityCaller.Actor, CancellationToken cancellationToken = default)

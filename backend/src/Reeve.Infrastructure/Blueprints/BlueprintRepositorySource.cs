@@ -58,19 +58,19 @@ internal static class BlueprintRepositorySource
             || (githubRevisionProbe && IsDefaultHttpsEndpoint(uri, GitHubApiHost));
 
         if (!IsAllowed(destination))
-            throw new InvalidBlueprintRepositoryUrlException(url, HostNotAllowedReason,
-                $"The host '{destination.Host}' is not on Repositories:AllowedHosts. Add it there if the source is trusted.");
+            throw new InvalidBlueprintRepositoryUrlException(url);
 
         var request = new HttpRequestMessage(HttpMethod.Get, destination);
-        request.Options.Set(SafeRedirectHandler.DestinationPolicyKey, new RedirectDestinationPolicy(IsAllowed, RedirectRefusal));
-        RepositoryAuthorization.ApplyIfScoped(request, repoUrl, token);
+        request.Options.Set(SafeRedirectHandler.DestinationAllowedKey, IsAllowed);
+        // For GitHub, the fixed provider endpoints are approved only for a github.com repository.
+        // For GitLab, the existing project and port checks further restrict the bound host.
+        if (RepositoryAuthorization.ProviderForHost(repoUrl) == RepositoryProviderKind.GitLab
+            || (Uri.TryCreate(repoUrl, UriKind.Absolute, out var repository)
+                && repository.Host.Equals(GitHubHost, StringComparison.OrdinalIgnoreCase)
+                && destination.IsDefaultPort))
+            RepositoryAuthorization.ApplyIfScoped(request, repoUrl, token);
         return request;
     }
-
-    public const string HostNotAllowedReason = "host_not_allowed";
-
-    private const string RedirectRefusal =
-        "the target host is not on Repositories:AllowedHosts. Add it there if the source is trusted.";
 
     private static bool IsDefaultHttpsEndpoint(Uri uri, string host) =>
         uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort
@@ -93,7 +93,7 @@ internal static class BlueprintRepositorySource
         if (uri.Host.Equals(GitLabComHost, StringComparison.OrdinalIgnoreCase))
             return $"https://gitlab.com/{owner}/{repoName}/-/raw/{repo.EffectiveRef}/{filePath}";
         if (IsSelfHostedGitLab(uri))
-            return GitLabApiRawUrl(uri.Scheme == Uri.UriSchemeHttps ? uri.Authority : uri.Host, owner, repoName, filePath, repo.EffectiveRef);
+            return GitLabApiRawUrl(uri.Host, owner, repoName, filePath, repo.EffectiveRef);
 
         return repo.Url;
     }
@@ -103,11 +103,11 @@ internal static class BlueprintRepositorySource
         && !uri.Host.Equals(GitLabComHost, StringComparison.OrdinalIgnoreCase)
         && uri.Host.Contains("gitlab", StringComparison.OrdinalIgnoreCase);
 
-    private static string GitLabApiRawUrl(string authority, string owner, string repoName, string filePath, string effectiveRef)
+    private static string GitLabApiRawUrl(string host, string owner, string repoName, string filePath, string effectiveRef)
     {
         var projectPath = Uri.EscapeDataString($"{owner}/{repoName}");
         var encodedFile = Uri.EscapeDataString(filePath.TrimStart('/'));
         var encodedRef = Uri.EscapeDataString(effectiveRef);
-        return $"https://{authority}/api/v4/projects/{projectPath}/repository/files/{encodedFile}/raw?ref={encodedRef}";
+        return $"https://{host}/api/v4/projects/{projectPath}/repository/files/{encodedFile}/raw?ref={encodedRef}";
     }
 }

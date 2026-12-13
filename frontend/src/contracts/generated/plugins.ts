@@ -100,7 +100,7 @@ export const createPluginInstanceRequestSchema = z.object({
 export type CreatePluginInstanceRequest = z.infer<typeof createPluginInstanceRequestSchema>
 
 export const createRepositoryCredentialRequestSchema = z.object({
-  host: z.string().max(253).regex(/^(?:^(?:[Hh][Tt][Tt][Pp][Ss]?:\/\/)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?\/?$)?$/).refine(hasNoControlCharacters).refine(isNotBlank),
+  host: z.string().max(253).refine(hasNoControlCharacters).refine(isNotBlank),
   label: z.string().max(200).refine(hasNoControlCharacters).refine(isNotBlank),
   token: z.string().max(512).refine(isNotBlank),
 })

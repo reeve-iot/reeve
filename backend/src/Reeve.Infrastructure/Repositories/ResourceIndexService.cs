@@ -78,21 +78,17 @@ internal sealed class ResourceIndexService(
             .ToArray();
     }
 
-    private async Task RefuseUnscopedCredentialAsync(string url, Guid? credentialId, CancellationToken cancellationToken)
+    private static void RefuseUnscopedCredential(string url, Guid? credentialId)
     {
-        if (credentialId is not Guid id)
-            return;
-        if (!RepositoryAuthorization.IsHttps(url))
+        if (credentialId is not null && !RepositoryAuthorization.IsHttps(url))
             throw new InvalidResourceIndexUrlException(
                 url, RepositoryAuthorization.UnscopedCredentialReason, RepositoryAuthorization.UnscopedCredentialDetail);
-        if (await RepositoryAuthorization.CredentialAssignmentRefusalAsync(db, id, url, cancellationToken) is { } refusal)
-            throw new InvalidResourceIndexUrlException(url, refusal.Reason, refusal.Detail);
     }
 
     public async Task<ResourceIndexDto> AddIndexAsync(Guid userId, AddResourceIndexRequest request, CancellationToken cancellationToken = default)
     {
         indexesConfig.EnsureWritable();
-        await RefuseUnscopedCredentialAsync(request.Url, request.CredentialId, cancellationToken);
+        RefuseUnscopedCredential(request.Url, request.CredentialId);
         ValidateIndexUrl(request.Url);
 
         var index = new ResourceIndex(
@@ -114,7 +110,7 @@ internal sealed class ResourceIndexService(
             ?? throw new ResourceIndexNotFoundException(indexId);
 
         var credentialId = request.ClearCredential == true ? null : request.CredentialId ?? index.CredentialId;
-        await RefuseUnscopedCredentialAsync(string.IsNullOrWhiteSpace(request.Url) ? index.Url : request.Url, credentialId, cancellationToken);
+        RefuseUnscopedCredential(string.IsNullOrWhiteSpace(request.Url) ? index.Url : request.Url, credentialId);
 
         if (!string.IsNullOrWhiteSpace(request.Url))
             ValidateIndexUrl(request.Url);

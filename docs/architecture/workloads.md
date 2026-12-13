@@ -660,8 +660,8 @@ result starts with a gap marker, sent as `isGapMarker`.
 
 Operator-configured registry credentials are matched by host pattern and attached only to TLS registries.
 A pull against a plain-HTTP host is refused rather than sending them in the clear. Enabled OCI plugin
-repositories that carry a credential also supply one, only for the exact host and port they pull from and only
-when the credential's host names that registry. The token is never logged.
+repositories that carry a credential also supply one, only for the exact host and port they pull from. The
+token is never logged.
 
 ## Networking
 

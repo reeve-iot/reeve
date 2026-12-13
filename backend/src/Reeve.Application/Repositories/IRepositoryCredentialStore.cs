@@ -10,17 +10,7 @@ public interface IRepositoryCredentialStore
 
     Task DeleteAsync(Guid userId, Guid credentialId, CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default);
 
-    Task<RepositoryTokenGrant> GetTokenAsync(Guid credentialId, Uri destination, CancellationToken cancellationToken = default);
-}
-
-public sealed record RepositoryTokenGrant(string? Token, RepositoryCredentialWithholding? Withheld)
-{
-    public static readonly RepositoryTokenGrant None = new(null, null);
-}
-
-public sealed record RepositoryCredentialWithholding(Guid CredentialId, string Scope, string Destination)
-{
-    public RepositoryCredentialOutOfScopeException Refusal(Exception? inner = null) => new(this, inner);
+    Task<string?> GetTokenAsync(Guid credentialId, CancellationToken cancellationToken = default);
 }
 
 public sealed record RepositoryCredentialDto(

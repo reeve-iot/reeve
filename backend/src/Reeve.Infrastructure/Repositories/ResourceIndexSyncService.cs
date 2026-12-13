@@ -111,7 +111,6 @@ internal sealed partial class ResourceIndexSyncService(
     internal async Task<IndexFetch> SyncInternalAsync(ResourceIndex index, CancellationToken cancellationToken)
     {
         var credentialWithheld = index.CredentialId is not null && !RepositoryAuthorization.IsHttps(index.Url);
-        RepositoryCredentialWithholding? outOfScope = null;
         try
         {
             if (!hostPolicy.IsAllowed(index.Url))
@@ -122,11 +121,10 @@ internal sealed partial class ResourceIndexSyncService(
             if (!string.IsNullOrWhiteSpace(index.ETag))
                 request.Headers.TryAddWithoutValidation("If-None-Match", index.ETag);
 
-            if (!credentialWithheld)
+            if (index.CredentialId is Guid credentialId && !credentialWithheld)
             {
-                var grant = await RepositoryAuthorization.GrantAsync(credentialStore, index.CredentialId, index.Url, cancellationToken);
-                outOfScope = grant.Withheld;
-                RepositoryAuthorization.ApplyIfScoped(request, index.Url, grant.Token);
+                var token = await credentialStore.GetTokenAsync(credentialId, cancellationToken);
+                RepositoryAuthorization.Apply(request, RepositoryAuthorization.ProviderForHost(index.Url), token);
             }
 
             using var response = await client.SendAsync(request, cancellationToken);
@@ -170,12 +168,6 @@ internal sealed partial class ResourceIndexSyncService(
             var withheld = new RepositoryCredentialWithheldException(index.Url, ex);
             index.MarkSyncError(withheld.Message, clock.UtcNow);
             throw withheld;
-        }
-        catch (Exception ex) when (outOfScope is not null && ex is not OperationCanceledException)
-        {
-            var refusal = outOfScope.Refusal(ex);
-            index.MarkSyncError(refusal.Message, clock.UtcNow);
-            throw refusal;
         }
         catch (Exception ex)
         {

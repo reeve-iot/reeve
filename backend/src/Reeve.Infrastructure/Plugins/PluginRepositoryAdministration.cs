@@ -63,9 +63,8 @@ internal sealed partial class PluginRepositoryAdministration(
             throw new ArgumentException($"A plugin repository with slug '{request.Slug}' already exists.");
 
         if (request.CredentialId is Guid credentialId
-            && await Reeve.Infrastructure.Repositories.RepositoryAuthorization.CredentialAssignmentRefusalAsync(
-                db, credentialId, Reeve.Infrastructure.Repositories.RepositoryLocations.Plugin(provider, request.Slug), cancellationToken) is { } refusal)
-            throw new ArgumentException(refusal.Detail, nameof(request.CredentialId));
+            && !await db.RepositoryCredentials.AnyAsync(c => c.Id == credentialId, cancellationToken))
+            throw new ArgumentException($"Repository credential '{credentialId}' does not exist.");
 
         var repo = new PluginRepository(
             Guid.NewGuid(),
