@@ -52,7 +52,8 @@ internal sealed class FlowStartPlacementService(
         }
 
         return Task.FromResult(
-            remote.EntryOf(instanceId) is { } entry && entry.Host.ProcessId != process.Local.ProcessId
+            remote.EntryOf(instanceId) is { } entry
+            && entry.Host.ProcessId != process.Local.ProcessId && entry.Host.ReplicaId != process.Local.ReplicaId
                 ? new FlowStartPlacement.Host(entry.Host)
                 : NoHost);
     }

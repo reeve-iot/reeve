@@ -160,6 +160,15 @@ public sealed class FlowStartPlacementTests
     }
 
     [Fact]
+    public async Task A_running_instance_whose_entry_names_this_replica_under_another_process_places_nowhere()
+    {
+        await RemoteEntryAsync(RemoteRoster.Self);
+
+        (await service.ForRunningInstanceAsync(instanceId, CancellationToken.None).WaitAsync(HangGuard))
+            .Should().Be(new FlowStartPlacement.NoHost());
+    }
+
+    [Fact]
     public async Task A_running_instance_of_a_pool_hosted_elsewhere_with_no_remote_entry_places_nowhere()
     {
         var placement = await service.ForRunningInstanceAsync(instanceId, CancellationToken.None).WaitAsync(HangGuard);
@@ -220,10 +229,10 @@ public sealed class FlowStartPlacementTests
         await table.DidNotReceiveWithAnyArgs().ReadAsync(default);
     }
 
-    private async Task RemoteEntryAsync()
+    private async Task RemoteEntryAsync(string hostReplica = OtherReplica)
     {
         roster.ReadAsync(default).ReturnsForAnyArgs(Task.FromResult(RemoteRoster.Of(RemoteRoster.Report(
-            OtherReplica, hostProcess, RemoteRoster.Pool(PoolForwardRig.PoolId, Guid.NewGuid(), null, RemoteRoster.Instance(instanceId, 3, RemotePluginRig.TypeId))))));
+            hostReplica, hostProcess, RemoteRoster.Pool(PoolForwardRig.PoolId, Guid.NewGuid(), null, RemoteRoster.Instance(instanceId, 3, RemotePluginRig.TypeId))))));
         await remote.RefreshAsync(CancellationToken.None);
     }
 
