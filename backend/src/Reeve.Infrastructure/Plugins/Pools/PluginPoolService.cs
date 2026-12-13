@@ -38,7 +38,8 @@ public sealed class PluginPoolService(
     PoolFailures failures,
     IReplicaIdentity replicaIdentity,
     Func<IPoolHostTable> hostTable,
-    Func<IPoolHostRefusals> hostRefusals) : IPluginPoolService
+    Func<IPoolHostRefusals> hostRefusals,
+    Func<IPoolAssignmentForward> assignmentForward) : IPluginPoolService
 {
     public const string AssignedAuditEvent = "plugin.pool.assigned";
     public const string CreatedAuditEvent = "plugin.pool.created";
@@ -324,13 +325,17 @@ public sealed class PluginPoolService(
         Auditing.AuditWriter.Entity(
             new ApplicationAuditEntry(actorUserId, eventType, nameof(PluginPool), null, metadata), clock.UtcNow);
 
+    public Task AssignAsync(
+        Guid actorUserId, string pluginTypeId, string poolId,
+        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default) =>
+        AssignAsync(actorUserId, pluginTypeId, poolId, caller, mayForward: true, cancellationToken);
+
     public Task AssignHereAsync(
         Guid actorUserId, string pluginTypeId, string poolId, CapabilityCaller caller, CancellationToken cancellationToken) =>
-        AssignAsync(actorUserId, pluginTypeId, poolId, caller, cancellationToken);
+        AssignAsync(actorUserId, pluginTypeId, poolId, caller, mayForward: false, cancellationToken);
 
-    public async Task AssignAsync(
-        Guid actorUserId, string pluginTypeId, string poolId,
-        CapabilityCaller caller = CapabilityCaller.Actor, CancellationToken cancellationToken = default)
+    private async Task AssignAsync(
+        Guid actorUserId, string pluginTypeId, string poolId, CapabilityCaller caller, bool mayForward, CancellationToken cancellationToken)
     {
         await EnsureMayChangeAsync(actorUserId, caller, "Assigning a plugin type to a pool is refused.", cancellationToken);
         ArgumentNullException.ThrowIfNull(poolId);
@@ -365,6 +370,11 @@ public sealed class PluginPoolService(
         var row = await db.PluginPoolAssignments.SingleOrDefaultAsync(assignment => assignment.PluginTypeId == typeId, cancellationToken);
         var current = row?.PoolId ?? PoolIds.Default;
         if (current == poolId)
+        {
+            return;
+        }
+
+        if (mayForward && await assignmentForward().ForwardAsync(actorUserId, caller, typeId, poolId, cancellationToken))
         {
             return;
         }

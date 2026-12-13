@@ -197,7 +197,7 @@ public sealed class PluginPoolAssignmentTests(ClusterCaptureWorld world) : IClas
                 db, Substitute.For<IAuthorizationService>(), clock, registry, owner.directory, view, DeploymentCapabilities.All,
                 owner.directory, Substitute.For<IExternalPoolSessions>(), Substitute.For<IOwnershipCoordinationMode>(),
                 Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
-            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>());
+            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance);
         }
     }
 }

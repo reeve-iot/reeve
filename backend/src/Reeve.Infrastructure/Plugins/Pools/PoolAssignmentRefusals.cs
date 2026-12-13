@@ -1,4 +1,5 @@
 using Reeve.Application.Plugins;
+using Reeve.Infrastructure.Plugins.Cluster.PoolForward;
 using Reeve.Infrastructure.Plugins.Pools.Pooled;
 
 namespace Reeve.Infrastructure.Plugins.Pools;
@@ -15,6 +16,14 @@ public static class PoolAssignmentRefusals
     public const string PoolInGraceCode = "pool_in_grace";
     public const string NotPoolHostCode = PoolHostRefusal.Code;
     public const string EgressProxyNotConfiguredCode = PooledCallFailures.EgressProxyNotConfigured;
+    public const string AssignmentUnconfirmedCode = "assignment_unconfirmed";
+
+    public static bool IsForwardRefusal(string code) =>
+        code is PoolForwardCodes.NotHost or PoolForwardCodes.HostFenced or PoolForwardCodes.BuildMismatch
+            or PoolForwardCodes.NotTaken or PoolForwardCodes.Refused or PoolTypeForwardCodes.RequestTooLarge;
+
+    public static PoolAssignmentRefusedException Unconfirmed(string pluginTypeId, string poolId, string hostReplicaId) =>
+        new(AssignmentUnconfirmedCode, $"The assignment of the plugin type '{pluginTypeId}' to the pool '{poolId}' by replica '{hostReplicaId}', which hosts the pool, was not confirmed. It may have been assigned; read the pool list before you try again.");
 
     public static PoolAssignmentRefusedException TypeNotOffered(string pluginTypeId, string installedVersion) =>
         new(TypeNotOfferedCode, $"The plugin type '{pluginTypeId}' is installed at version {installedVersion}, but this host does not offer that release. The type's registration record and its instances say why.");

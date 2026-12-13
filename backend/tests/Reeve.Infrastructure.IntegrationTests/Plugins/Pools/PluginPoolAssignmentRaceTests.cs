@@ -325,7 +325,7 @@ public sealed class PluginPoolAssignmentRaceTests(ClusterCaptureWorld world) : I
             db, Substitute.For<IAuthorizationService>(), clock ?? fixedClock, registry, directory, view,
             DeploymentCapabilities.All, directory, sessions, Substitute.For<IOwnershipCoordinationMode>(),
             Substitute.For<IPoolPlacements>(), Substitute.For<IFeatureConfig<PoolsConfig>>(), TestPoolLaunches.Child(), TestPoolLaunches.ChildFailures(),
-            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>());
+            new Reeve.Infrastructure.Cluster.ReplicaIdentity("replica-A"), () => Substitute.For<Reeve.Application.ReplicaStatus.IPoolHostTable>(), () => Substitute.For<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>(), () => NoAssignmentForward.Instance);
     }
 
     private sealed class MeetingClock(Barrier barrier) : ISystemClock

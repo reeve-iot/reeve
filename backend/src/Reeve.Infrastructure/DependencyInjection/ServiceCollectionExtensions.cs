@@ -2061,6 +2061,13 @@ public static class ServiceCollectionExtensions
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRefusals>);
         services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>>(
             sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IRemotePlugins>);
+        services.AddSingleton<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>(sp => new Reeve.Infrastructure.Plugins.Cluster.PoolForward.PoolAssignmentForward(
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolHostRule>(),
+            sp.GetRequiredService<Func<Reeve.Application.ReplicaStatus.IPoolHostTable>>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Cluster.ReplicaProcessIdentity>(),
+            sp.GetRequiredService<Reeve.Infrastructure.Plugins.Cluster.PoolForward.IPoolTypeForward>));
+        services.AddSingleton<Func<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>>(
+            sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.IPoolAssignmentForward>);
         services.AddScoped<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>();
         services.AddScoped<Reeve.Application.Plugins.IPluginPoolService>(sp => sp.GetRequiredService<Reeve.Infrastructure.Plugins.Pools.PluginPoolService>());
         services.AddScoped<Reeve.Infrastructure.Plugins.Pools.ManagedPoolsApplier>();
