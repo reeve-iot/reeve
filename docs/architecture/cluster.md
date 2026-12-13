@@ -410,6 +410,10 @@ hosting replica needs no forward in its pool calls.
   of the user's active flow slots until it expires, while a repair flow ends by itself 15 minutes after its last use. A
   host that failed answers 500, and a host that is gone answers 503 `not_pool_host`. A relayed answer is the host's
   answer unchanged, except that a 503 for a type that is not loaded carries no `Retry-After` header. Nothing is retried.
+- The five flow kinds (`configflow.start`, `configflow.submit`, `configflow.end`, `repairflow.start`, `repairflow.submit`) are
+  ungated Ask kinds: a build without the handler answers `NotTaken`, so the sender answers 503 `FLOW_OWNER_BUSY`. The
+  relay handlers, start and submit alike, are registered by one hosted service and are not behind the safe-mode fence of
+  the HTTP pipeline; only a fenced replica refuses them.
 - A start that the sender placed here and a race that then finds the instance at another host can still write an action
   flow at the sender. Its first submit ends it with the text that says to start it again.
 - A flow whose owner is no longer the host of its pool is not moved. At its next submit, where a host is known and it
