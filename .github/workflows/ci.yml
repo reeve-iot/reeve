@@ -528,18 +528,18 @@ jobs:
     env:
       ALL: ${{ github.event_name != 'push' && github.event_name != 'pull_request' }}
       SONAR: ${{ secrets.SONAR_TOKEN != '' && github.event_name != 'schedule' }}
-      SONAR_MAIN: ${{ secrets.SONAR_TOKEN != '' && github.event_name == 'push' }}
+      SONAR_PUSH: ${{ secrets.SONAR_TOKEN != '' && github.event_name == 'push' }}
     outputs:
       sonar: ${{ env.SONAR == 'true' && (env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.sonar == 'true') }}
       build: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.build == 'true' || (env.SONAR == 'true' && steps.filter.outputs.sonar == 'true') }}
-      backend: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.backend == 'true' || (env.SONAR_MAIN == 'true' && steps.filter.outputs.sonar == 'true') }}
+      backend: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.backend == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
       integration: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.integration == 'true' }}
-      mobile: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.mobile == 'true' || (env.SONAR_MAIN == 'true' && steps.filter.outputs.sonar == 'true') }}
-      protocol: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.protocol == 'true' || (env.SONAR_MAIN == 'true' && steps.filter.outputs.sonar == 'true') }}
-      frontend: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.frontend == 'true' || (env.SONAR_MAIN == 'true' && steps.filter.outputs.sonar == 'true') }}
-      matter-bridge: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.matter-bridge == 'true' || (env.SONAR_MAIN == 'true' && steps.filter.outputs.sonar == 'true') }}
+      mobile: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.mobile == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      protocol: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.protocol == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      frontend: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.frontend == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
+      matter-bridge: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.matter-bridge == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
       e2e: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.e2e == 'true' }}
-      contracts: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.contracts == 'true' || (env.SONAR_MAIN == 'true' && steps.filter.outputs.sonar == 'true') }}
+      contracts: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.contracts == 'true' || (env.SONAR_PUSH == 'true' && steps.filter.outputs.sonar == 'true') }}
       helm: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.helm == 'true' }}
       compose: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.compose == 'true' }}
     steps:

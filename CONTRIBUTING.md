@@ -230,7 +230,8 @@ narrowest permission set your plugin actually needs.
 
 ## Releasing
 
-Maintainers cut a release like this:
+Maintainers cut a release like this. Steps 1 to 3 land on `main` for the first release candidate of a minor release,
+and through a pull request against the release branch for every later tag of that line:
 
 1. Optionally keep `<Version>` in `backend/Directory.Build.props` and `version` and `appVersion` in
    `deploy/helm/reeve/Chart.yaml` in step with the release. The release workflow takes the version from the tag and
@@ -250,7 +251,7 @@ cut from `main`, and every tag of that line is pushed on it: the release candida
 `vX.Y.0` and its patches `vX.Y.Z`. From then on `main` is the next minor release. A release branch is protected like
 `main`: it takes changes only through reviewed pull requests and is never force-pushed or deleted.
 
-A change reaches a release branch only as a backport of a change already merged to `main`, and only when it is a
+Apart from the preparation of its next tag, a change reaches a release branch only as a backport of a change already merged to `main`, and only when it is a
 security fix or a fix of a significant defect; features and other fixes wait for the next minor release. A backport is
 a pull request against the release branch that cherry-picks the change from `main` and adds its entry to the CHANGELOG
 section of the next tag of that line. A fix whose code no longer exists on `main` goes to the release branch directly.
