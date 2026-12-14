@@ -505,6 +505,17 @@ Upgrading:
   are now the instance's, so the device events and issues of an action step in a pool reach the instance, where they
   were dropped.
 
+## [1.4.0-rc.4] - 2026-12-14
+
+The fourth prerelease of 1.4.0, for testing. It is not meant for production.
+
+- This build carries what the [Unreleased section at its tag](https://github.com/reeve-iot/reeve/blob/v1.4.0-rc.4/CHANGELOG.md#unreleased)
+  lists. Against 1.4.0-rc.3 a refused blueprint, widget or resource index repository names the host and the list that
+  refuses it, and a refused repository credential host lists the forms a host takes.
+- Everything the 1.4.0-rc.1 section below says holds for this build. Moving from 1.4.0-rc.3 to it is a full stop: stop
+  the fleet and start it on this build.
+- The images carry only the tag `1.4.0-rc.4`, and `latest` stays on 1.3.0.
+
 ## [1.4.0-rc.3] - 2026-12-14
 
 The third prerelease of 1.4.0, for testing. It is not meant for production.
