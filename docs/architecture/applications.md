@@ -41,7 +41,7 @@ A deploy is refused, and writes nothing, when:
 | the requirements differ from the ones the preview returned | `409 requirements_changed` | preview again and review |
 | the requirements widen into a privileged install while the `privileged-install` switch is off | refused by the switch | turn the switch on, or change the parameters |
 | a workload provider switch is pending | `409 held` | deploy after the switch |
-| a single type is deployed already, including one recorded while this deploy materialized | `409 invalid` | change or remove the deployed one; the orphan sweep removes the workloads the refused deploy created |
+| a single type is deployed already, including one recorded while this deploy materialized | `409 invalid` | change or remove the deployed one. The refused deploy's workloads have no owner; the [orphaned-workload sweep](../operations/troubleshooting.md#workload-rows-without-a-plugin-instance) removes them unless it is disabled or refuses its pass |
 | another deploy of the same single type is in progress | `409 busy` | try again once it finishes |
 | the library refuses the materialization | `409 invalid`, with the library's reason | correct the parameters |
 
