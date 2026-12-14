@@ -301,4 +301,19 @@ public sealed class PooledFeedStatePublisherTests
 
         rig.Publisher.Pending.Should().Be(0);
     }
+
+    [Fact]
+    public async Task A_host_stopping_the_publisher_again_after_it_was_disposed_stops_without_an_error()
+    {
+        var rig = await PublisherRig.StartAsync();
+        await rig.SubscriberReportsAsync(true);
+        await rig.Publisher.StopAsync(CancellationToken.None);
+        await rig.Publisher.DisposeAsync();
+
+        var stopAgain = () => rig.Publisher.StopAsync(CancellationToken.None);
+
+        await stopAgain.Should().NotThrowAsync();
+        await rig.PublishStateAsync("after-dispose");
+        rig.Publisher.Pending.Should().Be(0);
+    }
 }
