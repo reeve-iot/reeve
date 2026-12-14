@@ -49,7 +49,7 @@ internal sealed class ResourceIndexService(
 
         if (!hostPolicy.IsAllowed(url))
         {
-            throw new InvalidResourceIndexUrlException(url);
+            throw new InvalidResourceIndexUrlException(url, detail: RepositoryHostPolicy.RefusalDetail(url));
         }
     }
     public async Task<IReadOnlyCollection<ResourceIndexDto>> GetIndexesAsync(CancellationToken cancellationToken = default)

@@ -479,8 +479,9 @@ Upgrading:
 
 ### Fixed
 
-- Adding a blueprint, widget or resource index repository whose host the egress allowlist does not let through names
-  the host and the allowlist (the panel, or `Managed:Egress`) instead of saying to use github.com or gitlab.com.
+- Adding a blueprint, widget or resource index repository whose host is refused names the host and the list that
+  refuses it: the egress allowlist (the panel, or `Managed:Egress`) or `Repositories:AllowedHosts`. A blueprint or
+  widget repository said to use github.com or gitlab.com instead, and a resource index gave no reason.
 - A repository credential whose host is refused says which forms a host takes instead of printing the pattern.
 - A second reload of a plugin instance whose pool another replica hosts is refused with `reload_refused` while the first
   reload holds the instance stopped, where it answered `gone`.
