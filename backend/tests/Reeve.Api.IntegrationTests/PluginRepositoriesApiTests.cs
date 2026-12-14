@@ -408,7 +408,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
     {
         const string impostorTypeId = "impostor-type";
         await SeedAdministratorAsync();
-        defaultPool = await ConnectedDefaultPool.StartAsync(factory, backendOutlivesTheFact: true);
+        defaultPool = await ConnectedDefaultPool.StartAsync(factory, waitForTheGrace: true);
 
         var dllBytes = await File.ReadAllBytesAsync(HelloWorldManifest.DllPath);
         var (repoId, version, _, _) = await SeedRepoWithCustomReleaseAsync(
@@ -459,7 +459,7 @@ public sealed partial class PluginRepositoriesApiTests : IDisposable
     public async Task EnabledInstance_OfAPluginWithANonConventionDllName_StartsSuccessfully()
     {
         await SeedAdministratorAsync();
-        defaultPool = await ConnectedDefaultPool.StartAsync(factory, backendOutlivesTheFact: true);
+        defaultPool = await ConnectedDefaultPool.StartAsync(factory, waitForTheGrace: true);
 
         var (repoId, version, dllBytes, _) = await SeedRepoWithReleaseAsync(
             useCorrectSha256: true, pluginTypeId: FactoryDeclaredPluginTypeId);

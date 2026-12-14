@@ -142,6 +142,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
             .Should().BeTrue("a prepare that is blocked on the peer must not hold back the next generation it publishes");
         peerGate.Release();
         await peerGate.WaitForFinishAsync();
+        peerGate.InnerActivationRan.Should().BeTrue("the held install ran its activation and was refused, which is the decision the fact reads");
         Registry(peer).IsLoaded(PluginTypeId).Should().BeFalse("the held install was superseded by the uninstall, so its commit is refused");
     }
 
@@ -299,6 +300,8 @@ internal sealed class InstallActivatorGate
 
     public Task WaitForFinishAsync() => finished.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
+    public bool InnerActivationRan => finished.Task.IsCompletedSuccessfully;
+
     public void Finish() => finished.TrySetResult();
 
     public async Task<bool> EnterAsync(CancellationToken cancellationToken)
@@ -324,32 +327,26 @@ internal sealed class GatedInstallActivator(IPluginInstallActivator inner, Insta
     public async Task<Reeve.Infrastructure.Plugins.Runtime.ActivationOutcome> EnsureLocalAndActivateAsync(
         PluginInstallEvent installEvent, CancellationToken cancellationToken)
     {
-        try
+        if (await gate.EnterAsync(cancellationToken))
         {
-            if (await gate.EnterAsync(cancellationToken))
-                return await inner.EnsureLocalAndActivateAsync(installEvent, cancellationToken);
-
-            return Reeve.Infrastructure.Plugins.Runtime.ActivationOutcome.Ran(installEvent.Version, [], null, stopping: false);
-        }
-        finally
-        {
+            var outcome = await inner.EnsureLocalAndActivateAsync(installEvent, cancellationToken);
             gate.Finish();
+            return outcome;
         }
+
+        return Reeve.Infrastructure.Plugins.Runtime.ActivationOutcome.Ran(installEvent.Version, [], null, stopping: false);
     }
 
     public async Task<Reeve.Infrastructure.Plugins.Runtime.ActivationOutcome> EnsureLocalAndActivateAsync(
         PluginInstallEvent installEvent, RegistryCommit commit, CancellationToken cancellationToken)
     {
-        try
+        if (await gate.EnterAsync(cancellationToken))
         {
-            if (await gate.EnterAsync(cancellationToken))
-                return await inner.EnsureLocalAndActivateAsync(installEvent, commit, cancellationToken);
-
-            return Reeve.Infrastructure.Plugins.Runtime.ActivationOutcome.Ran(installEvent.Version, [], null, stopping: false);
-        }
-        finally
-        {
+            var outcome = await inner.EnsureLocalAndActivateAsync(installEvent, commit, cancellationToken);
             gate.Finish();
+            return outcome;
         }
+
+        return Reeve.Infrastructure.Plugins.Runtime.ActivationOutcome.Ran(installEvent.Version, [], null, stopping: false);
     }
 }

@@ -192,7 +192,7 @@ public sealed partial class PluginRepositoriesApiTests
             }));
         using var slowClient = onlyTheAssignmentStarts.CreateClient();
         await factory.AwaitAppliedAsync(onlyTheAssignmentStarts.Services);
-        await using var defaultPool = await ConnectedDefaultPool.StartAsync(onlyTheAssignmentStarts, backendOutlivesTheFact: true);
+        await using var defaultPool = await ConnectedDefaultPool.StartAsync(onlyTheAssignmentStarts, waitForTheGrace: true);
 
         var create = await slowClient.PostAsJsonAsync(
             "/api/plugins/instances",

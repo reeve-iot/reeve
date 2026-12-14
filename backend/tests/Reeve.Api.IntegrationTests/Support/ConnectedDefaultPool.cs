@@ -17,19 +17,19 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
     private readonly PoolReplicaBridge bridge;
     private readonly ConnectedPoolProcess process;
     private readonly PoolReplica replica;
-    private readonly bool backendOutlivesTheFact;
+    private readonly bool waitForTheGrace;
 
-    private ConnectedDefaultPool(WebApplicationFactory<Program> backend, PoolReplicaBridge bridge, ConnectedPoolProcess process, PoolReplica replica, bool backendOutlivesTheFact)
+    private ConnectedDefaultPool(WebApplicationFactory<Program> backend, PoolReplicaBridge bridge, ConnectedPoolProcess process, PoolReplica replica, bool waitForTheGrace)
     {
         this.backend = backend;
         this.replica = replica;
-        this.backendOutlivesTheFact = backendOutlivesTheFact;
+        this.waitForTheGrace = waitForTheGrace;
         this.bridge = bridge;
         this.process = process;
     }
 
-    public static async Task<ConnectedDefaultPool> StartAsync(WebApplicationFactory<Program> backend, bool backendOutlivesTheFact = false) =>
-        await StartAsync(backend, await SetTokenAsync(backend), backendOutlivesTheFact);
+    public static async Task<ConnectedDefaultPool> StartAsync(WebApplicationFactory<Program> backend, bool waitForTheGrace = false) =>
+        await StartAsync(backend, await SetTokenAsync(backend), waitForTheGrace);
 
     public static async Task<GeneratedPoolToken> SetTokenAsync(WebApplicationFactory<Program> backend)
     {
@@ -42,7 +42,7 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
         return token;
     }
 
-    public static async Task<ConnectedDefaultPool> StartAsync(WebApplicationFactory<Program> backend, GeneratedPoolToken token, bool backendOutlivesTheFact = false)
+    public static async Task<ConnectedDefaultPool> StartAsync(WebApplicationFactory<Program> backend, GeneratedPoolToken token, bool waitForTheGrace = false)
     {
         var bridge = await PoolReplicaBridge.StartAsync(backend.Server);
         var process = ConnectedPoolProcess.Start(new Dictionary<string, string>
@@ -55,7 +55,7 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
         {
             await process.WaitForErrorAsync("accepted the handshake", bound: Admission);
             var replica = await backend.Services.GetRequiredService<IPoolReplicas>().WaitForLocalAsync(PoolSeeding.DefaultPoolId, CancellationToken.None).WaitAsync(Admission);
-            return new ConnectedDefaultPool(backend, bridge, process, replica, backendOutlivesTheFact);
+            return new ConnectedDefaultPool(backend, bridge, process, replica, waitForTheGrace);
         }
         catch
         {
@@ -67,7 +67,7 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (backendOutlivesTheFact)
+        if (waitForTheGrace)
         {
             await EndSessionAsync();
         }
