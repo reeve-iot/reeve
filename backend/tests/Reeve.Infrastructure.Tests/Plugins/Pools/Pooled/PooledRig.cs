@@ -81,7 +81,8 @@ internal sealed class PooledRig : IAsyncDisposable
         }
     }
 
-    private static bool NeedsOffer(string? digest, string assemblyPath) => digest is null && Path.IsPathRooted(assemblyPath);
+    private static bool NeedsOffer(string? digest, string assemblyPath) =>
+        string.Equals(digest, InertFileOffers.Unprepared, StringComparison.Ordinal) && Path.IsPathRooted(assemblyPath);
 
     private async ValueTask<ScopeGrant> GrantOfferedAsync(PoolReplica replica, ScopeGrant grant, CancellationToken cancellationToken)
     {
