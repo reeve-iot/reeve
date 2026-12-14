@@ -220,6 +220,9 @@ Upgrading:
 - **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
   and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
   and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).
+- **Deploying the Matter bridge from its tab.** While the bridge is not deployed, the Matter Bridge Overview tab offers
+  its settings, a review of what it needs and the deploy. Once it is deployed, the same card stops, starts, removes and
+  reconfigures it ([Matter bridge](docs/operations/matter-bridge.md#deploying-it)).
 - **Reeve SDK 1.6.0.** The host provides SDK 1.6.0, so a plugin whose manifest requires it installs. The SDK adds the
   `Chime` device type and the sensor readings `rainDetected` and `freezeDetected`.
 - **Chimes.** A `Chime` device (`chime.command` with the token `play`, `chime.sound`, `chime.enabled`) plays a sound once
@@ -495,6 +498,8 @@ Upgrading:
 
 ### Fixed
 
+- A workload parameter form shows a manifest's integer and boolean defaults. It showed only text defaults, so an
+  integer parameter started empty.
 - A second reload of a plugin instance whose pool another replica hosts is refused with `reload_refused` while the first
   reload holds the instance stopped, where it answered `gone`.
 - A user whose device access is revoked stops receiving realtime pushes for workload-fed devices without the adapter

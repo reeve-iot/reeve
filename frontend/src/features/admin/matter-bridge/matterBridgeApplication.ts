@@ -1,0 +1,28 @@
+import { useQuery } from '@tanstack/react-query'
+import { apiClient } from '../../../lib/api'
+import { queryKeys } from '../../../lib/queryKeys'
+
+export const MATTER_BRIDGE_APPLICATION_TYPE = 'matter-bridge'
+export const MATTER_BRIDGE_WORKLOAD_ID = 'matter-bridge'
+
+export function manifestJsonOf(deploymentJson: string | null | undefined): string | null {
+  return deploymentJson ? `{"deployment":${deploymentJson}}` : null
+}
+
+export function useMatterBridgeApplication() {
+  const typesQuery = useQuery({
+    queryKey: queryKeys.applications.types,
+    queryFn: ({ signal }) => apiClient.applications.types(signal),
+    staleTime: 300_000,
+  })
+  const listQuery = useQuery({
+    queryKey: queryKeys.applications.list,
+    queryFn: ({ signal }) => apiClient.applications.list(signal),
+  })
+  return {
+    type: typesQuery.data?.find((type) => type.typeId === MATTER_BRIDGE_APPLICATION_TYPE) ?? null,
+    application: listQuery.data?.find((application) => application.typeId === MATTER_BRIDGE_APPLICATION_TYPE) ?? null,
+    isLoading: typesQuery.isLoading || listQuery.isLoading,
+    error: typesQuery.error ?? listQuery.error ?? null,
+  }
+}

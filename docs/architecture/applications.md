@@ -34,6 +34,14 @@ The API lives under `api/applications` and needs `integrations.manage`.
 | `PUT {id}/enabled` | starts or stops it |
 | `DELETE {id}?purgeData=` | tears its workloads down, keeping their volumes unless `purgeData` is true |
 
+An application's types and deployed applications carry their deployment manifest (`deploymentJson`): a type at the
+running build's version, a deployed application at the version its workload group runs. A client renders the
+parameter form from it.
+
+An application's parameters are edited on its workloads with `PUT api/workloads/{id}/parameters`, under the same
+rules as a plugin workload's ([workloads](workloads.md#parameters)). The edit is judged against the consent recorded
+on the application, and an approved edit that needs more records it there.
+
 A deploy is refused, and writes nothing, when:
 
 | Refusal | Status and error code | What to do |

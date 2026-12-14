@@ -19,6 +19,7 @@ import { getHealthTone } from '../../ui/statusTone'
 import { formatIntegrationHealth } from '../integrations/helpers'
 import type { MatterBridgeStatusResponse } from '../../../contracts/generated/plugins'
 import { MatterBridgeShell } from './shared'
+import { MatterBridgeDeploymentCard } from './MatterBridgeDeployment'
 import { preflightTone, toneToChipColor } from './format'
 
 interface ConfigDraft {
@@ -78,7 +79,9 @@ export function MatterBridgeOverviewPage() {
       <MatterBridgeShell
         title="Bridge overview"
         subtitle="Expose your devices to Matter controllers over the local network."
+        deploymentShown
       >
+        <MatterBridgeDeploymentCard />
         <Alert severity="error" role="alert">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Matter bridge status is unavailable</Typography>
           <Typography variant="body2" color="textSecondary">{statusQuery.error.message}</Typography>
@@ -97,7 +100,9 @@ export function MatterBridgeOverviewPage() {
     <MatterBridgeShell
       title="Bridge overview"
       subtitle="Expose your devices to Matter controllers over the local network."
+      deploymentShown
     >
+      <MatterBridgeDeploymentCard />
       <Card elevation={1} sx={{ borderRadius: 2 }}>
         <CardContent sx={{ p: 3 }}>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 2 }}>

@@ -408,6 +408,13 @@ import {
   type RelocateRequest,
   type RelocateExecuteRequest,
 } from '../contracts/generated/workloads'
+import {
+  applicationPreviewResponseSchema,
+  applicationSchema,
+  applicationTypeSchema,
+  type ApplicationDeployRequest,
+  type ApplicationPreviewRequest,
+} from '../contracts/generated/applications'
 import { api as axiosInstance, apiRequest, apiRequestWithHeader } from './http'
 import { submitWhileFlowUnavailable } from './flowSubmitRetry'
 
@@ -1549,6 +1556,26 @@ export const apiClient = {
         },
         testNotificationResponseSchema,
       ),
+  },
+  applications: {
+    types: (signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: '/api/applications/types' }, z.array(applicationTypeSchema), signal),
+    list: (signal?: AbortSignal) =>
+      apiRequest({ method: 'GET', url: '/api/applications' }, z.array(applicationSchema), signal),
+    preview: (typeId: string, payload: ApplicationPreviewRequest) =>
+      apiRequest(
+        { method: 'POST', url: `/api/applications/types/${encodeURIComponent(typeId)}/preview`, data: payload },
+        applicationPreviewResponseSchema,
+      ),
+    deploy: (typeId: string, payload: ApplicationDeployRequest) =>
+      apiRequest(
+        { method: 'POST', url: `/api/applications/types/${encodeURIComponent(typeId)}/deploy`, data: payload },
+        applicationSchema,
+      ),
+    setEnabled: (id: string, enabled: boolean) =>
+      apiRequest({ method: 'PUT', url: `/api/applications/${id}/enabled`, data: { enabled } }, applicationSchema),
+    remove: (id: string, purgeData: boolean) =>
+      apiRequest({ method: 'DELETE', url: `/api/applications/${id}?purgeData=${purgeData}` }, z.undefined()),
   },
   matterBridge: {
     getStatus: (signal?: AbortSignal) =>

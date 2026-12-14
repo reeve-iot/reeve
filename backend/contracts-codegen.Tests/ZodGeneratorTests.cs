@@ -342,6 +342,18 @@ public sealed partial class ZodGeneratorTests
     }
 
     [Fact]
+    public void A_type_reached_through_another_areas_root_belongs_to_that_area()
+    {
+        var files = GenerateAll(
+            new TestArea("beta", a => a.Response<OwnedRoot>().Response<UsesOwnedDetail>()),
+            new TestArea("alpha", a => a.Response<UsesOwnedRoot>()));
+
+        files["frontend/src/contracts/generated/beta.ts"].Should().Contain("export const ownedDetailSchema");
+        files["frontend/src/contracts/generated/alpha.ts"].Should().NotContain("ownedDetailSchema")
+            .And.Contain("import { ownedRootSchema } from './beta'\n");
+    }
+
+    [Fact]
     public void Areas_that_import_each_other_fail()
     {
         FailureOf(

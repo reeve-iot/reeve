@@ -8,6 +8,7 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Secrets;
 using Reeve.Domain.Workloads;
+using Reeve.Infrastructure.Applications;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Secrets;
 using Reeve.Workloads.Abstractions;
@@ -127,7 +128,7 @@ public sealed partial class WorkloadParameterEditGate(
             return approvalRefusal;
         }
 
-        var (posture, reaccept, needsApproval, grant, consentedNames) = approvalStep.Value!;
+        var (posture, reaccept, needsApproval, consent, consentedNames) = approvalStep.Value!;
 
         var preparedStep = await PrepareWriteAsync(
             instance, inputs.WorkloadManifest, after, posture, reaccept, consentedNames, facts, cancellationToken).ConfigureAwait(false);
@@ -160,10 +161,10 @@ public sealed partial class WorkloadParameterEditGate(
             await ClearPinAsync(instance, cancellationToken).ConfigureAwait(false);
         }
 
-        if (needsApproval && grant?.ConsentedProfile is not null)
+        if (needsApproval && consent is not null)
         {
             await RecordProfileAsync(
-                    instance, grant, after, ConsentedAttachmentNames.Of(after, posture.NewResolved), cancellationToken)
+                    instance, consent, after, ConsentedAttachmentNames.Of(after, posture.NewResolved), cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -186,8 +187,12 @@ public sealed partial class WorkloadParameterEditGate(
         NetworkPostureChange Posture,
         bool Reaccept,
         bool NeedsApproval,
-        Reeve.Domain.Entities.PluginGrant? Grant,
+        RecordedConsent? Consent,
         IReadOnlyList<string>? ConsentedNames);
+
+    private sealed record RecordedConsent(
+        ConsentedDeploymentProfile Profile,
+        Reeve.Domain.Entities.PluginGrant? Grant);
 
     private sealed record WrittenEdit(WorkloadParameterEditResult Written, WorkloadInstance Instance);
 
@@ -292,11 +297,11 @@ public sealed partial class WorkloadParameterEditGate(
         var manifest = inputs.WorkloadManifest;
         var before = facts.Before?.GetValueOrDefault(instance.WorkloadId);
         var posture = NetworkPostureChange.Between(manifest, instance.GetResolvedParameters(), newValues, inputs.EffectiveProvider);
-        var grant = await consentStore.GetEffectiveGrantAsync(instance.GroupId, cancellationToken).ConfigureAwait(false);
+        var consent = await ReadConsentAsync(instance, cancellationToken).ConfigureAwait(false);
         WorkloadPrivilegeRequirements? consented = null;
-        grant?.ConsentedProfile?.Workloads.TryGetValue(instance.WorkloadId, out consented);
+        consent?.Profile.Workloads.TryGetValue(instance.WorkloadId, out consented);
 
-        var consentedNames = grant?.ConsentedProfile?.AttachmentNames.GetValueOrDefault(instance.WorkloadId);
+        var consentedNames = consent?.Profile.AttachmentNames.GetValueOrDefault(instance.WorkloadId);
         var driftRefusal = await RefuseOnNetworkDriftAsync(instance, inputs, posture, consentedNames, cancellationToken).ConfigureAwait(false);
         if (driftRefusal is not null)
         {
@@ -307,7 +312,7 @@ public sealed partial class WorkloadParameterEditGate(
 
         var pathsChanged = before is null || !PathsEqual(before, after);
         var uncovered = consented is null || !consented.Covers(after, out _);
-        var needsApproval = pathsChanged || reaccept || (uncovered && grant?.ConsentedProfile is not null);
+        var needsApproval = pathsChanged || reaccept || (uncovered && consent is not null);
         if (needsApproval && PrivilegedWideningJudge.Widens(after))
         {
             capabilities.Ensure(CapabilitySwitches.PrivilegedInstall, caller, "Consenting to a privileged workload edit is refused.");
@@ -319,7 +324,7 @@ public sealed partial class WorkloadParameterEditGate(
             return Step<ApprovedEdit>.Refuse(new(WorkloadParameterEditGateOutcome.ApprovalRequired));
         }
 
-        return Step<ApprovedEdit>.Proceed(new ApprovedEdit(posture, reaccept, needsApproval, grant, consentedNames));
+        return Step<ApprovedEdit>.Proceed(new ApprovedEdit(posture, reaccept, needsApproval, consent, consentedNames));
     }
 
     private async Task<WorkloadParameterEditGateResult?> RefuseOnNetworkDriftAsync(
@@ -511,14 +516,28 @@ public sealed partial class WorkloadParameterEditGate(
            && before.DbusPaths.SetEquals(after.DbusPaths)
            && before.HostPaths.SetEquals(after.HostPaths);
 
+    private async Task<RecordedConsent?> ReadConsentAsync(WorkloadInstance instance, CancellationToken cancellationToken)
+    {
+        if (ApplicationTypeCatalog.IsApplicationTypeId(instance.GroupId))
+        {
+            var application = await db.WorkloadApplications.AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.Id == instance.GroupInstanceId, cancellationToken)
+                .ConfigureAwait(false);
+            return application is null ? null : new RecordedConsent(application.ConsentedProfile, Grant: null);
+        }
+
+        var grant = await consentStore.GetEffectiveGrantAsync(instance.GroupId, cancellationToken).ConfigureAwait(false);
+        return grant?.ConsentedProfile is { } profile ? new RecordedConsent(profile, grant) : null;
+    }
+
     private async Task RecordProfileAsync(
         WorkloadInstance instance,
-        Reeve.Domain.Entities.PluginGrant grant,
+        RecordedConsent consent,
         WorkloadPrivilegeRequirements after,
         IReadOnlyList<string>? attachmentNames,
         CancellationToken cancellationToken)
     {
-        var names = new Dictionary<string, IReadOnlyList<string>>(grant.ConsentedProfile!.AttachmentNames, StringComparer.Ordinal);
+        var names = new Dictionary<string, IReadOnlyList<string>>(consent.Profile.AttachmentNames, StringComparer.Ordinal);
         if (attachmentNames is not null)
         {
             names[instance.WorkloadId] = attachmentNames;
@@ -530,7 +549,13 @@ public sealed partial class WorkloadParameterEditGate(
 
         try
         {
-            var recorded = grant.ConsentedProfile.Workloads;
+            if (consent.Grant is not { } grant)
+            {
+                await RecordApplicationProfileAsync(instance, consent.Profile, after, names, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            var recorded = consent.Profile.Workloads;
             var siblingIds = await db.PluginInstances.AsNoTracking()
                 .Where(other => other.PluginTypeId == instance.GroupId && other.Id != instance.GroupInstanceId)
                 .Select(other => other.Id)
@@ -545,7 +570,7 @@ public sealed partial class WorkloadParameterEditGate(
             };
             await consentStore.SetProfileAsync(
                     grant.RepositoryId, grant.PluginTypeId,
-                    grant.ConsentedProfile with { Workloads = workloads, AttachmentNames = names }, clock.UtcNow, cancellationToken)
+                    consent.Profile with { Workloads = workloads, AttachmentNames = names }, clock.UtcNow, cancellationToken)
                 .ConfigureAwait(false);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -555,6 +580,29 @@ public sealed partial class WorkloadParameterEditGate(
                 "workloads.parameter_edit: instance={InstanceId} was written, but its consent was not recorded; enforcement holds what consent does not cover.",
                 instance.Id);
         }
+    }
+
+    private async Task RecordApplicationProfileAsync(
+        WorkloadInstance instance,
+        ConsentedDeploymentProfile recorded,
+        WorkloadPrivilegeRequirements after,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> names,
+        CancellationToken cancellationToken)
+    {
+        var application = await db.WorkloadApplications
+            .FirstOrDefaultAsync(candidate => candidate.Id == instance.GroupInstanceId, cancellationToken)
+            .ConfigureAwait(false);
+        if (application is null)
+        {
+            return;
+        }
+
+        var workloads = new Dictionary<string, WorkloadPrivilegeRequirements>(recorded.Workloads, StringComparer.Ordinal)
+        {
+            [instance.WorkloadId] = after,
+        };
+        application.RecordConsent(recorded with { Workloads = workloads, AttachmentNames = names }, clock.UtcNow);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<NetworkGateOutcome> NetworkGateAsync(

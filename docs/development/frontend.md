@@ -348,6 +348,9 @@ dotnet run --project backend/contracts-codegen -- check      # CI: fails when a 
 - Never edit a generated file.
 - Member names, nullability and conditional omission follow the types as the host serialises them. A response object is a plain `z.object`, so an unknown key is stripped.
 - A request schema carries the DataAnnotations bounds of its C# type.
+- A type belongs to the area that registers it as a root, and so does every type reached only through it. A type
+  reached from the roots of two areas belongs to the first of them by name, and the other imports it. Areas that would
+  import each other fail the generator.
 - Tolerances are per-member overrides in the area file, each with its reason: `Optional`, `LooseEnum`, `Default` and `DefaultEmpty`.
 - A schema the frontend narrows (a C# string the UI keys on as an enum, a check across members) lives in the area's hand-written module, which extends the generated schema and says why.
 

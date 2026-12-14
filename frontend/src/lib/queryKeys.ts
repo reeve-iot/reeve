@@ -62,6 +62,11 @@ export const queryKeys = {
   egressBlocked: (filter: object) => ['admin', 'egress', 'blocked', filter] as const,
   integrations: ['integrations'] as const,
   integrationHealth: ['integrations', 'health'] as const,
+  applications: {
+    all: ['applications'] as const,
+    types: ['applications', 'types'] as const,
+    list: ['applications', 'list'] as const,
+  },
   matterBridge: {
     status: ['integrations', 'matter-bridge', 'status'] as const,
     identity: ['integrations', 'matter-bridge', 'identity'] as const,

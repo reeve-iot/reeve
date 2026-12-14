@@ -550,6 +550,35 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
     }
 
     [Fact]
+    public async Task An_edit_beyond_an_applications_consent_asks_for_approve_and_writes_nothing()
+    {
+        var instance = SeedApplicationRow(RequirementsOf(DeviceManifest(), DeviceParameters()) with { DevicePaths = new HashSet<string>(StringComparer.Ordinal) });
+        var values = Values(("logLevel", "debug"));
+        ScriptEdit(instance, DeviceManifest(), values);
+
+        var result = await EditAsync(instance, values, approve: false);
+
+        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.ApprovalRequired);
+        edits.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_approved_edit_of_an_application_records_its_consent_on_the_application()
+    {
+        var instance = SeedApplicationRow(RequirementsOf(DeviceManifest(), DeviceParameters()));
+        var values = Values(("serialPort", "/dev/ttyUSB1"));
+        ScriptEdit(instance, DeviceManifest(), values);
+
+        var result = await EditAsync(instance, values, approve: true);
+
+        result.Outcome.Should().Be(WorkloadParameterEditGateOutcome.Success);
+        var application = db.WorkloadApplications.AsNoTracking().Single();
+        application.ConsentedProfile.Workloads[WorkloadId].DevicePaths.Should().Equal("/dev/ttyUSB1");
+        application.UpdatedAtUtc.Should().Be(At);
+        db.PluginGrants.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task With_no_recorded_consent_only_a_path_change_asks_and_nothing_is_recorded()
     {
         var instance = SeedDevice();
@@ -1384,9 +1413,10 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
         return copy;
     }
 
-    private WorkloadInstance SeedRow(WorkloadManifest manifest, IReadOnlyDictionary<string, string?> parameters)
+    private WorkloadInstance SeedRow(
+        WorkloadManifest manifest, IReadOnlyDictionary<string, string?> parameters, string groupId = ModuleId)
     {
-        var instance = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), ModuleId, WorkloadId, At);
+        var instance = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), groupId, WorkloadId, At);
         instance.SetProvider(KubernetesProvider.Id, At);
         instance.SetResolvedParameters(parameters, At);
         rows.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
@@ -1399,6 +1429,24 @@ public sealed class WorkloadParameterEditGateTests : IDisposable
             EffectiveProvider = provider,
             Namer = DefaultWorkloadResourceNamer.Instance,
         }));
+        return instance;
+    }
+
+    private WorkloadInstance SeedApplicationRow(WorkloadPrivilegeRequirements consented)
+    {
+        var instance = SeedRow(DeviceManifest(), DeviceParameters(), groupId: "matter-bridge");
+        db.WorkloadApplications.Add(new Reeve.Domain.Applications.WorkloadApplication(
+            instance.GroupInstanceId,
+            "matter-bridge",
+            "Matter bridge",
+            new ConsentedDeploymentProfile(new Dictionary<string, WorkloadPrivilegeRequirements>(StringComparer.Ordinal)
+            {
+                [WorkloadId] = consented,
+            }),
+            deployedByUserId: null,
+            At.AddDays(-1)));
+        db.SaveChanges();
+        db.ChangeTracker.Clear();
         return instance;
     }
 

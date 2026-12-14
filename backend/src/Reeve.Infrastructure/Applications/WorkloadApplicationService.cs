@@ -61,6 +61,7 @@ public sealed partial class WorkloadApplicationService(
     IWorkloadRequirementsService requirements,
     IWorkloadLifecycleService lifecycle,
     IWorkloadInstanceRepository workloadInstances,
+    IWorkloadGroupRepository groups,
     IWorkloadProviderSwitchGate switchGate,
     IWorkloadOrchestratorSettingsService orchestratorSettings,
     IWorkloadProviderRegistry providers,
@@ -82,6 +83,7 @@ public sealed partial class WorkloadApplicationService(
             DisplayName = type.DisplayName,
             Version = type.Version,
             Singleton = type.Singleton,
+            DeploymentJson = type.DeploymentJson,
         })];
 
     public async Task<IReadOnlyList<ApplicationDto>> ListAsync(CancellationToken cancellationToken)
@@ -302,6 +304,12 @@ public sealed partial class WorkloadApplicationService(
     private async Task<ApplicationDto> ToDtoAsync(WorkloadApplication application, CancellationToken cancellationToken)
     {
         var rows = await workloadInstances.ListByPluginInstanceAsync(application.Id, cancellationToken).ConfigureAwait(false);
+        var version = (await groups.GetAsync(application.TypeId, cancellationToken).ConfigureAwait(false))?.InstalledVersion;
+        var release = version is null
+            ? null
+            : await db.WorkloadApplicationReleases.AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.TypeId == application.TypeId && candidate.Version == version, cancellationToken)
+                .ConfigureAwait(false);
         return new ApplicationDto
         {
             Id = application.Id,
@@ -309,6 +317,8 @@ public sealed partial class WorkloadApplicationService(
             DisplayName = application.DisplayName,
             Enabled = application.IsEnabled,
             CreatedAtUtc = application.CreatedAtUtc,
+            Version = version,
+            DeploymentJson = release?.DeploymentJson,
             Workloads = [.. rows
                 .OrderBy(row => row.WorkloadId, StringComparer.Ordinal)
                 .Select(row => new ApplicationWorkloadDto
