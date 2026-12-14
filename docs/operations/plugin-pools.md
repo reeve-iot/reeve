@@ -1,21 +1,21 @@
 # Plugin pools
 
-Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private session.
-A pool is a row you create in the panel, or declare in [`Managed:Pools`](#declaring-pools-in-managed-configuration), with
+Every native plugin runs in a pool: a process that loads plugin code and talks to the backend over a private session. A
+pool is a row you create in the panel, or declare in [`Managed:Pools`](#declaring-pools-in-managed-configuration), with
 a token that the panel shows once. You run the pool's process yourself, with that token, as a container of your own: the
-Helm chart runs it as a Deployment ([the chart's plugin pools](helm-values.md#plugin-pools)) and the Compose stack
-as the service `plugin-pool` of `docker-compose.plugin-pool.yml` ([below](#the-pool-of-the-compose-stack)), and a
-developer runs it as a second command ([getting started](../development/getting-started.md#running-the-backend-from-source)).
-The backend starts no pool process.
+Helm chart runs it as a Deployment ([the chart's plugin pools](helm-values.md#plugin-pools)) and the Compose stack as
+the service `plugin-pool` of `docker-compose.plugin-pool.yml` ([below](#the-pool-of-the-compose-stack)), and a developer
+runs it as a second command ([getting started](../development/getting-started.md#running-the-backend-from-source)). The
+backend starts no pool process.
 
 A plugin type runs in the pool it is **placed** in, and only there. An install of a native type places it in the pool
 the install names, or else in the pool that is the **default**; an update keeps the pool, and a pool that becomes the
 default later moves nothing that is placed already. The default is a switch of one pool in the panel (exactly one pool
 or none), and it is only the pool that new installs choose when they name none. A native type that is in no pool does
 not run until you assign it in the panel ([a type that is in no pool](#a-type-that-is-in-no-pool)). [Plugin
-trust](../architecture/security/plugin-trust.md) states what a plugin of a pool shares with the backend. A pool gives a plugin type a process and a container limit of
-its own, and on another machine hardware of its own. How the session works inside is in [a pool that connects from
-outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
+trust](../architecture/security/plugin-trust.md) states what a plugin of a pool shares with the backend. A pool gives a
+plugin type a process and a container limit of its own, and on another machine hardware of its own. How the session
+works inside is in [a pool that connects from outside](../architecture/plugins.md#a-pool-that-connects-from-outside).
 
 A pool is meant to run on the network of the site the backend manages, which is at most one complex of
 buildings: on the backend's own Compose stack, in its cluster, or on another machine of the same site.
@@ -154,16 +154,18 @@ kept from it is yours to arrange.
 
 ## The pool of the Compose stack
 
-`docker-compose.yml` runs no pool and sets the egress proxy section on the backend, which holds no pool token. The pool is the service `plugin-pool` of `docker-compose.plugin-pool.yml`
-([above](#run-it-beside-the-backends-compose-stack)): it runs from the image Compose builds for the backend, with the id
-you created in the panel and the token the panel showed, and has the hardening, the restart policy, the stop grace
-period, the files volume and the memory limit of 1G that the table lists. It is on the stack's default network, so it can
-reach the database and Redis by network as every service can; their passwords stay in the backend. With
-`docker-compose.docker-workloads.yml` the backend joins the network `reeve-workloads` and the pool does not.
+`docker-compose.yml` runs no pool and sets the egress proxy section on the backend, which holds no pool token. The pool
+is the service `plugin-pool` of `docker-compose.plugin-pool.yml` ([above](#run-it-beside-the-backends-compose-stack)):
+it runs from the image Compose builds for the backend, with the id you created in the panel and the token the panel
+showed, and has the hardening, the restart policy, the stop grace period, the files volume and the memory limit of 1G
+that the table lists. It is on the stack's default network, so it can reach the database and Redis by network as every
+service can; their passwords stay in the backend. With `docker-compose.docker-workloads.yml` the backend joins the
+network `reeve-workloads` and the pool does not.
 
-The backend depends on the pool in the overlay, so a stop of the stack ends the pool last, and the pool dials the backend
-until it answers. With `docker-compose.multi.yml` set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so
-the pool dials the balancer, which hands its session to any backend. Each backend has its own egress proxy address (`backend`, `backend2`, `backend3`).
+The backend depends on the pool in the overlay, so a stop of the stack ends the pool last, and the pool dials the
+backend until it answers. With `docker-compose.multi.yml` set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in
+`deploy/.env` so the pool dials the balancer, which hands its session to any backend. Each backend has its own egress
+proxy address (`backend`, `backend2`, `backend3`).
 
 What a plugin of a pool shares with the backend is in [plugin
 trust](../architecture/security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend). The service
@@ -419,23 +421,24 @@ backend started, and from the moment its session ends.
   plugin is not connected. No replica hosts it now." The system status lists it with a link to the Pools tab. The
   first-dial window below applies to the health cause as it does to the alert.
 - **The alert.** `plugin.pool_not_connected` is raised for a pool of a backend that is not clustered while at least one
-  of its instances waits for it, meaning the instance's start failed
-  because it found no pool. It names the pool, the replicas that report it away, the time it was last available and the
-  number of waiting instances. Those instances raise no `plugin.load_fault` of their own, and an instance with another
-  fault keeps its own alert. A pool nothing waits for raises nothing, so a pool just created or an idle one that fell
-  away is silent. On a clustered backend the alert does not wait for an instance: it is raised
-  for every pool whose [required process count](#a-pools-required-process-count) is 1, while no replica reports
-  hosting the pool and the first-dial window has passed, and it says "any replica" ([how a clustered host fills the
-  alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). The check runs every
-  30 seconds and clears at the first pass after the pool is back; while a pool ends its session again and again, the alert
-  can clear and return ([why](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and
-  `PluginPoolRestarting` is the steady signal. After a start of the backend, neither the alert nor the health cause names a pool that has not been
-  published since until its grace has passed. The grace is the first-dial window: 50 seconds
-  from the moment the backend has started (on a clustered backend, from the later of that moment on the replica that
-  reads and the creation of the pool's row), which is the longest redial interval of a pool (30 seconds) plus a dial and a
-  handshake of at most 10 seconds each. A pool that comes up or redials within its grace raises nothing, and one that was published and lost is named at
-  once. After a type is moved, an instance whose fault names the pool it left is in neither list until its next start
-  attempt, which is up to one recovery sweep (`Plugins:InstanceSweepInterval`, 60 seconds by default).
+  of its instances waits for it, meaning the instance's start failed because it found no pool. It names the pool, the
+  replicas that report it away, the time it was last available and the number of waiting instances. Those instances
+  raise no `plugin.load_fault` of their own, and an instance with another fault keeps its own alert. A pool nothing
+  waits for raises nothing, so a pool just created or an idle one that fell away is silent. On a clustered backend the
+  alert does not wait for an instance: it is raised for every pool whose [required process
+  count](#a-pools-required-process-count) is 1, while no replica reports hosting the pool and the first-dial window has
+  passed, and it says "any replica" ([how a clustered host fills the
+  alert](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)). The check runs every 30 seconds and
+  clears at the first pass after the pool is back; while a pool ends its session again and again, the alert can clear
+  and return ([why](../architecture/plugins.md#a-pool-that-is-not-connected-raises-one-alert)), and
+  `PluginPoolRestarting` is the steady signal. After a start of the backend, neither the alert nor the health cause
+  names a pool that has not been published since until its grace has passed. The grace is the first-dial window: 50
+  seconds from the moment the backend has started (on a clustered backend, from the later of that moment on the replica
+  that reads and the creation of the pool's row), which is the longest redial interval of a pool (30 seconds) plus a
+  dial and a handshake of at most 10 seconds each. A pool that comes up or redials within its grace raises nothing, and
+  one that was published and lost is named at once. After a type is moved, an instance whose fault names the pool it
+  left is in neither list until its next start attempt, which is up to one recovery sweep
+  (`Plugins:InstanceSweepInterval`, 60 seconds by default).
 - **The start.** A start for a pool that is not connected does not wait: it fails at once with
   `pool_not_running` and the text "The plugin type '<type>' cannot start while the pool '<pool>' is not connected
   (pool_not_running).", and the instance starts when the pool connects or at the first sweep after. The backend
@@ -529,32 +532,32 @@ session ended may be admitted by another replica, which then is the host.
 - **What runs where.** The plugin instances of a type that runs in a pool that connects start on the host of the pool
   only. A replica that is not the host skips the start without a fault, a back-off or an alert, and forwards what a
   person, an automation or another plugin does with the running instance to the host: device commands, a resync, a
-  redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and the
-  end of an action, diagnostics, onboarding and notification sinks, and a camera's snapshots, streams, media origin and plane
-  ingest and the live WebRTC viewing of it, the start of a configuration, options, repair or action flow (the host of the
-  pool owns the flow and every later step of it goes there; where no host is known the start answers `not_pool_host`,
-  503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have been started and
-  holds one of your active flow slots until it expires, a repair flow ends by itself 15 minutes after its last use),
-  a peer call from a plugin of any replica to a plugin instance of the pool
-  (instances of a type the caller lists as peers are listed from every replica), and the reload of an instance by the REST
-  route (the host runs the reload, writes its audit entries and answers with its own replica id; the reload dialogue then
-  confirms from the fleet health that names that replica, whichever replica serves the page, and accepts only a report
-  the host published after the reload ended, and shows the loaded and pending build of the host or says it cannot read
-  them). A reload the sender stops waiting for after 90 seconds still finishes at the host; a proxy of your own in
-  front of the backend has to allow at least 100 seconds on the reload route and on the assignment route
-  (`PUT /api/plugins/pools/{id}/types/{pluginTypeId}`, forwarded to the host with the same 90 seconds), or the person
-  sees the proxy's 504 while the host finishes. A proxy's 504 on the assignment carries no `errorCode` and the host may
-  still write the assignment: read the pool list before you try again. The confirmation can take up to one status interval after the reload ends. The refresh of an OAuth
-  token, which a replica other than the host's performs for the instance, reads the client's refresh context from the
-  host. Each snapshot or stream request at another replica holds one of the host's 64 request slots for as long as the
-  plugin takes to answer, up to 10 s, and each signal of a live viewer holds one of the
-  viewer replica's. Still refused with `not_pool_host`, and a
-  text that names the host replica, "which no replica hosts now" or "whose host is not known now", is what needs the pool's
-  own session or the type rather than the instance: triggers. The assignment of a type, a workflow block of the
-  type and an alert for its subscribers are sent to the host for you, and end the same way only where no host is known.
-  Send the others to the host, or send the request again: another replica of the load balancer may be the host. A
-  start that joins a start still pending on a replica that skips it is answered "not started" and waits for the next
-  recovery sweep, at most 60 seconds. A plugin that is not a native one (a WASM or an in-process plugin) starts on every replica.
+  redescribe, a test notification, a plugin's HTTP endpoint, views, navigation, the list of actions and the start and
+  the end of an action, diagnostics, onboarding and notification sinks, and a camera's snapshots, streams, media origin
+  and plane ingest and the live WebRTC viewing of it, the start of a configuration, options, repair or action flow (the
+  host of the pool owns the flow and every later step of it goes there; where no host is known the start answers
+  `not_pool_host`, 503, and a start the host took and did not answer gives 504 `FLOW_OWNER_NO_ANSWER`: the flow may have
+  been started and holds one of your active flow slots until it expires, a repair flow ends by itself 15 minutes after
+  its last use), a peer call from a plugin of any replica to a plugin instance of the pool (instances of a type the
+  caller lists as peers are listed from every replica), and the reload of an instance by the REST route (the host runs
+  the reload, writes its audit entries and answers with its own replica id; the reload dialogue then confirms from the
+  fleet health that names that replica, whichever replica serves the page, and accepts only a report the host published
+  after the reload ended, and shows the loaded and pending build of the host or says it cannot read them). A reload the
+  sender stops waiting for after 90 seconds still finishes at the host; a proxy of your own in front of the backend has
+  to allow at least 100 seconds on the reload route and on the assignment route (`PUT
+  /api/plugins/pools/{id}/types/{pluginTypeId}`, forwarded to the host with the same 90 seconds), or the person sees the
+  proxy's 504 while the host finishes. A proxy's 504 on the assignment carries no `errorCode` and the host may still
+  write the assignment: read the pool list before you try again. The confirmation can take up to one status interval
+  after the reload ends. The refresh of an OAuth token, which a replica other than the host's performs for the instance,
+  reads the client's refresh context from the host. Each snapshot or stream request at another replica holds one of the
+  host's 64 request slots for as long as the plugin takes to answer, up to 10 s, and each signal of a live viewer holds
+  one of the viewer replica's. Still refused with `not_pool_host`, and a text that names the host replica, "which no
+  replica hosts now" or "whose host is not known now", is what needs the pool's own session or the type rather than the
+  instance: triggers. The assignment of a type, a workflow block of the type and an alert for its subscribers are sent
+  to the host for you, and end the same way only where no host is known. Send the others to the host, or send the
+  request again: another replica of the load balancer may be the host. A start that joins a start still pending on a
+  replica that skips it is answered "not started" and waits for the next recovery sweep, at most 60 seconds. A plugin
+  that is not a native one (a WASM or an in-process plugin) starts on every replica.
 - **A block or an alert of a pool another replica hosts.** A workflow block of a type whose pool another replica hosts
   runs in the pool at the host, for a workflow that any replica runs. The run waits for it for at most five minutes
   and then fails the node with `plugin-block-forward-timeout`: the block may have run. A block that was refused before it

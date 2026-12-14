@@ -373,7 +373,7 @@ With a PostgreSQL standby, the library waits for synchronous replication before 
 | An uninstall interrupted midway | The tombstone commits with the removed installation rows, so every replica can finish local artifact deletion and type eviction if the origin crashes after the commit. The cluster's stored object copy is deleted after local files. A crash before that cleanup strands the object, because object storage has no uninstall sweep. A retry can answer 404 because the installation rows are already gone. |
 | Plugin artifacts | Per-replica storage self-heals at boot from the recorded installed set, reading the cluster's own copy in object storage before the plugin's repository and re-populating that copy whenever it falls back. An unreachable source costs a plugin only when there is no usable object either, which includes an installation record that carries no digest. A plugin neither source can produce is absent, never a failed boot. The repair of an artifact the cluster holds no copy of runs every 6 hours on the owner of `plugin-artifact-store` and skips an artifact whose install lock is held. A drain whose put outlasts the stop budget leaves the lock held until the old owner disposes, so the new owner's first pass skips that artifact (an Information line names it). A fence between the owner's lock check and its put can leave one stray object after a peer's uninstall, which nothing reads. |
 | Config, options, action and repair flows | Every submit runs on the process that started the flow, whichever replica receives it ([config and repair flows](#config-and-repair-flows-across-replicas)). |
-| Automations | Schedule-driven and inbound trigger types fire once cluster-wide, only from the replica that holds the `trigger-host` kind, armed on its own 30 s cycle. While no replica holds the kind, none runs them. Feed-driven triggers (state change, device event, geofence) run on every replica's own 30 s cycle and fire from whichever replica sees the event. The trigger types of a pooled plugin whose pool connects from outside are armed by the replica that holds the pool's session, on its own 30 s cycle and at once when the session is published, whichever replica holds the `trigger-host` kind ([the lanes](../architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). The trigger-scoped claim collapses duplicate fires using the armed trigger identity, at every replica count. |
+| Automations | Schedule-driven and inbound trigger types fire once cluster-wide, only from the replica that holds the `trigger-host` kind, armed on its own 30 s cycle. While no replica holds the kind, none runs them. Feed-driven triggers (state change, device event, geofence) run on every replica's own 30 s cycle and fire from whichever replica sees the event. The trigger types of a pooled plugin are armed by the replica that holds the pool's session, on its own 30 s cycle and at once when the session is published, whichever replica holds the `trigger-host` kind ([the lanes](../architecture/automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). The trigger-scoped claim collapses duplicate fires using the armed trigger identity, at every replica count. |
 | Egress allowlist | A committed edit is loaded by the `egress` reconciler on every replica. |
 | Deleting a workflow | Every replica cancels the runs it holds when its `workflow` pass applies the delete, and each cancelled run is audited once, by the replica that held it. A peer that has not applied the delete keeps its run until the run's next attempt, which the database refuses, so the run ends as a failure without its audit entry. |
 | Expression-derived helpers | The dependency graph comes from the `helper` and `device` states of the generation an evaluation reads. The cycle check on save reads PostgreSQL under a graph-wide advisory lock, so two edits on different replicas cannot save a cycle together. Evaluating one helper is serial cluster-wide (a per-helper advisory lock is held through the read, compare and write), so replicas that both see a device change do not both emit it, and a later evaluation never writes an older value over a newer one. The debounce is per process. |
@@ -475,7 +475,10 @@ A workload adapter holds one session, on one replica, and that replica's plugin 
 - Every other replica polls the streams of the instances its plugins follow and hands the frames to the plugin's observer, in order. The owner keeps calling the ingestor, and commands, replies and every side effect stay on the owner.
 - Loss is reported, never assumed away. A replica that cannot vouch for its view tells the plugin through a gap, and the plugin falls back to what it does without replication until a checkpoint closes the gap.
 
-A plugin that has one copy replicates nothing. A pooled plugin on a cluster is such a plugin, so no stream is written or read for its adapters on any replica, and no frames are replicated. Its view reads `Local` while any backend holds the session. In-process plugins follow the setting above. Its device state feed is the other path that changes for it, and is described in [the state feed of a plugin with one copy](#the-state-feed-of-a-plugin-with-one-copy).
+A plugin that has one copy replicates nothing. A pooled plugin on a cluster is such a plugin, so no stream is written or
+read for its adapters on any replica, and no frames are replicated. Its view reads `Local` while any backend holds the
+session. In-process plugins follow the setting above. Its device state feed is the other path that changes for it, and
+is described in [the state feed of a plugin with one copy](#the-state-feed-of-a-plugin-with-one-copy).
 
 A backend of an earlier build, in a roll, does not report a feed subscription and does not publish the states it ingests. While one runs, the host of a plugin with one copy misses the states that backend ingests. Nothing gates the roll on it, and the feed is complete again once every backend runs this build.
 
@@ -804,16 +807,17 @@ clustered host accepts every part of a pool's life:
   memory of the replica that hosts the pool, so a pool is told the address of its host's listener and no other. A type
   whose effective grant includes `http.outbound` runs in a pool on a clustered host.
 
-The Compose files run no pool in the default stack and give `backend`, `backend2` and `backend3` no pool token
-and an egress proxy section of their own, advertised as the service's own name. Set `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so every pool, the pool of
-`docker-compose.plugin-pool.yml` included, dials the balancer. The balancer needs no setting for it: it
-passes `Authorization` and the upgrade, and a refusal such as `pool_hosted_elsewhere` or `build_mismatch` is answered
-inside the accepted WebSocket session, so the pool redials and the balancer picks the next replica. The handshake limit counts each pool under its own address behind this balancer ([plugin
-pools](plugin-pools.md#settings-of-the-pool)). The plugin pool overlay ties only `backend` to the pool, so a stop ends the
-pool after `backend`, and `backend2` and `backend3` may stop after it.
-The chart renders its pools as Deployments of one replica that dial the backend Service, with any
-number of backend replicas, and sets the egress proxy section, advertised
-as the pod's own address, on every backend pod ([the chart's pools](helm-values.md#plugin-pools)).
+The Compose files run no pool in the default stack and give `backend`, `backend2` and `backend3` no pool token and an
+egress proxy section of their own, advertised as the service's own name. Set
+`REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env` so every pool, the pool of
+`docker-compose.plugin-pool.yml` included, dials the balancer. The balancer needs no setting for it: it passes
+`Authorization` and the upgrade, and a refusal such as `pool_hosted_elsewhere` or `build_mismatch` is answered inside
+the accepted WebSocket session, so the pool redials and the balancer picks the next replica. The handshake limit counts
+each pool under its own address behind this balancer ([plugin pools](plugin-pools.md#settings-of-the-pool)). The plugin
+pool overlay ties only `backend` to the pool, so a stop ends the pool after `backend`, and `backend2` and `backend3` may
+stop after it. The chart renders its pools as Deployments of one replica that dial the backend Service, with any number
+of backend replicas, and sets the egress proxy section, advertised as the pod's own address, on every backend pod ([the
+chart's pools](helm-values.md#plugin-pools)).
 
 ## The Docker workload provider
 

@@ -76,11 +76,12 @@ Nothing starts the pool for you, and `Reeve.PluginHost` refuses any argument.
 
 The launch profile declares the pools of the run, so the panel refuses every pool write while it runs (creating,
 deleting, assigning a type, making a pool the default). On every start the backend removes the pools of that database
-that the profile does not declare, and refuses to start when such a pool holds an installed type: use a database of its own. A native plugin type runs only in the pool it is assigned to, so add the type
-id under `Managed__Pools__Pools__0__Types__0` of the first command. The profiles
-set the `Plugins:Pools:EgressProxy` section on loopback with a port the system chooses, so a plugin that holds
-`http.outbound` reaches its proxy ([plugin pools](../operations/plugin-pools.md#network-egress-of-a-pool)). The pool runs plugin code with the privileges
-of your own user.
+that the profile does not declare, and refuses to start when such a pool holds an installed type: use a database of its
+own. A native plugin type runs only in the pool it is assigned to, so add the type id under
+`Managed__Pools__Pools__0__Types__0` of the first command. The profiles set the `Plugins:Pools:EgressProxy` section on
+loopback with a port the system chooses, so a plugin that holds `http.outbound` reaches its proxy ([plugin
+pools](../operations/plugin-pools.md#network-egress-of-a-pool)). The pool runs plugin code with the privileges of your
+own user.
 
 That stack runs plugin workloads on the Manual provider. To have the backend run them on your Docker daemon, add
 `docker-compose.docker-workloads.yml` as [the Docker socket](../operations/deployment.md#the-docker-socket)

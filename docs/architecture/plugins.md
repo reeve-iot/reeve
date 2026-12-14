@@ -513,7 +513,7 @@ reports per running instance. The third block lists what is cut while a type mov
 | The convergence, per running instance | The assigned pool verifies the type | The instance is moved: the old copy stops and the start binds in the assigned pool | The instance's log names the pool it started in |
 | The convergence, per running instance | The reload's judgement finds the same condition: the host has no egress proxy address and the type's effective grant holds `http.outbound` | The instance is kept running in its pool: the reload is refused before the old copy stops, with the text of the start's refusal (`egress_proxy_not_configured`), and the refusal does not repeat on boot | The refusal carries the version, so the install's classification reads it as one of the version's own faults and sets no restart badge. The text is the instance's move refusal in the pool list; the failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats until the assignment changes or the backend restarts with the section |
 | The convergence, per running instance | The assigned pool refuses the build (a verdict) | The instance is kept running in its pool | The cause is named in the instance's log, in the occurrence and in the audit `plugin.load.rejected`. As for any refusal in the pool a type is assigned to, the type's workflow blocks, trigger types and alert subscribers are withdrawn ([the pool verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)). The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk logs a second one for the instance it left misplaced and repeats until the assigned pool accepts the type or the assignment changes |
-| The convergence, per running instance | The assigned pool is not running, or its session ends while the judgement is open: the judgement meets no pool | The instance is kept running in its pool: the reload is refused before the old copy stops, with the reason that the pool is not connected (the `pool_not_running` text), or the text of the session that ended during the verification (`session_ended`), and the refusal does not repeat on boot. An operator's own reload of the instance in that stretch is not refused: the old copy stops and the start meets no pool | The reason is the instance's move refusal in the pool list; the refusal is one occurrence for the stretch, which ends when the instance starts again, so a later stretch records its own; no failure is counted and nothing backs off. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats (15 s, doubling to 5 min) until the pool is published, when the next walk moves the instance without an operator's action |
+| The convergence, per running instance | The assigned pool is not connected, or its session ends while the judgement is open: the judgement meets no pool | The instance is kept running in its pool: the reload is refused before the old copy stops, with the reason that the pool is not connected (the `pool_not_running` text), or the text of the session that ended during the verification (`session_ended`), and the refusal does not repeat on boot. An operator's own reload of the instance in that stretch is not refused: the old copy stops and the start meets no pool | The reason is the instance's move refusal in the pool list; the refusal is one occurrence for the stretch, which ends when the instance starts again, so a later stretch records its own; no failure is counted and nothing backs off. The failed move logs a Warning that names the instance, the type, both pools and the result, and the walk repeats (15 s, doubling to 5 min) until the pool is published, when the next walk moves the instance without an operator's action |
 | The convergence, per running instance | The assigned pool is running, but the verification could not be made (the describe overran its deadline) | The old copy stops, and the start verifies again with the outcomes of any start: a start that fails counts a failure, backs off and reads `Faulted` with the failure's text, not with the cause `Pool` | The instance starts at the recovery sweep once its back-off is due and the verification succeeds; the failed move logs a Warning that names the instance, the type, both pools and the result |
 | While the type moves | A workflow block is executing in the old pool | The execution fails with the retryable `plugin-pool-lost` | The run reopens the block's scope once per call |
 | While the type moves | An alert is being delivered to a subscriber of the type | The alert is dropped and logged | The subscriber opens a new scope at its next alert |
@@ -546,12 +546,12 @@ operator's action.
 ### A reload judges its target before it stops the running instance
 
 A reload resolves its target build, then judges it by the members a start uses: the version floor at the target version,
-the manifest's selection of the build and, for a build that runs in a pool, the egress proxy address, then the pool's verification of the build against the manifest's declaration. Only a target that
-passes stops the running instance. A refused target ends the reload at the target version with the refusal's reason; the
-running instance keeps its status, is not marked faulted and keeps answering, and the refusal is recorded for the
-instance at the target version. Under `Warn` a floor above the host does not refuse the reload, as it does not refuse a
-start; under `Enforce` the reason is `sdk_too_old`, which a host upgrade cures, so the activation answers that the host
-needs an upgrade.
+the manifest's selection of the build and, for a build that runs in a pool, the egress proxy address, then the pool's
+verification of the build against the manifest's declaration. Only a target that passes stops the running instance. A
+refused target ends the reload at the target version with the refusal's reason; the running instance keeps its status,
+is not marked faulted and keeps answering, and the refusal is recorded for the instance at the target version. Under
+`Warn` a floor above the host does not refuse the reload, as it does not refuse a start; under `Enforce` the reason is
+`sdk_too_old`, which a host upgrade cures, so the activation answers that the host needs an upgrade.
 
 The address check asks the egress proxy for its advertised address first and reads nothing more when the host has one.
 Without one, it reads the type's effective grant, and a grant that holds `http.outbound` refuses the reload with the
@@ -752,14 +752,13 @@ backend log at Information.
 
 ## The pool session on the backend
 
-Every pool is a process that an operator runs and that dials the backend with a token
-([a pool that connects from outside](#a-pool-that-connects-from-outside), [the operator's
-guide](../operations/plugin-pools.md)): the Compose stack and the chart run it as a service of their own, and a developer
-runs it as a second command. A native plugin type runs in a pool only when a row places it there ([pools and the
-assignment of a type](#pools-and-the-assignment-of-a-type)); `default` is an ordinary pool id, and its pool has a row like
-every other. The backend loads no native plugin assembly. A WASM type runs as the rest of this page describes. A pool has
-one session at a time, held by one replica of the backend ([one session per pool, the slot and the
-grace](#one-session-per-pool-the-slot-and-the-grace)).
+Every pool is a process that an operator runs and that dials the backend with a token ([a pool that connects from
+outside](#a-pool-that-connects-from-outside), [the operator's guide](../operations/plugin-pools.md)): the Compose stack
+and the chart run it as a service of their own, and a developer runs it as a second command. A native plugin type runs
+in a pool only when a row places it there ([pools and the assignment of a type](#pools-and-the-assignment-of-a-type));
+`default` is an ordinary pool id, and its pool has a row like every other. The backend loads no native plugin assembly.
+A WASM type runs as the rest of this page describes. A pool has one session at a time, held by one replica of the
+backend ([one session per pool, the slot and the grace](#one-session-per-pool-the-slot-and-the-grace)).
 
 The replica a pool publishes is held by the pool replica directory, which answers `IPoolReplicas` (the lookup by pool
 id or by replica id, the wait for a pool's next replica and `Abandon`) and `IPoolPublications` (the replicas published
@@ -770,13 +769,13 @@ whenever its session ends, so what starts it again is the container's own: the c
 a plugin of a pool shares with the backend is in [plugin
 trust](security/plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend).
 
-One class, `PoolSessionHost`, holds what happens to a session once the pool has been accepted: it builds the session with
-a liveness timeout of the heartbeat times `PoolLiveness.Multiple` (3), registers the host endpoints, publishes the
+One class, `PoolSessionHost`, holds what happens to a session once the pool has been accepted: it builds the session
+with a liveness timeout of the heartbeat times `PoolLiveness.Multiple` (3), registers the host endpoints, publishes the
 replica under the pool id the request names, waits for the first of the session's end, an abandonment and the close
 request of the pool's slot, unpublishes the replica, awaits the caller's "the copies are gone" step and signals `Lost`
-after it, also when that step throws and also when a step right after the publish throws. It logs neither the publication
-nor the end of a session: `ExternalPoolSessions` logs those from what it receives. `PoolMetrics` is one singleton that
-counts the sessions that ended without the backend's request (`reeve_pool_restarts_total`).
+after it, also when that step throws and also when a step right after the publish throws. It logs neither the
+publication nor the end of a session: `ExternalPoolSessions` logs those from what it receives. `PoolMetrics` is one
+singleton that counts the sessions that ended without the backend's request (`reeve_pool_restarts_total`).
 
 Every deadline, timer and lease validity the backend keeps for a pool uses only monotonic time from the `TimeProvider`
 of the backend's dependency-injection container, and the pool process uses the system's monotonic time, so moving the
@@ -786,11 +785,11 @@ application clock moves neither.
 
 The pool opens a WebSocket to the backend ([the route](#the-route-and-the-order-of-its-refusals)); the two sides then
 speak length prefixed frames: a hello and its acknowledgement, then requests, responses, cancellations and heartbeats.
-The protocol is private to the two sides: it is not a plugin contract and carries no version negotiation. The pool process
-runs in a container of its own, so its memory is bounded by that container and a pooled plugin that leaks memory ends the
-pool and not a backend replica. The program takes no argument and reads its settings from the environment ([the pool's
-settings](../operations/plugin-pools.md#settings-of-the-pool)); the image build starts the published pool executable once
-without settings and fails unless it exits with 2.
+The protocol is private to the two sides: it is not a plugin contract and carries no version negotiation. The pool
+process runs in a container of its own, so its memory is bounded by that container and a pooled plugin that leaks memory
+ends the pool and not a backend replica. The program takes no argument and reads its settings from the environment ([the
+pool's settings](../operations/plugin-pools.md#settings-of-the-pool)); the image build starts the published pool
+executable once without settings and fails unless it exits with 2.
 
 ### Both sides are one build
 
@@ -805,12 +804,12 @@ and the version of the plugin SDK packages the host takes (for example `.sdk1.5.
 packages only, so the hash covers its own sources and no other project's; the plugin SDK, the plugin packaging, the
 contracts and the adapter protocol enter the identity through the SDK version alone. No other package and no other
 project of the host, the pool host process's own code included, is part of the identity. When the informational version
-already has a `+` part, the identity follows it after a `.`. A change to a record that crosses the session in the protocol
-project, or a change of the SDK version the host takes, gives a different build, so a pool and a backend built from
-different protocol sources or against different SDK versions refuse each other. The hash covers source text with line
-endings normalised, never a path, a time or a machine name, so the two ends of one build agree; builds made on other
-machines or operating systems are not promised to agree. A peer that reports only the version number is refused. The
-backend and the pool process load the protocol assembly of the same build.
+already has a `+` part, the identity follows it after a `.`. A change to a record that crosses the session in the
+protocol project, or a change of the SDK version the host takes, gives a different build, so a pool and a backend built
+from different protocol sources or against different SDK versions refuse each other. The hash covers source text with
+line endings normalised, never a path, a time or a machine name, so the two ends of one build agree; builds made on
+other machines or operating systems are not promised to agree. A peer that reports only the version number is refused.
+The backend and the pool process load the protocol assembly of the same build.
 
 A payload record that the session deserializes is checked against its type: every member of a record of the protocol
 library is required, even when it is nullable (then it is present as `null`), and a member that is not nullable does not
@@ -870,15 +869,15 @@ starts the process again is the container's own restart.
 
 When the backend sees the session end it removes the replica from the published set. A replica counts as published only
 while its session has not ended: from the moment the session ends, no lookup finds it and no call is sent to it, even
-before the session host has finished unpublishing it, so a caller that sees `session_ended` from a pending call also sees
-the replica as not running; the session cancels its `Ended` token before it refuses any new call, so the token is
+before the session host has finished unpublishing it, so a caller that sees `session_ended` from a pending call also
+sees the replica as not running; the session cancels its `Ended` token before it refuses any new call, so the token is
 cancelled whenever a running session refuses a call with that code. The backend keeps the pool's slot for the grace
 ([one session per pool, the slot and the grace](#one-session-per-pool-the-slot-and-the-grace)) and signals the replica's
 `Lost` token when the grace has ended or the slot was closed, so a lease is released for a lost replica only after that.
 `IPoolReplicas.Abandon`, answered by the directory, ends a published replica the same way when the backend decides the
-pool cannot be trusted: the replica's session is ended at once, so calls through the replica fail with `session_ended` and
-the pool's requests are no longer served, and the grace and the `Lost` signal follow. It returns without waiting and does
-nothing for a replica that is not published, which includes one whose session has ended.
+pool cannot be trusted: the replica's session is ended at once, so calls through the replica fail with `session_ended`
+and the pool's requests are no longer served, and the grace and the `Lost` signal follow. It returns without waiting and
+does nothing for a replica that is not published, which includes one whose session has ended.
 
 The session never runs plugin code on the thread that reads frames. A handler's cancellation token is cancelled
 through `CancellationTokenSource.CancelAsync`, so the callbacks a plugin registered on it run on the thread pool,
@@ -1190,15 +1189,15 @@ A caller builds the scope's host services for the scope's subject id, so the pro
 category and the pool TLS subsystem name one id. The subject id is no plugin instance, so the blocked-egress rows and
 the `egress.denied` alerts of a scope name the plugin type and no instance (the context's `IdIsPluginInstance` is
 false). `OpenAsync` takes the plugin type id, the assembly path, the subject id and the host services. It waits for no
-replica and fails at once when the pool has no live replica, as an instance's start does. It then asks `PluginAssemblyHashes` for
-the assembly's SHA-256, which keeps one hash per full path while the file's length and last write time are unchanged, so
-a file that changed gets another SHA-256 and another shared context. It then requests an egress grant for the binding as
-an instance does (host services without an egress gate get no proxy settings; the user name is the subject id, and the
-settings travel in the `ScopeGrant` of `plugin.scope.open`), builds the grant from the host services, and binds a Type
-binding on that replica before the open call, so that a host call the plugin makes while it opens finds its binding. The
-grant names the facades the host services hold except connection ownership, which a type scope never receives, so every
-`host.lease.*` target refuses its binding `facade_not_granted`. When the grant cannot be built, the egress grant is
-closed, nothing is bound and nothing is sent.
+replica and fails at once when the pool has no live replica, as an instance's start does. It then asks
+`PluginAssemblyHashes` for the assembly's SHA-256, which keeps one hash per full path while the file's length and last
+write time are unchanged, so a file that changed gets another SHA-256 and another shared context. It then requests an
+egress grant for the binding as an instance does (host services without an egress gate get no proxy settings; the user
+name is the subject id, and the settings travel in the `ScopeGrant` of `plugin.scope.open`), builds the grant from the
+host services, and binds a Type binding on that replica before the open call, so that a host call the plugin makes while
+it opens finds its binding. The grant names the facades the host services hold except connection ownership, which a type
+scope never receives, so every `host.lease.*` target refuses its binding `facade_not_granted`. When the grant cannot be
+built, the egress grant is closed, nothing is bound and nothing is sent.
 
 The scope asks `PoolFileOffers` for the offer of the type's build after the verification and before the egress grant
 and the binding, so a build that cannot be listed opens nothing and the caller gets the `PluginFilesUnreadableException`
@@ -1732,9 +1731,9 @@ opens a type scope from an assembly that was not described. Both pass the type, 
 SHA-256 of the file and the declaration the backend built the type from. The check asks `PoolFileOffers` what the pool
 is told about the build, after its check of a lost replica and before it creates its budget, so listing a large build
 spends none of it, and sends `plugin.describe` on the urgent lane with a budget of 30 s
-(`PooledTypeVerification.DescribeBudget`), naming the assembly as the offer says: the entry within the build and its digest. It compares the answer
-with the declaration through `PluginDeclarations.FirstDifference`, which leaves out the schema version at the top and so
-lets a manifest of a later schema version match.
+(`PooledTypeVerification.DescribeBudget`), naming the assembly as the offer says: the entry within the build and its
+digest. It compares the answer with the declaration through `PluginDeclarations.FirstDifference`, which leaves out the
+schema version at the top and so lets a manifest of a later schema version match.
 
 A match is kept for the replica's process, the type, the hash and the declaration, and is dropped when the process is
 lost: a new pool process describes the assembly again, so a file that was replaced while the backend ran is found at its
@@ -1803,13 +1802,14 @@ using its egress grant and, for an instance, taking its leases and setting its O
 pool makes before such a call, such as the refusal to register a refresh context for another instance, protect against
 mistakes and are not a boundary.
 
-The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them. They
-cross the network between the pool and the proxy in clear (on the pod network for a pool of the chart, which dials the
-backend pod's address) and protect one binding and its allowlist, not the backend. That hop carries in clear, besides the credentials, every destination host name and port and the whole
-request and answer of a plain-HTTP target, and TLS on `REEVE_POOL_URL` does not cover its port. A type runs in the pool
-it is assigned to ([pools and the assignment of a type][pool-assignment]), and every type of one pool shares that
-process and its boundary; no configuration separates two pooled types of one pool from each other. See [known
-limitations][pool-egress-limits] for the consequences for egress.
+The pool holds the proxy credentials of each binding in memory, so other plugin code in the same pool can read them.
+They cross the network between the pool and the proxy in clear (on the pod network for a pool of the chart, which dials
+the backend pod's address) and protect one binding and its allowlist, not the backend. That hop carries in clear,
+besides the credentials, every destination host name and port and the whole request and answer of a plain-HTTP target,
+and TLS on `REEVE_POOL_URL` does not cover its port. A type runs in the pool it is assigned to ([pools and the
+assignment of a type][pool-assignment]), and every type of one pool shares that process and its boundary; no
+configuration separates two pooled types of one pool from each other. See [known limitations][pool-egress-limits] for
+the consequences for egress.
 
 [pool-egress-limits]: security/known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client
 [pool-assignment]: #pools-and-the-assignment-of-a-type
@@ -1820,14 +1820,15 @@ limitations][pool-egress-limits] for the consequences for egress.
 
 ### Pools and the assignment of a type
 
-A pool is a pool process the backend talks to, and every pool has a row in `integration.plugin_pools`: its id (a DNS label:
-1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit; `default` is an
-id like any other), its name, the hash of its token, its creation time, its required process count (`required_processes`,
-0 or 1, 1 by default, which the alert reads: [a pool no replica hosts, on a clustered host](#a-pool-no-replica-hosts-on-a-clustered-host))
-and its default flag (`is_default`). A partial unique index, `ux_plugin_pools_single_default`, allows at most one row with
-the flag, so there is one default pool or none. Every pool, `default` included, is a process that connects from outside ([a pool that
-connects from outside](#a-pool-that-connects-from-outside)). The entity `PluginPool` is where the backend's rule on the
-shape of an id lives; the pool process checks its own pool id at its own edge.
+A pool is a pool process the backend talks to, and every pool has a row in `integration.plugin_pools`: its id (a DNS
+label: 1 to 63 characters of lowercase letters, digits and hyphens, beginning and ending with a letter or digit;
+`default` is an id like any other), its name, the hash of its token, its creation time, its required process count
+(`required_processes`, 0 or 1, 1 by default, which the alert reads: [a pool no replica hosts, on a clustered
+host](#a-pool-no-replica-hosts-on-a-clustered-host)) and its default flag (`is_default`). A partial unique index,
+`ux_plugin_pools_single_default`, allows at most one row with the flag, so there is one default pool or none. Every
+pool, `default` included, is a process that connects from outside ([a pool that connects from
+outside](#a-pool-that-connects-from-outside)). The entity `PluginPool` is where the backend's rule on the shape of an id
+lives; the pool process checks its own pool id at its own edge.
 
 The assignment of a type to a pool is a row of `integration.plugin_pool_assignments`: the type id and the id of a pool,
 which a foreign key keeps (a pool with an assignment cannot be deleted). A type is **placed** when it has a row and runs
@@ -2010,26 +2011,26 @@ whose assembly is gone with `assembly_missing`, and for a type with no factory a
 the latest registration occurrence of the type, or "is not loaded" when it has none. Creating the pooled plugin starts
 the pool part. A start does not wait for the pool: with no live replica of the pool it fails at once with the code
 `pool_not_running` (`PluginCallCodes.PoolNotRunning`) and the text "The plugin type '{type}' cannot start while the pool
-'{pool}' is not connected (pool_not_running).", because a pool is away until its container has been started again and has
-dialled, which a wait of seconds rarely covers, and a wait would hold the boot pass, the loss walk and the sweep behind
-it. The start logs the pool it bound in ("started in pool {PoolId}"). A start that met no pool (`pool_not_running`, from
-the missing replica or from a verification that found its replica already lost) records no failure in the recovery's
-backoff: the instance is due at every sweep while the pool is away, each sweep costs one start (which fails at once and
-records an occurrence for the first start of a stretch only, so each stretch leaves one occurrence and not one per
-sweep), and the instance starts when the pool is
-published (`PoolPublishRecovery`) or at the first sweep after the pool is back, whichever comes first. The publication
-starts every enabled instance that is not running, is due by its recovery back-off, runs in a pool and whose type is
-assigned to the published pool, for every pool, the default pool included. It resets no back-off, so an instance that
-failed for a reason of its own starts when its back-off ends and not at the publication, and a plugin that ends its pool
-in its own create, start or describe is not started again at every restart of the pool. "Runs in a pool" is the start path's own
-choice: an installed assembly, or a registered `PooledPluginFactory`; a type that starts in place (a WASM type, or a
-factory a host registered itself) is left to the sweep. The publication requests each start from the instance's lane, so
-a start already pending is joined and not doubled; a publication that arrives before the boot
-has finished waits for it and starts its instances when the boot finishes (a publication whose replica is lost by then
-starts nothing and writes no line), and in safe mode nothing is requested; it logs one Information line when it requested at least one start. A failure of the request is
-logged at Error and ends nothing. The sweep stays the net under a publication nobody observed. A publication that
-arrives while a start of the same instance is between its look for the pool's replica and its failure joins that start
-and counts nothing, so an instance whose start was running at the moment its pool connected can read faulted with
+'{pool}' is not connected (pool_not_running).", because a pool is away until its container has been started again and
+has dialled, which a wait of seconds rarely covers, and a wait would hold the boot pass, the loss walk and the sweep
+behind it. The start logs the pool it bound in ("started in pool {PoolId}"). A start that met no pool
+(`pool_not_running`, from the missing replica or from a verification that found its replica already lost) records no
+failure in the recovery's backoff: the instance is due at every sweep while the pool is away, each sweep costs one start
+(which fails at once and records an occurrence for the first start of a stretch only, so each stretch leaves one
+occurrence and not one per sweep), and the instance starts when the pool is published (`PoolPublishRecovery`) or at the
+first sweep after the pool is back, whichever comes first. The publication starts every enabled instance that is not
+running, is due by its recovery back-off, runs in a pool and whose type is assigned to the published pool, for every
+pool, the default pool included. It resets no back-off, so an instance that failed for a reason of its own starts when
+its back-off ends and not at the publication, and a plugin that ends its pool in its own create, start or describe is
+not started again at every restart of the pool. "Runs in a pool" is the start path's own choice: an installed assembly,
+or a registered `PooledPluginFactory`; a type that starts in place (a WASM type, or a factory a host registered itself)
+is left to the sweep. The publication requests each start from the instance's lane, so a start already pending is joined
+and not doubled; a publication that arrives before the boot has finished waits for it and starts its instances when the
+boot finishes (a publication whose replica is lost by then starts nothing and writes no line), and in safe mode nothing
+is requested; it logs one Information line when it requested at least one start. A failure of the request is logged at
+Error and ends nothing. The sweep stays the net under a publication nobody observed. A publication that arrives while a
+start of the same instance is between its look for the pool's replica and its failure joins that start and counts
+nothing, so an instance whose start was running at the moment its pool connected can read faulted with
 `pool_not_running` until the next recovery sweep: `Plugins:InstanceSweepInterval`, 60 s by default and between 1 s and 1
 h. The sweep first runs 30 s after the host starts, or after one interval when the interval is shorter, and starts
 nothing before the boot has finished. The instance stays faulted with the pool-not-running text meanwhile, and its fault
@@ -2047,18 +2048,18 @@ covers `pool_not_running`, `session_ended` and the overrun, the failures that no
 start of a stretch of "met no pool" failures of an instance is logged at Information as "Plugin instance {InstanceId}
 ({PluginTypeId}) waits for the pool {PoolId}, which is not connected." (the words come from `PoolFailures`; the failure
 carries the pool, `AwayPoolId`, which the places that end a start with `pool_not_running` set: the missing replica and
-the verification whose replica was lost before the describe). One
-Information line per instance and stretch is written whatever pass met the absent pool. The boot pass's line and the
-loss walk's Warning for a restart that did not succeed are Debug for such a start, the convergence's Warning for a start
-that did not take its row is not written for it, and the sweep's "re-attempting start" line, the repeated failure and
-the sweep's outcome line are Debug while the stretch lasts. `reeve_plugin_errors_total` is recorded only for a start
-logged at Error, so a start that met no pool is never counted. The stretch ends when a start of the instance succeeds or
-fails for another reason, or when the instance is stopped or started explicitly; a plugin grant convergence, which
-resets the recovery backoffs, does not end it; the next "met no pool" is logged again at its level. A pool that is away
-is told to the operator by [its alert](#a-pool-that-is-not-connected-raises-one-alert). The report has its own state in
-`PluginRecoveryBackoff` and does not disturb the one-time compatibility warning of the instance. The rest of the start
-is the identity check, the sensitive fields and configuration, the host services, and the lifecycle-bounded start, in
-which `plugin.create` and `plugin.start` run in the pool. The backend holds no load context for the instance.
+the verification whose replica was lost before the describe). One Information line per instance and stretch is written
+whatever pass met the absent pool. The boot pass's line and the loss walk's Warning for a restart that did not succeed
+are Debug for such a start, the convergence's Warning for a start that did not take its row is not written for it, and
+the sweep's "re-attempting start" line, the repeated failure and the sweep's outcome line are Debug while the stretch
+lasts. `reeve_plugin_errors_total` is recorded only for a start logged at Error, so a start that met no pool is never
+counted. The stretch ends when a start of the instance succeeds or fails for another reason, or when the instance is
+stopped or started explicitly; a plugin grant convergence, which resets the recovery backoffs, does not end it; the next
+"met no pool" is logged again at its level. A pool that is away is told to the operator by [its
+alert](#a-pool-that-is-not-connected-raises-one-alert). The report has its own state in `PluginRecoveryBackoff` and does
+not disturb the one-time compatibility warning of the instance. The rest of the start is the identity check, the
+sensitive fields and configuration, the host services, and the lifecycle-bounded start, in which `plugin.create` and
+`plugin.start` run in the pool. The backend holds no load context for the instance.
 
 A stop, restart, configuration change or reload stops and disposes the pooled plugin, which sends `plugin.dispose`,
 before the replacement starts, so the pool never meets a second create for an id that still has a slot. A pooled
@@ -2105,8 +2106,8 @@ of the type and every instance capability above run in the pool.
 Each contract that crosses the process boundary is proved by a test that runs the fixture plugin in a real pool process
 (`PooledInstanceContractsEndToEndTests` for the instance contracts, `PooledFlowsEndToEndTests` for the flows,
 `PooledCameraEndToEndTests` for the camera contracts, `PooledAdapterEndToEndTests` for adapter frames, observation and
-drain, `PooledSinkAndPeerEndToEndTests` for the notification sink and peer calls). These tests run over a default pool that
-connects through the gateway, and the tests that lose the pool end its session from the test body:
+drain, `PooledSinkAndPeerEndToEndTests` for the notification sink and peer calls). These tests run over a default pool
+that connects through the gateway, and the tests that lose the pool end its session from the test body:
 
 | Contract | Target | Test |
 | --- | --- | --- |
@@ -2146,11 +2147,11 @@ connects through the gateway, and the tests that lose the pool end its session f
 | Action submit | `plugin.action.submit` | `An_action_flow_writes_an_audit_entry_attributed_to_its_instance` |
 | Action ended | `plugin.action.ended` | `A_repair_flow_of_a_running_instance_runs_on_the_factory_that_created_it_and_shares_no_memory_with_the_type_s` |
 
-That test fails each of those calls with `session_ended` while the pool is down, and after the pool connects again calls only the
-view build, the diagnostics collection and view, the description of a source removal, the discovery scan, the onboarding
-context and commission and the HTTP request again, to see them answer. It does not call `plugin.adapter.state`, the
-WebRTC send and close, `plugin.menu`, or the input, output, sink, peer and action targets, and it calls the camera,
-adapter and drain targets only while the pool is down.
+That test fails each of those calls with `session_ended` while the pool is down, and after the pool connects again calls
+only the view build, the diagnostics collection and view, the description of a source removal, the discovery scan, the
+onboarding context and commission and the HTTP request again, to see them answer. It does not call
+`plugin.adapter.state`, the WebRTC send and close, `plugin.menu`, or the input, output, sink, peer and action targets,
+and it calls the camera, adapter and drain targets only while the pool is down.
 
 ### A pooled instance's views, diagnostics and source removal
 
@@ -2412,14 +2413,14 @@ without a call. The proxies never log, print or put into an error an observation
 print the lengths, and an observation prints its other members, none of which is a secret.
 
 An instance has a single copy when the installation is clustered and its type is placed in a pool
-(`IPoolHostRule.SingleCopy`: true at the pool's host and at every other backend). Observation replication lets several copies see one session, so for a single copy it resolves Off on
-every backend, the host included: the opt-in is Off, the session builds no chain writer, checkpointer or dispatch gate,
-and the follow set does not want the instance's workloads. The plugin gets no `plugin.adapter.observe`,
-`plugin.adapter.gap` or checkpoint call, though `adapter.observation` is still listed and its facts still cross. The
-manager answers the question through the type's assigned pool, for an instance it runs and for one the host table hands
-out, and an in-process instance and an installation of one backend are never
-a single copy. The answer follows the type's placement, so a type placed in a pool that another replica hosts is a single
-copy on a replica that did not load the type too.
+(`IPoolHostRule.SingleCopy`: true at the pool's host and at every other backend). Observation replication lets several
+copies see one session, so for a single copy it resolves Off on every backend, the host included: the opt-in is Off, the
+session builds no chain writer, checkpointer or dispatch gate, and the follow set does not want the instance's
+workloads. The plugin gets no `plugin.adapter.observe`, `plugin.adapter.gap` or checkpoint call, though
+`adapter.observation` is still listed and its facts still cross. The manager answers the question through the type's
+assigned pool, for an instance it runs and for one the host table hands out, and an in-process instance and an
+installation of one backend are never a single copy. The answer follows the type's placement, so a type placed in a pool
+that another replica hosts is a single copy on a replica that did not load the type too.
 
 Two answers that read where a session is held follow it, and both are decided at the backend, never in the pool.
 `host.observation.freshness` and `host.observation.catch-up` for the owner's workload answer as for a local session,
@@ -2581,7 +2582,8 @@ The proxy tells cancellation and pool loss apart in a fixed order: when the engi
 ended with, because the engine reads a node timeout from it; otherwise a scope that ended or a call that failed because
 the pool was lost fails with `PooledBlockPoolLostException`, an `HttpRequestException` with the code `plugin-pool-lost`.
 It is never an `OperationCanceledException`, which would end the whole run as cancelled. The node's retry and error
-policy then apply, and a retry runs in a fresh scope after the pool connects again. The failures of a call map as follows:
+policy then apply, and a retry runs in a fresh scope after the pool connects again. The failures of a call map as
+follows:
 
 | The pool answers | The node fails with |
 |---|---|
@@ -2784,8 +2786,8 @@ The contracts of the triggers and alert subscribers of a pooled type that cross 
 real pool process, the real registrar, the real trigger registry, a trigger sync runner built over them and the real
 alert bus, in `PooledTriggerEndToEndTests` and `PooledAlertSubscriberEndToEndTests` (the unit test project, which needs
 no Docker). The runner starts a run through the dispatcher's own path, and the workflow engine it calls is a recording
-stand-in. These tests run over a default pool that connects through the gateway, and the tests that lose the pool end its session
-from the test body:
+stand-in. These tests run over a default pool that connects through the gateway, and the tests that lose the pool end
+its session from the test body:
 
 | Contract | Test |
 |---|---|
@@ -3019,31 +3021,30 @@ subscriber.
 ### The backend arms a pooled trigger in a type scope
 
 The factory of a pooled trigger type creates a `PooledTriggerPlugin` for each arm the trigger sync lane builds. `Create`
-opens nothing; `StartAsync` is the arm. A trigger type of a pool is in the host lane: the
-replica that holds the pool's session arms it, whichever replica holds the `trigger-host` kind, and the type's other
-replicas arm nothing ([the lanes](automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). The lane's 5 s start
-bound, the abandon of a late start, the grant checks and the arm alert (`automation.trigger_unarmed` for a leader-lane
-type, `automation.pooled_trigger_unarmed` for a host-lane type, after 30 s and two passes) apply to it as to any trigger. The 5 s bound
-covers more than the plugin's `StartAsync`: `StartAsync` of the backend's trigger first opens the scope, which hashes
-the assembly in the backend and, for the first arm on a new pool process, verifies the type there ([the pool verifies a
-type before its first use](#the-pool-verifies-a-type-before-its-first-use)) and loads the assembly in the fresh process.
-That first arm can therefore outlast the bound, once for each new pool process; the lane cancels it, closes its scope
-and arms the trigger again at the next pass. When the trigger type's pool has no published replica here and the replica is not refused as the wrong one, `StartAsync`
-fails at once with `session_ended` and the text "The pool '{id}' that runs this plugin is not connected." and never waits
-for one; a start that fails because the pool ended while it ran fails the same way. The failure carries the pool, and the
-lane logs the first such failure of a trigger's stretch as one Information line, "Trigger {TriggerId}
-({TriggerTypeId}) waits for the pool {PoolId}, which is not connected. It is armed when the pool is
-back.", and the repeats as Debug, with no Error
-and no exception object; its set of waiting triggers is cleared where the trigger arms, where its start fails for
-another reason and where its start exceeds the start bound. The arm failure and the alert `automation.trigger_unarmed`
-keep their 30 s and two-pass bound. One waiter per pool asks the lane for a sync when a replica of that pool is
-published, so the failed starts of one pool share its waiter and a start for another pool has its own; it outlives the
-arm that started it and ends when the host stops, so a pool that connects again re-arms the triggers without an alert. A start that is
-refused as not the pool's host, because its replica holds no session of a pool that another replica hosts, starts no
-waiter: a refusal reaches the host lane only in a race, the lane logs it at Information with the refusal's text, and
-the replica that hosts the pool arms the trigger. The every-replica service also observes the pool publications for the
-lifetime of its loop, so a host-lane trigger arms when its pool's session is admitted without waiting for the next
-pass.
+opens nothing; `StartAsync` is the arm. A trigger type of a pool is in the host lane: the replica that holds the pool's
+session arms it, whichever replica holds the `trigger-host` kind, and the type's other replicas arm nothing ([the
+lanes](automation.md#triggers-lie-in-three-lanes-feed-host-and-leader)). The lane's 5 s start bound, the abandon of a
+late start, the grant checks and the arm alert (`automation.trigger_unarmed` for a leader-lane type,
+`automation.pooled_trigger_unarmed` for a host-lane type, after 30 s and two passes) apply to it as to any trigger. The
+5 s bound covers more than the plugin's `StartAsync`: `StartAsync` of the backend's trigger first opens the scope, which
+hashes the assembly in the backend and, for the first arm on a new pool process, verifies the type there ([the pool
+verifies a type before its first use](#the-pool-verifies-a-type-before-its-first-use)) and loads the assembly in the
+fresh process. That first arm can therefore outlast the bound, once for each new pool process; the lane cancels it,
+closes its scope and arms the trigger again at the next pass. When the trigger type's pool has no published replica here
+and the replica is not refused as the wrong one, `StartAsync` fails at once with `session_ended` and the text "The pool
+'{id}' that runs this plugin is not connected." and never waits for one; a start that fails because the pool ended while
+it ran fails the same way. The failure carries the pool, and the lane logs the first such failure of a trigger's stretch
+as one Information line, "Trigger {TriggerId} ({TriggerTypeId}) waits for the pool {PoolId}, which is not connected. It
+is armed when the pool is back.", and the repeats as Debug, with no Error and no exception object; its set of waiting
+triggers is cleared where the trigger arms, where its start fails for another reason and where its start exceeds the
+start bound. The arm failure and the alert `automation.trigger_unarmed` keep their 30 s and two-pass bound. One waiter
+per pool asks the lane for a sync when a replica of that pool is published, so the failed starts of one pool share its
+waiter and a start for another pool has its own; it outlives the arm that started it and ends when the host stops, so a
+pool that connects again re-arms the triggers without an alert. A start that is refused as not the pool's host, because
+its replica holds no session of a pool that another replica hosts, starts no waiter: a refusal reaches the host lane
+only in a race, the lane logs it at Information with the refusal's text, and the replica that hosts the pool arms the
+trigger. The every-replica service also observes the pool publications for the lifetime of its loop, so a host-lane
+trigger arms when its pool's session is admitted without waiting for the next pass.
 
 A pooled trigger whose `StartAsync` never returns does not stay unarmed. At the lane's 5 s
 bound the backend's arm call is cancelled, the plugin is disposed and the next pass arms the trigger again, so the
@@ -3054,13 +3055,13 @@ An armed trigger holds one type scope of its plugin type, opened with the owner'
 the scope's subject (the `__triggerId` of the configuration the lane passes). The scope's host services hold a logger
 only, with the category `WorkflowTrigger.<plugin type id>`: no facade and no egress gate, and every other member answers
 as the host services of a WASM trigger do, with a message that names a workflow trigger. A client the trigger builds
-itself reaches the network from the pool process, with its pool's network (the network its operator gives it). The plugin records the arm (the binding
-and the lane's `TriggerContext`) before it sends anything, because a trigger may fire before its arm call returns, and
-then sends `plugin.trigger.arm` with the decrypted configuration, the owner's user id, the owner `PoolOwners.Type` and a
-deadline of 30 s. A failed or cancelled arm call removes the record and starts the close of the scope, which stops and
-disposes whatever the pool kept, also an arm the pool answered after the lane gave up ([a workflow trigger runs in a
-type scope][trigger-scope]); the plugin keeps that one close, and its dispose awaits it, because the lane awaits an old
-arm's dispose before it starts the successor.
+itself reaches the network from the pool process, with its pool's network (the network its operator gives it). The
+plugin records the arm (the binding and the lane's `TriggerContext`) before it sends anything, because a trigger may
+fire before its arm call returns, and then sends `plugin.trigger.arm` with the decrypted configuration, the owner's user
+id, the owner `PoolOwners.Type` and a deadline of 30 s. A failed or cancelled arm call removes the record and starts the
+close of the scope, which stops and disposes whatever the pool kept, also an arm the pool answered after the lane gave
+up ([a workflow trigger runs in a type scope][trigger-scope]); the plugin keeps that one close, and its dispose awaits
+it, because the lane awaits an old arm's dispose before it starts the successor.
 
 `StopAsync` marks the arm stopped first and then sends `plugin.trigger.stop` with the same owner and a deadline of the
 lane's 30 s lifecycle budget plus 10 s. `DisposeAsync` removes the record and awaits the close of the scope. On a scope
@@ -3098,26 +3099,26 @@ and its SHA-256, the files digest, the replica id, the granted permissions, the 
 them, or the names), the lowest log level the backend's logger enables, the gated facades, the egress settings and the
 cache limit (`Plugins:CacheMaxEntries`, at least 1; the pool refuses a grant below 1 with `plugin_argument_invalid`, and
 builds the cache of each binding with it). One function of the backend (`ScopeGrants.From`) derives it from the host
-services of the binding. The files digest is always set, and the assembly path is the path of the entry assembly within the build; the pool loads the entry from its own fetched copy of the build
-([the pool's directory for plugin files](#the-pools-directory-for-plugin-files-and-its-fetch)). The pool loads an
-instance from the grant's assembly path and does not use the SHA-256 for an instance; for a type scope it keys the
-shared load context on it together with the files digest. The backend names the gated facades the host
-services of the binding hold in `ScopeGrant.Facades` when it creates the instance or opens the scope. `TryGet<T>()` in
-the pool answers the stub registered for `T` when its facade name is among them and `null` when it is not, so a facade
-the grant does not hold reads the same in the pool as in the backend. The pool creates a stub at the first call, answers
-the same object afterwards and disposes it with the host services. The interface `IOutputPluginLocator` needs no grant
-and is answered by the pool itself for an instance and for a type scope: it reads the pool's instance table at each call
-and returns the plugin objects of the running instances of the caller's own plugin type, an instance pinned to another
-version of the type included. Unlike the backend's locator it asks neither whether the replica is eligible nor whether
-an instance is admitted to dispatch, so on a fenced replica it still returns the instances that run in its pool.
-`IHostTlsTrust` (facade `tls.trust`) is carried whatever the grant, for every binding whose host services hold it (those
-of an instance always do), and `IHttpEgress` when the grant holds `http.outbound`, as [a pooled plugin's HTTP
-egress](#a-pooled-plugins-http-egress) describes; their four `host.*` targets are not in the table below.
-`IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and object
-storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are carried,
-as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is carried
-for an instance without a grant and never for a type scope, as [a pooled plugin holds its connection lease through the
-backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) describes.
+services of the binding. The files digest is always set, and the assembly path is the path of the entry assembly within
+the build; the pool loads the entry from its own fetched copy of the build ([the pool's directory for plugin
+files](#the-pools-directory-for-plugin-files-and-its-fetch)). The pool loads an instance from the grant's assembly path
+and does not use the SHA-256 for an instance; for a type scope it keys the shared load context on it together with the
+files digest. The backend names the gated facades the host services of the binding hold in `ScopeGrant.Facades` when it
+creates the instance or opens the scope. `TryGet<T>()` in the pool answers the stub registered for `T` when its facade
+name is among them and `null` when it is not, so a facade the grant does not hold reads the same in the pool as in the
+backend. The pool creates a stub at the first call, answers the same object afterwards and disposes it with the host
+services. The interface `IOutputPluginLocator` needs no grant and is answered by the pool itself for an instance and for
+a type scope: it reads the pool's instance table at each call and returns the plugin objects of the running instances of
+the caller's own plugin type, an instance pinned to another version of the type included. Unlike the backend's locator
+it asks neither whether the replica is eligible nor whether an instance is admitted to dispatch, so on a fenced replica
+it still returns the instances that run in its pool. `IHostTlsTrust` (facade `tls.trust`) is carried whatever the grant,
+for every binding whose host services hold it (those of an instance always do), and `IHttpEgress` when the grant holds
+`http.outbound`, as [a pooled plugin's HTTP egress](#a-pooled-plugins-http-egress) describes; their four `host.*`
+targets are not in the table below. `IObjectStorageAccess` is carried when the grant holds `storage`, as [handles and
+object storage](#a-pooled-instances-handles-and-object-storage), and the device state feeds of `IDeviceReadAccess` are
+carried, as [subscriptions held in the backend](#a-pooled-instances-device-state-feeds). `IPluginConnectionOwnership` is
+carried for an instance without a grant and never for a type scope, as [a pooled plugin holds its connection lease
+through the backend](#a-pooled-plugin-holds-its-connection-lease-through-the-backend) describes.
 
 | Facade | Interface | `host.*` targets |
 |---|---|---|
@@ -3279,18 +3280,18 @@ password, and so does every open of a scope.
 The proxy address a binding is sent is the advertised host and the listen port of the proxy's one listener, which the
 backend binds only when the section `Plugins:Pools:EgressProxy` is set
 ([configuration](../operations/configuration.md#the-pool-processes)); `PoolEgressAccess.Open` makes the settings. A
-binding whose host services hold no egress gate is sent no proxy settings. A binding that holds a gate, on a host without
-the section, is refused before any credentials are made: the start
-or the open fails with a `PooledPluginCallException` of the code `egress_proxy_not_configured` and the text "The plugin
-type '{type}' uses network egress and runs in the pool '{pool}', but no egress proxy
-address is configured (Plugins:Pools:EgressProxy).". The code is not a lost pool: a start is a failed
-start with the recovery's back-off, a block fails without a retry, and the section is read once at start, so nothing
-heals until the backend restarts with it. An assignment of a type whose effective grant holds `http.outbound` is refused with the same code before anything is written, and the reload of such a type refuses before its old copy
-stops ([a move reports](#a-move-reports)); `PoolEgressAccess` answers both, so that the question has one home. A
-configuration, repair or action flow whose scope open is refused answers `Retry` with the refusal's text, on the road a
-flow that met no pool takes: the flow is not ended, it is not logged as an unhandled exception and the audit does not
-record it as crashed. The pool host does not check the address it is sent and resolves a
-proxy host name itself.
+binding whose host services hold no egress gate is sent no proxy settings. A binding that holds a gate, on a host
+without the section, is refused before any credentials are made: the start or the open fails with a
+`PooledPluginCallException` of the code `egress_proxy_not_configured` and the text "The plugin type '{type}' uses
+network egress and runs in the pool '{pool}', but no egress proxy address is configured (Plugins:Pools:EgressProxy).".
+The code is not a lost pool: a start is a failed start with the recovery's back-off, a block fails without a retry, and
+the section is read once at start, so nothing heals until the backend restarts with it. An assignment of a type whose
+effective grant holds `http.outbound` is refused with the same code before anything is written, and the reload of such a
+type refuses before its old copy stops ([a move reports](#a-move-reports)); `PoolEgressAccess` answers both, so that the
+question has one home. A configuration, repair or action flow whose scope open is refused answers `Retry` with the
+refusal's text, on the road a flow that met no pool takes: the flow is not ended, it is not logged as an unhandled
+exception and the audit does not record it as crashed. The pool host does not check the address it is sent and resolves
+a proxy host name itself.
 
 The client in the pool is a handler chain over the SOCKS5 proxy: a redirect is followed only by the safe redirect
 handler and every hop is a new request that passes the same admission, and a host and port not yet admitted is asked,
@@ -3346,10 +3347,11 @@ the interval only when a read returns.
 
 Every handle of a binding is closed at once when the binding is unbound: when the instance is disposed, when a newer
 binding replaces it, when the scope of a Type binding is closed or its open fails, and when the pool is lost, which the
-backend observes when the replica's `Lost` token is signalled, after the grace of the session has ended; the backend starts the disposal of each and does not wait for it. Closing a handle that a call is using aborts
-an upload at once, unless its commit has started, and disposes any other resource when the call ends. A resource handed
-to the registry belongs to it from that call on, including when the registry refuses it. A handle whose open call timed
-out before its answer reached the pool is not known to the plugin and stays until the idle close.
+backend observes when the replica's `Lost` token is signalled, after the grace of the session has ended; the backend
+starts the disposal of each and does not wait for it. Closing a handle that a call is using aborts an upload at once,
+unless its commit has started, and disposes any other resource when the call ends. A resource handed to the registry
+belongs to it from that call on, including when the registry refuses it. A handle whose open call timed out before its
+answer reached the pool is not known to the plugin and stays until the idle close.
 
 A stream crosses the boundary as calls, not as a new kind of frame. An object is read in chunks of at most 256 KiB, one
 `host.storage.read.next` call per chunk, so the reader sets the pace: the backend hands out the next chunk only when the
@@ -3451,9 +3453,9 @@ subscription stays.
 
 Subscriptions end when the instance stops, is replaced or its pool is lost: unbinding the instance closes every handle
 of the binding, which unsubscribes the relays from the feeds before the unbinding returns. For a lost pool the unbinding
-follows the replica's `Lost` token, so it comes after the grace of the session has ended; a delivery
-for the replica that finds it unpublished or its session ended is dropped until then. An instance started again subscribes
-again from its own start, so a handler is called once per update after a restart, never twice.
+follows the replica's `Lost` token, so it comes after the grace of the session has ended; a delivery for the replica
+that finds it unpublished or its session ended is dropped until then. An instance started again subscribes again from
+its own start, so a handler is called once per update after a restart, never twice.
 
 ### A pooled plugin holds its connection lease through the backend
 
@@ -3495,20 +3497,19 @@ Whenever the backend's mutex for a lease fires `Lost`, the backend tells the poo
 call with a 2 s deadline (`PooledLeaseLimits.LossDeliveryDeadline`) that counts toward neither the 48 nor the 16 of the
 instance and waits behind no urgent call. Leases of one instance that are lost within 50 ms
 (`PooledLeaseLimits.LossBatchWindow`) of the first loss that opens the window travel in one notice, which lists them
-all; the 2 s count from the end of that 50 ms window, once the notice enters the gate. The
-backend does not dispose the lease: the pool releases it once the plugin has closed the connection. An answer, or the
-failure `instance_unknown`, is an acknowledgement. Anything else, no answer within 2 s
-included, abandons the replica: the backend logs at Warning "The pool did not acknowledge that a connection lease of the
-plugin instance <id> is lost; its replica is abandoned." and `Abandon` logs at Error `Pool default replica <id> is
-abandoned: it did not acknowledge a lost connection lease`. The session is ended and every instance in the pool
-restarts when the pool connects again. While the host is stopping, a notice that is not acknowledged abandons nothing: the instances of the pool are
-being stopped together, so a notice can wait past its deadline behind their lifecycle calls, and the lease is left to
-lapse at its time to live. An unbound instance's leases are named in one notice. A notice that reaches the pool before
-the acquire answer carrying that lease id makes the pool release the lease and answer no lease. A notice and the end of
-the session reach the leases of an instance that is still ending, because its plugin code may still run. Once every
-lease of an instance was lost for good, by the end of the session, the disposal of its host services or a check refused
-`instance_unknown`, a later acquire answer yields no lease, and a check answer never revives a lease whose deadline
-passed.
+all; the 2 s count from the end of that 50 ms window, once the notice enters the gate. The backend does not dispose the
+lease: the pool releases it once the plugin has closed the connection. An answer, or the failure `instance_unknown`, is
+an acknowledgement. Anything else, no answer within 2 s included, abandons the replica: the backend logs at Warning "The
+pool did not acknowledge that a connection lease of the plugin instance <id> is lost; its replica is abandoned." and
+`Abandon` logs at Error `Pool default replica <id> is abandoned: it did not acknowledge a lost connection lease`. The
+session is ended and every instance in the pool restarts when the pool connects again. While the host is stopping, a
+notice that is not acknowledged abandons nothing: the instances of the pool are being stopped together, so a notice can
+wait past its deadline behind their lifecycle calls, and the lease is left to lapse at its time to live. An unbound
+instance's leases are named in one notice. A notice that reaches the pool before the acquire answer carrying that lease
+id makes the pool release the lease and answer no lease. A notice and the end of the session reach the leases of an
+instance that is still ending, because its plugin code may still run. Once every lease of an instance was lost for good,
+by the end of the session, the disposal of its host services or a check refused `instance_unknown`, a later acquire
+answer yields no lease, and a check answer never revives a lease whose deadline passed.
 
 The backend releases a pooled lease only when the pool cannot be acting on it:
 
@@ -3554,25 +3555,26 @@ and `invalid-argument`.
 When the session with the pool process ends, whether it was lost or the replica was abandoned, every call into the
 replica fails at once. The instances bound to the replica report `Faulted` with "The pool '{id}' that runs this plugin
 is not connected." and are restarted once the replica's `Lost` token is signalled, which is after the grace (30 s with
-the default heartbeat) of [one session per pool](#one-session-per-pool-the-slot-and-the-grace). Stopping or disposing such an instance completes without a call. A
-recovery service observes every published pool replica, also one published before it started, and waits for the loss of
-each; it then restarts each instance that was bound to the lost replica, four at a time. The loss of one pool leaves the
-instances of another pool alone. The `Lost` callback only schedules the restart, because the session host awaits the
-callbacks before it frees the pool's slot. The recovery service removes the bindings of the lost replica when it
-observes the loss, before any restart, and everything bound to a binding is released then: each binding of either kind
-is removed once, its `Ended` token is cancelled before its cleanups run, and the cleanups registered for an unbound
-binding run once for it, outside any lock and in registration order, with a cleanup that throws logged and not stopping
-the others. Only the subjects of the Instance bindings are restarted: a Type binding ends with its replica and nothing
-restarts its scope, so the code that opened it opens another when it needs one. The lease and OAuth refresh context
-cleanups do nothing for a Type binding. A start that fails, a dispose and the loss of the pool each end in that removal;
-a binding that a restart's new copy replaces is cleaned up when the new copy binds, and the dispose of the old copy
-afterwards removes nothing. Bindings still held when the host shuts down are released when each instance is disposed. A
-restart of an instance waits for nothing: the pool is away until its container has been started again and has dialled,
-so the restart fails at once with `pool_not_running` while the pool has not reconnected, and the instance is started when
-the pool is published or by the manager's recovery sweep at every sweep without backing off. The service
-stops before the instances do and requests no restart once the host is stopping. Pool loss recovery starts before any
-instance binds: hosted services start in order, and the boot of instances waits for a serving replica. A replica that
-was published and lost before the service started is not recovered. Tests start the recovery before they bind instances.
+the default heartbeat) of [one session per pool](#one-session-per-pool-the-slot-and-the-grace). Stopping or disposing
+such an instance completes without a call. A recovery service observes every published pool replica, also one published
+before it started, and waits for the loss of each; it then restarts each instance that was bound to the lost replica,
+four at a time. The loss of one pool leaves the instances of another pool alone. The `Lost` callback only schedules the
+restart, because the session host awaits the callbacks before it frees the pool's slot. The recovery service removes the
+bindings of the lost replica when it observes the loss, before any restart, and everything bound to a binding is
+released then: each binding of either kind is removed once, its `Ended` token is cancelled before its cleanups run, and
+the cleanups registered for an unbound binding run once for it, outside any lock and in registration order, with a
+cleanup that throws logged and not stopping the others. Only the subjects of the Instance bindings are restarted: a Type
+binding ends with its replica and nothing restarts its scope, so the code that opened it opens another when it needs
+one. The lease and OAuth refresh context cleanups do nothing for a Type binding. A start that fails, a dispose and the
+loss of the pool each end in that removal; a binding that a restart's new copy replaces is cleaned up when the new copy
+binds, and the dispose of the old copy afterwards removes nothing. Bindings still held when the host shuts down are
+released when each instance is disposed. A restart of an instance waits for nothing: the pool is away until its
+container has been started again and has dialled, so the restart fails at once with `pool_not_running` while the pool
+has not reconnected, and the instance is started when the pool is published or by the manager's recovery sweep at every
+sweep without backing off. The service stops before the instances do and requests no restart once the host is stopping.
+Pool loss recovery starts before any instance binds: hosted services start in order, and the boot of instances waits for
+a serving replica. A replica that was published and lost before the service started is not recovered. Tests start the
+recovery before they bind instances.
 
 The walk says who ended the session. When the backend ended it (a rotation or a deletion of a pool that connects from
 outside, or the backend's stop), it logs at Information "Pool {PoolId} was closed ({Reason}); restarting its {Count}
@@ -3586,21 +3588,21 @@ connected](#a-pool-that-is-not-connected-raises-one-alert)); a restart that thre
 While the pool a pooled instance is assigned to has no published replica, the health this replica composes for the
 instance is `Faulted` with the cause `Pool` and the text "The pool '{id}' that runs this plugin is not connected.",
 whatever the plugin's own report or a failed workload says, unless the instance has a standing fault that does not carry
-that pool ([a pool that is not connected](#a-pool-that-is-not-connected-raises-one-alert)); the text is followed by
-" Its last session ended at {time}." when the pool was published since the process started and by " It has not connected since the backend
-started." otherwise (the time comes from `IPoolPresence`, which the replica directory implements: the time of the last
-publish while a replica is published, the time the last session ended after it, the time the directory was created for a
-pool never published). A pool that has not connected since the process started is not reported until
+that pool ([a pool that is not connected](#a-pool-that-is-not-connected-raises-one-alert)); the text is followed by "
+Its last session ended at {time}." when the pool was published since the process started and by " It has not connected
+since the backend started." otherwise (the time comes from `IPoolPresence`, which the replica directory implements: the
+time of the last publish while a replica is published, the time the last session ended after it, the time the directory
+was created for a pool never published). A pool that has not connected since the process started is not reported until
 `PooledPlugin.FirstDialWindow` has passed since the host started (`HostStartMoment`, the time of
 `IHostApplicationLifetime.ApplicationStarted` read through the injected `TimeProvider`; before it no such pool is
 reported, so the window between the start of the API and the first publish reads what the plugin's own report says
-(`Unknown` while it has none)), because a pool that was running when the backend restarted dials again within the longest
-redial interval of its host and a handshake; the directory's creation time is no origin, since the singleton can be built long before the
-gateway accepts a dial. A pool that was published and lost is reported at once. A fault the replica reports for the
-instance is listed in the system status's plugins box as an unhealthy instance with that cause, not as a fault. The
-cause is composed only from the live report of the replica that answers: the report a replica publishes to its peers
-carries a status and a text and no cause, so on a clustered host a peer composes the instance from that report as for
-any other plugin. The other causes are `Plugin`, `Workload` and `Session`.
+(`Unknown` while it has none)), because a pool that was running when the backend restarted dials again within the
+longest redial interval of its host and a handshake; the directory's creation time is no origin, since the singleton can
+be built long before the gateway accepts a dial. A pool that was published and lost is reported at once. A fault the
+replica reports for the instance is listed in the system status's plugins box as an unhealthy instance with that cause,
+not as a fault. The cause is composed only from the live report of the replica that answers: the report a replica
+publishes to its peers carries a status and a text and no cause, so on a clustered host a peer composes the instance
+from that report as for any other plugin. The other causes are `Plugin`, `Workload` and `Session`.
 
 ### The pool process reports why it ended in its exit code
 
@@ -3618,9 +3620,9 @@ Code 3 does not occur: a refused or failed handshake is retried until a session 
 ## A pool that connects from outside
 
 Every pool is a pool process that an operator runs, in a container of its own, and that connects to the backend with a
-token ([the operator's guide](../operations/plugin-pools.md)). The backend neither launches, supervises nor kills it. This
-section says what the connection is, from the route to the order of a stop; how an absent pool is reported is in [a pool
-that is not connected raises one alert](#a-pool-that-is-not-connected-raises-one-alert). The session is a hello, an
+token ([the operator's guide](../operations/plugin-pools.md)). The backend neither launches, supervises nor kills it.
+This section says what the connection is, from the route to the order of a stop; how an absent pool is reported is in [a
+pool that is not connected raises one alert](#a-pool-that-is-not-connected-raises-one-alert). The session is a hello, an
 acknowledgement and frames over a WebSocket, and runs through `PoolSessionHost`.
 
 ### The route and the order of its refusals
@@ -3651,15 +3653,15 @@ decides after it, in this order:
 | The question for the host slot returned no answer, an error, or nothing within 5 s (`PoolDeadlines.HostSlotAcquire`) | the backend releases the slot by its id first, under 3 s (`PoolDeadlines.HostSlotRelease`), and then refuses with `host_slot_unknown` | Warning: the pool and the code, and a Warning for the failed question or release | the code |
 | None of the above | the acknowledgement admits, with the heartbeat of `Plugins:Pools:HeartbeatSeconds` (5 s by default) | Information: the pool and the replica id | the session starts |
 
-The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it was. The four refusals before the limiter (safe mode, a request that is not a WebSocket, a pool
-id that is not one and a host that began to stop) log nothing: anyone can reach them without a bound,
-so a line each would let an anonymous caller fill the log, the workload gateway logs none of its own, a stopping backend
-says so itself, and the pool's own log carries the status of every failed dial. A request without a bearer is bounded by
-the limiter, and is what a proxy that drops the `Authorization` header produces. The limiter
-is a second `WorkloadHandshakeRateLimiter` with a window table of its own and the two limits of `Workloads:Gateway`; an
-accepted handshake refunds its permit. The gateway takes the pool's close stamp before it reads the token's hash, and
-hands it to `AcceptAsync` with the hash it matched, which refuses the hello when the stamp has moved since
-([the token](#the-token)).
+The log of a refusal never carries a token and the gateway's answer never says which of the two token refusals it was.
+The four refusals before the limiter (safe mode, a request that is not a WebSocket, a pool id that is not one and a host
+that began to stop) log nothing: anyone can reach them without a bound, so a line each would let an anonymous caller
+fill the log, the workload gateway logs none of its own, a stopping backend says so itself, and the pool's own log
+carries the status of every failed dial. A request without a bearer is bounded by the limiter, and is what a proxy that
+drops the `Authorization` header produces. The limiter is a second `WorkloadHandshakeRateLimiter` with a window table of
+its own and the two limits of `Workloads:Gateway`; an accepted handshake refunds its permit. The gateway takes the
+pool's close stamp before it reads the token's hash, and hands it to `AcceptAsync` with the hash it matched, which
+refuses the hello when the stamp has moved since ([the token](#the-token)).
 
 ### The token
 
@@ -3755,17 +3757,16 @@ When a session ends the replica is unpublished at once, so no lookup finds it an
 token is cancelled only after the grace: the pool's liveness timeout (the heartbeat, `Plugins:Pools:HeartbeatSeconds`
 and 5 s by default, times `PoolLiveness.Multiple`, 3) plus `PoolDeadlines.SessionEndExit` (15 s), which is 30 s with the
 default heartbeat. `PluginPoolsOptions.SessionGrace()` is the one place that computes it, and `ExternalPoolSessions`
-reads it once, when it is built. The same heartbeat is the interval of every session the backend runs with a pool. The slot and the host slot are held through the grace and freed after `Lost`. The grace is there because the
-backend cannot kill the pool: it may see the session end up to one liveness timeout before the pool does, and the
-pool then exits within its bound ([a lost session ends the
-process](#a-lost-session-ends-the-process)), so after the grace its copies of the
-instances are gone, and only then are the leases and bindings of the replica released and its instances started
-elsewhere. `Lost` always waits the grace for an external session: the pool acknowledges `pool.shutdown` before it
-stops its plugins, so an acknowledgement says nothing about the copies. After a rotation or a deletion the instances
-and leases of the pool are freed one grace later than they could be. A pool frozen for longer than the grace, such as
-a paused container, can run its old copies for a moment after `Lost`; their calls to the backend fail because the
-session is gone ([known
-limitations](security/known-limitations.md#a-pool-frozen-for-longer-than-the-grace-runs-old-copies)).
+reads it once, when it is built. The same heartbeat is the interval of every session the backend runs with a pool. The
+slot and the host slot are held through the grace and freed after `Lost`. The grace is there because the backend cannot
+kill the pool: it may see the session end up to one liveness timeout before the pool does, and the pool then exits
+within its bound ([a lost session ends the process](#a-lost-session-ends-the-process)), so after the grace its copies of
+the instances are gone, and only then are the leases and bindings of the replica released and its instances started
+elsewhere. `Lost` always waits the grace for an external session: the pool acknowledges `pool.shutdown` before it stops
+its plugins, so an acknowledgement says nothing about the copies. After a rotation or a deletion the instances and
+leases of the pool are freed one grace later than they could be. A pool frozen for longer than the grace, such as a
+paused container, can run its old copies for a moment after `Lost`; their calls to the backend fail because the session
+is gone ([known limitations](security/known-limitations.md#a-pool-frozen-for-longer-than-the-grace-runs-old-copies)).
 
 A session that ended without the backend's request and without the host's stop counts
 `reeve_pool_restarts_total{pool_id}` and logs one Warning; a session the backend ended logs an Information line, and the
@@ -3775,17 +3776,17 @@ shipped rule `PluginPoolRestarting` fires for a pool that keeps losing its sessi
 
 ### The order at a backend stop
 
-Every pool follows this order: its session is closed from `ApplicationStopping`. On `ApplicationStopping` `ExternalPoolSessions` admits no hello, sends
-`pool.shutdown` to every pool whose session is live (one call each, bounded by `ExternalPoolSessions.ShutdownBound`, 5
-s) and ends every session whether or not the pool answered, which unpublishes the replica; it counts no restart and logs
-at Information. The pool stops its own copies when its session ends. The instances are stopped after, by
-`PluginHostedService`, and a stop of an instance whose session has ended is an ordinary stop.
-`ExternalPoolSessions.StopAsync` runs after the stop of the instances: hosted services stop in the reverse of their
-registration, and `ExternalPoolSessions` is registered before `PluginHostedService`, so it stops after
-`PoolPublishRecovery`, `PoolLossRecovery` and `PluginHostedService`. It cancels every grace
-and so every `Lost` before it returns, and it returns after the release of every host slot, each bounded by 3 s. The
-library's hosted services have stopped by then; a release that fails is a Warning and the slot ends at its time to
-live, which another backend meets as `pool_hosted_elsewhere` until then.
+Every pool follows this order: its session is closed from `ApplicationStopping`. On `ApplicationStopping`
+`ExternalPoolSessions` admits no hello, sends `pool.shutdown` to every pool whose session is live (one call each,
+bounded by `ExternalPoolSessions.ShutdownBound`, 5 s) and ends every session whether or not the pool answered, which
+unpublishes the replica; it counts no restart and logs at Information. The pool stops its own copies when its session
+ends. The instances are stopped after, by `PluginHostedService`, and a stop of an instance whose session has ended is an
+ordinary stop. `ExternalPoolSessions.StopAsync` runs after the stop of the instances: hosted services stop in the
+reverse of their registration, and `ExternalPoolSessions` is registered before `PluginHostedService`, so it stops after
+`PoolPublishRecovery`, `PoolLossRecovery` and `PluginHostedService`. It cancels every grace and so every `Lost` before
+it returns, and it returns after the release of every host slot, each bounded by 3 s. The library's hosted services have
+stopped by then; a release that fails is a Warning and the slot ends at its time to live, which another backend meets as
+`pool_hosted_elsewhere` until then.
 
 The session ends before the instances stop. Kestrel waits for
 open requests before any hosted service stops, and a WebSocket must end on `ApplicationStopping` ([a request that stays
@@ -3969,26 +3970,25 @@ pool its type was moved away from is a faulted plugin with that fault until its 
 The title is "Plugin pool not available" and the text names the pool, the replicas that report it away, "it was last
 available until {time}" or "it has not been available since the backend started", and the number of waiting instances.
 
-A pool that is not connected and keeps no instance
-from starting raises nothing, so a pool just created, which is not connected by definition, does not teach operators to
-ignore the kind. The alert clears at the reconciler's first pass
+A pool that is not connected and keeps no instance from starting raises nothing, so a pool just created, which is not
+connected by definition, does not teach operators to ignore the kind. The alert clears at the reconciler's first pass
 after the pool is published, under the rule that clears `plugin.load_fault` (no silent replica, faults known), and the
 reconciler runs every 30 s, so it outlives the reconnect by up to that long. After a start of the backend a pool that
 was never published is not counted until `PooledPlugin.FirstDialWindow` has passed (`PoolAbsenceRule` is the one place),
-so a pool that comes up or redials within it raises nothing. A report without the member raises nothing, and while one is present no
-pool alert clears.
+so a pool that comes up or redials within it raises nothing. A report without the member raises nothing, and while one
+is present no pool alert clears.
 
 A pool is reported as one entry in the report and one alert for the pool, and for an instance whose pool is away when it
-starts the cause `Pool`, one Information line and one recorded
-occurrence per stretch of starts that met no pool, no "requires restart" badge, no error count and no
-`plugin.load_fault`. An instance whose own create, start or describe was running when its pool ended is not counted
-under the pool: it keeps its own text and cause, raises its `plugin.load_fault`, counts in
-`reeve_plugin_errors_total` and backs off, and that is what a pool that keeps ending its session mostly produces. The rule
-`PluginPoolRestarting` names the loop. While a pool ends its session again and again, the pool's alert can clear and be raised again:
-the pool is published for a few seconds of every cycle, and a reconciler pass that reads a report written in that window
-finds no instance waiting for it. Each raise notifies, so `PluginPoolRestarting` is the steady signal of a crash loop,
-and the alert is not. The words in the log line, in the health text and in the refusal of an
-assignment, "not connected", come from `PoolFailures`, and the Pools tab words a pool "Connected" and "Not connected".
+starts the cause `Pool`, one Information line and one recorded occurrence per stretch of starts that met no pool, no
+"requires restart" badge, no error count and no `plugin.load_fault`. An instance whose own create, start or describe was
+running when its pool ended is not counted under the pool: it keeps its own text and cause, raises its
+`plugin.load_fault`, counts in `reeve_plugin_errors_total` and backs off, and that is what a pool that keeps ending its
+session mostly produces. The rule `PluginPoolRestarting` names the loop. While a pool ends its session again and again,
+the pool's alert can clear and be raised again: the pool is published for a few seconds of every cycle, and a reconciler
+pass that reads a report written in that window finds no instance waiting for it. Each raise notifies, so
+`PluginPoolRestarting` is the steady signal of a crash loop, and the alert is not. The words in the log line, in the
+health text and in the refusal of an assignment, "not connected", come from `PoolFailures`, and the Pools tab words a
+pool "Connected" and "Not connected".
 
 ### A pool no replica hosts, on a clustered host
 
@@ -4016,27 +4016,30 @@ without the cause.
 
 ### Which replica hosts a pool
 
-The `reeve` status section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id, the pool
-process's replica id, the time the session was published, the build, the running instances and `feedSubscribed`, whether the pool
-replica holds at least one open device-state or typed-state feed subscription of its instances (a boolean of about 24 bytes per
-pool; a report without it comes from a build that does not say, and reads as no subscription). Other backends publish the states they
-ingest only while a fresh report of another replica says `feedSubscribed`
-([the state feed of a plugin with one copy](../operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy)). An instance is its id and
+The `reeve` status section carries `HostedPools`: the pools this replica holds a live session of, each with the pool id,
+the pool process's replica id, the time the session was published, the build, the running instances and
+`feedSubscribed`, whether the pool replica holds at least one open device-state or typed-state feed subscription of its
+instances (a boolean of about 24 bytes per pool; a report without it comes from a build that does not say, and reads as
+no subscription). Other backends publish the states they ingest only while a fresh report of another replica says
+`feedSubscribed` ([the state feed of a plugin with one
+copy](../operations/running-multiple-replicas.md#the-state-feed-of-a-plugin-with-one-copy)). An instance is its id and
 its incarnation (a number of this replica's process, read together with the report's `ProcessId`), the plugin type id,
 the contract names it exposes, the facts the other backends need (the discovery provider type, the onboarding kind and
-display name, the plugin's version), whether its granted codes hold `HttpEndpoints`, and the loaded and the pending build of
-the assembly it runs from (two SHA-256 values read from the host's memory, as the instance page reads them; absent when the
-host knows none). An instance without the type id, the contracts or the grant flag comes from an older report and is
-skipped by the readers, and one without the builds reads as not known. The facts are carried as the
-instance reports them, each at most 2,048 characters, and the section has no cap of its own. For ASCII text, one instance with typical
-facts takes about 300 bytes of the section's JSON without a build, about 360 with the loaded build (the usual case) and
-about 420 with both; one with every contract and every fact short about 650, 710 and 780, and the worst case, a type id and
-four facts of the full length, about 10.9 thousand and, with both builds, 11.0 thousand; a character the JSON writer escapes (a non-ASCII
-character, or one of `<>&'+`) takes up to six bytes. Every report of this
-build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does
-not say. A pool in the grace after its session ended is not listed. The member holds free text only in the plugin type id, the discovery provider type, the onboarding kind and display
-name and the plugin's version, each cut to 2,048 characters; the two builds are hex digests of 64 characters. The section reads this replica's memory only: `LocalHostedPools` builds the
-list from the published pool replicas and the manager, and the section never touches the database.
+display name, the plugin's version), whether its granted codes hold `HttpEndpoints`, and the loaded and the pending
+build of the assembly it runs from (two SHA-256 values read from the host's memory, as the instance page reads them;
+absent when the host knows none). An instance without the type id, the contracts or the grant flag comes from an older
+report and is skipped by the readers, and one without the builds reads as not known. The facts are carried as the
+instance reports them, each at most 2,048 characters, and the section has no cap of its own. For ASCII text, one
+instance with typical facts takes about 300 bytes of the section's JSON without a build, about 360 with the loaded build
+(the usual case) and about 420 with both; one with every contract and every fact short about 650, 710 and 780, and the
+worst case, a type id and four facts of the full length, about 10.9 thousand and, with both builds, 11.0 thousand; a
+character the JSON writer escapes (a non-ASCII character, or one of `<>&'+`) takes up to six bytes. Every report of this
+build has the member, an empty list when the replica hosts nothing; a report without it comes from a build that does not
+say. A pool in the grace after its session ended is not listed. The member holds free text only in the plugin type id,
+the discovery provider type, the onboarding kind and display name and the plugin's version, each cut to 2,048
+characters; the two builds are hex digests of 64 characters. The section reads this replica's memory only:
+`LocalHostedPools` builds the list from the published pool replicas and the manager, and the section never touches the
+database.
 
 `IPoolHostTable` answers, per pool, which replica hosts it. It reads the replica roster and names a host from the fresh
 report of a member whose state is `joining` or `active` and whose lease is valid; a fenced, draining, expired or unknown-state member names none. Among several
@@ -4097,18 +4100,18 @@ replica is refused `pool_hosted_elsewhere` until the slot is free. Every part of
 creating a pool, declaring pools in `Managed:Pools`, assigning a type, and the
 gateway.
 
-- **The start rule.** The instances of a pooled type start on the pool's host only. On any other
-  replica `PluginInstanceStartAttempt` answers `NotStarted(NotPoolHost)` when `IPoolHostRule` holds (the host is
-  clustered and this replica holds no session of the pool) without a fault, a back-off, an overdue mark or a
-  "starting" record, the recovery sweep leaves the instance out, and a move into such a pool stops the copy that ran
-  here. A start that joined a start still pending on a replica that skips it when the session was admitted is answered
-  `NotStarted` and waits for the next recovery sweep, at most 60 s. The rule reads the type's placement, not this
-  replica's registry: a type placed in a pool that another replica hosts is held elsewhere on every other replica even when
-  that replica did not load the type, so its sweep leaves the instance out and no local fault hides the cause, while the
-  host, which holds no such exemption, still tries the start and records the outage when it fails. WASM and in-process types are
-  never skipped; `Managed:Pools` refuses a start that lists a
-  WASM type, so no WASM type is placed. The host of a pool is read from `IPoolHostTable`, one or two status
-  intervals behind the host's session ([which replica hosts a pool](#which-replica-hosts-a-pool)).
+- **The start rule.** The instances of a pooled type start on the pool's host only. On any other replica
+  `PluginInstanceStartAttempt` answers `NotStarted(NotPoolHost)` when `IPoolHostRule` holds (the host is clustered and
+  this replica holds no session of the pool) without a fault, a back-off, an overdue mark or a "starting" record, the
+  recovery sweep leaves the instance out, and a move into such a pool stops the copy that ran here. A start that joined
+  a start still pending on a replica that skips it when the session was admitted is answered `NotStarted` and waits for
+  the next recovery sweep, at most 60 s. The rule reads the type's placement, not this replica's registry: a type placed
+  in a pool that another replica hosts is held elsewhere on every other replica even when that replica did not load the
+  type, so its sweep leaves the instance out and no local fault hides the cause, while the host, which holds no such
+  exemption, still tries the start and records the outage when it fails. WASM and in-process types are never skipped;
+  `Managed:Pools` refuses a start that lists a WASM type, so no WASM type is placed. The host of a pool is read from
+  `IPoolHostTable`, one or two status intervals behind the host's session ([which replica hosts a
+  pool](#which-replica-hosts-a-pool)).
 - **`not_pool_host`.** The entry points that need the pool's session, or a type-level call, on a replica that does not
   hold it answer the code `not_pool_host`, with the text from `PoolHostRefusals`: "{subject} runs in the pool '{pool}',
   hosted by replica '{replica}'", "which no replica hosts now" or "whose host is not known now", and "This replica cannot
@@ -4138,11 +4141,12 @@ gateway.
   host's, and each instance's `RunningPoolId` is what the host reports. A table that cannot be read leaves the local
   view only where this replica holds every pool; otherwise the list is refused with 503 and the code
   `pool_hosts_unreadable`, because the local view would show a pool another replica hosts as not connected.
-- **Network egress.** A clustered host takes `Plugins:Pools:EgressProxy` like any other, and each replica advertises
-  its own address, because a binding's credentials are held in the memory of the replica that holds the pool's session. A pool is told the address of the replica that hosts it, and after a host move the
-  address of the new host. A type whose effective grant includes `http.outbound` therefore runs in a pool on a
-  clustered host. A replica without the section refuses the assignment of such a type to a pool, and its instances
-  cannot start in one, with `egress_proxy_not_configured`.
+- **Network egress.** A clustered host takes `Plugins:Pools:EgressProxy` like any other, and each replica advertises its
+  own address, because a binding's credentials are held in the memory of the replica that holds the pool's session. A
+  pool is told the address of the replica that hosts it, and after a host move the address of the new host. A type whose
+  effective grant includes `http.outbound` therefore runs in a pool on a clustered host. A replica without the section
+  refuses the assignment of such a type to a pool, and its instances cannot start in one, with
+  `egress_proxy_not_configured`.
 - **A mixed fleet.** A build that is not this one refuses the dial of every pool with a 409, refuses to boot when the
   database holds a pool row, and reports the waiting instances of a pool as faults.
   The version gate cannot tell the builds apart, so no pool is created or assigned on a cluster until every replica runs
@@ -4215,8 +4219,9 @@ directory cannot be enumerated, a file cannot be read, the build holds no entry,
 (`PluginFilesLimits.MaxPathChars`), or the list serialized as it is sent is larger than 768 KiB
 (`PluginFilesLimits.MaxListBytes`). The limit exists because a frame is at most 1 MiB, a count of files does not bound
 the answer, and one write lock serializes frames, so a list that travels in one answer has to stay well below a frame; a
-build of several thousand files cannot run in a pool and the text says so. No text of a refusal names a directory of the host, and a text that names a file names
-it by its path within the build; the full path goes to a Warning log line of the backend.
+build of several thousand files cannot run in a pool and the text says so. No text of a refusal names a directory of the
+host, and a text that names a file names it by its path within the build; the full path goes to a Warning log line of
+the backend.
 
 #### What a pool is told about a build and the two calls that serve it
 
@@ -4247,15 +4252,15 @@ only; the backend's log names the full path of a file that cannot be read.
 
 #### The pool's directory for plugin files and its fetch
 
-`PoolFileDirectory` resolves the directory of a pool as `reeve-pool-files/{pool id}` below
-the value of `REEVE_POOL_FILES_DIR`, which a pool must set. Before
-its first dial the pool host deletes that directory with everything in it and creates it, for its owner only where the
-platform has file modes; it touches nothing beside it, so a directory shared with other files loses only that folder.
-It refuses to start, with exit code 2 and a line on standard error that names the directory, when the directory or the
-folder `reeve-pool-files` is a link, or cannot be prepared. A directory is emptied at the start of the process and at no other time: an uninstall, an update and a
-release leave what was fetched, and the process ends with its session, so the files of a version stay until the next
-start of the pool. A second process started on one directory empties it, and the first then refuses its next load
-by the check below; one pool process uses one directory.
+`PoolFileDirectory` resolves the directory of a pool as `reeve-pool-files/{pool id}` below the value of
+`REEVE_POOL_FILES_DIR`, which a pool must set. Before its first dial the pool host deletes that directory with
+everything in it and creates it, for its owner only where the platform has file modes; it touches nothing beside it, so
+a directory shared with other files loses only that folder. It refuses to start, with exit code 2 and a line on standard
+error that names the directory, when the directory or the folder `reeve-pool-files` is a link, or cannot be prepared. A
+directory is emptied at the start of the process and at no other time: an uninstall, an update and a release leave what
+was fetched, and the process ends with its session, so the files of a version stay until the next start of the pool. A
+second process started on one directory empties it, and the first then refuses its next load by the check below; one
+pool process uses one directory.
 
 `PoolPluginFiles` fetches a build the backend offered, by the type id and the digest it was told. The first caller
 starts the fetch and callers that arrive meanwhile share it; each waits with its own token, so a caller that gives
@@ -4302,13 +4307,14 @@ backend, and none names a directory but by its own name.
 #### The first fetch of a large build
 
 The fetch runs inside the call that needs it and no budget changes for it. A start holds the describe and the create in
-one budget of 30 s, and a describe has the budget of 30 s, so the first use of a large build can overrun. A describe that
-overran is `pool_not_answering` for the request that assigns a type and a failed start for an instance; the fetch is not cancelled by it and goes on until it ends or the session does, so the next
-attempt finds the directory and the use succeeds. The first start of a large build in a pool
-can therefore fail once and succeed at the next attempt of the recovery back-off. An update whose judgement in the pool
-overran stops the old copy before the new one can start, because the reload goes on after a failure that is no verdict,
-so the instance is down until that attempt. The backend lists a build before the budget of the describe starts, so
-hashing a large build is not read as a pool that did not describe.
+one budget of 30 s, and a describe has the budget of 30 s, so the first use of a large build can overrun. A describe
+that overran is `pool_not_answering` for the request that assigns a type and a failed start for an instance; the fetch
+is not cancelled by it and goes on until it ends or the session does, so the next attempt finds the directory and the
+use succeeds. The first start of a large build in a pool can therefore fail once and succeed at the next attempt of the
+recovery back-off. An update whose judgement in the pool overran stops the old copy before the new one can start,
+because the reload goes on after a failure that is no verdict, so the instance is down until that attempt. The backend
+lists a build before the budget of the describe starts, so hashing a large build is not read as a pool that did not
+describe.
 
 #### What `plugin_files_unavailable` means
 
@@ -4476,20 +4482,21 @@ A call made through a scope carries the owner `PoolOwners.TypeWork(<type>, "flow
 at most 32 of the pool's 48 places. The calls on an instance carry the instance's owner. The deadlines are
 `PoolDeadlines.Call` (30 s) for the starts and the ended calls, and `PooledDeadlines.Over` of the orchestrator's bound
 for a submit: the larger of `PoolDeadlines.Call` and the bound plus `PooledDeadlines.Slack` (10 s), so that the
-orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for no replica ([the paragraph that begins "A scope open waits for no
-replica"](#the-manifest-holds-the-declaration-of-a-native-plugins-code)), but the flows still run the open under a token
-that is also cancelled at the member's deadline, and the call that follows carries the same deadline. When that token fires during the open and the caller's own has not, a start or an ended call fails with
-the pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token cancels the open and
-the call, and a cancelled call closes its scope in the background. A call that reaches its deadline fails with a
+orchestrator's own timeout answers first. `IPooledScopes.OpenAsync` waits for no replica ([the paragraph that begins "A
+scope open waits for no replica"](#the-manifest-holds-the-declaration-of-a-native-plugins-code)), but the flows still
+run the open under a token that is also cancelled at the member's deadline, and the call that follows carries the same
+deadline. When that token fires during the open and the caller's own has not, a start or an ended call fails with the
+pool-not-running failure and a submit answers `Retry`, because nothing ran. The caller's token cancels the open and the
+call, and a cancelled call closes its scope in the background. A call that reaches its deadline fails with a
 `TimeoutException`, never with a cancellation the caller did not make.
 
 When the replica is lost during the open of a submit or between the open and the answer (a `session_ended` failure, or
 the scope's `Ended` token), the submit answers `Found` with the result `Retry("The plugin's process restarted. Submit
-this step again.")`. The flow is not ended, the answers the backend stored survive, and the next submit works once the pool
-has connected again. The open does not wait: with no live replica it ends at once with the pool-not-running failure and
-the flow answers its loss answer, so a submit answers `Retry` at once.
-A start, an ended call and every other failure are thrown, and the orchestrators' existing paths handle them. Pool loss
-between steps needs nothing, because the backend holds the flow's state, not the pool.
+this step again.")`. The flow is not ended, the answers the backend stored survive, and the next submit works once the
+pool has connected again. The open does not wait: with no live replica it ends at once with the pool-not-running failure
+and the flow answers its loss answer, so a submit answers `Retry` at once. A start, an ended call and every other
+failure are thrown, and the orchestrators' existing paths handle them. Pool loss between steps needs nothing, because
+the backend holds the flow's state, not the pool.
 
 The pool's refusals become the seam's lookup answers. `capability_missing` becomes `NoFlows`, `flow_unknown` becomes
 `UnknownFlow` and, from an action target, `instance_unknown` becomes `NotRunning`; a null step from a configuration

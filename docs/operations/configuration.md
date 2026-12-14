@@ -716,9 +716,9 @@ No health check reads the pool process: a replica whose pool is not connected st
 accepted ([`REEVE_POOL_READY_FILE`](plugin-pools.md#settings-of-the-pool)); the backend does not read it.
 
 Each replica runs the egress proxy of its pools. Every pool dials the proxy's one listener, so a plugin of a pool that
-holds `http.outbound` needs `Plugins:Pools:EgressProxy`. The listener exists only when `Plugins:Pools:EgressProxy` is set
-(below). A failure to bind it fails the start of the host. See [egress
-of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
+holds `http.outbound` needs `Plugins:Pools:EgressProxy`. The listener exists only when `Plugins:Pools:EgressProxy` is
+set (below). A failure to bind it fails the start of the host. See [egress of a pooled
+plugin](../architecture/security/network-egress.md#egress-of-a-pooled-plugin).
 
 | Setting | Default | Effect |
 |---|---|---|
@@ -729,22 +729,22 @@ of a pooled plugin](../architecture/security/network-egress.md#egress-of-a-poole
 
 The three `EgressProxy` keys are set together or not at all, because a listener on a wildcard address cannot name itself
 and a port the system chooses cannot be published; the port 0 is accepted for that reason only with a loopback
-`ListenAddress`. A partial section, an address that is not a literal, a port outside
-its range or a host that is neither a name nor a literal stops the backend at start with a message that names the key.
-When the listener cannot be bound (the address is not one of this host, or the port is in use) the start of the host
-fails with one message that names `Plugins:Pools:EgressProxy:ListenAddress`, `Plugins:Pools:EgressProxy:Port`, the
-address and the socket error, and counts as a failed boot toward safe mode. The options are read once, so a change needs
-a restart. Without the section, a pool gets no proxy: a plugin of a pool that holds
-`http.outbound` fails its start with `egress_proxy_not_configured`; the backend's log and the instance's health show the
-text, which names the section, and not the code ([what to do](troubleshooting.md#a-pool-or-assignment-refusal)); the
-request that assigns such a type to the pool is refused with the same code before anything changes (a type declared
-under `Managed:Pools` is written without that request, and its starts fail with the code until the section is set and
-the backend restarts), and this holds for a pool placed in the backend's own network namespace too, which needs the
-section with a loopback `ListenAddress` and `AdvertisedHost`. In safe mode the listener is not started. A clustered host takes the section on every replica, each advertising its own address. The listener has no
-authentication of its own beyond the per-binding password, so the port must be reachable from the pools' network only.
-The hop is not encrypted: the binding's credentials, every destination host name and port and the whole request and
-answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover this port. See the
-limitation on reaching the network through the proxy in [known
+`ListenAddress`. A partial section, an address that is not a literal, a port outside its range or a host that is neither
+a name nor a literal stops the backend at start with a message that names the key. When the listener cannot be bound
+(the address is not one of this host, or the port is in use) the start of the host fails with one message that names
+`Plugins:Pools:EgressProxy:ListenAddress`, `Plugins:Pools:EgressProxy:Port`, the address and the socket error, and
+counts as a failed boot toward safe mode. The options are read once, so a change needs a restart. Without the section, a
+pool gets no proxy: a plugin of a pool that holds `http.outbound` fails its start with `egress_proxy_not_configured`;
+the backend's log and the instance's health show the text, which names the section, and not the code ([what to
+do](troubleshooting.md#a-pool-or-assignment-refusal)); the request that assigns such a type to the pool is refused with
+the same code before anything changes (a type declared under `Managed:Pools` is written without that request, and its
+starts fail with the code until the section is set and the backend restarts), and this holds for a pool placed in the
+backend's own network namespace too, which needs the section with a loopback `ListenAddress` and `AdvertisedHost`. In
+safe mode the listener is not started. A clustered host takes the section on every replica, each advertising its own
+address. The listener has no authentication of its own beyond the per-binding password, so the port must be reachable
+from the pools' network only. The hop is not encrypted: the binding's credentials, every destination host name and port
+and the whole request and answer of a plain-HTTP target cross it in clear, and TLS on `REEVE_POOL_URL` does not cover
+this port. See the limitation on reaching the network through the proxy in [known
 limitations](../architecture/security/known-limitations.md), and [plugin
 pools](plugin-pools.md#network-egress-of-a-pool).
 

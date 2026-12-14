@@ -79,11 +79,12 @@ Upgrading:
 - **Every plugin pool is created in the panel, and a native plugin runs only in the pool it is placed in.** The default
   Compose stack runs no pool: `docker-compose.yml` has no `default-pool` service and no `default-pool-token` secret, and
   the pool is the service `plugin-pool` of `docker-compose.plugin-pool.yml`. The backend reads no pool token from its
-  configuration: the pool `default` is an ordinary id, the default pool is a switch of one pool in the panel, and a
-  type keeps the pool it was placed in whatever pool is the default later. `deploy/docker-compose.default-pool.yml` is
-  gone: take it out of `-f` and `COMPOSE_FILE`. With `docker-compose.multi.yml` set
+  configuration: the pool `default` is an ordinary id, the default pool is a switch of one pool in the panel, and a type
+  keeps the pool it was placed in whatever pool is the default later. `deploy/docker-compose.default-pool.yml` is gone:
+  take it out of `-f` and `COMPOSE_FILE`. With `docker-compose.multi.yml` set
   `REEVE_POOL_GATEWAY_URL=http://balancer:8080` in `deploy/.env`. The first roll with pools is the one between this
-  release and the next, as this release is a full stop. [Upgrading](docs/operations/upgrading.md#pools-are-created-in-the-panel) has the steps:
+  release and the next, as this release is a full stop.
+  [Upgrading](docs/operations/upgrading.md#pools-are-created-in-the-panel) has the steps:
   1. Remove `Plugins:Pools:Default:Token` (and `Plugins__Pools__Default__Token_FILE`) and
      `Plugins:Pools:Default:RequiredProcesses`; the start is refused while they are set.
   2. Start. The log lists the native plugin types that are not in a pool, in one Warning. They do not run.
@@ -258,22 +259,22 @@ Upgrading:
   the plugin '…' is not one of the plugin's files; it was written there after the files were fetched. A pool runs a
   plugin only from the files of its build. If the plugin writes beside its assembly, use a release that does not. A
   restart of the pool fetches a clean copy." No plugin writes files beside its assembly, in any pool.
-- The egress proxy serves the pools. The section `Plugins:Pools:EgressProxy` with
-  `ListenAddress`, `Port` and `AdvertisedHost`, all three or none, starts its one listener, and a pool is told to dial
-  the advertised host and the listen port. A partial or invalid section stops the
-  backend at start with a message that names the key, as does a listener that cannot be bound; a clustered host takes
-  the section on every replica, each advertising its own address; safe mode does not start the listener. The listener counts its pending handshakes per source address and throttles its refusing Warning
-  ([the limits](docs/architecture/security/network-egress.md#limits), [the
+- The egress proxy serves the pools. The section `Plugins:Pools:EgressProxy` with `ListenAddress`, `Port` and
+  `AdvertisedHost`, all three or none, starts its one listener, and a pool is told to dial the advertised host and the
+  listen port. A partial or invalid section stops the backend at start with a message that names the key, as does a
+  listener that cannot be bound; a clustered host takes the section on every replica, each advertising its own address;
+  safe mode does not start the listener. The listener counts its pending handshakes per source address and throttles its
+  refusing Warning ([the limits](docs/architecture/security/network-egress.md#limits), [the
   log](docs/architecture/security/network-egress.md#what-the-log-holds)).
-  [Configuration](docs/operations/configuration.md#the-pool-processes) has the keys, and the port is to be
-  reachable from the pools' network only. A plugin of a pool that holds `http.outbound`
-  fails its start with `egress_proxy_not_configured` while the backend has no such section: the backend's log and the
-  instance's health show its text and not the code. The same code refuses the assignment of such a type to the pool, the
-  reload of an instance of it (which leaves the instance on its previous version, and the install reports no restart
-  remedy and no badge) and a configuration, repair or action flow, which answers a retry with the text. A pool placed in
-  the backend's own network namespace needs the section too, with a loopback `ListenAddress` and `AdvertisedHost`. The
-  Compose files and the chart's `pools` set the section for their pools; a pool on another machine of the site is
-  wired by the operator, and the hop between a pool and the proxy is not encrypted.
+  [Configuration](docs/operations/configuration.md#the-pool-processes) has the keys, and the port is to be reachable
+  from the pools' network only. A plugin of a pool that holds `http.outbound` fails its start with
+  `egress_proxy_not_configured` while the backend has no such section: the backend's log and the instance's health show
+  its text and not the code. The same code refuses the assignment of such a type to the pool, the reload of an instance
+  of it (which leaves the instance on its previous version, and the install reports no restart remedy and no badge) and
+  a configuration, repair or action flow, which answers a retry with the text. A pool placed in the backend's own
+  network namespace needs the section too, with a loopback `ListenAddress` and `AdvertisedHost`. The Compose files and
+  the chart's `pools` set the section for their pools; a pool on another machine of the site is wired by the operator,
+  and the hop between a pool and the proxy is not encrypted.
 - A plugin's floor is compared with the Reeve SDK this host provides, not with the application version: a build with
   floor `M` runs on a host that provides SDK `H` when both have the same major and `H` is at least `M`. A refusal
   carries the code `sdk_too_old` (the host provides an older SDK in the same major), `sdk_major_mismatch` or

@@ -211,7 +211,10 @@ A Warning event in the automations box. A replica raises it the first time it re
 
 ### `automation.trigger_unarmed`
 
-A Warning condition for each enabled automation with an enabled trigger that the trigger host, or for a feed-driven type the replica that arms it, cannot arm: its type is not installed, or its start threw or did not finish within five seconds. It covers the leader and feed lanes; a trigger of a pool that connects from outside is covered by `automation.pooled_trigger_unarmed`.
+A Warning condition for each enabled automation with an enabled trigger that the trigger host, or for a feed-driven type
+the replica that arms it, cannot arm: its type is not installed, or its start threw or did not finish within five
+seconds. It covers the leader and feed lanes; a trigger of a pooled plugin on a clustered backend is covered by
+`automation.pooled_trigger_unarmed`.
 
 - The replica that holds the trigger host checks after each sync. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
 - The message and metadata hold the count of such triggers and the reasons.
@@ -221,12 +224,16 @@ A Warning condition for each enabled automation with an enabled trigger that the
 
 ### `automation.pooled_trigger_unarmed`
 
-A Warning condition for each enabled automation and pool with an enabled trigger that the replica hosting the pool cannot arm: its type is not registered at the pool's host (refused or withdrawn), or its start threw or did not finish within five seconds. The message names the pool.
+On a clustered backend, a Warning condition for each enabled automation and pool with an enabled trigger that the
+replica hosting the pool cannot arm: its type is not registered at the pool's host (refused or withdrawn), or its start
+threw or did not finish within five seconds. The message names the pool.
 
 - Every replica of a clustered backend checks after each sync of its every-replica loop, and an unclustered backend never raises it. The alert is raised once a failure has been recorded across two syncs and the first failed arm is at least 30 seconds old.
 - A replica reads and clears only the open alerts of pools whose session it holds. A pool that moved is cleared by its new host on its next pass after the pool's session is published there, and the old host leaves the alert alone.
 - A pool that has no host leaves its open alert open, also when the trigger's type was assigned to another pool meanwhile. It clears when a replica hosts the pool again, or when the trigger is disabled and a host passes. A pool with no host, with `requiredProcesses` 0, or inside its first dial window raises no alert of this kind.
-- An open alert also stays open when the backend runs unclustered, because no replica hosts the pool then and the trigger arms in the leader lane. No replica clears it. Silence it, or restore `Coordination:Clustered` so that a host passes and clears it.
+- An open alert also stays open when the backend runs unclustered, because no replica hosts the pool then and the
+  trigger arms in the leader lane. No replica clears it. Silence it, or restore `Coordination:Clustered` so that a host
+  passes and clears it.
 - The alert is shown to holders of `automations.manage` under the owner rule and links to the automation.
 
 ### `home.location_missing`

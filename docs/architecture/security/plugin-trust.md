@@ -18,10 +18,11 @@ what it does not. How plugins are built, distributed and loaded is in [plugins](
 a native plugin cannot bind their types through the normal assembly resolution. Plugins are also never handed a raw
 cache connection, HTTP client factory, data-protection provider or service provider, and the facades they do get are
 built from their grant. For a native plugin all of that narrows accidental coupling and closes the obvious paths. **It
-is not a security boundary**: the pool process holds none of the backend's objects, but it runs with the user and network its operator gives its container (for a pool of the chart, the pod's), and code that
-wants more than its facades give it can reach it by files, sockets and the host calls of every binding in its pool. The
-facades are a real boundary only for the WASM lane. Neither is the SDK's `internal` surface: the published
-`Reeve.PluginAbstractions` grants internal access to the host's assembly names, which any plugin assembly can take.
+is not a security boundary**: the pool process holds none of the backend's objects, but it runs with the user and
+network its operator gives its container (for a pool of the chart, the pod's), and code that wants more than its facades
+give it can reach it by files, sockets and the host calls of every binding in its pool. The facades are a real boundary
+only for the WASM lane. Neither is the SDK's `internal` surface: the published `Reeve.PluginAbstractions` grants
+internal access to the host's assembly names, which any plugin assembly can take.
 
 Native plugins are not isolated from each other either.
 
@@ -42,11 +43,11 @@ ways differ in what a plugin of the pool reaches of the backend:
 | IPC namespace, user id | Its own pod's namespace, and the user id of the backend's security context | Its own IPC namespace; the image's user, the same as the backend's |
 | ServiceAccount token | None: the pod mounts no token | Not applicable |
 
-A pool holds the token of its pool, and what its plugins reach through the session is what [a pool token allows](#who-holds-a-pool-token-and-what-it-allows).
-A clustered install runs the same pools ([the chart's plugin pools](../../operations/helm-values.md#plugin-pools)).
-In safe mode the pool gateway answers 503 and the pool keeps dialling ([the route and the order of its
-refusals](../plugins.md#the-route-and-the-order-of-its-refusals)). Neither is a boundary between the plugin
-types of the pool: they share its process.
+A pool holds the token of its pool, and what its plugins reach through the session is what [a pool token
+allows](#who-holds-a-pool-token-and-what-it-allows). A clustered install runs the same pools ([the chart's plugin
+pools](../../operations/helm-values.md#plugin-pools)). In safe mode the pool gateway answers 503 and the pool keeps
+dialling ([the route and the order of its refusals](../plugins.md#the-route-and-the-order-of-its-refusals)). Neither is
+a boundary between the plugin types of the pool: they share its process.
 
 ## Who holds a pool token and what it allows
 
@@ -68,10 +69,10 @@ pools](../../operations/plugin-pools.md#the-token-and-its-rotation).
 
 ## What the backend takes on trust from a pool
 
-A pool speaks a private protocol to the backend, as a peer on the network. Its token admits a process the operator started
-from the backend's image, and a plugin in a pool can do everything a pool process can do over the same protocol, so the
-backend bounds what it can and names what it cannot. What the backend takes on trust from a pool
-that was admitted:
+A pool speaks a private protocol to the backend, as a peer on the network. Its token admits a process the operator
+started from the backend's image, and a plugin in a pool can do everything a pool process can do over the same protocol,
+so the backend bounds what it can and names what it cannot. What the backend takes on trust from a pool that was
+admitted:
 
 | What the pool names | Bound | Held in |
 |---|---|---|

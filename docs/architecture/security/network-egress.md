@@ -174,36 +174,36 @@ Each replica runs one proxy, started with the host, with one listener. The liste
 `Plugins:Pools:EgressProxy` is set and the host is not in safe mode (the chart sets the section on every backend pod,
 listening on every address and advertised as the pod's own address, the Compose files set it to the service name of each
 backend, and a developer's run sets a loopback address with the port 0). It listens on the configured address and port
-and serves the [pools](../plugins.md#a-pool-that-connects-from-outside). It speaks SOCKS5 `CONNECT` only, offers username
-and password authentication only and never selects "no authentication", even when a client offers nothing else. Another
-command is answered `CommandNotSupported`.
+and serves the [pools](../plugins.md#a-pool-that-connects-from-outside). It speaks SOCKS5 `CONNECT` only, offers
+username and password authentication only and never selects "no authentication", even when a client offers nothing else.
+Another command is answered `CommandNotSupported`.
 
 The user name is the binding's subject id (format `N`): the instance id, or the subject id of a type scope. The password
 is 32 random bytes, drawn at each start of the instance or open of the scope and kept in memory only. The backend opens
 the credentials before it creates the instance or opens the scope in the pool and sends them with the create or open
-request, together with the proxy's address, the connect timeout and the client's response buffer cap. A binding is sent the advertised host and the port of the
-listener: it dials that address, which the pool does not check and resolves itself when it is a name. A binding with an
-egress gate, on a host without the section, is refused before any credentials are made, with the code
-`egress_proxy_not_configured` and the text "The plugin type '{type}' uses network egress and runs in the pool '{pool}',
-but no egress proxy address is configured (Plugins:Pools:EgressProxy)."; a
-binding with no egress gate is sent no proxy settings. The assignment of such a type to the pool and the reload of an instance of it are refused with the same code
-before anything stops ([a move reports](../plugins.md#a-move-reports)). The credentials stop authenticating when the
-binding is unbound: the instance is disposed or its start fails or is cancelled, the scope is closed or its open fails
-or is cancelled, and when the replica's `Lost` is signalled, which on a lost session or an abandoned replica is after
-the grace of the session has ended, and the connections opened with them are closed at that
-moment. A restart or an open draws a new password. The credentials are valid on the replica that holds the pool's
-session: another replica's proxy knows nothing of them. The password of a binding crosses the pools' network in clear, as
-SOCKS5 username and password authentication does, and so do every destination host name and port and the whole request
-and answer of a plain-HTTP target (TLS on `REEVE_POOL_URL` does not cover this port); it protects one binding and its
-allowlist, not the backend, and the port is to be reachable from the pools' network only ([known
+request, together with the proxy's address, the connect timeout and the client's response buffer cap. A binding is sent
+the advertised host and the port of the listener: it dials that address, which the pool does not check and resolves
+itself when it is a name. A binding with an egress gate, on a host without the section, is refused before any
+credentials are made, with the code `egress_proxy_not_configured` and the text "The plugin type '{type}' uses network
+egress and runs in the pool '{pool}', but no egress proxy address is configured (Plugins:Pools:EgressProxy)."; a binding
+with no egress gate is sent no proxy settings. The assignment of such a type to the pool and the reload of an instance
+of it are refused with the same code before anything stops ([a move reports](../plugins.md#a-move-reports)). The
+credentials stop authenticating when the binding is unbound: the instance is disposed or its start fails or is
+cancelled, the scope is closed or its open fails or is cancelled, and when the replica's `Lost` is signalled, which on a
+lost session or an abandoned replica is after the grace of the session has ended, and the connections opened with them
+are closed at that moment. A restart or an open draws a new password. The credentials are valid on the replica that
+holds the pool's session: another replica's proxy knows nothing of them. The password of a binding crosses the pools'
+network in clear, as SOCKS5 username and password authentication does, and so do every destination host name and port
+and the whole request and answer of a plain-HTTP target (TLS on `REEVE_POOL_URL` does not cover this port); it protects
+one binding and its allowlist, not the backend, and the port is to be reachable from the pools' network only ([known
 limitations](known-limitations.md#a-plugin-reaches-the-network-through-the-proxy-only-by-its-vended-client)).
 
 The section has three keys, which are set together or not at all: `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port` and `Plugins:Pools:EgressProxy:AdvertisedHost`. `ListenAddress` is an IP address
-literal such as `0.0.0.0`, with no brackets and no port; an IPv4 address is four decimal numbers without leading
-zeros. `Port` is 1 to 65535, and is both the listen port and the port the pools dial; the port 0, which lets the system choose
-a port that is then advertised, is accepted only with a loopback `ListenAddress`. `AdvertisedHost` is a host name or
-an IP address literal of at most 253 characters, and a bracketed IPv6 literal such as `[::1]` is accepted. A partial or
+literal such as `0.0.0.0`, with no brackets and no port; an IPv4 address is four decimal numbers without leading zeros.
+`Port` is 1 to 65535, and is both the listen port and the port the pools dial; the port 0, which lets the system choose
+a port that is then advertised, is accepted only with a loopback `ListenAddress`. `AdvertisedHost` is a host name or an
+IP address literal of at most 253 characters, and a bracketed IPv6 literal such as `[::1]` is accepted. A partial or
 invalid section stops the backend at start with a message that names the key, as every option of `Plugins:Pools` does. A
 bind that fails stops the start of the host with one message that names `Plugins:Pools:EgressProxy:ListenAddress`,
 `Plugins:Pools:EgressProxy:Port`, the address and the socket error, and counts as a failed boot toward safe mode. A
@@ -242,13 +242,13 @@ closed without a reply, as for any other protocol error.
 - 32 dials in progress per binding (`PoolEgressLimits.MaxDialsPerInstance`). The request past it is answered
   `GeneralFailure` without a dial, and the place returns when a dial ends, whatever its outcome. The backend warns
   once per saturation.
-- 128 handshakes in progress, counted for all the bindings together and before authentication. The
-  connection past it is closed at once. The listener also counts them per source address
-  (`PoolEgressLimits.PendingPerSource`, 64; an IPv6 source by its /64 prefix): a source that holds all of its own places
-  has its next connection closed at once, not delayed, and the other sources are admitted until the 128 are held. The
-  places are counted per source address, so pools that reach the listener from one address share its 64, and a few
-  sources together can fill its 128. A place is held until the client's request has been read and the binding's connection limit has admitted it;
-  the dial and the reply hold none.
+- 128 handshakes in progress, counted for all the bindings together and before authentication. The connection past it is
+  closed at once. The listener also counts them per source address (`PoolEgressLimits.PendingPerSource`, 64; an IPv6
+  source by its /64 prefix): a source that holds all of its own places has its next connection closed at once, not
+  delayed, and the other sources are admitted until the 128 are held. The places are counted per source address, so
+  pools that reach the listener from one address share its 64, and a few sources together can fill its 128. A place is
+  held until the client's request has been read and the binding's connection limit has admitted it; the dial and the
+  reply hold none.
 - A handshake has 10 s until the client's request has been read. The dial then has the connect timeout
   (`SsrfGuard:ConnectTimeout`, 10 s by default) and the reply 10 s more, so a connection can take 30 s from accept to
   relay by default. The connect timeout of the client in the pool is the same value and starts first. A target that does
@@ -297,9 +297,9 @@ instance's id for an instance. The binding is identified by that category, not b
 
 The lines without a binding category are written under the category of the proxy
 (`Reeve.Infrastructure.Plugins.Pools.Egress.PoolEgressProxy`); the lines that carry `{EndPoint}` name the end point of
-the listener, its address and port. A dial that fails with a socket error or times out is not logged by the backend. A name the DNS
-lookup fails for (`HostNotFound`) is not recorded as blocked egress; a lookup that answers no address is recorded with
-`DnsUnresolvable`.
+the listener, its address and port. A dial that fails with a socket error or times out is not logged by the backend. A
+name the DNS lookup fails for (`HostNotFound`) is not recorded as blocked egress; a lookup that answers no address is
+recorded with `DnsUnresolvable`.
 
 The blocked-egress rows and the `egress.denied` alerts of a pooled plugin come from the backend's own checks: the
 `host.egress.admit` answer, the proxy's grant check and the guard. An alert is cleared by the next successful connect
@@ -314,13 +314,13 @@ depends on them. A request that completed is written as `Plugin HTTP {Method} {H
 exception's type name. Two more Warning lines of the pool host name the proxy by host and port, and never carry a
 credential: `Plugin HTTP {Method} {Host}{Path} failed (the egress proxy {Proxy} cannot be reached: {Error}) after
 {DurationMs}ms (reported by the plugin process)` when the request failed because the pool could not connect to the proxy
-or resolve its name; and `Plugin HTTP {Method}
-{Host}{Path} failed (timed out: the egress proxy {Proxy} or the target did not answer) after {DurationMs}ms (reported by
-the plugin process)` for a timeout that is not the caller's own cancellation. Both lines are written in every pool. The timeout line covers a silent TCP
-connect and a silent TLS handshake, not a proxy that accepts the connection and then holds its SOCKS reply, which keeps
-the line of a failed request. A proxy whose port drops packets therefore shows as the timeout line in the pool and as
-the plugin's own timeout, and the line cannot say which side did not answer. The line is written only when the connect
-timeout (`SsrfGuard:ConnectTimeout`, 10 s by default) ends the request: a plugin whose own request timeout, such as
+or resolve its name; and `Plugin HTTP {Method} {Host}{Path} failed (timed out: the egress proxy {Proxy} or the target
+did not answer) after {DurationMs}ms (reported by the plugin process)` for a timeout that is not the caller's own
+cancellation. Both lines are written in every pool. The timeout line covers a silent TCP connect and a silent TLS
+handshake, not a proxy that accepts the connection and then holds its SOCKS reply, which keeps the line of a failed
+request. A proxy whose port drops packets therefore shows as the timeout line in the pool and as the plugin's own
+timeout, and the line cannot say which side did not answer. The line is written only when the connect timeout
+(`SsrfGuard:ConnectTimeout`, 10 s by default) ends the request: a plugin whose own request timeout, such as
 `HttpClient.Timeout`, is not longer than the connect timeout leaves no line in the binding's log at all, only its own
 timeout, and a request the plugin cancels itself leaves none either.
 

@@ -388,8 +388,8 @@ The differences are these:
   is still valid 17 s after a renewal interval, and the host refuses to start when that validity is
   under 12 s.
 - Close the connection when `Lost` fires. The pool runtime acknowledges the loss notice by itself, whatever your plugin
-  does with `Lost`. A pool that is stuck or paused and cannot acknowledge it within 2 s is abandoned: the backend ends its session, and
-  every instance in it restarts when the pool connects again.
+  does with `Lost`. A pool that is stuck or paused and cannot acknowledge it within 2 s is abandoned: the backend ends
+  its session, and every instance in it restarts when the pool connects again.
 
 A change of `Views`, `NavigationEntries` or `InstanceActionFlows` shows one page load late: the backend
 answers the last list it read and refreshes it in the background. A getter among them that throws leaves its list out

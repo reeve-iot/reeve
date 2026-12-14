@@ -10,18 +10,19 @@ and [secrets and audit](secrets-and-audit.md).
 
 ### A native plugin is not contained
 
-A native plugin is a .NET assembly that runs in the process of a [pool](../plugins.md#a-pool-that-connects-from-outside),
-a process in a container of its own. The operator runs it, so the backend decides none of its user, files or network:
-they are those its operator gives its container, and the image's default user is `app`. An operator who places a pool in
-the backend's pod or network namespace gives it the backend's network, loopback included, though its vended client then
-reaches the proxy only through the proxy's listener, which needs the `Plugins:Pools:EgressProxy` section too; one who
-mounts the backend's data or the plugin volume gives it those files. A pool the chart runs is in a pod of its own: it
-has that pod's network, or the node's with `hostNetwork` on its entry of `pools`, and none of the backend's files,
-secrets, environment, loopback or ServiceAccount token (what a pool shares is [stated in plugin
-trust](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)). The plugin can reach whatever its process can read or connect to, whatever its declared
-permissions say. The permission prompt is consent and an audit trail, not containment. Mitigation: install native
-plugins only from publishers you would let run any program on the server, prefer the sandboxed WASM lane for community
-code, and pin or trust signing keys. See [plugin trust](plugin-trust.md#the-two-lanes).
+A native plugin is a .NET assembly that runs in the process of a
+[pool](../plugins.md#a-pool-that-connects-from-outside), a process in a container of its own. The operator runs it, so
+the backend decides none of its user, files or network: they are those its operator gives its container, and the image's
+default user is `app`. An operator who places a pool in the backend's pod or network namespace gives it the backend's
+network, loopback included, though its vended client then reaches the proxy only through the proxy's listener, which
+needs the `Plugins:Pools:EgressProxy` section too; one who mounts the backend's data or the plugin volume gives it those
+files. A pool the chart runs is in a pod of its own: it has that pod's network, or the node's with `hostNetwork` on its
+entry of `pools`, and none of the backend's files, secrets, environment, loopback or ServiceAccount token (what a pool
+shares is [stated in plugin trust](plugin-trust.md#what-a-plugin-of-the-default-pool-shares-with-the-backend)). The
+plugin can reach whatever its process can read or connect to, whatever its declared permissions say. The permission
+prompt is consent and an audit trail, not containment. Mitigation: install native plugins only from publishers you would
+let run any program on the server, prefer the sandboxed WASM lane for community code, and pin or trust signing keys. See
+[plugin trust](plugin-trust.md#the-two-lanes).
 
 A pool runs a plugin from its own copy of the build, which it fetches into
 `reeve-pool-files/{pool id}` below the directory `REEVE_POOL_FILES_DIR` names. Four limits follow
@@ -82,11 +83,11 @@ try to intercept such calls in the application. Mitigation: a Kubernetes network
 ### A plugin reaches the network through the proxy only by its vended client
 
 A plugin sends its vended HTTP client's requests through the backend's SOCKS5 proxy, where the grant and the address
-rule apply: a plugin of a [pool](../plugins.md#a-pool-that-connects-from-outside) goes through the proxy's listener, which
-exists when `Plugins:Pools:EgressProxy` is set. Its own sockets do not pass the proxy. A pool has the network its
+rule apply: a plugin of a [pool](../plugins.md#a-pool-that-connects-from-outside) goes through the proxy's listener,
+which exists when `Plugins:Pools:EgressProxy` is set. Its own sockets do not pass the proxy. A pool has the network its
 operator gives its container, which the backend does not see, so a raw socket or a client the plugin builds itself
-reaches any address the container reaches, and the backend sees nothing of it. Mitigation: a network policy or an egress firewall around the backend container and around the pool
-containers.
+reaches any address the container reaches, and the backend sees nothing of it. Mitigation: a network policy or an egress
+firewall around the backend container and around the pool containers.
 
 The unit of isolation is the pool process, not the instance or the scope. The backend authenticates the pool, not the
 binding, so a binding can name any binding its pool hosts on every `host.*` call. Within the grant of the binding it

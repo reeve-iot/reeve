@@ -88,9 +88,8 @@ that left a static, a thread or a subscribed handler behind keeps that context a
 assembly stays loaded in the pool process — records gone, artifact gone, registry entry gone, code still running —
 until the pool process ends. The removal itself is durable across a restart on every replica that deleted the
 artifact: with no installation record, boot self-heal re-pulls nothing and the boot scan finds nothing to register. It
-is the running pool process, not the deployment, that may still be holding the plugin, so roll the deployment when a
-native plugin has to actually stop; for a pool that connects from outside, restart the pool's container, which also
-empties the files directory where the pool keeps what it fetched.
+is the running pool process that may still be holding the plugin, so restart the pool's container when a native
+plugin has to actually stop, which also empties the files directory where the pool keeps what it fetched.
 
 ### Auto-update and permissions are addressed by the type
 
