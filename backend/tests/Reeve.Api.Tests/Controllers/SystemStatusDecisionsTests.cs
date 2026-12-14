@@ -526,19 +526,4 @@ public sealed class SystemStatusDecisionsTests
 
         identity.DisplayName.Should().Be("bridge");
     }
-
-    [Fact]
-    public void The_matter_bridge_has_a_gateway_identity_named_for_the_operator_not_by_its_short_id()
-    {
-        var pluginId = Guid.NewGuid();
-        var workload = SystemStatusDecisions.WorkloadIdentity(Guid.NewGuid(), pluginId, "adapter", new Dictionary<Guid, string> { [pluginId] = "Matter / Thread" });
-
-        var identities = SystemStatusDecisions.GatewayIdentities([workload]);
-
-        identities.Should().Contain(workload, "the workload rows are kept");
-        var bridge = identities.Single(identity => identity.WorkloadInstanceId == Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeWellKnownIds.MatterBridge);
-        bridge.DisplayName.Should().NotBeNullOrWhiteSpace()
-            .And.NotBe(bridge.WorkloadInstanceId.ToString()[..8], "a raw short id is what the Gateway box showed before");
-        bridge.DisplayName.Should().Be(Reeve.Infrastructure.Integrations.MatterBridge.MatterBridgeWellKnownIds.DisplayName);
-    }
 }

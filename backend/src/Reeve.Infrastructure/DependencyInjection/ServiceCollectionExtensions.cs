@@ -363,10 +363,6 @@ public static class ServiceCollectionExtensions
             .Bind(configuration.GetSection(DemoModeOptions.SectionName));
 
         services
-            .AddOptions<MatterBridgeWorkloadTokenOptions>()
-            .Bind(configuration.GetSection(MatterBridgeWorkloadTokenOptions.SectionName));
-
-        services
             .AddOptions<AuditOptions>()
             .Bind(configuration.GetSection(AuditOptions.SectionName))
             .ValidateAnnotations<AuditOptions, AuditOptionsAnnotationsValidator>(AuditOptions.SectionName)
@@ -1076,6 +1072,14 @@ public static class ServiceCollectionExtensions
     private static void RegisterWorkloadHost(IServiceCollection services, IConfiguration configuration, string boundConnectionString, IOwnershipCoordinationMode ownershipCoordinationMode)
     {
         services.AddSingleton<Reeve.Infrastructure.Workloads.WorkloadDiagnosticsSinkFactory>();
+        services.AddSingleton<Reeve.Infrastructure.Applications.IApplicationTypeCatalog, Reeve.Infrastructure.Applications.ApplicationTypeCatalog>();
+        services.AddSingleton<Reeve.Infrastructure.Applications.IApplicationWorkloadLocator, Reeve.Infrastructure.Applications.ApplicationWorkloadLocator>();
+        services.PostConfigure<Reeve.Workloads.Abstractions.Domain.DesiredSpec.ProductImageOptions>(
+            Reeve.Infrastructure.Applications.ApplicationProductImages.Apply);
+        services.AddScoped<Reeve.Infrastructure.Applications.ApplicationManifestSource>();
+        services.AddScoped<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer, Reeve.Infrastructure.Applications.ApplicationConsentEnforcer>();
+        services.AddScoped<Reeve.Infrastructure.Applications.IWorkloadApplicationService, Reeve.Infrastructure.Applications.WorkloadApplicationService>();
+        services.AddScoped<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>();
         var workloads = services
             .AddReeveWorkloads(configuration, ports => ports
                 .Use<Reeve.Workloads.Abstractions.Providers.IWorkloadParameterReferenceResolver,
@@ -1083,8 +1087,12 @@ public static class ServiceCollectionExtensions
                 .Use<Reeve.Workloads.Abstractions.IWorkloadOrchestratorSettingsSource>(
                     sp => sp.GetRequiredService<Reeve.Infrastructure.Workloads.Managed.ManagedWorkloadSettingsSource>(), ServiceLifetime.Singleton)
 
-                .Use<Reeve.Workloads.Abstractions.IWorkloadGroupManifestSource,
-                    Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>(ServiceLifetime.Scoped)
+                .Use<Reeve.Workloads.Abstractions.IWorkloadGroupManifestSource>(
+                    sp => new Reeve.Infrastructure.Applications.RoutedWorkloadGroupManifestSource(
+                        sp.GetRequiredService<Reeve.Infrastructure.Applications.IApplicationTypeCatalog>(),
+                        sp.GetRequiredService<Reeve.Infrastructure.Applications.ApplicationManifestSource>(),
+                        sp.GetRequiredService<Reeve.Infrastructure.Workloads.ReeveWorkloadModuleManifestSource>()),
+                    ServiceLifetime.Scoped)
                 .Use<Reeve.Workloads.Abstractions.IWorkloadHostBootstrapSource,
                     Reeve.Infrastructure.Workloads.HostBootstrap.ReeveWorkloadHostBootstrapSource>(ServiceLifetime.Scoped)
 
@@ -1343,6 +1351,7 @@ public static class ServiceCollectionExtensions
                     sp.GetRequiredService<Reeve.Infrastructure.Workloads.Gateway.IWorkloadCommandAwaiter>(),
                     sp.GetRequiredService<ILogger<Reeve.Infrastructure.Workloads.Gateway.Cluster.WorkloadCommandResponseSink>>()),
                 sp.GetRequiredService<Reeve.Infrastructure.Integrations.MatterBridge.IMatterBridgeSessionInbound>(),
+                sp.GetRequiredService<Reeve.Infrastructure.Applications.IApplicationWorkloadLocator>(),
                 sp.GetRequiredService<ILogger<Reeve.Infrastructure.Workloads.Gateway.MatterBridgeSessionSink>>()));
         services.AddSingleton<Reeve.Infrastructure.Workloads.Gateway.KnownWorkloadInstanceIds>();
         services.AddSingleton<Reeve.Application.Workloads.IWorkloadSessionDiagnosticsPruner,

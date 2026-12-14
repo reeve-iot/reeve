@@ -343,7 +343,7 @@ A token authenticates the gateway handshake and the self-scoped `/api/workloads/
 else. That surface authorizes only a workload whose manifest declares the backend-REST privilege and whose
 recorded consent carries `callsBackendRest`. No grant, no entry or no flag all answer 403.
 
-Mint, rotate, seed and revoke-all run in one transaction under a PostgreSQL advisory lock keyed by the
+Mint, rotate and revoke-all run in one transaction under a PostgreSQL advisory lock keyed by the
 instance id, so overlapping rotates never leave two live credentials.
 
 Rotate revokes every active token and adds the new one in a single save, so there is never a moment with
@@ -356,11 +356,6 @@ re-renders the workload. On Manual the operator re-renders.
 
 Resolution runs on every handshake and fails closed: a malformed input yields no principal, and a
 transient database error denies instead of answering 500.
-
-A deployment may hand the backend a raw token it also mounted into a sidecar, as the chart does for the
-Matter bridge. The backend seeds only its SHA-256 hash, idempotently, under the same lock. The raw token
-is never logged or persisted, and an empty value skips the seed. A malformed chart-provisioned token fails
-the boot.
 
 ## The gateway session
 

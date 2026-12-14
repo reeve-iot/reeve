@@ -425,10 +425,6 @@ public sealed class KubernetesReconcileAttachmentPinGateTests
             return Task.FromResult(new WorkloadTokenMintResult(raw, info));
         }
 
-        public Task<WorkloadTokenInfo> EnsureSeededTokenAsync(
-            Guid instanceId, string rawToken, CancellationToken cancellationToken = default)
-            => Task.FromResult(new WorkloadTokenInfo(Guid.NewGuid(), instanceId, "rwt_seed",
-                DateTimeOffset.UtcNow, null, null, true));
 
         public Task<WorkloadTokenInfo?> ResolveAsync(string? rawToken, CancellationToken cancellationToken = default)
             => Task.FromResult<WorkloadTokenInfo?>(null);

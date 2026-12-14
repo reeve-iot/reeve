@@ -81,6 +81,12 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PluginGrant> PluginGrants => Set<PluginGrant>();
 
+    public DbSet<Reeve.Domain.Applications.WorkloadApplication> WorkloadApplications =>
+        Set<Reeve.Domain.Applications.WorkloadApplication>();
+
+    public DbSet<Reeve.Domain.Applications.WorkloadApplicationRelease> WorkloadApplicationReleases =>
+        Set<Reeve.Domain.Applications.WorkloadApplicationRelease>();
+
     public DbSet<PluginInstallation> PluginInstallations => Set<PluginInstallation>();
 
     public DbSet<PluginUninstallTombstone> PluginUninstallTombstones => Set<PluginUninstallTombstone>();
@@ -293,6 +299,7 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
         ConfigureRuntimeSettingsSchema(modelBuilder);
         ConfigureObjectStorageMigrationSchema(modelBuilder);
         ConfigureAppliedSnapshotSchema(modelBuilder);
+        ConfigureWorkloadApplicationsSchema(modelBuilder);
         SeedReferenceData(modelBuilder);
 
         ApplyJsonDocumentConverter(modelBuilder);
@@ -2948,6 +2955,59 @@ public class ReeveDbContext : DbContext, IDataProtectionKeyContext
                 .OnDelete(DeleteBehavior.Cascade);
             builder.HasIndex(entity => new { entity.RepositoryId, entity.WidgetId });
             builder.HasIndex(entity => entity.InstalledByUserId);
+        });
+    }
+
+    private static void ConfigureWorkloadApplicationsSchema(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Reeve.Domain.Applications.WorkloadApplication>(builder =>
+        {
+            builder.ToTable("workload_applications", "core");
+            builder.HasKey(entity => entity.Id);
+            builder.Property(entity => entity.TypeId)
+                .HasColumnName("type_id")
+                .HasMaxLength(Reeve.Domain.Applications.WorkloadApplication.TypeIdMaxLength)
+                .IsRequired();
+            builder.Property(entity => entity.DisplayName)
+                .HasColumnName("display_name")
+                .HasMaxLength(Reeve.Domain.Applications.WorkloadApplication.DisplayNameMaxLength)
+                .IsRequired();
+            builder.Property(entity => entity.IsEnabled).HasColumnName("is_enabled").IsRequired();
+            builder.Property(entity => entity.DeployedByUserId).HasColumnName("deployed_by_user_id");
+            builder.Property(entity => entity.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            builder.Property(entity => entity.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+
+            var converter = new ValueConverter<Reeve.Domain.Workloads.ConsentedDeploymentProfile, string>(
+                model => Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.SerializeProfile(model),
+                column => Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.DeserializeProfile(column)!);
+            var comparer = new ValueComparer<Reeve.Domain.Workloads.ConsentedDeploymentProfile>(
+                (a, b) => SerializeConsentedProfile(a) == SerializeConsentedProfile(b),
+                v => SerializeConsentedProfile(v).GetHashCode(StringComparison.Ordinal),
+                v => Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.DeserializeProfile(
+                    Reeve.Infrastructure.Workloads.Consent.ConsentColumnJson.SerializeProfile(v))!);
+            builder.Property(entity => entity.ConsentedProfile)
+                .HasColumnName("consented_profile_json")
+                .HasColumnType(JsonbColumnType)
+                .HasConversion(converter)
+                .IsRequired()
+                .Metadata.SetValueComparer(comparer);
+
+            builder.HasIndex(entity => entity.TypeId);
+        });
+
+        modelBuilder.Entity<Reeve.Domain.Applications.WorkloadApplicationRelease>(builder =>
+        {
+            builder.ToTable("workload_application_releases", "core");
+            builder.HasKey(entity => new { entity.TypeId, entity.Version });
+            builder.Property(entity => entity.TypeId)
+                .HasColumnName("type_id")
+                .HasMaxLength(Reeve.Domain.Applications.WorkloadApplication.TypeIdMaxLength);
+            builder.Property(entity => entity.Version).HasColumnName("version").HasColumnType("text");
+            builder.Property(entity => entity.DeploymentJson)
+                .HasColumnName("deployment_json")
+                .HasColumnType("text")
+                .IsRequired();
+            builder.Property(entity => entity.RecordedAtUtc).HasColumnName("recorded_at_utc").IsRequired();
         });
     }
 

@@ -10,6 +10,12 @@ checked against. The WebAssembly plugin ABI carries its own version, see
 
 Upgrading:
 
+- **The Matter bridge is a Reeve application.** The backend deploys it through its workload provider from
+  `api/applications` ([applications](docs/architecture/applications.md), [Matter
+  bridge](docs/operations/matter-bridge.md#deploying-it)), and recognizes its gateway session by the application's
+  workload row. A bridge deployed by the chart or Compose no longer authenticates: deploy the application and move
+  the fabric volume's contents onto its `fabric` volume, or commission the ecosystems again.
+  `MatterBridge:WorkloadToken` is no longer read and a seeded workload token no longer exists.
 - The workloads library is 1.7.0. Every workload is applied once more after the upgrade: Docker containers are
   recreated, Kubernetes pods roll, and Manual workloads show an update to redeploy.
   - The user a workload container runs as is the operator's choice. A container with no `security.runAsUser` runs as
@@ -211,6 +217,9 @@ Upgrading:
 
 ### Added
 
+- **Applications.** Workload groups Reeve ships and deploys itself, apart from plugins, with their own consent, start
+  and stop, removal that keeps the data by default, and boot-time enforcement. A type may be single per installation,
+  and a plugin with an application type's id gets no instance ([applications](docs/architecture/applications.md)).
 - **Reeve SDK 1.6.0.** The host provides SDK 1.6.0, so a plugin whose manifest requires it installs. The SDK adds the
   `Chime` device type and the sensor readings `rainDetected` and `freezeDetected`.
 - **Chimes.** A `Chime` device (`chime.command` with the token `play`, `chime.sound`, `chime.enabled`) plays a sound once

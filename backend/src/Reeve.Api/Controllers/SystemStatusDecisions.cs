@@ -6,7 +6,6 @@ using Reeve.Contracts;
 using Reeve.Domain.Alerts;
 using IssueSeverity = Reeve.Domain.Entities.IssueSeverity;
 using Reeve.Domain.Permissions;
-using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
 using Reeve.PluginAbstractions;
 
@@ -148,13 +147,6 @@ internal static class SystemStatusDecisions
         Guid workloadInstanceId, Guid pluginInstanceId, string workloadId, IReadOnlyDictionary<Guid, string> pluginNames) =>
         new(workloadInstanceId, pluginInstanceId, workloadId,
             pluginNames.TryGetValue(pluginInstanceId, out var name) && !string.IsNullOrWhiteSpace(name) ? name : workloadId);
-
-    public static SystemWorkloadIdentity MatterBridgeIdentity { get; } = new(
-        MatterBridgeWellKnownIds.MatterBridge, MatterBridgeWellKnownIds.MatterBridge,
-        MatterBridgeWellKnownIds.AdapterType, MatterBridgeWellKnownIds.DisplayName);
-
-    public static IReadOnlyList<SystemWorkloadIdentity> GatewayIdentities(IEnumerable<SystemWorkloadIdentity> workloads) =>
-        [.. workloads, MatterBridgeIdentity];
 
     public static string DeliveryFact(int sinkCount, string severity, DateTimeOffset? lastFailureAtUtc)
     {

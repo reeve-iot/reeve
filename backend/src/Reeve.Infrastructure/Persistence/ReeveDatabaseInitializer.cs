@@ -21,8 +21,6 @@ public sealed partial class ReeveDatabaseInitializer(
     ISystemClock systemClock,
     IOptions<BootstrapAdminOptions> bootstrapOptions,
     IOptions<DemoModeOptions> demoModeOptions,
-    IOptions<MatterBridgeWorkloadTokenOptions> matterBridgeTokenOptions,
-    IWorkloadTokenService workloadTokenService,
     DemoSeed demoSeed,
     ILogger<ReeveDatabaseInitializer> logger,
     Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext workloadsDbContext,
@@ -36,8 +34,6 @@ public sealed partial class ReeveDatabaseInitializer(
     private readonly ISystemClock systemClock = systemClock;
     private readonly BootstrapAdminOptions bootstrapOptions = bootstrapOptions.Value;
     private readonly DemoModeOptions demoModeOptions = demoModeOptions.Value;
-    private readonly MatterBridgeWorkloadTokenOptions matterBridgeTokenOptions = matterBridgeTokenOptions.Value;
-    private readonly IWorkloadTokenService workloadTokenService = workloadTokenService;
     private readonly DemoSeed demoSeed = demoSeed;
     private readonly ILogger<ReeveDatabaseInitializer> logger = logger;
     private readonly Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsDbContext workloadsDbContext =
@@ -83,7 +79,6 @@ public sealed partial class ReeveDatabaseInitializer(
             await SeedOfficialResourceIndexAsync(createdAdministratorId, cancellationToken);
         }
         await ReconcileIndexOwnedRepositoryEnabledAsync(cancellationToken);
-        await EnsureMatterBridgeWorkloadTokenSeedAsync(cancellationToken);
 
         if (demoModeOptions.Enabled)
         {
@@ -523,9 +518,6 @@ public sealed partial class ReeveDatabaseInitializer(
     [LoggerMessage(Level = LogLevel.Information, Message = "EF Core pending migrations ({Count}): {Migrations}")]
     private static partial void LogPendingMigrations(ILogger logger, int count, string migrations);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Seeded the Matter-bridge workload gateway token (instance {InstanceId}, prefix {Prefix}).")]
-    private static partial void LogGatewayTokenSeeded(ILogger logger, Guid instanceId, string prefix);
-
     private sealed record PermissionSeedDefinition(Guid Id, string Code, string DisplayName, string Description);
 
     private sealed record RoleSeedDefinition(Guid Id, string Name, string Description, bool IsSystem);
@@ -551,35 +543,6 @@ public sealed partial class ReeveDatabaseInitializer(
 
         dbContext.BlueprintRepositories.Add(officialRepo);
         await dbContext.SaveChangesAsync(cancellationToken);
-    }
-
-    private async Task EnsureMatterBridgeWorkloadTokenSeedAsync(CancellationToken cancellationToken)
-    {
-        var rawToken = matterBridgeTokenOptions.WorkloadToken?.Trim();
-        if (string.IsNullOrEmpty(rawToken))
-        {
-            return;
-        }
-
-        try
-        {
-            var info = await workloadTokenService.EnsureSeededTokenAsync(
-                MatterBridgeWellKnownIds.MatterBridge, rawToken, cancellationToken);
-            LogGatewayTokenSeeded(logger, info.InstanceId, info.Prefix);
-        }
-        catch (ArgumentException ex)
-        {
-            logger.LogError(ex,
-                "The provisioned Matter-bridge workload token is malformed; the bridge will not be able to authenticate " +
-                "until the token Secret is corrected. (The raw token is never logged.)");
-        }
-        catch (WorkloadSeedTokenRetiredException ex)
-        {
-            logger.LogError(
-                "The provisioned Matter-bridge workload token ({Prefix}…) was revoked or rotated away; it stays retired and the bridge " +
-                "will not be able to authenticate. Put a new token in the bridge's token Secret and restart the backend.",
-                ex.Prefix);
-        }
     }
 
     private async Task SeedOfficialResourceIndexAsync(Guid administratorId, CancellationToken cancellationToken)

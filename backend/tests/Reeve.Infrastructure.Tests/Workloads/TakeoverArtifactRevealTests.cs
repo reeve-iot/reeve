@@ -405,8 +405,6 @@ public sealed class TakeoverArtifactRevealTests
             return Task.FromResult(new WorkloadTokenMintResult("rwt_" + Guid.NewGuid().ToString("N"), info));
         }
 
-        public Task<WorkloadTokenInfo> EnsureSeededTokenAsync(Guid instanceId, string rawToken, CancellationToken cancellationToken = default)
-            => Task.FromResult(new WorkloadTokenInfo(Guid.NewGuid(), instanceId, "rwt_seed", DateTimeOffset.UnixEpoch, null, null, true));
 
         public Task<WorkloadTokenInfo?> ResolveAsync(string? rawToken, CancellationToken cancellationToken = default)
             => Task.FromResult<WorkloadTokenInfo?>(null);

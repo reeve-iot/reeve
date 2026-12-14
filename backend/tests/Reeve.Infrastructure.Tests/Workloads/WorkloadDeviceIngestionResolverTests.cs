@@ -6,7 +6,6 @@ using NSubstitute;
 using Reeve.Application.Abstractions;
 using Reeve.Application.Workloads;
 using Reeve.Domain.Entities;
-using Reeve.Infrastructure.Integrations.MatterBridge;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Gateway;
 using Reeve.PluginAbstractions;
@@ -322,16 +321,16 @@ public sealed class WorkloadDeviceIngestionResolverTests
     }
 
     [Fact]
-    public async Task The_matter_bridge_session_resolves_to_nothing_without_a_row_read_or_a_lost_telemetry_warning()
+    public async Task An_application_workload_session_is_no_device_source_and_loses_no_telemetry_warning()
     {
         var log = new RecordingLoggerFactory();
-        var (resolver, repo) = Build(log);
+        var bridge = Guid.NewGuid();
+        var (resolver, _) = Build(log, Row(bridge, Guid.NewGuid(), pluginTypeId: "matter-bridge", workloadId: "matter-bridge"));
         await using var _ = resolver;
 
-        (await resolver.ResolveTargetAsync(MatterBridgeWellKnownIds.MatterBridge)).Should().BeNull();
-        (await resolver.FindStoppedOwnerAsync(MatterBridgeWellKnownIds.MatterBridge)).Should().BeNull();
+        (await resolver.ResolveTargetAsync(bridge)).Should().BeNull();
+        (await resolver.FindStoppedOwnerAsync(bridge)).Should().BeNull();
 
-        repo.LookedUp.Should().BeEmpty();
         log.Warnings.Should().BeEmpty();
     }
 

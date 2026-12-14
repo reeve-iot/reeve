@@ -21,4 +21,8 @@ public static class MatterBridgeWellKnownIds
     public const string MediaStreamPath = "/media/matter-bridge/stream";
 
     public const string AdapterType = "matter-bridge";
+
+    public const string ApplicationTypeId = "matter-bridge";
+
+    public const string WorkloadId = "matter-bridge";
 }

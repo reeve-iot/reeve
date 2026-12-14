@@ -201,6 +201,7 @@ Each produces a system that looks healthy and is wrong, with no error to follow:
 | [device-drivers.md](device-drivers.md) | the driver contract: what a plugin must do to expose a device |
 | [plugins.md](plugins.md) | the plugin host: lanes, install convergence, grants, distribution, flows, health |
 | [workloads.md](workloads.md) | the workload abstraction, providers, consent, updates, the gateway session, observation replication |
+| [applications.md](applications.md) | workload groups Reeve deploys itself, such as the Matter bridge: types, deploying, consent, enforcement |
 | [integrations.md](integrations.md) | integration topology, the session plane, discovery, Bluetooth; the Matter bridge is in [reference](../reference/matter-bridge.md) |
 | [camera-media.md](camera-media.md) | cameras, the media proxy contract, transports; the shared media plane is in [reference](../reference/media-plane.md) |
 | [camera-webrtc-signalling.md](camera-webrtc-signalling.md) | WebRTC negotiation through the host |

@@ -56,12 +56,15 @@ public sealed class WorkloadOrphanSweep(
             return WorkloadOrphanSweepResult.Nothing;
         }
 
-        var owners = await dbContext.PluginInstances.AsNoTracking()
+        var pluginOwners = await dbContext.PluginInstances.AsNoTracking()
             .Select(instance => instance.Id).ToListAsync(ct).ConfigureAwait(false);
+        var applicationOwners = await dbContext.WorkloadApplications.AsNoTracking()
+            .Select(application => application.Id).ToListAsync(ct).ConfigureAwait(false);
+        var owners = pluginOwners.Concat(applicationOwners).ToList();
         if (owners.Count == 0)
         {
             logger.LogWarning(
-                "Orphaned-workload sweep refused: integration.plugin_instances is EMPTY, so every workload row "
+                "Orphaned-workload sweep refused: there is no plugin instance and no application, so every workload row "
                 + "would read as orphaned. Nothing was torn down.");
             return Refuse();
         }
@@ -78,7 +81,7 @@ public sealed class WorkloadOrphanSweep(
         if (orphans.Count > options.Value.MaxOrphansPerPass)
         {
             logger.LogWarning(
-                "Orphaned-workload sweep refused: {OrphanCount} rows name a missing plugin instance, over the "
+                "Orphaned-workload sweep refused: {OrphanCount} rows name a missing plugin instance or application, over the "
                 + "cap of {Cap}. Reporting them and tearing nothing down: {WorkloadInstanceIds}.",
                 orphans.Count, options.Value.MaxOrphansPerPass, string.Join(", ", observed));
             return Refuse(observed);
@@ -186,7 +189,7 @@ public sealed class WorkloadOrphanSweep(
         tornDown.Add(orphan.WorkloadInstanceId);
         logger.LogWarning(
             "Orphaned-workload sweep tore down {WorkloadInstanceId} ({ModuleId}/{WorkloadId}, {State}): "
-            + "its plugin instance {PluginInstanceId} was absent on two consecutive passes.",
+            + "its owner {OwnerId}, a plugin instance or application, was absent on two consecutive passes.",
             orphan.WorkloadInstanceId, orphan.ModuleId, orphan.WorkloadId, orphan.State,
             orphan.ModuleInstanceId);
     }

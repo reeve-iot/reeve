@@ -87,7 +87,6 @@ internal sealed partial class MatterBridgeIntegrationHost : IMatterBridgeIntegra
             supervisor.ReconcilePassAsync, time, configReconcileInterval ?? TimeSpan.FromSeconds(30), logger);
     }
 
-    public Guid BridgeInstanceId => MatterBridgeWellKnownIds.MatterBridge;
 
     public ValueTask IngestDataAsync(SessionEnvelope envelope, CancellationToken cancellationToken = default) =>
         supervisor.Link is { } running

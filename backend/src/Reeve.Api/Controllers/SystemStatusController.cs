@@ -592,9 +592,18 @@ public sealed class SystemStatusController(
     private async Task<IReadOnlyDictionary<Guid, string>> ReadPluginNamesAsync(
         IReadOnlyCollection<Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance> instances, CancellationToken cancellationToken)
     {
-        var pluginIds = instances.Select(instance => instance.GroupInstanceId).Distinct().ToArray();
-        return await db.PluginInstances.AsNoTracking().Where(plugin => pluginIds.Contains(plugin.Id))
+        var ownerIds = instances.Select(instance => instance.GroupInstanceId).Distinct().ToArray();
+        var names = await db.PluginInstances.AsNoTracking().Where(plugin => ownerIds.Contains(plugin.Id))
             .ToDictionaryAsync(plugin => plugin.Id, plugin => plugin.DisplayName, cancellationToken);
+        foreach (var application in await db.WorkloadApplications.AsNoTracking()
+                     .Where(application => ownerIds.Contains(application.Id))
+                     .Select(application => new { application.Id, application.DisplayName })
+                     .ToListAsync(cancellationToken))
+        {
+            names[application.Id] = application.DisplayName;
+        }
+
+        return names;
     }
 
     private async Task<SystemStatusBox> ReadGatewayStatusAsync(CancellationToken cancellationToken)
@@ -622,8 +631,7 @@ public sealed class SystemStatusController(
         var instances = await workloadInstances.ListAllAsync(cancellationToken);
         var names = await ReadPluginNamesAsync(instances, cancellationToken);
         var response = new SystemGatewayDetail(liveDtos, liveDtos.Length, failures, aggregate.LastSeenConnectedCount, aggregate.TotalInstancesWithDiagnostics,
-            SystemStatusDecisions.GatewayIdentities(
-                instances.Select(instance => SystemStatusDecisions.WorkloadIdentity(instance.Id, instance.GroupInstanceId, instance.WorkloadId, names))));
+            [.. instances.Select(instance => SystemStatusDecisions.WorkloadIdentity(instance.Id, instance.GroupInstanceId, instance.WorkloadId, names))]);
         return new SystemStatusBox("gateway", failures.Length == 0 ? "Ok" : "Attention",
             $"{SystemStatusDecisions.Count(liveDtos.Length, "live session")} · {SystemStatusDecisions.Count(failures.Length, "recent handshake failure")}", response);
     }

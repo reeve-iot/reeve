@@ -38,6 +38,8 @@ public sealed class WorkloadHostBootStepTests : IDisposable
     private readonly IWorkloadLifecycleService lifecycle = Substitute.For<IWorkloadLifecycleService>();
     private readonly IWorkloadRequirementsService requirements = Substitute.For<IWorkloadRequirementsService>();
     private readonly IWorkloadConsentEnforcer enforcer = Substitute.For<IWorkloadConsentEnforcer>();
+    private readonly Reeve.Infrastructure.Applications.IApplicationConsentEnforcer applicationEnforcer =
+        Substitute.For<Reeve.Infrastructure.Applications.IApplicationConsentEnforcer>();
     private readonly IManagedWorkloadSettings managed = Substitute.For<IManagedWorkloadSettings>();
     private readonly IReplicaPhase phase = Substitute.For<IReplicaPhase>();
     private readonly IHostApplicationLifetime lifetime = Substitute.For<IHostApplicationLifetime>();
@@ -57,6 +59,8 @@ public sealed class WorkloadHostBootStepTests : IDisposable
             .AddSingleton(lifecycle)
             .AddSingleton(requirements)
             .AddSingleton(enforcer)
+            .AddSingleton(applicationEnforcer)
+            .AddSingleton<Reeve.Infrastructure.Applications.IApplicationTypeCatalog>(new Reeve.Infrastructure.Applications.ApplicationTypeCatalog())
             .AddSingleton(phase)
             .AddScoped<IDeploymentConsentStore>(sp => new GrantDeploymentConsentStore(sp.GetRequiredService<ReeveDbContext>()))
             .AddSingleton<IAttachmentPinBuilder>(new AttachmentPinBuilder())
@@ -183,6 +187,21 @@ public sealed class WorkloadHostBootStepTests : IDisposable
         await lifecycle.Received(1).AdoptGroupAsync(
             "acme.other", PluginGrant.BundledRepositoryId.ToString("D"), null, Arg.Any<CancellationToken>());
         await lifecycle.ReceivedWithAnyArgs(2).AdoptGroupAsync(default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task An_application_is_not_adopted_as_a_module_and_its_consent_is_enforced_after_the_modules()
+    {
+        SeedRows(Row(), Row("matter-bridge", moduleId: "matter-bridge"));
+
+        await Step().StartAsync(default);
+
+        await lifecycle.DidNotReceive().AdoptGroupAsync("matter-bridge", Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        Received.InOrder(() =>
+        {
+            enforcer.EnforceAllAsync(Arg.Any<CancellationToken>());
+            applicationEnforcer.EnforceAllAsync(Arg.Any<CancellationToken>());
+        });
     }
 
     [Fact]

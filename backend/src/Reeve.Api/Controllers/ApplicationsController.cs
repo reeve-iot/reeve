@@ -1,0 +1,90 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Reeve.Contracts.Applications;
+using Reeve.Domain.Permissions;
+using Reeve.Infrastructure.Applications;
+
+namespace Reeve.Api.Controllers;
+
+/// <summary>Applications: workload groups Reeve ships and the operator deploys, starts, stops and removes.</summary>
+[ApiController]
+[Route("api/applications")]
+[Authorize(Policy = PermissionCodes.IntegrationsManage)]
+public sealed class ApplicationsController(IWorkloadApplicationService applications) : ReeveControllerBase
+{
+    /// <summary>The application types this build can deploy.</summary>
+    [HttpGet("types")]
+    [ProducesResponseType<IReadOnlyList<ApplicationTypeDto>>(StatusCodes.Status200OK)]
+    public ActionResult<IReadOnlyList<ApplicationTypeDto>> Types() => Ok(applications.ListTypes());
+
+    /// <summary>The deployed applications.</summary>
+    [HttpGet]
+    [ProducesResponseType<IReadOnlyList<ApplicationDto>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ApplicationDto>>> List(CancellationToken cancellationToken)
+        => Ok(await applications.ListAsync(cancellationToken));
+
+    /// <summary>One deployed application.</summary>
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType<ApplicationDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApplicationDto>> Get(Guid id, CancellationToken cancellationToken)
+        => Ok(await applications.GetAsync(id, cancellationToken));
+
+    /// <summary>What deploying an application of <paramref name="typeId"/> with the proposed values would require.
+    /// A deployment that cannot be previewed is still 200, with <c>consent.ok</c> false.</summary>
+    [HttpPost("types/{typeId}/preview")]
+    [ProducesResponseType<ApplicationPreviewResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApplicationPreviewResponse>> Preview(
+        string typeId, [FromBody] ApplicationPreviewRequest? request, CancellationToken cancellationToken)
+        => Ok(await applications.PreviewAsync(typeId, request ?? new ApplicationPreviewRequest(), cancellationToken));
+
+    /// <summary>Deploys an application of <paramref name="typeId"/>. The request is the operator's consent to what
+    /// the preview listed, so it answers 409 when the requirements changed since.</summary>
+    [HttpPost("types/{typeId}/deploy")]
+    [Authorize(Policy = PermissionCodes.WorkloadsApprove)]
+    [ProducesResponseType<ApplicationDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ApplicationDto>> Deploy(
+        string typeId, [FromBody] ApplicationDeployRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+
+        var deployed = await applications.DeployAsync(userId, typeId, request, cancellationToken);
+        return CreatedAtAction(nameof(Get), new { id = deployed.Id }, deployed);
+    }
+
+    /// <summary>Starts or stops an application. A stopped application keeps its workloads and their data, held.</summary>
+    [HttpPut("{id:guid}/enabled")]
+    [ProducesResponseType<ApplicationDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ApplicationDto>> SetEnabled(
+        Guid id, [FromBody] ApplicationEnabledRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+
+        return Ok(await applications.SetEnabledAsync(userId, id, request.Enabled, cancellationToken));
+    }
+
+    /// <summary>Removes an application and tears its workloads down. Their volumes are kept unless
+    /// <paramref name="purgeData"/> is set.</summary>
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> Remove(Guid id, [FromQuery] bool purgeData, CancellationToken cancellationToken)
+    {
+        if (!TryGetCurrentUserId(out var userId))
+            return Unauthorized(CreateProblem(StatusCodes.Status401Unauthorized, "Invalid access token"));
+
+        await applications.RemoveAsync(userId, id, purgeData, cancellationToken);
+        return NoContent();
+    }
+}

@@ -1,0 +1,113 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Reeve.Domain.Applications;
+using Reeve.Infrastructure.Persistence;
+using Reeve.Infrastructure.Workloads.Consent;
+using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Abstractions.Domain;
+using Reeve.Workloads.Abstractions.Domain.Entities;
+
+namespace Reeve.Infrastructure.Applications;
+
+public interface IApplicationConsentEnforcer
+{
+    Task EnforceAllAsync(CancellationToken cancellationToken);
+
+    Task EnforceAsync(WorkloadApplication application, CancellationToken cancellationToken);
+}
+
+public sealed partial class ApplicationConsentEnforcer(
+    ReeveDbContext db,
+    IApplicationTypeCatalog catalog,
+    IWorkloadRequirementsService requirements,
+    IWorkloadLifecycleService lifecycle,
+    IWorkloadInstanceRepository workloadInstances,
+    IActiveWorkloadIntentProvider activeIntents,
+    ILogger<ApplicationConsentEnforcer> logger) : IApplicationConsentEnforcer
+{
+    private static readonly IReadOnlyDictionary<string, string?> NoValues =
+        new Dictionary<string, string?>(StringComparer.Ordinal);
+
+    public async Task EnforceAllAsync(CancellationToken cancellationToken)
+    {
+        var applications = await db.WorkloadApplications.AsNoTracking()
+            .OrderBy(application => application.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var application in applications)
+        {
+            await EnforceAsync(application, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task EnforceAsync(WorkloadApplication application, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(application);
+        if (await activeIntents.GetActiveIntentIdAsync(application.Id, cancellationToken).ConfigureAwait(false) is not null)
+        {
+            return;
+        }
+
+        if (!application.IsEnabled)
+        {
+            LogHoldingStopped(logger, application.Id);
+            await lifecycle.SuspendAsync(application.Id, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (catalog.Find(application.TypeId) is not { } type)
+        {
+            LogUnknownType(logger, application.Id, application.TypeId);
+            await lifecycle.SuspendAsync(application.Id, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var rows = await workloadInstances.ListByPluginInstanceAsync(application.Id, cancellationToken).ConfigureAwait(false);
+        var violations = new List<string>();
+        var judged = 0;
+        foreach (var row in rows.Where(row => row.State != WorkloadInstanceState.Terminating))
+        {
+            var read = await requirements.ForParameterEditAsync(row.Id, NoValues, cancellationToken).ConfigureAwait(false);
+            if (read is not { Status: WorkloadRequirementsStatus.Found, Read: { } facts }
+                || !facts.After.TryGetValue(row.WorkloadId, out var desired))
+            {
+                continue;
+            }
+
+            judged++;
+            application.ConsentedProfile.Workloads.TryGetValue(row.WorkloadId, out var consented);
+            var manifest = type.Deployment.Workloads.FirstOrDefault(workload => workload.Id == row.WorkloadId);
+            var decision = WorkloadConsentGate.Evaluate(
+                desired,
+                consented,
+                neverDeployed: row.Provider is null,
+                desiredIsPrivileged: manifest is not null && WorkloadConsentGate.IsPrivileged(manifest));
+            if (decision.Kind != WorkloadConsentDecisionKind.Allowed)
+            {
+                violations.Add(decision.Violations.Count > 0
+                    ? $"'{row.WorkloadId}': {string.Join(", ", decision.Violations)}"
+                    : $"'{row.WorkloadId}': {decision.Kind}");
+            }
+        }
+
+        if (violations.Count > 0)
+        {
+            LogHoldingUncovered(logger, application.Id, application.TypeId, string.Join("; ", violations));
+            await lifecycle.SuspendAsync(application.Id, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (judged > 0)
+        {
+            await lifecycle.ResumeAsync(application.Id, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Holding the workloads of stopped application {ApplicationId}.")]
+    private static partial void LogHoldingStopped(ILogger logger, Guid applicationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Holding the workloads of application {ApplicationId}: this build of Reeve has no application type '{TypeId}'. Remove the application or run a build that has the type.")]
+    private static partial void LogUnknownType(ILogger logger, Guid applicationId, string typeId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Holding the workloads of application {ApplicationId} ('{TypeId}'): the consent recorded at its deployment does not cover them ({Violations}). Remove the application and deploy it again to consent to what it requires now.")]
+    private static partial void LogHoldingUncovered(ILogger logger, Guid applicationId, string typeId, string violations);
+}
