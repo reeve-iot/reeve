@@ -15,7 +15,7 @@ These mistakes compile and fail silently or break the protocol.
 | Deriving the sensitive-field set from the static schema | A config-flow plugin's static schema is typically empty, so every secret is written to the settings store in plaintext. | Union the sensitive set from the per-step field declarations. |
 | Keeping device state in plugin memory | The cache goes stale and the plugin acts on wrong data. | Read through the host and hold nothing. |
 | Causing an effect from an observation observer | Where observation replication is on and a copy runs beside the owner's, the observer runs on every replica but the owner, so a device event or reply it emits happens once per replica, on top of the owner's. A native plugin has one copy on a cluster and is never observed there. | Apply state only and leave effects to the ingestor. See [adapter frames and observation](#adapter-frames-and-observation). |
-| Opening a long-lived connection without a lease | A native plugin has one copy, but a pool that is replaced, moved or frozen can run the instance in two processes until the grace of its session ends, and each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
+| Opening a long-lived connection without a lease | A native plugin has one copy, but while a pool is replaced or a type moves to another pool, the instance can run in two processes for up to the grace of the session, and a frozen pool for a moment after it; each opens its own socket to the same device. | Take a connection-ownership lease, observe its `Lost` token or poll `IsStillOwnedAsync`, and close the connection on loss. |
 | Reading a `null` lease as final | The replica is not serving yet or is fenced, or a peer owns the resource. The connection never opens, or opens only at the next discovery scan. | Retry the acquire on a bounded interval and after `Lost` or an eviction. See [connection ownership](#connection-ownership). |
 | Timestamping a broadcast reading with the process's clock | Where more than one process hears one message (a WASM plugin runs on every replica, and an unshared subscription reaches every process that holds it), each passes a different time, so each stores its own telemetry row and a DeltaUsage meter bills it once per process. | Pass the device's clock, or the receipt time only where one process hears each message. Otherwise leave it null. |
 | Returning the `Faulted` health status | Faulted is host-set and means "threw during start". Returning it destroys the only signal that separates a crash from "not started yet". | Return degraded or unhealthy with a message. |
@@ -781,16 +781,18 @@ them, while each call honours its token. A call ends after 30 s (see [limits of 
 instance](#limits-of-a-pooled-instance)).
 
 A native plugin has one copy, and no other replica holds one. On a cluster the backend that holds an adapter session may
-not be the one that hosts the pool, and for the plugin observation replication is off: the host replicates no
-frames and never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local` while any backend holds the session, and
-`GetSessionOwnershipAsync` answers `Local` and never `Remote`. The ingestors of that plugin receive the telemetry, discovery and data frames of
-every session of its workloads, whichever backend holds the session: a backend that does not host the pool forwards each
-frame to the host as one call, the frames of one session arrive in the order the session sent them, and a frame that cannot be forwarded
-is dropped and never retried. The frames of two sessions of one workload (the adapter reconnected to another backend) are not ordered against
-each other, and the new session's snapshot re-asserts. When the pool's process is replaced, each backend that holds a session
-of the instance asks it to reconnect once its table shows the new incarnation, so the snapshot reaches the new copy one or two status intervals after the start.
-The rest of this section is the contract of observation replication, which concerns a plugin that has a copy beside the
-owner's. A native plugin has none on a cluster, and the replay tool below checks the contract.
+not be the one that hosts the pool, and for the plugin observation replication is off: the host replicates no frames and
+never calls `ObserveAsync`, `OnObservationGapAsync` or the checkpoint members. `IWorkloadObservationView` reads `Local`
+while any backend holds the session, and `GetSessionOwnershipAsync` answers `Local` and never `Remote`. The ingestors of
+that plugin receive the telemetry, discovery and data frames of every session of its workloads, whichever backend holds
+the session: a backend that does not host the pool forwards each frame to the host as one call, the frames of one
+session arrive in the order the session sent them, and a frame that cannot be forwarded is dropped and never retried.
+The frames of two sessions of one workload (the adapter reconnected to another backend) are not ordered against each
+other, and the new session's snapshot re-asserts. When the pool's process is replaced, each backend that holds a session
+of the instance asks it to reconnect once its table shows the new incarnation, so the snapshot reaches the new copy one
+or two status intervals after the start. The rest of this section is the contract of observation replication, which
+concerns a plugin that has a copy beside the owner's. A native plugin has none on a cluster, and the replay tool below
+checks the contract.
 
 A copy beside the owner's hears nothing of those frames. If your plugin builds state from them (a registry of devices,
 an attribute cache, the key a peer announced), that copy does not have it. Observation replication hands it the frames

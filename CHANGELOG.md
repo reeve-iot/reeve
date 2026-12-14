@@ -178,8 +178,8 @@ Upgrading:
   tiles like a leak does ("Raining" and "Freezing"), a freeze raises the room's safety alarm and rain does not, and the
   Matter bridge exposes them as a Rain Sensor and a Water Freeze Detector.
 - **Plugin pools.** A pool is a process that runs plugin types and connects to the backend with a token. On a clustered
-  backend the replica that admits a pool's session hosts it,
-  the pool's plugin instances run there, and what a person, an automation or another plugin does with a running instance
+  backend the replica that admits a pool's session hosts it, the pool's plugin instances run there, and what a person,
+  an automation or another plugin does with a running instance
   reaches it from every replica (see the next entry). The start of a configuration, options, repair or action flow, a
   workflow block, an alert for a subscriber and the assignment of a type are relayed to the host. No pool is created or
   assigned on a cluster until every replica runs this build. The new Pools tab of the Plugins pages

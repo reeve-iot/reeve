@@ -300,7 +300,8 @@ generation's deferred work retries what it could not finish (a pull cut off by a
 a busy lock) after a growing wait, until it succeeds or a newer generation replaces it; generations come only
 from writes, so without its own retry one fault would last until an unrelated write or a restart. A record
 written after a failed reload on the origin still reaches the peers, so a native version whose reload failed
-there is reloaded on every peer at once; a plugin without workloads has no staged rollout.
+there is applied on every peer at once: each peer loads the type, and the host of the pool reloads the instances. A
+plugin without workloads has no staged rollout.
 
 ### Uninstall convergence requires a tombstone
 
@@ -3645,7 +3646,7 @@ decides after it, in this order:
 | The token of another pool, at the route of a pool with a row | 401, the same text | Warning: the pool and the pool the token belongs to | HTTP 401 |
 | The upgrade is accepted and no hello arrives within `PoolHandshake.Timeout` (10 s), or the first frame is not a hello | the handshake ends with `handshake_timeout` and no acknowledgement, or the acknowledgement refuses with `hello_expected` | Warning: the pool and the code | a failed handshake, or the refusal's code |
 | The pool closes the connection before its hello, or the acknowledgement cannot be written | the handshake ends with `handshake_closed` and no acknowledgement | Warning: the pool and the code | a closed connection |
-| The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control, line and paragraph separator and format characters removed, cut to 128 characters) and the backend's build | the code, and in the connect mode both builds |
+| The hello names another build | the acknowledgement refuses with `build_mismatch` | Warning: the pool, the code, the pool's build (control, line and paragraph separator and format characters removed, cut to 128 characters) and the backend's build | the code and both builds |
 | The host began to stop after the upgrade, or while the handshake waited for the hello or for the host slot | `backend_stopping`; the stop signal ends the wait at once and the refusal is written before the connection closes, after the release of a host slot the dial had asked for. A dial that was already admitted gets no refusal: the stop cuts its acknowledgement and the connection closes, and the pool reads `handshake_closed` | nothing | the code, or a closed connection |
 | The hello names another pool than the route, or the pool was closed after the close stamp the gateway took, or a rotation or a deletion closed it while its host slot was being asked for | `pool_unexpected` | Warning: the pool and the code | the code |
 | The replica id the hello names belongs to a replica published now or to a slot the backend holds, one in its grace or one still in its handshake | `replica_unexpected` | Warning: the pool and the code | the code |
