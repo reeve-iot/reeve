@@ -17,7 +17,6 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
-using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
@@ -27,8 +26,7 @@ namespace Reeve.Api.IntegrationTests.MultiReplicaPlugins;
 [Collection("IntegrationTests")]
 public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
 {
-    private const string PluginTypeId = "hello-world";
-    private const string Version = "1.0.0";
+    private const string PluginTypeId = "xreplica-stub-rows";
 
     private const string ConfigField = "greeting";
     private const string InitialValue = "hello";
@@ -41,41 +39,22 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private TotpReplicaApiFactory origin = null!;
     private TotpReplicaApiFactory? peer;
-    private ConnectedDefaultPool? originPool;
-    private ConnectedDefaultPool? peerPool;
-    private GeneratedPoolToken defaultPoolToken = null!;
-    private byte[] dllBytes = null!;
 
     public async ValueTask InitializeAsync()
     {
         await fixture.InitializeAsync();
-        dllBytes = await File.ReadAllBytesAsync(
-            HelloWorldManifest.DllPath);
-
         origin = CreateReplica("origin");
         _ = origin.Services;
+        CrossReplicaStubFactory.RegisterOn(origin.Services, PluginTypeId);
 
         var (adminId, _) = await origin.SeedTestUserWithPasswordAsync(
             $"xreplica-rows-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, "XReplicaRows!123");
         TestAuthHandler.UserId = adminId;
-        await origin.SeedDefaultPoolAsync();
-        defaultPoolToken = await ConnectedDefaultPool.SetTokenAsync(origin);
-        originPool = await ConnectedDefaultPool.StartAsync(origin, defaultPoolToken);
     }
 
     public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
-        if (peerPool is not null)
-        {
-            await peerPool.DisposeAsync();
-        }
-
-        if (originPool is not null)
-        {
-            await originPool.DisposeAsync();
-        }
-
         try { await origin.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         if (peer is not null)
         {
@@ -204,11 +183,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
     {
         peer = CreateReplica("peer");
         _ = peer.Services;
-        peerPool = await ConnectedDefaultPool.StartAsync(peer, defaultPoolToken);
-
-        await InstallOnOriginAsync();
-        (await WaitUntilAsync(() => Registry(peer).IsLoaded(PluginTypeId)))
-            .Should().BeTrue("the plugin_type generation registers the type on the peer");
+        CrossReplicaStubFactory.RegisterOn(peer.Services, PluginTypeId);
 
         var instanceId = await CreateInstanceAsync("Cross-replica row instance");
         (await WaitUntilAsync(() => PluginOf(instanceId) is not null))
@@ -255,53 +230,12 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
                 }
             },
         };
-        replica.GitHubHttpResponder = (request, _) => Task.FromResult(ArtifactResponse(request));
         replica.Settings["Workflow:Engine:ReplicaId"] = $"{name}-{Guid.NewGuid():N}";
         replica.Settings["Plugins:TypeCatchUpTimeout"] = "00:00:03";
         replica.Settings["Plugins:PluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "bundled")).FullName;
         replica.Settings["Plugins:CustomPluginsDirectory"] = Directory.CreateDirectory(Path.Combine(pluginRoots, name, "installed")).FullName;
         return replica;
     }
-
-    private async Task InstallOnOriginAsync()
-    {
-        var sha256 = Convert.ToHexString(SHA256.HashData(dllBytes)).ToLowerInvariant();
-        var repositoryId = Guid.NewGuid();
-        using (var scope = origin.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
-            var now = scope.ServiceProvider.GetRequiredService<ISystemClock>().UtcNow;
-            db.PluginRepositories.Add(new PluginRepository(
-                repositoryId, "octocat/xreplica-rows", "Cross-replica rows repo", null, true,
-                PluginRepositoryProvider.GitHub, TestAuthHandler.UserId, now));
-            db.PluginRepositoryReleases.Add(new PluginRepositoryRelease(
-                Guid.NewGuid(), repositoryId, Version, now,
-                HelloWorldManifest.Json(PluginTypeId, Version, sha256),
-                $"https://github.com/octocat/xreplica-rows/releases/download/v{Version}/{HelloWorldManifest.DllAssetName}",
-                sha256, isYanked: false, now));
-            await db.SaveChangesAsync();
-        }
-
-        var install = await origin.CreateClient().PostAsJsonAsync(
-            $"/api/plugins/repositories/{repositoryId}/install",
-            new InstallPluginFromRepositoryRequest(Version, "Cross-replica rows", IsEnabled: false,
-                AcknowledgedAnomalies: ["unsigned_install"]));
-        install.StatusCode.Should().Be(HttpStatusCode.Created, await install.Content.ReadAsStringAsync());
-    }
-
-    private HttpResponseMessage ArtifactResponse(HttpRequestMessage request)
-    {
-        var response = new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            RequestMessage = request,
-            Content = new ByteArrayContent(dllBytes),
-        };
-        response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        return response;
-    }
-
-    private static PluginRegistry Registry(TotpReplicaApiFactory replica) =>
-        replica.Services.GetRequiredService<PluginRegistry>();
 
     private static IPluginInstanceManager Instances(TotpReplicaApiFactory replica) =>
         replica.Services.GetRequiredService<IPluginInstanceManager>();

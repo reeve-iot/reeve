@@ -13,11 +13,13 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
 {
     private static readonly TimeSpan Admission = TimeSpan.FromSeconds(60);
 
+    private readonly WebApplicationFactory<Program> backend;
     private readonly PoolReplicaBridge bridge;
     private readonly ConnectedPoolProcess process;
 
-    private ConnectedDefaultPool(PoolReplicaBridge bridge, ConnectedPoolProcess process)
+    private ConnectedDefaultPool(WebApplicationFactory<Program> backend, PoolReplicaBridge bridge, ConnectedPoolProcess process)
     {
+        this.backend = backend;
         this.bridge = bridge;
         this.process = process;
     }
@@ -45,7 +47,7 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
             [ConnectedPoolProcess.UrlVariable] = bridge.Address.ToString(),
             [ConnectedPoolProcess.TokenVariable] = token.Raw,
         });
-        var connected = new ConnectedDefaultPool(bridge, process);
+        var connected = new ConnectedDefaultPool(backend, bridge, process);
         try
         {
             await process.WaitForErrorAsync("accepted the handshake", bound: Admission);
@@ -61,7 +63,22 @@ internal sealed class ConnectedDefaultPool : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await EndSessionAsync();
         await process.DisposeAsync();
         await bridge.DisposeAsync();
+    }
+
+    private async Task EndSessionAsync()
+    {
+        var replica = backend.Services.GetRequiredService<IPoolReplicas>().TryGetLocal(PoolSeeding.DefaultPoolId);
+        if (replica is null)
+        {
+            return;
+        }
+
+        var graceEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var registration = replica.Lost.Register(() => graceEnded.TrySetResult());
+        await backend.Services.GetRequiredService<IExternalPoolSessions>().CloseAsync(PoolSeeding.DefaultPoolId, "the test ended");
+        await graceEnded.Task.WaitAsync(Admission);
     }
 }

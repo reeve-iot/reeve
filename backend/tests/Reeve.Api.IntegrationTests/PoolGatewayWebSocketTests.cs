@@ -53,6 +53,13 @@ public sealed class PoolGatewayWebSocketTests
     [Fact]
     public async Task A_dial_of_default_without_a_pool_row_is_refused_with_401_like_the_dial_of_any_id_without_a_row()
     {
+        using (var scope = factory.Services.CreateScope())
+        {
+            var database = scope.ServiceProvider.GetRequiredService<ReeveDbContext>();
+            await database.PluginPoolAssignments.Where(assignment => assignment.PoolId == "default").ExecuteDeleteAsync();
+            await database.PluginPools.Where(pool => pool.Id == "default").ExecuteDeleteAsync();
+        }
+
         var failure = await FailureOfAsync(factory, "default", PoolTokens.Generate().Raw);
 
         failure.Should().Contain("401");

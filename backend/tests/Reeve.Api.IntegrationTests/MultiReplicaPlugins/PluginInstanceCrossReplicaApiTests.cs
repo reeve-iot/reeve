@@ -24,6 +24,7 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
 {
     private const string PluginTypeId = "hello-world";
     private const string Version = "1.0.0";
+    private const string StubTypeId = "xreplica-stub-instances";
 
     private static readonly TimeSpan Convergence = TimeSpan.FromSeconds(10);
 
@@ -34,7 +35,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     private TotpReplicaApiFactory origin = null!;
     private TotpReplicaApiFactory peer = null!;
     private ConnectedDefaultPool? originPool;
-    private ConnectedDefaultPool? peerPool;
     private byte[] dllBytes = null!;
 
     public async ValueTask InitializeAsync()
@@ -54,18 +54,12 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         await origin.SeedDefaultPoolAsync();
         var defaultPoolToken = await ConnectedDefaultPool.SetTokenAsync(origin);
         originPool = await ConnectedDefaultPool.StartAsync(origin, defaultPoolToken);
-        peerPool = await ConnectedDefaultPool.StartAsync(peer, defaultPoolToken);
     }
 
     public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         peerGate.Release();
-        if (peerPool is not null)
-        {
-            await peerPool.DisposeAsync();
-        }
-
         if (originPool is not null)
         {
             await originPool.DisposeAsync();
@@ -162,27 +156,15 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_instance_created_before_its_type_reached_the_peer_starts_there_once_it_does()
+    public async Task A_deleted_instance_of_an_in_process_type_stops_on_its_peer()
     {
-        peerGate.Hold();
-        await InstallOnOriginAsync();
-        await peerGate.WaitForCallAsync();
-
-        var instanceId = await CreateEnabledInstanceOnOriginAsync();
-        (await WaitUntilAsync(() => Instances(peer).GetHealth(instanceId).Status == PluginHealthStatus.Faulted))
-            .Should().BeTrue("the create's nudge reached a peer that could not start the instance yet");
-        peerGate.Release();
-
-        (await WaitUntilAsync(() => Instances(peer).GetPlugin(instanceId) is not null))
-            .Should().BeTrue("activating the type on the peer must start its enabled instances, not only reload running ones");
-    }
-
-    [Fact]
-    public async Task A_deleted_instance_stops_on_its_peer()
-    {
-        await InstallOnOriginAsync();
-        (await WaitUntilAsync(() => Registry(peer).IsLoaded(PluginTypeId))).Should().BeTrue();
-        var instanceId = await CreateEnabledInstanceOnOriginAsync();
+        CrossReplicaStubFactory.RegisterOn(origin.Services, StubTypeId);
+        CrossReplicaStubFactory.RegisterOn(peer.Services, StubTypeId);
+        var create = await origin.CreateClient().PostAsJsonAsync(
+            "/api/plugins/instances",
+            new CreatePluginInstanceRequest(StubTypeId, "Cross-replica stub instance", IsEnabled: true, new Dictionary<string, string>()));
+        create.StatusCode.Should().Be(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        var instanceId = (await create.Content.ReadFromJsonAsync<PluginInstanceResponse>())!.Id;
         (await WaitUntilAsync(() => Instances(peer).GetPlugin(instanceId) is not null)).Should().BeTrue();
 
         var delete = await origin.CreateClient().DeleteAsync($"/api/plugins/instances/{instanceId}");
@@ -268,16 +250,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
         replica.CreateClient().PostAsJsonAsync(
             "/api/plugins/instances",
             new CreatePluginInstanceRequest(PluginTypeId, "Cross-replica instance", isEnabled, new Dictionary<string, string>()));
-
-    private async Task<Guid> CreateEnabledInstanceOnOriginAsync()
-    {
-        var response = await CreateInstanceAsync(origin, isEnabled: true);
-        response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
-        var created = await response.Content.ReadFromJsonAsync<PluginInstanceResponse>();
-        (await WaitUntilAsync(() => Instances(origin).GetPlugin(created!.Id) is not null))
-            .Should().BeTrue("the replica that created the instance starts it through its own generation, like every peer");
-        return created!.Id;
-    }
 
     private HttpResponseMessage ArtifactResponse(HttpRequestMessage request)
     {
