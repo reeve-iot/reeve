@@ -223,7 +223,7 @@ dials the backend Service inside the cluster, on one backend replica or on sever
 The pool host reads them once at start. A setting that is wrong or missing ends the process with exit code 2 and a text
 on its standard error that names the variable and never the token. Every log line the pool writes starts with a UTC
 time. A dial that is not answered within its deadline is a failed attempt and is retried with the others ([the
-dial](../architecture/plugins.md#what-the-pool-host-does-in-the-connect-mode)).
+dial](../architecture/plugins.md#what-the-pool-host-does-at-start)).
 
 | Variable | Meaning |
 |---|---|
@@ -623,7 +623,7 @@ its dial, each refusal of a pool or assignment request and each text of a pool's
 | The devices of a pooled instance read Offline while the instance runs | The host of the pool lost the pool's session and queued an outage record for its devices. When another replica admitted the pool and started the instance before that record was written, the record lands after the start's lift | The next report of the plugin or the next start of the instance brings the devices back. Restart the instance to bring them back at once |
 
 [clustered]: running-multiple-replicas.md#plugin-pools
-[not-get]: ../architecture/plugins.md#what-an-external-pool-does-not-get-from-the-backend
+[not-get]: ../architecture/plugins.md#what-a-pool-does-not-get-from-the-backend
 [proxy-limit]: ../architecture/security/known-limitations.md
 [egress-log]: ../architecture/security/network-egress.md#what-the-log-holds
 [ingress-path]: upgrading.md#the-ingress-sends-the-pool-gateway-to-the-backend

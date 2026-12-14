@@ -88,7 +88,9 @@ Two cases are refused rather than supported:
 
   Run the DELETE only once the pod is gone. Deleting the row of a fenced replica whose process still runs makes it read as gone, so peers may adopt its flows. The same statement without the `state` filter is the housekeeping for rows that are `draining` or expired and whose pod is gone. The library never deletes member rows, so under a Deployment each pod replacement leaves one.
 
-**Manual device redescribe** uses the member ask on every deployment. The claiming replica first asks its local plugin instance. After `NotOwner`, or with no local instance, it tries the other running members in turn.
+**Manual device redescribe** uses the member ask on every deployment. The claiming replica first asks its local plugin
+instance. After `NotOwner`, or with no local instance, it tries the other running members in turn. A native instance
+runs only at the host of its pool, so on any other replica the walk is how the job reaches the host.
 
 - `TargetGone` and `NotTaken` move to the next peer, and so does a peer that also answers `NotOwner`.
 - No owner before the job deadline produces `failed/no-owner` after retry backoff.
@@ -364,7 +366,7 @@ With a PostgreSQL standby, the library waits for synchronous replication before 
 
 | Area | Behaviour |
 |---|---|
-| Plugins | Every replica reads every plugin's manifest, and a native plugin's code runs in the pool process of each. A plugin holding a long-lived connection must take a connection-ownership lease before connecting and self-fence when it loses it. A follower is healthy with a follower annotation, not degraded. |
+| Plugins | Every replica reads every plugin's manifest. A native plugin has one copy, which runs in its pool at the pool's host; a WASM plugin runs on every replica. A plugin holding a long-lived connection must take a connection-ownership lease before connecting and self-fence when it loses it, because a pool that is replaced or moved can run two processes until the grace of its session ends. A follower is healthy with a follower annotation, not degraded. |
 | Device commands | The command goes to the plugin instance that runs on the replica that received it, or, for an instance in a pool another replica hosts, to the host of that pool by a forward ([plugins](../architecture/plugins.md#the-instances-of-a-pool-another-backend-hosts)). A workload's commands to a non-owning replica are written as durable rows and the owner delivers them on its own socket: reliable, with real latency. A plugin whose connection lives on another replica passes the command to its connection-lease holder over the member ask, and the call fails fast when there is no holder ([plugins](../reference/plugins.md)). |
 | Plugin updates | An update's plugin roll reloads one replica at a time and waits for `Workloads:PluginRoll:FleetSize` live replicas before each turn ([below](#a-plugin-update-reloads-one-replica-at-a-time)). |
 | Plugin code | Reload, hot-registration and the three install markers (*Requires restart*, *Rejected*, *Backend too old*) are per replica; the reload of an instance in a pool another replica hosts runs at the host of the pool, and its response names that replica. The replica that served the install writes *Requires restart* and *Rejected*; *Backend too old* can be written by any replica's start or reload ([the outcome table](../architecture/plugins.md#an-install-reports-one-blocked-outcome-and-requires-restart-only-when-a-restart-could-help)). Install and uninstall reach every replica through the `plugin_type` generation, in effect on a serving replica when the write is acknowledged, or within `Plugins:TypeCatchUpTimeout` of it for an artifact still being pulled. A failed or cut-off apply is retried at doubling intervals until it succeeds. Instance create, delete, enable, disable and edit reach every replica through the `plugin_instance` generation. A replica asked for an installed type it has not loaded yet loads it on the spot and answers once it has. One that cannot within `Plugins:TypeCatchUpTimeout` answers 503 with `Retry-After`. A replica that could not hot-register says so, and rolling the deployment converges plugin code. Each replica's convergence stops instances whose row is disabled or gone and restarts a copy whose row an operator's edit has moved on, and until it has, it does not dispatch to the stale copy. An edit that reaches a replica during its own plugin-roll turn is refused there and leaves that replica's copy stopped. The next generation or the recovery sweep (`Plugins:InstanceSweepInterval`) starts it again. A plugin's own writes to its settings row advance no revision and restart nothing. |
@@ -467,7 +469,9 @@ When Redis fails, the store fails open at once while disconnected and skips Redi
 
 ## Observation replication
 
-A workload adapter holds one session, on one replica, and that replica's plugin builds its view of the devices from the adapter's frames. Every other replica's copy of the plugin sees none of them. Observation replication gives them those frames.
+A workload adapter holds one session, on one replica. Where the plugin has a copy on every replica, only the copy beside
+the session sees the adapter's frames and builds its view of the devices from them. Observation replication gives the
+other copies those frames.
 
 `Workloads:ObservationReplication:Enabled` controls whether this path runs. Unset, it follows `Coordination:Clustered`. Set `Workloads__ObservationReplication__Enabled=true` or `false` to override that, including on a single replica. The chart leaves it unset and relies on its `Coordination__Clustered` value, and the Compose multi-replica overlay turns coordination on.
 

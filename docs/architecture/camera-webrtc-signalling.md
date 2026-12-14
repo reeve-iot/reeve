@@ -444,9 +444,9 @@ decoration: the reference Matter camera reports one encoder, so "busy" is the or
 detail is what the viewer is shown. Name the camera, not the gate.
 
 `CanNegotiateAsync` is the side-effect-free half. It defaults to true, and a plugin that owns every camera
-it publishes can leave it alone. Override it where that is not so: a plugin object lives on every backend
-replica while the workload it drives lives on exactly one, so a non-owning replica that answers true
-advertises a transport each session then fails. A false answer therefore holds for the asking replica only.
+it publishes can leave it alone. Override it where that is not so: a plugin has one copy, at the host of its pool,
+and a backend that does not host the pool forwards the question to it, while the workload it drives lives on exactly one
+backend. A plugin that answers true for a camera it cannot serve advertises a transport each session then fails.
 
 The rules the types cannot state:
 

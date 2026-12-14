@@ -175,12 +175,12 @@ host abandons the call and faults the instance.
 
 ### Plugins hold no device state and lease before connecting
 
-Every replica reads every plugin's manifest and runs its native code in a pool of its own, so a plugin keeps no device
-state in memory. It takes the connection-ownership lease before opening a long-lived connection, polls it, and
-self-fences when it is lost.
-A probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the differences
-listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader election on
-the broker or the distributed cache.
+A native plugin's code runs in one pool, at the pool's host, and a WASM plugin runs on every replica. A pool process is
+replaced or moved, and its old process can outlive the grace of its session, so a plugin keeps no device state in
+memory. It takes the connection-ownership lease before opening a long-lived connection, polls it, and self-fences when
+it is lost. A probe failure counts as lease loss. A pooled plugin gets the same lease through the backend, with the
+differences listed in [plugin authoring](../development/plugin-authoring.md#connection-ownership). Do not build a leader
+election on the broker or the distributed cache.
 
 ### Plugin-derived state keeps the plugin id, never the plugin
 

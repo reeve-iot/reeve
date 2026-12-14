@@ -1,8 +1,9 @@
 # Multi-replica cluster
 
-Reeve runs active-active. Every backend replica serves requests, runs every plugin instance and answers for every
-installed type. One PostgreSQL database decides ownership, liveness and held slots. One Redis carries hints and
-short-lived coordination that is safe to lose. A single replica is a fleet of one and runs the same code paths.
+Reeve runs active-active. Every backend replica serves requests and answers for every installed type; a native plugin
+instance runs at the host of its pool and a WASM instance on every replica. One PostgreSQL database decides ownership,
+liveness and held slots. One Redis carries hints and short-lived coordination that is safe to lose. A single replica is
+a fleet of one and runs the same code paths.
 
 The shared rules are in [constraints](constraints.md#concurrency-and-multi-replica-operation). Operator procedures
 (scaling out, removing a replica, skips, floors) are in
@@ -638,7 +639,8 @@ is fresh and names its process, so a member whose report is older than 45 s is t
 
 ### Redescribe walks the running peers
 
-A manual redescribe asks its local plugin instance first, then each running peer in turn over the member ask. Only the
+A manual redescribe asks its local plugin instance first, then each running peer in turn over the member ask. A native
+instance runs only at the host of its pool, so on any other replica the walk is how the job reaches the host. Only the
 plugin knows which connection lease serves a device, so the host has no lease key to read a holder for. A peer that
 crashed inside its lease still reads as running, and the ask to it waits `DeviceModel:RedescribeCallTimeout` (120 s) plus
 2 s before the walk moves on. The job stays durable in the device-model job store. Its lease is at least that timeout and
@@ -826,11 +828,13 @@ WebSocket upgrades gets no realtime, and nothing falls back to long polling or s
   socket was down is re-read by the clients ([clients](clients.md), [SignalR reference](../reference/signalr.md)).
 
 **Any replica answers for an installed type.** Whether a plugin type is installed is read from its installation record,
-not from the serving replica's registry. A replica asked to create an instance of an installed type it has not loaded yet
-applies the install itself and answers once the type registers. After `Plugins:TypeCatchUpTimeout` it answers 503.
-Starting, resuming and submitting a flow resolve the type the same way and answer `503 PLUGIN_TYPE_NOT_LOADED`, leaving the
-flow as it was. Every replica runs every enabled instance. Creates, deletes, enables and disables reach each replica
-through the `plugin_instance` generation. See [plugins](plugins.md).
+not from the serving replica's registry. A replica asked to create an instance of an installed type it has not loaded
+yet applies the install itself and answers once the type registers. After `Plugins:TypeCatchUpTimeout` it answers 503.
+Starting, resuming and submitting a flow resolve the type the same way and answer `503 PLUGIN_TYPE_NOT_LOADED`, leaving
+the flow as it was. Every replica applies every enabled instance: a WASM instance runs on each, and a native instance
+runs at the host of its pool and is a remote object on the others ([the instances of a pool another backend
+hosts](plugins.md#the-instances-of-a-pool-another-backend-hosts)). Creates, deletes, enables and disables reach each
+replica through the `plugin_instance` generation. See [plugins](plugins.md).
 
 **Balancer resend rules.** The chart's ingress and the Compose balancer resend a request to another replica after a
 connection error or a `503`, up to three tries, for idempotent methods only, and never after a read timeout

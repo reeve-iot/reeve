@@ -517,12 +517,12 @@ serves every node of a per-node scan.
 
 ## Observation replication
 
-An adapter's session terminates on one replica, chosen by the session registry's presence. When replication
-is on, the owner appends the frames its plugin opts into to one Redis stream chain per workload instance,
-and every other replica reads that chain into its own copy of the plugin. Replication is opt-in per session
-and follows the resolved coordination setting unless `Workloads:ObservationReplication:Enabled` says
-otherwise. Which frames a plugin may opt in is on [integrations](integrations.md). Operating it is in
-[running multiple replicas](../operations/running-multiple-replicas.md).
+An adapter's session terminates on one replica, chosen by the session registry's presence. When replication is on, the
+owner appends the frames its plugin opts into to one Redis stream chain per workload instance, and every other replica
+reads that chain into its own copy of the plugin, where it has one. Replication is opt-in per session and follows the
+resolved coordination setting unless `Workloads:ObservationReplication:Enabled` says otherwise. Which frames a plugin
+may opt in is on [integrations](integrations.md). Operating it is in [running multiple
+replicas](../operations/running-multiple-replicas.md).
 
 ### A plugin with one copy replicates nothing
 

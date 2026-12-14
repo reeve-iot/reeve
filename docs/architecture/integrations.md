@@ -94,7 +94,8 @@ A plugin build that still uses the removed `IMqttEgress` is refused with `prefli
 it when it describes the assembly, at the first use of the type on each pool process, and `reeve-plugindev validate`
 checks the same before the build is installed.
 
-A plugin that talks to a broker follows these rules, because every replica loads it:
+A plugin that talks to a broker follows these rules, because a pool that is replaced or moved can run two processes of
+it for a while:
 
 - Every client id is replica-unique, built from `IPluginHostServices.ReplicaId` (for a plugin that has one copy, the id of the backend that hosts its pool, which changes when the pool moves). The broker disconnects the older of
   two connections sharing an id, so a fixed id across replicas is a permanent reconnect storm
@@ -116,7 +117,7 @@ A plugin that talks to a broker follows these rules, because every replica loads
 ## Rules for any integration across replicas
 
 - **A plugin holding a long-lived per-device connection takes the connection-ownership lease before
-  connecting**, or every replica opens its own socket to the same device
+  connecting**, or a second process opens its own socket to the same device
   ([Plugins hold no device state and lease before connecting](constraints.md#plugins-hold-no-device-state-and-lease-before-connecting)).
 - A correlated request/response stream is never sharded: the response has to return to the replica
   that issued the request. A stream mixing a correlated response with ongoing events on one channel

@@ -53,7 +53,8 @@ A plugin type is three things that can disagree:
 - Registered: loaded in this replica's plugin registry. Per replica.
 - Installed: the installation record in PostgreSQL, cluster-wide and durable. It survives having zero
   instances.
-- Instances: the configured instance rows, zero or more per type, each running on every replica.
+- Instances: the configured instance rows, zero or more per type. A native instance runs in the pool its type is
+  assigned to, at the host of that pool only; a WASM instance runs on every replica.
 
 Installing a type creates no instance. The install adds the artifact, the installation record and the
 permission grant; instances are added afterwards, and the install dialogs create the first one as a second
@@ -119,7 +120,7 @@ cannot resolve its grant also runs on an empty grant; it has no running snapshot
 resolves afresh. A start that ran provisionally after the last grant generation's walk ended is corrected only
 by a later grant generation: that case needs a database fault between two reads and fails closed.
 
-### A permission change reloads the plugin's instances on every replica
+### A permission change reloads the plugin's instances
 
 A facade links its capabilities once, at instance start, so a grant change is applied by reloading what it
 would have changed. The serving replica writes the row; the `plugin_grant` generation reaches every replica,
@@ -673,8 +674,9 @@ fleet Degraded.
 
 ### Plugins keep no device state and lease before connecting
 
-Every plugin runs on every replica, so a plugin holds no device state in memory and takes the
-connection-ownership lease before opening a long-lived connection
+A native plugin has one copy, at the host of its pool, and a WASM plugin runs on every replica. A pool process is
+replaced or moved, and its old process can outlive the grace of its session, so a plugin holds no device state in memory
+and takes the connection-ownership lease before opening a long-lived connection
 ([constraints](constraints.md#plugins-hold-no-device-state-and-lease-before-connecting)). How plugin-derived state
 names its plugin is constrained by
 [plugin-derived state](constraints.md#plugin-derived-state-keeps-the-plugin-id-never-the-plugin). The
@@ -3762,7 +3764,7 @@ slot and the host slot are held through the grace and freed after `Lost`. The gr
 kill the pool: it may see the session end up to one liveness timeout before the pool does, and the pool then exits
 within its bound ([a lost session ends the process](#a-lost-session-ends-the-process)), so after the grace its copies of
 the instances are gone, and only then are the leases and bindings of the replica released and its instances started
-elsewhere. `Lost` always waits the grace for an external session: the pool acknowledges `pool.shutdown` before it stops
+elsewhere. `Lost` always waits the grace: the pool acknowledges `pool.shutdown` before it stops
 its plugins, so an acknowledgement says nothing about the copies. After a rotation or a deletion the instances and
 leases of the pool are freed one grace later than they could be. A pool frozen for longer than the grace, such as a
 paused container, can run its old copies for a moment after `Lost`; their calls to the backend fail because the session
@@ -3771,7 +3773,7 @@ is gone ([known limitations](security/known-limitations.md#a-pool-frozen-for-lon
 A session that ended without the backend's request and without the host's stop counts
 `reeve_pool_restarts_total{pool_id}` and logs one Warning; a session the backend ended logs an Information line, and the
 walk that restarts the instances of the pool says who ended the session ([a lost pool restarts its
-instances](#a-lost-pool-restarts-its-instances)). For an external pool the counter counts a session lost, and the
+instances](#a-lost-pool-restarts-its-instances)). The counter counts a session lost, and the
 shipped rule `PluginPoolRestarting` fires for a pool that keeps losing its session.
 
 ### The order at a backend stop
@@ -3795,7 +3797,7 @@ outlive the stop of the instances. A plugin of a pool therefore gets its stop fr
 budget of 5 s shared by all its instances) instead of from the backend's stop of each instance, and its last state
 writes after the session's end are lost, as at any lost session.
 
-### What the pool host does in the connect mode
+### What the pool host does at start
 
 Started with no argument and with `REEVE_POOL_ID` set, `Reeve.PluginHost` dials its backend. It inherits no handle,
 takes the working directory of its image and the environment of its container, and reads its settings once at start.
@@ -3842,7 +3844,7 @@ or runs ends the process with 0 after one Information line that says so, which i
 requested. After a session was accepted and ended, the process exits and does not dial again: the container's restart
 policy starts a fresh process, which mints a fresh replica id.
 
-| Exit code | Meaning in the connect mode |
+| Exit code | Meaning |
 |---|---|
 | 0 | A stop signal, or a shutdown the backend requested: a rotation, a deletion or the backend's own stop (the pool logs one Information line for either, and for a requested shutdown it names the reason) |
 | 1 | The pool failed with an unexpected error |
@@ -3858,9 +3860,10 @@ ends the process](#a-lost-session-ends-the-process);
 [the known limitation](security/known-limitations.md#a-plugins-own-processexit-handler-is-not-covered-by-the-exit-bound)
 says what an operator does about a process that stays).
 
-### What an external pool does not get from the backend
+### What a pool does not get from the backend
 
-A pool is a process in a container of its own, so it does not get what a child of the backend would:
+A pool is a process in a container of its own, and the backend neither starts nor supervises it, so a pool has this from
+its container and its fetch, not from the backend:
 
 | Row | A pool |
 |---|---|
@@ -3873,7 +3876,7 @@ A pool is a process in a container of its own, so it does not get what a child o
 | The network | Where the pool's container runs: a pool on a closed network reaches neither a device on the LAN nor a workload of the backend with its own socket, while the backend dials calls through the vended client |
 
 In its container the pool host is the first process and reaps no orphaned child, and the image starts no init
-process (see [what an external pool does not do](#what-an-external-pool-does-not-do)).
+process (see [what a pool does not do](#what-a-pool-does-not-do)).
 
 ### The build identity
 
@@ -4329,7 +4332,7 @@ with a failure whose text starts with the code ([the pool verifies a type before
 use](#the-pool-verifies-a-type-before-its-first-use)). A build that the backend cannot list is not this code: it is the
 `PluginFilesUnreadableException`, which no call carries.
 
-### What an external pool does not do
+### What a pool does not do
 
 - The backend does not run the pool: the operator's container runtime starts it, and its restart policy has to restart
   it on every exit code. The image starts no init process for its container; the Compose services set `init: true` and
