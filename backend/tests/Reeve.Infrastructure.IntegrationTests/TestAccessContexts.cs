@@ -21,7 +21,7 @@ internal static class TestAccessContexts
         accessor.Principal.Returns((System.Security.Claims.ClaimsPrincipal?)null);
         var authz = new AuthorizationService(db, HomeConfigs.Over(db), new TestClock(DateTimeOffset.UtcNow),
             currentUserAccessor: accessor,
-            patScopeFilter: new PatScopeFilter(db, Substitute.For<Reeve.Application.Auditing.IAuditWriter>()));
+            patScopeFilter: new PatScopeFilter(db, NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>()));
         return Create(db, authz, accessor, time);
     }
 

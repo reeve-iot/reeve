@@ -53,7 +53,7 @@ public sealed class AutomationResumeMarkerWriteTests
         var factory = Substitute.For<ITriggerPluginFactory>();
         factory.TriggerTypeId.Returns("test-trigger");
         var registry = new TriggerPluginRegistry([factory], []);
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: Substitute.For<IDeviceModelAlerts>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), alerts: Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
     }
 
     private static async Task<bool> StoredMarkerAsync(string dbName, Guid automationId)

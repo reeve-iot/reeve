@@ -176,7 +176,7 @@ public sealed class TriggerRearmAcrossReplicasTests : IAsyncLifetime, IClassFixt
         var service = new AutomationService(
             db, WorkflowContextForTests.SharingStoreWith(db), clock,
             registry, TestTriggerConfigProtector.For(registry),
-            new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+            new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
         var edge = new EdgeReplica(service, async () =>
         {
             await db.DisposeAsync();

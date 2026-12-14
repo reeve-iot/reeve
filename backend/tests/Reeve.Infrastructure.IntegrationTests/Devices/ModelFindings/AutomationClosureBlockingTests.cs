@@ -106,7 +106,7 @@ public sealed class AutomationClosureBlockingTests
     private static AutomationService ServiceOver(ReeveDbContext db)
     {
         var registry = new TriggerPluginRegistry([], []);
-        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>());
+        return new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), new TestClock(Now), registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([]), modelRevalidator: Substitute.For<IDeviceModelRevalidator>(), Substitute.For<IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
     }
 
     [Fact]

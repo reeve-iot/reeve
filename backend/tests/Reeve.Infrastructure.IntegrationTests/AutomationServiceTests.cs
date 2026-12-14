@@ -21,11 +21,11 @@ public sealed class AutomationServiceTests
 {
     private readonly TestClock _clock = new(new DateTimeOffset(2026, 3, 31, 12, 0, 0, TimeSpan.Zero));
 
-    private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db, TriggerPluginRegistry registry) CreateService(string dbName, ITriggerPluginFactory[]? factories = null, IDeviceModelAlerts? alerts = null)
+    private (AutomationService service, Reeve.Infrastructure.Persistence.ReeveDbContext db, TriggerPluginRegistry registry) CreateService(string dbName, ITriggerPluginFactory[]? factories = null, IDeviceModelAlerts? alerts = null, Reeve.Application.Auditing.IAuditWriter? auditWriter = null)
     {
         var db = TestDbContextFactory.Create(dbName);
         var registry = new TriggerPluginRegistry(factories ?? [], []);
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts: alerts ?? Substitute.For<IDeviceModelAlerts>());
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), alerts: alerts ?? Substitute.For<IDeviceModelAlerts>(), auditWriter: auditWriter ?? Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
         return (service, db, registry);
     }
 
@@ -39,6 +39,64 @@ public sealed class AutomationServiceTests
         db.Automations.Add(automation);
         await db.SaveChangesAsync();
         return (workflow, automation);
+    }
+
+    private static Reeve.Application.Auditing.AuditEntry[] Audited(Reeve.Application.Auditing.IAuditWriter auditWriter) =>
+        [.. auditWriter.ReceivedCalls().Select(call => (Reeve.Application.Auditing.AuditEntry)call.GetArguments()[0]!)];
+
+    [Fact]
+    public async Task Automation_lifecycle_writes_an_audit_entry_per_change_with_the_actor()
+    {
+        var auditWriter = Substitute.For<Reeve.Application.Auditing.IAuditWriter>();
+        var (service, db, _) = CreateService(nameof(Automation_lifecycle_writes_an_audit_entry_per_change_with_the_actor), auditWriter: auditWriter);
+        var userId = Guid.NewGuid();
+        var (workflow, _) = await SeedAutomationAsync(db, userId);
+
+        var created = await service.CreateAutomationAsync(userId, new CreateAutomationRequest("Lights", null, workflow.Id, null, null));
+        await service.UpdateAutomationAsync(userId, created.Id, new UpdateAutomationRequest("Lights 2", null, workflow.Id, null));
+        await service.SetEnabledAsync(userId, created.Id, false);
+        await service.SetEnabledAsync(userId, created.Id, true);
+        await service.SetDebugModeAsync(userId, created.Id, true);
+        await service.DeleteAutomationAsync(userId, created.Id);
+
+        var entries = Audited(auditWriter);
+        entries.Select(e => e.Action).Should().Equal(
+            "automation.created", "automation.updated", "automation.enabled_changed", "automation.enabled_changed",
+            "automation.debug_mode_changed", "automation.deleted");
+        entries.Should().OnlyContain(e => e.ActorUserId == userId && e.EntityType == "Automation" && e.EntityId == created.Id);
+        System.Text.Json.JsonSerializer.Serialize(entries[2].Metadata).Should().Contain("\"IsEnabled\":false");
+        System.Text.Json.JsonSerializer.Serialize(entries[3].Metadata).Should().Contain("\"IsEnabled\":true");
+    }
+
+    [Fact]
+    public async Task Webhook_trigger_changes_are_audited_without_the_secret()
+    {
+        const string secret = "s3cr3t-value-123";
+        var factory = Substitute.For<ITriggerPluginFactory>();
+        factory.TriggerTypeId.Returns("Webhook");
+        factory.ConfigurationSchema.Returns(new[]
+        {
+            new PluginConfigField("webhookId", "Webhook ID", PluginConfigFieldType.Text, true, false, null, null),
+            new PluginConfigField("secret", "Secret", PluginConfigFieldType.Text, false, true, null, null),
+        });
+        var auditWriter = Substitute.For<Reeve.Application.Auditing.IAuditWriter>();
+        var (service, db, _) = CreateService(nameof(Webhook_trigger_changes_are_audited_without_the_secret), [factory], auditWriter: auditWriter);
+        var userId = Guid.NewGuid();
+        var (workflow, automation) = await SeedAutomationAsync(db, userId);
+        var config = $$"""{"webhookId":"wh-audit","secret":"{{secret}}"}""";
+
+        var added = await service.AddTriggerAsync(userId, automation.Id, new CreateAutomationTriggerRequest("Webhook", config));
+        await service.UpdateTriggerAsync(userId, automation.Id, added.Id, new UpdateAutomationTriggerRequest("Webhook", config));
+        await service.UpdateAutomationAsync(userId, automation.Id, new UpdateAutomationRequest("Auto", null, workflow.Id, null,
+            Triggers: [new UpdateAutomationTriggerItem(added.Id, "Webhook", config)]));
+        await service.DeleteTriggerAsync(userId, automation.Id, added.Id);
+
+        var entries = Audited(auditWriter);
+        entries.Select(e => e.Action).Should().Equal(
+            "automation.trigger.added", "automation.trigger.updated", "automation.updated", "automation.trigger.deleted");
+        entries.Should().OnlyContain(e => e.ActorUserId == userId && e.EntityId == automation.Id);
+        entries.Should().OnlyContain(e => !System.Text.Json.JsonSerializer.Serialize(e.Metadata).Contains(secret));
+        System.Text.Json.JsonSerializer.Serialize(entries[0].Metadata).Should().Contain("Webhook");
     }
 
     [Fact]

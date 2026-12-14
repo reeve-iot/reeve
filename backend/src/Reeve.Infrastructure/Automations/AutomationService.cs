@@ -4,6 +4,7 @@ using Cronos;
 using Microsoft.EntityFrameworkCore;
 using Reeve.EntityFrameworkCore.AdvisoryLocks;
 using Reeve.Application.Abstractions;
+using Reeve.Application.Auditing;
 using Reeve.Application.Automations;
 using Reeve.Application.Common;
 using Reeve.Application.Devices.Canonical;
@@ -39,9 +40,11 @@ public sealed class AutomationService(
     TriggerStateConditionRegistry stateConditions,
     IDeviceModelRevalidator modelRevalidator,
     IDeviceModelAlerts alerts,
+    IAuditWriter auditWriter,
     ReeveReadDbContext? readDb = null) : IAutomationService
 {
     private const string WebhookTriggerTypeId = "Webhook";
+    private const string AutomationAuditEntity = "Automation";
     private const string AutomationObjectType = "automation";
 
     private readonly ReeveDbContext readDb = readDb ?? db;
@@ -147,6 +150,9 @@ public sealed class AutomationService(
 
         await alerts.AutomationsDisabledAsync(disabledNow, AutomationDisabledReasons.DeviceModel, null, cancellationToken).ConfigureAwait(false);
 
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "automation.created", AutomationAuditEntity, automation.Id,
+            new { automation.Name, automation.WorkflowId, TriggerTypes = (request.Triggers ?? []).Select(t => t.TriggerTypeId).ToArray() }), cancellationToken).ConfigureAwait(false);
+
         return await GetAutomationAsync(userId, automation.Id, cancellationToken).ConfigureAwait(false);
     }
 
@@ -202,6 +208,9 @@ public sealed class AutomationService(
 
         await alerts.AutomationsDisabledAsync(disabledNow, AutomationDisabledReasons.DeviceModel, null, cancellationToken).ConfigureAwait(false);
 
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "automation.updated", AutomationAuditEntity, automation.Id,
+            new { automation.Name, automation.WorkflowId, TriggerTypes = request.Triggers?.Select(t => t.TriggerTypeId).ToArray() }), cancellationToken).ConfigureAwait(false);
+
         return await GetAutomationAsync(userId, automation.Id, cancellationToken).ConfigureAwait(false);
     }
 
@@ -222,6 +231,9 @@ public sealed class AutomationService(
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automation.Id, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
         await alerts.AutomationDisabledClearedAsync(automation.Id, cancellationToken).ConfigureAwait(false);
+
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "automation.deleted", AutomationAuditEntity, automation.Id,
+            new { automation.Name }), cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AutomationResponse> SetEnabledAsync(Guid userId, Guid automationId, bool isEnabled, CancellationToken cancellationToken = default)
@@ -241,6 +253,9 @@ public sealed class AutomationService(
         await write.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         if (isEnabled) await alerts.AutomationDisabledClearedAsync(automationId, cancellationToken).ConfigureAwait(false);
+
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "automation.enabled_changed", AutomationAuditEntity, automationId,
+            new { automation.Name, IsEnabled = isEnabled }), cancellationToken).ConfigureAwait(false);
 
         var findingCount = await BlockingErrorCountAsync(automationId, cancellationToken).ConfigureAwait(false);
         return await MapAsync(automation, findingCount, cancellationToken).ConfigureAwait(false);
@@ -266,6 +281,9 @@ public sealed class AutomationService(
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "automation.debug_mode_changed", AutomationAuditEntity, automationId,
+            new { automation.Name, IsDebugMode = isDebugMode }), cancellationToken).ConfigureAwait(false);
 
         var findingCount = await BlockingErrorCountAsync(automationId, cancellationToken).ConfigureAwait(false);
         return await MapAsync(automation, findingCount, cancellationToken).ConfigureAwait(false);
@@ -303,6 +321,9 @@ public sealed class AutomationService(
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "automation.trigger.added", AutomationAuditEntity, automationId,
+            new { TriggerId = trigger.Id, trigger.TriggerTypeId }), cancellationToken).ConfigureAwait(false);
 
         return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
     }
@@ -343,6 +364,9 @@ public sealed class AutomationService(
         }
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
 
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "automation.trigger.updated", AutomationAuditEntity, automationId,
+            new { TriggerId = trigger.Id, trigger.TriggerTypeId }), cancellationToken).ConfigureAwait(false);
+
         return MapTriggerResponse(trigger, await MissingReferenceReader.ForTriggerAsync(db, trigger, cancellationToken).ConfigureAwait(false));
     }
 
@@ -362,6 +386,9 @@ public sealed class AutomationService(
             await write.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
         await modelRevalidator.RevalidateObjectAsync(AutomationObjectType, automationId, devicesBeforeWrite, cancellationToken).ConfigureAwait(false);
+
+        await auditWriter.WriteAsync(new Reeve.Application.Auditing.AuditEntry(userId, "automation.trigger.deleted", AutomationAuditEntity, automationId,
+            new { TriggerId = triggerId, trigger.TriggerTypeId }), cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyCollection<WorkflowExecutionResponse>> GetExecutionsAsync(Guid userId, Guid automationId, bool? hasErrors = null, string? status = null, CancellationToken cancellationToken = default)

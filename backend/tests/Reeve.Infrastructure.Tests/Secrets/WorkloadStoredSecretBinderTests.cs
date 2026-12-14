@@ -284,7 +284,7 @@ public sealed class WorkloadStoredSecretBinderTests
         var cache = new CachedSecretResolver(new SecretResolver(providers), known, new NullSecretResolutionFailureAuditor());
         await cache.RefreshAsync([reference[4..]]);
         var binder = new WorkloadStoredSecretBinder(rows, inputs, new SecretResolver(providers), providers, known, codec,
-            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadParameterEditService>(), Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadParameterEditService>(), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkloadStoredSecretBinder>.Instance);
 
         var outcome = await binder.BindAsync(instanceId, "password", reference, Guid.NewGuid());
@@ -328,7 +328,7 @@ public sealed class WorkloadStoredSecretBinderTests
         var cache = new CachedSecretResolver(new SecretResolver(providers), known, new NullSecretResolutionFailureAuditor());
         await cache.RefreshAsync([reference[4..]]);
         var binder = new WorkloadStoredSecretBinder(rows, inputs, new SecretResolver(providers), providers, known, codec,
-            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadParameterEditService>(), Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
+            Substitute.For<Reeve.Workloads.Abstractions.IWorkloadParameterEditService>(), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkloadStoredSecretBinder>.Instance);
 
         var outcome = await binder.BindAsync(instanceId, "password", reference, Guid.NewGuid());
@@ -383,7 +383,7 @@ public sealed class WorkloadStoredSecretBinderTests
         edits.RebindPasswordReferenceAsync(instanceId, "second", secondValue, reference, Arg.Any<Guid>(), false, Arg.Any<CancellationToken>())
             .Returns(Reeve.Workloads.Abstractions.WorkloadParameterEditResult.Success());
         var binder = new WorkloadStoredSecretBinder(rows, inputs, new SecretResolver(providers), providers,
-            new KnownSecretRegistry(), codec, edits, Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
+            new KnownSecretRegistry(), codec, edits, NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkloadStoredSecretBinder>.Instance);
 
         (await binder.BindAsync(instanceId, "first", "ref:test-vault:app/worker#first", Guid.NewGuid()))

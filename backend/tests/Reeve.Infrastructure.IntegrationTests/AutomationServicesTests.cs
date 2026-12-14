@@ -85,7 +85,7 @@ public sealed class AutomationServicesTests
         triggerFactory.TriggerTypeId.Returns("test-trigger");
         var registry = new TriggerPluginRegistry([triggerFactory], []);
 
-        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>());
+        var service = new AutomationService(db, WorkflowContextForTests.SharingStoreWith(db), _clock, registry, TestTriggerConfigProtector.For(registry), new TriggerStateConditionRegistry([new StateChangeStateCondition(ScopeFactoryForTests.Handing(db))]), modelRevalidator: Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelRevalidator>(), NSubstitute.Substitute.For<Reeve.Application.Devices.ModelFindings.IDeviceModelAlerts>(), NSubstitute.Substitute.For<Reeve.Application.Auditing.IAuditWriter>());
         var workflowId = Guid.NewGuid();
         await db.SeedWorkflowAsync(SeededWorkflow.New(workflowId, "WF", null, "{}", null, null, true, userId, DateTimeOffset.UtcNow, null));
 
