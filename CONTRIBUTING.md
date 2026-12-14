@@ -247,7 +247,8 @@ Maintainers cut a release like this:
 
 Every change lands on `main`. When a minor release reaches its first release candidate, a branch `release/X.Y.0` is
 cut from `main`, and every tag of that line is pushed on it: the release candidates `vX.Y.0-rc.N`, the release
-`vX.Y.0` and its patches `vX.Y.Z`. From then on `main` is the next minor release.
+`vX.Y.0` and its patches `vX.Y.Z`. From then on `main` is the next minor release. A release branch is protected like
+`main`: it takes changes only through reviewed pull requests and is never force-pushed or deleted.
 
 A change reaches a release branch only as a backport of a change already merged to `main`, and only when it is a
 security fix or a fix of a significant defect; features and other fixes wait for the next minor release. A backport is
