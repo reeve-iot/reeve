@@ -142,7 +142,7 @@ internal sealed class HostCalls(HostCallIdentity identity, IPoolCaller host)
                 nameof(HostCalls),
                 identity.ForInstance
                     ? $"The host services of {identity.Owner} are disposed."
-                    : $"The host services of {identity.Owner} ended with the flow step, block or call they were opened for.");
+                    : $"The host services of {identity.Owner} ended with the scope they were opened for.");
         }
     }
 
