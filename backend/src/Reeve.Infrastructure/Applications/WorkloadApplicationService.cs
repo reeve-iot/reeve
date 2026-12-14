@@ -97,10 +97,23 @@ public sealed partial class WorkloadApplicationService(
         var applications = await db.WorkloadApplications.AsNoTracking()
             .OrderBy(application => application.CreatedAtUtc).ThenBy(application => application.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var typeIds = applications.Select(application => application.TypeId).Distinct(StringComparer.Ordinal).ToList();
+        var versions = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var typeId in typeIds)
+        {
+            versions[typeId] = (await groups.GetAsync(typeId, cancellationToken).ConfigureAwait(false))?.InstalledVersion;
+        }
+
+        var releases = await db.WorkloadApplicationReleases.AsNoTracking()
+            .Where(release => typeIds.Contains(release.TypeId))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
         var result = new List<ApplicationDto>(applications.Count);
         foreach (var application in applications)
         {
-            result.Add(await ToDtoAsync(application, cancellationToken).ConfigureAwait(false));
+            var version = versions[application.TypeId];
+            var release = releases.FirstOrDefault(candidate =>
+                candidate.TypeId == application.TypeId && candidate.Version == version);
+            result.Add(await ToDtoAsync(application, version, release?.DeploymentJson, cancellationToken).ConfigureAwait(false));
         }
 
         return result;
@@ -146,6 +159,7 @@ public sealed partial class WorkloadApplicationService(
             ? await AdmitSingletonAsync(type, cancellationToken).ConfigureAwait(false)
             : null;
         await RefuseASecondSingletonAsync(type, cancellationToken).ConfigureAwait(false);
+        await RefuseWhileARemovedSingletonIsTornDownAsync(type, cancellationToken).ConfigureAwait(false);
 
         if (await switchGate.ReadAsync(cancellationToken).ConfigureAwait(false) is { } pending)
         {
@@ -298,6 +312,23 @@ public sealed partial class WorkloadApplicationService(
         }
     }
 
+    private async Task RefuseWhileARemovedSingletonIsTornDownAsync(ApplicationType type, CancellationToken cancellationToken)
+    {
+        if (!type.Singleton)
+        {
+            return;
+        }
+
+        var terminating = await workloadInstances.ListByStateAsync(WorkloadInstanceState.Terminating, cancellationToken)
+            .ConfigureAwait(false);
+        if (terminating.Any(row => string.Equals(row.GroupId, type.TypeId, StringComparison.Ordinal)))
+        {
+            throw new ApplicationRefusedException(
+                ApplicationRefusedException.Busy,
+                $"The workloads of a removed '{type.DisplayName}' application are still being torn down. Deploy it again once they are gone.");
+        }
+    }
+
     private async Task<IClusterMutex> AdmitSingletonAsync(ApplicationType type, CancellationToken cancellationToken)
         => await mutexes.TryAcquireAsync($"application-deploy:{type.TypeId}", cancellationToken).ConfigureAwait(false)
             ?? throw new ApplicationRefusedException(
@@ -366,13 +397,19 @@ public sealed partial class WorkloadApplicationService(
 
     private async Task<ApplicationDto> ToDtoAsync(WorkloadApplication application, CancellationToken cancellationToken)
     {
-        var rows = await workloadInstances.ListByPluginInstanceAsync(application.Id, cancellationToken).ConfigureAwait(false);
         var version = (await groups.GetAsync(application.TypeId, cancellationToken).ConfigureAwait(false))?.InstalledVersion;
         var release = version is null
             ? null
             : await db.WorkloadApplicationReleases.AsNoTracking()
                 .FirstOrDefaultAsync(candidate => candidate.TypeId == application.TypeId && candidate.Version == version, cancellationToken)
                 .ConfigureAwait(false);
+        return await ToDtoAsync(application, version, release?.DeploymentJson, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ApplicationDto> ToDtoAsync(
+        WorkloadApplication application, string? version, string? deploymentJson, CancellationToken cancellationToken)
+    {
+        var rows = await workloadInstances.ListByPluginInstanceAsync(application.Id, cancellationToken).ConfigureAwait(false);
         return new ApplicationDto
         {
             Id = application.Id,
@@ -381,7 +418,7 @@ public sealed partial class WorkloadApplicationService(
             Enabled = application.IsEnabled,
             CreatedAtUtc = application.CreatedAtUtc,
             Version = version,
-            DeploymentJson = release?.DeploymentJson,
+            DeploymentJson = deploymentJson,
             Workloads = [.. rows
                 .OrderBy(row => row.WorkloadId, StringComparer.Ordinal)
                 .Select(row => new ApplicationWorkloadDto

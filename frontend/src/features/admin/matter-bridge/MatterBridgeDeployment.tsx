@@ -136,25 +136,47 @@ function DeployBridge({ type }: { type: ApplicationType }) {
             deploy it. Everything else on these pages works before it runs; nothing is exposed to a controller until
             it does.
           </Typography>
+          <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
+            Run it on a node in the same network segment as the phones and speakers that pair with it: Matter
+            discovery is link-local. The IPv6 and mDNS pre-flight and the firewall rules are in{' '}
+            <code>docs/operations/matter-bridge.md</code>.
+          </Typography>
         </Box>
-        <WorkloadParameterEditForm
-          manifestJson={manifestJson}
-          workloadId={MATTER_BRIDGE_WORKLOAD_ID}
-          currentValues={currentValues}
-          canApprove
-          onSubmit={(parameters) => previewMutation.mutate(parameters)}
-          submitting={previewMutation.isPending}
-          testIdSuffix="bridge-deploy"
-          reservedParameters={reservedParameters}
-          submitLabel="Review deployment"
-          feedback={
-            previewMutation.error ? (
-              <Alert severity="error" role="alert">
-                {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
-              </Alert>
-            ) : null
-          }
-        />
+        {baselineQuery.isLoading ? (
+          <CircularProgress size={24} />
+        ) : baselineQuery.error ? (
+          <Alert
+            severity="error"
+            role="alert"
+            data-testid="matter-bridge-baseline-error"
+            action={
+              <Button color="inherit" size="small" onClick={() => void baselineQuery.refetch()}>
+                Retry
+              </Button>
+            }
+          >
+            {errorMessage(baselineQuery.error, 'What the bridge needs could not be read.')}
+          </Alert>
+        ) : (
+          <WorkloadParameterEditForm
+            manifestJson={manifestJson}
+            workloadId={MATTER_BRIDGE_WORKLOAD_ID}
+            currentValues={currentValues}
+            canApprove
+            onSubmit={(parameters) => previewMutation.mutate(parameters)}
+            submitting={previewMutation.isPending}
+            testIdSuffix="bridge-deploy"
+            reservedParameters={reservedParameters}
+            submitLabel="Review deployment"
+            feedback={
+              previewMutation.error ? (
+                <Alert severity="error" role="alert">
+                  {errorMessage(previewMutation.error, 'The deployment could not be reviewed.')}
+                </Alert>
+              ) : null
+            }
+          />
+        )}
       </Stack>
     )
   }
@@ -220,6 +242,7 @@ function DeployedBridge({ application }: { application: Application }) {
     mutationFn: () => apiClient.applications.remove(application.id, purgeData),
     onSuccess: () => {
       setConfirmRemove(false)
+      setPurgeData(false)
       invalidate()
     },
   })
@@ -232,7 +255,9 @@ function DeployedBridge({ application }: { application: Application }) {
             {application.displayName}
           </Typography>
           <Typography variant="body2" color="textSecondary">
-            {application.version ? `Version ${application.version}` : 'Its workloads are being removed.'}
+            {application.version
+              ? `Version ${application.version}`
+              : 'Reeve has no record of the version its workloads run.'}
           </Typography>
         </Box>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
@@ -256,7 +281,14 @@ function DeployedBridge({ application }: { application: Application }) {
         >
           {application.enabled ? 'Stop the bridge' : 'Start the bridge'}
         </Button>
-        <Button color="error" onClick={() => setConfirmRemove(true)} data-testid="matter-bridge-remove">
+        <Button
+          color="error"
+          onClick={() => {
+            setPurgeData(false)
+            setConfirmRemove(true)
+          }}
+          data-testid="matter-bridge-remove"
+        >
           Remove the bridge
         </Button>
       </Stack>
@@ -281,6 +313,7 @@ function DeployedBridge({ application }: { application: Application }) {
         onConfirm={() => removeMutation.mutate()}
         onCancel={() => {
           removeMutation.reset()
+          setPurgeData(false)
           setConfirmRemove(false)
         }}
         busy={removeMutation.isPending}

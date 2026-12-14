@@ -51,6 +51,7 @@ A deploy is refused, and writes nothing, when:
 | a workload provider switch is pending | `409 held` | deploy after the switch |
 | a single type is deployed already, including one recorded while this deploy materialized | `409 invalid` | change or remove the deployed one. The refused deploy's workloads have no owner; the [orphaned-workload sweep](../operations/troubleshooting.md#workload-rows-without-a-plugin-instance) removes them unless it is disabled or refuses its pass |
 | another deploy of the same single type is in progress | `409 busy` | try again once it finishes |
+| a removed application of the same single type still has workloads being torn down | `409 busy` | deploy again once they are gone |
 | the library refuses the materialization | `409 invalid`, with the library's reason | correct the parameters |
 
 The consent is derived from the manifest, the parameters and the effective provider, as for a plugin

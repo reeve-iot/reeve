@@ -9,15 +9,17 @@ export function manifestJsonOf(deploymentJson: string | null | undefined): strin
   return deploymentJson ? `{"deployment":${deploymentJson}}` : null
 }
 
-export function useMatterBridgeApplication() {
+export function useMatterBridgeApplication(enabled = true) {
   const typesQuery = useQuery({
     queryKey: queryKeys.applications.types,
     queryFn: ({ signal }) => apiClient.applications.types(signal),
     staleTime: 300_000,
+    enabled,
   })
   const listQuery = useQuery({
     queryKey: queryKeys.applications.list,
     queryFn: ({ signal }) => apiClient.applications.list(signal),
+    enabled,
   })
   return {
     type: typesQuery.data?.find((type) => type.typeId === MATTER_BRIDGE_APPLICATION_TYPE) ?? null,

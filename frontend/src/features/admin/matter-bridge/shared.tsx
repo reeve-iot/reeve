@@ -24,7 +24,7 @@ export function MatterBridgeShell({
 }) {
   const permissions = usePermissions()
   const canManage = permissions.includes('integrations.manage')
-  const bridge = useMatterBridgeApplication()
+  const bridge = useMatterBridgeApplication(canManage)
   const notDeployed = !bridge.isLoading && !bridge.error && bridge.application === null
 
   if (!canManage) {

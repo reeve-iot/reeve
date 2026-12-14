@@ -234,6 +234,15 @@ describe('Deploying the Matter bridge', () => {
 
     expect(await screen.findByTestId('matter-bridge-deploy-error')).toHaveTextContent(/Review it again/)
   })
+
+  it('offers no settings while what the bridge needs cannot be read', async () => {
+    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    vi.spyOn(apiClient.applications, 'preview').mockRejectedValue(new ApiError('The preview timed out.', 504))
+    wrap(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByTestId('matter-bridge-baseline-error')).toHaveTextContent('The preview timed out.')
+    expect(screen.queryByRole('button', { name: 'Review deployment' })).not.toBeInTheDocument()
+  })
 })
 
 describe('A deployed Matter bridge', () => {
@@ -263,6 +272,20 @@ describe('A deployed Matter bridge', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith(DEPLOYED.id, true))
+  })
+
+  it('asks again whether to delete the data after the operator cancelled a removal', async () => {
+    const user = setupUser()
+    wrap(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByTestId('matter-bridge-remove'))
+    const first = await screen.findByRole('dialog')
+    await user.click(within(first).getByRole('checkbox'))
+    await user.click(within(first).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByTestId('matter-bridge-remove'))
+
+    expect(within(await screen.findByRole('dialog')).getByRole('checkbox')).not.toBeChecked()
   })
 
   it('edits its settings from the values it runs with', async () => {
@@ -296,6 +319,16 @@ describe('The not-deployed notice on the other tabs', () => {
 
     const notice = await screen.findByTestId('matter-bridge-not-deployed')
     expect(within(notice).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/app/admin/matter-bridge')
+  })
+
+  it('does not read the applications for a user who cannot manage integrations', async () => {
+    signIn([])
+    const list = vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
+    wrap(<MatterBridgeDevicesPage />)
+
+    await screen.findByText('Matter bridge settings are restricted')
+    expect(list).not.toHaveBeenCalled()
+    expect(apiClient.applications.types).not.toHaveBeenCalled()
   })
 
   it('says nothing once the bridge is deployed', async () => {
