@@ -156,6 +156,26 @@ describe('parameter switches', () => {
     expect(parsed.map((parameter) => parameter.name)).toEqual(['shared', 'existingClaim.data'])
     expect(parsed[0].required).toBe(true)
   })
+
+  it('reads number and boolean defaults as the values the form edits', () => {
+    const parsed = parseDeploymentParameters(
+      JSON.stringify({
+        deployment: {
+          workloads: [
+            {
+              parameters: [
+                { name: 'runAsUser', type: 'integer', default: 2000 },
+                { name: 'readOnly', type: 'boolean', default: false },
+                { name: 'label', type: 'text', default: 'Bridge' },
+                { name: 'missing', type: 'text', default: { nested: true } },
+              ],
+            },
+          ],
+        },
+      }),
+    )
+    expect(parsed.map((parameter) => parameter.default)).toEqual(['2000', 'false', 'Bridge', null])
+  })
 })
 
 function manifest(parameters: Array<{ name: string; type: string }>): string {

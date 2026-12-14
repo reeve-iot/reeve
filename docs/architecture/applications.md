@@ -34,6 +34,14 @@ The API lives under `api/applications` and needs `integrations.manage`.
 | `PUT {id}/enabled` | starts or stops it |
 | `DELETE {id}?purgeData=` | tears its workloads down, keeping their volumes unless `purgeData` is true; when a workload could not be marked for teardown the application stays and the request ends in `409 busy`, to be repeated |
 
+An application's types and deployed applications carry their deployment manifest (`deploymentJson`): a type at the
+running build's version, a deployed application at the version its workload group runs. A client renders the
+parameter form from it.
+
+An application's parameters are edited on its workloads with `PUT api/workloads/{id}/parameters`, under the same
+rules as a plugin workload's ([workloads](workloads.md#parameters)). The edit is judged against the consent recorded
+on the application, and an approved edit that needs more records it there.
+
 A deploy is refused, and writes nothing, when:
 
 | Refusal | Status and error code | What to do |
@@ -43,6 +51,7 @@ A deploy is refused, and writes nothing, when:
 | a workload provider switch is pending | `409 held` | deploy after the switch |
 | a single type is deployed already, including one recorded while this deploy materialized | `409 invalid` | change or remove the deployed one. The refused deploy's workloads have no owner; the [orphaned-workload sweep](../operations/troubleshooting.md#workload-rows-without-a-plugin-instance) removes them unless it is disabled or refuses its pass |
 | another deploy of the same single type is in progress | `409 busy` | try again once it finishes |
+| a removed application of the same single type still has workloads being torn down | `409 busy` | deploy again once they are gone |
 | the library refuses the materialization | `409 invalid`, with the library's reason | correct the parameters |
 
 The consent is derived from the manifest, the parameters and the effective provider, as for a plugin

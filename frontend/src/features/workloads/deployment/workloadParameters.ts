@@ -114,6 +114,13 @@ function parseReveals(raw: unknown): ReadonlyMap<string, readonly string[]> {
   return reveals
 }
 
+function parseDefault(value: unknown): string | null {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  return null
+}
+
 function parseParameterEntry(entry: unknown): ParsedParameter | null {
   if (!entry || typeof entry !== 'object') return null
   const p = entry as Record<string, unknown>
@@ -126,7 +133,7 @@ function parseParameterEntry(entry: unknown): ParsedParameter | null {
     displayName: typeof p.displayName === 'string' && p.displayName.length > 0 ? p.displayName : p.name,
     description: typeof p.description === 'string' ? p.description : null,
     required: p.required === true,
-    default: typeof p.default === 'string' ? p.default : null,
+    default: parseDefault(p.default),
     enumValues: Array.isArray(p.enumValues)
       ? p.enumValues.filter((v): v is string => typeof v === 'string')
       : [],

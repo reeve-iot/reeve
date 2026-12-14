@@ -19,6 +19,10 @@ public sealed record ApplicationTypeDto
 
     [JsonPropertyName("singleton")]
     public required bool Singleton { get; init; }
+
+    /// <summary>The type's deployment manifest at <see cref="Version"/>, as JSON.</summary>
+    [JsonPropertyName("deploymentJson")]
+    public required string DeploymentJson { get; init; }
 }
 
 /// <summary>A deployed application and the workloads it owns.</summary>
@@ -39,6 +43,14 @@ public sealed record ApplicationDto
 
     [JsonPropertyName("createdAtUtc")]
     public required DateTimeOffset CreatedAtUtc { get; init; }
+
+    /// <summary>The version of the manifest its workloads run; null once its workload group is gone.</summary>
+    [JsonPropertyName("version")]
+    public string? Version { get; init; }
+
+    /// <summary>The deployment manifest at <see cref="Version"/>, as JSON; null when no record of it exists.</summary>
+    [JsonPropertyName("deploymentJson")]
+    public string? DeploymentJson { get; init; }
 
     [JsonPropertyName("workloads")]
     public IReadOnlyList<ApplicationWorkloadDto> Workloads { get; init; } = [];

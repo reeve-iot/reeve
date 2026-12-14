@@ -37,6 +37,23 @@ beforeEach(() => {
     status: 'authenticated',
   })
   vi.spyOn(apiClient.matterBridge, 'getScenes').mockResolvedValue({ scenes: [] })
+  server.use(
+    http.get('/api/applications/types', () => HttpResponse.json([])),
+    http.get('/api/applications', () =>
+      HttpResponse.json([
+        {
+          id: '33333333-3333-3333-3333-333333333333',
+          typeId: 'matter-bridge',
+          displayName: 'Matter bridge',
+          enabled: true,
+          createdAtUtc: '2026-12-14T12:00:00+00:00',
+          version: '1.4.0',
+          deploymentJson: null,
+          workloads: [],
+        },
+      ]),
+    ),
+  )
 })
 
 function wrap(ui: React.ReactElement) {
@@ -753,52 +770,5 @@ describe('MatterBridgeSetupHelpPage', () => {
 
     await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1))
     expect(putSpy).toHaveBeenCalledWith({ bridgeIdentityId: '00000000-0000-0000-0000-0000000000bb' })
-  })
-})
-
-describe('MatterBridgeShell — the component-not-deployed notice', () => {
-  function setFeatures(features: { matterBridge: boolean } | undefined) {
-    useAuthStore.setState((state) => ({
-      user: state.user ? { ...state.user, features } : state.user,
-    }))
-  }
-
-  it('explains that the component is not deployed, and how to deploy it on both k8s and compose', async () => {
-    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
-    setFeatures({ matterBridge: false })
-    wrap(<MatterBridgeOverviewPage />)
-
-    const notice = await screen.findByRole('status')
-    expect(notice).toHaveTextContent(/not deployed in this installation/i)
-    expect(notice).toHaveTextContent('adapters.matterBridge.enabled: true')
-    expect(notice).toHaveTextContent(/--profile matter-bridge/i)
-    expect(notice).toHaveTextContent('FEATURES_MATTER_BRIDGE=true')
-  })
-
-  it('is a notice, not a dead end — the settings stay reachable so the bridge can be configured first', async () => {
-    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
-    setFeatures({ matterBridge: false })
-    wrap(<MatterBridgeOverviewPage />)
-
-    await waitFor(() => expect(screen.getByLabelText('Instance ID')).toHaveValue('reeve-bridge'))
-    expect(screen.getByRole('status')).toBeInTheDocument()
-  })
-
-  it('says nothing when the component IS deployed', async () => {
-    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
-    setFeatures({ matterBridge: true })
-    wrap(<MatterBridgeOverviewPage />)
-
-    await waitFor(() => expect(screen.getByLabelText('Instance ID')).toHaveValue('reeve-bridge'))
-    expect(screen.queryByText(/not deployed in this installation/i)).not.toBeInTheDocument()
-  })
-
-  it('says nothing when the backend sends no features block — absent is unknown, never "no"', async () => {
-    vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
-    setFeatures(undefined)
-    wrap(<MatterBridgeOverviewPage />)
-
-    await waitFor(() => expect(screen.getByLabelText('Instance ID')).toHaveValue('reeve-bridge'))
-    expect(screen.queryByText(/not deployed in this installation/i)).not.toBeInTheDocument()
   })
 })

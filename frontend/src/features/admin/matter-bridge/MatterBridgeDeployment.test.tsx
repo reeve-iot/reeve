@@ -1,0 +1,385 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setupUser } from '../../../test/userEvent'
+import { render } from '../../../test/render'
+import { server } from '../../../test/server'
+import { useAuthStore } from '../../auth/authStore'
+import type { Application, ApplicationPreviewResponse, ApplicationType } from '../../../contracts/generated/applications'
+import type { MatterBridgeStatusResponse } from '../../../contracts/generated/plugins'
+import type { WorkloadInstanceDetailResponse } from '../../../contracts/generated/workloads'
+import { MatterBridgeOverviewPage } from './MatterBridgeOverviewPage'
+import { MatterBridgeDevicesPage } from './MatterBridgeDevicesPage'
+
+const hub = vi.hoisted(() => ({ onEvent: [] as Array<(payload: unknown) => void> }))
+
+vi.mock('../../../lib/adminHub', () => ({
+  subscribeToAdminHub: (_methods: readonly string[], onEvent: (payload: unknown) => void) => {
+    hub.onEvent.push(onEvent)
+    return () => undefined
+  },
+}))
+
+const DEPLOYMENT_JSON = JSON.stringify({
+  schemaVersion: 1,
+  workloads: [
+    {
+      id: 'matter-bridge',
+      parameters: [
+        { name: 'security.runAsUser', displayName: 'Run as user', type: 'integer', required: true, default: 2000 },
+        { name: 'deviceName', displayName: 'Device name', type: 'text', default: 'Reeve Bridge' },
+      ],
+    },
+  ],
+})
+
+const TYPE: ApplicationType = {
+  typeId: 'matter-bridge',
+  displayName: 'Matter bridge',
+  version: '1.4.0',
+  singleton: true,
+  deploymentJson: DEPLOYMENT_JSON,
+}
+
+const ROW_ID = '44444444-4444-4444-4444-444444444444'
+
+const DEPLOYED: Application = {
+  id: '33333333-3333-3333-3333-333333333333',
+  typeId: 'matter-bridge',
+  displayName: 'Matter bridge',
+  enabled: true,
+  createdAtUtc: '2026-12-14T12:00:00+00:00',
+  version: '1.4.0',
+  deploymentJson: DEPLOYMENT_JSON,
+  workloads: [{ workloadInstanceId: ROW_ID, workloadId: 'matter-bridge', state: 'Running' }],
+}
+
+const PREVIEW: ApplicationPreviewResponse = {
+  consent: {
+    ok: true,
+    error: null,
+    repositoryId: '00000000-0000-0000-0000-000000000000',
+    version: '1.4.0',
+    pluginTypeId: 'matter-bridge',
+    provider: 'docker',
+    requiresApprove: true,
+    workloads: [],
+  },
+  requirementsFingerprint: 'fingerprint-1',
+  requiresPrivilegedInstall: true,
+}
+
+const DETAIL: WorkloadInstanceDetailResponse = {
+  instance: {
+    id: ROW_ID,
+    pluginInstanceId: DEPLOYED.id,
+    pluginTypeId: 'matter-bridge',
+    workloadId: 'matter-bridge',
+    kind: null,
+    provider: 'docker',
+    state: 'Running',
+    stateReason: 'None',
+    stateMessage: null,
+    provisioningPercent: null,
+    desiredSpecHash: 'spec-1',
+    appliedSpecHash: 'spec-1',
+    observeOnly: false,
+    restartCount: 0,
+    lastHealthyAtUtc: null,
+    resolvedParameters: { 'security.runAsUser': '3000', deviceName: 'Hall bridge' },
+  },
+  status: null,
+  recentEvents: [],
+  reservedParameters: [],
+}
+
+const STATUS: MatterBridgeStatusResponse = {
+  config: {
+    enabled: true,
+    instanceId: 'reeve-bridge',
+    bridgeIdentityId: '00000000-0000-0000-0000-0000000000aa',
+    vendorId: 0xfff1,
+    productId: 0x8000,
+    fabricLabel: 'Reeve',
+    exposeCoordinators: false,
+    commandTimeoutMs: 5000,
+  },
+  healthStatus: 'ConfiguredNotChecked',
+  healthMessage: null,
+  lastSuccessfulCheckAtUtc: null,
+  commissioning: {
+    commissioned: false,
+    windowOpen: false,
+    vendorId: 0xfff1,
+    productId: 0x8000,
+    windowKind: null,
+    qrCodePayload: null,
+    manualPairingCode: null,
+    windowExpiresAtUtc: null,
+  },
+  fabrics: [],
+  preflight: [],
+}
+
+function signIn(permissions: string[]) {
+  useAuthStore.setState({
+    user: {
+      id: '00000000-0000-0000-0000-0000000000aa',
+      userName: 'admin',
+      displayName: 'Admin',
+      email: 'admin@example.com',
+      mustChangePassword: false,
+      roles: ['Administrator'],
+      permissions,
+    },
+    status: 'authenticated',
+  })
+}
+
+interface Recorded {
+  previews: unknown[]
+  deploys: unknown[]
+  enabled: unknown[]
+  removals: string[]
+  parameters: unknown[]
+  listReads: number
+  typeReads: number
+}
+
+let recorded: Recorded
+let applications: Application[]
+
+function serve(deployResponse: () => Response = () => {
+  applications = [DEPLOYED]
+  return HttpResponse.json(DEPLOYED, { status: 201 })
+}) {
+  server.use(
+    http.get('/api/integrations/matter-bridge', () => HttpResponse.json(STATUS)),
+    http.get('/api/integrations/matter-bridge/scenes', () => HttpResponse.json({ scenes: [] })),
+    http.get('/api/integrations/matter-bridge/devices', () =>
+      HttpResponse.json({ exposeAllCoordinators: false, devices: [] }),
+    ),
+    http.get('/api/applications/types', () => {
+      recorded.typeReads += 1
+      return HttpResponse.json([TYPE])
+    }),
+    http.get('/api/applications', () => {
+      recorded.listReads += 1
+      return HttpResponse.json(applications)
+    }),
+    http.post('/api/applications/types/matter-bridge/preview', async ({ request }) => {
+      recorded.previews.push(await request.json())
+      return HttpResponse.json(PREVIEW)
+    }),
+    http.post('/api/applications/types/matter-bridge/deploy', async ({ request }) => {
+      recorded.deploys.push(await request.json())
+      return deployResponse()
+    }),
+    http.put(`/api/applications/${DEPLOYED.id}/enabled`, async ({ request }) => {
+      recorded.enabled.push(await request.json())
+      return HttpResponse.json({ ...DEPLOYED, enabled: false })
+    }),
+    http.delete(`/api/applications/${DEPLOYED.id}`, ({ request }) => {
+      recorded.removals.push(new URL(request.url).searchParams.get('purgeData') ?? '')
+      return new HttpResponse(null, { status: 204 })
+    }),
+    http.get(`/api/workloads/${ROW_ID}`, () => HttpResponse.json(DETAIL)),
+    http.put(`/api/workloads/${ROW_ID}/parameters`, async ({ request }) => {
+      recorded.parameters.push(await request.json())
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+}
+
+beforeEach(() => {
+  hub.onEvent.length = 0
+  recorded = { previews: [], deploys: [], enabled: [], removals: [], parameters: [], listReads: 0, typeReads: 0 }
+  applications = []
+  signIn(['integrations.manage', 'workloads.approve'])
+  serve()
+})
+
+describe('Deploying the Matter bridge', () => {
+  it('offers the bridge settings with the manifest defaults while it is not deployed', async () => {
+    render(<MatterBridgeOverviewPage />)
+
+    const card = await screen.findByTestId('matter-bridge-deployment')
+    await waitFor(() => expect(within(card).getByLabelText(/Run as user/)).toHaveValue(2000))
+    expect(within(card).getByLabelText(/Device name/)).toHaveValue('Reeve Bridge')
+    expect(screen.queryByTestId('matter-bridge-not-deployed')).not.toBeInTheDocument()
+  })
+
+  it('reviews the chosen settings, then deploys them with the fingerprint the review returned', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    const runAs = await screen.findByLabelText(/Run as user/)
+    await user.clear(runAs)
+    await user.type(runAs, '1500')
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+
+    await screen.findByTestId('matter-bridge-deploy-review')
+    expect(recorded.previews.at(-1)).toEqual({ parameters: { 'security.runAsUser': '1500', deviceName: 'Reeve Bridge' } })
+    await user.click(screen.getByTestId('matter-bridge-deploy'))
+
+    expect(await screen.findByTestId('matter-bridge-toggle')).toHaveTextContent('Stop the bridge')
+    expect(recorded.deploys).toEqual([
+      {
+        parameters: { 'security.runAsUser': '1500', deviceName: 'Reeve Bridge' },
+        requirementsFingerprint: 'fingerprint-1',
+      },
+    ])
+  })
+
+  it('keeps the settings when the operator goes back from the review', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    const name = await screen.findByLabelText(/Device name/)
+    await user.clear(name)
+    await user.type(name, 'Attic')
+    await user.click(screen.getByRole('button', { name: 'Review deployment' }))
+    await screen.findByTestId('matter-bridge-deploy-review')
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+
+    expect(await screen.findByLabelText(/Device name/)).toHaveValue('Attic')
+  })
+
+  it('does not deploy without the workloads.approve permission', async () => {
+    const user = setupUser()
+    signIn(['integrations.manage'])
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Review deployment' }))
+
+    expect(await screen.findByTestId('matter-bridge-deploy')).toBeDisabled()
+  })
+
+  it('shows why the server refused the deployment', async () => {
+    const user = setupUser()
+    serve(() =>
+      HttpResponse.json(
+        {
+          title: 'Conflict',
+          status: 409,
+          detail: 'What the application requires changed since it was reviewed. Review it again.',
+          errorCode: 'requirements_changed',
+        },
+        { status: 409 },
+      ),
+    )
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Review deployment' }))
+    await user.click(await screen.findByTestId('matter-bridge-deploy'))
+
+    expect(await screen.findByTestId('matter-bridge-deploy-error')).toHaveTextContent(/Review it again/)
+  })
+
+  it('offers no settings while what the bridge needs cannot be read', async () => {
+    server.use(
+      http.post('/api/applications/types/matter-bridge/preview', () =>
+        HttpResponse.json({ title: 'Gateway Timeout', status: 504, detail: 'The preview timed out.' }, { status: 504 }),
+      ),
+    )
+    render(<MatterBridgeOverviewPage />)
+
+    expect(await screen.findByTestId('matter-bridge-baseline-error')).toHaveTextContent('The preview timed out.')
+    expect(screen.queryByRole('button', { name: 'Review deployment' })).not.toBeInTheDocument()
+  })
+})
+
+describe('A deployed Matter bridge', () => {
+  beforeEach(() => {
+    applications = [DEPLOYED]
+  })
+
+  it('stops the bridge', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByTestId('matter-bridge-toggle'))
+
+    await waitFor(() => expect(recorded.enabled).toEqual([{ enabled: false }]))
+  })
+
+  it('shows the state its workload reaches after the operator acted', async () => {
+    applications = [{ ...DEPLOYED, workloads: [{ ...DEPLOYED.workloads[0], state: 'Deploying' }] }]
+    render(<MatterBridgeOverviewPage />)
+    await screen.findByText('Deploying', { selector: '.MuiChip-label' })
+
+    applications = [{ ...DEPLOYED, workloads: [{ ...DEPLOYED.workloads[0], state: 'Healthy' }] }]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+
+    expect(await screen.findByText('Healthy', { selector: '.MuiChip-label' })).toBeInTheDocument()
+  })
+
+  it('removes the bridge and deletes its data only when the operator asks for it', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByTestId('matter-bridge-remove'))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('checkbox'))
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
+
+    await waitFor(() => expect(recorded.removals).toEqual(['true']))
+  })
+
+  it('asks again whether to delete the data after the operator cancelled a removal', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    await user.click(await screen.findByTestId('matter-bridge-remove'))
+    const first = await screen.findByRole('dialog')
+    await user.click(within(first).getByRole('checkbox'))
+    await user.click(within(first).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByTestId('matter-bridge-remove'))
+
+    expect(within(await screen.findByRole('dialog')).getByRole('checkbox')).not.toBeChecked()
+  })
+
+  it('edits its settings from the values it runs with', async () => {
+    const user = setupUser()
+    render(<MatterBridgeOverviewPage />)
+
+    const name = await screen.findByLabelText(/Device name/)
+    expect(name).toHaveValue('Hall bridge')
+    expect(screen.getByLabelText(/Run as user/)).toHaveValue(3000)
+    await user.clear(name)
+    await user.type(name, 'Garage bridge')
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }))
+
+    await waitFor(() =>
+      expect(recorded.parameters).toEqual([{ parameters: { 'security.runAsUser': '3000', deviceName: 'Garage bridge' } }]),
+    )
+  })
+})
+
+describe('The not-deployed notice on the other tabs', () => {
+  it('points at the overview while the bridge is not deployed', async () => {
+    render(<MatterBridgeDevicesPage />)
+
+    const notice = await screen.findByTestId('matter-bridge-not-deployed')
+    expect(within(notice).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/app/admin/matter-bridge')
+  })
+
+  it('does not read the applications for a user who cannot manage integrations', async () => {
+    signIn([])
+    render(<MatterBridgeDevicesPage />)
+
+    await screen.findByText('Matter bridge settings are restricted')
+    expect(recorded.listReads).toBe(0)
+    expect(recorded.typeReads).toBe(0)
+  })
+
+  it('says nothing once the bridge is deployed', async () => {
+    applications = [DEPLOYED]
+    render(<MatterBridgeDevicesPage />)
+
+    await screen.findByText('No eligible devices')
+    await waitFor(() => expect(recorded.listReads).toBeGreaterThan(0))
+    expect(screen.queryByTestId('matter-bridge-not-deployed')).not.toBeInTheDocument()
+  })
+})

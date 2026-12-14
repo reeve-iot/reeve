@@ -176,6 +176,14 @@ public sealed record UsesSharedA(Shared Shared);
 
 public sealed record UsesSharedB(Shared Shared);
 
+public sealed record OwnedDetail(string Value);
+
+public sealed record OwnedRoot(OwnedDetail Detail);
+
+public sealed record UsesOwnedDetail(OwnedDetail Detail);
+
+public sealed record UsesOwnedRoot(OwnedRoot Root);
+
 public sealed record CycleA(CycleB B);
 
 public sealed record CycleB(CycleA? A);

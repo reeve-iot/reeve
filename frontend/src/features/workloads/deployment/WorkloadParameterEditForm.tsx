@@ -49,6 +49,7 @@ export interface WorkloadParameterEditFormProps {
   reservedParameters?: readonly WorkloadReservedParameterDescriptor[]
   provider?: WorkloadProviderName | null
   feedback?: ReactNode
+  submitLabel?: string
 }
 
 function seed(parameters: ParsedParameter[], current: Record<string, string>): Record<string, string> {
@@ -78,6 +79,7 @@ export function WorkloadParameterEditForm({
   feedback,
   reservedParameters,
   provider = null,
+  submitLabel = 'Save parameters',
 }: WorkloadParameterEditFormProps) {
   const deviceSlots = useMemo(
     () => parseDeviceSlotsForWorkload(manifestJson, workloadId),
@@ -310,7 +312,7 @@ export function WorkloadParameterEditForm({
           title={saveBlocked ? CAPABILITY_SWITCHED_OFF_TITLE : undefined}
           data-testid={`workload-param-save${suffix}`}
         >
-          {submitting ? 'Saving…' : 'Save parameters'}
+          {submitting ? 'Saving…' : submitLabel}
         </Button>
       </Box>
     </Stack>

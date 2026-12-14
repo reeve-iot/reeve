@@ -106,7 +106,7 @@ internal sealed class Graph
             var expr = BoundMemberExpr(type, key, member);
             foreach (var referenced in Refs(expr))
             {
-                VisitReferenced(key, referenced, direction, area, rootOwners);
+                VisitReferenced(key, referenced, direction, existing.Owner, rootOwners);
             }
         }
     }

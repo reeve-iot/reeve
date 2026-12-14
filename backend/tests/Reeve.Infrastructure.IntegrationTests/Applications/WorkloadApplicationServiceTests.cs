@@ -41,6 +41,7 @@ public sealed class WorkloadApplicationServiceTests
     private readonly IWorkloadRequirementsService requirements = Substitute.For<IWorkloadRequirementsService>();
     private readonly IWorkloadLifecycleService lifecycle = Substitute.For<IWorkloadLifecycleService>();
     private readonly IWorkloadInstanceRepository workloadInstances = Substitute.For<IWorkloadInstanceRepository>();
+    private readonly IWorkloadGroupRepository groups = Substitute.For<IWorkloadGroupRepository>();
     private readonly IApplicationConsentEnforcer enforcer = Substitute.For<IApplicationConsentEnforcer>();
     private readonly IDeploymentCapabilities capabilities = Substitute.For<IDeploymentCapabilities>();
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
@@ -54,6 +55,8 @@ public sealed class WorkloadApplicationServiceTests
         mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => Substitute.For<IClusterMutex>());
         workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<WorkloadInstance>());
+        workloadInstances.ListByStateAsync(Arg.Any<WorkloadInstanceState>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<WorkloadInstance>());
         lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
             .Returns(WorkloadMaterializeResult.Materialized);
@@ -364,6 +367,49 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
+    public async Task A_singleton_deploy_is_refused_while_the_workloads_of_a_removed_one_are_torn_down()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_is_refused_while_the_workloads_of_a_removed_one_are_torn_down));
+        var leftover = Row(Guid.NewGuid(), Guid.NewGuid());
+        leftover.TransitionTo(WorkloadInstanceState.Terminating, WorkloadStateReason.Uninstalling, "removed", clock.UtcNow);
+        IReadOnlyList<WorkloadInstance> terminating = [leftover];
+        workloadInstances.ListByStateAsync(WorkloadInstanceState.Terminating, Arg.Any<CancellationToken>()).Returns(terminating);
+
+        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Listing_applications_reads_the_manifest_of_the_version_each_group_runs()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Listing_applications_reads_the_manifest_of_the_version_each_group_runs));
+        await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+        var group = WorkloadGroup.Record(TypeId, ApplicationManifestSource.SourceKey, Version, clock.UtcNow);
+        groups.GetAsync(TypeId, Arg.Any<CancellationToken>()).Returns(group);
+
+        var listed = await Service(db).ListAsync(CancellationToken.None);
+
+        listed.Should().ContainSingle().Which.DeploymentJson.Should().Be(catalog.Find(TypeId)!.DeploymentJson);
+    }
+
+    [Fact]
+    public async Task A_deployed_application_reads_the_manifest_of_the_version_its_group_runs()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_deployed_application_reads_the_manifest_of_the_version_its_group_runs));
+        var deployed = await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+        var group = WorkloadGroup.Record(TypeId, ApplicationManifestSource.SourceKey, Version, clock.UtcNow);
+        groups.GetAsync(TypeId, Arg.Any<CancellationToken>()).Returns(group);
+
+        var read = await Service(db).GetAsync(deployed.Id, CancellationToken.None);
+
+        read.Version.Should().Be(Version);
+        read.DeploymentJson.Should().Be(catalog.Find(TypeId)!.DeploymentJson);
+    }
+
+    [Fact]
     public async Task An_unknown_application_type_is_not_found()
     {
         await using var db = TestDbContextFactory.Create(nameof(An_unknown_application_type_is_not_found));
@@ -401,6 +447,7 @@ public sealed class WorkloadApplicationServiceTests
             requirements,
             lifecycle,
             workloadInstances,
+            groups,
             Substitute.For<IWorkloadProviderSwitchGate>(),
             settings,
             providers,

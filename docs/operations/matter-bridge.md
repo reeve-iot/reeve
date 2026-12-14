@@ -53,10 +53,17 @@ The published image is available for linux/amd64 and linux/arm64, runs `node dis
 
 The bridge is a Reeve [application](../architecture/applications.md): the backend deploys it through its workload
 provider (Docker, Kubernetes or Manual), the same way it runs a plugin's workloads. One installation runs at most one
-bridge. Deploy it with `POST api/applications/types/matter-bridge/preview` and then
-`POST api/applications/types/matter-bridge/deploy` with the requirements fingerprint the preview returned; the deploy
-needs `workloads.approve`. The bridge uses the host network, so the deploy also needs the `privileged-install`
-switch on.
+bridge.
+
+While it is not deployed, **Admin, Matter Bridge, Overview** opens with its settings. **Review deployment** shows
+what the bridge needs from the host, and **Deploy the bridge** deploys exactly that; it needs `workloads.approve`.
+The bridge uses the host network, so the deploy also needs the `privileged-install` switch on. Once it is deployed,
+the same card stops, starts and removes it and edits its settings; a change that needs more than the bridge was
+deployed with asks for `workloads.approve` again. The other Matter Bridge tabs say when it is not deployed.
+
+The same steps are available from the API: `POST api/applications/types/matter-bridge/preview`, then
+`POST api/applications/types/matter-bridge/deploy` with the requirements fingerprint the preview returned. Its
+settings are edited with `PUT api/workloads/{id}/parameters` on its workload.
 
 The bridge commissions over IP and multicast name resolution only. There is no Bluetooth in it, so it needs no device
 mounts, but it needs an identity on the controllers' own LAN segment: multicast plus a usable IPv6 address on the
