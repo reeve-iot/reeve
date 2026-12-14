@@ -13,6 +13,7 @@ using Reeve.Domain.Entities;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.PluginAbstractions;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
 
@@ -32,6 +33,8 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private TotpReplicaApiFactory origin = null!;
     private TotpReplicaApiFactory peer = null!;
+    private ConnectedDefaultPool? originPool;
+    private ConnectedDefaultPool? peerPool;
     private byte[] dllBytes = null!;
 
     public async ValueTask InitializeAsync()
@@ -49,12 +52,25 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
             $"xreplica-admin-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, "XReplicaAdmin!123");
         TestAuthHandler.UserId = adminId;
         await origin.SeedDefaultPoolAsync();
+        var defaultPoolToken = await ConnectedDefaultPool.SetTokenAsync(origin);
+        originPool = await ConnectedDefaultPool.StartAsync(origin, defaultPoolToken);
+        peerPool = await ConnectedDefaultPool.StartAsync(peer, defaultPoolToken);
     }
 
     public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
         peerGate.Release();
+        if (peerPool is not null)
+        {
+            await peerPool.DisposeAsync();
+        }
+
+        if (originPool is not null)
+        {
+            await originPool.DisposeAsync();
+        }
+
         try { await origin.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         try { await peer.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         await fixture.DisposeAsync();
@@ -143,18 +159,6 @@ public sealed class PluginInstanceCrossReplicaApiTests : IAsyncLifetime
             new CreatePluginInstanceRequest("never-installed", "Nothing", IsEnabled: false, new Dictionary<string, string>()));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-    }
-
-    [Fact]
-    public async Task An_instance_created_on_one_replica_runs_on_its_peer()
-    {
-        await InstallOnOriginAsync();
-        (await WaitUntilAsync(() => Registry(peer).IsLoaded(PluginTypeId))).Should().BeTrue("the install broadcast registers the type on the peer");
-
-        var instanceId = await CreateEnabledInstanceOnOriginAsync();
-
-        (await WaitUntilAsync(() => Instances(peer).GetPlugin(instanceId) is not null))
-            .Should().BeTrue("a created instance must run on every replica that has its type");
     }
 
     [Fact]

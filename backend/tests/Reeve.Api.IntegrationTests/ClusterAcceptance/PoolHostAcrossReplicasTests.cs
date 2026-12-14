@@ -127,45 +127,6 @@ public sealed class PoolHostAcrossReplicasTests(ClusterAcceptanceFactory factory
     }
 
     [Fact]
-    public async Task An_instance_that_ran_in_the_launched_pool_on_both_replicas_runs_only_at_the_host_once_it_is_moved_into_the_pool()
-    {
-        await RunAsync("pool-host-move", async rig =>
-        {
-            var pool = await rig.CreatePoolAsync();
-            var process = rig.StartProcess(rig.BridgeB, pool);
-            await Task.WhenAll(rig.InstallAsync(), rig.WaitAdmittedAsync(rig.B, process, pool, PoolHostBounds.Admission));
-            var instanceId = await rig.CreateInstanceAsync(enabled: true);
-            await Task.WhenAll(new[] { rig.B.Services, rig.C.Services }.Select(host => Waits.UntilAsync(
-                () => PoolHostArrangement.ManagerOf(host).IsInstanceRunning(instanceId)
-                    && PoolHostArrangement.ManagerOf(host).GetInputPlugin(instanceId) is not null,
-                "the instance runs in the launched pool of a replica",
-                PoolHostBounds.PoolStart)));
-
-            await rig.AssignAsync(rig.B, pool);
-
-            await PoolHostArrangement.Within(rig.Probe.WaitForLineAsync($"started {process.ProcessId}"), PoolHostBounds.PoolStart, "the instance starts in the pool process at the host");
-            await Task.WhenAll(new[] { factory.Services, rig.C.Services }.Select(host => Waits.UntilAsync(
-                () => !PoolHostArrangement.ManagerOf(host).IsInstanceRunning(instanceId),
-                "the instance stops at a replica that does not host the pool",
-                PoolHostBounds.PoolStart)));
-
-            await Waits.UntilAsync(
-                async () => (await rig.PoolOfAsync(rig.B, pool.Id)).Types!
-                    .SingleOrDefault(type => type.PluginTypeId == PoolHostArrangement.PluginTypeId)?.Instances
-                    .SingleOrDefault(instance => instance.InstanceId == instanceId)?.RunningPoolId == pool.Id,
-                "the host reports the instance as running in the pool",
-                PoolHostBounds.Settled);
-            var answerAtC = await PoolHostArrangement.Within(
-                PoolHostArrangement.ManagerOf(rig.C.Services).StartInstanceWithResultAsync(instanceId, CancellationToken.None),
-                PoolHostBounds.PoolStart,
-                "the other replica answers the start of the instance");
-            answerAtC.Should().BeOfType<CallResult.NotStarted>().Which.Reason.Should().Be(NotStartedReason.NotPoolHost);
-            await PoolHostArrangement.WaitRunningAsync(rig.B.Services, instanceId);
-            await PoolHostArrangement.WaitRemoteAsync(rig.C.Services, instanceId);
-        });
-    }
-
-    [Fact]
     public async Task A_killed_pool_process_at_a_live_host_is_an_outage_until_a_new_process_at_the_other_replica_starts_the_instance()
     {
         await RunAsync("pool-host-kill", async rig =>

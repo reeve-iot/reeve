@@ -17,6 +17,7 @@ using Reeve.Infrastructure.Integrations;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Persistence.SeedData;
 using Reeve.Infrastructure.Plugins;
+using Reeve.Infrastructure.Plugins.Pools.External;
 using Reeve.Infrastructure.Plugins.Runtime;
 using Reeve.PluginAbstractions;
 using Reeve.Api.IntegrationTests.MultiReplicaTotp;
@@ -40,6 +41,9 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
     private readonly Guid defaultUserId = TestAuthHandler.UserId;
     private TotpReplicaApiFactory origin = null!;
     private TotpReplicaApiFactory? peer;
+    private ConnectedDefaultPool? originPool;
+    private ConnectedDefaultPool? peerPool;
+    private GeneratedPoolToken defaultPoolToken = null!;
     private byte[] dllBytes = null!;
 
     public async ValueTask InitializeAsync()
@@ -55,11 +59,23 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
             $"xreplica-rows-{Guid.NewGuid():N}", SeedIds.AdministratorRoleId, "XReplicaRows!123");
         TestAuthHandler.UserId = adminId;
         await origin.SeedDefaultPoolAsync();
+        defaultPoolToken = await ConnectedDefaultPool.SetTokenAsync(origin);
+        originPool = await ConnectedDefaultPool.StartAsync(origin, defaultPoolToken);
     }
 
     public async ValueTask DisposeAsync()
     {
         TestAuthHandler.UserId = defaultUserId;
+        if (peerPool is not null)
+        {
+            await peerPool.DisposeAsync();
+        }
+
+        if (originPool is not null)
+        {
+            await originPool.DisposeAsync();
+        }
+
         try { await origin.DisposeAsync(); } catch (TaskCanceledException) { } catch (ObjectDisposedException) { }
         if (peer is not null)
         {
@@ -188,6 +204,7 @@ public sealed class PluginInstanceRowCrossReplicaApiTests : IAsyncLifetime
     {
         peer = CreateReplica("peer");
         _ = peer.Services;
+        peerPool = await ConnectedDefaultPool.StartAsync(peer, defaultPoolToken);
 
         await InstallOnOriginAsync();
         (await WaitUntilAsync(() => Registry(peer).IsLoaded(PluginTypeId)))
