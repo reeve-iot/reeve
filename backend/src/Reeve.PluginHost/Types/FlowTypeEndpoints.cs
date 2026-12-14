@@ -78,6 +78,8 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
             var provider = ProviderOf(instances, scope);
             var flow = ActionFlowEndpoints.Find(provider, request.ActionId)
                 ?? throw new PoolCallException(PluginCallCodes.FlowUnknown, $"The binding subject {scope.SubjectId:N} has no action flow '{request.ActionId}'.");
+            var own = instances.HostServicesOf(request.InstanceId)
+                ?? throw new PoolCallException(PluginCallCodes.InstanceUnknown, $"The binding subject {scope.SubjectId:N} is not running in this pool.");
             var context = new InstanceActionContext
             {
                 FlowId = request.Context.FlowId,
@@ -85,7 +87,7 @@ internal sealed class FlowTypeEndpoints : IPoolTypeEndpoints
                 PluginInstanceId = request.InstanceId,
                 ActionId = request.ActionId,
                 PriorStepAnswers = FlowAnswers.Prior(request.Context.PriorStepAnswers),
-                HostServices = scope.HostServices,
+                HostServices = new ActionStepHostServices(scope.HostServices, own),
             };
             var result = await flow.SubmitAsync(request.StepId, FlowAnswers.Answers(request.Answers), context, token).ConfigureAwait(false);
             return FlowAnswers.Result(result);
