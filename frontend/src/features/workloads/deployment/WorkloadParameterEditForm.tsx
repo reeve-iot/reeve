@@ -345,7 +345,7 @@ interface ParameterFieldProps {
 
 function ParameterField({ param, value, onChange, editing }: ParameterFieldProps) {
   const testId = `param-field-${param.name}`
-  const label = param.displayName + (param.required ? ' *' : '')
+  const label = param.displayName
 
   if (param.widget === 'boolean') {
     return (

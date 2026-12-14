@@ -110,7 +110,7 @@ export function PluginConfigFields({
           return (
             <TextField
               key={field.name}
-              label={field.label + (field.required ? ' *' : '')}
+              label={field.label}
               size="small"
               multiline
               rows={6}
@@ -141,7 +141,7 @@ export function PluginConfigFields({
           return (
             <SecretField
               key={field.name}
-              label={field.label + (field.required ? ' *' : '')}
+              label={field.label}
               value={value}
               disabled={disabled}
               onChange={(next) => onChange(field.name, next)}
@@ -158,7 +158,7 @@ export function PluginConfigFields({
         return (
           <TextField
             key={field.name}
-            label={field.label + (field.required ? ' *' : '')}
+            label={field.label}
             size="small"
             type={kind === 'integer' ? 'number' : 'text'}
             value={value}

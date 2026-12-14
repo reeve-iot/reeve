@@ -89,3 +89,26 @@ describe('PluginConfigFields select', () => {
     expect(screen.getByRole('combobox', { name: /Mode/ })).toHaveTextContent('classic')
   })
 })
+
+describe('PluginConfigFields required marker', () => {
+  const text = { name: 'host', label: 'Host', type: 'Text', required: true, sensitive: false, defaultValue: null, description: null }
+  const select = {
+    name: 'device', label: 'Device to identify', type: 'Select', required: true, sensitive: false,
+    defaultValue: null, description: null, options: [{ value: 'a', label: 'A' }],
+  }
+
+  it('marks a required text field with one asterisk and keeps it required', () => {
+    render(<PluginConfigFields fields={[text]} config={{ host: '' }} onChange={() => {}} />)
+
+    const input = screen.getByLabelText(/^Host/)
+    expect(input).toBeRequired()
+    expect(input.closest('.MuiFormControl-root')?.querySelector('label')?.textContent?.replace(/\s/g, '')).toBe('Host*')
+  })
+
+  it('marks a required select field with one asterisk', () => {
+    render(<PluginConfigFields fields={[select]} config={{ device: '' }} onChange={() => {}} />)
+
+    expect(screen.getByRole('combobox')).toHaveAttribute('aria-required', 'true')
+    expect(document.getElementById('plugin-field-device-label')?.textContent?.replace(/\s/g, '')).toBe('Devicetoidentify*')
+  })
+})
