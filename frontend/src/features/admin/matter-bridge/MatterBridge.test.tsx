@@ -37,19 +37,23 @@ beforeEach(() => {
     status: 'authenticated',
   })
   vi.spyOn(apiClient.matterBridge, 'getScenes').mockResolvedValue({ scenes: [] })
-  vi.spyOn(apiClient.applications, 'types').mockResolvedValue([])
-  vi.spyOn(apiClient.applications, 'list').mockResolvedValue([
-    {
-      id: '33333333-3333-3333-3333-333333333333',
-      typeId: 'matter-bridge',
-      displayName: 'Matter bridge',
-      enabled: true,
-      createdAtUtc: '2026-12-14T12:00:00+00:00',
-      version: '1.4.0',
-      deploymentJson: null,
-      workloads: [],
-    },
-  ])
+  server.use(
+    http.get('/api/applications/types', () => HttpResponse.json([])),
+    http.get('/api/applications', () =>
+      HttpResponse.json([
+        {
+          id: '33333333-3333-3333-3333-333333333333',
+          typeId: 'matter-bridge',
+          displayName: 'Matter bridge',
+          enabled: true,
+          createdAtUtc: '2026-12-14T12:00:00+00:00',
+          version: '1.4.0',
+          deploymentJson: null,
+          workloads: [],
+        },
+      ]),
+    ),
+  )
 })
 
 function wrap(ui: React.ReactElement) {

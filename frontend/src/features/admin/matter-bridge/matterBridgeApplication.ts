@@ -1,6 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '../../../lib/api'
+import { subscribeToAdminHub } from '../../../lib/adminHub'
 import { queryKeys } from '../../../lib/queryKeys'
+import { workloadQueryKeys } from '../../workloads/queryKeys'
 
 export const MATTER_BRIDGE_APPLICATION_TYPE = 'matter-bridge'
 export const MATTER_BRIDGE_WORKLOAD_ID = 'matter-bridge'
@@ -27,4 +30,17 @@ export function useMatterBridgeApplication(enabled = true) {
     isLoading: typesQuery.isLoading || listQuery.isLoading,
     error: typesQuery.error ?? listQuery.error ?? null,
   }
+}
+
+export function useApplicationsRealtimeSync(): void {
+  const queryClient = useQueryClient()
+
+  useEffect(() => {
+    const invalidate = () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.applications.list })
+      void queryClient.invalidateQueries({ queryKey: workloadQueryKeys.all })
+    }
+
+    return subscribeToAdminHub(['WorkloadStatusChanged'], invalidate, invalidate)
+  }, [queryClient])
 }

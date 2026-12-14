@@ -1,18 +1,24 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ThemeProvider } from '@mui/material/styles'
-import { MemoryRouter } from 'react-router-dom'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupUser } from '../../../test/userEvent'
-import { theme } from '../../../lib/theme'
-import { apiClient } from '../../../lib/api'
-import { ApiError } from '../../../lib/http'
+import { render } from '../../../test/render'
+import { server } from '../../../test/server'
 import { useAuthStore } from '../../auth/authStore'
 import type { Application, ApplicationPreviewResponse, ApplicationType } from '../../../contracts/generated/applications'
 import type { MatterBridgeStatusResponse } from '../../../contracts/generated/plugins'
 import type { WorkloadInstanceDetailResponse } from '../../../contracts/generated/workloads'
 import { MatterBridgeOverviewPage } from './MatterBridgeOverviewPage'
 import { MatterBridgeDevicesPage } from './MatterBridgeDevicesPage'
+
+const hub = vi.hoisted(() => ({ onEvent: [] as Array<(payload: unknown) => void> }))
+
+vi.mock('../../../lib/adminHub', () => ({
+  subscribeToAdminHub: (_methods: readonly string[], onEvent: (payload: unknown) => void) => {
+    hub.onEvent.push(onEvent)
+    return () => undefined
+  },
+}))
 
 const DEPLOYMENT_JSON = JSON.stringify({
   schemaVersion: 1,
@@ -130,36 +136,72 @@ function signIn(permissions: string[]) {
   })
 }
 
-function wrap(ui: React.ReactElement) {
-  const qc = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
-  return render(
-    <ThemeProvider theme={theme}>
-      <QueryClientProvider client={qc}>
-        <MemoryRouter>{ui}</MemoryRouter>
-      </QueryClientProvider>
-    </ThemeProvider>,
+interface Recorded {
+  previews: unknown[]
+  deploys: unknown[]
+  enabled: unknown[]
+  removals: string[]
+  parameters: unknown[]
+  listReads: number
+  typeReads: number
+}
+
+let recorded: Recorded
+let applications: Application[]
+
+function serve(deployResponse: () => Response = () => {
+  applications = [DEPLOYED]
+  return HttpResponse.json(DEPLOYED, { status: 201 })
+}) {
+  server.use(
+    http.get('/api/integrations/matter-bridge', () => HttpResponse.json(STATUS)),
+    http.get('/api/integrations/matter-bridge/scenes', () => HttpResponse.json({ scenes: [] })),
+    http.get('/api/integrations/matter-bridge/devices', () =>
+      HttpResponse.json({ exposeAllCoordinators: false, devices: [] }),
+    ),
+    http.get('/api/applications/types', () => {
+      recorded.typeReads += 1
+      return HttpResponse.json([TYPE])
+    }),
+    http.get('/api/applications', () => {
+      recorded.listReads += 1
+      return HttpResponse.json(applications)
+    }),
+    http.post('/api/applications/types/matter-bridge/preview', async ({ request }) => {
+      recorded.previews.push(await request.json())
+      return HttpResponse.json(PREVIEW)
+    }),
+    http.post('/api/applications/types/matter-bridge/deploy', async ({ request }) => {
+      recorded.deploys.push(await request.json())
+      return deployResponse()
+    }),
+    http.put(`/api/applications/${DEPLOYED.id}/enabled`, async ({ request }) => {
+      recorded.enabled.push(await request.json())
+      return HttpResponse.json({ ...DEPLOYED, enabled: false })
+    }),
+    http.delete(`/api/applications/${DEPLOYED.id}`, ({ request }) => {
+      recorded.removals.push(new URL(request.url).searchParams.get('purgeData') ?? '')
+      return new HttpResponse(null, { status: 204 })
+    }),
+    http.get(`/api/workloads/${ROW_ID}`, () => HttpResponse.json(DETAIL)),
+    http.put(`/api/workloads/${ROW_ID}/parameters`, async ({ request }) => {
+      recorded.parameters.push(await request.json())
+      return new HttpResponse(null, { status: 204 })
+    }),
   )
 }
 
-afterEach(() => {
-  cleanup()
-  vi.restoreAllMocks()
-})
-
 beforeEach(() => {
+  hub.onEvent.length = 0
+  recorded = { previews: [], deploys: [], enabled: [], removals: [], parameters: [], listReads: 0, typeReads: 0 }
+  applications = []
   signIn(['integrations.manage', 'workloads.approve'])
-  vi.spyOn(apiClient.matterBridge, 'getStatus').mockResolvedValue(STATUS)
-  vi.spyOn(apiClient.matterBridge, 'getScenes').mockResolvedValue({ scenes: [] })
-  vi.spyOn(apiClient.applications, 'types').mockResolvedValue([TYPE])
-  vi.spyOn(apiClient.applications, 'preview').mockResolvedValue(PREVIEW)
+  serve()
 })
 
 describe('Deploying the Matter bridge', () => {
   it('offers the bridge settings with the manifest defaults while it is not deployed', async () => {
-    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     const card = await screen.findByTestId('matter-bridge-deployment')
     await waitFor(() => expect(within(card).getByLabelText(/Run as user/)).toHaveValue(2000))
@@ -169,10 +211,7 @@ describe('Deploying the Matter bridge', () => {
 
   it('reviews the chosen settings, then deploys them with the fingerprint the review returned', async () => {
     const user = setupUser()
-    const list = vi.spyOn(apiClient.applications, 'list').mockResolvedValueOnce([]).mockResolvedValue([DEPLOYED])
-    const deploy = vi.spyOn(apiClient.applications, 'deploy').mockResolvedValue(DEPLOYED)
-    vi.spyOn(apiClient.workloads, 'detail').mockResolvedValue(DETAIL)
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     const runAs = await screen.findByLabelText(/Run as user/)
     await user.clear(runAs)
@@ -180,25 +219,21 @@ describe('Deploying the Matter bridge', () => {
     await user.click(screen.getByRole('button', { name: 'Review deployment' }))
 
     await screen.findByTestId('matter-bridge-deploy-review')
-    expect(apiClient.applications.preview).toHaveBeenLastCalledWith('matter-bridge', {
-      parameters: { 'security.runAsUser': '1500', deviceName: 'Reeve Bridge' },
-    })
+    expect(recorded.previews.at(-1)).toEqual({ parameters: { 'security.runAsUser': '1500', deviceName: 'Reeve Bridge' } })
     await user.click(screen.getByTestId('matter-bridge-deploy'))
 
-    await waitFor(() =>
-      expect(deploy).toHaveBeenCalledWith('matter-bridge', {
+    expect(await screen.findByTestId('matter-bridge-toggle')).toHaveTextContent('Stop the bridge')
+    expect(recorded.deploys).toEqual([
+      {
         parameters: { 'security.runAsUser': '1500', deviceName: 'Reeve Bridge' },
         requirementsFingerprint: 'fingerprint-1',
-      }),
-    )
-    expect(await screen.findByTestId('matter-bridge-toggle')).toHaveTextContent('Stop the bridge')
-    expect(list).toHaveBeenCalledTimes(2)
+      },
+    ])
   })
 
   it('keeps the settings when the operator goes back from the review', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     const name = await screen.findByLabelText(/Device name/)
     await user.clear(name)
@@ -213,8 +248,7 @@ describe('Deploying the Matter bridge', () => {
   it('does not deploy without the workloads.approve permission', async () => {
     const user = setupUser()
     signIn(['integrations.manage'])
-    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Review deployment' }))
 
@@ -223,11 +257,18 @@ describe('Deploying the Matter bridge', () => {
 
   it('shows why the server refused the deployment', async () => {
     const user = setupUser()
-    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
-    vi.spyOn(apiClient.applications, 'deploy').mockRejectedValue(
-      new ApiError('What the application requires changed since it was reviewed. Review it again.', 409, 'requirements_changed'),
+    serve(() =>
+      HttpResponse.json(
+        {
+          title: 'Conflict',
+          status: 409,
+          detail: 'What the application requires changed since it was reviewed. Review it again.',
+          errorCode: 'requirements_changed',
+        },
+        { status: 409 },
+      ),
     )
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Review deployment' }))
     await user.click(await screen.findByTestId('matter-bridge-deploy'))
@@ -236,9 +277,12 @@ describe('Deploying the Matter bridge', () => {
   })
 
   it('offers no settings while what the bridge needs cannot be read', async () => {
-    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
-    vi.spyOn(apiClient.applications, 'preview').mockRejectedValue(new ApiError('The preview timed out.', 504))
-    wrap(<MatterBridgeOverviewPage />)
+    server.use(
+      http.post('/api/applications/types/matter-bridge/preview', () =>
+        HttpResponse.json({ title: 'Gateway Timeout', status: 504, detail: 'The preview timed out.' }, { status: 504 }),
+      ),
+    )
+    render(<MatterBridgeOverviewPage />)
 
     expect(await screen.findByTestId('matter-bridge-baseline-error')).toHaveTextContent('The preview timed out.')
     expect(screen.queryByRole('button', { name: 'Review deployment' })).not.toBeInTheDocument()
@@ -247,36 +291,44 @@ describe('Deploying the Matter bridge', () => {
 
 describe('A deployed Matter bridge', () => {
   beforeEach(() => {
-    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([DEPLOYED])
-    vi.spyOn(apiClient.workloads, 'detail').mockResolvedValue(DETAIL)
+    applications = [DEPLOYED]
   })
 
   it('stops the bridge', async () => {
     const user = setupUser()
-    const setEnabled = vi.spyOn(apiClient.applications, 'setEnabled').mockResolvedValue({ ...DEPLOYED, enabled: false })
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     await user.click(await screen.findByTestId('matter-bridge-toggle'))
 
-    await waitFor(() => expect(setEnabled).toHaveBeenCalledWith(DEPLOYED.id, false))
+    await waitFor(() => expect(recorded.enabled).toEqual([{ enabled: false }]))
+  })
+
+  it('shows the state its workload reaches after the operator acted', async () => {
+    applications = [{ ...DEPLOYED, workloads: [{ ...DEPLOYED.workloads[0], state: 'Deploying' }] }]
+    render(<MatterBridgeOverviewPage />)
+    await screen.findByText('Deploying', { selector: '.MuiChip-label' })
+
+    applications = [{ ...DEPLOYED, workloads: [{ ...DEPLOYED.workloads[0], state: 'Healthy' }] }]
+    act(() => hub.onEvent.forEach((onEvent) => onEvent({})))
+
+    expect(await screen.findByText('Healthy', { selector: '.MuiChip-label' })).toBeInTheDocument()
   })
 
   it('removes the bridge and deletes its data only when the operator asks for it', async () => {
     const user = setupUser()
-    const remove = vi.spyOn(apiClient.applications, 'remove').mockResolvedValue(undefined)
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     await user.click(await screen.findByTestId('matter-bridge-remove'))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('checkbox'))
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
 
-    await waitFor(() => expect(remove).toHaveBeenCalledWith(DEPLOYED.id, true))
+    await waitFor(() => expect(recorded.removals).toEqual(['true']))
   })
 
   it('asks again whether to delete the data after the operator cancelled a removal', async () => {
     const user = setupUser()
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     await user.click(await screen.findByTestId('matter-bridge-remove'))
     const first = await screen.findByRole('dialog')
@@ -290,8 +342,7 @@ describe('A deployed Matter bridge', () => {
 
   it('edits its settings from the values it runs with', async () => {
     const user = setupUser()
-    const update = vi.spyOn(apiClient.workloads, 'updateParameters').mockResolvedValue(undefined)
-    wrap(<MatterBridgeOverviewPage />)
+    render(<MatterBridgeOverviewPage />)
 
     const name = await screen.findByLabelText(/Device name/)
     expect(name).toHaveValue('Hall bridge')
@@ -301,21 +352,14 @@ describe('A deployed Matter bridge', () => {
     await user.click(screen.getByRole('button', { name: 'Save parameters' }))
 
     await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(ROW_ID, {
-        parameters: { 'security.runAsUser': '3000', deviceName: 'Garage bridge' },
-      }),
+      expect(recorded.parameters).toEqual([{ parameters: { 'security.runAsUser': '3000', deviceName: 'Garage bridge' } }]),
     )
   })
 })
 
 describe('The not-deployed notice on the other tabs', () => {
-  beforeEach(() => {
-    vi.spyOn(apiClient.matterBridge, 'getDevices').mockResolvedValue({ exposeAllCoordinators: false, devices: [] })
-  })
-
   it('points at the overview while the bridge is not deployed', async () => {
-    vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
-    wrap(<MatterBridgeDevicesPage />)
+    render(<MatterBridgeDevicesPage />)
 
     const notice = await screen.findByTestId('matter-bridge-not-deployed')
     expect(within(notice).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/app/admin/matter-bridge')
@@ -323,20 +367,19 @@ describe('The not-deployed notice on the other tabs', () => {
 
   it('does not read the applications for a user who cannot manage integrations', async () => {
     signIn([])
-    const list = vi.spyOn(apiClient.applications, 'list').mockResolvedValue([])
-    wrap(<MatterBridgeDevicesPage />)
+    render(<MatterBridgeDevicesPage />)
 
     await screen.findByText('Matter bridge settings are restricted')
-    expect(list).not.toHaveBeenCalled()
-    expect(apiClient.applications.types).not.toHaveBeenCalled()
+    expect(recorded.listReads).toBe(0)
+    expect(recorded.typeReads).toBe(0)
   })
 
   it('says nothing once the bridge is deployed', async () => {
-    const list = vi.spyOn(apiClient.applications, 'list').mockResolvedValue([DEPLOYED])
-    wrap(<MatterBridgeDevicesPage />)
+    applications = [DEPLOYED]
+    render(<MatterBridgeDevicesPage />)
 
     await screen.findByText('No eligible devices')
-    await waitFor(() => expect(list).toHaveBeenCalled())
+    await waitFor(() => expect(recorded.listReads).toBeGreaterThan(0))
     expect(screen.queryByTestId('matter-bridge-not-deployed')).not.toBeInTheDocument()
   })
 })

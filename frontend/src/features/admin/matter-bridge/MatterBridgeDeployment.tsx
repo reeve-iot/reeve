@@ -21,7 +21,12 @@ import { WorkloadParameterEditForm } from '../../workloads/deployment/WorkloadPa
 import { WorkloadConsentPanel } from '../../workloads/wizard/WorkloadConsentPanel'
 import { UPDATE_IN_PROGRESS_MESSAGE, asCommandConflict, errorMessage } from '../../workloads/deployment/deploymentErrors'
 import { workloadQueryKeys } from '../../workloads/queryKeys'
-import { MATTER_BRIDGE_WORKLOAD_ID, manifestJsonOf, useMatterBridgeApplication } from './matterBridgeApplication'
+import {
+  MATTER_BRIDGE_WORKLOAD_ID,
+  manifestJsonOf,
+  useApplicationsRealtimeSync,
+  useMatterBridgeApplication,
+} from './matterBridgeApplication'
 import type {
   Application,
   ApplicationPreviewResponse,
@@ -40,6 +45,7 @@ function useInvalidateApplications() {
 
 export function MatterBridgeDeploymentCard() {
   const { type, application, isLoading, error } = useMatterBridgeApplication()
+  useApplicationsRealtimeSync()
 
   return (
     <Card elevation={1} sx={{ borderRadius: 2 }} data-testid="matter-bridge-deployment">
