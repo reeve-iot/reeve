@@ -138,8 +138,6 @@ def only_default_network(name):
 def backend_serves_its_pool(name, advertised, waits_for=None):
     backend = services[name]
     environment = backend["environment"]
-    if environment["Plugins__Pools__Default__Launch"] != "None":
-        sys.exit("%s still launches the default pool" % name)
     if any(key.startswith("Plugins__Pools__Default__Token") for key in environment):
         sys.exit("%s is given a default pool token, which the backend refuses at start" % name)
     if pool_tokens & {secret["source"] for secret in backend["secrets"]}:
@@ -220,8 +218,6 @@ DOCKER_GID=4242 docker compose --env-file .env.example -f docker-compose.e2e.yml
 import json, sys
 services = json.load(sys.stdin)["services"]
 backend, pool = services["backend"], services["default-pool"]
-if backend["environment"]["Plugins__Pools__Default__Launch"] != "None":
-    sys.exit("the e2e backend still launches the default pool")
 if "Plugins__Pools__Default__Token" in backend["environment"]:
     sys.exit("the e2e backend is given a default pool token, which it refuses at start")
 if backend["environment"]["E2E__PoolToken"] != pool["environment"]["REEVE_POOL_TOKEN"]:

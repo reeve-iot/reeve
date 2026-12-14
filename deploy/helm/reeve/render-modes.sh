@@ -2960,7 +2960,7 @@ else
 fi
 po_default_backend="$(doc "$po_default" Deployment "$K_RE_REL_BACKEND")"
 if ! grep -qiE 'pool-token|Plugins__Pools__Default__Token|default-pool' <<<"$po_default" \
-  && poenv Plugins__Pools__Default__Launch "$po_default_backend" None; then
+  && ! grep -q 'Plugins__Pools__Default__Launch' <<<"$po_default_backend"; then
   ok "(pool-27) the chart's defaults render no pool and a backend pod with no pool token env, mount or volume"
 else
   bad "(pool-27) the chart's defaults must render no pool, and no pool token env, mount or volume in the backend pod"
@@ -3223,15 +3223,15 @@ if ! grep -qE 'readinessProbe|livenessProbe|startupProbe|REEVE_POOL_READY_FILE' 
 else
   bad "(dp-1) a pool must set no probe and no ready file, and a resource request without a limit"
 fi
-if poenv Plugins__Pools__Default__Launch "$dp_main" None \
+if ! grep -q 'Plugins__Pools__Default__Launch' <<<"$dp_main" \
   && ! grep -q 'Plugins__Pools__Default__Token_FILE' <<<"$dp_main" \
   && poenv REEVE_POOL_TOKEN_FILE "$dp_side" '/run/reeve-secrets/pool/token' \
   && [[ "$(dp_mount "$dp_side" pool-token)" = "/run/reeve-secrets/pool" ]] \
   && poenv REEVE_POOL_ID "$dp_side" default && poenv REEVE_POOL_URL "$dp_side" 'http://rel-reeve-backend\.default\.svc:80' \
   && ! grep -qE 'name: REEVE_POOL_TOKEN$' <<<"$dp_side"; then
-  ok "(dp-2) the backend does not launch the pool and reads no pool token, and the pool dials the backend's Service with a token file of its own mount"
+  ok "(dp-2) the backend is given no launch setting and reads no pool token, and the pool dials the backend's Service with a token file of its own mount"
 else
-  bad "(dp-2) the backend must set Launch=None and no token file, and the pool its id, the Service URL and the token file"
+  bad "(dp-2) the backend must set no launch setting and no token file, and the pool its id, the Service URL and the token file"
 fi
 dp_tokvol="$(dp_volume "$dp_vols" pool-token)"
 dp_pool_tokvol="$(dp_volume "$(awk '/^      volumes:/ { p = 1 } p' <<<"$dp_dep")" pool-token)"
@@ -3262,11 +3262,11 @@ if [[ "$(grep -c '^kind: Deployment$' <<<"$(doc "$dp_cl" Deployment 'pool-defaul
   && grep -qx '  replicas: 1' <<<"$(doc "$dp_cl" Deployment 'pool-default$')" \
   && grep -qx '  replicas: 1' <<<"$(doc "$dp_cl2" Deployment 'pool-default$')" \
   && poenv Coordination__Clustered "$(doc "$dp_cl" Deployment "$K_RE_REL_BACKEND")" true \
-  && poenv Plugins__Pools__Default__Launch "$(doc "$dp_cl" Deployment "$K_RE_REL_BACKEND")" None \
+  && ! grep -q 'Plugins__Pools__Default__Launch' <<<"$(doc "$dp_cl" Deployment "$K_RE_REL_BACKEND")" \
   && ! grep -q 'default-pool$' <<<"$(doc "$dp_cl" Deployment "$K_RE_REL_BACKEND")"; then
-  ok "(dp-5) a clustered backend, by replicas or by coordination.clustered, gets the one Deployment of each pool entry and every replica launches nothing"
+  ok "(dp-5) a clustered backend, by replicas or by coordination.clustered, gets the one Deployment of each pool entry"
 else
-  bad "(dp-5) a clustered backend must render one Deployment of one replica for a pool entry, and backends that launch no pool"
+  bad "(dp-5) a clustered backend must render one Deployment of one replica for a pool entry"
 fi
 
 dp_val_secret="$(doc "$dp_all" Secret 'pool-default-token$')"

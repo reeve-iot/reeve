@@ -99,7 +99,6 @@ services:
       - Repositories__AllowedHosts__1=${E2E_RUNNER_ALIAS:-e2e-runner}
       - Repositories__PlainHttpRegistries__0=host.docker.internal:${MIRROR_PORT:-5010}
       - Repositories__AllowedHosts__2=host.docker.internal:${MIRROR_PORT:-5010}
-      - Plugins__Pools__Default__Launch=None
       - E2E__PoolToken=${E2E_POOL_TOKEN:-rpt_e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e-e2e}
       - Plugins__Pools__EgressProxy__ListenAddress=0.0.0.0
       - Plugins__Pools__EgressProxy__Port=1080

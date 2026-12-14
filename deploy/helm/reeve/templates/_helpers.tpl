@@ -487,9 +487,6 @@ template:
             valueFrom:
               fieldRef:
                 fieldPath: status.podIP
-          {{- /* Every pool connects, so the backend launches none. */}}
-          - name: Plugins__Pools__Default__Launch
-            value: "None"
           {{- /* The proxy the pools reach the network through. A binding's credentials live in the memory of the
                  backend that holds the pool's session, so a pool reaches the proxy of that backend: its pod address. */}}
           - name: Plugins__Pools__EgressProxy__ListenAddress
