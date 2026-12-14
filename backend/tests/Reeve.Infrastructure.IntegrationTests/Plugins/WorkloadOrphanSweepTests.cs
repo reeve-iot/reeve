@@ -117,14 +117,7 @@ public sealed class WorkloadOrphanSweepTests
         var (sweep, dbContext, workloadInstanceId) = await ArrangeAsync(
             nameof(A_row_owned_by_an_application_is_never_observed));
         var ownerId = await OwnerOfAsync(dbContext, workloadInstanceId);
-        dbContext.WorkloadApplications.Add(new Reeve.Domain.Applications.WorkloadApplication(
-            ownerId,
-            "matter-bridge",
-            "Matter bridge",
-            new Reeve.Domain.Workloads.ConsentedDeploymentProfile(
-                new Dictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements>()),
-            null,
-            systemClock.UtcNow));
+        dbContext.WorkloadApplications.Add(Application(ownerId));
         await dbContext.SaveAllAsync();
 
         await sweep.SweepAsync(CancellationToken.None);
@@ -136,10 +129,28 @@ public sealed class WorkloadOrphanSweepTests
     }
 
     [Fact]
-    public async Task An_empty_plugin_instance_table_refuses_the_whole_pass()
+    public async Task An_orphan_is_torn_down_where_applications_are_the_only_owners()
+    {
+        var (sweep, dbContext, workloadInstanceId) = await ArrangeAsync(
+            nameof(An_orphan_is_torn_down_where_applications_are_the_only_owners));
+        var ownerId = await OwnerOfAsync(dbContext, workloadInstanceId);
+        dbContext.PluginInstances.RemoveRange(dbContext.PluginInstances);
+        dbContext.WorkloadApplications.Add(Application(Guid.NewGuid()));
+        await dbContext.SaveAllAsync();
+
+        await sweep.SweepAsync(CancellationToken.None);
+        var second = await sweep.SweepAsync(CancellationToken.None);
+
+        second.Refused.Should().BeFalse();
+        second.TornDown.Should().Equal(workloadInstanceId);
+        lifecycle.UninstalledInstances.Should().Equal(ownerId);
+    }
+
+    [Fact]
+    public async Task An_installation_with_no_owner_at_all_refuses_the_whole_pass()
     {
         var (sweep, dbContext, _) = await ArrangeAsync(
-            nameof(An_empty_plugin_instance_table_refuses_the_whole_pass));
+            nameof(An_installation_with_no_owner_at_all_refuses_the_whole_pass));
 
         dbContext.PluginInstances.RemoveRange(dbContext.PluginInstances);
         await dbContext.SaveAllAsync();
@@ -291,6 +302,16 @@ public sealed class WorkloadOrphanSweepTests
 
         return (sweep, dbContext, workloadInstanceId);
     }
+
+    private Reeve.Domain.Applications.WorkloadApplication Application(Guid id)
+        => new(
+            id,
+            "matter-bridge",
+            "Matter bridge",
+            new Reeve.Domain.Workloads.ConsentedDeploymentProfile(
+                new Dictionary<string, Reeve.Workloads.Abstractions.Domain.WorkloadPrivilegeRequirements>()),
+            null,
+            systemClock.UtcNow);
 
     private static async Task<Guid> OwnerOfAsync(ReeveDbContext dbContext, Guid workloadInstanceId)
         => await dbContext.Workloads().WorkloadInstances.AsNoTracking()

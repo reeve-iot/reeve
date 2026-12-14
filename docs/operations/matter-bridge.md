@@ -82,7 +82,6 @@ parameters are:
 | `vendorId`, `productId` | `0xFFF1`, `0x8001` | The attestation identity; see [production attestation](#production-attestation) |
 | `mediaPort` | `5541` | The UDP port of camera media |
 | `backendUrl` | unset | The backend's HTTP origin, no trailing slash. Needed only for camera media: without it the camera media path refuses and everything else works |
-| `dacKey` | unset | The DAC private key of production attestation |
 | `logLevel` | `notice` | `debug`, `info`, `notice`, `warn`, `error` or `fatal` |
 | `logFormat` | `plain` | `plain`, `ansi` or `html` |
 
@@ -114,9 +113,10 @@ the DAC private key, changed together and correctly. A partial set falls back to
 logged warning. Controllers pin a fabric's vendor identity, so changing it makes every ecosystem
 re-commission.
 
-Supply the DAC key in the `dacKey` parameter, which is stored encrypted like every password parameter. A
-standalone sidecar uses `MATTER_DAC_KEY_FILE` or `MATTER_DAC_KEY`, never both. The bridge waits up to 30 seconds for a missing key file and then refuses to start; an empty file is
-refused at once.
+The bridge application does not support production attestation: its parameters carry none of that material, so it
+always runs the test chain. The bridge itself reads the material from those variables, with the DAC key in
+`MATTER_DAC_KEY_FILE` or `MATTER_DAC_KEY`, never both. It waits up to 30 seconds for a missing key file and then
+refuses to start; an empty file is refused at once.
 
 ## Setting it up
 
@@ -447,6 +447,9 @@ bad value stops the start.
 | `MATTER_VENDOR_ID`, `MATTER_PRODUCT_ID`, `MATTER_DAC_PEM`, `MATTER_PAI_PEM`, `MATTER_CD_DER`, `MATTER_DAC_KEY` or `MATTER_DAC_KEY_FILE` | unset | Production attestation. All or nothing: a partial set falls back to the test vendor id |
 
 ### Helm chart values (`adapters.matterBridge`)
+
+The backend does not accept the bridge these values render: it has no workload row, so its token authenticates
+nothing. Deploy the bridge as an application instead ([Deploying it](#deploying-it)).
 
 | Key | Default | Effect |
 |---|---|---|

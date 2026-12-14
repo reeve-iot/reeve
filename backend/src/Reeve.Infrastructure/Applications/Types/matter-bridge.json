@@ -118,12 +118,6 @@
           "description": "The backend's HTTP origin, from where the bridge fetches camera media. Leave it empty when no camera is exposed."
         },
         {
-          "name": "dacKey",
-          "type": "password",
-          "displayName": "DAC private key",
-          "description": "The device attestation key of a certified bridge. Leave it empty to use the test attestation."
-        },
-        {
           "name": "logLevel",
           "type": "enum",
           "default": "notice",
@@ -148,7 +142,6 @@
         { "name": "MATTER_BRIDGE_PRODUCT_ID", "from": "parameter:productId" },
         { "name": "MATTER_BRIDGE_NETWORK_INTERFACE", "from": "parameter:networkInterface" },
         { "name": "MATTER_BRIDGE_MEDIA_PORT", "from": "parameter:mediaPort" },
-        { "name": "MATTER_DAC_KEY", "from": "parameter:dacKey" },
         { "name": "MATTER_LOG_LEVEL", "from": "parameter:logLevel" },
         { "name": "MATTER_LOG_FORMAT", "from": "parameter:logFormat" },
         { "name": "MATTER_BRIDGE_PORT", "from": "literal:5540" },

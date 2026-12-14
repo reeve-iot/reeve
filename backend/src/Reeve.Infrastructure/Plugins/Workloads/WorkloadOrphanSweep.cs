@@ -58,17 +58,16 @@ public sealed class WorkloadOrphanSweep(
 
         var pluginOwners = await dbContext.PluginInstances.AsNoTracking()
             .Select(instance => instance.Id).ToListAsync(ct).ConfigureAwait(false);
-        if (pluginOwners.Count == 0)
-        {
-            logger.LogWarning(
-                "Orphaned-workload sweep refused: integration.plugin_instances is EMPTY, so every workload row "
-                + "would read as orphaned. Nothing was torn down.");
-            return Refuse();
-        }
-
         var applicationOwners = await dbContext.WorkloadApplications.AsNoTracking()
             .Select(application => application.Id).ToListAsync(ct).ConfigureAwait(false);
         var owners = pluginOwners.Concat(applicationOwners).ToList();
+        if (owners.Count == 0)
+        {
+            logger.LogWarning(
+                "Orphaned-workload sweep refused: there is no plugin instance and no application, so every workload row "
+                + "would read as orphaned. Nothing was torn down.");
+            return Refuse();
+        }
 
         var orphans = await workloadsDbContext.WorkloadInstances.AsNoTracking()
             .Where(workload => workload.State != WorkloadInstanceState.Terminating

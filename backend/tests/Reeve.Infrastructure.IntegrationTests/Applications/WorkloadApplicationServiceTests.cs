@@ -8,13 +8,16 @@ using Reeve.Application.Authorization;
 using Reeve.Application.Configuration;
 using Reeve.Application.Workloads;
 using Reeve.Contracts.Applications;
+using Reeve.Contracts.Workloads;
 using Reeve.Infrastructure.Applications;
+using Reeve.Infrastructure.Cluster.Mutex;
 using Reeve.Infrastructure.Persistence;
 using Reeve.Infrastructure.Plugins;
 using Reeve.Infrastructure.Workloads.Consent;
 using Reeve.Infrastructure.Workloads.Preview;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Domain.Network;
@@ -41,11 +44,15 @@ public sealed class WorkloadApplicationServiceTests
     private readonly IApplicationConsentEnforcer enforcer = Substitute.For<IApplicationConsentEnforcer>();
     private readonly IDeploymentCapabilities capabilities = Substitute.For<IDeploymentCapabilities>();
     private readonly ISystemClock clock = Substitute.For<ISystemClock>();
+    private readonly IWorkloadInstallPreviewService preview = Substitute.For<IWorkloadInstallPreviewService>();
+    private readonly IClusterMutexProvider mutexes = Substitute.For<IClusterMutexProvider>();
 
     public WorkloadApplicationServiceTests()
     {
         clock.UtcNow.Returns(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
         capabilities.IsOn(Arg.Any<CapabilitySwitch>()).Returns(true);
+        mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Substitute.For<IClusterMutex>());
         workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<WorkloadInstance>());
         lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
@@ -85,6 +92,88 @@ public sealed class WorkloadApplicationServiceTests
         stored.DeployedByUserId.Should().Be(ActorId);
         stored.ConsentedProfile.Workloads.Should().ContainKey("matter-bridge");
         (await db.WorkloadApplicationReleases.AsNoTracking().SingleAsync()).Version.Should().Be(Version);
+    }
+
+    [Fact]
+    public async Task A_deploy_stores_each_workloads_parameters_before_the_reconciler_is_nudged()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_deploy_stores_each_workloads_parameters_before_the_reconciler_is_nudged));
+        var row = Guid.NewGuid();
+        workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => [Row(row, call.Arg<Guid>())]);
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["deviceName"] = "Office bridge",
+            ["notDeclared"] = "dropped",
+        };
+
+        await Service(db).DeployAsync(
+            ActorId, TypeId, new ApplicationDeployRequest { RequirementsFingerprint = Fingerprint, Parameters = values },
+            CancellationToken.None);
+
+        await lifecycle.Received(1).MaterializeAsync(
+            Arg.Is<WorkloadGroupInstall>(install => install.SuppressReconcileNudge), Arg.Any<CancellationToken>());
+        await lifecycle.Received(1).SetParametersAsync(
+            row,
+            Arg.Is<IReadOnlyDictionary<string, string?>>(stored =>
+                stored["deviceName"] == "Office bridge" && !stored.ContainsKey("notDeclared")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_singleton_deploy_is_refused_while_another_deploy_of_its_type_holds_the_admission()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_is_refused_while_another_deploy_of_its_type_holds_the_admission));
+        mutexes.TryAcquireAsync($"application-deploy:{TypeId}", Arg.Any<CancellationToken>()).Returns((IClusterMutex?)null);
+
+        var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        await lifecycle.DidNotReceive().MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_singleton_deploy_releases_its_admission_once_it_is_done()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_releases_its_admission_once_it_is_done));
+        var admission = Substitute.For<IClusterMutex>();
+        mutexes.TryAcquireAsync($"application-deploy:{TypeId}", Arg.Any<CancellationToken>()).Returns(admission);
+
+        await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+
+        await admission.Received(1).DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_preview_without_a_provider_renders_for_the_effective_one()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(A_preview_without_a_provider_renders_for_the_effective_one));
+        preview.GetDeploymentConsentPreviewAsync(
+                Arg.Any<DeploymentManifest>(), Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<IReadOnlyDictionary<string, string?>>(), Arg.Any<WorkloadProviderId?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadConsentPreviewResponse { Ok = false, Error = "stop here" });
+
+        await Service(db).PreviewAsync(TypeId, new ApplicationPreviewRequest(), CancellationToken.None);
+
+        await preview.Received(1).GetDeploymentConsentPreviewAsync(
+            Arg.Any<DeploymentManifest>(), TypeId, Version,
+            Arg.Any<IReadOnlyDictionary<string, string?>>(), DockerProvider.Id, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Removing_an_application_whose_workload_was_not_torn_down_keeps_it()
+    {
+        await using var db = TestDbContextFactory.Create(nameof(Removing_an_application_whose_workload_was_not_torn_down_keeps_it));
+        var deployed = await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
+        WorkloadInstance[] running = [Row(Guid.NewGuid(), deployed.Id)];
+        workloadInstances.ListByPluginInstanceAsync(deployed.Id, Arg.Any<CancellationToken>()).Returns(running);
+
+        var remove = () => Service(db).RemoveAsync(ActorId, deployed.Id, purgeData: true, CancellationToken.None);
+
+        (await remove.Should().ThrowAsync<ApplicationRefusedException>())
+            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
+        (await db.WorkloadApplications.AnyAsync()).Should().BeTrue();
     }
 
     [Fact]
@@ -194,6 +283,9 @@ public sealed class WorkloadApplicationServiceTests
         await deploy.Should().ThrowAsync<ApplicationNotFoundException>();
     }
 
+    private WorkloadInstance Row(Guid id, Guid applicationId)
+        => WorkloadInstance.Create(id, applicationId, TypeId, "matter-bridge", clock.UtcNow);
+
     private static ApplicationDeployRequest Request(string fingerprint) => new() { RequirementsFingerprint = fingerprint };
 
     private WorkloadApplicationService Service(ReeveDbContext db)
@@ -215,7 +307,7 @@ public sealed class WorkloadApplicationServiceTests
         return new WorkloadApplicationService(
             db,
             catalog,
-            Substitute.For<IWorkloadInstallPreviewService>(),
+            preview,
             requirements,
             lifecycle,
             workloadInstances,
@@ -225,6 +317,7 @@ public sealed class WorkloadApplicationServiceTests
             providers,
             pins,
             enforcer,
+            mutexes,
             Substitute.For<IAuthorizationService>(),
             capabilities,
             Substitute.For<IAuditWriter>(),
