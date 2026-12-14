@@ -12,6 +12,17 @@ namespace Reeve.Infrastructure.Tests.Plugins.Cluster.Feeds;
 public sealed class PooledFeedStatePublisherTests
 {
     [Fact]
+    public async Task A_host_stopping_the_publisher_after_it_was_disposed_finds_it_already_stopped()
+    {
+        var rig = await PublisherRig.StartAsync();
+        await rig.DisposeAsync();
+
+        var stop = () => rig.Publisher.StopAsync(CancellationToken.None);
+
+        await stop.Should().NotThrowAsync();
+    }
+
+    [Fact]
     public async Task Nothing_is_published_while_no_pool_reports_a_feed_subscription()
     {
         await using var rig = await PublisherRig.StartAsync();

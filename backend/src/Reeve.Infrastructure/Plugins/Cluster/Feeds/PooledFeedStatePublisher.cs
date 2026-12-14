@@ -39,6 +39,7 @@ internal sealed partial class PooledFeedStatePublisher(
     private InfrastructureTypedDeviceStateFeed.CanonicalStateHandler? typedHandler;
     private Task? loop;
     private bool feedSubscribed;
+    private int stopped;
     private long droppedSinceWarning;
     private long? lastDropWarning;
 
@@ -69,6 +70,11 @@ internal sealed partial class PooledFeedStatePublisher(
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        if (Interlocked.Exchange(ref stopped, 1) != 0)
+        {
+            return;
+        }
+
         if (stateHandler is not null)
         {
             stateFeed.Unsubscribe(stateHandler);
