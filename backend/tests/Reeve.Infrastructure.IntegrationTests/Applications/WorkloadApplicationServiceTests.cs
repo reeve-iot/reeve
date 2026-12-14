@@ -51,7 +51,7 @@ public sealed class WorkloadApplicationServiceTests
         clock.UtcNow.Returns(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
         capabilities.IsOn(Arg.Any<CapabilitySwitch>()).Returns(true);
         mutexes.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(_ => HeldAdmission());
+            .Returns(_ => Substitute.For<IClusterMutex>());
         workloadInstances.ListByPluginInstanceAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<WorkloadInstance>());
         lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
@@ -136,7 +136,7 @@ public sealed class WorkloadApplicationServiceTests
     public async Task A_singleton_deploy_releases_its_admission_once_it_is_done()
     {
         await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_releases_its_admission_once_it_is_done));
-        var admission = HeldAdmission();
+        var admission = Substitute.For<IClusterMutex>();
         mutexes.TryAcquireAsync($"application-deploy:{TypeId}", Arg.Any<CancellationToken>()).Returns(admission);
 
         await Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
@@ -145,19 +145,28 @@ public sealed class WorkloadApplicationServiceTests
     }
 
     [Fact]
-    public async Task A_singleton_deploy_that_lost_its_admission_records_no_application()
+    public async Task A_singleton_deploy_that_finds_another_owner_recorded_while_it_materialized_records_none()
     {
-        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_that_lost_its_admission_records_no_application));
-        var lost = Substitute.For<IClusterMutex>();
-        lost.IsValidAsync(Arg.Any<CancellationToken>()).Returns(false);
-        mutexes.TryAcquireAsync($"application-deploy:{TypeId}", Arg.Any<CancellationToken>()).Returns(lost);
+        await using var db = TestDbContextFactory.Create(nameof(A_singleton_deploy_that_finds_another_owner_recorded_while_it_materialized_records_none));
+        var winner = Guid.NewGuid();
+        lifecycle.MaterializeAsync(Arg.Any<WorkloadGroupInstall>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                db.WorkloadApplications.Add(new Reeve.Domain.Applications.WorkloadApplication(
+                    winner, TypeId, "Matter bridge",
+                    new Reeve.Domain.Workloads.ConsentedDeploymentProfile(
+                        new Dictionary<string, WorkloadPrivilegeRequirements>()),
+                    null, clock.UtcNow));
+                await db.SaveChangesAsync();
+                return WorkloadMaterializeResult.Materialized;
+            });
 
         var deploy = () => Service(db).DeployAsync(ActorId, TypeId, Request(Fingerprint), CancellationToken.None);
 
         (await deploy.Should().ThrowAsync<ApplicationRefusedException>())
-            .Which.Code.Should().Be(ApplicationRefusedException.Busy);
-        (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
-        await lost.Received(1).DisposeAsync();
+            .Which.Code.Should().Be(ApplicationRefusedException.Invalid);
+        (await db.WorkloadApplications.AsNoTracking().Select(application => application.Id).ToListAsync())
+            .Should().Equal(winner);
     }
 
     [Fact]
@@ -192,13 +201,6 @@ public sealed class WorkloadApplicationServiceTests
         await Service(db).RemoveAsync(ActorId, deployed.Id, purgeData: true, CancellationToken.None);
 
         (await db.WorkloadApplications.AnyAsync()).Should().BeFalse();
-    }
-
-    private static IClusterMutex HeldAdmission()
-    {
-        var admission = Substitute.For<IClusterMutex>();
-        admission.IsValidAsync(Arg.Any<CancellationToken>()).Returns(true);
-        return admission;
     }
 
     [Fact]

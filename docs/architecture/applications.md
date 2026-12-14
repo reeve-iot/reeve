@@ -41,13 +41,15 @@ A deploy is refused, and writes nothing, when:
 | the requirements differ from the ones the preview returned | `409 requirements_changed` | preview again and review |
 | the requirements widen into a privileged install while the `privileged-install` switch is off | refused by the switch | turn the switch on, or change the parameters |
 | a workload provider switch is pending | `409 held` | deploy after the switch |
-| a single type is deployed already | `409 invalid` | change or remove the deployed one |
-| another deploy of the same single type is in progress, or this deploy lost its hold on the type before recording the application | `409 busy` | try again once it finishes; the orphan sweep removes workloads a lost deploy created |
+| a single type is deployed already, including one recorded while this deploy materialized | `409 invalid` | change or remove the deployed one; the orphan sweep removes the workloads the refused deploy created |
+| another deploy of the same single type is in progress | `409 busy` | try again once it finishes |
 | the library refuses the materialization | `409 invalid`, with the library's reason | correct the parameters |
 
 The consent is derived from the manifest, the parameters and the effective provider, as for a plugin
 ([the consented profile](workloads.md#the-consented-profile)), and recorded on the application. A deploy also
-records the manifest it deployed in `core.workload_application_releases`, keyed by type and version, and stores
+records the manifest it deployed in `core.workload_application_releases`, keyed by type and version. A single type's
+owner is recorded in a transaction that holds a per-type advisory lock and checks again that none is recorded, so
+two deploys never both record one, even when the cluster lock held across the deploy expires. A deploy then stores
 each workload's share of the parameters before the reconciler first applies it.
 
 ## Enforcement
